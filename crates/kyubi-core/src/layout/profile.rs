@@ -2621,6 +2621,49 @@ pub proof fn lemma_lt49_a_view_beside_a_room_names_no_new_account(
     ensures
         forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
 {
+    let m = w.now;
+    let t = side_opener(m, from, nav).unwrap();
+    let plan = side_plan(m, t, place);
+    assert forall|a: AcctRef| #[trigger] spec_names(w2, a) implies spec_names(w, a) || bound_to(
+        facts,
+        a,
+    ) by {
+        if found(m, facts.context) is None {
+            if exists|i: int|
+                0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, a) {
+                let i = choose|i: int|
+                    0 <= i < w2.closed.len() && bound_to((#[trigger] w2.closed[i]).facts, a);
+                let entries = entry_seq(open_closes(m, plan));
+                lemma_closed_all_names(w.closed, entries, a, i);
+                if exists|k: int|
+                    0 <= k < entries.len() && bound_to((#[trigger] entries[k]).facts, a) {
+                    if let OpenPlan::Replace(u) = plan {
+                        assert(m.info.contains_key(u) && bound_to(m.info[u].facts, a));
+                        assert(arrangement_names(m, a));
+                    }
+                }
+            }
+            if exists|i: int|
+                0 <= i < w2.undo.len() && arrangement_names(#[trigger] w2.undo[i], a) {
+                let i = choose|i: int|
+                    0 <= i < w2.undo.len() && arrangement_names(#[trigger] w2.undo[i], a);
+                lemma_push_bounded_names(w.undo, w.now, a, i);
+            }
+        }
+        if exists|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a) {
+            let i = choose|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a);
+            lemma_jumps_after_names(w.jumps, w.jump_at, w2.now, a, i);
+        }
+        if arrangement_names(w2.now, a) {
+            let q = choose|q: PanelId| #[trigger]
+                w2.now.info.contains_key(q) && bound_to(w2.now.info[q].facts, a);
+            if q != p || found(m, facts.context) is Some {
+                assert(w2.now.info.dom().contains(q));
+                assert(m.info.contains_key(q));
+                assert(arrangement_names(m, a));
+            }
+        }
+    }
 }
 
 /// LT-45. A window stays within its profile through an admitted open: a

@@ -6568,3 +6568,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `kyubi-core` without Verus after its proof, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets`, type check and
+  lint, in a cloud container, right after the whole crate had verified.
+- **Change under test**: the bodies and the proof of one view beside a
+  room (LT-61 to LT-64, D961), before they were committed.
+- **What failed**: "cannot find type `NodeId` in this scope" in
+  `layout/side.rs`; and, once it was imported, `collapsible_if` twice.
+- **Cause**: `NodeId` came in only by a `use super::*` under
+  `cfg(verus_only)`, which is enough for Verus and not for rustc. The
+  nested `if`s were written so.
+- **Bug**: none.
+- **Follow-up**: the import and two bodies changed before the commit
+  that adds this entry, and the crate verified again.
+- **Model**: `claude-opus-5-6`, in Claude Code.

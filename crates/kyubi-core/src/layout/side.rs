@@ -16,6 +16,8 @@
 //! ([`open_side_post`]). [`Layout::settle_side`] says what becomes of a view
 //! whose room has gone.
 #[cfg(verus_only)]
+use super::background::{lemma_edge_leaf_is_a_group, lemma_found_none};
+#[cfg(verus_only)]
 use super::edit::*;
 #[cfg(verus_only)]
 use super::history::*;
@@ -30,14 +32,24 @@ use super::open::*;
 #[cfg(verus_only)]
 use super::ops::*;
 #[cfg(verus_only)]
-use super::props::no_place;
+use super::pick::pick_pred;
+#[cfg(verus_only)]
+use super::props::{lemma_lt20_next_preview_replaces_preview, no_place};
+#[cfg(verus_only)]
+use super::rename::{rename, renames};
+#[cfg(verus_only)]
+use super::repair::*;
 #[cfg(verus_only)]
 use super::tree::beside_err;
 #[cfg(verus_only)]
 use super::util::*;
 #[cfg(verus_only)]
 use super::*;
-use super::{EditError, Layout, PanelFacts, PanelId};
+use super::{
+    Axis, ClosedPanel, EditError, Layout, NodeId, OpenKind, OpenPlan, OpenTarget, OpenedAs,
+    PanelFacts, PanelId, PanelRole, Region, Side, arena::Arena, moves::is_start, open::OpenOut,
+    util::get,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -461,6 +473,358 @@ pub open spec fn jump_beside_err(
     }
 }
 
+impl Arena {
+    /// The timeline that panel `p` belongs to by itself (LT-61).
+    fn side_timeline_op(&self, p: PanelId) -> (r: Option<PanelId>)
+        requires
+            self.repr_ok(),
+            self@.info.contains_key(p),
+        ensures
+            r == side_timeline(self@, p),
+    {
+        match self.panel_mark(p) {
+            Some((t, OpenedAs::Thread)) => Some(t),
+            _ => if matches!(self.panel_facts(p).role, PanelRole::Timeline) {
+                Some(p)
+            } else {
+                None
+            },
+        }
+    }
+
+    /// The timeline used last in the centre (LT-61): the one in front, or whose
+    /// view is in front, in the most recent centre group that has one.
+    fn last_timeline_op(&self) -> (r: Option<PanelId>)
+        requires
+            self.repr_ok(),
+            self@.wf(),
+        ensures
+            r == (match first_such(self@.mru, fronts_a_timeline(self@)) {
+                Some(g) => side_timeline(self@, front(self@, g)),
+                None => None,
+            }),
+    {
+        let ghost m = self@;
+        let ghost pred = fronts_a_timeline(m);
+        let mru = self.mru();
+        let mut k: usize = 0;
+        proof {
+            assert(mru@.skip(0) =~= mru@);
+        }
+        while k < mru.len()
+            invariant
+                k <= mru@.len(),
+                mru@ == m.mru,
+                self@ == m,
+                self.repr_ok(),
+                m.wf(),
+                pred == fronts_a_timeline(m),
+                first_such(mru@, pred) == first_such(mru@.skip(k as int), pred),
+            decreases mru@.len() - k,
+        {
+            let g = get(&mru, k);
+            proof {
+                assert(m.is_group(m.mru[k as int]));
+                m.lemma_node(g);
+                m.lemma_tab(g, m.nodes[g].kind->active as int);
+            }
+            if matches!(self.region(g), Region::Centre) {
+                let t = self.side_timeline_op(get(&self.tabs(g), self.active(g)));
+                if t.is_some() {
+                    proof {
+                        assert(mru@.skip(k as int)[0] == g);
+                        assert(pred(g));
+                    }
+                    return t;
+                }
+            }
+            proof {
+                assert(!pred(g));
+                lemma_first_such_step(mru@, pred, k as int);
+            }
+            k += 1;
+        }
+        proof {
+            assert(mru@.skip(mru@.len() as int).len() == 0);
+        }
+        None
+    }
+
+    /// The timeline an open from panel `from` is made for (LT-61).
+    fn side_opener_op(&self, from: PanelId, nav: Option<PanelId>) -> (r: Option<PanelId>)
+        requires
+            self.repr_ok(),
+            self@.wf(),
+        ensures
+            r == side_opener(self@, from, nav),
+            r matches Some(t) ==> is_timeline(self@, t),
+    {
+        proof {
+            lemma_opener_lives(self@, from, nav);
+        }
+        let from_nav = match nav {
+            Some(n) => n.same(from),
+            None => false,
+        };
+        if from_nav || !self.has_panel(from) {
+            return None;
+        }
+        match self.side_timeline_op(from) {
+            Some(t) => Some(t),
+            None => self.last_timeline_op(),
+        }
+    }
+
+    /// The first tab of group `g` that is some timeline's view and not `t`
+    /// (LT-62).
+    fn view_in_op(&self, g: NodeId, t: PanelId) -> (r: Option<PanelId>)
+        requires
+            self.repr_ok(),
+            self@.core(),
+            self@.is_group(g),
+        ensures
+            r == first_such(self@.tabs(g), view_but(self@, t)),
+    {
+        let ghost pred = view_but(self@, t);
+        let tabs = self.tabs(g);
+        let mut k: usize = 0;
+        proof {
+            assert(tabs@.skip(0) =~= tabs@);
+        }
+        while k < tabs.len()
+            invariant
+                k <= tabs@.len(),
+                self.repr_ok(),
+                self@.core(),
+                self@.is_group(g),
+                tabs@ == self@.tabs(g),
+                pred == view_but(self@, t),
+                first_such(tabs@, pred) == first_such(tabs@.skip(k as int), pred),
+            decreases tabs@.len() - k,
+        {
+            let p = get(&tabs, k);
+            proof {
+                self@.lemma_tab(g, k as int);
+            }
+            if !p.same(t) && matches!(self.panel_mark(p), Some((_, OpenedAs::Thread))) {
+                proof {
+                    assert(tabs@.skip(k as int)[0] == p);
+                    assert(pred(p));
+                }
+                return Some(p);
+            }
+            proof {
+                assert(!pred(p));
+                lemma_first_such_step(tabs@, pred, k as int);
+            }
+            k += 1;
+        }
+        proof {
+            assert(tabs@.skip(tabs@.len() as int).len() == 0);
+        }
+        None
+    }
+
+    /// The place of the first view for timeline `t` (LT-62).
+    fn side_target_op(&self, t: PanelId, place: SidePlace) -> (r: OpenTarget)
+        requires
+            self.repr_ok(),
+            self@.wf(),
+            is_timeline(self@, t),
+        ensures
+            r == side_target(self@, t, place),
+    {
+        let own = self.panel_group(t);
+        proof {
+            self@.lemma_panel(t);
+        }
+        let centre = matches!(self.region(own), Region::Centre);
+        if centre && matches!(place, SidePlace::OwnGroup) {
+            return OpenTarget::Group(own);
+        }
+        if let Some(g) = self.link_target_op(t) {
+            return OpenTarget::Group(g);
+        }
+        let shared = if centre {
+            self.thread_group_op(own)
+        } else {
+            None
+        };
+        if let Some(g) = shared {
+            return OpenTarget::Group(g);
+        }
+        self.default_target_op(t)
+    }
+
+    /// Where the view of a context that is not open lands, opened for timeline
+    /// `t` (LT-62).
+    fn side_plan_op(&self, t: PanelId, place: SidePlace) -> (r: OpenPlan)
+        requires
+            self.repr_ok(),
+            self@.wf(),
+            is_timeline(self@, t),
+        ensures
+            r == side_plan(self@, t, place),
+            plan_lands(self@, t, r),
+    {
+        let ghost m = self@;
+        proof {
+            lemma_side_lands(m, t, place);
+            lemma_side_target(m, t, place);
+            lemma_links_ok(m);
+        }
+        if let Some(u) = self.marked_by_op(t, OpenedAs::Thread) {
+            proof {
+                m.lemma_panel(u);
+            }
+            if !u.same(t) {
+                let r = self.region(self.panel_group(u));
+                let allowed = matches!(r, Region::Centre) || match self.link_target_op(t) {
+                    Some(g) => self.region(g).same(r),
+                    None => false,
+                };
+                if allowed {
+                    return OpenPlan::Replace(u);
+                }
+            }
+        }
+        match self.side_target_op(t, place) {
+            OpenTarget::Group(g) => match self.view_in_op(g, t) {
+                Some(v) => OpenPlan::Replace(v),
+                None => self.land_in_op(g, OpenKind::Thread),
+            },
+            OpenTarget::RightOf(g) => OpenPlan::Beside(g, Axis::Horizontal, Side::After),
+        }
+    }
+
+    /// Whether panel `p` can become the preview of navigation panel `nav`
+    /// (LT-63).
+    fn can_hold_op(&self, nav: PanelId, p: PanelId) -> (r: bool)
+        requires
+            self.repr_ok(),
+            self@.wf(),
+        ensures
+            r == can_hold(self@, nav, p),
+    {
+        if !self.has_panel(nav) || !self.has_panel(p) {
+            return false;
+        }
+        proof {
+            self@.lemma_panel(p);
+        }
+        !nav.same(p) && matches!(self.panel_facts(nav).role, PanelRole::Navigation)
+            && self.marked_by_op(nav, OpenedAs::Preview).is_none() && self.panel_mark(p).is_none()
+            && !is_start(self.panel_facts(p).role)
+            && matches!(
+            self.region(self.panel_group(p)),
+            Region::Centre
+        )
+    }
+
+    /// Brings the context of `facts` beside timeline `t` (LT-62, LT-64): focuses
+    /// the panel that shows it, or makes one where [`side_plan`] says.
+    fn bring_beside_op(
+        &mut self,
+        t: PanelId,
+        facts: PanelFacts,
+        place: SidePlace,
+        next_panel: u64,
+    ) -> (r: Result<OpenOut, EditError>)
+        requires
+            old(self).repr_ok(),
+            old(self)@.wf(),
+            old(self)@.panels_below(next_panel as nat),
+            is_timeline(old(self)@, t),
+            facts.role !is Start,
+        ensures
+            final(self).aged(*old(self)),
+            match r {
+                Ok(out) => {
+                    let m = old(self)@;
+                    &&& final(self).repr_ok()
+                    &&& final(self)@.wf()
+                    &&& open_side_post(
+                        m,
+                        final(self)@,
+                        t,
+                        facts,
+                        place,
+                        out.panel,
+                        next_panel as nat,
+                    )
+                    &&& out.created == (found(m, facts.context) is None)
+                    &&& entry_seq(out.entry) == side_closes(m, t, facts, place)
+                    &&& (out.created ==> next_panel < u64::MAX)
+                    &&& final(self)@.panels_below(
+                        next_panel as nat + if out.created {
+                            1nat
+                        } else {
+                            0nat
+                        },
+                    )
+                },
+                Err(e) => side_err(old(self)@, t, facts, place, next_panel as nat, e),
+            },
+    {
+        let ghost m = self@;
+        if let Some(q) = self.find_op(facts.context) {
+            self.jump_existing(q);
+            proof {
+                lemma_jumped_to_is(m, self@, q);
+            }
+            return Ok(OpenOut { panel: q, created: false, entry: None });
+        }
+        if next_panel == u64::MAX {
+            return Err(EditError::Exhausted);
+        }
+        let plan = self.side_plan_op(t, place);
+        match self.open_create(t, facts, OpenKind::Thread, plan, next_panel) {
+            Ok((p, entry)) => {
+                proof {
+                    let m2 = self@;
+                    assert(allowed_region(m, t, m2.nodes[m2.info[p].group].region)) by {
+                        if let OpenPlan::Replace(u) = plan {
+                            m.lemma_panel(u);
+                        }
+                    }
+                }
+                Ok(OpenOut { panel: p, created: true, entry })
+            },
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl Layout {
+    /// The position a jump back or forward moves to, if there is one (LT-35).
+    fn jump_place(&self, back: bool) -> (r: Option<usize>)
+        ensures
+            match r {
+                Some(at) => jump_to(self@, back) == Some(at as nat) && 1 <= at <= self@.jumps.len(),
+                None => jump_to(self@, back) is None,
+            },
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        if !back {
+            if self.jump_at < self.jumps.len() {
+                Some(self.jump_at + 1)
+            } else {
+                None
+            }
+        } else if self.jump_at == 0 {
+            None
+        } else if !self.arena.in_front_op(get(&self.jumps, self.jump_at - 1).context) {
+            Some(self.jump_at)
+        } else if self.jump_at >= 2 {
+            Some(self.jump_at - 1)
+        } else {
+            None
+        }
+    }
+}
+
 impl Layout {
     /// The timeline that a view opened from panel `from` is for (LT-61, D961):
     /// the one `from` is the view of, else `from` itself when it is a timeline,
@@ -489,8 +853,10 @@ impl Layout {
                 && self@.now.info[from].facts.role is Timeline && !(
             self@.now.info[from].opened_by matches Some((_, OpenedAs::Thread))) ==> r == Some(from),
     {
-        let _ = (&self.next_panel, from, nav);
-        None
+        proof {
+            use_type_invariant(self);
+        }
+        self.arena.side_opener_op(from, nav)
     }
 
     /// The view beside timeline `t`, if it has one that was not kept (LT-63):
@@ -509,8 +875,24 @@ impl Layout {
                 ),
             !self@.now.info.contains_key(t) ==> r is None,
     {
-        let _ = (&self.next_panel, t);
-        None
+        proof {
+            use_type_invariant(self);
+            reveal(LayoutModel::marks_wf);
+        }
+        let r = self.arena.marked_by_op(t, OpenedAs::Thread);
+        proof {
+            let m = self@.now;
+            if let Some(u) = r {
+                assert(m.mark_ok(u));
+            }
+            assert forall|u: PanelId|
+                r is None && #[trigger] m.info.contains_key(u) implies m.info[u].opened_by != Some(
+                (t, OpenedAs::Thread),
+            ) by {
+                assert(!is_marked(m, u, t, OpenedAs::Thread));
+            }
+        }
+        r
     }
 
     /// Opens the context of `facts` as the one view beside a room (LT-62,
@@ -594,8 +976,51 @@ impl Layout {
                 side_opener(old(self)@.now, from, nav).unwrap(),
             ),
     {
-        let _ = (&self.next_panel, from, nav, facts, place);
-        Err(EditError::Stale)
+        proof {
+            use_type_invariant(&*self);
+        }
+        let ghost w0 = self@;
+        if !self.arena.has_panel(from) {
+            return Err(EditError::Stale);
+        }
+        if is_start(facts.role) {
+            return Err(EditError::StartPanel);
+        }
+        let Some(t) = self.arena.side_opener_op(from, nav) else {
+            return Err(EditError::NotNavigation);
+        };
+        proof {
+            lemma_found_is_open(w0.now, facts.context);
+        }
+        let mut a = self.arena.dup();
+        let np = self.next_panel;
+        match a.bring_beside_op(t, facts, place, np) {
+            Err(e) => {
+                proof {
+                    lemma_open_side_refused(w0.now, from, nav, facts, place, np as nat, e);
+                    lemma_side_err(w0.now, t, facts, place, np as nat, e);
+                }
+                Err(e)
+            },
+            Ok(out) => {
+                let mut closed: Vec<ClosedPanel> = Vec::new();
+                if let Some(e) = out.entry {
+                    closed.push(e);
+                }
+                proof {
+                    assert(closed@ =~= side_closes(w0.now, t, facts, place));
+                }
+                if out.created {
+                    self.commit(a, np + 1, true, true, None, &closed);
+                } else {
+                    self.commit(a, np, false, false, None, &closed);
+                }
+                proof {
+                    lemma_open_side_shows(w0, self@, from, nav, facts, place, out.panel);
+                }
+                Ok(out.panel)
+            },
+        }
     }
 
     /// Settles what becomes of panel `view`, the view beside `room`, once `room`
@@ -664,8 +1089,53 @@ impl Layout {
             final(self)@.undo == old(self)@.undo,
             final(self)@.redo == old(self)@.redo,
     {
-        let _ = (&self.next_panel, room, view, nav);
-        Err(EditError::Stale)
+        proof {
+            use_type_invariant(&*self);
+        }
+        let ghost m = self@.now;
+        if self.arena.has_panel(room) || !self.arena.has_panel(view) || self.arena.panel_mark(
+            view,
+        ).is_some() || is_start(self.arena.panel_facts(view).role) {
+            return Ok(Settled::Left);
+        }
+        proof {
+            m.lemma_panel(view);
+        }
+        let holder = match nav {
+            Some(n) if self.arena.can_hold_op(n, view) => Some(n),
+            _ => None,
+        };
+        if let Some(n) = holder {
+            proof {
+                lemma_held_wf(m, n, view);
+            }
+            let mut a = self.arena.dup();
+            a.set_mark(view, Some((n, OpenedAs::Preview)));
+            let closed: Vec<ClosedPanel> = Vec::new();
+            let np = self.next_panel;
+            self.commit(a, np, false, false, None, &closed);
+            return Ok(Settled::Held);
+        }
+        let mut a = self.arena.dup();
+        let np = self.next_panel;
+        match a.close_op(view, np, self.start) {
+            Err(e) => Err(e),
+            Ok(out) => {
+                let mut closed: Vec<ClosedPanel> = Vec::new();
+                if let Some(e) = out.entry {
+                    closed.push(e);
+                }
+                proof {
+                    assert(closed@ =~= entry_seq(close_entry(m, view)));
+                }
+                let np2 = match out.start {
+                    Some(_) => np + 1,
+                    None => np,
+                };
+                self.commit(a, np2, false, false, None, &closed);
+                Ok(Settled::Closed)
+            },
+        }
     }
 
     /// The jump-list entry that a jump back, or forward, would go to (LT-64),
@@ -698,8 +1168,13 @@ impl Layout {
                 None
             }),
     {
-        let _ = (&self.next_panel, back);
-        None
+        proof {
+            use_type_invariant(self);
+        }
+        match self.jump_place(back) {
+            Some(at) => Some(get(&self.jumps, at - 1)),
+            None => None,
+        }
     }
 
     /// Goes back or forward in the jump list as [`Self::jump`] does, to a view
@@ -748,8 +1223,63 @@ impl Layout {
                 nav,
             ) matches Some(t) && needs_a_group(old(self)@.now, t)),
     {
-        let _ = (&self.next_panel, back, nav);
-        Err(EditError::Stale)
+        proof {
+            use_type_invariant(&*self);
+        }
+        let ghost w0 = self@;
+        let Some(at) = self.jump_place(back) else {
+            return Ok(None);
+        };
+        let e = get(&self.jumps, at - 1);
+        proof {
+            assert(jump_entry(w0, back) == Some(e));
+            assert(e.role !is Start);
+            lemma_found_is_open(w0.now, e.context);
+            w0.now.lemma_node(w0.now.focus);
+        }
+        let from = get(&self.arena.tabs(self.arena.focus()), self.arena.active(self.arena.focus()));
+        let Some(t) = self.arena.side_opener_op(from, nav) else {
+            let r = self.jump(back);
+            proof {
+                match r {
+                    Ok(Some(p)) => lemma_jump_beside_shows(w0, self@, back, nav, p),
+                    Ok(None) => {},
+                    Err(err) => lemma_jump_beside_refused(w0, back, nav, err),
+                }
+            }
+            return r;
+        };
+        let mut a = self.arena.dup();
+        let np = self.next_panel;
+        match a.bring_beside_op(t, e, SidePlace::Beside, np) {
+            Err(err) => {
+                proof {
+                    lemma_jump_beside_refused(w0, back, nav, err);
+                }
+                Err(err)
+            },
+            Ok(out) => {
+                let mut closed: Vec<ClosedPanel> = Vec::new();
+                if let Some(c) = out.entry {
+                    closed.push(c);
+                }
+                proof {
+                    assert(closed@ =~= side_closes(w0.now, t, e, SidePlace::Beside));
+                    lemma_jump_beside_keeps_the_list(w0, a@, back, t, out.panel);
+                }
+                if out.created {
+                    self.commit_at(a, np + 1, true, true, None, &closed, at);
+                } else {
+                    self.commit_at(a, np, false, false, None, &closed, at);
+                }
+                proof {
+                    let w1 = WorkspaceModel { jump_at: at as nat, ..w0 };
+                    assert(retired_after(w1, self@.now) =~= retired_after(w0, self@.now));
+                    lemma_jump_beside_shows(w0, self@, back, nav, out.panel);
+                }
+                Ok(Some(out.panel))
+            },
+        }
     }
 }
 
@@ -794,6 +1324,23 @@ pub proof fn lemma_lt61_the_timeline_used_last(
             }
         }),
 {
+    let pred = fronts_a_timeline(m);
+    let g = m.mru[k];
+    m.lemma_node(g);
+    assert(m.is_group(m.mru[k]));
+    m.lemma_tab(g, m.nodes[g].kind->active as int);
+    assert(pred(g));
+    assert forall|j: int| 0 <= j < k implies !pred(#[trigger] m.mru[j]) by {}
+    lemma_first_such(m.mru, pred);
+    let x = first_such(m.mru, pred).unwrap();
+    let i = choose|i: int|
+        0 <= i < m.mru.len() && m.mru[i] == x && pred(x) && forall|j: int|
+            0 <= j < i ==> !pred(#[trigger] m.mru[j]);
+    if i < k {
+        assert(!pred(m.mru[i]));
+    } else if i > k {
+        assert(!pred(m.mru[k]));
+    }
 }
 
 /// LT-61: none, exactly when `from` is the navigator, or is neither a timeline
@@ -821,6 +1368,21 @@ pub proof fn lemma_lt61_none_without_a_room_in_front(
                 }
         },
 {
+    let pred = fronts_a_timeline(m);
+    lemma_first_such(m.mru, pred);
+    assert forall|j: int| 0 <= j < m.mru.len() implies m.is_group(#[trigger] m.mru[j]) by {}
+    if side_opener(m, from, nav) is None && nav != Some(from) && side_timeline(m, from) is None {
+        assert(first_such(m.mru, pred) is None);
+        assert forall|j: int|
+            0 <= j < m.mru.len() && m.nodes[#[trigger] m.mru[j]].region is Centre implies {
+            let b = m.tabs(m.mru[j])[m.nodes[m.mru[j]].kind->active as int];
+            m.info[b].facts.role !is Timeline && !(m.info[b].opened_by matches Some(
+                (_, OpenedAs::Thread),
+            ))
+        } by {
+            assert(!pred(m.mru[j]));
+        }
+    }
 }
 
 /// LT-61, LT-62, D961: from the navigator, "the view takes the navigator's
@@ -907,6 +1469,10 @@ pub proof fn lemma_lt62_a_view_takes_the_place_of_the_one_before(
                     <==> q == p)
         }),
 {
+    lemma_own_view(m, t, u, place);
+    m.lemma_panel(u);
+    assert(m.nodes.dom().contains(m.info[u].group));
+    assert(m2.nodes.dom() =~= m.nodes.dom());
 }
 
 /// LT-62, D961: rooms side by side share a place. Timeline `t` of the centre
@@ -946,6 +1512,33 @@ pub proof fn lemma_lt62_rooms_side_by_side_share_a_place(
         exists|v: PanelId| #[trigger] view_replaced(m, m2, t, m.mru[i], v, p),
         m2.links.contains(Link::Target { from: t, to: m.mru[i] }),
 {
+    let own = m.info[t].group;
+    let pred = holds_thread(m, own);
+    let marked = thread_marked(m);
+    let gi = m.mru[i];
+    m.lemma_panel(t);
+    m.lemma_panel(x);
+    lemma_first_such(m.tabs(gi), marked);
+    assert(marked(x));
+    assert(m.tabs(gi).contains(x));
+    assert(pred(gi));
+    lemma_first_such(m.mru, pred);
+    let g = first_such(m.mru, pred).unwrap();
+    let k = choose|k: int|
+        0 <= k < m.mru.len() && m.mru[k] == g && pred(g) && forall|j: int|
+            0 <= j < k ==> !pred(#[trigger] m.mru[j]);
+    lemma_first_such(m.tabs(g), marked);
+    let y = first_such(m.tabs(g), marked).unwrap();
+    m.lemma_tab(g, m.tabs(g).index_of(y));
+    if k < i {
+        assert(m.info.contains_key(y) && m.info[y].group == m.mru[k]);
+    } else if k > i {
+        assert(!pred(m.mru[i]));
+    }
+    assert(g == gi);
+    lemma_first_such(m.tabs(gi), view_but(m, t));
+    assert(view_but(m, t)(x));
+    lemma_view_replaced(m, m2, t, facts, SidePlace::Beside, gi, p, next);
 }
 
 /// LT-62: the same where `t` has a thread place, `g`, in whatever region: a
@@ -973,6 +1566,11 @@ pub proof fn lemma_lt62_a_thread_place_holds_one_view(
     ensures
         exists|v: PanelId| #[trigger] view_replaced(m, m2, t, g, v, p),
 {
+    lemma_place(m, t, g);
+    lemma_first_such(m.tabs(g), view_but(m, t));
+    m.lemma_panel(x);
+    assert(view_but(m, t)(x));
+    lemma_view_replaced(m, m2, t, facts, SidePlace::Beside, g, p, next);
 }
 
 /// LT-62 against LT-30: where no panel is a timeline's view, the first view
@@ -1004,6 +1602,32 @@ pub proof fn lemma_lt62_the_first_view_opens_as_a_thread_does(
             next,
         ),
 {
+    let marked = thread_marked(m);
+    let pred = holds_thread(m, m.info[t].group);
+    assert forall|g: NodeId| #[trigger] m.is_group(g) implies first_such(
+        m.tabs(g),
+        marked,
+    ) is None by {
+        lemma_first_such(m.tabs(g), marked);
+        assert forall|k: int| 0 <= k < m.tabs(g).len() implies !marked(#[trigger] m.tabs(g)[k]) by {
+            m.lemma_tab(g, k);
+        }
+    }
+    assert forall|g: NodeId| #[trigger] m.is_group(g) implies first_such(
+        m.tabs(g),
+        view_but(m, t),
+    ) is None by {
+        lemma_first_such(m.tabs(g), view_but(m, t));
+        assert forall|k: int| 0 <= k < m.tabs(g).len() implies !view_but(m, t)(
+            #[trigger] m.tabs(g)[k],
+        ) by {
+            m.lemma_tab(g, k);
+        }
+    }
+    lemma_first_such(m.mru, pred);
+    lemma_links_ok(m);
+    lemma_side_default(m, t);
+    m.lemma_panel(t);
 }
 
 /// LT-62, D961: with `threads.open_in = "tab"`, "a thread that is first is a tab
@@ -1040,6 +1664,10 @@ pub proof fn lemma_lt62_in_a_tab_the_first_view_is_next_to_the_active_one(
             &&& forall|l: Link| #[trigger] m2.links.contains(l) ==> m.links.contains(l)
         }),
 {
+    lemma_own_tabs(m, t);
+    assert(m.nodes.dom().contains(m.info[t].group));
+    assert(m2.nodes.dom() =~= m.nodes.dom());
+    lemma_no_link_in_own_group(m, m2, t, facts, p, next);
 }
 
 /// LT-62: and where another timeline's view stands in the room's own group, that
@@ -1070,6 +1698,15 @@ pub proof fn lemma_lt62_in_a_tab_another_rooms_view_gives_way(
         m2.info.contains_key(t),
         forall|l: Link| #[trigger] m2.links.contains(l) ==> m.links.contains(l),
 {
+    let g = m.info[t].group;
+    m.lemma_panel(t);
+    m.lemma_panel(x);
+    lemma_first_such(m.tabs(g), view_but(m, t));
+    assert(view_but(m, t)(x));
+    lemma_view_replaced(m, m2, t, facts, SidePlace::OwnGroup, g, p, next);
+    lemma_side_lands(m, t, SidePlace::OwnGroup);
+    assert(m2.info.dom().contains(t));
+    lemma_no_link_in_own_group(m, m2, t, facts, p, next);
 }
 
 /// LT-62 against LT-43: where no panel is a timeline's view, the first view that
@@ -1102,6 +1739,10 @@ pub proof fn lemma_lt62_the_first_tab_opens_as_a_thread_tab_does(
             next,
         ),
 {
+    lemma_own_tabs(m, t);
+    if open_side_post(m, m2, t, facts, SidePlace::OwnGroup, p, next) {
+        lemma_no_link_in_own_group(m, m2, t, facts, p, next);
+    }
 }
 
 /// LT-62, D961: "the first decides where it stands". The place that is asked for
@@ -1133,6 +1774,10 @@ pub proof fn lemma_lt62_the_place_is_the_first_views(
             next,
         ),
 {
+    if m.panel_region(t) is Centre {
+        lemma_own_view(m, t, u, SidePlace::OwnGroup);
+        lemma_own_view(m, t, u, SidePlace::Beside);
+    }
 }
 
 /// LT-62: in a centre that is not split, the first view is alone in a new
@@ -1174,6 +1819,10 @@ pub proof fn lemma_lt62_the_first_view_opens_to_the_right(
             &&& m2.links.contains(Link::Target { from: t, to: h })
         }),
 {
+    lemma_first_such(m.mru, holds_thread(m, m.info[t].group));
+    lemma_default_target_of_a_timeline(m, t);
+    m.lemma_panel(t);
+    lemma_the_place(m, m2, t, facts, SidePlace::Beside, p, next);
 }
 
 /// LT-62, D961: one place beside a room. Two views are opened one after the
@@ -1225,6 +1874,32 @@ pub proof fn lemma_lt62_two_views_leave_one(
                 )
         }),
 {
+    lemma_side_lands(m, t, place);
+    assert(m2.info.contains_key(t)) by {
+        assert(m2.info.dom().contains(t));
+    }
+    assert(is_marked(m2, p, t, OpenedAs::Thread));
+    let r = m2.nodes[m2.info[p].group].region;
+    if link_target(m, t) is Some {
+        let g = link_target(m, t).unwrap();
+        assert(m.links.contains(Link::Target { from: t, to: g }));
+        lemma_kept_links(m, m2, t, facts, place, p, next);
+        lemma_place(m2, t, g);
+    } else {
+        assert(r is Centre);
+        lemma_the_place(m, m2, t, facts, place, p, next);
+    }
+    lemma_own_view(m2, t, p, place2);
+    m2.lemma_panel(p);
+    assert(m2.nodes.dom().contains(m2.info[p].group));
+    assert(m3.nodes.dom() =~= m2.nodes.dom());
+    if link_target(m2, t) is Some {
+        lemma_kept_links(m2, m3, t, facts2, place2, p2, next2);
+        lemma_only_place(m2, t);
+        lemma_only_place(m3, t);
+    } else {
+        lemma_the_place(m2, m3, t, facts2, place2, p2, next2);
+    }
 }
 
 /// LT-61, LT-62, D961: "an open from such a view is the room's". `v` is the
@@ -1259,6 +1934,7 @@ pub proof fn lemma_lt62_from_the_view_as_from_its_room(
             p,
         ),
 {
+    lemma_a_view_has_a_timeline(w.now, v, t);
 }
 
 /// LT-62, D961: "until the user keeps that one". `v` is `t`'s view in `t`'s
@@ -1301,6 +1977,24 @@ pub proof fn lemma_lt62_a_kept_view_gets_a_tab_next_to_it(
         m2.info[p].opened_by == Some((t, OpenedAs::Thread)),
         m2.focused_panel() == p,
 {
+    reveal(LayoutModel::marks_unique);
+    assert forall|q: PanelId| !is_marked(m1, q, t, OpenedAs::Thread) by {
+        if is_marked(m1, q, t, OpenedAs::Thread) {
+            assert(m.info[q].opened_by == m.info[v].opened_by);
+        }
+    }
+    lemma_place(m1, t, g);
+    m.lemma_panel(v);
+    let marked = view_but(m1, t);
+    lemma_first_such(m1.tabs(g), marked);
+    assert forall|k: int| 0 <= k < m1.tabs(g).len() implies !marked(#[trigger] m1.tabs(g)[k]) by {
+        m1.lemma_tab(g, k);
+    }
+    m1.lemma_tab(g, 0);
+    m1.lemma_node(g);
+    assert(m1.tabs(g).index_of(v) == m.nodes[g].kind->active);
+    assert(side_plan(m1, t, SidePlace::Beside) == OpenPlan::Tab(g));
+    assert(m2.info.dom().contains(v));
 }
 
 /// LT-20, LT-62, D961: reading one room after another with a view beside it.
@@ -1349,6 +2043,35 @@ pub proof fn lemma_lt62_the_next_rooms_view_takes_the_earlier_ones_place(
         m2.nodes.dom() == m.nodes.dom(),
         is_marked(m2, q, p, OpenedAs::Thread),
 {
+    lemma_lt20_next_preview_replaces_preview(m, nav, room, u);
+    m.lemma_panel(u);
+    m.lemma_panel(v);
+    assert(m1.info.dom().contains(v));
+    assert(m1.info[v].opened_by == Some((p, OpenedAs::Thread)));
+    assert(is_marked(m1, v, p, OpenedAs::Thread));
+    m1.lemma_panel(v);
+    assert(m1.panel_region(v) is Centre);
+    assert(m.mark_ok(u)) by {
+        reveal(LayoutModel::marks_wf);
+    }
+    assert(p != nav);
+    lemma_lt62_a_view_takes_the_place_of_the_one_before(m1, m2, p, view, place, v, q, next1);
+    let g = m.info[v].group;
+    if g == m.info[u].group {
+        let iu = m.tabs(g).index_of(u);
+        let iv = m.tabs(g).index_of(v);
+        m.lemma_node(g);
+        m1.lemma_node(g);
+        assert(m.tabs(g).contains(u) && m.tabs(g).contains(v));
+        assert(iu != iv);
+        assert(m1.tabs(g)[iv] == v);
+        assert(m1.tabs(g).no_duplicates());
+        assert(m1.tabs(g).index_of(v) == iv);
+    } else {
+        assert(m.is_group(g));
+    }
+    assert(m.nodes.dom().contains(m.info[u].group));
+    assert(m1.nodes.dom() =~= m.nodes.dom());
 }
 
 /// LT-62: nothing the user kept goes. A panel that leaves was some timeline's
@@ -1383,6 +2106,14 @@ pub proof fn lemma_lt62_only_a_view_that_was_not_kept_leaves(
             m.info.contains_key(q) && m2.info.contains_key(q) ==> m2.info[q].group
                 == m.info[q].group && m2.info[q].facts == m.info[q].facts,
 {
+    lemma_side_lands(m, t, place);
+    lemma_side_replaces(m, t, place);
+    assert(m2.info.dom().contains(t));
+    assert forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && !m2.info.contains_key(q) implies side_plan(m, t, place)
+        == OpenPlan::Replace(q) by {
+        assert(!m2.info.dom().contains(q));
+    }
 }
 
 /// No tab group holds two views that were not kept.
@@ -1416,6 +2147,109 @@ pub proof fn lemma_lt62_a_group_never_gathers_views(
     ensures
         one_view_a_group(m2),
 {
+    if found(m, facts.context) is None {
+        lemma_side_lands(m, t, place);
+        let g = m2.info[p].group;
+        assert forall|a: PanelId| #[trigger]
+            m2.info.contains_key(a) && a != p && m2.info[a].group == g && (
+            m2.info[a].opened_by matches Some((_, OpenedAs::Thread))) implies false by {
+            assert(m2.info.dom().contains(a));
+            assert(m.info.contains_key(a));
+            assert(m.info[a].group == g);
+            assert(m.info[a].opened_by matches Some((_, OpenedAs::Thread)));
+            m.lemma_panel(a);
+            if is_marked(m, a, t, OpenedAs::Thread) {
+                assert(m2.info[a].opened_by is None);
+            }
+            lemma_side_target(m, t, place);
+            assert(a != t) by {
+                if a == t {
+                    assert(place is Beside);
+                    let old = marked_by(m, t, OpenedAs::Thread);
+                    match side_plan(m, t, place) {
+                        OpenPlan::Replace(u) => {
+                            m.lemma_panel(u);
+                            assert(m.info[u].group == g);
+                            if old == Some(u) {
+                                assert(is_marked(m, u, t, OpenedAs::Thread));
+                                assert(u == t);
+                            } else {
+                                let gg = side_target(m, t, place)->Group_0;
+                                lemma_first_such(m.tabs(gg), view_but(m, t));
+                                m.lemma_node(gg);
+                                m.lemma_tab(gg, 0);
+                                assert(m.info[u].group == gg);
+                            }
+                        },
+                        OpenPlan::Tab(x) => {
+                            assert(x == g);
+                        },
+                        OpenPlan::Beside(x, _, _) => {
+                            assert(!m.nodes.contains_key(g));
+                        },
+                        _ => {},
+                    }
+                }
+            }
+            lemma_first_such(m.tabs(g), view_but(m, t));
+            assert(view_but(m, t)(a));
+            let k = choose|k: int| 0 <= k < m.tabs(g).len() && m.tabs(g)[k] == a;
+            assert(view_but(m, t)(m.tabs(g)[k]));
+            match side_plan(m, t, place) {
+                OpenPlan::Replace(u) => {
+                    m.lemma_panel(u);
+                    let old = marked_by(m, t, OpenedAs::Thread);
+                    if old == Some(u) {
+                        assert(is_marked(m, u, t, OpenedAs::Thread));
+                    }
+                    assert(!m2.info.dom().contains(u));
+                    assert(m.info[u].group == g);
+                    if m.info[u].facts.role is Start {
+                        assert(m.tabs(g).len() == 1 && m.tabs(g).contains(u) && m.tabs(g).contains(
+                            a,
+                        ));
+                        assert(a == u);
+                    } else {
+                        let gg = side_target(m, t, place)->Group_0;
+                        m.lemma_node(g);
+                        if old != Some(u) {
+                            lemma_first_such(m.tabs(gg), view_but(m, t));
+                            m.lemma_node(gg);
+                            m.lemma_tab(gg, 0);
+                            assert(gg == g);
+                        }
+                        assert(m.info[u].opened_by matches Some((_, OpenedAs::Thread)));
+                        assert(a == u);
+                    }
+                    assert(false);
+                },
+                OpenPlan::Tab(x) => {
+                    assert(x == g);
+                    assert(false);
+                },
+                OpenPlan::Beside(x, _, _) => {
+                    assert(!m.nodes.contains_key(g));
+                    assert(false);
+                },
+                _ => {
+                    assert(false);
+                },
+            }
+        }
+        assert forall|a: PanelId, b: PanelId|
+            #![trigger m2.info[a], m2.info[b]]
+            m2.info.contains_key(a) && m2.info.contains_key(b) && m2.info[a].group
+                == m2.info[b].group && (m2.info[a].opened_by matches Some((_, OpenedAs::Thread)))
+                && (m2.info[b].opened_by matches Some((_, OpenedAs::Thread))) implies a == b by {
+            if a != p && b != p {
+                assert(m2.info.dom().contains(a) && m2.info.dom().contains(b));
+                assert(m.info.contains_key(a) && m.info.contains_key(b));
+                assert(m.info[a].group == m.info[b].group);
+            }
+        }
+    } else {
+        assert(m2.info == m.info);
+    }
 }
 
 /// LT-30, LT-62: which link the open makes. A timeline of the centre without a
@@ -1442,6 +2276,8 @@ pub proof fn lemma_lt62_the_place_is_linked(
                 == m2.info[p].group && g != m.info[t].group,
         m2.panel_region(p) is Centre,
 {
+    lemma_side_lands(m, t, place);
+    lemma_the_place(m, m2, t, facts, place, p, next);
 }
 
 /// LT-19, LT-62, D960: a context that is open is brought forward and nothing
@@ -1469,6 +2305,10 @@ pub proof fn lemma_lt62_an_open_view_is_only_focused(
         m2.links == m.links,
         m2.nodes.dom() == m.nodes.dom(),
 {
+    lemma_jumped_to_is(m, m2, q);
+    m.lemma_panel(q);
+    assert(m.nodes.dom().contains(m.info[q].group));
+    assert(m2.nodes.dom() =~= m.nodes.dom());
 }
 
 /// LT-36, LT-62: one undo takes back a view and what it did. The arrangement on
@@ -1496,6 +2336,23 @@ pub proof fn lemma_lt62_one_undo_takes_back_the_view(
                 && w.now.info[v].facts.role !is Start ==> w2.closed.len() > 0 && w2.closed[0].facts
                 == w.now.info[v].facts,
 {
+    let m = w.now;
+    let t = side_opener(m, from, nav).unwrap();
+    lemma_side_lands(m, t, place);
+    assert forall|v: PanelId| #[trigger]
+        w.now.info.contains_key(v) && !w2.now.info.contains_key(v)
+            && w.now.info[v].facts.role !is Start implies w2.closed.len() > 0 && w2.closed[0].facts
+        == w.now.info[v].facts by {
+        assert(!w2.now.info.dom().contains(v));
+        assert(side_plan(m, t, place) == OpenPlan::Replace(v));
+        let e = close_entry(m, v).unwrap();
+        assert(entry_seq(open_closes(m, side_plan(m, t, place))) == seq![e]);
+        assert(seq![e].drop_last().len() == 0);
+        assert(closed_all(w.closed, seq![e]) == closed_push(
+            closed_all(w.closed, seq![e].drop_last()),
+            e,
+        ));
+    }
 }
 
 /// LT-20, LT-63: the next room takes the place of a view that was held. `m1`
@@ -1529,6 +2386,13 @@ pub proof fn lemma_lt63_the_next_room_takes_its_place(
             &&& m2.focus == m.focus
         }),
 {
+    assert(is_marked(m1, p, nav, OpenedAs::Preview));
+    lemma_held_wf(m, nav, p);
+    lemma_found_held(m, nav, p, facts);
+    lemma_lt20_next_preview_replaces_preview(m1, nav, facts, p);
+    m.lemma_panel(p);
+    assert(m.nodes.dom().contains(m.info[p].group));
+    assert(m2.nodes.dom() =~= m.nodes.dom());
 }
 
 /// LT-63, WF-12: a navigation panel holds one. With `p` held, no other panel
@@ -1541,6 +2405,8 @@ pub proof fn lemma_lt63_one_is_held_at_a_time(m: LayoutModel, nav: PanelId, p: P
         held(m, nav, p).wf(),
         !can_hold(held(m, nav, p), nav, q),
 {
+    lemma_held_wf(m, nav, p);
+    assert(is_marked(held(m, nav, p), p, nav, OpenedAs::Preview));
 }
 
 /// LT-63, D961: "a view whose room goes becomes the navigator's preview when the
@@ -1577,6 +2443,26 @@ pub proof fn lemma_lt63_a_view_whose_room_closed(
             Settled::Held
         }),
 {
+    lemma_a_view_has_a_timeline(m, v, t);
+    assert(m2.info.dom().contains(v) && m2.info.dom().contains(nav) && !m2.info.dom().contains(t));
+    m.lemma_panel(v);
+    m2.lemma_panel(v);
+    m.lemma_panel(t);
+    assert(m.is_group(m.info[v].group));
+    if exists|q: PanelId| q != t && #[trigger] is_marked(m, q, nav, OpenedAs::Preview) {
+        let q = choose|q: PanelId| q != t && #[trigger] is_marked(m, q, nav, OpenedAs::Preview);
+        assert(m2.info.dom().contains(q));
+        assert(is_marked(m2, q, nav, OpenedAs::Preview));
+    } else {
+        assert forall|q: PanelId| !is_marked(m2, q, nav, OpenedAs::Preview) by {
+            if is_marked(m2, q, nav, OpenedAs::Preview) {
+                assert(m2.info.dom().contains(q));
+                if m.info.contains_key(q) {
+                    assert(is_marked(m, q, nav, OpenedAs::Preview));
+                }
+            }
+        }
+    }
 }
 
 /// LT-63, D961: "when it has one, such as the settings that took the room's
@@ -1615,6 +2501,25 @@ pub proof fn lemma_lt63_the_settings_leave_no_view_behind(
         w2.now.info.dom() == w.now.info.dom().remove(t).remove(v).insert(p),
         w2.closed.len() > 0 && w2.closed[0].facts == w.now.info[v].facts,
 {
+    let m = w.now;
+    let m1 = w1.now;
+    lemma_lt20_next_preview_replaces_preview(m, nav, facts, t);
+    assert(m1.info.dom().contains(v) && !m1.info.dom().contains(t) && m1.info.dom().contains(p));
+    assert(is_marked(m1, p, nav, OpenedAs::Preview));
+    assert(s is Closed);
+    // `p` stands in the centre, so the view is not its last panel.
+    m1.lemma_panel(p);
+    m1.lemma_panel(v);
+    m.lemma_panel(t);
+    let g = m1.info[v].group;
+    if last_centre_panel(m1, v) {
+        m1.lemma_root_group_alone(g, m1.info[p].group);
+        let tabs = m1.tabs(g);
+        assert(tabs.contains(p) && tabs.contains(v) && tabs.len() == 1);
+        assert(false);
+    }
+    assert(w2.now.info.dom() =~= m.info.dom().remove(t).remove(v).insert(p));
+    lemma_one_closed(w1.closed, close_entry(m1, v).unwrap());
 }
 
 /// LT-20, LT-63, D615: a next room in the room's place leaves the view as that
@@ -1649,6 +2554,8 @@ pub proof fn lemma_lt63_the_next_room_keeps_the_view(
         w2 == w1,
         is_marked(w2.now, v, p, OpenedAs::Thread),
 {
+    lemma_lt20_next_preview_replaces_preview(w.now, nav, facts, t);
+    assert(w1.now.info.dom().contains(v));
 }
 
 /// LT-63: whatever took the room away, to settle its view leaves no view without
@@ -1670,6 +2577,11 @@ pub proof fn lemma_lt63_no_view_is_left_without_its_room(
     ensures
         w2.now.info.contains_key(view) ==> w2.now.info[view].opened_by is Some,
 {
+    if s is Closed {
+        assert(!w2.now.info.dom().contains(view)) by {
+            w.now.lemma_panel(view);
+        }
+    }
 }
 
 /// LT-4, LT-63: a view that closes with its room is the only panel that leaves.
@@ -1700,6 +2612,30 @@ pub proof fn lemma_lt63_only_the_view_closes(
             ) && w2.now.info[q].facts.role is Start,
         w2.closed.len() > 0 && w2.closed[0].facts == w.now.info[view].facts,
 {
+    let m = w.now;
+    let m2 = w2.now;
+    assert forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && q != view implies m2.info.contains_key(q) && m2.info[q].group
+        == m.info[q].group && m2.info[q].facts == m.info[q].facts && (m2.info[q].opened_by
+        == m.info[q].opened_by || (m.info[q].opened_by matches Some((o, _)) && o == view)) by {
+        assert(m2.info.dom().contains(q));
+        assert(m.mark_ok(q)) by {
+            reveal(LayoutModel::marks_wf);
+        }
+        if let Some((o, _)) = m.info[q].opened_by {
+            if o != view {
+                assert(m2.info.dom().contains(o));
+            }
+        }
+    }
+    assert forall|q: PanelId| #[trigger]
+        m2.info.contains_key(q) && !m.info.contains_key(q) implies last_centre_panel(m, view)
+        && m2.info[q].facts.role is Start by {
+        assert(m2.info.dom().contains(q));
+    }
+    m.lemma_panel(view);
+    assert(!m2.info.dom().contains(view));
+    lemma_one_closed(w.closed, close_entry(m, view).unwrap());
 }
 
 /// LT-36, LT-63, D961: "the room and its view go in one step: one undo brings
@@ -1738,6 +2674,18 @@ pub proof fn lemma_lt63_one_undo_brings_back_the_room_and_its_view(
         w.undo.len() < super::UNDO_MAX ==> w3.undo == w.undo,
         w3.redo == seq![w2.now],
 {
+    lemma_a_view_has_a_timeline(w.now, v, t);
+    assert(w2.undo == w1.undo && w2.redo == w1.redo);
+    let e = w.now;
+    let (f, inv) = choose|f: spec_fn(NodeId) -> NodeId, inv: spec_fn(NodeId) -> NodeId| #[trigger]
+        renames(e, f, inv) && w3.now == rename(e, f, inv);
+    assert(w3.now.info.dom() =~= w.now.info.dom());
+    assert(push_bounded(w.undo, w.now).drop_last() =~= if w.undo.len() >= super::UNDO_MAX {
+        w.undo.remove(0)
+    } else {
+        w.undo
+    });
+    assert(w3.redo =~= seq![w2.now]);
 }
 
 /// LT-64, D961: "from a person, back brings the members again in the person's
@@ -1800,6 +2748,55 @@ pub proof fn lemma_lt64_back_from_a_person_brings_the_members(
             &&& w3.now.info[t] == m.info[t]
         }),
 {
+    let m = w.now;
+    let m1 = w1.now;
+    let m2 = w2.now;
+    let m3 = w3.now;
+    let members = m.info[v].facts;
+    let g = m.info[v].group;
+    let i = m.tabs(g).index_of(v);
+    lemma_a_view_has_a_timeline(m, v, t);
+    m.lemma_panel(v);
+    m.lemma_panel(t);
+    assert(m.mark_ok(t)) by {
+        reveal(LayoutModel::marks_wf);
+    }
+    lemma_view_after_view(m, m1, t, person, place, v, b, w.next_panel);
+    assert(members.context != person.context);
+    assert(w1.jumps[w1.jump_at - 2] == members);
+    assert(w1.jumps[w1.jump_at - 1] == person);
+    assert(w1.jump_at == w1.jumps.len());
+    lemma_focused_in_front(m1);
+    assert(jump_to(w1, true) == Some((w1.jump_at - 1) as nat));
+    assert forall|q: PanelId| #[trigger] m1.info.contains_key(q) implies m1.info[q].facts.context
+        != members.context by {
+        assert(m1.info.dom().contains(q));
+        if q != b {
+            assert(m.info.contains_key(q));
+        }
+    }
+    lemma_none_found(m1, members.context);
+    assert(side_opener(m1, b, nav) == Some(t));
+    lemma_view_after_view(m1, m2, t, members, SidePlace::Beside, b, c, w1.next_panel);
+    assert forall|q: PanelId| #[trigger] m2.info.contains_key(q) implies m2.info[q].facts.context
+        != person.context by {
+        assert(m2.info.dom().contains(q));
+        if q != c {
+            assert(m1.info.dom().contains(q));
+            assert(m1.info.contains_key(q));
+            assert(q != b);
+            assert(m.info.contains_key(q));
+            lemma_found_none(m, person.context);
+        }
+    }
+    lemma_none_found(m2, person.context);
+    assert(jump_to(w2, false) == Some(w1.jump_at));
+    assert(side_opener(m2, c, nav) == Some(t));
+    lemma_view_after_view(m2, m3, t, person, SidePlace::Beside, c, d, w2.next_panel);
+    assert(m2.info.dom() =~= m.info.dom().remove(v).insert(c));
+    assert(m3.info.dom() =~= m.info.dom().remove(v).insert(d));
+    assert(m2.tabs(g) =~= m.tabs(g).update(i, c));
+    assert(m3.tabs(g) =~= m.tabs(g).update(i, d));
 }
 
 /// LT-35, LT-64: an entry that is open is focused as `jump` focuses it. A
@@ -1818,6 +2815,12 @@ pub proof fn lemma_lt64_an_open_entry_is_focused_as_by_a_jump(
     ensures
         jump_beside_contract(w, w2, back, nav, p) <==> jump_contract(w, w2, back, p),
 {
+    let e = jump_entry(w, back).unwrap();
+    let q = found(w.now, e.context).unwrap();
+    lemma_opener_lives(w.now, w.now.focused_panel(), nav);
+    if jump_focus_post(w.now, w2.now, q) && w.now.info.contains_key(q) {
+        lemma_jumped_to_is(w.now, w2.now, q);
+    }
 }
 
 /// LT-64, D961: "only a room that back leads to takes the preview's place". The
@@ -1849,6 +2852,16 @@ pub proof fn lemma_lt64_no_preview_gives_way(
             is_marked(w.now, q, n, OpenedAs::Preview) && w.now.info[q].facts.role !is Start
                 ==> w2.now.info.contains_key(q) && w2.now.info[q].group == w.now.info[q].group,
 {
+    let e = jump_entry(w, back).unwrap();
+    lemma_lt62_only_a_view_that_was_not_kept_leaves(
+        w.now,
+        w2.now,
+        t,
+        e,
+        SidePlace::Beside,
+        p,
+        w.next_panel,
+    );
 }
 
 /// LT-60, LT-64: the entry named is the one gone to, whichever of the two jumps
@@ -1867,6 +2880,729 @@ pub proof fn lemma_lt64_the_target_is_where_a_jump_leads(
         jump_entry(w, back) matches Some(e) && w2.now.focused_panel() == p
             && w2.now.info[p].facts.context == e.context && w2.jumps[w2.jump_at - 1] == e,
 {
+    let e = jump_entry(w, back).unwrap();
+    if let Some(t) = jump_opener(w.now, nav) {
+        if jump_beside_contract(w, w2, back, nav, p) {
+            if let Some(q) = found(w.now, e.context) {
+                lemma_jumped_to_is(w.now, w2.now, q);
+            }
+        }
+    }
+}
+
+/// The view of timeline `t`, where LT-16 lets an open for `t` land, is what the
+/// next view replaces, whatever `place` says.
+proof fn lemma_own_view(m: LayoutModel, t: PanelId, u: PanelId, place: SidePlace)
+    requires
+        m.core(),
+        is_marked(m, u, t, OpenedAs::Thread),
+        u != t,
+        allowed_region(m, t, m.panel_region(u)),
+    ensures
+        side_plan(m, t, place) == OpenPlan::Replace(u),
+{
+    let c = choose|x: PanelId| is_marked(m, x, t, OpenedAs::Thread);
+    assert(is_marked(m, c, t, OpenedAs::Thread));
+    assert(c == u) by {
+        reveal(LayoutModel::marks_unique);
+        assert(m.info[c].opened_by == m.info[u].opened_by);
+    }
+}
+
+/// The mark of a view names a live timeline (WF-12).
+proof fn lemma_a_view_has_a_timeline(m: LayoutModel, v: PanelId, t: PanelId)
+    requires
+        m.wf(),
+        is_marked(m, v, t, OpenedAs::Thread),
+    ensures
+        is_timeline(m, t),
+{
+    assert(m.mark_ok(v)) by {
+        reveal(LayoutModel::marks_wf);
+    }
+}
+
+/// A target link of `t` in the arrangement is the one [`link_target`] gives, and
+/// it names another group than `t`'s own.
+proof fn lemma_place(m: LayoutModel, t: PanelId, g: NodeId)
+    requires
+        m.wf(),
+        m.links.contains(Link::Target { from: t, to: g }),
+    ensures
+        link_target(m, t) == Some(g),
+        m.is_group(g),
+        m.info[t].group != g,
+        m.info.contains_key(t),
+{
+    lemma_links_ok(m);
+    assert(m.link_ok(Link::Target { from: t, to: g }));
+    let c = choose|x: NodeId| m.links.contains(Link::Target { from: t, to: x });
+    assert(m.links.contains(Link::Target { from: t, to: c }));
+    assert(c == g) by {
+        reveal(target_unique);
+    }
+}
+
+/// A panel has one target link (WF-11).
+proof fn lemma_only_place(m: LayoutModel, t: PanelId)
+    requires
+        m.core(),
+        link_target(m, t) is Some,
+    ensures
+        forall|g: NodeId| #[trigger]
+            m.links.contains(Link::Target { from: t, to: g }) <==> link_target(m, t) == Some(g),
+{
+    reveal(target_unique);
+    let c = link_target(m, t).unwrap();
+    assert(m.links.contains(Link::Target { from: t, to: c }));
+}
+
+/// The default target of a timeline is another group of the centre, or a new one
+/// beside the centre's only group.
+proof fn lemma_side_default(m: LayoutModel, t: PanelId)
+    requires
+        m.wf(),
+        is_timeline(m, t),
+    ensures
+        match default_target(m, t) {
+            OpenTarget::Group(g) => m.is_group(g) && m.nodes[g].region is Centre && g
+                != m.info[t].group,
+            OpenTarget::RightOf(g) => g == m.info[t].group && m.panel_region(t) is Centre
+                && alone_in_region(m, g) && m.nodes[g].parent is None,
+        },
+{
+    m.lemma_panel(t);
+    if m.panel_region(t) is Centre {
+        lemma_default_target_of_a_timeline(m, t);
+    } else {
+        m.lemma_roots();
+        lemma_edge_leaf_is_a_group(m, m.roots[Region::Centre], false);
+        lemma_first_such(
+            m.mru,
+            pick_pred(m.nodes, Some(Region::Centre), Some(m.info[t].group), false),
+        );
+    }
+}
+
+/// [`side_target`] names a live group where LT-16 lets the view land. A new group
+/// is asked for only from the centre's only group.
+proof fn lemma_side_target(m: LayoutModel, t: PanelId, place: SidePlace)
+    requires
+        m.wf(),
+        is_timeline(m, t),
+    ensures
+        match side_target(m, t, place) {
+            OpenTarget::Group(g) => m.is_group(g) && allowed_region(m, t, m.nodes[g].region) && (
+            if place is OwnGroup && m.panel_region(t) is Centre {
+                g == m.info[t].group
+            } else {
+                g != m.info[t].group
+            }),
+            OpenTarget::RightOf(g) => g == m.info[t].group && m.panel_region(t) is Centre
+                && alone_in_region(m, g) && m.nodes[g].parent is None && link_target(m, t) is None
+                && place is Beside,
+        },
+{
+    lemma_side_default(m, t);
+    m.lemma_panel(t);
+    if place is OwnGroup && m.panel_region(t) is Centre {
+    } else if link_target(m, t) is Some {
+        let g = link_target(m, t).unwrap();
+        assert(m.links.contains(Link::Target { from: t, to: g }));
+        lemma_place(m, t, g);
+    } else {
+        lemma_first_such(m.mru, holds_thread(m, m.info[t].group));
+    }
+}
+
+/// [`side_plan`] can be carried out, and never replaces the timeline itself.
+proof fn lemma_side_lands(m: LayoutModel, t: PanelId, place: SidePlace)
+    requires
+        m.wf(),
+        is_timeline(m, t),
+    ensures
+        plan_lands(m, t, side_plan(m, t, place)),
+        side_plan(m, t, place) != OpenPlan::Replace(t),
+        side_plan(m, t, place) matches OpenPlan::Beside(g, _, _) ==> g == m.info[t].group
+            && m.panel_region(t) is Centre && alone_in_region(m, g) && m.nodes[g].parent is None
+            && link_target(m, t) is None && place is Beside,
+        creates(side_plan(m, t, place)),
+{
+    lemma_side_target(m, t, place);
+    if let OpenTarget::Group(g) = side_target(m, t, place) {
+        lemma_first_such(m.tabs(g), view_but(m, t));
+        m.lemma_node(g);
+        m.lemma_tab(g, 0);
+        lemma_no_start_beside(m, t);
+        if let Some(v) = first_such(m.tabs(g), view_but(m, t)) {
+            let i = choose|i: int| 0 <= i < m.tabs(g).len() && m.tabs(g)[i] == v;
+            m.lemma_tab(g, i);
+            assert(m.info[v].group == g);
+        }
+    } else {
+        m.lemma_panel(t);
+    }
+    let old = marked_by(m, t, OpenedAs::Thread);
+    if old is Some {
+        assert(is_marked(m, old.unwrap(), t, OpenedAs::Thread));
+    }
+}
+
+/// The group of a timeline holds no start panel (WF-10).
+proof fn lemma_no_start_beside(m: LayoutModel, t: PanelId)
+    requires
+        m.wf(),
+        is_timeline(m, t),
+    ensures
+        !replaces_start(m, m.info[t].group),
+        m.is_group(m.info[t].group),
+        m.tabs(m.info[t].group).contains(t),
+{
+    let g = m.info[t].group;
+    m.lemma_panel(t);
+    m.lemma_node(g);
+    m.lemma_tab(g, 0);
+    m.lemma_panel(m.tabs(g)[0]);
+}
+
+/// What [`side_plan`] replaces is a start panel or a timeline's view.
+proof fn lemma_side_replaces(m: LayoutModel, t: PanelId, place: SidePlace)
+    requires
+        m.wf(),
+        is_timeline(m, t),
+    ensures
+        side_plan(m, t, place) matches OpenPlan::Replace(u) ==> m.info.contains_key(u) && (
+        m.info[u].facts.role is Start || (m.info[u].opened_by matches Some((_, OpenedAs::Thread)))),
+{
+    lemma_side_target(m, t, place);
+    if let OpenTarget::Group(g) = side_target(m, t, place) {
+        lemma_first_such(m.tabs(g), view_but(m, t));
+        m.lemma_node(g);
+        m.lemma_tab(g, 0);
+    }
+}
+
+/// Where the target group holds a view, the open puts `p` in its place.
+proof fn lemma_view_replaced(
+    m: LayoutModel,
+    m2: LayoutModel,
+    t: PanelId,
+    facts: PanelFacts,
+    place: SidePlace,
+    g: NodeId,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        is_timeline(m, t),
+        side_target(m, t, place) == OpenTarget::Group(g),
+        forall|u: PanelId| !is_marked(m, u, t, OpenedAs::Thread),
+        found(m, facts.context) is None,
+        open_side_post(m, m2, t, facts, place, p, next),
+        m.is_group(g),
+        first_such(m.tabs(g), view_but(m, t)) is Some,
+    ensures
+        view_replaced(m, m2, t, g, first_such(m.tabs(g), view_but(m, t)).unwrap(), p),
+{
+    let marked = view_but(m, t);
+    lemma_first_such(m.tabs(g), marked);
+    let v = first_such(m.tabs(g), marked).unwrap();
+    let i = choose|i: int|
+        0 <= i < m.tabs(g).len() && m.tabs(g)[i] == v && marked(v) && forall|j: int|
+            0 <= j < i ==> !marked(#[trigger] m.tabs(g)[j]);
+    m.lemma_node(g);
+    m.lemma_tab(g, i);
+    assert(m.tabs(g).index_of(v) == i);
+    assert forall|k: int| 0 <= k < i implies #[trigger] m.tabs(g)[k] == t || !(m.info[m.tabs(
+        g,
+    )[k]].opened_by matches Some((_, OpenedAs::Thread))) by {
+        m.lemma_tab(g, k);
+        assert(!marked(m.tabs(g)[k]));
+    }
+    assert(m.nodes.dom().contains(g));
+    assert(m2.nodes.dom() =~= m.nodes.dom());
+}
+
+/// With no view in `t`'s own group but `t`, the plan is a tab there.
+proof fn lemma_own_tabs(m: LayoutModel, t: PanelId)
+    requires
+        m.wf(),
+        is_timeline(m, t),
+        m.panel_region(t) is Centre,
+        forall|u: PanelId| !is_marked(m, u, t, OpenedAs::Thread),
+        forall|q: PanelId| #[trigger]
+            m.info.contains_key(q) && m.info[q].group == m.info[t].group && q != t ==> !(
+            m.info[q].opened_by matches Some((_, OpenedAs::Thread))),
+    ensures
+        side_plan(m, t, SidePlace::OwnGroup) == OpenPlan::Tab(m.info[t].group),
+        own_tab_plan(m, t, true) == OpenPlan::Tab(m.info[t].group),
+{
+    let g = m.info[t].group;
+    lemma_no_start_beside(m, t);
+    lemma_first_such(m.tabs(g), view_but(m, t));
+    assert forall|k: int| 0 <= k < m.tabs(g).len() implies !view_but(m, t)(
+        #[trigger] m.tabs(g)[k],
+    ) by {
+        m.lemma_tab(g, k);
+    }
+}
+
+/// A view that lands in the timeline's own group makes no link (LT-30).
+proof fn lemma_no_link_in_own_group(
+    m: LayoutModel,
+    m2: LayoutModel,
+    t: PanelId,
+    facts: PanelFacts,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        is_timeline(m, t),
+        m.panel_region(t) is Centre,
+        found(m, facts.context) is None,
+        forall|u: PanelId| !is_marked(m, u, t, OpenedAs::Thread),
+        open_side_post(m, m2, t, facts, SidePlace::OwnGroup, p, next),
+    ensures
+        forall|l: Link| #[trigger] m2.links.contains(l) ==> m.links.contains(l),
+        m2.info[p].group == m.info[t].group,
+{
+    lemma_side_lands(m, t, SidePlace::OwnGroup);
+    let g = m.info[t].group;
+    lemma_no_start_beside(m, t);
+    lemma_first_such(m.tabs(g), view_but(m, t));
+    if let Some(v) = first_such(m.tabs(g), view_but(m, t)) {
+        let i = choose|i: int| 0 <= i < m.tabs(g).len() && m.tabs(g)[i] == v;
+        m.lemma_tab(g, i);
+        assert(m.info[v].group == g);
+    }
+    assert forall|l: Link| #[trigger] m2.links.contains(l) implies m.links.contains(l) by {
+        let l1 = choose|l1: Link|
+            m.links.contains(l1) && #[trigger] repaired_link(m2, l1, None, None, false) == Some(l);
+        assert(l1 == l);
+    }
+}
+
+/// The thread place `t` has stays its thread place.
+proof fn lemma_kept_links(
+    m: LayoutModel,
+    m2: LayoutModel,
+    t: PanelId,
+    facts: PanelFacts,
+    place: SidePlace,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        is_timeline(m, t),
+        link_target(m, t) is Some,
+        found(m, facts.context) is None,
+        open_side_post(m, m2, t, facts, place, p, next),
+    ensures
+        m2.links.contains(Link::Target { from: t, to: link_target(m, t).unwrap() }),
+        m2.is_group(link_target(m, t).unwrap()),
+        m2.nodes[link_target(m, t).unwrap()].region == m.nodes[link_target(m, t).unwrap()].region,
+        target_unique(m2.links) ==> link_target(m2, t) == link_target(m, t),
+{
+    let g = link_target(m, t).unwrap();
+    let l = Link::Target { from: t, to: g };
+    assert(m.links.contains(l));
+    lemma_place(m, t, g);
+    lemma_side_lands(m, t, place);
+    m.lemma_panel(t);
+    assert(m2.info.dom().contains(t));
+    assert(repaired_link(m2, l, None, None, false) == Some(l));
+    assert(repaired_links(m2, m.links, None, None, false).contains(l));
+    let c = choose|x: NodeId| m2.links.contains(Link::Target { from: t, to: x });
+    assert(m2.links.contains(Link::Target { from: t, to: c }));
+    if target_unique(m2.links) {
+        reveal(target_unique);
+    }
+}
+
+/// A timeline without a thread place gets one exactly where the view lands in
+/// another group than its own, and only in the centre.
+proof fn lemma_the_place(
+    m: LayoutModel,
+    m2: LayoutModel,
+    t: PanelId,
+    facts: PanelFacts,
+    place: SidePlace,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        is_timeline(m, t),
+        no_place(m, t),
+        found(m, facts.context) is None,
+        open_side_post(m, m2, t, facts, place, p, next),
+    ensures
+        forall|g: NodeId| #[trigger]
+            m2.links.contains(Link::Target { from: t, to: g }) <==> m.panel_region(t) is Centre && g
+                == m2.info[p].group && g != m.info[t].group,
+{
+    lemma_side_lands(m, t, place);
+    m.lemma_panel(t);
+    let h = m2.info[p].group;
+    let kept = repaired_links(m2, m.links, None, None, false);
+    assert forall|l: Link| #[trigger] kept.contains(l) implies m.links.contains(l) by {
+        let l1 = choose|l1: Link|
+            m.links.contains(l1) && #[trigger] repaired_link(m2, l1, None, None, false) == Some(l);
+        assert(l1 == l);
+    }
+    assert(link_target(m, t) is None);
+}
+
+/// Holding a view keeps the arrangement well formed (LT-1).
+proof fn lemma_held_wf(m: LayoutModel, nav: PanelId, p: PanelId)
+    requires
+        m.wf(),
+        can_hold(m, nav, p),
+    ensures
+        held(m, nav, p).wf(),
+        mark_fits(m, p, Some((nav, OpenedAs::Preview))),
+{
+    let mark = Some((nav, OpenedAs::Preview));
+    assert forall|x: PanelId| #[trigger]
+        m.info.contains_key(x) && x != p implies m.info[x].opened_by != mark by {
+        assert(!is_marked(m, x, nav, OpenedAs::Preview));
+    }
+    lemma_set_mark_core(m, held(m, nav, p), p, mark);
+    lemma_set_mark_rest(m, held(m, nav, p), p, mark);
+}
+
+/// A context that no panel shows is not found.
+proof fn lemma_none_found(m1: LayoutModel, key: ContextKey)
+    requires
+        m1.wf(),
+        forall|q: PanelId| #[trigger] m1.info.contains_key(q) ==> m1.info[q].facts.context != key,
+    ensures
+        found(m1, key) is None,
+{
+    lemma_first_such(m1.mru, holds(m1, key));
+    assert forall|g: NodeId| !(#[trigger] holds(m1, key)(g)) by {
+        lemma_first_such(m1.tabs(g), shows(m1, key));
+    }
+    assert forall|x: PanelId| !least_showing(m1, key, x) by {}
+}
+
+/// Holding a view opens no context.
+proof fn lemma_found_held(m: LayoutModel, nav: PanelId, p: PanelId, facts: PanelFacts)
+    requires
+        m.wf(),
+        can_hold(m, nav, p),
+        found(m, facts.context) is None,
+    ensures
+        found(held(m, nav, p), facts.context) is None,
+{
+    lemma_found_none(m, facts.context);
+    lemma_held_wf(m, nav, p);
+    let m1 = held(m, nav, p);
+    assert forall|q: PanelId| #[trigger] m1.info.contains_key(q) implies m1.info[q].facts.context
+        != facts.context by {
+        assert(m.info.contains_key(q));
+    }
+    lemma_none_found(m1, facts.context);
+}
+
+/// The closed list after one panel closed has its entry in front.
+proof fn lemma_one_closed(closed: Seq<ClosedPanel>, e: ClosedPanel)
+    ensures
+        closed_all(closed, seq![e]).len() > 0,
+        closed_all(closed, seq![e])[0] == e,
+{
+    assert(seq![e].drop_last().len() == 0);
+    assert(closed_all(closed, seq![e]) == closed_push(closed_all(closed, seq![e].drop_last()), e));
+}
+
+/// The view `u` of `t`, in the centre, gives way to `p`, and `t` is as it was.
+proof fn lemma_view_after_view(
+    m: LayoutModel,
+    m2: LayoutModel,
+    t: PanelId,
+    facts: PanelFacts,
+    place: SidePlace,
+    u: PanelId,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        is_marked(m, u, t, OpenedAs::Thread),
+        u != t,
+        m.panel_region(u) is Centre,
+        m.info[t].opened_by matches Some((o, k)) ==> k is Preview && o != u,
+        found(m, facts.context) is None,
+        open_side_post(m, m2, t, facts, place, p, next),
+    ensures
+        m2.info.dom() == m.info.dom().remove(u).insert(p),
+        m2.info[p].group == m.info[u].group,
+        p != u,
+        !m.info.contains_key(p),
+        m2.tabs(m.info[u].group) == m.tabs(m.info[u].group).update(
+            m.tabs(m.info[u].group).index_of(u),
+            p,
+        ),
+        m2.tabs(m.info[u].group).index_of(p) == m.tabs(m.info[u].group).index_of(u),
+        m2.focused_panel() == p,
+        is_marked(m2, p, t, OpenedAs::Thread),
+        m2.info[p].facts == facts,
+        m2.panel_region(p) is Centre,
+        m2.info[t] == m.info[t],
+        m2.info.contains_key(t),
+        p != t,
+        forall|q: PanelId| #[trigger]
+            m2.info.contains_key(q) && q != p ==> m.info.contains_key(q) && m2.info[q].facts
+                == m.info[q].facts,
+{
+    lemma_a_view_has_a_timeline(m, u, t);
+    lemma_lt62_a_view_takes_the_place_of_the_one_before(m, m2, t, facts, place, u, p, next);
+    lemma_own_view(m, t, u, place);
+    assert(m2.info.dom().contains(t) && m.info.dom().contains(t));
+    assert(m.mark_ok(t)) by {
+        reveal(LayoutModel::marks_wf);
+    }
+    if let Some((o, _)) = m.info[t].opened_by {
+        assert(m2.info.dom().contains(o));
+    }
+    m.lemma_panel(u);
+    let g = m.info[u].group;
+    m.lemma_node(g);
+    m2.lemma_node(g);
+    let i = m.tabs(g).index_of(u);
+    assert(m.tabs(g)[i] == u);
+    assert(m2.tabs(g)[i] == p);
+    assert(m2.tabs(g).no_duplicates());
+    assert(m2.info[t] == m.info[t]);
+    assert forall|q: PanelId| #[trigger]
+        m2.info.contains_key(q) && q != p implies m.info.contains_key(q) && m2.info[q].facts
+        == m.info[q].facts by {
+        assert(m2.info.dom().contains(q));
+    }
+}
+
+/// The context of the focused panel is in front.
+proof fn lemma_focused_in_front(m: LayoutModel)
+    requires
+        m.wf(),
+    ensures
+        in_front(m, m.info[m.focused_panel()].facts.context),
+{
+    assert(m.is_group(m.focus));
+}
+
+/// The timeline of [`side_opener`] is live.
+proof fn lemma_opener_lives(m: LayoutModel, from: PanelId, nav: Option<PanelId>)
+    requires
+        m.wf(),
+    ensures
+        side_opener(m, from, nav) matches Some(t) ==> is_timeline(m, t),
+{
+    reveal(LayoutModel::marks_wf);
+    let pred = fronts_a_timeline(m);
+    lemma_first_such(m.mru, pred);
+    if m.info.contains_key(from) {
+        assert(m.mark_ok(from));
+    }
+    if let Some(g) = first_such(m.mru, pred) {
+        m.lemma_node(g);
+        m.lemma_tab(g, m.nodes[g].kind->active as int);
+        assert(m.mark_ok(front(m, g)));
+    }
+}
+
+/// What `open_side` leaves shows the context and has the focus.
+proof fn lemma_open_side_shows(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    from: PanelId,
+    nav: Option<PanelId>,
+    facts: PanelFacts,
+    place: SidePlace,
+    p: PanelId,
+)
+    requires
+        w.now.wf(),
+        open_side_contract(w, w2, from, nav, facts, place, p),
+    ensures
+        w2.now.info.contains_key(p),
+        w2.now.info[p].facts.context == facts.context,
+        w2.now.focused_panel() == p,
+{
+    let t = side_opener(w.now, from, nav).unwrap();
+    lemma_side_lands(w.now, t, place);
+    if let Some(q) = found(w.now, facts.context) {
+        lemma_jumped_to_is(w.now, w2.now, q);
+    }
+}
+
+/// The refusals of an open for timeline `t`, in literal terms.
+proof fn lemma_side_err(
+    m: LayoutModel,
+    t: PanelId,
+    facts: PanelFacts,
+    place: SidePlace,
+    next: nat,
+    e: EditError,
+)
+    requires
+        m.wf(),
+        is_timeline(m, t),
+        side_err(m, t, facts, place, next, e),
+    ensures
+        e is Exhausted || e is Full,
+        e is Exhausted <==> next == u64::MAX,
+        found(m, facts.context) is None,
+        e is Full ==> place is Beside && needs_a_group(m, t),
+{
+    lemma_side_lands(m, t, place);
+    m.lemma_panel(t);
+    m.lemma_node(m.info[t].group);
+    assert forall|u: PanelId|
+        is_marked(m, u, t, OpenedAs::Thread) && u != t && m.panel_region(
+            u,
+        ) is Centre implies side_plan(m, t, place) is Replace by {
+        lemma_own_view(m, t, u, place);
+    }
+}
+
+/// The refusals of `open_side`, in literal terms.
+proof fn lemma_open_side_refused(
+    m: LayoutModel,
+    from: PanelId,
+    nav: Option<PanelId>,
+    facts: PanelFacts,
+    place: SidePlace,
+    next: nat,
+    e: EditError,
+)
+    requires
+        m.wf(),
+        open_side_err(m, from, nav, facts, place, next, e),
+    ensures
+        e is Stale || e is StartPanel || e is NotNavigation || e is Exhausted || e is Full,
+        e is Exhausted ==> next == u64::MAX && found(m, facts.context) is None,
+        e is Full ==> place is Beside && needs_a_group(m, side_opener(m, from, nav).unwrap()),
+{
+    lemma_opener_lives(m, from, nav);
+    if m.info.contains_key(from) && facts.role !is Start {
+        if let Some(t) = side_opener(m, from, nav) {
+            lemma_side_err(m, t, facts, place, next, e);
+        }
+    }
+}
+
+/// What `jump_beside` leaves shows the entry and has the focus.
+proof fn lemma_jump_beside_shows(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    back: bool,
+    nav: Option<PanelId>,
+    p: PanelId,
+)
+    requires
+        w.wf(),
+        jump_beside_contract(w, w2, back, nav, p),
+    ensures
+        jump_entry(w, back) matches Some(e) && w2.now.info.contains_key(p)
+            && w2.now.info[p].facts.context == e.context && w2.now.focused_panel() == p,
+{
+    let m = w.now;
+    let e = jump_entry(w, back).unwrap();
+    if let Some(t) = jump_opener(m, nav) {
+        lemma_side_lands(m, t, SidePlace::Beside);
+        if let Some(q) = found(m, e.context) {
+            lemma_jumped_to_is(m, w2.now, q);
+        }
+    } else if let Some(q) = found(m, e.context) {
+        lemma_jumped_to_is(m, w2.now, q);
+    }
+}
+
+/// The refusals of `jump_beside`, in literal terms.
+proof fn lemma_jump_beside_refused(
+    w: WorkspaceModel,
+    back: bool,
+    nav: Option<PanelId>,
+    e: EditError,
+)
+    requires
+        w.wf(),
+        jump_beside_err(w, back, nav, e),
+        w.next_panel <= u64::MAX,
+    ensures
+        e is Exhausted || e is Full,
+        e is Exhausted <==> w.next_panel == u64::MAX,
+        jump_entry(w, back) matches Some(f) && found(w.now, f.context) is None,
+        e is Full ==> (jump_opener(w.now, nav) matches Some(t) && needs_a_group(w.now, t)),
+{
+    let f = jump_entry(w, back).unwrap();
+    lemma_opener_lives(w.now, w.now.focused_panel(), nav);
+    if let Some(t) = jump_opener(w.now, nav) {
+        lemma_side_err(w.now, t, f, SidePlace::Beside, w.next_panel, e);
+    }
+}
+
+/// A jump that brings a view leaves the jump list and the position it set.
+proof fn lemma_jump_beside_keeps_the_list(
+    w: WorkspaceModel,
+    m2: LayoutModel,
+    back: bool,
+    t: PanelId,
+    p: PanelId,
+)
+    requires
+        w.wf(),
+        jump_entry(w, back) is Some,
+        open_side_post(
+            w.now,
+            m2,
+            t,
+            jump_entry(w, back).unwrap(),
+            SidePlace::Beside,
+            p,
+            w.next_panel,
+        ),
+        is_timeline(w.now, t),
+    ensures
+        ({
+            let at = jump_to(w, back).unwrap();
+            let e = w.jumps[at - 1];
+            let w2 = jumped(
+                w,
+                m2,
+                at,
+                found(w.now, e.context) is None,
+                side_closes(w.now, t, e, SidePlace::Beside),
+            );
+            w2.jumps == w.jumps && w2.jump_at == at && w2.now == m2
+        }),
+{
+    let e = jump_entry(w, back).unwrap();
+    lemma_side_lands(w.now, t, SidePlace::Beside);
+    if let Some(q) = found(w.now, e.context) {
+        lemma_jumped_to_is(w.now, m2, q);
+    }
+}
+
+/// A context is found exactly when a panel shows it (LT-19).
+proof fn lemma_found_is_open(m: LayoutModel, key: ContextKey)
+    requires
+        m.wf(),
+    ensures
+        found(m, key) is None <==> forall|q: PanelId| #[trigger]
+            m.info.contains_key(q) ==> m.info[q].facts.context != key,
+{
+    if found(m, key) is None {
+        lemma_found_none(m, key);
+    }
+    if forall|q: PanelId| #[trigger] m.info.contains_key(q) ==> m.info[q].facts.context != key {
+        lemma_none_found(m, key);
+    }
 }
 
 } // verus!

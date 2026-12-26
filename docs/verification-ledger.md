@@ -61995,7 +61995,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   tested in `view_tests/room_sidebar.rs`.
 - **Notes**: none.
 
-### 2026-12-25, Workspace and layout tree (one view beside a room), not verified
+### 2026-12-25, Workspace and layout tree (one view beside a room), verified
 
 - **Component and properties**:
   [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
@@ -62004,18 +62004,27 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   is, where it lands and what it does, a view whose room has gone, back
   and forward to a view). Specified and frozen in `7b8b2cb4a`, without
   LT-64; audited; and frozen again as "Freeze the amended spec of one
-  view beside a room". Not proved. No contract that was there changed.
+  view beside a room" (`4596804ea`). Proved on 2026-12-26: all four,
+  with their second statements, the lemmas on the profile and the
+  sidebar, and every other property of the component again. Not proved:
+  none. No contract that was there changed, and the proof changed none
+  of the frozen specification.
 - **Kind**: core (`kyubi-core`).
 - **Versions**: Verus `0.2026.11.22.1ce6a59`,
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
 - **Model and effort**: the specification, `claude-opus-5-6` at a
   reasoning-effort setting of 8, as the verus-specifier (Claude Code
   harness, in a cloud container). D961 was written by the session that
-  launched it, which writes the shell's side.
-- **Size**: `side.rs`: six public functions with stub bodies, 25
-  specification functions and 33 property lemmas, of which most have
-  empty bodies that the prover fills; two lemmas in `profile.rs` and two
-  in `sidebar.rs`.
+  launched it, which writes the shell's side. The bodies and the proof,
+  `claude-opus-5-6` at the same setting, as the verus-prover, in the
+  same harness and container. Nothing was escalated to the specifier,
+  and no other model took part.
+- **Size**: as frozen, `side.rs`: six public functions with stub bodies,
+  25 specification functions and 33 property lemmas, most of them with
+  empty bodies; two lemmas in `profile.rs` and two in `sidebar.rs`. The
+  proof added 1,750 lines there, 43 in `profile.rs` and 46 in
+  `sidebar.rs`: the six bodies, nine private exec functions and 28
+  private lemmas.
 - **Effort**: two sessions, one for each freeze. As frozen the second
   time, 6 verified and 35 errors in `layout::side`, 13 and 2 in
   `layout::sidebar`, and 66 and 1 in `layout::profile`: the stubs and
@@ -62026,31 +62035,47 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `settle_side`, to see that the undo and redo stacks can stay as they
   are. In the first session that changed one statement:
   `..two_views_leave_one` asks that the last arrangement is well formed.
-  In the second it changed none. The copy is no part of the commits, and
-  the proof is the prover's.
-- **Exec bugs a failed proof exposed**: none. No body is written.
+  In the second it changed none. The copy is no part of the commits. The
+  prover took its proofs of the property lemmas, its body of
+  `settle_side` and its helper lemmas over, named and documented the
+  helpers, and wrote the other five bodies and what they need. Runs of
+  the prover, in the container and not on CI, as the session that
+  launched it asked: two of `layout::side` that did not compile (a wrong
+  path in an import, a slip); then one with 81 verified and 0 errors, so
+  no obligation failed; two more of that module after helpers were
+  merged and hints taken out (80 and 79), `layout` with its submodules
+  (1,425 verified, 0 errors, 3 min 40 s), and the whole crate (9,085
+  verified, 0 errors, 8 min 37 s). The build without Verus then failed,
+  on a `use` that was there for Verus only, and clippy asked for two
+  nested `if`s to be merged ([check-ledger.md](check-ledger.md)). With
+  both put right: `layout::side` 80 verified, 0 errors, and the whole
+  crate with `--no-cheating` and `--check-toolchain` 9,086 verified, 0
+  errors. The API scan has no findings. The hints of the property lemmas
+  were not trimmed one by one.
+- **Exec bugs a failed proof exposed**: none; no proof of a body failed.
 - **Second statements**: listed by property in
   [verification.md](verification.md#1-workspace-and-layout-tree), "One
   view beside a room".
-- **Mutants**: planned for the independent mutation pass (D84), which is
-  not run. The specifier put four of the misreadings, (19), (24), (26)
-  and (27), in the specification of the scratch copy, and each failed at
-  the lemmas named here. Slips in the body: (1) `side_opener` reads the
-  focused group only and not the focus history; (2) `open_side` passes
-  `from` and not the timeline to the open, so the mark names a panel
-  that is no timeline; (3) the tab replaced is the active one of the
-  group and not the first view; (4) an open that makes a panel pushes no
-  undo step; (5) `settle_side` focuses the view it holds; (6) `side_of`
-  looks only in the timeline's thread place; (7) `settle_side` pushes an
-  undo step when it closes the view; (8) `jump_beside` leaves the
-  position in the jump list where it was; (9) `jump_target` gives the
-  entry after the position plus one. Misreadings, each applied to the
-  specification function and the body together: (10) LT-61, a thread's
-  panel opens for itself, as it is a timeline: the clause on the mark
-  and `lemma_lt62_from_the_view_as_from_its_room`; (11) LT-61, it goes
-  on to the timeline whose view that timeline is: the clause on the
-  mark; (12) LT-61, a timeline behind another tab counts, or one in a
-  dock: `lemma_lt61_the_timeline_used_last` and
+- **Mutants**: planned, not run by the prover (D84). They are for the
+  independent mutation pass, which is not run. The specifier put four of
+  the misreadings, (19), (24), (26) and (27), in the specification of
+  the scratch copy, and each failed at the lemmas named here. Slips in
+  the body: (1) `side_opener` reads the focused group only and not the
+  focus history; (2) `open_side` passes `from` and not the timeline to
+  the open, so the mark names a panel that is no timeline; (3) the tab
+  replaced is the active one of the group and not the first view; (4) an
+  open that makes a panel pushes no undo step; (5) `settle_side` focuses
+  the view it holds; (6) `side_of` looks only in the timeline's thread
+  place; (7) `settle_side` pushes an undo step when it closes the view;
+  (8) `jump_beside` leaves the position in the jump list where it was;
+  (9) `jump_target` gives the entry after the position plus one.
+  Misreadings, each applied to the specification function and the body
+  together: (10) LT-61, a thread's panel opens for itself, as it is a
+  timeline: the clause on the mark and
+  `lemma_lt62_from_the_view_as_from_its_room`; (11) LT-61, it goes on to
+  the timeline whose view that timeline is: the clause on the mark; (12)
+  LT-61, a timeline behind another tab counts, or one in a dock:
+  `lemma_lt61_the_timeline_used_last` and
   `lemma_lt61_none_without_a_room_in_front`; (13) LT-61, from the
   navigator the timeline used last counts, as from a kept search: the
   clause on the navigator and
@@ -62102,7 +62127,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   ("The test of one view beside a room"), for neither Verus role (D77).
 - **Human help**: none; the owner asked for the mode.
 - **Unsupported features met**: none.
-- **Trusted assumptions added**: none, and none is needed.
+- **Trusted assumptions added**: none.
 - **Spec review**: the first freeze was checked by the specifier against
   D961, D960, D615, D330, D205 and D99, and against the shell's opens as
   they are (`kyubi-ui`'s `workspace.rs`, `members.rs`, `person.rs`,
@@ -62139,10 +62164,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   amended specification was not audited again. Not reviewed by a person;
   the component is not on the high-stakes list.
 - **Upgrade breakage**: none yet.
-- **Left unverified**: the bodies and the lemmas, the prover's; and what
-  verification.md lists under "Not proved" for LT-61 to LT-64.
-- **Notes**: `open_create` takes any plan that lands where LT-16 allows
-  and an opener that is a timeline, so the proof can carry the plan out
-  with it, as `open_thread_tab` does; `jump_beside` needs the same and
-  `commit_at`, and `settle_side` is `set_mark` or `close_op` and a
-  `commit` that neither pushes nor empties redo.
+- **Left unverified**: what verification.md lists under "Not proved" for
+  LT-61 to LT-64.
+- **Notes**: `open_side` and `jump_beside` share `bring_beside_op`,
+  which carries the plan out with `open_create`, as `open_thread_tab`
+  does; `jump_beside` then commits with `commit_at`, and calls `jump`
+  where there is no timeline. `settle_side` is `set_mark` or `close_op`
+  and a `commit` that neither pushes nor empties redo. For this
+  `open_create`, `land_in_op`, `thread_group_op` and three lemmas became
+  visible in the crate. `jump_place` computes the position `jump`
+  computes in its own body, which was left as it is.
