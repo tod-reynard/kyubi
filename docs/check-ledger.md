@@ -7007,3 +7007,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `File::open`, and other words in the row, in this
   entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the lock file of the `tor` workspace, slip
+
+- **Check**: Clippy of the `tor` workspace in `check.yml` on GitHub.
+- **Change under test**: the choice of a browser for links (D900 to
+  D903), before landing.
+- **What failed**: `--locked` refused `tor/Cargo.lock`.
+- **Cause**: `kyubi-platform` got `windows-registry`, and the other
+  workspace that uses the crate has a lock file of its own.
+- **Bug**: none.
+- **Follow-up**: that one package was added to it, in this entry's
+  commit. The first failure of the same run hid it, since the stages
+  stop at one.
+- **Model**: Claude Opus 5.6 in Claude Code.
