@@ -67011,8 +67011,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   repairs `claude-opus-5-6`, at a reasoning-effort setting of 8.
 
 - **Effort**: `playing::clock` and `playing::fetching` together 66
-  verified, 0 errors, at the first run; `playing::clock` once more, 51
-  verified, after a lint asked for another shape of one hint.
+  verified, 0 errors, at the first run; `playing::clock` twice more, 51
+  and then 49 verified, after lints asked for another shape of one hint
+  and one lemma became a loop invariant.
 
 - **Exec bugs a failed proof exposed**: none.
 
@@ -67034,3 +67035,33 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Trusted assumptions added**: none.
 
 - **Spec review**: the audit above; the repairs were not audited again.
+
+### 2026-12-26, Attachment decisions (AT-28, AT-38 beside the player), verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  the lemmas `lemma_cut_chars` and
+  `lemma_at38_a_cut_keeps_the_extension` in `attachment/saved.rs`,
+  re-run after component 168 was merged with the work landing before it.
+  No statement changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, at a reasoning-effort setting
+  of 8, not as a Verus role.
+- **Size**: `#[verifier::spinoff_prover]` on the first; the second's
+  last step became a lemma of its own, `lemma_unreserved_extension`.
+- **Effort**: three runs of the whole crate, two that failed on one
+  lemma each and one that verified.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: none.
+- **Mutants**: none; no contract and no body changed.
+- **Second check**: none.
+- **Human help**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none; no spec changed.
+- **Notes**: each lemma ran out of the default rlimit in the whole
+  crate, the second only once the first had its own solver, though the
+  tree without the player verified (9703, 0 errors). Alone, the first
+  uses 0.2 of the 30 million units it may, and the second used 6.3; in
+  two parts it uses 1.1 and 0.2.
