@@ -130,7 +130,12 @@ fn message_of(draft: &DraftText) -> Option<DraftText> {
     match command.does {
         Does::Message(make) => Some(make(read()?)),
         Does::File => long_message::as_file(read()?, draft).ok(),
-        Does::Rooms(_) | Does::People(_) | Does::Delete | Does::Whois => None,
+        Does::Rooms(_)
+        | Does::People(_)
+        | Does::Delete
+        | Does::Whois
+        | Does::OwnName
+        | Does::OwnPicture => None,
     }
 }
 
@@ -309,6 +314,15 @@ impl Workspace {
                 }
                 Does::Whois => {
                     self.whois(name, (account, room), &given, body, window, cx);
+                    Composed::Command(false)
+                }
+                // These go once the room has the new one.
+                Does::OwnName => {
+                    self.own_name(name, (account, room), &given, body, window, cx);
+                    Composed::Command(false)
+                }
+                Does::OwnPicture => {
+                    self.own_picture(name, (account, room), &given, body, window, cx);
                     Composed::Command(false)
                 }
                 // It goes once messages were found.

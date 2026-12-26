@@ -101,6 +101,8 @@ mod notify;
 mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
+#[path = "../own_member.rs"]
+mod own_member;
 #[path = "../pausing.rs"]
 mod pausing;
 #[path = "../permalink.rs"]

@@ -41,6 +41,10 @@ pub(super) enum Does {
     Delete,
     /// Opens a person's profile.
     Whois,
+    /// Changes the name the user has in this room.
+    OwnName,
+    /// Changes the picture the user has in this room.
+    OwnPicture,
 }
 
 /// A command about rooms.
@@ -71,6 +75,14 @@ pub(super) const ALL: &str = "all";
 pub(super) const TYPE: &str = "type";
 pub(super) const AS: &str = "as";
 pub(super) const CAPTION: &str = "caption";
+
+/// What takes back a name or a picture of this room only.
+const BACK_FLAG: FlagSpec = FlagSpec {
+    long: CLEAR,
+    short: None,
+    takes: FlagTakes::Nothing,
+    help: "Go back to the one your account has everywhere",
+};
 
 /// `--in` of a command about people.
 const IN_FLAG: FlagSpec = FlagSpec {
@@ -282,7 +294,7 @@ fn with_face(given: Parsed, face: &str) -> DraftText {
 }
 
 /// Every command of the composer's own.
-pub(super) static COMMANDS: [OwnCommand; 23] = [
+pub(super) static COMMANDS: [OwnCommand; 25] = [
     OwnCommand {
         spec: message("me", "Say what you are doing", "<what you do>"),
         does: Does::Message(|given| DraftText {
@@ -547,6 +559,24 @@ pub(super) static COMMANDS: [OwnCommand; 23] = [
             ],
         ),
         does: Does::Rooms(RoomCommand::Name),
+    },
+    OwnCommand {
+        spec: setting(
+            "myroomnick",
+            "Change your own name in this room, for everyone in it",
+            "<name>",
+            &[BACK_FLAG],
+        ),
+        does: Does::OwnName,
+    },
+    OwnCommand {
+        spec: CommandSpec {
+            name: "myroomavatar",
+            summary: "Choose your own picture in this room, for everyone in it",
+            flags: &[BACK_FLAG],
+            ..CommandSpec::PLAIN
+        },
+        does: Does::OwnPicture,
     },
 ];
 

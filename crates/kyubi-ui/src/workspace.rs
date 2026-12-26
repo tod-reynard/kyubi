@@ -79,6 +79,7 @@ mod add_account_view;
 mod delete_command;
 mod deleting;
 mod deleting_view;
+mod own_member;
 mod whois;
 pub use add_account::AddSnap;
 #[cfg(test)]

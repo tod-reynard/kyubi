@@ -50,6 +50,7 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, Busy};
 use super::deleting;
 use super::members::{self, Member};
+use super::own_member::{OwnChange, OwnChanged, OwnError, change_own};
 use super::read_only::{HeldBack, ReadOnly};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
 use super::rows::{Keys, RoomKey, UserKey};
@@ -58,6 +59,7 @@ pub use super::steer::{Stop, Stopper, Way, Ways, stopper};
 use crate::log_events;
 use crate::reason::Reason;
 use crate::room::invite_without_history;
+use crate::storage::AcctId;
 
 /// One person in one room, and what the user agreed to about them.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -311,6 +313,18 @@ pub enum ModerationCommand {
         stop: Stop,
         /// Each message's answer.
         answers: mpsc::UnboundedSender<(usize, deleting::Answer)>,
+    },
+    /// Changes the name or the picture this account is shown with in one
+    /// room (D469).
+    Own {
+        /// The room.
+        room: RoomKey,
+        /// What it is to be shown with.
+        change: OwnChange,
+        /// Ends it before it is sent.
+        stop: Stop,
+        /// What came of it.
+        done: oneshot::Sender<Result<OwnChanged, OwnError>>,
     },
     /// What this account may do in a room, as its store has it: for which
     /// acts a menu offers. Asks nobody.
@@ -781,13 +795,25 @@ pub(super) async fn write_state(
     content: &Map<String, Value>,
     tries: &mut Tries,
 ) -> Result<Sent<()>, Failure> {
+    write_state_of(client, room, event_type, "", content, tries).await
+}
+
+/// Writes the state event of the state key `key`, in one try.
+pub(super) async fn write_state_of(
+    client: &Client,
+    room: &Room,
+    event_type: StateEventType,
+    key: &str,
+    content: &Map<String, Value>,
+    tries: &mut Tries,
+) -> Result<Sent<()>, Failure> {
     let raw: Raw<AnyStateEventContent> = Raw::new(content)
         .map_err(|_unwritten| Failure::Refused)?
         .cast_unchecked();
     let request = send_state_event::v3::Request::new_raw(
         room.room_id().to_owned(),
         event_type,
-        String::new(),
+        key.to_owned(),
         raw,
     );
     let request = client.send(request).with_request_config(once());
@@ -804,7 +830,7 @@ pub(super) fn room_of(client: &Client, keys: &Keys, key: RoomKey) -> Result<Room
 }
 
 /// The core's membership of ruma's; `None` for one it does not know.
-fn membership(state: &MembershipState) -> Option<Membership> {
+pub(super) fn membership(state: &MembershipState) -> Option<Membership> {
     match state {
         MembershipState::Join => Some(Membership::Joined),
         MembershipState::Invite => Some(Membership::Invited),
@@ -1232,6 +1258,7 @@ pub async fn run_batch(
 /// The account's moderation: its followed rooms, and what is under way.
 pub struct Moderation {
     client: Client,
+    acct: AcctId,
     keys: Keys,
     read_only: ReadOnly,
     events: mpsc::UnboundedSender<AccountEvent>,
@@ -1245,6 +1272,7 @@ impl Moderation {
     /// Nothing followed and nothing under way.
     pub fn new(
         client: Client,
+        acct: AcctId,
         keys: Keys,
         read_only: ReadOnly,
         events: mpsc::UnboundedSender<AccountEvent>,
@@ -1253,6 +1281,7 @@ impl Moderation {
     ) -> Self {
         Self {
             client,
+            acct,
             keys,
             read_only,
             events,
@@ -1301,6 +1330,22 @@ impl Moderation {
                 let stop = stop.at(&self.turns);
                 self.spawn(async move {
                     deleting::run_batch(&client, &keys, &gate, &batch, stop, &answers).await;
+                });
+            }
+            ModerationCommand::Own {
+                room,
+                change,
+                stop,
+                done,
+            } => {
+                let client = self.client.clone();
+                let keys = self.keys.clone();
+                let gate = self.read_only.clone();
+                let acct = self.acct;
+                let stop = stop.at(&self.turns);
+                self.spawn(async move {
+                    let came = change_own(&client, &keys, &gate, acct, room, change, stop).await;
+                    let _gone = done.send(came);
                 });
             }
             ModerationCommand::Rights { room, done } => {

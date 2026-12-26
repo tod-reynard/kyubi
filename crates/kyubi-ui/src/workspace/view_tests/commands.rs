@@ -25,6 +25,7 @@ use kyubi_matrix::account::membership::{
 };
 use kyubi_matrix::account::mentions::{DraftText, MentionTo, SentAs};
 use kyubi_matrix::account::moderation::{Answer, Batch, Failure, ModerationCommand, Rights};
+use kyubi_matrix::account::own_member::{OwnChange, OwnChanged, OwnError};
 use kyubi_matrix::account::room_admin::{EditAnswer, RoomEdit};
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::reason::Reason;
@@ -39,6 +40,7 @@ use crate::workspace::ActingSnap;
 use crate::workspace::{room_commands_actions as rooms, tasks_actions};
 
 mod deleting;
+mod own_member;
 mod silly;
 mod whois;
 
@@ -67,6 +69,10 @@ struct Asked {
     /// The searches for messages and the deletions, which a test answers.
     searches: Vec<deleting::Searching>,
     deletions: Vec<deleting::Deletion>,
+    /// The changes of the account's own name and picture, and what the next
+    /// is answered.
+    own: Vec<(RoomKey, OwnChange)>,
+    own_refused: bool,
     /// What waits for its answer; `None` where everything is answered at
     /// once.
     late: Option<Vec<Command>>,
@@ -193,6 +199,17 @@ impl Asked {
                     let _answered = answers.send((at, answer));
                     self.changed.push((change.room, change.edit, !dry));
                 }
+            }
+            ModerationCommand::Own {
+                room, change, done, ..
+            } => {
+                self.own.push((room, change));
+                let came = if self.own_refused {
+                    Err(OwnError::NotJoined)
+                } else {
+                    Ok(OwnChanged::Done)
+                };
+                let _answered = done.send(came);
             }
             ModerationCommand::FindMessages { search, stop, told } => {
                 self.searches

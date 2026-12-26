@@ -76,7 +76,7 @@ fn silly_commands_come_with_their_setting(cx: &mut TestAppContext) {
     for on in [false, true] {
         let mut w = Window::new(cx);
         silly(&mut w, on);
-        w.typed("/ta");
+        w.typed("/tab");
         let offered = w.offered();
         assert_eq!(offered.len(), usize::from(on));
         assert!(

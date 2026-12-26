@@ -98,7 +98,9 @@ impl AccountHandle for Moderating {
             }
         }
         match command {
-            ModerationCommand::FindMessages { .. } | ModerationCommand::DeleteMessages { .. } => {}
+            ModerationCommand::Own { .. }
+            | ModerationCommand::FindMessages { .. }
+            | ModerationCommand::DeleteMessages { .. } => {}
             ModerationCommand::Plan { batch, answers, .. } => {
                 for (at, pair) in batch.pairs.iter().enumerate() {
                     let _sent = answers.send((at, judged(batch.act, pair)));
