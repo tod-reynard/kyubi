@@ -158,6 +158,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [157. The message index](#157-the-message-index)
   - [167. What an address says](#167-what-an-address-says)
 - [Order of work](#order-of-work)
+  - [168. The playing process](#168-the-playing-process)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
 - [Proof maintenance](#proof-maintenance)
@@ -293,6 +294,7 @@ attempt, successful or not, is recorded in
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
+| 168 | The playing process | `kyubi-core::playing` | VP-1 to VP-28 | A process that plays a received video or sound is asked something only under a permit of DC-1, first to open its file and then one question at a time; only an answer that fits the open question is believed, with a picture no larger than asked for and at most 256 MiB, or at most ten seconds of sound; it gets only bytes of its file that have arrived, from where it asked, at most 1 MiB at once, and is told of the end only where that is known; anything else ends it for good, and so do ten seconds of work without an answer; of a file that is still being fetched it gets what is there, and nothing more once the whole was found altered, and only one that is whole and has its hash counts as such for anything else; the file is where its sound is, never past what is there ([D841, D851](architecture.md#decision-records)); specified and proved 2026-12-26; VP-1 to VP-18 audited the same day |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -616,7 +618,7 @@ existing one:
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
 | Whether the media viewer reads an image from the account's store, fetches it whole or finds it too large, and which body it accepts | [97. Received files](#97-received-files) | [D301](architecture.md#decision-records), [Q355](open-questions.md#for-the-user) |
-| What `enter` or `o` does on a message: the viewer, the save dialog, its first link or nothing | [97. Received files](#97-received-files), RF-7 | [D301, D570](architecture.md#decision-records) |
+| What `enter` or `o` does on a message: the viewer, the sound in the message, the save dialog, its first link or nothing | [97. Received files](#97-received-files), RF-7 | [D301, D570](architecture.md#decision-records) |
 | The media viewer's zoom after a step or a click, from the scale on screen and the one that fits | [97. Received files](#97-received-files), RF-8 to RF-11 | [D301](architecture.md#decision-records) |
 | Whether the bytes of a received file may be kept in the account's store, saved, opened in another program or sent on, and the `FilePermit`; which reason is given against it | [97. Received files](#97-received-files), RF-12 to RF-17 | [D841, D637, D300](architecture.md#decision-records) |
 | Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
@@ -13970,11 +13972,11 @@ was specified on 2026-12-07 by the verus-specifier, in three submodules
 of `kyubi-core::attachment` (ledger entry "Attachment decisions (the
 processing step)"); the verus-prover proved them the same day, and
 `kyubi-media` calls them since 2026-12-07 (`kyubi_media::process`; the
-re-encode asks the decisions below since 2026-12-22, and the ffmpeg
-routes, built in `kyubi-media` since 2026-12-12, are not given an ffmpeg
-by the account actor yet). They are what `kyubi-media` asks before an
-item reaches the permit: what to do with the item, which parts of an
-image survive a strip, and how its orientation is carried.
+re-encode asks the decisions below since 2026-12-22, and `ffmpeg` is
+always false until FFmpeg's libraries do its work, D852). They are what
+`kyubi-media` asks before an item reaches the permit: what to do with
+the item, which parts of an image survive a strip, and how its
+orientation is carried.
 
 *Sketch (as specified):*
 
@@ -14013,26 +14015,25 @@ pub fn orientation_of_block(bytes: &[u8]) -> (transform: Option<Transform>)
 `inventory` is what `kyubi-media`'s parse of the item as the user gave
 it found, in the type AT-6 reads. `mime` is the sniffed type on AT-1's
 allow-list, or none. `ffmpeg` says whether there is an ffmpeg kyubi may
-run: the one `privacy.attachments.ffmpeg_path` names, or one on `PATH`
-that the user approved ([D51](architecture.md#decision-records)).
+run: none since the user's own was removed on 2026-12-26, until FFmpeg's
+libraries do its work ([D852](architecture.md#decision-records)).
 
 - AT-9. The action. With `privacy.attachments.strip` on, a still JPEG,
   PNG, WebP or GIF image is re-encoded, or stripped by the keep lists
   when original quality is asked for and its parts could be read. An
   animated one is stripped, since re-encoding would lose the animation.
   A HEIC or AVIF image is re-encoded, and an MP4 or QuickTime video
-  stripped, through the user's ffmpeg, where there is one and the
-  account's policy is neither `tor` nor `tor-external`: ffmpeg is a
-  network client of its own, and
-  [Q107](open-questions.md#settled-by-a-test-or-prototype) is open.
-  Audio is stripped of its tags. Nothing is stripped by kyubi's own code
-  whose parse failed, since a strip works on the parts the parse found.
-  Every other item is left as it is: WebM video, documents, archives,
-  plain text, a type without an entry, an image or a video that would
-  need an ffmpeg that may not run, and every item while the setting is
-  off. `lemma_at9_the_action_of_each_type` says this for each of the 17
-  types and for none by name, with no word of the class it falls in
-  (2026-12-22).
+  stripped, through ffmpeg, where there is one and the account's policy
+  is neither `tor` nor `tor-external`: the user's ffmpeg, for which this
+  was written, is a network client of its own (D852 has it looked at
+  again). Audio is stripped of its tags. Nothing is stripped by kyubi's
+  own code whose parse failed, since a strip works on the parts the
+  parse found. Every other item is left as it is: WebM video, documents,
+  archives, plain text, a type without an entry, an image or a video
+  that would need an ffmpeg that may not run, and every item while the
+  setting is off. `lemma_at9_the_action_of_each_type` says this for each
+  of the 17 types and for none by name, with no word of the class it
+  falls in (2026-12-22).
 - AT-10. An item left as it is gets the permit's answer. Its inventory
   is the one the permit will read, so the action says now what AT-6 will
   say: `Refuse` when the parse failed, or when it found something and
@@ -15230,16 +15231,13 @@ where the two differ the permit decides, which fails closed); that the
 inventory it passes is the parse of the item as the user gave it, and
 that a type it has no parser for is reported as parsed, with one finding
 of kind `Unknown` ([Q186](open-questions.md#for-the-user), answered
-2026-12-12, D80); that `animated` and `ffmpeg` are true facts, and that
-the ffmpeg kyubi runs is the one the user configured or approved, under
-the flags
-[privacy-and-security.md](privacy-and-security.md#video-audio-documents-and-archives)
-lists; that it lists every part of a file in the file's order, with the
-marker, type or block facts the file holds, asks the verdict for each
-and for the chunks inside a WebP animation frame, and writes exactly the
-parts `kept_places` names; that the bytes of a kept part hold what its
-name says (a kept APP14 segment's data after `Adobe`, an image block's
-data); that it writes the flags `webp_flags` gives; that it reads the
+2026-12-12, D80); that `animated` and `ffmpeg` are true facts; that it
+lists every part of a file in the file's order, with the marker, type or
+block facts the file holds, asks the verdict for each and for the chunks
+inside a WebP animation frame, and writes exactly the parts
+`kept_places` names; that the bytes of a kept part hold what its name
+says (a kept APP14 segment's data after `Adobe`, an image block's data);
+that it writes the flags `webp_flags` gives; that it reads the
 orientation value from the item's EXIF, applies the transform named to
 the pixels with the `image` crate (EX-3), and inserts the block where
 the format's reader will find it; that the re-parse leaves out of the
@@ -15294,9 +15292,9 @@ the resampling filter, which no function decides; the JPEG quality,
 which is the setting's since D85 and which no function decides, and what
 is passed when it could not be read
 ([Q306](open-questions.md#for-the-user)); what the encoder's tables and
-the output's size in bytes tell of kyubi; the ffmpeg routes for HEIC and
-AVIF images, which the account actor does not run yet; and that the
-bound is one the user wants.
+the output's size in bytes tell of kyubi; the conversion of HEIC and
+AVIF images, which nothing does yet; and that the bound is one the user
+wants.
 
 **Effort.** 150 to 300 exec lines; 450 to 1,000 proof lines; 1 to 2
 weeks.
@@ -27822,8 +27820,8 @@ pub fn image_fetch(image: &ReceivedImage) -> (answer: WholeFetch)
 pub fn image_kept(body: u64) -> (kept: bool)
         ensures kept == spec_image_kept(body), kept <==> body <= 67_108_864;
 
-pub enum MessageFile { None, Image, Text, Other }
-pub enum Opens { Viewer, Save, Link, Nothing }
+pub enum MessageFile { None, Image, Video, Sound, Text, Other }
+pub enum Opens { Viewer, Play, Save, Link, Nothing }
 pub fn message_opens(file: MessageFile, links: bool) -> (opens: Opens)
     ensures opens == spec_message_opens(file, links), /* and each answer's condition, exactly */;
 
@@ -27858,17 +27856,19 @@ planned is the account's actor, for the viewer's fetch, in the same
 change (D301).
 
 The other three are for `kyubi-ui`, in the same change. `file` is the
-kind of the message: `Image` for an image message, `Text` for a file
-message whose name and declared type claim it to be text or Markdown
-(`text_claim`, [component 124](#124-text-files)), `Other` for a video,
-an audio and any other file message, `None` for any other. `links` is
-whether the message has a link that `o` would open. `shown` is the scale
-the image has on screen now and `fit` the scale at which it is fitted to
-the window, both in thousandths of a device pixel for each image pixel,
-measured in floating point and rounded to the nearest whole number, of
-the same picture and in the same window. The shell never enlarges an
-image to fit it, so its `fit` is at most 1000; the core does not rely on
-that.
+kind of the message: `Image` for an image message; `Video` for a video
+message and `Sound` for an audio one; `Text` for a file message whose
+name and declared type claim it to be text or Markdown (`text_claim`,
+[component 124](#124-text-files)); of the other file messages `Video` or
+`Sound` where they claim that (`play_claim`, VP-23 of
+[component 168](#168-the-playing-process)) and `Other` where they claim
+nothing; `None` for any other message. `links` is whether the message
+has a link that `o` would open. `shown` is the scale the image has on
+screen now and `fit` the scale at which it is fitted to the window, both
+in thousandths of a device pixel for each image pixel, measured in
+floating point and rounded to the nearest whole number, of the same
+picture and in the same window. The shell never enlarges an image to fit
+it, so its `fit` is at most 1000; the core does not rely on that.
 
 For a permit the shell supplies what it knows of the bytes it holds.
 `acct` is the account whose file it is, and `file` a key that names one
@@ -27944,16 +27944,16 @@ pointer are pixel geometry in floating point, in `kyubi-ui`
   have no precondition and never panic, and their answers depend on the
   arguments alone. Carried by the signatures and by the clauses, which
   determine each answer.
-- RF-7. Opening a message. An image opens the viewer, and so does a file
-  that claims to be text (D570); any other file is saved; a message
-  without a file has its first link opened when there is one; and
-  otherwise nothing happens. A file decides alone, so a link in its
-  caption does not matter. Second statements: a literal clause for each
-  answer, exactly when it is given, and
-  `lemma_rf7_a_file_wins_over_links`, the relation that links change
-  nothing for a message with a file and everything for one without, and
-  that a text file is opened as an image is and never as another file,
-  with each kind in values.
+- RF-7. Opening a message. An image and a video open the viewer, and so
+  does a file that claims to be text (D570); a sound plays where it is
+  (D851); any other file is saved; a message without a file has its
+  first link opened when there is one; and otherwise nothing happens. A
+  file decides alone, so a link in its caption does not matter. Second
+  statements: a literal clause for each answer, exactly when it is
+  given, and `lemma_rf7_a_file_wins_over_links`, the relation that links
+  change nothing for a message with a file and everything for one
+  without, and that a text file is opened as an image is and never as
+  another file, with each kind in values.
 - RF-8. A step closer. The answer is the least of the fixed steps 50,
   100, 250, 330, 500, 670, 1000, 1500, 2000, 3000, 4000, 6000 and 8000
   over the scale shown, and `Scale` of the scale shown where there is
@@ -42403,6 +42403,447 @@ other terms.
 
 **The registries**, read on 2026-12-25:
 [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml),
+
+### 168. The playing process
+
+**Purpose.** A received video or sound is as hostile as a picture, and
+is played in a confined process of its own
+([D841, D851](architecture.md#decision-records)). Unlike the
+[decoding process](#153-the-decoding-process), it lives as long as its
+file plays, asks for the bytes it wants, and answers many questions.
+What it may be asked and when, which answers are believed, how many
+bytes follow each, which bytes of the file it gets and when a silent one
+is ended are choices over plain data, so under D15 the core makes them:
+`kyubi-core::playing`, specified, audited and revised on 2026-12-26.
+[The file that loads and the time](#168-the-playing-process) follow
+under *Loading and time*, in its submodules `arriving`, `clock` and
+`fetching`. Which files are played at all is
+[the media rules'](privacy-and-security.md#received-media) to say.
+
+*Sketch (as specified):*
+
+```rust
+pub const LEAST_SIDE: u32 = 2;
+pub const MOST_SIDE: u32 = 8_192;
+pub const MOST_SOUND_FRAMES: u32 = 480_000;
+pub const MOST_SHARE: u32 = 1_048_576;
+pub const MOST_WORK_MS: u64 = 10_000;
+pub enum Asked { Open, Next { width: u32, height: u32 }, Seek }
+pub enum Heard { Need { len: u32 }, Opened, Refused, Picture { width: u32, height: u32 },
+    Sound { frames: u32 }, End, There, Interrupted }
+pub enum Step { Give { most: u32 }, Done { follows: u64 }, Wrong }
+pub fn side_to_ask(side: u32) -> (r: u32);
+pub struct Playing { /* private */ }
+impl Playing {
+    pub fn new(permit: DecodePermit) -> (r: Playing);
+    pub fn ask(&mut self, asked: Asked) -> (r: bool);
+    pub fn heard(&mut self, heard: Heard) -> (r: Step);
+    pub fn given(&mut self) -> (r: bool);
+    pub fn interrupt(&mut self) -> (r: bool);
+    pub fn gone(&mut self);
+    pub fn is_over(&self) -> (r: bool);
+}
+pub enum Share { Bytes { len: u32 }, NoMore, Wait }
+pub fn share(arrived: u64, whole: bool, at: u64, most: u32) -> (r: Share);
+pub struct Patience { /* private: left_ms(), since() */ }
+impl Patience {
+    pub fn asked(limit_ms: u64, now_ms: u64) -> (r: Patience);
+    pub fn waits(self, now_ms: u64) -> (r: Patience);
+    pub fn works(self, now_ms: u64) -> (r: Patience);
+    pub fn ends_at_ms(self) -> (r: Option<u64>);
+}
+```
+
+`Playing` is a token: its field is private and it has no `Clone`.
+
+**The caller** is `kyubi_player::client`, in the same feature. The
+process writes messages of 32 bytes, each with a kind and numbers, and
+the client turns one into a `Heard` before it calls the core; a kind it
+doesn't know ends the process. What the shell is to do beside that:
+
+- **The permit is the one that `started` gave for this process**, and
+  the `Playing` made of it stays in the same value as the process's
+  pipes. A process plays one file, and is ended with it.
+- **A question is sent exactly when `ask` says so**, and one message is
+  read at a time, each judged by `heard` before anything after it is
+  read or room is made for it.
+- **On `Give` the shell looks up what has arrived and asks `share`.**
+  `Bytes` are sent from exactly where the process asked, and `given` is
+  told. On `Wait` the shell waits until more has arrived, or nobody
+  wants the answer any more. It then calls `interrupt` and says so in
+  place of the bytes. Where `interrupt` says no, it ends the process.
+- **A process whose talk is over is ended.** The shell calls `gone` when
+  the pipe closes, an answer breaks off or the time is up, and looks at
+  `is_over` after each answer.
+- **`Patience` runs on a monotonic clock** in milliseconds, with
+  `MOST_WORK_MS` but in tests: `asked` with a question, `waits` and
+  `works` around a wait for bytes. The process is ended at `ends_at_ms`
+  unless the whole answer was read by then, with what follows it.
+- **Numbers that only describe the file are not judged here**: its
+  length, the size of its pictures, the time of each. The shell treats
+  them as claims and computes with them without overflow.
+
+**Properties.** VP-1, VP-3 and VP-4 are the ones for the owner to read:
+a wrong VP-1 hands a hostile file to a player that can reach the user's
+data, and a wrong VP-3 or VP-4 believes one that was taken over.
+
+- VP-1. Which process is asked anything. Only one for which DC-1 gave a
+  permit, so which reported that it could do none of the six things it
+  tried; and a permit makes one talk. Second statement: the literal
+  clause of `Playing::new`.
+
+- VP-2. What is asked, and when. First to open the file, and that once;
+  after that, once the file is open, one question at a time, for the
+  next picture or sound or to go on from another moment; nothing while a
+  question is open, and nothing once the talk is over. A picture is
+  asked for with 2 to 8192 pixels each way, and a room outside that with
+  the nearest side inside it. Second statements: the literal clauses of
+  `ask` and `side_to_ask`, `lemma_vp2_opened_before_it_plays` over every
+  run of messages, and `lemma_vp2_questions_in_values`.
+
+- VP-3. Which answers are believed. Only an answer to the question that
+  is open, of a kind that fits it, and when it is the process's turn: to
+  opening, that it is open or can't be; to a jump, that it is there or
+  can't go there; to the next, a picture, a sound, the end, or that the
+  file can't be read on. Anything else ends the talk, and so does a file
+  that can't be opened or read on, and a process that is gone; one that
+  can't go to a moment is where it was. What is over stays over, and the
+  shell can see that it is. Second statements: the literal clause of
+  `heard` on `Done`, `lemma_vp3_over_is_over`,
+  `lemma_pl_answers_in_values` and `lemma_vp3_talks_in_values`.
+
+- VP-4. Pictures. One is believed when it has at least one pixel each
+  way, is no wider than was asked for and no higher; four bytes for each
+  pixel follow, without overflow, and never more than 256 MiB
+  (268,435,456). Second statements: the clauses of `heard` on what
+  follows and `lemma_pl_answers_in_values`.
+
+- VP-5. Sound. One is believed with 1 to 480,000 moments, ten seconds at
+  48,000 a second, and eight bytes for each follow. Nothing follows any
+  other answer. Second statements: as for VP-4.
+
+- VP-6. Which bytes of the file it gets. Only when it asked for some,
+  once for each time, and no more at once than it asked for, nor than 1
+  MiB; asking for none ends it. Of what it may have, exactly the bytes
+  that have arrived from where it asked, as many as there are; it is
+  told that the file ends there exactly when the whole file is known and
+  ends there or before; and else it waits. Second statements:
+  `lemma_pl_answers_in_values`, the literal clauses of `given` and
+  `share`, and `lemma_vp6_shares_in_values`.
+
+- VP-7. Calling off. A process that waits for bytes, and only one, can
+  be told that nobody waits any more, but never while it opens the file.
+  After that it can say only that it stopped, and it can say so only
+  then. Its place in the file is then unknown, so only a jump may be
+  asked for, until one succeeds. Second statements:
+  `lemma_vp7_opening_is_not_called_off`,
+  `lemma_vp7_after_a_call_off_it_jumps`, `lemma_pl_answers_in_values`
+  and `lemma_vp3_talks_in_values`.
+
+- VP-8. Totality. None of the functions has a precondition, panics or
+  overflows.
+
+- VP-9. When a silent process is ended. Once it has worked for ten
+  seconds on the answer to one question. Time in which it waits for
+  bytes doesn't count, and what it worked before such a wait does, so
+  that asking for more and more gains nothing. Each question starts
+  anew. Second statements: the literal clause of `ends_at_ms`,
+  `lemma_vp9_it_ends_when_nothing_is_left` and
+  `lemma_vp9_times_in_values`.
+
+**Loading and time** (added on 2026-12-26). The file is fetched from its
+first byte on and plays meanwhile
+([the plan](plans/video-playback.md#where-the-bytes-come-from)).
+
+```rust
+// kyubi_core::playing::arriving
+pub enum Loading { Coming, Whole, Lost, TooLarge, Altered }
+pub struct Taken { pub skip: usize, pub take: usize }
+pub struct Arriving { /* private: encrypted(), here(), passed(), loading() */ }
+impl Arriving {
+    pub fn new(encrypted: bool, declared: Option<u64>) -> (r: Arriving);
+    pub fn came(&mut self, len: usize) -> (r: Taken);
+    pub fn broke(&mut self);
+    pub fn lost(&mut self);
+    pub fn ended(&mut self, same: bool);
+    pub fn share(&self, at: u64, most: u32) -> (r: Option<Share>);
+    pub fn state(&self) -> (r: Loading);
+    pub fn facts(&self, acct: AcctId, file: u64) -> (r: ReceivedFacts);
+}
+// kyubi_core::playing::clock
+pub struct Clock { /* private: at(), until(), since() */ }
+impl Clock {
+    pub fn at_start() -> (r: Clock);
+    pub fn position(&self, now: u64) -> (r: u64);
+    pub fn runs(&self) -> (r: bool);
+    pub fn run(&mut self, now: u64);
+    pub fn pause(&mut self, now: u64);
+    pub fn there(&mut self, until: u64, now: u64);
+    pub fn heard(&mut self, from: u64, until: u64, now: u64);
+    pub fn jumped(&mut self, to: u64, now: u64);
+}
+pub fn due(times: &[i64], position: u64, shown: bool) -> (r: Option<usize>);
+pub struct Waiting { over, video, pictures, picture_bytes, audio, sound }
+pub fn asks(waiting: &Waiting) -> (r: bool);
+pub fn goes_silent(waiting: &Waiting) -> (r: bool);
+pub fn is_done(waiting: &Waiting) -> (r: bool);
+pub fn is_short(waiting: &Waiting, shown: bool) -> (r: bool);
+pub fn picture_before(at: u64, before: Option<u64>, after: Option<u64>, failed: u32) -> (r: u64);
+pub enum WayBack { GoesOn, To { at: u64 }, Ends }
+pub fn way_back(placed: bool, refused: u64, asked: bool, last: u64) -> (r: WayBack);
+pub struct Piece { pub from: u64, pub end: u64 }
+pub enum Played { Sound { skip: u64, len: u64 }, Late, Silence { len: u64 }, Nothing }
+pub fn plays(at: u64, next: Option<Piece>, silent: bool, until: u64, room: u64) -> (r: Played);
+pub fn sound_at(us: i64) -> (r: u64);
+pub fn time_of(sound: u64) -> (r: u64);
+pub fn jump(position: u64, by: i64, length: Option<u64>) -> (r: u64);
+pub fn tenth(length: u64, tenths: u8) -> (r: u64);
+// kyubi_core::playing::fetching
+pub enum Trouble { Broke, Busy { wait_ms: Option<u64> }, Token, Refused }
+pub fn judged(status: u16, wait_ms: Option<u64>) -> (r: Option<Trouble>);
+pub enum Then { Wait { ms: u64 }, Refresh, GiveUp }
+pub struct Tries { /* private: all(), failed(), refreshed() */ }
+impl Tries {
+    pub fn none() -> (r: Tries);
+    pub fn after(&mut self, trouble: Trouble, gained: bool) -> (r: Then);
+}
+pub struct Counter { pub block: u128, pub skip: usize }
+pub fn counter_at(first: u128, at: u64) -> (r: Counter);
+// kyubi_core::playing::claim
+pub enum PlayClaim { Nothing, Video, Sound }
+pub fn play_claim(name: &str, declared: &str) -> (r: PlayClaim);
+// kyubi_core::playing::view
+pub fn filled(video: (u32, u32), room: (u32, u32)) -> (r: (u32, u32));
+pub fn moment_on_bar(at: u32, width: u32, length: u64) -> (r: u64);
+```
+
+**Its callers**: `kyubi-matrix` fetches the file, keeps the bytes as
+they came in memory, and answers the process through `share`;
+`kyubi-player` holds what waits to be seen and heard, and asks the
+clock. What the shell is to do beside that:
+
+- **Each piece goes where `came` says**: `skip` bytes of it are thrown
+  away and `take` put behind what is there. A file that is asked for
+  again is asked for whole.
+- **The hash is of the bytes that are there**, the ones the process got,
+  whatever answer each came with, and is compared before `ended`. The
+  SDK's own reader hashes each byte in the step that decrypts it.
+- **`None` from `share` ends the talk**, and the user is told why: the
+  file was altered, is too large, or did not come.
+- **Nothing is written, saved, opened or sent on but under a permit** of
+  [`file_permit`](#97-received-files), asked with `facts`.
+- **`encrypted` says how the file was sent**, by the kind of its source
+  in the event, and not whether a hash was found. A file that should
+  have a hash and has none is told `ended(false)`.
+- **The sound card asks `plays`** until its room is full or `Nothing` is
+  left, and then tells `heard` from which moment on it plays now, which
+  is what it was given before less its own delay, and up to which moment
+  it was given something. A file without sound, or without a card to
+  play it, tells `there` up to which moment its pictures reach.
+- **A file is asked for only as `Tries` says**, with one of them for the
+  whole of it, and `gained` true only where `came` took bytes of the
+  answer that failed. `judged` is asked before an answer's body is read.
+- **A piece is decrypted for the process alone**, with the file's key
+  and the block that `counter_at` names, and the encrypted bytes stay as
+  they came. The bytes in front of the piece are thrown away.
+- **Nothing old comes after something new.** The clock, what waits and
+  what the card was given stand under one lock. A jump empties what
+  waits and moves the clock in one step, and an answer that was asked
+  for before it is thrown away. The same holds for `came` after `broke`.
+
+VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
+[received media](privacy-and-security.md#received-media).
+
+- VP-10. What is there of a file. Its first bytes, each once, however
+  often the connection broke: of an answer that starts again, what is
+  there already is skipped. Nothing that is there is taken away. Second
+  statements: the literal clauses of `came`,
+  `lemma_vp10_what_is_here_stays` and `lemma_vp10_a_fetch_in_values`.
+
+- VP-11. When it counts as whole, and as altered. As whole once an
+  answer ended that gave all that is there and, where the event gives a
+  hash, all of it has that hash; as altered if it doesn't. An answer
+  that ends before what an earlier one gave makes the file lost, not
+  whole. What is known of the file for a permit follows from that: whole
+  and compared only then, altered from then on. None of that changes any
+  more. Second statements: the literal clauses of `ended` and `facts`,
+  `lemma_vp11_what_ended_stays` and the values above.
+
+- VP-12. What the process gets meanwhile. What VP-6 says, of the bytes
+  that are there, also before the hash was compared; the end of a file
+  that counts as whole, and, after what is there, of one whose rest
+  won't come, so that a player doesn't wait for it; and nothing at all,
+  not even what it had before, of one that was altered or is too large.
+  Second statement: the literal clauses of `share`.
+
+- VP-13. How much. A file has at most 512 MiB, by what its event says
+  before anything is fetched, and by what arrives whatever that said
+  ([Q1142](open-questions.md#for-the-user)). Second statements: the
+  literal clauses of `new` and `came`, and the values above.
+
+- VP-14. Totality, of all functions of `arriving` and `clock`, and of
+  those that VP-24, VP-25 and VP-28 name.
+
+- VP-15. Where the file is. As far on as the time that went by while it
+  ran, never past what there is to see or hear, so that it stands while
+  it loads and doesn't make up for that; exactly where the sound card
+  is, when that tells; where it was when it stops; and where a jump
+  leads, until something is there. It never goes back by itself. Second
+  statements: `lemma_vp15_it_goes_as_time_does` and
+  `lemma_vp15_a_clock_in_values`.
+
+- VP-16. Which picture is on screen. The last one that waits whose
+  moment has come; the ones before it are dropped. The first after a
+  jump, or after the start, is shown at once. Second statement: the
+  tests, over lists of moments.
+
+- VP-17. How far ahead the process works. It is asked for more while
+  fewer than four pictures or less than half a second of sound wait, and
+  not once 128 MiB of pictures, 1024 pictures or 30 seconds of sound do,
+  nor after the file's end. The limit on their number holds a process
+  that sends pictures of one pixel without end, which cost kyubi more
+  than their bytes. Where no sound waits, and either the file is over or
+  as many pictures wait as may, it goes on in silence. It is done once
+  it is over and nothing waits. Second statements: the literal clause of
+  `asks`, `lemma_vp17_it_never_waits_for_nothing`, and the tests.
+
+- VP-18. Where a key leads. Exactly so far from here, and never before
+  the start or past the end; a digit to its tenth. Second statement:
+  `lemma_vp18_jumps_in_values`.
+
+- VP-19. What the sound card gets. Each piece at its moment: where the
+  next one is later, silence up to it, in which pictures go on; where it
+  is earlier, only what of it is not past, so that late sound never
+  takes the file back; and silence in which the file stands where
+  nothing is there and VP-17 doesn't let it go on. Up to 20 milliseconds
+  between a piece and its moment stay as they are, since moments are
+  rounded and mending each would be heard. Second statements: the
+  literal clauses of `plays`, `lemma_vp19_sound_in_values`, and the
+  tests with sound that begins late, ends early and comes late.
+
+- VP-20. How often a file is asked for. At most ten times in all, since
+  each time it is sent whole, and at most five times in a row without
+  anything new; not again after a refusal, nor after a second new access
+  token. Between two there is a pause of 1, 2, 4 and then 8 seconds,
+  which starts anew once something came, and which a busy server can
+  make longer, up to a minute. What was given up stays given up,
+  whatever comes later. A server's own errors and time-outs pass; every
+  other answer but the file itself is a refusal. Second statements: the
+  literal clauses of `judged` and `after`, `lemma_vp20_ten_in_all` and
+  `lemma_vp20_given_up_stays_so` over every run of answers,
+  `lemma_vp20_runs_in_values` and `lemma_vp20_waits_in_values`.
+
+- VP-21. Where the cipher stands at a byte of the file: in the block of
+  16 bytes that holds it, counted on from the file's first block, from
+  zero again after the largest number, and so many bytes into it. Second
+  statements: `lemma_vp21_places_in_values`, and the test that compares
+  pieces from many places with the file before it was encrypted.
+
+- VP-22. Totality, of all functions of `fetching`.
+
+- VP-23. Whether a plain file claims to be a video or a sound. By its
+  declared type first, which begins with `video/` or `audio/` in any
+  case; otherwise by what stands behind the last full stop of its name,
+  among 29 endings of videos and 24 of sounds (`spec_video_extension`
+  and `spec_sound_extension` list them; the tests repeat the list). A
+  claim decides which card the message has and what a press does: what
+  the file is, the process finds out. Second statement: the tests in
+  `kyubi-ui/tests/core/playing.rs`.
+
+- VP-24. Where a step back leads. To the picture that was on screen
+  before, where that is known; otherwise as far back as the next one is
+  ahead, or a 25th of a second. Where such a step led to the same
+  picture again, as in a file whose pictures stand for long, the next
+  goes twice as far, and so on up to 4096 times. Never before the start.
+  Second statements: the literal clauses, `lemma_vp24_steps_in_values`,
+  and the tests of `kyubi-player`.
+
+- VP-25. When the user is told that a file loads: only while the process
+  is asked for more, and then when the file can't go on with what waits,
+  or nothing of the place was seen yet. So never while a file plays on
+  whose sound or whose pictures have ended before the other. Second
+  statements: `lemma_vp25_loading_in_cases`, and the tests of
+  `kyubi-player`.
+
+- VP-26. How large a video is drawn. As large as its room holds, in its
+  own shape, cut to whole device pixels, and nothing of either side
+  gone. Second statement: `lemma_vp26_sizes_in_values`, and the tests.
+
+- VP-27. Which moment a press on a bar means: as far into the file as
+  the press is along the bar. The bar of the volume asks the same, with
+  a hundred for the file's length. Second statement: the tests.
+
+- VP-28. What a jump that fails costs. Nothing: the file goes on from
+  where it was. A process that was called off just before doesn't know
+  where that is, and is sent back to the last moment it gave something
+  from, then to the start; the file is given up only when it can't go
+  there either. Second statements: the literal clauses of `way_back`,
+  and the test of `kyubi-player` with a process that refuses.
+
+**Readings chosen**, where D851 is silent or leaves room:
+
+- **Both sides have the same limit**, 8192. A video is asked for with
+  the size it is shown with, so a limit on the shorter side, as DC-3
+  has, would only refuse a tall panel on a large screen.
+- **A tiny panel is asked for as two pixels**, since the player's scaler
+  makes no narrower picture.
+- **A refusal on the way ends the talk.** The process skips what it
+  can't decode by itself, and says "refused" only when it can't go on.
+- **Sound comes without being asked for**, in answer to the question for
+  the next picture. The player sorts the two by their moments, with
+  sound a quarter of a second ahead, however far apart the file keeps
+  them, as long as no more than 32 MiB of it has to wait for that.
+- **A process that was called off must say so**, and nothing else. It
+  waits for bytes when it is told, so no older answer can be under way.
+- **After the file's end it can still be asked**, to jump back.
+- **Asking for no bytes is wrong**, not answered with none, since an
+  honest process never does. `share` answers "wait" to a caller that
+  lowered `most` to none by itself, and never the file's end.
+- **A file that came without encryption is whole when its answer ends.**
+  It has no hash, and the server that keeps it can change it in any
+  case.
+- **A lost file goes on playing what is there**, since damaged and cut
+  files should play as far as they can. An altered one stops.
+- **A second answer is not compared with the first.** The hash covers
+  what was kept, whichever answer it came with.
+- **`.ts` is no video's ending**, since it is TypeScript's, which a chat
+  about programs is full of, and what claims to be text is asked first.
+  `.mts` and `.dts` stay a video's and a sound's: camcorders write the
+  one, and the TypeScript and device tree files of the same endings are
+  rare. One of those opens as a file that can't be played, and can be
+  saved.
+- **A 502 passes like other errors of a server.** The specification has
+  it for a file that is too large to be served, but a proxy in front of
+  a server says it too while the server restarts. A file that is really
+  too large there is asked for five times and then not fetched.
+- **A file that ended its player is not tried again by itself.** D850
+  asks for a picture once more, since nobody sees that it failed. Here
+  the user does, and presses play again if they want to.
+
+**Not proved.**
+
+- What no property here says and tests alone hold: that a file which is
+  only stepped to is not fetched (D854), that a press on play starts one
+  anew that is over, that a window plays one sound at a time and none of
+  a profile that isn't shown, the steps of the volume, and the 0.3
+  seconds before a file is said to load.
+- That the process's report is true, and what it can reach: see
+  [the decoding process](#153-the-decoding-process).
+- That the shell keeps and sends the very bytes that VP-10 and VP-12
+  name, decrypts them with the key of this file, and compares the hash
+  truly. Before that, a server can change what is seen: rule 4 has it
+  stop and warned about once the last byte is there.
+- That a sound card plays what it was given when it says so, and that
+  the moments that come with pictures and sound mean anything: a damaged
+  file can name any, and then stands until the user jumps.
+- That a process answers at all, and how often it asks for bytes. VP-9
+  bounds its work for one question, and not how many questions the file
+  is long.
+- That a picture or a sound is what the file holds, and that the times
+  that come with them rise.
+- That a `Playing` is used with the pipes of the process that its permit
+  was issued for. Both are fields of one value.
+
 last updated 2026-12-08;
 [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml),
 last updated 2025-10-09; and the

@@ -1663,6 +1663,11 @@ debug_variants!(crate::received::MessageFile {
     Text,
     Other
 });
+debug_variants!(crate::playing::claim::PlayClaim {
+    Nothing,
+    Video,
+    Sound
+});
 debug_variants!(crate::received::Opens {
     Viewer,
     Save,
@@ -10631,5 +10636,74 @@ impl fmt::Debug for crate::decoding::Starts {
         f.debug_struct("Starts")
             .field("failures", &self.failures())
             .finish()
+    }
+}
+
+// The playing process (VP-1 to VP-9): what it is asked for and what it sent,
+// as sizes and counts. None names an account, a room or a file.
+impl fmt::Debug for crate::playing::Asked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open => f.write_str("Open"),
+            Self::Next { width, height } => f
+                .debug_struct("Next")
+                .field("width", width)
+                .field("height", height)
+                .finish(),
+            Self::Seek => f.write_str("Seek"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::playing::Heard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Need { len } => f.debug_struct("Need").field("len", len).finish(),
+            Self::Opened => f.write_str("Opened"),
+            Self::Refused => f.write_str("Refused"),
+            Self::Picture { width, height } => f
+                .debug_struct("Picture")
+                .field("width", width)
+                .field("height", height)
+                .finish(),
+            Self::Sound { frames } => f.debug_struct("Sound").field("frames", frames).finish(),
+            Self::End => f.write_str("End"),
+            Self::There => f.write_str("There"),
+            Self::Interrupted => f.write_str("Interrupted"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::playing::Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Give { most } => f.debug_struct("Give").field("most", most).finish(),
+            Self::Done { follows } => f.debug_struct("Done").field("follows", follows).finish(),
+            Self::Wrong => f.write_str("Wrong"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::playing::Share {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bytes { len } => f.debug_struct("Bytes").field("len", len).finish(),
+            Self::NoMore => f.write_str("NoMore"),
+            Self::Wait => f.write_str("Wait"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::playing::Patience {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Patience")
+            .field("ends_at_ms", &self.ends_at_ms())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::playing::Playing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Playing")
     }
 }
