@@ -3256,6 +3256,18 @@ What M6 built is under Done. What is left of the rules in
       against a sum over random rooms, the row in the property-test
       table says so, and the tests fail on the frozen stubs.
 
+- [ ] **The property test of the taskbar's icon** (TB-1 to TB-7,
+      [verification.md §152](docs/verification.md#152-the-taskbars-icon)),
+      in `kyubi-ui`, by neither Verus role (D77), from D830 and D831
+      without reading `taskbar`'s specification functions. Done when
+      `profile_total` is checked over random lists of rooms of several
+      accounts against a map from each room to its largest count,
+      `taskbar_total` over random profiles, `badge` and `overlay` in
+      every style at 0, 1, 9, 10 and the largest number, and
+      `attention_step` over random runs of events and D831's own cases,
+      the row in the property-test table says so, and the tests fail on
+      the frozen stubs.
+
 - [ ] **Edit keywords in kyubi.** A level of "Mentions and keywords"
       (D500) counts and notifies for the keywords in the account's push
       rules, and only another client can add or remove one. Intended

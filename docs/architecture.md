@@ -10347,7 +10347,8 @@ space rail and in the room list.
 - **A timed mute** leaves the marks of the room as they are, as D340 has
   it.
 - **The window title's** total counts the same mentions, those of rooms
-  at `mute` left out.
+  at `mute` left out. *Amended on 2026-12-23 by D830:* the title has the
+  total of the taskbar's badge.
 - **Before the account has reported its levels** a room is marked as at
   `mentions` (**proposed**).
 - **What the count rests on.** The mentions are matrix-sdk's
@@ -13098,6 +13099,127 @@ The owner chose on 2026-12-23:
 Neither package checks for updates (inventory row 22 of
 [privacy-and-security.md](privacy-and-security.md)). Not built yet:
 [TODO.md](../TODO.md), "Packages for Windows and Linux".
+
+### D830. The taskbar icon has a badge that counts what notifies (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for unread messages that notify to show as
+a counter on the taskbar icon, on as many systems as can be, with
+settings, and for one total over accounts and profiles.
+
+- **What it counts.** The unread messages that notify at their room's
+  level ([D500](#decision-records)): in a room at `all`, which a direct
+  message is by default, every message; at `mentions` and `quiet`, the
+  mentions and keywords; at `mute`, none. It is the count the inbox uses
+  (NL-6). The number on a room (D501) still counts mentions alone.
+- **What it counts too much.** At `all` matrix-sdk's count of a room's
+  unread messages is taken, as in the inbox. It holds some messages that
+  do not notify: bots' notices, messages of a sender the user muted, and
+  those that another of the user's accounts wrote.
+- **What is left out.** A room or account under a timed mute (D340).
+  Quiet hours, "Do not disturb" and `notifications.enabled` do not
+  change the count: they hold back what would interrupt, and the
+  messages are still unread, as D341 has it for the marks
+  (**proposed**). An invitation counts for nothing, since none is
+  notified. A reply in a followed thread notifies but is not counted
+  yet, because matrix-sdk counts a room without its threads.
+- **One total.** The sum over the profiles whose accounts run, shown or
+  in the background. Each of them notifies already, whatever the window
+  shows. `notifications.badge_profiles` set to `shown` counts only the
+  profile the window shows.
+- **A room that several accounts of one profile are in counts once**, by
+  the account in which most messages count (**proposed**). A
+  notification tells of a message once for all of a profile's accounts
+  (NT-4). The counts do not say which messages they are of, so where two
+  accounts are mentioned in two different messages of one room, the
+  total is one too low. Adding the two would count every message of a
+  room at `all` twice, which is the common case. Two profiles in one
+  room count apart, since each notifies by itself and nothing joins
+  their accounts (D134).
+- **The window's title** has the same total, whatever
+  `notifications.badge` says. This amends D501 and D504, by which it had
+  the shown profile's mentions. It is so that a taskbar which shows
+  titles does not show two numbers, and one without badges still shows
+  the count (**proposed**).
+- **How it looks.** `notifications.badge` is `number` (the default),
+  `dot` or `off`. It and the other two settings are for all profiles
+  together, since there is one icon.
+- **What others can see.** The number is handed to the desktop, and on
+  Linux to every program on the user's session bus. It names no account,
+  room or profile. An automation session shows no badge (D64).
+
+What is counted and shown is `kyubi-core`'s (`kyubi_core::taskbar`,
+component 152 of [verification.md](verification.md)).
+
+Reason: the badge answers "is there something I asked to be told about",
+so it follows the levels and nothing else, and it stays until the
+messages are read, where a notification goes away.
+
+### D831. The taskbar icon flashes when a notification is shown and no window of Kyubi has the focus (accepted; the choices listed as proposed are proposed)
+
+Asked for by the owner with D830.
+
+- **When.** Each time a desktop notification is shown for a new message,
+  while no window of Kyubi is the active one. So levels, mutes, quiet
+  hours, "Do not disturb" and `notifications.enabled` hold it back as
+  they hold back the notification. A notification that another account
+  joins (NT-4) does not flash a second time.
+- **How.** `notifications.flash` is `brief` (the default),
+  `until_opened` or `off`. `brief` is a few flashes on Windows and one
+  bounce of the Dock icon on macOS; `until_opened` goes on until Kyubi
+  is opened. Windows keeps the button highlighted after the last flash
+  until then. A Linux desktop knows only "wants attention" and draws it
+  its own way, so there both are the same (**proposed**).
+- **When it ends.** When a window of Kyubi becomes active, or when the
+  count of D830 over all running profiles falls to nothing, as when the
+  messages were read on another device (**proposed**).
+- **An automation session** flashes nothing (D64).
+
+When it starts and stops is `kyubi_core::taskbar`'s too.
+
+Reason: tied to the notification, it needs no rule of its own for what
+is worth an interruption.
+
+### D832. How the badge and the flash reach each desktop (proposed)
+
+GPUI 0.3.0 has `Window::request_attention` and nothing for a badge (read
+in its source on 2026-12-23). On Windows it flashes title bar and button
+once, on macOS the Dock icon bounces once, on X11 it sets the urgency
+hint, and on Wayland it does nothing.
+
+- **Windows.** The badge is an overlay icon on the window's taskbar
+  button (`ITaskbarList3::SetOverlayIcon`), drawn by Kyubi at the
+  window's scale: the number up to 9, then "9+", with the whole number
+  as the text for screen readers. A taskbar set to small buttons shows
+  none
+  ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-itaskbarlist3-setoverlayicon),
+  read 2026-12-23). It is set again when Explorer makes the button anew
+  (`TaskbarButtonCreated`). The flash is `FlashWindowEx` on the taskbar
+  button alone. Both are calls of `kyubi-platform` (D35).
+- **macOS.** The badge is the Dock tile's label and the flash is
+  `requestUserAttention`. Whether the Dock shows the label of an app
+  that asked for notifications without asking for badges is not known;
+  it is to be tried once there is a signed app (`TODO.md`).
+- **Linux.** Both go out as the `Update` signal of
+  `com.canonical.Unity.LauncherEntry` on the session bus, with `count`,
+  `count-visible` and `urgent`. Plasma's task manager and Dash to Dock,
+  which is Ubuntu's dock, read it (both sources read 2026-12-23), on X11
+  and Wayland. They hide the number while the desktop's own "do not
+  disturb" is on, and drop it when Kyubi's connection ends. They draw no
+  dot, so `dot` shows the number there. The signal names the desktop
+  file, `kyubi.desktop`, and nothing is shown unless that file is
+  installed. The windows take `kyubi` as their application ID, so that a
+  dock joins them to it.
+- **Other X11 desktops** also get the urgency hint, but GNOME does not:
+  its shell answers it with a notification of its own, "Kyubi is ready",
+  beside the message's.
+- **Not reached.** GNOME without a dock has no taskbar. Wayland
+  compositors other than Plasma and GNOME with a dock, such as Sway,
+  would need GPUI to ask through `xdg-activation`, which it does not.
+- **No new crate.** `zbus` and `tiny-skia` are at the versions the
+  lockfile holds already.
+
+Reason: each is the way the desktop's own programs do it, and what a
+desktop does not know it ignores.
 
 ### D840. Questions with a clear best answer are decided by recommendation (proposed; the owner may change any of them)
 

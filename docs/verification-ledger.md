@@ -64357,3 +64357,125 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: as in the entry of the spec.
 
 - **Notes**: none.
+
+### 2026-12-23, The taskbar's icon, not verified
+
+- **Component and properties**:
+  [152. The taskbar's icon](verification.md#152-the-taskbars-icon), a
+  new component, TB-1 to TB-7, in a new module, `kyubi-core::taskbar`
+  (`profile_total`, `taskbar_total`, `badge`, `overlay`,
+  `Attention::unasked`, `attention_step`), for
+  [D830 and D831](architecture.md#decision-records). Specified and
+  frozen with stub bodies; not proved. `levels` gains one lemma,
+  `lemma_nl6_what_notifies`, which says NL-6 in literal terms, since
+  `spec_notifying` is closed to other modules and the contract of
+  `notifying` gives the count at `all` only where the messages are not
+  fewer than the mentions.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the badge
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: fourteen specification functions, eight lemmas, one more in
+  `levels`, and six exec functions, five of them stubs (`unasked` has
+  its body, which is the start state).
+
+- **Effort**: one session, with Verus in its own container. The modules
+  `taskbar` and `levels` together: 41 verified, 12 errors, all
+  postconditions, of the five stubs and of seven lemmas whose bodies are
+  empty. Each stub fails the clause on its specification function and a
+  literal one, so a function that answers 0 or nothing always does not
+  pass. `lemma_tb4_the_badge_in_values` and `lemma_nl6_what_notifies`
+  verify with empty bodies. Before the freeze the statements were tried
+  against a throwaway implementation and proof outside the repository,
+  with the standalone `verus`: all of it verified, so every clause and
+  lemma is provable. That run changed one statement: TB-7 as first
+  written ran out of resources, for quantifiers that set each other off,
+  and now goes through `spec_pending`, with another trigger. The
+  throwaway text is not in the repository.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: TB-1: the last three clauses of
+  `profile_total`, `lemma_tb1_a_profile_in_values`,
+  `lemma_tb1_two_entries`, `lemma_tb1_one_room_counts_once` and
+  `lemma_tb1_what_counts_nothing_adds_nothing`. TB-2: the last two
+  clauses of `taskbar_total` and `lemma_tb2_two_profiles_in_values`.
+  TB-3: the clauses of `badge` and `lemma_tb4_the_badge_in_values`.
+  TB-4: the clauses of `overlay` and the same lemma. TB-5: the clauses
+  of `attention_step` for `Brief` and `UntilOpened`, and
+  `lemma_tb6_flashes_in_values`. TB-6: its clauses for `Stop` and for
+  the state, and the same lemma. TB-7: the clauses of `attention_step`.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together):
+  - TB-1. Misreadings: every entry added, a room of two accounts twice;
+    the first account's count in place of the largest; a mute by one
+    account that silences the room for all; mentions alone, as the
+    room's number (D501). Slip: a sum that wraps.
+  - TB-2. Misreadings: `Shown` and `Active` exchanged; the largest
+    profile in place of the sum. Slip: the first profile left out.
+  - TB-3. Misreading: `off` shows a dot. Slip: a dot at 0.
+  - TB-4. Misreading: 9 as "9+". Slip: the digit one too low.
+  - TB-5. Misreadings: a joined notification flashes; one shown in an
+    active window flashes; none while attention is asked for already.
+    Slip: the two styles exchanged.
+  - TB-6. Misreadings: any total of 0 stops, also one that was 0; a
+    total that falls at all stops. Slip: the total not remembered.
+  - TB-7. Misreading: a stop by the total leaves attention asked for.
+    Slip: a window that becomes active answers `Stop` always.
+
+  Ten misreadings were tried on the throwaway text, to see whether the
+  statements suffice: those of TB-3 to TB-5 and TB-7, the first of TB-6,
+  a mute that is left out altogether, mentions alone, and `Shown` and
+  `Active` exchanged. Verus rejected each by a literal clause. Of every
+  entry added it was proved that two accounts with three messages then
+  make six, where `lemma_tb1_a_profile_in_values` says three. The others
+  were not run. The independent pass (D84) is still to come.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of the taskbar's icon").
+
+- **Human help**: the owner's words behind D830 and D831; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: against D830 to D832 by its author, with the planned
+  callers in `kyubi-ui`'s notifier and inbox read, and GPUI 0.3.0's
+  source for the activation of a window. Audited (D89) on 2026-12-23 by
+  `claude-fable-5-2` at high effort, as the verus-auditor, which found
+  no wrong contract, four doubts and two weak places. (1) At `all` the
+  count holds messages that do not notify, such as notices: kept, as it
+  is the inbox's count (NL-6), and D830 says so now. (2) Before an
+  account has told its levels, section 152 and D504 disagreed: the
+  caller gives `mentions` now. (3) With `badge_profiles` at `shown` a
+  flash would have ended by a count without the profile that flashed:
+  `Total` is always the one over the active profiles. (4) An automation
+  session is not an input: left to the shell, as in NT-19, with a test.
+  (5) What a Linux desktop is told while the badge is off: 0, said in
+  section 152, with a test. (6) A brief flash while one goes on until
+  opened: cannot arise, since the setting is one for all profiles. No
+  contract changed. The readings are in section 152. The component is
+  not on the high-stakes list: the number that leaves for the desktop
+  names no account or room.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 152's *Not proved*
+  lists.
+
+- **Notes**: for the prover: it helps to look at `spec_profile_total` of
+  a list with one entry pushed. It grows by what that entry has more
+  than the most its room had before, and by nothing else; that is an
+  induction over the places, and the loop and three of the lemmas of
+  TB-1 follow from it. Look for a room's earlier entries only where an
+  entry counts something, as the function's comment asks.

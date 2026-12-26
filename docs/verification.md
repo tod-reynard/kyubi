@@ -147,6 +147,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [139. The message a reply answers](#139-the-message-a-reply-answers)
   - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
   - [146. When an account is connected](#146-when-an-account-is-connected)
+  - [152. The taskbar's icon](#152-the-taskbars-icon)
   - [154. Key badges](#154-key-badges)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -273,6 +274,7 @@ attempt, successful or not, is recorded in
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
+| 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified 2026-12-23, not proved |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 
 Components 8 to 39 are decisions that
@@ -635,6 +637,7 @@ existing one:
 | Which of an account's settings files counts, and when the old plain one is moved or deleted; what becomes of a save, of a change made in the app, and of the file, while sealed settings are edited as text | [129. Sealed settings](#129-sealed-settings) | [D620, D622](architecture.md#decision-records) |
 | Whether an account may be restarted for another connection or new Tor circuits and with which policy it starts again; which of its devices are signed out and what the question warns of; when the request for that, or for a deactivation, is sent, what its answer means and how the deed ends; and whether kyubi sends it at all | [121. Editing an account](#121-editing-an-account) | [D540 to D544](architecture.md#decision-records) |
 | What the privacy dashboard lists as exposed, how serious each finding is and in which order they stand; what a device's public name gives away; what restoring a setting's default changes; whether a finding is dismissed, and how many the window bar counts | [126. The privacy audit](#126-the-privacy-audit) | [D590 to D593](architecture.md#decision-records) |
+| How many unread messages the taskbar's icon counts, what it shows of them, and when it starts and stops asking for attention | [152. The taskbar's icon](#152-the-taskbars-icon) | [D830, D831](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
 | How an account starts with its profile, what connects one that rests and when one pauses by itself; which profiles have to end before another is connected, and how long that one waits | [146. When an account is connected](#146-when-an-account-is-connected) | [D594 to D596](architecture.md#decision-records) |
 | What a start does with a folder that others can reach; which storage an installation with accounts goes by; whether its keys may move between the keyring and a passphrase, and which are then deleted from the keyring; what becomes of the key file that a move to the keyring leaves; how long the next try of a passphrase waits | [20. Storage decisions](#20-storage-decisions), ST-23 to ST-30 | [D633, D634](architecture.md#decision-records) |
@@ -34422,7 +34425,9 @@ asks `notifying`.
   of `total_marks`, and `lemma_nl5_a_space_in_values`.
 - NL-6. How many of a room's unread messages notify at its level, thread
   replies left out: all, the mentions, or none. Second statements: the
-  clauses of `notifying`, of which the last says when it is 0.
+  clauses of `notifying`, of which the last says when it is 0, and
+  `lemma_nl6_what_notifies` (added with component 152, which needs the
+  count in literal terms).
 - NL-7. What "Does this notify?" names. For a message: the rule that
   turns everything off, then a mute of the room, then that only mentions
   notify there for an ordinary message the level leaves out, and else
@@ -38568,6 +38573,152 @@ other terms.
 
 **Effort.** The ledger entry gives what the specification took.
 
+### 152. The taskbar's icon
+
+**Purpose.** The icon in the taskbar shows how many unread messages
+notify, over accounts and profiles, and flashes when a notification is
+shown while no window of Kyubi is active
+([D830, D831](architecture.md#decision-records)). What is counted, what
+the icon shows of it and when a flash starts and stops are choices over
+plain data, so under D15 the core makes them: `kyubi-core::taskbar`,
+specified on 2026-12-23. The count of one room is component 117's (NL-6)
+and whether anything reaches the operating system component 10's
+(`notify::delivery_of`).
+
+*Sketch (as frozen):*
+
+```rust
+pub enum BadgeStyle { Number, Dot, Off }
+pub enum BadgeProfiles { Active, Shown }
+pub enum FlashStyle { Brief, UntilOpened, Off }
+pub struct RoomUnread { pub room: u64, pub level: Level, pub messages: u64, pub mentions: u64,
+    pub muted: bool }
+pub struct ProfileUnread { pub shown: bool, pub total: u64 }
+pub enum Badge { Nothing, Dot, Count(u64) }
+pub enum Overlay { Nothing, Dot, Digit(u8), OverNine }
+pub struct Attention { /* asked, total */ }
+pub enum FlashEvent { Notified { is_new: bool, window_active: bool, style: FlashStyle },
+    Activated, Total(u64) }
+pub enum FlashAct { Nothing, Brief, UntilOpened, Stop }
+pub fn profile_total(rooms: &[RoomUnread]) -> (total: u64);
+pub fn taskbar_total(profiles: &[ProfileUnread], which: BadgeProfiles) -> (total: u64);
+pub fn badge(style: BadgeStyle, total: u64) -> (shown: Badge);
+pub fn overlay(badge: Badge) -> (picture: Overlay);
+pub fn Attention::unasked() -> (state: Attention);
+pub fn attention_step(state: Attention, event: FlashEvent) -> (answer: (Attention, FlashAct));
+```
+
+**The callers**, planned with D830: `kyubi-ui` asks `profile_total` in
+each window's workspace, `taskbar_total` and `badge` once for the
+process, and gives the answer to `kyubi-platform`, which on Windows
+draws `overlay`; the window's title shows `taskbar_total`. The notifier
+gives `attention_step` a `Notified` when it posts a notification.
+
+**What the specification assumes**, and does not check:
+
+- `room` is the profile's number of the room (`ProfileIds`), the same
+  for all of its accounts, as in NT-4's `SharedEvent`. It is not
+  `RoomKey`, which each account interns by itself.
+- The entries are the joined rooms of the accounts that run, spaces and
+  invitations left out, one for each account and room. `messages` and
+  `mentions` are matrix-sdk's counts of a room without its threads.
+- Before an account has told a room's level, the caller gives
+  `mentions`, as the room's marks have it (D501, D504).
+- `muted` is `quiet`'s `mute_holds` for the room or its account. It ends
+  by the clock and not by an event, so the caller asks again when one
+  ends.
+- `profiles` has each active profile once, however many windows show it,
+  and `shown` where any window does.
+- GPUI 0.3.0 calls the observers of a window's activation also when the
+  window stops being the active one (`Window::is_window_active` says
+  which; read in its source on 2026-12-23). The caller gives `Activated`
+  only for the first, from every window of Kyubi, also those that show
+  no profile.
+- `window_active` is read when the notification is posted, over every
+  window. `Total` may be given again without a change. It is always the
+  total over the active profiles, also where the badge counts the shown
+  one alone, since every active profile notifies and flashes.
+- An automation session shows and flashes nothing (D64): the caller asks
+  `delivery_of` first, as it does for a notification (NT-19).
+
+**Properties.**
+
+- TB-1. A profile's total. Each room counts once, by the largest number
+  of messages that notify (NL-6) among the profile's accounts in it; an
+  account for which a timed mute holds counts none there. The sum is
+  held at the largest a `u64` has. Second statements: the literal
+  clauses of `profile_total` (no mention is lost, and no message of a
+  room at `all`; when it is 0); `lemma_tb1_a_profile_in_values`;
+  `lemma_tb1_two_entries`, for any two; and two relations,
+  `lemma_tb1_one_room_counts_once` and
+  `lemma_tb1_what_counts_nothing_adds_nothing`.
+- TB-2. The total: the sum over the active profiles, or over the shown
+  ones, held alike. A room that two profiles are in counts in both.
+  Second statements: the clauses of `taskbar_total`, and
+  `lemma_tb2_two_profiles_in_values`.
+- TB-3. The badge: nothing exactly at 0 or when it is off, else the
+  number or a dot. Second statements: the clauses of `badge`, and
+  `lemma_tb4_the_badge_in_values`.
+- TB-4. Windows' picture: a number up to 9 as its digit, a larger one as
+  "9+". Second statements: the clauses of `overlay`, and the same lemma.
+- TB-5. A flash starts exactly for a notification of a message that had
+  none, while no window of Kyubi is active and `notifications.flash` is
+  not `off`, and in the style that setting names; also where one was
+  started before. Second statements: the clauses of `attention_step` for
+  `Brief` and `UntilOpened`, and `lemma_tb6_flashes_in_values`.
+- TB-6. It stops exactly where one was started and not stopped since,
+  and a window becomes active or the total falls from above 0 to 0. So a
+  total that is still 0 after the notification, because the room's count
+  rises later, stops nothing. Second statements: the clauses for `Stop`
+  and for what is remembered, and the same lemma.
+- TB-7. Over any run of events, attention is remembered as asked for
+  exactly while the last answer that was not `Nothing` started a flash,
+  and a stop is only answered where that was so. This is a relation over
+  runs, `lemma_tb7_what_is_remembered_is_what_was_told`, and has the
+  literal clauses of `attention_step` for its second statement.
+
+All six functions are total: none has a precondition or panics.
+
+**Cost.** `profile_total` looks through a room's other entries only for
+an entry that counts something, so n entries of which k count cost about
+n × k comparisons at most, and thousands of read rooms one pass. The
+contract cannot say so; the function's comment does. The caller need not
+filter, and may leave out an entry without unread messages, which
+`lemma_tb1_what_counts_nothing_adds_nothing` shows to change nothing.
+
+**Readings chosen**, where D830 and D831 are silent:
+
+1. **A mute is one account's.** Where one account muted a room for a
+   time and another in it did not, the other's messages count.
+2. **At `all` the larger** of a room's messages and mentions counts, as
+   NL-6 has it.
+3. **`shown` counts every profile a window shows**, since two windows
+   may show two.
+4. **The window's title** takes `taskbar_total` also when the badge is
+   `off` or a `dot`: those are about the icon.
+5. **A brief flash that has ended by itself** is still remembered as
+   asked for, because Windows keeps the button highlighted; the stop
+   takes that away.
+6. **A notification with `notifications.flash` at `off`** starts nothing
+   and stops nothing that was started before the setting changed.
+7. **A total that falls but not to 0** stops nothing, though the message
+   that started the flash may be the one that was read: the total does
+   not say which messages it is of.
+8. **There is no picture for `Count(0)`**, which `badge` never answers.
+
+**Not proved.** What is assumed, above. If the last older message is
+read on another device in the moment between a notification and the rise
+of the count, the total falls to 0 and the flash stops, although the new
+message is unread; its badge appears all the same. A thread's reply that
+notifies is not counted (D830), so only an opened window ends its flash.
+That the shell carries out what `attention_step` answers, and gives it
+every event: tests of the shell check both. What a Linux desktop is told
+for `dot`: the launcher signal has no dot, so the shell sends the total
+itself while `badge` is not `Nothing`, and 0 otherwise, so that a badge
+that is off tells the bus nothing (D832).
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 154. Key badges
 
 **Purpose.** While a modifier is held, what is on screen shows the rest
@@ -38962,6 +39113,7 @@ island lands.
 | The lock | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D636 and the prose of LK-1 to LK-6 without reading `lock`'s specification functions: every store and cause under every setting, with times on either side of 0, 1 and 15 minutes and of the greatest number, against D636's sentences; and a run of inputs at random times against a clock kept by the test, where the lock must come at the first moment that nobody was there for long enough |
 | Log files | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D635, the format and the prose of LE-1 to LE-10 without reading `log_file`'s specification functions: files of random frames read back whole; each cut at every byte; each with one byte of a head changed, two frames swapped, one left out or doubled, and something behind the last; the writer's step over its sixteen inputs and random runs of the setting and the key that end at some moment, after which no file is begun; the kind of a file for a header cut at every byte and with each of its first eight bytes changed to every other value, for lines of JSON and for random bytes, against the standard library's `starts_with`; and the two limits on either side |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
+| The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
