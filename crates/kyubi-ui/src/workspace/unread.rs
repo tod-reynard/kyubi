@@ -78,7 +78,7 @@ impl Workspace {
             .get(account)
             .is_some_and(|m| m.handle.command(asked).is_ok());
         if !sent {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -108,7 +108,9 @@ impl Workspace {
                         this.status = Some("Refused: that message is no reply".into());
                     }
                     Ok(None) => this.status = Some("No unread messages".into()),
-                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
                 }
                 cx.notify();
             });

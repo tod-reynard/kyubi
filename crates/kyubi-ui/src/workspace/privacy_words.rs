@@ -6,6 +6,7 @@
 //! exposed, what follows from it, and who can see it. The finding itself is
 //! the core's.
 
+use kyubi_core::address_facts::NetworkKind;
 use kyubi_core::privacy_audit::{DeviceName, Finding, Severity, Shared};
 
 /// A finding in words.
@@ -66,6 +67,19 @@ pub(super) const fn severity_name(severity: Severity) -> &'static str {
         Severity::High => "High",
         Severity::Medium => "Medium",
         Severity::Info => "Info",
+    }
+}
+
+/// What a kind of network is called (D981). It says what is known, and never
+/// that an address is somebody's home but where the user said so.
+pub(super) const fn network_name(kind: NetworkKind) -> &'static str {
+    match kind {
+        NetworkKind::Home => "Home network",
+        NetworkKind::Vpn => "VPN network",
+        NetworkKind::Hosting => "Hosting network",
+        NetworkKind::Other => "No known VPN or hosting network",
+        NetworkKind::NotPublic => "Not a public address",
+        NetworkKind::Unknown => "Unknown network",
     }
 }
 
@@ -146,6 +160,30 @@ pub(super) fn said(finding: &Finding, about: &About<'_>) -> Said {
             places,
             others,
         } => pictures(*account, *places, *others, about),
+        Finding::HomeNetwork { account, marked } => Said {
+            title: if *marked {
+                "Seen from your home network".to_owned()
+            } else {
+                "Seen outside a known VPN".to_owned()
+            },
+            body: format!(
+                "The homeserver of {} last saw it{} from {}",
+                (about.name)(*account),
+                about
+                    .seen
+                    .as_ref()
+                    .map_or_else(String::new, |day| format!(" on {day}")),
+                if *marked {
+                    "a network that you marked as your home network. Neighbours who use the same \
+                     provider count too. Give the account Tor or a proxy, and check again."
+                } else {
+                    "a network that is not known to sell a VPN or hosting, though you expect a \
+                     VPN for this account. The VPN may have been off, or it is too small or new \
+                     for Kyubi's list."
+                }
+            ),
+            seen_by: Some("the homeserver"),
+        },
         Finding::Relaxed {
             accounts,
             room_accounts,
@@ -161,8 +199,18 @@ fn index(count: u32) -> usize {
 }
 
 fn common(what: Shared, accounts: &[usize], elsewhere: u32, about: &About<'_>) -> Said {
-    let who = names(accounts, about);
+    let ours = names(accounts, about);
     let one = accounts.len() == 1;
+    let theirs = match elsewhere {
+        1 => "an account of another profile".to_owned(),
+        n => format!("{n} accounts of other profiles"),
+    };
+    let who = match (elsewhere, one) {
+        (0, _) => ours,
+        (_, true) => format!("{ours} and {theirs}"),
+        (_, false) => format!("{ours}, and {theirs},"),
+    };
+    let one = one && elsewhere == 0;
     let (title, body, seen_by) = match what {
         Shared::Address => (
             "One address",
@@ -204,17 +252,7 @@ fn common(what: Shared, accounts: &[usize], elsewhere: u32, about: &About<'_>) -
     }
     Said {
         title: format!("{title} across profiles"),
-        body: format!(
-            "{body} So {} of another profile, which was meant to stay apart.",
-            match (what, elsewhere) {
-                (Shared::Address, 1) => "does an account".to_owned(),
-                (Shared::Address, n) => format!("do {n} accounts"),
-                (Shared::Name, 1) => "has an account".to_owned(),
-                (Shared::Name, n) => format!("have {n} accounts"),
-                (Shared::Server, 1) => "is an account".to_owned(),
-                (Shared::Server, n) => format!("are {n} accounts"),
-            }
-        ),
+        body: format!("{body} Profiles are meant to stay apart."),
         seen_by: Some(seen_by),
     }
 }
@@ -360,5 +398,41 @@ fn relaxed(accounts: &[usize], rooms_of: &[usize], in_rooms: usize, about: &Abou
         title,
         body: body.join(" "),
         seen_by: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What an account shares with one of another profile alone is said of
+    /// both: "comes from the same address" says of nobody else as whose.
+    #[test]
+    fn an_account_is_named_beside_whom_it_shares_with() {
+        let name = |account: usize| ["Ada", "Ben"][account].to_owned();
+        let about = About {
+            name: &name,
+            device: None,
+            device_name: DeviceName::Unnamed,
+            seen: None,
+            phones: 0,
+            setting: "",
+            resettable: 0,
+        };
+        let starts = |accounts: &[usize], elsewhere, start: &str| {
+            let said = common(Shared::Address, accounts, elsewhere, &about).body;
+            assert!(said.starts_with(start), "{said}");
+        };
+        starts(&[0, 1], 0, "Ada and Ben come from the same address");
+        starts(
+            &[0],
+            1,
+            "Ada and an account of another profile come from the same address",
+        );
+        starts(
+            &[0, 1],
+            2,
+            "Ada and Ben, and 2 accounts of other profiles, come from",
+        );
     }
 }

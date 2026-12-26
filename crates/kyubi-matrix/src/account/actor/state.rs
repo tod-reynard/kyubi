@@ -11,7 +11,7 @@
 //! service, `after_sync_response` when a sync response arrived (AS-16),
 //! `after_unknown_token` for a rejected access token and `after_stop` at
 //! shutdown. A restored account's cell starts where
-//! `at_restore` says, and takes `after_bridge` and `after_server_check`
+//! `kyubi_core::connect_when` says, and takes `after_bridge` and `after_server_check`
 //! (AS-9, AS-11, AS-13) as the restore learns of them. A step reads the state, asks the core, keeps
 //! the answer and publishes it, all under one lock. So the steps of the
 //! sync task, the session task and the shutdown happen one after another,
@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex};
 pub use kyubi_core::account_state::AccountState;
 use kyubi_core::account_state::{
     BridgeReport, SyncReport, after_bridge, after_server_check, after_stop, after_sync,
-    after_sync_response, after_unknown_token, at_restore, at_start, sync_phase,
+    after_sync_response, after_unknown_token, at_start, sync_phase,
 };
 use kyubi_core::gate::{SyncPhase, refresh_due};
 use kyubi_core::poll::sync_returned;
@@ -147,16 +147,10 @@ impl StateCell {
         }
     }
 
-    /// A cell for an account of the registry, in the state the core gives
-    /// it at application start from the entry's `enabled` and whether its
-    /// store key and session were read (AS-9), published on `events`.
+    /// A cell for an account of the registry, in the `state` the core gives
+    /// it as it is listed (CW-1, CW-4), published on `events`.
     #[must_use]
-    pub fn restored(
-        events: mpsc::UnboundedSender<AccountEvent>,
-        enabled: bool,
-        keys: bool,
-    ) -> Self {
-        let state = at_restore(enabled, keys);
+    pub fn restored(events: mpsc::UnboundedSender<AccountEvent>, state: AccountState) -> Self {
         tracing::info!(name: log_events::ACCOUNT_STATE_CHANGED, state = state_name(state));
         let _sent = events.send(AccountEvent::State(state));
         Self {
@@ -238,13 +232,16 @@ impl StateCell {
     }
 
     /// One step: the state is read, the core is asked, and its answer is
-    /// kept, logged and published before another step can read the state.
+    /// kept, logged where it is another state, and published before another
+    /// step can read the state.
     fn step(&self, ask: impl FnOnce(AccountState) -> AccountState) -> Stepped {
         let mut state = self.state.lock().unwrap();
         let last = *state;
         let next = ask(last);
         *state = next;
-        tracing::info!(name: log_events::ACCOUNT_STATE_CHANGED, state = state_name(next));
+        if next != last {
+            tracing::info!(name: log_events::ACCOUNT_STATE_CHANGED, state = state_name(next));
+        }
         let heard = self.events.send(AccountEvent::State(next)).is_ok();
         Stepped {
             next,

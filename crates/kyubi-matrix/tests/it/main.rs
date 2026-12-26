@@ -67,6 +67,10 @@ mod latest_names;
 mod links;
 #[path = "../log_events.rs"]
 mod log_events;
+#[path = "../long_messages.rs"]
+mod long_messages;
+#[path = "../looks.rs"]
+mod looks;
 #[path = "../mark_read.rs"]
 mod mark_read;
 #[path = "../matrix_to.rs"]
@@ -75,6 +79,8 @@ mod matrix_to;
 mod matrix_uri;
 #[path = "../media.rs"]
 mod media;
+#[path = "../media_on_disk.rs"]
+mod media_on_disk;
 #[path = "../members.rs"]
 mod members;
 #[path = "../membership.rs"]
@@ -95,6 +101,8 @@ mod notify;
 mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
+#[path = "../pausing.rs"]
+mod pausing;
 #[path = "../permalink.rs"]
 mod permalink;
 #[path = "../person.rs"]
@@ -117,6 +125,8 @@ mod pool_own_answer;
 mod preview_rules;
 #[path = "../previews.rs"]
 mod previews;
+#[path = "../put_out.rs"]
+mod put_out;
 #[path = "../quiet.rs"]
 mod quiet;
 #[path = "../quotes.rs"]

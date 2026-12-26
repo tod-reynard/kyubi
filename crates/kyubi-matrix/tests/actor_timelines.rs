@@ -29,9 +29,9 @@ use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::image_packs::ImagePack;
 use kyubi_matrix::account::levels::Levels;
-use kyubi_matrix::account::links::{LinkCommand, LinkError};
+use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkedEvent, Reach};
 use kyubi_matrix::account::mentions::{DraftText, ReadAs};
-use kyubi_matrix::account::notify::ThreadsActive;
+use kyubi_matrix::account::notify::{ProfileIds, ThreadsActive};
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
 use kyubi_matrix::account::room_settings::LookupFor;
@@ -47,7 +47,7 @@ use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
 use kyubi_media::Prepared;
 use matrix_sdk::authentication::matrix::MatrixSession;
-use matrix_sdk::ruma::{event_id, mxc_uri, owned_device_id, user_id};
+use matrix_sdk::ruma::{EventId, RoomId, event_id, mxc_uri, owned_device_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
 use matrix_sdk::test_utils::wiremock::matchers::path_regex;
 use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
@@ -64,6 +64,18 @@ pub(crate) const STEP: Duration = Duration::from_secs(60);
 /// How long the actor's events must stay quiet for a step to count as
 /// settled.
 const QUIET: Duration = Duration::from_millis(750);
+
+/// The event that turns the room's encryption on.
+fn encryption() -> Value {
+    json!({
+        "type": "m.room.encryption",
+        "event_id": "$encryption:hs.test",
+        "sender": "@alice:hs.test",
+        "origin_server_ts": 2,
+        "state_key": "",
+        "content": { "algorithm": "m.megolm.v1.aes-sha2" },
+    })
+}
 
 /// The room's `m.room.create`.
 pub(crate) fn create() -> Value {
@@ -405,7 +417,8 @@ impl Account {
             return;
         }
         if resets_list(&diffs) {
-            let mut fresh = Vector::new();
+            // Changes to the rows before may come ahead of the reset.
+            let mut fresh = self.rows.clone();
             for diff in diffs.iter().cloned() {
                 diff.apply(&mut fresh);
             }
@@ -741,6 +754,63 @@ async fn a_rebuilt_timeline_reads_the_store_and_asks_the_homeserver_nothing() {
         back_requests - filled_requests <= 1,
         "the old depth is read back from the store, all but the page below it"
     );
+    account.stop().await;
+}
+
+/// Bug B377: a live timeline can hold more rows than it has handed to the
+/// UI, as after a sync of many messages. A message among those is no row the
+/// UI could go to, so it is not said to be there until the pages before it
+/// have come, from the store.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_is_reached_only_once_its_row_is_here() {
+    const HISTORY: u64 = 200;
+    const SYNCED: u64 = 150;
+    const WANTED: u64 = 80;
+    let ids = ProfileIds::default();
+    let options = Options {
+        notify: Some(ids.clone()),
+        ..Options::default()
+    };
+    let mut account = Account::start_with("reach", HISTORY, SYNCED, options).await;
+    account.open(TimelineClaims::none()).await;
+    account.settle().await;
+    // Another claim set builds the timeline anew, over what the event cache
+    // has read by now: all of it, of which the UI is given the newest.
+    account.open(TimelineClaims::none()).await;
+    account.settle().await;
+    assert!(!account.shown().contains(&WANTED), "it is not here yet");
+    let asked = account.messages_requests().await;
+
+    let name = |n: u64| EventId::parse(format!("$m{n}:hs.test")).expect("an event ID");
+    let room = RoomId::parse(ROOM).expect("a room ID");
+    let event = ids.event(&room, &name(WANTED));
+    let (done, answer) = oneshot::channel();
+    account.command(Command::Links(LinkCommand::Locate {
+        room: account.room,
+        event,
+        done,
+    }));
+    let found = account.answer(answer).await;
+    assert!(
+        matches!(found, Some(LinkedEvent::NotLoaded(_))),
+        "{found:?}"
+    );
+
+    let (done, answer) = oneshot::channel();
+    account.command(Command::Reach(Reach {
+        room: account.room,
+        thread: None,
+        event,
+        done,
+    }));
+    let found = account.answer(answer).await;
+    let Some(LinkedEvent::Row(row)) = found else {
+        panic!("the message is reached: {found:?}");
+    };
+    account.settle().await;
+    let here = account.rows.iter().find(|held| held.key == row);
+    assert_eq!(here.and_then(number), Some(WANTED));
+    assert_eq!(account.messages_requests().await, asked, "from the store");
     account.stop().await;
 }
 
@@ -1081,7 +1151,18 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
 /// is shared it follows the SDK's own request, and is tried once.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_invitation_keeps_its_reason() {
-    let mut account = Account::start("invite-why", 1, 1).await;
+    // The sync says that the room is encrypted, as a homeserver does. The SDK
+    // takes a room for unencrypted when an answer that it asked for the
+    // encryption event has none, and the invitation then shares no history.
+    // The room is listed a moment before the SDK keeps what the answer says,
+    // so the request below is answered too.
+    let mut first = first_sync(1, 1);
+    first["rooms"][ROOM]["required_state"] = json!([create(), encryption()]);
+    let syncs = Syncs {
+        first: Mutex::new(Some(first)),
+    };
+    let options = Options::default();
+    let mut account = Account::start_over("invite-why", syncs, options, async |_| {}).await;
     account
         .server
         .mock_room_state_encryption()
@@ -1208,6 +1289,8 @@ async fn a_stopped_account_keeps_a_broadcasts_message() {
     let told = sent.try_recv().expect("answered before the stop is");
     assert!(matches!(told, Err(BroadcastError::StillQueued)), "{told:?}");
     assert!(!queue.is_enabled(), "nothing starts the queue again");
+    // The stop closed the databases. Opened again, they still hold it.
+    account.client.resume().await.expect("the databases open");
     assert_eq!(queue.subscribe().await.expect("the queue").0.len(), 1);
     let _removed = std::fs::remove_dir_all(&account.dir);
 }
@@ -1256,6 +1339,37 @@ fn attachment_settings(refuses: &Arc<Mutex<Refuses>>) -> RoomSettingsLookups {
         }
     });
     route
+}
+
+/// Two accounts of one profile name the room they are both in alike, and as
+/// the profile names its events, whatever each calls it by itself (D830). A
+/// room an account does not know has no number, nor has any before its actor
+/// runs or without a profile.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_accounts_of_a_profile_number_a_room_alike() {
+    let ids = ProfileIds::default();
+    // So that the profile's numbers are not the accounts' own.
+    let _another = ids.room(room_id!("!another:hs.test"));
+    let options = || Options {
+        notify: Some(ids.clone()),
+        ..Options::default()
+    };
+    let (one, two, alone) = tokio::join!(
+        Account::start_with("numbers-one", 1, 1, options()),
+        Account::start_with("numbers-two", 1, 1, options()),
+        Account::start("numbers-alone", 1, 1),
+    );
+    let number = one.handle.shared_room(one.room);
+    let id = one.client.joined_rooms()[0].room_id().to_owned();
+    assert_eq!(number, Some(ids.room(&id)));
+    assert_eq!(two.handle.shared_room(two.room), number);
+    assert_eq!(one.handle.shared_room(RoomKey(u64::MAX)), None);
+    assert_eq!(alone.handle.shared_room(alone.room), None);
+    let (waiting, _pending, _events) = actor::prepare(AcctId::new_random());
+    assert_eq!(waiting.shared_room(one.room), None);
+    for account in [one, two, alone] {
+        account.stop().await;
+    }
 }
 
 /// A file reviewed once goes to a room and to a thread of it, each with an

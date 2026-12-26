@@ -7,6 +7,22 @@ expression: s
   "title": "Kyubi policy",
   "type": "object",
   "properties": {
+    "accounts.idle_pause_minutes": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Pause when unused after",
+      "description": "For an account that connects on demand: how many minutes after you\nlast used one of its panels it pauses again, and up to a quarter of\nthat longer, at random. It waits while something is still being sent.\nMessages that arrive while it is paused are neither fetched nor\nnotified until you turn to it again. 0 never pauses it.",
+      "markdownDescription": "For an account that connects on demand: how many minutes after you\nlast used one of its panels it pauses again, and up to a quarter of\nthat longer, at random. It waits while something is still being sent.\nMessages that arrive while it is paused are neither fetched nor\nnotified until you turn to it again. 0 never pauses it.",
+      "default": 0,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ]
+    },
     "accounts.marker_tag": {
       "type": "string",
       "maxLength": 3,
@@ -17,6 +33,42 @@ expression: s
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
+    },
+    "accounts.start_mode": {
+      "description": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
+      "type": "string",
+      "enum": [
+        "paused",
+        "on-demand",
+        "auto"
+      ],
+      "enumDescriptions": [
+        "Stay paused each time, until you connect the account yourself.",
+        "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
+        "Connect together with the profile."
+      ],
+      "markdownEnumDescriptions": [
+        "Stay paused each time, until you connect the account yourself.",
+        "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
+        "Connect together with the profile."
+      ],
+      "title": "When the account connects",
+      "markdownDescription": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
+      "default": "auto",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "paused",
+          "on-demand",
+          "auto"
+        ]
+      }
     },
     "allow.members": {
       "type": "array",
@@ -670,6 +722,77 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "composer.long_messages.characters": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Characters before a message is long",
+      "description": "A message with more characters than this is long. 0 for no limit.",
+      "markdownDescription": "A message with more characters than this is long. 0 for no limit.",
+      "default": 4000,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "composer.long_messages.file_type": {
+      "description": "The kind of file a long message is sent as.",
+      "type": "string",
+      "enum": [
+        "markdown",
+        "text"
+      ],
+      "enumDescriptions": [
+        "Markdown, message.md. A message that is not read as Markdown is\nplain text all the same.",
+        "Plain text, message.txt."
+      ],
+      "markdownEnumDescriptions": [
+        "Markdown, `message.md`. A message that is not read as Markdown is\nplain text all the same.",
+        "Plain text, `message.txt`."
+      ],
+      "title": "File type",
+      "markdownDescription": "The kind of file a long message is sent as.",
+      "default": "markdown",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "composer.long_messages.lines": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Lines before a message is long",
+      "description": "A message with more lines than this is long. 0 for no limit.",
+      "markdownDescription": "A message with more lines than this is long. 0 for no limit.",
+      "default": 100,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "composer.long_messages.send_as_file": {
+      "description": "What happens to a message that is longer than the limits below. The\n/paste command sends a file whatever this says.",
+      "type": "string",
+      "enum": [
+        "automatic",
+        "ask",
+        "off"
+      ],
+      "enumDescriptions": [
+        "Send it as a file without asking. One that hides text, and one sent\nwith /me or /notice, still asks, since a file cannot do that.",
+        "Ask each time.",
+        "Send it as a message. One too long for Matrix still asks."
+      ],
+      "markdownEnumDescriptions": [
+        "Send it as a file without asking. One that hides text, and one sent\nwith `/me` or `/notice`, still asks, since a file cannot do that.",
+        "Ask each time.",
+        "Send it as a message. One too long for Matrix still asks."
+      ],
+      "title": "Send long messages as a file",
+      "markdownDescription": "What happens to a message that is longer than the limits below. The\n`/paste` command sends a file whatever this says.",
+      "default": "ask",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "composer.markdown": {
       "type": "boolean",
       "title": "Markdown",
@@ -1259,6 +1382,53 @@ expression: s
         "network"
       ]
     },
+    "notifications.badge": {
+      "description": "What Kyubi's icon in the taskbar or the dock shows while unread\nmessages that notify wait: their number, a dot, or nothing. Quiet\nhours and \"Do not disturb\" leave it as it is. Not every desktop can\nshow one; the window's title always has the number.",
+      "type": "string",
+      "enum": [
+        "number",
+        "dot",
+        "off"
+      ],
+      "enumDescriptions": [
+        "How many there are.",
+        "A dot while there are any.",
+        "Nothing."
+      ],
+      "markdownEnumDescriptions": [
+        "How many there are.",
+        "A dot while there are any.",
+        "Nothing."
+      ],
+      "title": "Badge on the taskbar icon",
+      "markdownDescription": "What Kyubi's icon in the taskbar or the dock shows while unread\nmessages that notify wait: their `number`, a `dot`, or nothing. Quiet\nhours and \"Do not disturb\" leave it as it is. Not every desktop can\nshow one; the window's title always has the number.",
+      "default": "number",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.badge_profiles": {
+      "description": "Which profiles the badge and the window's title count: every\nconnected one (active), or only the one the window shows\n(shown).",
+      "type": "string",
+      "enum": [
+        "active",
+        "shown"
+      ],
+      "enumDescriptions": [
+        "Every connected profile, also in the background.",
+        "The profile the window shows."
+      ],
+      "markdownEnumDescriptions": [
+        "Every connected profile, also in the background.",
+        "The profile the window shows."
+      ],
+      "title": "Profiles the badge counts",
+      "markdownDescription": "Which profiles the badge and the window's title count: every\nconnected one (`active`), or only the one the window shows\n(`shown`).",
+      "default": "active",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "notifications.content": {
       "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "type": "string",
@@ -1335,6 +1505,31 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never",
       "x-kyubi-session": true
+    },
+    "notifications.flash": {
+      "description": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
+      "type": "string",
+      "enum": [
+        "brief",
+        "until-opened",
+        "off"
+      ],
+      "enumDescriptions": [
+        "A few flashes.",
+        "Until you open Kyubi.",
+        "Not at all."
+      ],
+      "markdownEnumDescriptions": [
+        "A few flashes.",
+        "Until you open Kyubi.",
+        "Not at all."
+      ],
+      "title": "Flash the taskbar icon",
+      "markdownDescription": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
+      "default": "brief",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
     },
     "notifications.from_own_accounts": {
       "type": "boolean",
@@ -1574,6 +1769,72 @@ expression: s
         "safe": false
       }
     },
+    "privacy.at_rest.auto_lock_minutes": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Lock after",
+      "description": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+      "markdownDescription": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+      "default": 0,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.at_rest.key_storage": {
+      "description": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+      "type": "string",
+      "enum": [
+        "keyring",
+        "passphrase"
+      ],
+      "enumDescriptions": [
+        "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+        "Behind a passphrase, which Kyubi asks for each time it starts."
+      ],
+      "markdownEnumDescriptions": [
+        "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+        "Behind a passphrase, which Kyubi asks for each time it starts."
+      ],
+      "title": "Keep the keys",
+      "markdownDescription": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+      "default": "keyring",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.at_rest.lock_on_screen_lock": {
+      "type": "boolean",
+      "title": "Lock with the screen",
+      "description": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+      "markdownDescription": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+      "default": false,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.at_rest.lock_on_sleep": {
+      "type": "boolean",
+      "title": "Lock before sleep",
+      "description": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+      "markdownDescription": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+      "default": true,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
     "privacy.attachments.ffmpeg_path": {
       "type": "string",
       "title": "ffmpeg",
@@ -1772,6 +2033,36 @@ expression: s
         "privacy"
       ]
     },
+    "privacy.expect_vpn": {
+      "type": "boolean",
+      "title": "Expect a VPN",
+      "description": "This account should only be seen through a VPN on this computer, or\nthrough a proxy. When its homeserver last saw it from a network that\nis not known to sell a VPN or hosting, the privacy dashboard warns\nyou. It means nothing for an account over Tor, and changes how\nnothing connects.",
+      "markdownDescription": "This account should only be seen through a VPN on this computer, or\nthrough a proxy. When its homeserver last saw it from a network that\nis not known to sell a VPN or hosting, the privacy dashboard warns\nyou. It means nothing for an account over Tor, and changes how\nnothing connects.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ]
+    },
+    "privacy.logs.to_file": {
+      "type": "boolean",
+      "title": "Write log files",
+      "description": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. kyubi logs reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+      "markdownDescription": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. `kyubi logs` reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+      "default": false,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
     "privacy.media.autoload": {
       "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
       "type": "string",
@@ -1928,6 +2219,56 @@ expression: s
         "safe": true
       }
     },
+    "privacy.timing.apart": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "title": "Profiles that never run together",
+      "description": "Groups of profiles, such as [[\"work\", \"home\"]], by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+      "markdownDescription": "Groups of profiles, such as `[[\"work\", \"home\"]]`, by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+      "default": [],
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ]
+    },
+    "privacy.timing.apart_max_minutes": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Longest wait between such profiles",
+      "description": "The greatest number of minutes between the two.",
+      "markdownDescription": "The greatest number of minutes between the two.",
+      "default": 30,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "privacy.timing.apart_min_minutes": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Shortest wait between such profiles",
+      "description": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+      "markdownDescription": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+      "default": 5,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
     "privacy.timing.startup_delay_max_secs": {
       "type": "integer",
       "format": "uint32",
@@ -2073,6 +2414,22 @@ expression: s
     "accounts": {
       "type": "object",
       "properties": {
+        "idle_pause_minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Pause when unused after",
+          "description": "For an account that connects on demand: how many minutes after you\nlast used one of its panels it pauses again, and up to a quarter of\nthat longer, at random. It waits while something is still being sent.\nMessages that arrive while it is paused are neither fetched nor\nnotified until you turn to it again. 0 never pauses it.",
+          "markdownDescription": "For an account that connects on demand: how many minutes after you\nlast used one of its panels it pauses again, and up to a quarter of\nthat longer, at random. It waits while something is still being sent.\nMessages that arrive while it is paused are neither fetched nor\nnotified until you turn to it again. 0 never pauses it.",
+          "default": 0,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ]
+        },
         "marker_tag": {
           "type": "string",
           "maxLength": 3,
@@ -2083,6 +2440,42 @@ expression: s
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        },
+        "start_mode": {
+          "description": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
+          "type": "string",
+          "enum": [
+            "paused",
+            "on-demand",
+            "auto"
+          ],
+          "enumDescriptions": [
+            "Stay paused each time, until you connect the account yourself.",
+            "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
+            "Connect together with the profile."
+          ],
+          "markdownEnumDescriptions": [
+            "Stay paused each time, until you connect the account yourself.",
+            "Stay paused until you turn to the account: you move to one of its\npanels, open one, or choose the account in the navigator or a\nswitcher.",
+            "Connect together with the profile."
+          ],
+          "title": "When the account connects",
+          "markdownDescription": "What the account does when its profile is connected. While it is\npaused, Kyubi has no connection to its homeserver: nothing is fetched\nor sent for it, and it notifies you of nothing. An account you paused\nyourself stays paused until you connect it, whatever this says.",
+          "default": "auto",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "paused",
+              "on-demand",
+              "auto"
+            ]
+          }
         }
       },
       "additionalProperties": false
@@ -3168,6 +3561,77 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "long_messages.characters": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Characters before a message is long",
+          "description": "A message with more characters than this is long. 0 for no limit.",
+          "markdownDescription": "A message with more characters than this is long. 0 for no limit.",
+          "default": 4000,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "long_messages.file_type": {
+          "description": "The kind of file a long message is sent as.",
+          "type": "string",
+          "enum": [
+            "markdown",
+            "text"
+          ],
+          "enumDescriptions": [
+            "Markdown, message.md. A message that is not read as Markdown is\nplain text all the same.",
+            "Plain text, message.txt."
+          ],
+          "markdownEnumDescriptions": [
+            "Markdown, `message.md`. A message that is not read as Markdown is\nplain text all the same.",
+            "Plain text, `message.txt`."
+          ],
+          "title": "File type",
+          "markdownDescription": "The kind of file a long message is sent as.",
+          "default": "markdown",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "long_messages.lines": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Lines before a message is long",
+          "description": "A message with more lines than this is long. 0 for no limit.",
+          "markdownDescription": "A message with more lines than this is long. 0 for no limit.",
+          "default": 100,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "long_messages.send_as_file": {
+          "description": "What happens to a message that is longer than the limits below. The\n/paste command sends a file whatever this says.",
+          "type": "string",
+          "enum": [
+            "automatic",
+            "ask",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Send it as a file without asking. One that hides text, and one sent\nwith /me or /notice, still asks, since a file cannot do that.",
+            "Ask each time.",
+            "Send it as a message. One too long for Matrix still asks."
+          ],
+          "markdownEnumDescriptions": [
+            "Send it as a file without asking. One that hides text, and one sent\nwith `/me` or `/notice`, still asks, since a file cannot do that.",
+            "Ask each time.",
+            "Send it as a message. One too long for Matrix still asks."
+          ],
+          "title": "Send long messages as a file",
+          "markdownDescription": "What happens to a message that is longer than the limits below. The\n`/paste` command sends a file whatever this says.",
+          "default": "ask",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "markdown": {
           "type": "boolean",
           "title": "Markdown",
@@ -3264,6 +3728,83 @@ expression: s
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
           "x-kyubi-sync": "never"
+        },
+        "long_messages": {
+          "type": "object",
+          "properties": {
+            "characters": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Characters before a message is long",
+              "description": "A message with more characters than this is long. 0 for no limit.",
+              "markdownDescription": "A message with more characters than this is long. 0 for no limit.",
+              "default": 4000,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "file_type": {
+              "description": "The kind of file a long message is sent as.",
+              "type": "string",
+              "enum": [
+                "markdown",
+                "text"
+              ],
+              "enumDescriptions": [
+                "Markdown, message.md. A message that is not read as Markdown is\nplain text all the same.",
+                "Plain text, message.txt."
+              ],
+              "markdownEnumDescriptions": [
+                "Markdown, `message.md`. A message that is not read as Markdown is\nplain text all the same.",
+                "Plain text, `message.txt`."
+              ],
+              "title": "File type",
+              "markdownDescription": "The kind of file a long message is sent as.",
+              "default": "markdown",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "lines": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Lines before a message is long",
+              "description": "A message with more lines than this is long. 0 for no limit.",
+              "markdownDescription": "A message with more lines than this is long. 0 for no limit.",
+              "default": 100,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "send_as_file": {
+              "description": "What happens to a message that is longer than the limits below. The\n/paste command sends a file whatever this says.",
+              "type": "string",
+              "enum": [
+                "automatic",
+                "ask",
+                "off"
+              ],
+              "enumDescriptions": [
+                "Send it as a file without asking. One that hides text, and one sent\nwith /me or /notice, still asks, since a file cannot do that.",
+                "Ask each time.",
+                "Send it as a message. One too long for Matrix still asks."
+              ],
+              "markdownEnumDescriptions": [
+                "Send it as a file without asking. One that hides text, and one sent\nwith `/me` or `/notice`, still asks, since a file cannot do that.",
+                "Ask each time.",
+                "Send it as a message. One too long for Matrix still asks."
+              ],
+              "title": "Send long messages as a file",
+              "markdownDescription": "What happens to a message that is longer than the limits below. The\n`/paste` command sends a file whatever this says.",
+              "default": "ask",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
         },
         "spellcheck": {
           "type": "object",
@@ -3943,6 +4484,53 @@ expression: s
     "notifications": {
       "type": "object",
       "properties": {
+        "badge": {
+          "description": "What Kyubi's icon in the taskbar or the dock shows while unread\nmessages that notify wait: their number, a dot, or nothing. Quiet\nhours and \"Do not disturb\" leave it as it is. Not every desktop can\nshow one; the window's title always has the number.",
+          "type": "string",
+          "enum": [
+            "number",
+            "dot",
+            "off"
+          ],
+          "enumDescriptions": [
+            "How many there are.",
+            "A dot while there are any.",
+            "Nothing."
+          ],
+          "markdownEnumDescriptions": [
+            "How many there are.",
+            "A dot while there are any.",
+            "Nothing."
+          ],
+          "title": "Badge on the taskbar icon",
+          "markdownDescription": "What Kyubi's icon in the taskbar or the dock shows while unread\nmessages that notify wait: their `number`, a `dot`, or nothing. Quiet\nhours and \"Do not disturb\" leave it as it is. Not every desktop can\nshow one; the window's title always has the number.",
+          "default": "number",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "badge_profiles": {
+          "description": "Which profiles the badge and the window's title count: every\nconnected one (active), or only the one the window shows\n(shown).",
+          "type": "string",
+          "enum": [
+            "active",
+            "shown"
+          ],
+          "enumDescriptions": [
+            "Every connected profile, also in the background.",
+            "The profile the window shows."
+          ],
+          "markdownEnumDescriptions": [
+            "Every connected profile, also in the background.",
+            "The profile the window shows."
+          ],
+          "title": "Profiles the badge counts",
+          "markdownDescription": "Which profiles the badge and the window's title count: every\nconnected one (`active`), or only the one the window shows\n(`shown`).",
+          "default": "active",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "content": {
           "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
           "type": "string",
@@ -4019,6 +4607,31 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
+        },
+        "flash": {
+          "description": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
+          "type": "string",
+          "enum": [
+            "brief",
+            "until-opened",
+            "off"
+          ],
+          "enumDescriptions": [
+            "A few flashes.",
+            "Until you open Kyubi.",
+            "Not at all."
+          ],
+          "markdownEnumDescriptions": [
+            "A few flashes.",
+            "Until you open Kyubi.",
+            "Not at all."
+          ],
+          "title": "Flash the taskbar icon",
+          "markdownDescription": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
+          "default": "brief",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         },
         "from_own_accounts": {
           "type": "boolean",
@@ -4264,6 +4877,72 @@ expression: s
     "privacy": {
       "type": "object",
       "properties": {
+        "at_rest.auto_lock_minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Lock after",
+          "description": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+          "markdownDescription": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+          "default": 0,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "at_rest.key_storage": {
+          "description": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+          "type": "string",
+          "enum": [
+            "keyring",
+            "passphrase"
+          ],
+          "enumDescriptions": [
+            "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+            "Behind a passphrase, which Kyubi asks for each time it starts."
+          ],
+          "markdownEnumDescriptions": [
+            "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+            "Behind a passphrase, which Kyubi asks for each time it starts."
+          ],
+          "title": "Keep the keys",
+          "markdownDescription": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+          "default": "keyring",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "at_rest.lock_on_screen_lock": {
+          "type": "boolean",
+          "title": "Lock with the screen",
+          "description": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+          "markdownDescription": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+          "default": false,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "at_rest.lock_on_sleep": {
+          "type": "boolean",
+          "title": "Lock before sleep",
+          "description": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+          "markdownDescription": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+          "default": true,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "attachments.ffmpeg_path": {
           "type": "string",
           "title": "ffmpeg",
@@ -4462,6 +5141,36 @@ expression: s
             "privacy"
           ]
         },
+        "expect_vpn": {
+          "type": "boolean",
+          "title": "Expect a VPN",
+          "description": "This account should only be seen through a VPN on this computer, or\nthrough a proxy. When its homeserver last saw it from a network that\nis not known to sell a VPN or hosting, the privacy dashboard warns\nyou. It means nothing for an account over Tor, and changes how\nnothing connects.",
+          "markdownDescription": "This account should only be seen through a VPN on this computer, or\nthrough a proxy. When its homeserver last saw it from a network that\nis not known to sell a VPN or hosting, the privacy dashboard warns\nyou. It means nothing for an account over Tor, and changes how\nnothing connects.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ]
+        },
+        "logs.to_file": {
+          "type": "boolean",
+          "title": "Write log files",
+          "description": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. kyubi logs reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+          "markdownDescription": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. `kyubi logs` reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+          "default": false,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "media.autoload": {
           "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
@@ -4618,6 +5327,56 @@ expression: s
             "safe": true
           }
         },
+        "timing.apart": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": "Profiles that never run together",
+          "description": "Groups of profiles, such as [[\"work\", \"home\"]], by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+          "markdownDescription": "Groups of profiles, such as `[[\"work\", \"home\"]]`, by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+          "default": [],
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ]
+        },
+        "timing.apart_max_minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Longest wait between such profiles",
+          "description": "The greatest number of minutes between the two.",
+          "markdownDescription": "The greatest number of minutes between the two.",
+          "default": 30,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "timing.apart_min_minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Shortest wait between such profiles",
+          "description": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+          "markdownDescription": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+          "default": 5,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
         "timing.startup_delay_max_secs": {
           "type": "integer",
           "format": "uint32",
@@ -4683,6 +5442,78 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": false
           }
+        },
+        "at_rest": {
+          "type": "object",
+          "properties": {
+            "auto_lock_minutes": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Lock after",
+              "description": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+              "markdownDescription": "Lock Kyubi after this many minutes without a key, a click or a\npointer movement in one of its windows. 0 is never. A locked Kyubi\nreceives no messages. Locking needs a passphrase.",
+              "default": 0,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "key_storage": {
+              "description": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+              "type": "string",
+              "enum": [
+                "keyring",
+                "passphrase"
+              ],
+              "enumDescriptions": [
+                "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+                "Behind a passphrase, which Kyubi asks for each time it starts."
+              ],
+              "markdownEnumDescriptions": [
+                "In the system's keyring, which opens when you log in. Where there is\nnone, a passphrase.",
+                "Behind a passphrase, which Kyubi asks for each time it starts."
+              ],
+              "title": "Keep the keys",
+              "markdownDescription": "Where a new installation keeps its keys: in the system's keyring, or\nbehind a passphrase. Where there are accounts already, this changes\nnothing; \"Protect with a passphrase\" and \"Keep the keys in the\nsystem's keyring\" in the command palette move their keys.",
+              "default": "keyring",
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "lock_on_screen_lock": {
+              "type": "boolean",
+              "title": "Lock with the screen",
+              "description": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+              "markdownDescription": "Lock Kyubi when the system locks its screen. A locked Kyubi receives\nno messages. Locking needs a passphrase.",
+              "default": false,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "lock_on_sleep": {
+              "type": "boolean",
+              "title": "Lock before sleep",
+              "description": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+              "markdownDescription": "Lock Kyubi when the computer goes to sleep, so that no key stays in\nits memory meanwhile. Locking needs a passphrase.",
+              "default": true,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            }
+          },
+          "additionalProperties": false
         },
         "attachments": {
           "type": "object",
@@ -4881,6 +5712,28 @@ expression: s
           },
           "additionalProperties": false
         },
+        "logs": {
+          "type": "object",
+          "properties": {
+            "to_file": {
+              "type": "boolean",
+              "title": "Write log files",
+              "description": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. kyubi logs reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+              "markdownDescription": "Keep Kyubi's log in encrypted files too, the newest ten of up to\n8 MB each. They hold what the log view shows with names and\naddresses replaced. `kyubi logs` reads them. Off, the log is only in\nmemory and gone when Kyubi quits.",
+              "default": false,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
         "media": {
           "type": "object",
           "properties": {
@@ -5058,6 +5911,56 @@ expression: s
         "timing": {
           "type": "object",
           "properties": {
+            "apart": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "title": "Profiles that never run together",
+              "description": "Groups of profiles, such as [[\"work\", \"home\"]], by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+              "markdownDescription": "Groups of profiles, such as `[[\"work\", \"home\"]]`, by the names of\ntheir folders. Kyubi never connects two of a group at the same time:\nit asks before it disconnects the other, and waits a random time\nbefore it connects the one you chose.\n\nWhoever sees both profiles still sees that one goes when the other\ncomes, and what both do over weeks. Kyubi keeps no record of when a\nprofile ran, so nothing waits after Kyubi was restarted.",
+              "default": [],
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ]
+            },
+            "apart_max_minutes": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Longest wait between such profiles",
+              "description": "The greatest number of minutes between the two.",
+              "markdownDescription": "The greatest number of minutes between the two.",
+              "default": 30,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "apart_min_minutes": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Shortest wait between such profiles",
+              "description": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+              "markdownDescription": "The least number of minutes between the end of a profile and the\nstart of another that never runs together with it. Each wait is drawn\nat random between this and the longest one.",
+              "default": 5,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
             "startup_delay_max_secs": {
               "type": "integer",
               "format": "uint32",

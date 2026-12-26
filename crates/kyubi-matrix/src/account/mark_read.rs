@@ -192,7 +192,7 @@ impl MarkReader {
             }
             read.extend(receipt.part.map(|part| (part, receipt.at)));
         }
-        tracing::info!(name: log_events::ACCOUNT_ROOM_MARKED_READ, public);
+        tracing::debug!(name: log_events::ACCOUNT_ROOM_MARKED_READ, public);
         Some(read)
     }
 

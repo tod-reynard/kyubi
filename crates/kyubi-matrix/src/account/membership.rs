@@ -30,13 +30,16 @@ use kyubi_core::membership::{
 };
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::room::{RoomMember, RoomMemberRole};
-use matrix_sdk::ruma::api::client::membership::leave_room;
+use matrix_sdk::ruma::api::client::membership::{forget_room, leave_room};
 use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::UserPowerLevel;
 use matrix_sdk::ruma::room::JoinRule;
 use matrix_sdk::ruma::{RoomId, UserId};
-use matrix_sdk::{Client, ROOM_VERSION_RULES_FALLBACK, Room, RoomMemberships, RoomState};
+use matrix_sdk::{
+    Client, ROOM_VERSION_RULES_FALLBACK, Room, RoomMemberships, RoomState, StoreError,
+};
+use matrix_sdk_base::RoomInfoNotableUpdateReasons;
 use tokio::sync::oneshot;
 
 use super::avatars::Face;
@@ -465,26 +468,63 @@ async fn leave(
 ) -> Result<(), MembershipError> {
     let sdk_room =
         room_of(client, keys, RoomKey(permit.room())).ok_or(MembershipError::UnknownRoom)?;
+    let invited = sdk_room.state() == RoomState::Invited;
     match permit.way() {
-        LeaveWay::WithTheSdk if reason.is_none() => {
+        // Not for an invitation: what matrix-sdk 0.20.1 does after declining
+        // one breaks the account's sync when the room is heard of again
+        // (B753). Its own requests are sent here instead.
+        LeaveWay::WithTheSdk if reason.is_none() && !invited => {
             sdk_room.leave().await.map_err(|e| MembershipError::of(&e))
         }
-        LeaveWay::WithTheSdk | LeaveWay::ThisRoomOnly => {
-            let mut request = leave_room::v3::Request::new(sdk_room.room_id().to_owned());
-            request.reason = Reason::field(reason);
-            let sent = client
-                .send(request)
-                .with_request_config(RequestConfig::short_retry())
-                .await;
-            match sent {
-                Ok(_left) => Ok(()),
-                Err(e) => match MembershipError::of(&e.into()) {
-                    MembershipError::NotAllowed => Ok(()),
-                    other => Err(other),
-                },
+        LeaveWay::WithTheSdk if reason.is_none() => {
+            send_leave(client, &sdk_room, None).await?;
+            // The invitation is declined by now, whatever fails below. The
+            // next sync takes the room off the list where the store did not.
+            let _unsaved = note_left(&sdk_room).await;
+            let request = forget_room::v3::Request::new(sdk_room.room_id().to_owned());
+            let _kept = client.send(request).await;
+            if sdk_room.direct_targets_length() != 0 {
+                let _marked = sdk_room.set_is_direct(false).await;
             }
+            Ok(())
+        }
+        LeaveWay::WithTheSdk | LeaveWay::ThisRoomOnly => {
+            send_leave(client, &sdk_room, reason).await
         }
     }
+}
+
+/// Sends the one request that leaves `room`.
+async fn send_leave(
+    client: &Client,
+    room: &Room,
+    reason: Option<&Reason>,
+) -> Result<(), MembershipError> {
+    let mut request = leave_room::v3::Request::new(room.room_id().to_owned());
+    request.reason = Reason::field(reason);
+    let sent = client
+        .send(request)
+        .with_request_config(RequestConfig::short_retry())
+        .await;
+    match sent {
+        Ok(_left) => Ok(()),
+        Err(e) => match MembershipError::of(&e.into()) {
+            MembershipError::NotAllowed => Ok(()),
+            other => Err(other),
+        },
+    }
+}
+
+/// Notes in the client's store that the account left `room`, as the SDK does
+/// after a leave of its own.
+async fn note_left(room: &Room) -> Result<(), StoreError> {
+    room.update_and_save_room_info(|mut info| {
+        info.set_state(RoomState::Left);
+        info.mark_state_partially_synced();
+        info.mark_members_missing();
+        (info, RoomInfoNotableUpdateReasons::MEMBERSHIP)
+    })
+    .await
 }
 
 /// Leaves `room` after the user agreed to a question that listed it, as one
@@ -506,7 +546,7 @@ pub(super) async fn leave_listed(
 }
 
 /// The core's name for a room's join rule.
-const fn rule(rule: Option<&JoinRule>) -> Rule {
+pub(super) const fn rule(rule: Option<&JoinRule>) -> Rule {
     match rule {
         Some(JoinRule::Public) => Rule::Public,
         Some(JoinRule::Knock) => Rule::Knock,
@@ -616,6 +656,45 @@ async fn accept(client: &Client, room: &Room) -> MembershipOutcome {
     }
 }
 
+/// Joins a room the account was put out of again (D438), over the servers
+/// of the members its client knows, since the account's own may have nobody
+/// left there (inventory row 29).
+pub async fn rejoin(
+    client: &Client,
+    keys: &Keys,
+    key: RoomKey,
+    done: oneshot::Sender<MembershipOutcome>,
+) {
+    let outcome = match room_of(client, keys, key) {
+        None => Err(MembershipError::UnknownRoom),
+        Some(room) => {
+            // A store that fails to read leaves the homeserver to find it.
+            let via = room.route().await.unwrap_or_default();
+            let answered = within(ASK_WAITS, async {
+                client
+                    .join_room_by_id_or_alias(room.room_id().into(), &via)
+                    .await
+                    .map_err(|e| MembershipError::of(&e))
+            })
+            .await;
+            let space = room.is_space();
+            match answered {
+                Err(error) if room.state() != RoomState::Joined => Err(error),
+                _ => Ok(MembershipChange::Joined { space }),
+            }
+        }
+    };
+    tracing::info!(
+        name: log_events::ACCOUNT_MEMBERSHIP_CHANGED,
+        ask = "rejoin",
+        outcome = match &outcome {
+            Ok(change) => change.name(),
+            Err(error) => error.name(),
+        },
+    );
+    let _gone = done.send(outcome);
+}
+
 /// Carries out one ask.
 async fn change(
     client: &Client,
@@ -660,13 +739,14 @@ pub async fn run(client: &Client, keys: &Keys, command: ChangeMembership) {
         done,
     } = command;
     let outcome = change(client, keys, room, ask, confirmed, reason.as_ref()).await;
-    tracing::info!(
+    log_events::ended!(
+        outcome.is_ok(), info | warn,
         name: log_events::ACCOUNT_MEMBERSHIP_CHANGED,
         ask = ask.name(),
         outcome = match &outcome {
             Ok(change) => change.name(),
             Err(error) => error.name(),
-        },
+        }
     );
     let _gone = done.send(outcome);
 }

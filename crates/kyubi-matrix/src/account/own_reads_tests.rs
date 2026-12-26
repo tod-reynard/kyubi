@@ -19,6 +19,7 @@ use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use serde_json::json;
 
+use super::super::look::Receipts;
 use super::*;
 
 const OWN: &str = "@example:localhost";
@@ -304,6 +305,21 @@ async fn a_reply_stands_for_the_message_before_it() {
         .expect("kept");
     assert_eq!(unread(&room)[0], 1);
     assert_eq!(latest(&room).as_deref(), Some(event_id!("$2")));
+    end().await;
+}
+
+/// The inbox asks at a start how far the account has read (D434).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_inbox_goes_by_it_after_a_start() {
+    let server = MatrixMockServer::new().await;
+    let room = account(&server, true, None).await;
+    sync(&server, &room, &[text("$a:hs.test"), text("$b:hs.test")]).await;
+    let read = event_id!("$b:hs.test");
+    keep(&room, true, &ReceiptThread::Main, read, None)
+        .await
+        .expect("it is kept");
+    let held = Receipts::load(&room, None).await;
+    assert_eq!((held.whole, held.main), (vec![], vec![read.to_owned()]));
     end().await;
 }
 

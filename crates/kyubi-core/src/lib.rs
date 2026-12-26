@@ -55,8 +55,9 @@
 //! does to a text, its caret and the registers, and the counts outside text
 //! ([`vim`]).
 //! For the panel of one person: what it asks the homeserver, which rooms are
-//! mutual, whether a device reads what the account sends, and where a long
-//! text is cut ([`person`]).
+//! mutual, whether a device reads what the account sends, where a long text is
+//! cut, and which rooms and names it takes from the profile's other accounts
+//! ([`person`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
 //! identity reset: which call comes next, and that the old key backup is
@@ -99,6 +100,9 @@
 //! For a room's notifications: which level applies in it, which messages that
 //! lets through, and which unread marks the room and its space show under it
 //! ([`levels`]).
+//! For kyubi's icon in the taskbar: how many unread messages that notify there
+//! are over accounts and profiles, what the icon shows of that, and when it
+//! flashes ([`taskbar`]).
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
@@ -129,7 +133,10 @@
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
-//! ([`command_search`]). For the reactions to a message: which keys are shown
+//! ([`command_search`]). For what lies on the disk: what locks kyubi, and how
+//! long until a time without input does ([`lock`]); and what a log file is by
+//! its first bytes, which of its frames is read next, and what a run does with
+//! its own ([`log_file`]). For the reactions to a message: which keys are shown
 //! as one, who is counted for it, and what a press on one does ([`reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
@@ -142,6 +149,18 @@
 //!
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
+//!
+//! For a long message: whether it goes as a message or as a file or is asked
+//! about first, what of the answer is remembered and where, and the file's
+//! kind and caption ([`long_message`]).
+//!
+//! For when an account is connected: how it starts with its profile, what
+//! connects one that rests, when one pauses by itself, and which profiles never
+//! run at the same time ([`connect_when`]).
+//!
+//! For the address that a homeserver saw: whether a line on the internet can
+//! have it, what a table says of it, which word its network gets, and which
+//! networks the user marked as their home network ([`address_facts`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -179,6 +198,8 @@ pub mod action_answer;
 
 pub mod add_account;
 
+pub mod address_facts;
+
 pub mod announce;
 
 pub mod appearance;
@@ -198,6 +219,8 @@ pub mod command_search;
 pub mod completion;
 
 pub mod composer;
+
+pub mod connect_when;
 
 pub mod copied;
 
@@ -241,6 +264,10 @@ pub mod key_verification;
 
 pub mod keys;
 
+pub mod lock;
+
+pub mod log_file;
+
 pub mod levels;
 
 pub mod log_filter;
@@ -250,6 +277,8 @@ pub mod log_order;
 pub mod log_select;
 
 pub mod logs;
+
+pub mod long_message;
 
 pub mod members;
 
@@ -338,6 +367,8 @@ pub mod switcher;
 pub mod sync_restart;
 
 pub mod text_file;
+
+pub mod taskbar;
 
 pub mod theme;
 

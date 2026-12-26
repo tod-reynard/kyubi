@@ -111,6 +111,14 @@ impl Workspace {
                 .filter(|i| self.uses_tor(*i))
                 .map(|i| i + 1)
                 .collect(),
+            pausable: (0..self.accounts.len())
+                .filter(|i| self.can_pause(*i))
+                .map(|i| i + 1)
+                .collect(),
+            resting: (0..self.accounts.len())
+                .filter(|i| self.rests(*i))
+                .map(|i| i + 1)
+                .collect(),
             browsed: self.nav.account + 1,
             account_known: known.is_some(),
             spaces,
@@ -220,8 +228,8 @@ impl Workspace {
             }
         };
 
-        let connected = self
-            .listed_profiles(cx)
+        let profiles = self.listed_profiles(cx);
+        let connected = profiles
             .iter()
             .filter(|row| matches!(row.state, ProfileState::Shown | ProfileState::Background))
             .count();
@@ -235,6 +243,10 @@ impl Workspace {
             ],
         );
         needs(connected > 1, &["profile::Next", "profile::Previous"]);
+        let waits = profiles
+            .iter()
+            .any(|row| matches!(row.state, ProfileState::Waiting(_)));
+        needs(waits, &["profile::ConnectNow"]);
         needs(
             self.stage().is_some() && self.account_to_move(None).is_some(),
             &["profile::MoveAccount"],
@@ -260,6 +272,12 @@ impl Workspace {
             &["workspace::DiscardUnreadAccountSettings"],
         );
         let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();
+        let passphrase = crate::at_rest::has_passphrase(cx);
+        needs(passphrase == Some(false), &["passphrase::Set"]);
+        needs(
+            passphrase == Some(true),
+            &["app::Lock", "passphrase::Change", "passphrase::UseKeyring"],
+        );
         needs(zooms(ZoomStep::In), &["app::ZoomIn"]);
         needs(zooms(ZoomStep::Out), &["app::ZoomOut"]);
         needs(zooms(ZoomStep::Reset), &["app::ResetZoom"]);
@@ -280,12 +298,30 @@ impl Workspace {
             line.is_some_and(|line| self.inbox_marks(line)),
             &["notifications::MarkRead"],
         );
+        needs(
+            line.is_some_and(|line| self.inbox_has_more(line)),
+            &["notifications::ShowMore"],
+        );
+        needs(
+            line.is_some_and(|line| self.inbox_has_older(line)),
+            &["notifications::LookFurther"],
+        );
         needs(self.inbox.can_mark(), &["notifications::MarkAllRead"]);
         needs(
             self.privacy_can_act(),
             &["privacy::Fix", "privacy::Dismiss"],
         );
         needs(self.privacy_account().is_some(), &["privacy::Check"]);
+        needs(
+            self.privacy_account()
+                .is_some_and(|index| self.privacy.has_address(index)),
+            &["privacy::ToggleAddress"],
+        );
+        needs(
+            self.privacy_account()
+                .is_some_and(|index| self.privacy.network(index).is_some()),
+            &["privacy::MarkHomeNetwork"],
+        );
         needs(
             self.manager_selection(panel.raw()).is_some(),
             &[
@@ -380,6 +416,7 @@ impl Workspace {
             &["person::SelectNextRoom", "person::SelectPreviousRoom"],
         );
         needs(self.mutual_selected(), &["person::OpenRoom"]);
+        needs(self.mutual_has_others(), &["person::NextAccount"]);
         let offered = self.membership_offers();
         needs(offered.accept, &["room::AcceptInvitation"]);
         needs(
@@ -387,6 +424,7 @@ impl Workspace {
             &["room::DeclineInvitation", "room::DeclineWithReason"],
         );
         needs(offered.withdraw, &["room::WithdrawRequest"]);
+        needs(self.can_rejoin(), &["room::JoinAgain"]);
         needs(offered.leave, &["room::Leave"]);
         needs(matches!(self.nav.tab, Tab::Space(_)), &["room::LeaveSpace"]);
         needs(self.pins_offered(), &["timeline::ShowPinned"]);
@@ -446,6 +484,11 @@ impl Workspace {
         needs(warned, &["media::HideWarning"]);
         needs(tells, &["media::TellSender"]);
         needs(self.has_exposed(), &["media::ShowExposed"]);
+        needs(
+            self.photos_account().is_some(),
+            &["media::CheckOlderPhotos"],
+        );
+        needs(self.checks_photos(), &["media::StopCheckingPhotos"]);
         needs(self.offers_forward(), &["timeline::Forward"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);

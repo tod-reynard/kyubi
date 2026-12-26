@@ -68,8 +68,9 @@
 //! Which acts the menu and the bar offer is the core's answer for these
 //! members (`Rights::refuses`).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::a11y::Pressable as _;
 use crate::scroll::scroll_bar;
@@ -77,8 +78,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement as _, ParentElement as _, Role, ScrollStrategy,
-    SharedString, StatefulInteractiveElement, Styled as _, Subscription, UniformListScrollHandle,
-    Window, div, px, uniform_list,
+    SharedString, StatefulInteractiveElement, Styled as _, Subscription, Task,
+    UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{
@@ -95,7 +96,7 @@ use kyubi_matrix::account::members::{
 use kyubi_matrix::account::moderation::Rights;
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
-use super::acting::{ROLES, Target, Wanted};
+use super::acting::{ROLES, RoleWords, Target, Wanted, role_words};
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::navigator_view::{id_text, id_tip};
@@ -397,9 +398,15 @@ impl Listing {
     }
 }
 
+/// Whose members a list holds: the account, and its room.
+type Whose = (usize, RoomKey);
+
 /// One (account, room)'s members, as the actor last sent them.
 struct MemberList {
-    members: Vec<Member>,
+    members: Arc<Vec<Member>>,
+    /// How many of them have each membership, counted once: the tabs show
+    /// it in every frame.
+    counts: Vec<(Membership, usize)>,
     /// What the account may do to them, as read with the list.
     rights: Option<Rights>,
     listing: Listing,
@@ -417,6 +424,14 @@ struct PanelState {
     /// doing. An act then takes nobody, rather than the selected member
     /// whom the user did not mean, until something is chosen anew.
     lost: bool,
+    /// The members `shown` holds places of, and whose they are. It is the
+    /// list last put in order, which a newer one replaces only with its
+    /// own order: a place never names a member of another list.
+    of: Option<(Whose, Arc<Vec<Member>>)>,
+    /// The membership `shown` lists.
+    drawn: Membership,
+    /// The order being worked out beside the window's thread, if one is.
+    ordering: Option<Task<()>>,
     /// The places in the list's members to draw, in the core's order: the
     /// answer of `member_order` for the membership shown and the filter.
     shown: Vec<usize>,
@@ -478,6 +493,9 @@ impl Default for PanelState {
             selected: None,
             marked: BTreeSet::new(),
             lost: false,
+            of: None,
+            drawn: Membership::Joined,
+            ordering: None,
             shown: Vec::new(),
             lines: Vec::new(),
             scroll: UniformListScrollHandle::new(),
@@ -587,6 +605,42 @@ fn next_membership(membership: Membership, forward: bool) -> Membership {
         (at + all.len() - 1) % all.len()
     };
     all.get(next).copied().unwrap_or(Membership::Joined)
+}
+
+/// The most members put in order while the window waits. A longer list is
+/// put in order beside the window's thread.
+const AT_ONCE: usize = 2_000;
+
+/// What a members panel draws of a list.
+struct Ordered {
+    shown: Vec<usize>,
+    lines: Vec<Line>,
+}
+
+/// Asks the core which of `members` to list, and in which order
+/// (`member_order`, MB-1 to MB-7): those of `membership`, with their names
+/// folded as the filter's text is.
+fn ordered(members: &[Member], membership: Membership, filter: &[u32]) -> Ordered {
+    // The places of the membership shown, and what the core is told of each,
+    // in the order the actor sent them.
+    let (places, seen): (Vec<usize>, Vec<MemberSeen>) = members
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.membership == membership)
+        .map(|(i, m)| (i, seen(m)))
+        .unzip();
+    let shown: Vec<usize> = member_order(&seen, filter)
+        .into_iter()
+        .filter_map(|at| places.get(at).copied())
+        .collect();
+    let roles: Vec<MemberRole> = shown
+        .iter()
+        .filter_map(|i| members.get(*i).map(|m| m.role))
+        .collect();
+    Ordered {
+        lines: lines(&roles),
+        shown,
+    }
 }
 
 /// What the core is told of a member: the creator flag, the power level,
@@ -808,7 +862,7 @@ impl Workspace {
             return;
         };
         if model.handle.command(Command::Members(command)).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -817,7 +871,8 @@ impl Workspace {
             .lists
             .entry((account, room))
             .or_insert(MemberList {
-                members: Vec::new(),
+                members: Arc::default(),
+                counts: Vec::new(),
                 rights: None,
                 listing: Listing::Asked,
             });
@@ -846,7 +901,11 @@ impl Workspace {
         };
         match outcome {
             Ok(members) => {
-                list.members = members;
+                list.counts = Membership::ALL
+                    .into_iter()
+                    .map(|of| (of, members.iter().filter(|m| m.membership == of).count()))
+                    .collect();
+                list.members = Arc::new(members);
                 list.rights = rights;
                 list.listing = Listing::Shown;
             }
@@ -869,12 +928,13 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Asks the core which members panel `panel` lists, and in which order
-    /// (`member_order`, MB-1 to MB-7): those of the membership shown, with
-    /// their names and the filter's text folded alike. The selection stays
-    /// on its member while that member is listed, and is dropped otherwise.
-    fn order_members(&mut self, panel: u64, cx: &gpui::App) {
-        let Some((account, room)) = self.members_of_raw(panel) else {
+    /// Works out which members panel `panel` lists, and in which order
+    /// ([`ordered`]): those of the membership shown that the filter keeps.
+    /// More than [`AT_ONCE`] members are put in order beside the window's
+    /// thread, and until then the panel draws what it drew before, or that it
+    /// is loading. A later call takes the place of one that still runs.
+    fn order_members(&mut self, panel: u64, cx: &mut Context<'_, Self>) {
+        let Some(key) = self.members_of_raw(panel) else {
             return;
         };
         let filter = self
@@ -882,46 +942,73 @@ impl Workspace {
             .filters
             .get(&panel)
             .map_or_default(|f| fold(&f.input.read(cx).value()));
-        let state = self.members.panels.entry(panel).or_default();
-        let members: &[Member] = self
+        let of = self
             .members
             .lists
-            .get(&(account, room))
-            .map_or(&[], |l| l.members.as_slice());
-        // The places of the membership shown, and what the core is told of
-        // each, in the order the actor sent them.
-        let (places, seen): (Vec<usize>, Vec<MemberSeen>) = members
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.membership == state.membership)
-            .map(|(i, m)| (i, seen(m)))
-            .unzip();
-        state.shown = member_order(&seen, &filter)
-            .into_iter()
-            .filter_map(|at| places.get(at).copied())
-            .collect();
-        let roles: Vec<MemberRole> = state
-            .shown
-            .iter()
-            .filter_map(|i| members.get(*i).map(|m| m.role))
-            .collect();
-        state.lines = lines(&roles);
-        let here = |key: &u64| {
-            members
+            .get(&key)
+            .map_or_default(|l| Arc::clone(&l.members));
+        let state = self.members.panels.entry(panel).or_default();
+        let membership = state.membership;
+        state.ordering = None;
+        if of.len() <= AT_ONCE {
+            let order = ordered(&of, membership, &filter);
+            self.show_order(panel, key, of, order);
+            return;
+        }
+        // What was drawn stays only while it is of the same room and
+        // membership.
+        if state.of.as_ref().is_none_or(|(whose, _)| *whose != key) || state.drawn != membership {
+            state.shown.clear();
+            state.lines.clear();
+        }
+        let members = Arc::clone(&of);
+        let work =
+            cx.background_spawn(async move { ordered(members.as_slice(), membership, &filter) });
+        state.ordering = Some(cx.spawn(async move |this, cx| {
+            let order = work.await;
+            let _closed = this.update(cx, |this, cx| {
+                if this.members_of_raw(panel) == Some(key) {
+                    this.show_order(panel, key, of, order);
+                    this.data_revision += 1;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// Has panel `panel` draw `order`, worked out from the members `of` of
+    /// `key`. The selection stays on its member while that member is listed,
+    /// and is dropped otherwise.
+    fn show_order(
+        &mut self,
+        panel: u64,
+        key: (usize, RoomKey),
+        of: Arc<Vec<Member>>,
+        order: Ordered,
+    ) {
+        let state = self.members.panels.entry(panel).or_default();
+        state.ordering = None;
+        state.drawn = state.membership;
+        state.shown = order.shown;
+        state.lines = order.lines;
+        if !state.marked.is_empty() {
+            let here: HashSet<u64> = of
                 .iter()
-                .any(|m| m.user.0 == *key && m.membership == state.membership)
-        };
-        let had = !state.marked.is_empty();
-        state.marked.retain(here);
-        state.lost |= had && state.marked.is_empty();
+                .filter(|m| m.membership == state.membership)
+                .map(|m| m.user.0)
+                .collect();
+            state.marked.retain(|key| here.contains(key));
+            state.lost |= state.marked.is_empty();
+        }
         if let Some(key) = state.selected
             && !state
                 .shown
                 .iter()
-                .any(|i| members.get(*i).is_some_and(|m| m.user == key))
+                .any(|i| of.get(*i).is_some_and(|m| m.user == key))
         {
             state.selected = None;
         }
+        state.of = Some((key, of));
     }
 
     /// Makes a filter field for every members panel that has none, and
@@ -1004,9 +1091,20 @@ impl Workspace {
             .map_or(&[], |l| l.members.as_slice())
     }
 
+    /// The members of (account, room) that panel `panel`'s order is of.
+    fn ordered_list(&self, panel: u64, account: usize, room: RoomKey) -> &[Member] {
+        let key = (account, room);
+        self.members
+            .panels
+            .get(&panel)
+            .and_then(|state| state.of.as_ref())
+            .filter(|(whose, _)| *whose == key && self.members.lists.contains_key(&key))
+            .map_or(&[], |(_, members)| members.as_slice())
+    }
+
     /// The members panel `panel` lists, in the core's order.
     fn listed_members(&self, panel: u64, account: usize, room: RoomKey) -> Vec<&Member> {
-        let members = self.member_list(account, room);
+        let members = self.ordered_list(panel, account, room);
         self.members
             .panels
             .get(&panel)
@@ -1239,6 +1337,34 @@ impl Workspace {
             .is_some_and(|(account, room)| !self.acted_on(panel, account, room).is_empty())
     }
 
+    /// The role of whom panel `panel` would act on, where that is one joined
+    /// member.
+    pub(super) fn chosen_role(&self, panel: u64) -> Option<RoleWords> {
+        let (account, room) = self.members_of_raw(panel)?;
+        match self.acted_on(panel, account, room).as_slice() {
+            [member] if member.membership == Membership::Joined => {
+                // Without the room's levels it is not known what the ordinary
+                // one is called.
+                let rights = self.members.lists.get(&(account, room))?.rights?;
+                Some(role_words(member.role, member.power, rights.users_default))
+            }
+            _ => None,
+        }
+    }
+
+    /// The role `user` has in `room` now, by the account's member list, if
+    /// that was read.
+    pub(super) fn role_now(
+        &self,
+        account: usize,
+        room: RoomKey,
+        user: UserKey,
+    ) -> Option<(MemberRole, Power)> {
+        let members = self.member_list(account, room);
+        let member = members.iter().find(|m| m.user == user)?;
+        Some((member.role, member.power))
+    }
+
     /// The acts panel `panel` offers for whom it would take, with what each
     /// is called: those the core allows for one of them at least.
     pub(super) fn member_acts(&self, panel: u64) -> Vec<(MemberAct, &'static str)> {
@@ -1444,7 +1570,7 @@ impl Workspace {
             .command(Command::Members(MembersCommand::OpenChat { member, done }))
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1463,7 +1589,9 @@ impl Workspace {
                     Ok(Err(ChatError::NoChat)) if !this.still_shows(asked.at, cx) => {}
                     Ok(Err(ChatError::NoChat)) => this.ask_member_chat(panel.raw(), member, cx),
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
-                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
                 }
                 cx.notify();
             });
@@ -1537,7 +1665,7 @@ impl Workspace {
             .command(Command::Members(MembersCommand::StartChat { member, done }))
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1565,7 +1693,9 @@ impl Workspace {
                         this.open_room(account, room, OpenKind::Target, window, cx);
                     }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
-                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
                 }
                 cx.notify();
             });
@@ -1627,7 +1757,7 @@ impl Workspace {
         let Some(state) = self.members.panels.get(&panel) else {
             return Vec::new();
         };
-        let members = self.member_list(account, room);
+        let members = self.ordered_list(panel, account, room);
         // Only the lines on screen.
         state
             .lines
@@ -1911,7 +2041,9 @@ impl Workspace {
         let membership = state.map_or(Membership::Joined, |s| s.membership);
         let count = state.map_or(0, |s| s.shown.len());
         let lines = state.map_or(0, |s| s.lines.len());
-        let reading = count == 0 && matches!(list.map(|l| l.listing), None | Some(Listing::Asked));
+        let reading = count == 0
+            && (matches!(list.map(|l| l.listing), None | Some(Listing::Asked))
+                || state.is_some_and(|s| s.ordering.is_some()));
         let filtered = self
             .members
             .filters
@@ -2117,15 +2249,13 @@ impl Workspace {
         shown: Membership,
     ) -> Option<AnyElement> {
         let t = &self.tokens;
-        let members = self.member_list(account, room);
-        let lists: Vec<(Membership, usize)> = Membership::ALL
-            .into_iter()
-            .map(|list| {
-                (
-                    list,
-                    members.iter().filter(|m| m.membership == list).count(),
-                )
-            })
+        let lists: Vec<(Membership, usize)> = self
+            .members
+            .lists
+            .get(&(account, room))?
+            .counts
+            .iter()
+            .copied()
             .filter(|(list, count)| *count > 0 || *list == shown || *list == Membership::Joined)
             .collect();
         if lists.len() < 2 {

@@ -301,7 +301,7 @@ pub enum Context<'a> {
 }
 
 /// The facts of a lookup with no room: no condition holds.
-fn no_room_facts() -> core::Facts {
+pub fn no_room_facts() -> core::Facts {
     core::Facts {
         direct: false,
         encrypted: false,
@@ -395,6 +395,8 @@ struct Built {
     values: BTreeMap<String, Value>,
     /// The keys whose value stands in for one that could not be read.
     unread: BTreeSet<String>,
+    /// The keys that could not be read and that nothing stands in for.
+    lost: BTreeSet<String>,
 }
 
 /// A resolved setting.
@@ -1245,6 +1247,7 @@ impl Settings {
                     origin: origin.clone(),
                     values: layer.values,
                     unread: layer.unread,
+                    lost: layer.lost,
                 },
             ));
         }
@@ -1266,6 +1269,7 @@ impl Settings {
                     origin: origin.clone(),
                     values: BTreeMap::new(),
                     unread: BTreeSet::new(),
+                    lost: BTreeSet::new(),
                 },
             ));
         }
@@ -1302,6 +1306,7 @@ impl Settings {
                     .map(|(k, v)| ((*k).to_owned(), v.clone()))
                     .collect(),
                 unread: BTreeSet::new(),
+                lost: BTreeSet::new(),
             },
         ));
         Ok(())
@@ -1327,6 +1332,7 @@ impl Settings {
                 origin: Origin::LostBase,
                 values: layer.values,
                 unread: layer.unread,
+                lost: layer.lost,
             },
         ));
         Ok(())
@@ -1557,6 +1563,7 @@ impl Settings {
                 origin: Origin::Derived,
                 values,
                 unread: BTreeSet::new(),
+                lost: BTreeSet::new(),
             },
         ));
         self.build(&layers, &chain, facts)
@@ -1587,6 +1594,7 @@ struct Values {
     entries: BTreeMap<String, core::Value>,
     values: BTreeMap<String, Value>,
     unread: BTreeSet<String>,
+    lost: BTreeSet<String>,
 }
 
 impl Values {
@@ -1597,6 +1605,7 @@ impl Values {
             .insert(meta.key.to_owned(), convert::to_core(meta, value)?);
         self.values.insert(meta.key.to_owned(), value.clone());
         self.unread.remove(meta.key);
+        self.lost.remove(meta.key);
         Ok(())
     }
 
@@ -1605,6 +1614,13 @@ impl Values {
     /// which it names none keeps what was read.
     fn lose(&mut self, meta: &SettingMeta, key: &core::LayerKey) -> Result<(), ConvertError> {
         let Some(value) = core::unread_value(&convert::meta(meta)?, key) else {
+            // A layer that may not set it had nothing to lose.
+            if !matches!(
+                convert::permit(&convert::meta(meta)?, key),
+                SlotPermit::Never(_)
+            ) {
+                self.lost.insert(meta.key.to_owned());
+            }
             return Ok(());
         };
         self.values
@@ -2046,6 +2062,15 @@ impl ContextStack<'_> {
             default: convert::from_core(meta, &core_meta.default)?,
             layers,
         })
+    }
+
+    /// Whether a file that can set `key` here could not be read, or not
+    /// what it says of `key`, and no safest value stands in for it, since
+    /// the setting has none (SR-23). The effective value is then the one of
+    /// the layers that were read, and a reader for which that is the less
+    /// safe one has to ask here.
+    pub fn is_lost(&self, key: &str) -> bool {
+        self.built.iter().any(|layer| layer.lost.contains(key))
     }
 
     /// A whole setting group, typed.

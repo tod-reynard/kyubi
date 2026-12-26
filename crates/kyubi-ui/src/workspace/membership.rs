@@ -34,15 +34,20 @@ use gpui_base::input::InputState;
 use kyubi_core::membership::{LeaveNotice, Offers, offers};
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::membership::{
-    ChangeMembership, InCommon, Invitation, MembershipAsk, MembershipChange, MembershipError,
+    ChangeMembership, Invitation, MembershipAsk, MembershipChange, MembershipError,
     membership_reply,
 };
+use kyubi_matrix::account::person::PersonIn;
 use kyubi_matrix::account::rows::{Membership, RoomKey};
 use kyubi_matrix::account::spaces::space_reply;
 use kyubi_matrix::reason::Reason;
 
 use super::create_join::Arriving;
+use super::membership_view::marked;
+use super::people::label_of;
+use super::person::Whom;
 use super::reason_field::{chars, reason_field, typed};
+use super::sender_facts::known_in_short;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
@@ -63,6 +68,9 @@ pub mod actions {
             DeclineWithReason,
             /// Withdraw the request to join the room shown or selected.
             WithdrawRequest,
+            /// Join the room shown, or that of the inbox's selected row,
+            /// again after somebody removed the account from it.
+            JoinAgain,
             /// Leave the room shown or selected, after a question. A space
             /// is left from its browser, which lists its rooms.
             Leave,
@@ -110,6 +118,9 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
             this.ask_membership(MembershipAsk::Withdraw, window, cx);
         }),
     )
+    .on_action(cx.listener(|this, _: &actions::JoinAgain, window, cx| {
+        this.join_again(window, cx);
+    }))
     .on_action(cx.listener(|this, _: &actions::Leave, window, cx| {
         this.ask_membership(MembershipAsk::Leave, window, cx);
     }))
@@ -185,6 +196,10 @@ pub(super) struct MembershipUi {
     /// How many reads went out. It never starts again, so an answer to a
     /// page that was closed is not taken for one to the page opened since.
     read_count: u64,
+    /// Whether a list of all invitations is shown, as the inbox's is.
+    listing: bool,
+    /// Those of the list to read again when their account's turn comes.
+    stale: HashSet<AccountRoom>,
     /// Where the page of each panel that shows one is scrolled to, by the
     /// panel's `PanelId`: one that goes on to another room starts at the top.
     scrolls: HashMap<(u64, AccountRoom), ScrollHandle>,
@@ -194,6 +209,36 @@ pub(super) struct MembershipUi {
     waiting: HashSet<AccountRoom>,
     /// The leave question, while one is open.
     leaving: Option<Leaving>,
+    /// The rooms panels show.
+    shown: HashSet<AccountRoom>,
+}
+
+/// What a row of a list of invitations says.
+pub(super) struct InvitationWords {
+    /// The sender's name, for the row and its label.
+    pub(super) sender: String,
+    /// Whether that is a name they gave themselves.
+    pub(super) named: bool,
+    /// Their user ID, whole. It is drawn and stands in no label and no
+    /// snapshot (D92).
+    pub(super) user_id: String,
+    /// What this device knows of them, on one line.
+    pub(super) known: String,
+    /// The start of the reason they gave, on one line.
+    pub(super) reason: Option<String>,
+}
+
+impl InvitationWords {
+    /// The row's second line for its label and its snapshot: without the
+    /// user ID.
+    pub(super) fn said(&self) -> String {
+        let mut said = format!("from {}. {}", self.sender, self.known);
+        if let Some(reason) = &self.reason {
+            said.push_str(". ");
+            said.push_str(reason);
+        }
+        said
+    }
 }
 
 impl MembershipUi {
@@ -233,6 +278,8 @@ impl MembershipUi {
         self.invitations.retain(|(a, _), _| *a != account);
         self.reads.retain(|(a, _), _| *a != account);
         self.waiting.retain(|(a, _)| *a != account);
+        self.stale.retain(|(a, _)| *a != account);
+        self.shown.retain(|(a, _)| *a != account);
         self.scrolls.retain(|(_, (a, _)), _| *a != account);
         if self.leaving.as_ref().is_some_and(|q| q.at.0 == account) {
             self.leaving = None;
@@ -267,13 +314,23 @@ pub struct InvitationSnap {
     pub verified: Option<&'static str>,
     /// Whether the invitation says that the room is encrypted.
     pub encrypted: bool,
-    /// How many rooms the account shares with them, as far as this device
-    /// knows, and the keys of those listed.
-    pub rooms: (usize, Vec<u64>),
+    /// The rooms the profile's accounts share with them, as far as they
+    /// know; none before the invited account said who they are.
+    pub rooms: CommonSnap,
     /// The same for spaces.
-    pub spaces: (usize, Vec<u64>),
+    pub spaces: CommonSnap,
     /// `accept`, `decline` or `withdraw` while that is out.
     pub sending: Option<&'static str>,
+}
+
+/// How many rooms, or spaces, a page says are shared, and which it lists.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct CommonSnap {
+    /// How many there are.
+    pub all: usize,
+    /// Those listed: the window's number for each, and the positions of the
+    /// accounts in it, from 1.
+    pub listed: Vec<(u64, Vec<usize>)>,
 }
 
 /// The view model of a leave question.
@@ -289,11 +346,6 @@ pub struct LeavingSnap {
     pub warnings: Vec<&'static str>,
     /// How many characters the reason has.
     pub reason_chars: usize,
-}
-
-/// How many there are, and which are listed.
-fn keys(common: &InCommon) -> (usize, Vec<u64>) {
-    (common.all, common.listed.iter().map(|r| r.room.0).collect())
 }
 
 /// What a sent ask's outcome says in the window bar.
@@ -420,18 +472,103 @@ impl Workspace {
             self.membership.scrolls.entry(page).or_default();
         }
         let invited: Vec<AccountRoom> = shown
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|(account, room)| self.offers_for(*account, *room).accept)
             .collect();
+        let mut kept: HashSet<AccountRoom> = invited.iter().copied().collect();
+        if self.membership.listing {
+            kept.extend(self.all_invitations());
+        }
         self.membership
             .invitations
-            .retain(|at, _| invited.contains(at));
-        self.membership.reads.retain(|at, _| invited.contains(at));
+            .retain(|at, _| kept.contains(at));
+        self.membership.reads.retain(|at, _| kept.contains(at));
         for at in invited {
             if !self.membership.invitations.contains_key(&at) {
                 self.read_invitation(at, cx);
             }
         }
+        self.membership.shown = shown;
+        self.read_listed(cx);
+    }
+
+    /// The rooms the window's accounts are invited to, in the order of their
+    /// lists.
+    fn all_invitations(&self) -> Vec<AccountRoom> {
+        let accounts = self.accounts.iter().enumerate();
+        accounts
+            .flat_map(|(account, model)| {
+                let rooms = model.rooms.iter().map(move |entry| (account, entry.room));
+                rooms.filter(|(account, room)| self.offers_for(*account, *room).accept)
+            })
+            .collect()
+    }
+
+    /// Says whether a list of every invitation is shown. While one is, each
+    /// is read once from its account's own store, one after another in each
+    /// account; opening the list again reads them again.
+    pub(super) fn list_invitations(&mut self, listing: bool, cx: &mut Context<'_, Self>) {
+        if self.membership.listing == listing {
+            return;
+        }
+        self.membership.listing = listing;
+        self.membership.stale.clear();
+        let shown = &self.membership.shown;
+        self.membership
+            .invitations
+            .retain(|at, _| shown.contains(at));
+        self.membership.reads.retain(|at, _| shown.contains(at));
+        self.read_listed(cx);
+    }
+
+    /// Reads the next listed invitation of each account that reads none.
+    fn read_listed(&mut self, cx: &mut Context<'_, Self>) {
+        if !self.membership.listing {
+            return;
+        }
+        let mut busy: HashSet<usize> = self.membership.reads.keys().map(|(a, _)| *a).collect();
+        let all = self.all_invitations();
+        self.membership.stale.retain(|at| all.contains(at));
+        for at in all {
+            let wanted = !self.membership.invitations.contains_key(&at)
+                || self.membership.stale.contains(&at);
+            if wanted && busy.insert(at.0) {
+                self.membership.stale.remove(&at);
+                self.read_invitation(at, cx);
+            }
+        }
+    }
+
+    /// What a row of a list of invitations says of the one to `room`; `None`
+    /// until it was read.
+    pub(super) fn invitation_words(
+        &self,
+        account: usize,
+        room: RoomKey,
+    ) -> Option<InvitationWords> {
+        let read = self.membership.invitation((account, room))?;
+        Some(InvitationWords {
+            sender: label_of(&read.inviter),
+            named: read.inviter.display_name().is_some(),
+            user_id: read.inviter.user_id().to_owned(),
+            known: known_in_short(read),
+            reason: read.listed_reason.as_ref().map(marked),
+        })
+    }
+
+    /// Whoever sent the invitation to `at`, once it was read, as a person
+    /// view shows them.
+    pub(super) fn sender_of(&self, at: AccountRoom) -> Option<Whom> {
+        let read = self.membership.invitation(at)?;
+        let user = read.inviter.user;
+        Some((at.0, PersonIn { room: at.1, user }))
+    }
+
+    /// Whoever sent an invitation that a panel shows the page of.
+    pub(super) fn invitation_senders(&self) -> HashSet<Whom> {
+        let pages = self.membership.scrolls.keys();
+        pages.filter_map(|(_, at)| self.sender_of(*at)).collect()
     }
 
     /// Reads the shown invitations of `account` again after its rooms
@@ -443,11 +580,35 @@ impl Workspace {
             .invitations
             .keys()
             .copied()
+            .filter(|at| self.membership.shown.contains(at))
             .filter(|(a, room)| *a == account && self.offers_for(*a, *room).accept)
             .collect();
         for at in shown {
             self.read_invitation(at, cx);
         }
+        // The list may name an invitation before the store has it, so one of
+        // which nothing could be read is read again, too.
+        for (at, out) in &mut self.membership.reads {
+            out.again |= at.0 == account;
+        }
+        let unread = self.membership.invitations.iter().filter(|(at, read)| {
+            at.0 == account && read.is_none() && !self.membership.reads.contains_key(at)
+        });
+        self.membership.stale.extend(unread.map(|(at, _)| *at));
+        self.read_listed(cx);
+    }
+
+    /// Reads every invitation of `account` that is shown or listed again
+    /// after somebody's identity changed, so that none goes on saying that
+    /// its sender is verified.
+    pub(super) fn identities_changed(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        if self.membership.listing {
+            let read = self.membership.invitations.keys().copied();
+            let listed = read.filter(|at| at.0 == account && !self.membership.shown.contains(at));
+            let listed: Vec<AccountRoom> = listed.collect();
+            self.membership.stale.extend(listed);
+        }
+        self.read_invitations_again(account, cx);
     }
 
     /// Reads the invitation to `at` from its account's store, one read at a
@@ -503,6 +664,7 @@ impl Workspace {
             return;
         }
         self.membership.reads.remove(&at);
+        let again = out.again && (read.is_none() || self.membership.shown.contains(&at));
         if let Some(kept) = self.membership.invitations.get_mut(&at)
             && *kept != read
         {
@@ -510,19 +672,26 @@ impl Workspace {
             self.data_revision += 1;
             cx.notify();
         }
-        if out.again {
+        if again {
             self.read_invitation(at, cx);
         }
+        self.read_listed(cx);
     }
 
     /// The room the actions are about: the focused timeline's, or the
-    /// navigator's selected row, and whether that is a joined space.
+    /// navigator's selected row, or the inbox's selected invitation, and
+    /// whether that is a joined space.
     fn membership_target(&self) -> Option<(usize, RoomKey, bool)> {
         match self.panel_kind(self.layout.focused_panel()) {
             PanelKind::Timeline(account, room) => Some((account, room, false)),
             PanelKind::View(ViewKind::Navigator) => {
                 let row = self.nav_rows().into_iter().nth(self.nav.selection)?;
                 Some((self.nav.account, row.room, row.space))
+            }
+            PanelKind::View(ViewKind::Notifications) => {
+                let line = self.inbox_line().filter(|line| line.is_invitation())?;
+                let (account, room) = line.place();
+                Some((account, room, false))
             }
             _ => None,
         }
@@ -546,9 +715,19 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let in_inbox = matches!(
+            self.panel_kind(self.layout.focused_panel()),
+            PanelKind::View(ViewKind::Notifications)
+        );
+        // A list that moved since it was drawn has another invitation there.
+        if in_inbox && let Err(refused) = self.chosen_line() {
+            self.status = Some(StatusLine::refused(refused));
+            cx.notify();
+            return;
+        }
         let Some((account, room, space)) = self.membership_target() else {
             self.status = Some(StatusLine::refused(
-                "Refused: choose a room in the navigator, or go to one",
+                "Refused: choose a room in the navigator or an invitation in the inbox, or go to one",
             ));
             cx.notify();
             return;
@@ -719,7 +898,7 @@ impl Workspace {
             .get(account)
             .is_none_or(|model| model.handle.command(command).is_err())
         {
-            self.status = Some(StatusLine::refused("Refused: the account has stopped"));
+            self.status = Some(StatusLine::refused("Refused: the account is not connected"));
             return false;
         }
         self.status = None;
@@ -779,7 +958,7 @@ impl Workspace {
                 return;
             }
             None => {
-                self.status = Some(StatusLine::failed("The account has stopped"));
+                self.status = Some(StatusLine::failed("The account is not connected"));
                 return;
             }
         };
@@ -848,6 +1027,7 @@ impl Workspace {
         }
         let offered = self.offers_for(account, room);
         let read = self.membership.invitation((account, room));
+        let common = self.common_with_sender((account, room));
         Some(InvitationSnap {
             kind: match (offered.accept, offered.withdraw) {
                 (true, _) => "invited",
@@ -861,8 +1041,8 @@ impl Workspace {
                 .map_or(0, |reason| reason.text.chars().count()),
             verified: read.map(|i| i.verified.name()),
             encrypted: read.is_some_and(|i| i.encrypted),
-            rooms: read.map_or_default(|i| keys(&i.rooms)),
-            spaces: read.map_or_default(|i| keys(&i.spaces)),
+            rooms: common.as_ref().map_or_default(|c| c.rooms.snap()),
+            spaces: common.as_ref().map_or_default(|c| c.spaces.snap()),
             sending: self
                 .membership
                 .sent((account, room))

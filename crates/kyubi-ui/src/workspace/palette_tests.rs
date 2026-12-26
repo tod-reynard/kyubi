@@ -48,6 +48,7 @@ use crate::settings::SettingsGlobal;
 const UNLISTED: &[(&str, &[&str])] = &[
     ("profile::UnloadSelected", &["profile::Unload"]),
     ("profile::RenameSelected", &["profile::Rename"]),
+    ("profile::ConnectSelectedNow", &["profile::ConnectNow"]),
     ("workspace::RenameLayout", &["workspace::OpenLayout"]),
     ("workspace::DeleteLayout", &["workspace::OpenLayout"]),
     ("layouts::SaveNew", &["workspace::SaveLayout"]),
@@ -75,6 +76,12 @@ const UNLISTED: &[(&str, &[&str])] = &[
     // The window before the first one, which has no palette (D392).
     ("unlock::Submit", &[]),
     ("unlock::Quit", &[]),
+    ("unlock::Back", &[]),
+    ("unlock::AddKeyFile", &[]),
+    ("unlock::ForgetKeyFiles", &[]),
+    ("unlock::AddNewKeyFile", &[]),
+    ("unlock::ForgetNewKeyFiles", &[]),
+    ("unlock::StartOver", &[]),
     ("create_join::NextPage", &[]),
     ("create_join::PrevPage", &[]),
     ("create_join::ToggleEncryption", &[]),
@@ -93,6 +100,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("notifications::OpenSelected", &[]),
     ("notifications::ConfirmMarkAll", &[]),
     ("notifications::CancelMarkAll", &[]),
+    ("notifications::NextTab", &["notifications::SetTab"]),
+    ("notifications::PrevTab", &["notifications::SetTab"]),
     ("notifications::NextFilter", &["notifications::SetFilter"]),
     ("notifications::PrevFilter", &["notifications::SetFilter"]),
     ("privacy::SelectNext", &[]),
@@ -224,6 +233,9 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("delete_message::Cancel", &[]),
     ("send_as::Confirm", &[]),
     ("send_as::Cancel", &[]),
+    ("long_message::SendAsFile", &[]),
+    ("long_message::SendAsMessage", &[]),
+    ("long_message::ToggleRemember", &[]),
     ("paste::Confirm", &[]),
     ("paste::Cancel", &[]),
     ("link::Confirm", &[]),
@@ -710,6 +722,14 @@ const REFUSED: &[(&str, &str)] = &[
         "notifications::Levels.0",
         "the fixture has no report of a room's settings; `quiet_tests` has",
     ),
+    (
+        "account::Pause.0",
+        "the fixture has no account manager; `pausing_tests` has",
+    ),
+    (
+        "account::Pause.1",
+        "the fixture has no account manager; `pausing_tests` has",
+    ),
 ];
 
 /// Entries that say or show nothing here, each with the reason.
@@ -907,7 +927,12 @@ fn what_can_be_gone_to_is_offered_by_name(cx: &mut TestAppContext) {
     assert_eq!(named("Browse"), ["Browse the rooms of Account 2"]);
     assert_eq!(
         named("Show the"),
-        ["Show the space Garden", "Show the direct messages"]
+        [
+            "Show the inbox's notifications",
+            "Show the invitations in the inbox",
+            "Show the space Garden",
+            "Show the direct messages",
+        ]
     );
     assert_eq!(named("Go to group"), ["Go to group 1", "Go to group 2"]);
 }

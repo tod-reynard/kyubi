@@ -74,19 +74,20 @@ and time is never read.
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `reading`, `switch`, `levels`, `kept_read`,
-`database`, `room_sidebar`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, plus `trusted`. The names for components 8
-to 18 are **proposed**. A new decision gets its own module, or a fold
-into an existing one as verification.md proposes, never a helper in the
-shell crate that needed it. Kept sends (component 99) are
-`send_queue`'s. Message edits and forwarding (component 93) are
-`message_edit`'s, completion (component 108) is `completion`'s, and a
-broadcast's message in its room's send queue (component 91) is
-`broadcast_queue`'s. What a file gives away (component 125) is
-`exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
-Key badges (component 154) are in `keys`, in its `badges` module. The
-message a reply answers (component 139) is `replied`'s. Vim keys
-(component 123) are `vim`'s. Beyond the two crates,
+`database`, `room_sidebar`, `lock`, `log_file`, `image_packs`,
+`command_search`, `account_edit`, `reactions`, `taskbar`, plus
+`trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it. Kept sends (component 99) are `send_queue`'s. Message edits and
+forwarding (component 93) are `message_edit`'s, completion (component
+108) is `completion`'s, and a broadcast's message in its room's send
+queue (component 91) is `broadcast_queue`'s. What a file gives away
+(component 125) is `exposure`'s. Sealed settings (component 129) are
+`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
+`badges` module. The message a reply answers (component 139) is
+`replied`'s. Vim keys (component 123) are `vim`'s. Long messages
+(component 135) are `long_message`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -242,10 +243,11 @@ From
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
   `CL-` (the command language), `RR-` (reading a room), `SW-` (feature
   switches), `NL-` (notification levels), `DB-` (encrypted databases),
-  `RB-` (the room's sidebar), `IP-` (image packs), `PA-` (the palette's
-  order), `AE-` (editing an account), `RX-` (reactions of one meaning;
-  `RG-` is the registry's). The ranges are in the
-  [summary table](../verification.md#summary).
+  `RB-` (the room's sidebar), `LK-` (the lock), `LE-` (log files), `IP-`
+  (image packs), `PA-` (the palette's order), `AE-` (editing an
+  account), `RX-` (reactions of one meaning; `RG-` is the registry's),
+  `TB-` (the taskbar's icon). The ranges are in the
+  [summary table](../verification.md#summary). `LM-` is long messages.
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -256,9 +258,15 @@ From
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
 - **`MX-`** is the prefix of what a file gives away (component 125).
+- **`AF-`** is the prefix of what an address says (component 167).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
   is among those that need two statements each.
+- **When an account is connected** (component 146) is the module
+  `connect_when` with `connect_when::apart`, and its properties are
+  `CW-`. It decides what connects, so it is on the list of
+  [high-stakes components](#specifications-that-catch-a-wrong-rule):
+  CW-1, CW-3 to CW-5, CW-9 to CW-15, CW-17 and CW-18.
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).
@@ -316,19 +324,19 @@ account's actor turns it into the `OwnReceipt` its calls take),
 `TypingStop` (the end of a typing notice), `RequestPermit` (a step of a
 verification request), `GateOpening` (the opening of a Tor account's
 connect gate), `EgressPermit` (a route off the machine),
-`AttachmentPermit` (an upload), `Plan` (a message to several rooms, in
-`broadcast`), `HierarchyPermit` (a page of a space's hierarchy),
-`SpaceEditPermit` (an edit of a space's children), `LeavePermit`
-(leaving one room, one way), `ActPermit` (one act on one person in one
-room), `EditPermit` (one edit of a room's settings), `LevelsPermit` (one
-edit of its power levels), `AclPermit` (one server access list for one
-room), `RevealPermit` (something the automation endpoint shows in
-clear), `ReplacePermit` (the rename of an encrypted copy over its
-database) and `Authorized` (a SOCKS connection). Each has private
-fields, no public constructor other than its verified decision function
-and no `Clone`, and the shell's effect function takes it by value. The
-core cannot make the shell ask for a token, so a shell integration test
-checks each effect path
+`AttachmentPermit` (an upload), `FilePermit` (one use of a received
+file's bytes), `Plan` (a message to several rooms, in `broadcast`),
+`HierarchyPermit` (a page of a space's hierarchy), `SpaceEditPermit` (an
+edit of a space's children), `LeavePermit` (leaving one room, one way),
+`ActPermit` (one act on one person in one room), `EditPermit` (one edit
+of a room's settings), `LevelsPermit` (one edit of its power levels),
+`AclPermit` (one server access list for one room), `RevealPermit`
+(something the automation endpoint shows in clear), `ReplacePermit` (the
+rename of an encrypted copy over its database) and `Authorized` (a SOCKS
+connection). Each has private fields, no public constructor other than
+its verified decision function and no `Clone`, and the shell's effect
+function takes it by value. The core cannot make the shell ask for a
+token, so a shell integration test checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
@@ -1757,7 +1765,8 @@ that every other statement named. What that means in kyubi:
   between own accounts), 49 (sending to several rooms), 82 (image
   previews), 86 (copied text: a masked spoiler is never copied as text),
   111 (person panel: PV-1 to PV-4, what is asked of the homeserver about
-  a person, and PV-8 to PV-12 and PV-16, which devices are said to
+  a person, PV-18 to PV-22, which other accounts are looked through and
+  what each asks, and PV-8 to PV-12 and PV-16, which devices are said to
   read), 92 (profiles: PF-1, what launch connects, and PF-15, capture
   during a switch), 106 (identity reset), 98 (adding an account: AA-1 to
   AA-3, what an add undoes and leaves on the server, AA-7 to AA-9, the
@@ -1769,13 +1778,18 @@ that every other statement named. What that means in kyubi:
   (editing an account: AE-1 to AE-3, with which policy an account starts
   again, AE-4 to AE-6, which devices are signed out, and AE-8 to AE-12,
   when a request that cannot be undone is sent and what is said of its
-  end) and 130 (encrypted databases: DB-1 to DB-6). A new component that
-  decides what leaves the machine, what is shown in clear, or what is
-  kept secret joins the list.
+  end) and 130 (encrypted databases: DB-1 to DB-6) and 136 (the lock:
+  LK-1) and 137 (log files: LE-1 to LE-6). A new component that decides
+  what leaves the machine, what is shown in clear, or what is kept
+  secret joins the list.
 
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
 it, and MX-9, which kind a tag is.
+
+MX-12 and MX-14 of component 125 are on it as well: what a check that
+the user starts may download, whether a download for a look alone may
+start, and what is kept of one that has ended.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.
@@ -1784,7 +1798,10 @@ Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
 when the homeserver is asked for it, and RP-9, what a quote may show.
 Component 124 (text files) is on it too: TF-5 to TF-9, what is fetched
 without a click, and TF-12, which characters cannot hide. So is
-component 123 (Vim keys): VI-17, what reaches the clipboard.
+component 123 (Vim keys): VI-17, what reaches the clipboard. Component
+135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
+text goes, and that a file which would show what a spoiler hides is
+never sent unasked; and of LM-12 that such a text gives no caption.
 
 ### Checking a spec by mutating it
 

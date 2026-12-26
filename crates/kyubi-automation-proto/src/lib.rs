@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 71;
+pub const PROTOCOL_VERSION: u32 = 76;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -454,7 +454,9 @@ pub struct ProfileSnapshot {
     pub reference: u32,
     /// What it is called, or a length marker.
     pub label: String,
-    /// `shown`, `background`, `stopping` or `inactive`.
+    /// `shown`, `background`, `stopping`, `inactive` or `waiting`: to be
+    /// connected once a profile it never runs together with has been gone
+    /// for a while.
     pub state: String,
     /// How many accounts it has, whether they run or not.
     pub accounts: usize,
@@ -471,7 +473,9 @@ pub struct ProfileSnapshot {
 pub struct SwitcherSnapshot {
     /// What it asks for: `profile`, or the name of a new one (`new_label`)
     /// or of one there is (`label`), or where an account moves to
-    /// (`move_to`, and `new_for` for the name of a new one).
+    /// (`move_to`, and `new_for` for the name of a new one), or whether to
+    /// disconnect others for a profile (`disconnect`) or to leave out the
+    /// rest of its wait (`connect_now`).
     pub asking: String,
     /// The number of the profile selected in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -523,9 +527,21 @@ pub struct NotificationsSnapshot {
     /// Whether "do not disturb" is on.
     #[serde(default)]
     pub do_not_disturb: bool,
-    /// The highlight total the window title shows.
+    /// How many unread messages notify, over the profiles that
+    /// `notifications.badge_profiles` counts: what the window title shows
+    /// (since protocol 66; the shown profile's mentions before, D830).
     #[serde(default)]
     pub badge: u64,
+    /// What the taskbar's icon shows of them, or would where the session
+    /// withholds it: `none`, `dot` or `number` (protocol 66, D830).
+    #[serde(default)]
+    pub icon_badge: String,
+    /// Whether the icon asks for attention, or would (protocol 66, D831).
+    #[serde(default)]
+    pub icon_flashing: bool,
+    /// How many times it has started to (protocol 66, D831).
+    #[serde(default)]
+    pub icon_flashes: u64,
     /// The latest notification's title, posted or withheld, or a length
     /// marker.
     #[serde(default)]
@@ -749,6 +765,10 @@ pub enum PanelModel {
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
+        /// The question about a long message, while it waits (D670,
+        /// protocol 64).
+        #[serde(default)]
+        long_message: Option<LongMessageSnapshot>,
         /// Whether the room is read-only for the account, so that a notice
         /// stands in place of the composer (D350, protocol 45).
         #[serde(default)]
@@ -760,6 +780,10 @@ pub enum PanelModel {
         /// A link's question, while it waits (protocol 18).
         #[serde(default)]
         link: Option<Box<LinkAskSnapshot>>,
+        /// What stands in place of the composer where the account was put out
+        /// of the room (D438, protocol 75).
+        #[serde(default)]
+        put_out: Option<PutOutSnapshot>,
         /// The poll dialog, while it is open (polls module).
         #[serde(default)]
         poll: Option<PollDraftSnapshot>,
@@ -926,6 +950,10 @@ pub enum PanelModel {
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
+        /// The question about a long message, while it waits (D670,
+        /// protocol 64).
+        #[serde(default)]
+        long_message: Option<LongMessageSnapshot>,
         /// Whether the room is read-only for the account, so that a notice
         /// stands in place of the composer (D350, protocol 45).
         #[serde(default)]
@@ -937,6 +965,10 @@ pub enum PanelModel {
         /// The question a link asks before it opens, while it waits.
         #[serde(default)]
         link: Option<Box<LinkAskSnapshot>>,
+        /// What stands in place of the composer where the account was put out
+        /// of the room (D438, protocol 75).
+        #[serde(default)]
+        put_out: Option<PutOutSnapshot>,
     },
     /// A members view of (account, room): the members of one membership,
     /// in the core's order under the filter.
@@ -1090,8 +1122,6 @@ pub enum PanelModel {
         verified: Option<String>,
         /// Their membership of the room, as a member's.
         membership: Option<String>,
-        /// Their role in it, as a member's.
-        role: Option<String>,
         /// How far asking for the profile got: `no`, `running`,
         /// `answered`, `missing` or `failed`.
         profile: Option<String>,
@@ -1116,11 +1146,19 @@ pub enum PanelModel {
         devices_followed: bool,
         /// How far asking for the devices got, as `profile`.
         devices_asked: Option<String>,
-        /// The rooms both are in.
+        /// `acct:<n>`: the account the names of devices came through, where
+        /// the panel's own has none (protocol 64).
+        names_through: Option<String>,
+        /// The rooms the person shares with the profile's accounts.
         rooms: Vec<PersonRoomSnapshot>,
-        /// How far asking for those got, as `profile`.
+        /// The spaces (protocol 64).
+        spaces: Vec<PersonRoomSnapshot>,
+        /// How far the panel's account got asking for those, as `profile`.
         rooms_asked: Option<String>,
-        /// `room:<k>`: the selected one of them.
+        /// What the panel says of asking for them through all accounts, or a
+        /// length marker (protocol 64).
+        rooms_note: Option<String>,
+        /// `shared:<k>`: the selected one of them.
         selected: Option<String>,
         /// The question before a new direct chat, while it waits.
         chat: Option<ChatAskSnapshot>,
@@ -1263,22 +1301,34 @@ pub enum PanelModel {
         /// The selected entry's position in `entries`; none when it is empty.
         selected: Option<usize>,
     },
-    /// The inbox (D430): the unread rooms of every account of
-    /// the window, each with the messages that notified, and the
+    /// The inbox (D430, D433): the unread messages of every account of the
+    /// window that would have notified, under their rooms, and the
     /// invitations.
     Inbox {
-        /// `all`, `mentions`, `direct`, `threads` or `invites`.
+        /// The tab shown (D437): `notifications` or `invites`.
+        tab: String,
+        /// Which messages the first tab lists: `all`, `mentions`, `direct`
+        /// or `threads`.
         filter: String,
         /// Whether the messages already read are listed.
         show_read: bool,
-        /// How many rooms and invitations wait, whatever the filter.
+        /// How many messages and invitations wait, whatever the tab and the
+        /// filter.
         waiting: usize,
+        /// How many of them are invitations.
+        invites: usize,
+        /// How many rooms are still to be looked through for older unread
+        /// messages (D434).
+        to_look: usize,
         /// The rows, in order.
         rows: Vec<InboxRowSnapshot>,
         /// The selected row's position in `rows`.
         selected: Option<usize>,
         /// How many rooms the open question would mark read.
         asking: Option<usize>,
+        /// The question about an invitation, where one is open.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leaving: Option<Box<LeavingSnapshot>>,
     },
     /// The privacy dashboard (D590): what it counts and offers. No name,
     /// address or identifier is in it.
@@ -1465,7 +1515,8 @@ pub struct PrivacyFindingSnapshot {
 /// One row of the inbox.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct InboxRowSnapshot {
-    /// `room`, `invitation` or `message`.
+    /// `room`, `invitation`, `message`, `put_out` for having been removed or
+    /// banned (protocol 75), `more` or `older`.
     pub kind: String,
     /// `acct:<n>`.
     pub account: String,
@@ -1479,7 +1530,7 @@ pub struct InboxRowSnapshot {
     /// The message's text, or the room's latest message where its line
     /// shows it, or a length marker.
     pub text: Option<String>,
-    /// A room's unread messages.
+    /// A room's unread messages, or how many more a row would show.
     pub unread: u64,
     /// Whether it mentions the account, or a room's unread messages do.
     pub mention: bool,
@@ -1616,14 +1667,42 @@ pub struct AddAccountSnapshot {
     pub left: Option<String>,
 }
 
-/// The rooms, or the spaces, the account shares with the sender of an
-/// invitation, as far as the device knows.
+/// The rooms, or the spaces, the profile's accounts share with the sender of
+/// an invitation, as far as the device knows.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct InCommonSnapshot {
     /// How many there are.
     pub all: usize,
-    /// `room:<k>`: those the page lists, in its order.
-    pub listed: Vec<String>,
+    /// Those the page lists, in its order.
+    pub listed: Vec<CommonRoomSnapshot>,
+}
+
+/// One of them, by its number in the window.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CommonRoomSnapshot {
+    /// `shared:<k>`, as a person view gives it.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// `acct:<n>`: the accounts in it.
+    pub accounts: Vec<String>,
+}
+
+/// What a panel says of a room the account was removed from or banned from,
+/// without who did it or what they wrote.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PutOutSnapshot {
+    /// `removed`, `banned`, or `ended` where the homeserver does not say.
+    pub how: String,
+    /// Whether the ban was lifted since.
+    pub lifted: bool,
+    /// Whether it names who did it.
+    pub by: bool,
+    /// How many characters of the reason are shown.
+    pub reason_chars: usize,
+    /// Whether it offers to join again.
+    pub rejoins: bool,
+    /// Whether the account is joining again.
+    pub rejoining: bool,
 }
 
 /// The page of a room the account is not in, without who invited it or
@@ -1645,9 +1724,9 @@ pub struct InvitationSnapshot {
     pub verified: Option<String>,
     /// Whether the invitation says that the room is encrypted.
     pub encrypted: bool,
-    /// The rooms the account shares with them.
+    /// The rooms the profile's accounts share with them.
     pub rooms: InCommonSnapshot,
-    /// The spaces the account shares with them.
+    /// The spaces the profile's accounts share with them.
     pub spaces: InCommonSnapshot,
     /// `accept`, `decline` or `withdraw` while that request is out.
     pub sending: Option<String>,
@@ -2501,6 +2580,22 @@ pub struct SendAsSnapshot {
     pub text: String,
 }
 
+/// The question about a long message, which was not sent (protocol 64).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LongMessageSnapshot {
+    /// What it asks, with the message's length.
+    pub text: String,
+    /// What the message would lose as a file.
+    pub note: Option<String>,
+    /// Whether it can go as a message too.
+    pub message: bool,
+    /// Whose settings can remember the answer: `profile`, `account` or
+    /// `room`; none where no place would do.
+    pub remember_in: Option<String>,
+    /// Whether they will.
+    pub remember: bool,
+}
+
 /// A device in a person view (protocol 51).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PersonDeviceSnapshot {
@@ -2515,14 +2610,26 @@ pub struct PersonDeviceSnapshot {
     pub this: bool,
 }
 
-/// A room in a person view, which both are in (protocol 51).
+/// A room or a space in a person view, which the person and accounts of the
+/// profile are in (protocol 51; the accounts and the role since 64).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PersonRoomSnapshot {
-    /// `room:<k>`.
+    /// `shared:<k>`: `k` is what `person::OpenRoom` takes, and no account's
+    /// key for the room.
     #[serde(rename = "ref")]
     pub reference: String,
-    /// The room's name, or a length marker.
+    /// Its name, or a length marker.
     pub name: String,
+    /// `acct:<n>`: the account it opens as.
+    pub account: String,
+    /// The accounts in it.
+    pub accounts: Vec<String>,
+    /// The person's name in it where that is another, or a length marker.
+    pub nick: Option<String>,
+    /// The person's role in it, as a member's.
+    pub role: Option<String>,
+    /// Their power level; none for a creator, or where it is not known.
+    pub power: Option<i64>,
 }
 
 /// A members view's question before a new direct chat (protocol 23): the

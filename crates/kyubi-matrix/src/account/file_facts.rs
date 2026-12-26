@@ -15,7 +15,9 @@
 //!
 //! The account's own pictures may be: each is downloaded once, one at a time,
 //! after a random wait (`kyubi_core::exposure::Checks` and `check_wait_ms`),
-//! and only if the rules still say so when the wait is over.
+//! and only if the rules still say so when the wait is over. A check of older
+//! pictures that the user starts (`older`, D584) has a list and shorter waits
+//! of its own; `may_fetch` holds both to one download at a time.
 //!
 //! What a file says is kept in memory while the account runs. A value that
 //! may not be shown (`value_shown`) is left out of the answer, so it never
@@ -27,28 +29,33 @@ use std::time::Duration;
 
 use kyubi_core::egress::MediaKind;
 use kyubi_core::exposure::{
-    CheckOwn, Checks, Look, LookFacts, OWN_FETCH_BYTES, TraceKind, check_wait_ms, look, value_shown,
+    Asker, CheckOwn, Checks, End, Look, LookFacts, OWN_FETCH_BYTES, TraceKind, Tried,
+    check_own_counted, check_wait_ms, kept_after, look, may_fetch, older_wait_ms, value_shown,
 };
 use kyubi_media::{Trace, Traces};
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
-use matrix_sdk::ruma::events::room::MediaSource;
 use serde_json::Value;
-use tokio::sync::{Notify, Semaphore, mpsc};
+use tokio::sync::{Notify, Semaphore, SemaphorePermit, mpsc};
 use tokio::task::JoinSet;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy};
-use super::avatars::is_content_of;
 use super::downloads::{Downloads, FileKey, SentFile};
 use super::edits::RedactRights;
 use super::media_rules::{MediaGate, Rules};
-use super::previews::{cached, keep, kept_as, len, locked, uri};
+use super::previews::{len, locked, uri};
+use super::received::{Body, keep, kept, sent_from_here, waiting};
 use super::room_settings::{self, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
 use crate::storage::AcctId;
 use crate::storage::keys::random_seed;
+
+mod older;
+
+use older::Older;
+pub use older::{OlderPhotos, OlderPhotosAsk};
 
 /// Whether the account's own files are checked.
 const CHECK_OWN: &str = "privacy.media.check_own";
@@ -108,6 +115,9 @@ pub struct FileFacts {
     pub mark: Option<bool>,
     /// Whether the account may delete other people's messages in the room.
     pub may_delete: bool,
+    /// When the newest message seen to hold it was sent, in milliseconds
+    /// since the Unix epoch.
+    pub sent: Option<u64>,
 }
 
 impl FileFacts {
@@ -258,9 +268,11 @@ impl FileLooks {
                 settings,
                 known: downloads.known(),
                 turn: Arc::new(Semaphore::new(1)),
+                line: Arc::new(Semaphore::new(1)),
                 queue: Arc::default(),
                 more: Arc::default(),
                 wait_ms: check_wait_ms,
+                older_wait_ms,
             },
             tasks: JoinSet::new(),
             checking: false,
@@ -272,6 +284,7 @@ impl FileLooks {
     #[must_use]
     pub fn waiting(mut self, wait_ms: fn(u64) -> u64) -> Self {
         self.looker.wait_ms = wait_ms;
+        self.looker.older_wait_ms = wait_ms;
         self
     }
 
@@ -310,6 +323,18 @@ impl FileLooks {
         }
     }
 
+    /// The newest message of `room` that holds `file` and was not deleted.
+    pub(super) async fn message(&self, file: FileKey, room: RoomKey) -> Option<ruma::OwnedEventId> {
+        let want = FileWant {
+            file,
+            room,
+            asked: false,
+        };
+        let messages = self.looker.messages(want).await;
+        let mut there = messages.into_iter().filter(|(_, deleted)| !deleted);
+        there.next().map(|(id, _)| id)
+    }
+
     /// Ends every look and the check of the own pictures, and returns once
     /// none holds the client any more.
     pub async fn stop(&mut self) {
@@ -317,21 +342,83 @@ impl FileLooks {
     }
 }
 
-/// The own pictures that wait to be downloaded.
+/// The own pictures that wait to be downloaded, and what is kept of those a
+/// download was started for.
 #[derive(Default)]
 struct Queue {
     checks: Option<Checks>,
     /// Where each was last drawn, whose rules it is fetched under.
     rooms: HashMap<FileKey, FileWant>,
-    /// Those a download was started for, so that the details do not promise
-    /// another one.
-    tried: HashSet<FileKey>,
+    /// What became of the downloads, for drawn messages and checks alike. A
+    /// file that is not in it was never tried.
+    tried: HashMap<FileKey, Tried>,
+    /// Whether one of them is under way.
+    busy: bool,
+    /// The number of the newest check the user started, from 1.
+    newest: u64,
+    /// That check, until it has ended.
+    older: Option<Older>,
+    /// How many pictures the next check would download, by the last count;
+    /// `None` before the first, and where a room could not be read.
+    missing: Option<usize>,
+    /// Whether that is being counted, and whether to count once more then.
+    counting: bool,
+    count_again: bool,
 }
 
 impl Queue {
     fn checks(&mut self) -> &mut Checks {
         self.checks.get_or_insert_with(Checks::new)
     }
+
+    fn tried(&self, file: FileKey) -> Tried {
+        self.tried.get(&file).copied().unwrap_or(Tried::No)
+    }
+
+    /// Whether the check the user started runs and still waits for `file`.
+    fn covers(&self, file: FileKey) -> bool {
+        self.older.as_ref().is_some_and(|older| older.covers(file))
+    }
+
+    /// Who asks for a download now.
+    fn asker(&self, list: List) -> Asker {
+        match list {
+            List::Drawn => Asker::Drawn {
+                newest: self.newest,
+            },
+            List::Older => Asker::Older {
+                check: self.newest,
+                runs: self.older.as_ref().is_some_and(Older::runs),
+            },
+        }
+    }
+}
+
+/// A download under way. Dropped, it keeps how that ended: as failed where a
+/// panic ended it.
+struct Ends<'a> {
+    queue: &'a Mutex<Queue>,
+    file: FileKey,
+    asker: Asker,
+    end: End,
+}
+
+impl Drop for Ends<'_> {
+    fn drop(&mut self) {
+        let mut queue = locked(self.queue);
+        let kept = kept_after(self.asker, self.end);
+        queue.tried.insert(self.file, kept);
+        queue.busy = false;
+    }
+}
+
+/// Which list a picture waits in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum List {
+    /// That of the messages that are drawn.
+    Drawn,
+    /// That of the check the user started.
+    Older,
 }
 
 /// What a room's rules say of looking at files there.
@@ -355,12 +442,16 @@ struct Looker {
     known: Known,
     /// One file is read at a time, so that few whole files are in memory.
     turn: Arc<Semaphore>,
+    /// Held from the last questions before a download until it has ended.
+    line: Arc<Semaphore>,
     queue: Arc<Mutex<Queue>>,
     /// Told when a picture was put into the queue.
     more: Arc<Notify>,
     /// How long a picture waits, in milliseconds, from a random number: the
     /// core's answer, but in a test.
     wait_ms: fn(u64) -> u64,
+    /// The same, in a check the user started.
+    older_wait_ms: fn(u64) -> u64,
 }
 
 impl Looker {
@@ -395,21 +486,23 @@ impl Looker {
         })
     }
 
-    /// What the core says of looking at `file`.
-    fn how(&self, file: &SentFile, asked: bool, place: &Place) -> Look {
+    /// What the core says of looking at `file`. `covered` says that the
+    /// question is of the list of a check the user started, which runs and
+    /// covers it: starting it was the click that its media may wait for.
+    fn how(&self, file: &SentFile, asked: bool, place: &Place, covered: bool) -> Look {
         look(&LookFacts {
             own: file.own,
             asked,
-            check_own: place.check_own,
+            check_own: check_own_counted(place.check_own, covered),
             mark: place.mark,
             may_delete: place.may_delete,
             image: file.picture,
             size: file.bytes,
-            // Never as if clicked, also when the details are open: what the
-            // user asked for is the details, not a download.
+            // Not as if clicked because the details are open: what the user
+            // asked for is the details, not a download.
             loads: self
                 .gate
-                .allows(MediaKind::Media, uri(&file.source), &place.rules, false),
+                .allows(MediaKind::Media, uri(&file.source), &place.rules, covered),
             pending: file.pending,
         })
     }
@@ -420,15 +513,16 @@ impl Looker {
         let Some(file) = self.keys.sent_file(want.file) else {
             return FileAnswer::NotLooked;
         };
-        let how = self.how(&file, self.known.is_asked(want), place);
+        let how = self.how(&file, self.known.is_asked(want), place, false);
         self.known.set_wanted(want.file, how != Look::No);
         if how == Look::No {
             return FileAnswer::NotLooked;
         }
         if let Some(said) = self.said(want.file, &file).await {
-            return facts(&said, &file, place);
+            let sent = self.keys.holders(want.file).first().map(|(sent, _)| *sent);
+            return facts(&said, &file, place, sent);
         }
-        let waits = queue && how == Look::Fetch && self.wait_for(want);
+        let waits = queue && self.waits(want, how);
         FileAnswer::NotHere { waits }
     }
 
@@ -439,32 +533,24 @@ impl Looker {
             return Some(said);
         }
         let _turn = self.turn.acquire().await.ok()?;
-        let request = whole(file);
-        let bytes = if file.pending {
-            cached(&self.client, &request).await?
-        } else {
-            match cached(&self.client, &kept_as(&request)).await {
-                Some(bytes) => bytes,
-                None if file.own => self.sent_from_here(&request).await?,
-                None => return None,
-            }
-        };
+        let bytes = self.here(file).await?;
         Some(self.read(key, Arc::new(bytes)).await)
     }
 
-    /// The encrypted file `request` names, where this device sent it: the
-    /// SDK then keeps it by its URI. A server chooses that, so what is kept
-    /// there counts only when it has the hash the event gives
-    /// ([`kept_as`]).
-    async fn sent_from_here(&self, request: &MediaRequestParameters) -> Option<Vec<u8>> {
-        let MediaSource::Encrypted(file) = &request.source else {
-            return None;
+    /// The bytes of the file, where the account's own media cache has them
+    /// whole.
+    async fn here(&self, file: &SentFile) -> Option<Vec<u8>> {
+        let request = whole(file);
+        let bytes = if file.pending {
+            waiting(&self.client, &request).await?
+        } else {
+            match kept(&self.client, &request).await {
+                Some(bytes) => bytes,
+                None if file.own => sent_from_here(&self.client, &request).await?,
+                None => return None,
+            }
         };
-        let bytes = cached(&self.client, request).await?;
-        let file = file.clone();
-        let checked =
-            tokio::task::spawn_blocking(move || is_content_of(&bytes, &file).then_some(bytes));
-        checked.await.ok().flatten()
+        Some(bytes)
     }
 
     /// Reads a file's bytes, and remembers what they say.
@@ -472,12 +558,23 @@ impl Looker {
         self.known.keep(key, read(bytes).await)
     }
 
-    /// Puts an own picture into the queue. Whether it is in it, or under way.
-    fn wait_for(&self, want: FileWant) -> bool {
+    /// Whether a picture that is not here will be downloaded for this: it
+    /// waits in the check the user started, or goes into the list of drawn
+    /// messages, where the rules say so.
+    fn waits(&self, want: FileWant, how: Look) -> bool {
         let mut queue = locked(&self.queue);
+        if queue.covers(want.file) {
+            if let Some(older) = &mut queue.older {
+                older.tell(want);
+            }
+            return true;
+        }
+        if how != Look::Fetch {
+            return false;
+        }
         queue.rooms.insert(want.file, want);
         queue.checks().want(want.file.0);
-        let waits = !queue.tried.contains(&want.file);
+        let waits = matches!(queue.tried(want.file), Tried::No | Tried::Running);
         drop(queue);
         self.more.notify_one();
         waits
@@ -498,82 +595,120 @@ impl Looker {
             // Without randomness, the longest wait.
             let wait = random_seed().unwrap_or(270_000);
             tokio::time::sleep(Duration::from_millis((self.wait_ms)(wait))).await;
-            let started = self.check(want).await;
+            if let Ok(line) = self.line.acquire().await {
+                self.check(want, List::Drawn, &line).await;
+            }
             {
                 let mut queue = locked(&self.queue);
+                let started = !matches!(queue.tried(want.file), Tried::No);
                 queue.checks().ended(want.file.0, started);
-                if started {
-                    queue.tried.insert(want.file);
-                }
             }
-            // What came of it, by the rules of now.
-            let answer = match self.place(want.room).await {
-                Some(place) => self.answer(want, &place, false).await,
-                None => FileAnswer::NotLooked,
-            };
-            self.say(want, answer);
+            self.say_again(want).await;
         }
     }
 
+    /// Says what came of a file, by the rules of now.
+    async fn say_again(&self, want: FileWant) {
+        let answer = match self.place(want.room).await {
+            Some(place) => self.answer(want, &place, false).await,
+            None => FileAnswer::NotLooked,
+        };
+        self.say(want, answer);
+    }
+
     /// Downloads one own picture and reads it, if the rules still say so.
+    /// `_line` is held until it has ended, so that no other is under way.
     /// Whether a download was started.
-    async fn check(&self, want: FileWant) -> bool {
+    async fn check(&self, want: FileWant, list: List, _line: &SemaphorePermit<'_>) -> bool {
         let Some(file) = self.keys.sent_file(want.file) else {
             return false;
         };
         let Some(place) = self.place(want.room).await else {
             return false;
         };
-        if self.how(&file, false, &place) != Look::Fetch
-            || self.is_deleted(want).await
-            || self.said(want.file, &file).await.is_some()
-        {
+        if self.is_deleted(want).await {
             return false;
         }
+        let covered = list == List::Older && locked(&self.queue).covers(want.file);
+        let how = self.how(&file, false, &place, covered);
+        if how == Look::No || self.said(want.file, &file).await.is_some() {
+            return false;
+        }
+        let asker = {
+            let mut queue = locked(&self.queue);
+            let asker = queue.asker(list);
+            if self.known.get(want.file).is_some()
+                || !may_fetch(how, queue.tried(want.file), asker, queue.busy)
+            {
+                return false;
+            }
+            queue.tried.insert(want.file, Tried::Running);
+            queue.busy = true;
+            asker
+        };
+        let mut ends = Ends {
+            queue: &self.queue,
+            file: want.file,
+            asker,
+            end: End::Failed,
+        };
         let _busy = self.busy.raise();
         let request = whole(&file);
         let media = self.client.media();
         let fetched = tokio::time::timeout(TIMEOUT, media.get_media_content(&request, false));
         let outcome = match fetched.await {
             Ok(Ok(bytes)) if len(&bytes) <= OWN_FETCH_BYTES => {
+                ends.end = End::Arrived;
                 // Kept also where it is of a type kyubi does not read, so
                 // that it is not fetched again after a restart.
                 let bytes = Arc::new(bytes);
                 self.read(want.file, Arc::clone(&bytes)).await;
-                keep(&self.client, &kept_as(&request), &bytes).await;
+                let body = Body::fetched(self.acct, &request, bytes);
+                keep(&self.client, &body).await;
                 "fetched"
             }
-            Ok(Ok(_)) => "too_large",
+            Ok(Ok(_)) => {
+                ends.end = End::TooLarge;
+                "too_large"
+            }
             Ok(Err(_)) | Err(_) => "failed",
         };
-        tracing::debug!(name: log_events::ACCOUNT_OWN_PICTURE_FETCHED, outcome);
+        log_events::ended!(
+            outcome != "failed", debug | warn,
+            name: log_events::ACCOUNT_OWN_PICTURE_FETCHED,
+            outcome
+        );
         true
     }
 
-    /// Whether every message seen to hold the file of `want` was deleted
-    /// since, by the account's own event cache. One that is not in it counts
-    /// as there.
-    async fn is_deleted(&self, want: FileWant) -> bool {
+    /// The messages of the room of `want` that hold its file, the newest
+    /// first, and whether each was deleted, by the account's own event
+    /// cache. Those it does not have in that room are left out.
+    async fn messages(&self, want: FileWant) -> Vec<(ruma::OwnedEventId, bool)> {
         let holders = self.keys.holders(want.file);
         let Some(room) = self.keys.room_id(want.room) else {
-            return false;
+            return Vec::new();
         };
         let Some(caches) = self.client.event_cache().filter(|_| !holders.is_empty()) else {
-            return false;
+            return Vec::new();
         };
         let Ok((cache, _handles)) = caches.room(&room).await else {
-            return false;
+            return Vec::new();
         };
-        for event in holders {
-            let deleted = match cache.find_event(&event).await {
-                Ok(Some(event)) => is_redacted(event.raw().json().get()),
-                Ok(None) | Err(_) => false,
-            };
-            if !deleted {
-                return false;
+        let mut found = Vec::new();
+        for (_, id) in holders {
+            if let Ok(Some(event)) = cache.find_event(&id).await {
+                found.push((id, is_redacted(event.raw().json().get())));
             }
         }
-        true
+        found
+    }
+
+    /// Whether every message of the room of `want` that holds its file was
+    /// deleted since. Where the event cache has none of them, none was.
+    async fn is_deleted(&self, want: FileWant) -> bool {
+        let messages = self.messages(want).await;
+        !messages.is_empty() && messages.iter().all(|(_, deleted)| *deleted)
     }
 }
 
@@ -612,7 +747,7 @@ fn unreadable() -> Traces {
 
 /// The answer for a file that says `said`, without the values that may not
 /// be shown.
-fn facts(said: &Said, file: &SentFile, place: &Place) -> FileAnswer {
+fn facts(said: &Said, file: &SentFile, place: &Place, sent: Option<u64>) -> FileAnswer {
     let Said::Holds(traces) = said else {
         return FileAnswer::NotRead;
     };
@@ -639,6 +774,7 @@ fn facts(said: &Said, file: &SentFile, place: &Place) -> FileAnswer {
         check_own: place.check_own,
         mark: place.mark,
         may_delete: place.may_delete,
+        sent,
     })
 }
 

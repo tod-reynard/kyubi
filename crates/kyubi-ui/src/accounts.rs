@@ -30,6 +30,7 @@ use kyubi_matrix::account::avatars::Profile;
 use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::manager::Manager;
+use kyubi_matrix::account::put_out::OutOf;
 use kyubi_matrix::account::rows::{Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow};
 use kyubi_matrix::storage::AcctId;
 use schemars::JsonSchema;
@@ -267,6 +268,23 @@ pub mod send_as {
             Confirm,
             /// Do not send; the draft stays in the composer.
             Cancel,
+        ]
+    );
+}
+
+/// The question about a long message (ui-and-keyboard.md, Long messages;
+/// D670). `send_as::Cancel` goes back to the draft.
+pub mod long_message {
+    gpui::actions!(
+        long_message,
+        [
+            /// Send the long message as a file.
+            SendAsFile,
+            /// Send it as a message all the same.
+            SendAsMessage,
+            /// Remember the answer that follows, in the settings the box
+            /// names, or do not.
+            ToggleRemember,
         ]
     );
 }
@@ -644,6 +662,8 @@ pub struct AccountModel {
     /// How much each joined room notifies (D500), as the account reported it
     /// last.
     pub levels: HashMap<RoomKey, RoomLevel>,
+    /// Whether the account is muted by its own level (D504).
+    pub muted_by_level: bool,
     /// The homeserver it was added on, for the automation endpoint's
     /// fixture-session check.
     pub homeserver: String,
@@ -651,6 +671,10 @@ pub struct AccountModel {
     pub state: AccountState,
     /// The room-list entries, in the actor's order.
     pub rooms: Vector<RoomEntry>,
+    /// The rooms somebody removed the account from or banned it from (D438),
+    /// the latest first, as the account's list has them. They are in no
+    /// other list here.
+    pub out: Vec<OutOf>,
     /// The rows of each open timeline.
     pub timelines: HashMap<RoomKey, Vector<TimelineRow>>,
     /// The other people typing in each room whose timeline is open (D186),
@@ -753,6 +777,7 @@ impl AccountModel {
                     .collect();
             }
             AccountEvent::Levels(levels) => self.levels = levels.into_iter().collect(),
+            AccountEvent::AccountMuted(muted) => self.muted_by_level = muted,
             AccountEvent::Profile(profile) => self.own_profile = Some(profile),
             AccountEvent::TabRooms { tab, diffs } => {
                 // Every batch applies, so the mirror stays in step with the
@@ -834,6 +859,7 @@ impl AccountModel {
             | AccountEvent::TextPreview { .. }
             // What a file holds too (`workspace/file_facts.rs`).
             | AccountEvent::FileFacts { .. }
+            | AccountEvent::OlderPhotos(_)
             // And a room's image packs too (`workspace/custom_emoji.rs`).
             | AccountEvent::ImagePacks { .. }
             // And why an account was not started to the status line.
@@ -845,8 +871,14 @@ impl AccountModel {
             | AccountEvent::ReadUpTo { .. }
             | AccountEvent::Deleted(_)
             | AccountEvent::Activity(_)
+            // And what waited there before the start.
+            | AccountEvent::Unread(_)
+            | AccountEvent::Looks(_)
             // And the account's timed mutes too (`workspace/quiet.rs`).
             | AccountEvent::Mutes(_)
+            // And its removals from rooms (`workspace/put_out.rs`).
+            | AccountEvent::PutOut(_)
+            | AccountEvent::PutOutNotifies(_)
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }
@@ -899,6 +931,7 @@ impl AccountModel {
     pub fn room_name(&self, room: RoomKey) -> String {
         self.rooms
             .iter()
+            .chain(self.out.iter().map(|out| &out.room))
             .find(|e| e.room == room)
             .map_or_else(String::new, |e| e.name.clone())
     }
@@ -957,7 +990,7 @@ pub struct Marker {
 
 impl Marker {
     /// The marker an account's `accounts.marker_tag` gives.
-    pub fn new(markers: &kyubi_settings::groups::AccountMarkers) -> Self {
+    pub fn new(markers: &kyubi_settings::groups::Accounts) -> Self {
         let tag = (!markers.marker_tag.0.is_empty()).then(|| markers.marker_tag.0.clone());
         Self { tag }
     }
@@ -970,16 +1003,17 @@ pub fn state_name(state: AccountState) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use kyubi_settings::groups::{AccountMarkers, MarkerTag};
+    use kyubi_settings::groups::{Accounts, MarkerTag};
 
     use super::Marker;
 
     /// A marker is its tag; an empty tag is none.
     #[test]
     fn marker_tag() {
-        assert_eq!(Marker::new(&AccountMarkers::default()).tag, None);
-        let tagged = AccountMarkers {
+        assert_eq!(Marker::new(&Accounts::default()).tag, None);
+        let tagged = Accounts {
             marker_tag: MarkerTag("W".to_owned()),
+            ..Accounts::default()
         };
         assert_eq!(
             Marker::new(&tagged),
