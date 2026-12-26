@@ -3107,6 +3107,16 @@ What M6 built is under Done. What is left of the rules in
       Done when the test exists, fails on the frozen spec's stubs and
       passes on the proved bodies.
 
+- [ ] The independent look at where a completed word ends (CM-14 and the
+      `=` of CM-7, component 108,
+      [D413](docs/architecture.md#decision-records)): the property test
+      of `word_end` by neither Verus role, from the prose of
+      [verification.md §108](docs/verification.md#108-completion-the-emoji-grid-and-stored-drafts)
+      alone (D77), and the pass over its slips and misreadings (D84), of
+      which the author ran six. Done when `completion_property_tests.rs`
+      has the test, it fails on the frozen spec's stub and passes on the
+      body, and the ledger names what the pass found.
+
 - [ ] The property test of the message a reply answers
       ([verification.md](docs/verification.md#139-the-message-a-reply-answers),
       RP-1 to RP-12, D690 to D692), by neither Verus role and by an
@@ -3556,15 +3566,78 @@ What M6 built is under Done. What is left of the rules in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell).
       Done when they fail on the frozen spec's stubs and pass on the
       proved bodies: `focus_frame` over every input, with `off`, `dim`,
-      the focus in the centre and in a dock and both kinds of theme
-      (UC-12, UC-14; `the_frame_of_every_case` in
-      `tests/core/identity_colours.rs` covers them, but its author had
-      seen the specification); `row_mark` and `field_outlined` over
-      every input (AP-7, AP-8), each list built through a `match` with
-      no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
-      what a jump then does (LT-60).
+      a group in the centre and in a dock (since D414 the theme and the
+      place of the focus no longer count) (UC-12, UC-14;
+      `the_frame_of_every_case` in `tests/core/identity_colours.rs`
+      covers them, but its author had seen the specification);
+      `row_mark` and `field_outlined` over every input (AP-7, AP-8),
+      each list built through a `match` with no wildcard; and `can_jump`
+      in `tests/layout/jumps.rs` against what a jump then does (LT-60).
+
+- [ ] Message times, component 140 (TI-1 to TI-13;
+      [verification.md §140](docs/verification.md#140-message-times),
+      [D701](docs/architecture.md#decision-records)): which messages are
+      marked as late, which have the date, and which rules between days
+      are drawn. The spec was audited (D89) and is frozen again
+      (2026-12-23), and the body, in linear passes, is verified
+      ([the ledger](docs/verification-ledger.md), "Message times"). The
+      times of arrival (TI-14 to TI-24, `kyubi-core::message_arrivals`,
+      [D709](docs/architecture.md#decision-records)) are audited and
+      verified since 2026-12-25. *Left:* the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when it has
+      run with each survivor fixed or explained.
+
+- [ ] The tests of message times (component 140;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::message_times`' specification functions (D77), in
+      `kyubi-ui`, written from
+      [D701](docs/architecture.md#decision-records). What they cover is
+      in the row "Message times". One is of the shell alone: a time of
+      arrival is given only for an event that continued a timeline this
+      device held. That a late message always has a head, and a rule
+      that is not drawn parts nobody, is tested since 2026-12-23
+      (`heads_are_as_the_design_says` in `workspace/runs.rs`). The times
+      of arrival (TI-14 to TI-24,
+      [D709](docs/architecture.md#decision-records)) need theirs too,
+      from D709 and without reading `kyubi-core::message_arrivals`'
+      specification functions; the row says which. Done when the first
+      fail on the frozen spec's stub and pass on the proved body, and
+      the last passes on the shell that keeps the time of arrival.
 
 ## Testing and automation
+
+- [ ] Two account tests that fail on a busy machine. *Problem:* seen on
+      2026-12-25 ([docs/check-ledger.md](docs/check-ledger.md)).
+      `actor_timelines::a_failed_invitation_keeps_its_reason` fails in
+      about 1 of 40 runs, twelve at a time: an invitation that the
+      homeserver was to refuse goes out.
+      `quotes::a_key_that_comes_later_shows_the_text` failed once and
+      passed the 35 runs after it: `Account::settle` takes 750 ms
+      without an event for the end of the work. *Outcome:* the first
+      test's cause is named, and if the actor sends one request more or
+      fewer than it should, that is mended; the second waits for the
+      text it expects. *Done when:* both pass 150 runs, twelve at a
+      time.
+
+- [ ] What the one avatar switch left (D499). *Problem:* `D499` landed
+      beside other changes to the same lines, so some things kept their
+      old form: `person_avatar`, `room_avatar`, `held_room_avatar`,
+      `account_avatar` and `held_account_avatar` in `avatars.rs` take a
+      place that says nothing, for callers written before, with six
+      names in `identity.rs`; the row
+      `appearance.identity_colours.<element>` in
+      [configuration.md](docs/configuration.md) still lists the avatars'
+      old switches; four notices, of a scroll key in a panel that has
+      nothing to scroll, of a key for the next room without a room list,
+      of opening a person's room without one selected and of opening a
+      found message outside a search, say what is missing, not what to
+      do; and the time of a found message in `search.rs` has no tooltip
+      with the whole one (`whole_time::timed`). *Outcome:* the functions
+      and names are gone, the row lists what is there, the notices say
+      where to go, and that time has its tooltip. *Done when:* these are
+      changed, no waiting landing uses the old calls, and the view test
+      of the notices ask for the new words.
 
 - [ ] Two tests of the readers beside messages fail when the machine is
       overloaded. On 2026-12-23
@@ -6521,6 +6594,20 @@ to a verified rule begins with the verus-specifier.
       looked at one by one, since nobody else gets through a closed one.
       Tested: `kyubi`'s `folders` tests, on Linux and Windows.
 
+- [x] The time a message arrived
+      ([D709](docs/architecture.md#decision-records)), which the owner
+      asked for on 2026-12-23. Done 2026-12-25: the tooltip of a
+      message's time says "Received" under "Sent" where they are a
+      minute or more apart, so does `g n`, and a message is marked as
+      late by it where it is known. Which events have a time, and which
+      of them say that a message was late, is verified in
+      `kyubi-core::message_arrivals` (TI-14 to TI-24). Tested:
+      `kyubi-matrix`'s `account::arrivals::tests`, among them that the
+      record is read back after a start, is sealed for its room and goes
+      with it, and that a start of the sync or lost answers make up
+      nothing; and `kyubi-ui`'s
+      `row_notes::a_time_says_when_the_message_came_in`.
+
 - [x] Onion addresses that end in a dot, and certificate checks under
       "IPv4 only" (2026-12-23, B802 and B803 in
       [docs/bug-ledger.md](docs/bug-ledger.md)). An onion homeserver or
@@ -7133,6 +7220,13 @@ to a verified rule begins with the verus-specifier.
       field makes the edit itself, and the test says the two agree.
       [Q176](docs/open-questions.md#for-the-user) still waits for the
       owner; another answer would change both.
+
+- [x] A completion replaces the whole word the caret stands in
+      ([D413](docs/architecture.md#decision-records)), 2026-12-26: for
+      people, rooms, emoji, commands and what a command takes, by the
+      core's `word_end` (CM-14). One `undo` takes it back together with
+      its space. Tested by
+      `view_tests::completion::an_entry_replaces_the_whole_word`.
 
 - [x] Skin tones in the emoji picker
       ([D411](docs/architecture.md#decision-records)), 2026-12-22:

@@ -3898,8 +3898,7 @@ fn thread_events_after(ctl: &Ctl, seen: u64) -> Vec<String> {
 }
 
 /// Waits for `threads::NextUnread`, pressed in a thread panel after log
-/// record `seen`, to show thread `thread` in the focused panel, and
-/// answers that panel's model. The move decides from the room's thread
+/// record `seen`, to show thread `thread` in the focused panel. The move decides from the room's thread
 /// list, which the first press loads (`account.threads_paged`), not from
 /// the timeline row's mark the step waited on. A notice that ends the
 /// move without it, or a time-out, fails with which way the move went: the
@@ -3908,7 +3907,7 @@ fn thread_events_after(ctl: &Ctl, seen: u64) -> Vec<String> {
     clippy::panic,
     reason = "a test helper: a move that ends elsewhere fails the test, with what it showed"
 )]
-fn unread_move(ctl: &Ctl, thread: &Value, seen: u64, status_before: &str) -> Value {
+fn unread_move(ctl: &Ctl, thread: &Value, seen: u64, status_before: &str) {
     const ENDED: [&str; 3] = [
         "No other unread thread",
         "The room's threads could not be loaded",
@@ -3917,10 +3916,9 @@ fn unread_move(ctl: &Ctl, thread: &Value, seen: u64, status_before: &str) -> Val
     let started = Instant::now();
     loop {
         let snapshot = ctl.snapshot();
-        if let Some(model) =
-            focused_model(&snapshot).filter(|m| m["kind"] == "thread" && m["thread"] == *thread)
+        if focused_model(&snapshot).is_some_and(|m| m["kind"] == "thread" && m["thread"] == *thread)
         {
-            return model.clone();
+            return;
         }
         let status = status_line(ctl);
         // A notice already there before the press is not this move's.
@@ -4070,12 +4068,20 @@ fn with_the_threads_module_threads_open_as_tabs_and_next_unread_moves() {
     ctl.run(&["keys", "n"]);
     // The panel the move fills is told apart by its thread's key, which
     // it has at once; its root comes with the thread's history.
-    let moved = unread_move(&ctl, &root["thread"], seen, &status_before);
-    assert!(
-        moved["rows"]
-            .as_array()
-            .is_some_and(|rows| rows.iter().any(|r| r["text"] == theirs.as_str())),
-        "the first thread's rows, with the peer's reply: {moved}"
+    unread_move(&ctl, &root["thread"], seen, &status_before);
+    // Its rows come after its key: an account's asks for a thread's rows
+    // wait for their turn (D332).
+    ctl.until(
+        "the first thread's rows, with the peer's reply",
+        Duration::from_secs(30),
+        |s| {
+            focused_model(s)
+                .filter(|m| m["kind"] == "thread" && m["thread"] == root["thread"])?["rows"]
+                .as_array()?
+                .iter()
+                .any(|r| r["text"] == theirs.as_str())
+                .then_some(())
+        },
     );
     // The thread had been open before: a reopen pages its history through
     // the thread's event cache until its start, so it names its root and

@@ -15,10 +15,10 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, AnyView, App, ClickEvent, Entity, Focusable as _, FontWeight,
+    Action, AnyElement, AnyView, App, Bounds, ClickEvent, Entity, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement as _, ListOffset, ListState, MouseButton,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement, Styled as _, StyledText,
-    Toggled, Window, anchored, canvas, container_query, deferred, div, list, point, px,
+    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement, Styled as _,
+    StyledText, Toggled, Window, anchored, canvas, container_query, deferred, div, list, point, px,
 };
 use gpui_base::input::{Input, InputState};
 use kyubi_settings::shape::{Choice, Shape};
@@ -217,7 +217,7 @@ pub fn render(
         sections,
         items,
     });
-    drawing.update_list(state, cx);
+    let room = drawing.update_list(state, cx);
     let here = drawing.section_here(state);
     let nav = drawing.section_list(state, here);
     let rows = {
@@ -227,13 +227,31 @@ pub fn render(
         })
         .size_full()
     };
+    let hold = {
+        let list = state.list.clone();
+        canvas(
+            move |bounds, _, _| {
+                if let Some(room) = room {
+                    hold_still(&list, bounds, room);
+                }
+            },
+            |_, (), _, _| {},
+        )
+    };
     let bar = list_scroll_bar_telling(&state.list, px(ROW_ABOUT), &state.scrolled);
     // A scroll further than the rows drawn before it shows rows whose places
     // are known only now that the list is laid out.
     let settle = {
         let (list, scrolled) = (state.list.clone(), Rc::clone(&state.scrolled));
+        let measure = state.measure.take();
         canvas(
             move |_, window, _| {
+                if measure
+                    && let Some(at) = drawing.selected_item()
+                    && drawing.bring(&list, at)
+                {
+                    window.on_next_frame(|window, _| window.refresh());
+                }
                 let now = drawing.section_in_view(&list).filter(|_| scrolled.get());
                 if now.is_some_and(|now| here != Some(now)) {
                     window.on_next_frame(|window, _| window.refresh());
@@ -271,6 +289,8 @@ pub fn render(
                                 .flex_1()
                                 .min_w_0()
                                 .h_full()
+                                // Before the rows, so that it runs first.
+                                .child(hold.absolute().size_full())
                                 .child(rows)
                                 .child(bar)
                                 .child(settle.absolute().size_0()),
@@ -278,6 +298,21 @@ pub fn render(
                 })),
         )
         .into_any_element()
+}
+
+/// Keeps what `list` shows where it is on the screen when its top edge moves
+/// to that of `now`, as it does where what the editor says takes a line of
+/// the header, or leaves it. A list that moved as a whole is left alone, and
+/// `room` is how far down the edge may go before the rows give way to it.
+///
+/// Pixel geometry, so outside the core (EX-1, docs/verification.md).
+fn hold_still(list: &ListState, now: Bounds<Pixels>, room: Pixels) {
+    let was = list.viewport_bounds();
+    let same = |a: Pixels, b: Pixels| (a - b).abs() < px(0.5);
+    let edge_only = same(was.bottom(), now.bottom()) && same(was.size.width, now.size.width);
+    if was.size.height > px(0.) && edge_only && !same(was.top(), now.top()) {
+        list.scroll_by((now.top() - was.top()).min(room));
+    }
 }
 
 /// The title, the search field, the scope tabs, the YAML notice and what
@@ -568,9 +603,21 @@ impl Drawing {
 
     /// Tells the drawn list which of its items changed since the last
     /// frame, and scrolls the selected row into view when it is asked to.
-    fn update_list(&self, state: &EditorState, cx: &App) {
+    /// Unless it jumped there, the answer is how far the list's top edge may
+    /// come down before it covers the selected row.
+    fn update_list(&self, state: &EditorState, cx: &App) -> Option<Pixels> {
         let now: Vec<_> = self.items.iter().map(|i| self.digest(*i)).collect();
         let mut then = state.items.borrow_mut();
+        // Changed rows lose their height, and with it their place, until the
+        // list is laid out again. Where the items are the ones there were,
+        // the list stays where it is, and what it knew of the selected row
+        // says whether that is near.
+        let same_items = then.len() == now.len() && then.iter().zip(&now).all(|(a, b)| a.0 == b.0);
+        let above = |list: &ListState| {
+            let row = list.bounds_for_item(self.selected_item()?)?;
+            Some(row.top() - list.viewport_bounds().top())
+        };
+        let was_above = above(&state.list).filter(|_| same_items);
         if *then != now {
             let same = |(a, b): &(&(&str, u64), &(&str, u64))| a == b;
             let head = then.iter().zip(&now).take_while(same).count();
@@ -586,31 +633,43 @@ impl Drawing {
                 let open = matches!(item, Item::Row(i) if self.open(*i));
                 open.then(|| field.clone()).flatten()
             });
+            let top = state.list.logical_scroll_top();
             state
                 .list
                 .splice_focusable(head..then.len() - tail, handles);
+            if same_items {
+                state.list.scroll_to(top);
+            }
             *then = now;
         }
         let reveal = state.reveal.take();
-        if reveal != Reveal::Not {
-            self.reveal(state, reveal);
-        }
+        let stays = reveal == Reveal::Not || self.reveal(state, reveal, was_above.is_some());
+        let room = above(&state.list).or(was_above);
+        stays.then(|| room.map_or(Pixels::MAX, |room| room.max(px(0.))))
     }
 
-    /// Scrolls the selected row into view, with its section's heading when
-    /// it is the section's first; [`Reveal::Section`] puts the heading at
-    /// the top, or as near it as the end of the list allows.
-    fn reveal(&self, state: &EditorState, reveal: Reveal) {
-        let Some(at) = self
-            .place
-            .and_then(|p| self.items.iter().position(|i| *i == Item::Row(p)))
-        else {
-            return;
+    /// The selected row's place among the items.
+    fn selected_item(&self) -> Option<usize> {
+        let place = self.place?;
+        self.items.iter().position(|i| *i == Item::Row(place))
+    }
+
+    /// Scrolls the selected row into view, not at all where it is in view
+    /// already; [`Reveal::Section`] puts its section's heading at the top,
+    /// or as near it as the end of the list allows. `was_near` says that the
+    /// row was measured before this frame's changes. False after a jump.
+    fn reveal(&self, state: &EditorState, reveal: Reveal, was_near: bool) -> bool {
+        let Some(at) = self.selected_item() else {
+            return true;
         };
         state.scrolled.set(false);
-        let first = at > 0 && matches!(self.items.get(at - 1), Some(Item::Heading(_)));
-        if reveal == Reveal::Row && state.list.bounds_for_item(at).is_some() {
-            state.list.scroll_to_reveal_item(at);
+        let drawn = state.list.bounds_for_item(at).is_some();
+        let near = reveal == Reveal::Row && (drawn || was_near);
+        if near {
+            self.bring(&state.list, at);
+            // The row may have another height, and so may the header above
+            // the list: both are known once this frame is laid out.
+            state.measure.set(true);
         } else {
             // A jump, or a row not measured, so not near what is shown: its
             // place alone says where to go.
@@ -618,15 +677,43 @@ impl Drawing {
                 item_ix: at,
                 offset_in_item: px(0.),
             });
-        }
-        if first && state.list.logical_scroll_top().item_ix == at {
-            state.list.scroll_to(ListOffset {
-                item_ix: at - 1,
-                offset_in_item: px(0.),
-            });
+            self.show_heading(&state.list, at);
         }
         if let Some(section) = self.section_selected() {
             state.sections.scroll_to_item(section);
+        }
+        near
+    }
+
+    /// Scrolls `list` as little as brings the measured item at `at` into
+    /// view, and says whether it had to.
+    ///
+    /// Pixel geometry, so outside the core (EX-1, docs/verification.md).
+    fn bring(&self, list: &ListState, at: usize) -> bool {
+        let Some(row) = list.bounds_for_item(at) else {
+            return false;
+        };
+        let view = list.viewport_bounds();
+        // A place may be a rounding off.
+        let whole = row.top() >= view.top() - px(1.) && row.bottom() <= view.bottom() + px(1.);
+        let fills = row.top() <= view.top() && row.bottom() >= view.bottom();
+        if whole || fills {
+            return false;
+        }
+        list.scroll_to_reveal_item(at);
+        self.show_heading(list, at);
+        true
+    }
+
+    /// With the item at `at` at the top of `list`, its section's heading
+    /// above it instead, when it is the section's first row.
+    fn show_heading(&self, list: &ListState, at: usize) {
+        let first = at > 0 && matches!(self.items.get(at - 1), Some(Item::Heading(_)));
+        if first && list.logical_scroll_top().item_ix == at {
+            list.scroll_to(ListOffset {
+                item_ix: at - 1,
+                offset_in_item: px(0.),
+            });
         }
     }
 

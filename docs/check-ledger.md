@@ -7188,6 +7188,62 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the steps are asserts, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, clippy refuses the action that takes out one answer of a poll, slip
+
+- **Check**: `cargo clippy --workspace --all-targets`, in a cloud
+  container.
+- **Change under test**: `poll_dialog::RemoveAnswer` names an answer
+  (B497).
+- **What failed**: `clippy::unsafe_derive_deserialize`, on the action's
+  derive.
+- **Cause**: an action with an argument needs the module's `#![expect]`,
+  as every other module with one has.
+- **Bug**: none.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the gui tier's `…next_unread_moves` reads a thread's rows too early, wrong test
+
+- **Check**: `just e2e --tier gui`, on a branch, before its landing.
+- **Change under test**: one switch for every avatar's colour, and
+  suggestions in the invite dialog (D498, D499); neither is in the way
+  of the test.
+- **What failed**: the thread the unread move went to had no rows yet.
+- **Cause**: the test took the first snapshot that named the thread and
+  asked for the peer's reply in the same snapshot. The rows come after
+  the key.
+- **Bug**: none.
+- **Follow-up**: the test waits for the rows, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `a_menu_is_used_by_keys` after a merge, wrong test
+
+- **Check**: `kyubi-ui`'s unit tests, on this change merged with the
+  notification levels (D500) before either had landed.
+- **Change under test**: "Invite someone" in a room's menu.
+- **What failed**: the menu's last entry was 14th by the test's count,
+  not 13th.
+- **Cause**: both changes added one entry and raised the same number in
+  the test to the same value, so their texts merged.
+- **Bug**: none.
+- **Follow-up**: the test takes the last place from the menu's entries.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the workspace walk with a message's source open, wrong check
+
+- **Check**: `kyubi-ui`'s `the_workspace_holds_under_a_random_walk` with
+  its default seed, in a cloud container, before this change's landing.
+- **Change under test**: a message's buttons, marks and menus (D700 to
+  D705), which put other controls under the walk's steps.
+- **What failed**: "save, restore, save gives another file", after
+  opening a message's source with the keys: the second save lacked it.
+- **Cause**: a restore leaves out a panel of one row by design (D268).
+  The walk had never saved with one open.
+- **Bug**: none.
+- **Follow-up**: with such a panel open, the walk asks that the restore
+  leave out exactly those panels, and that a second restore change
+  nothing, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, `kyubi-tor`'s `every_event_is_named_and_pinned`, slip
 
 - **Check**: the tests of the `tor/` workspace in the `test` job of a
@@ -7747,6 +7803,52 @@ Backfilled on 2026-12-19 (issue 2).
   where that same change now puts it (seen on CI the same day). It looks
   for the two events of a failure alone.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `a_key_that_comes_later_shows_the_text` once found no text, unknown
+
+- **Check**: `kyubi-matrix`'s `it` tests, all in one process of four
+  threads, in a cloud container that compiled other code meanwhile.
+- **Change under test**: the times of arrival (D709), whose task reads
+  the store at each answer of the server; it touches no quote.
+- **What failed**: the quote over the reply still said that the message
+  cannot be decrypted, after the key had come.
+- **Cause**: not found. It passed in the 35 runs after it. The test
+  takes 750 ms without an event for the end of the work, which a busy
+  machine can exceed.
+- **Bug**: none known.
+- **Follow-up**: `TODO.md`, "Two account tests that fail on a busy
+  machine".
+- **Model**: the test's: not looked up.
+
+### 2026-12-25, clippy on the times of arrival and the colours in tooltips, slip
+
+- **Check**: `cargo clippy`, before the change's landing.
+- **Change under test**: D706 to D709.
+- **What failed**: a nested `if`, a length compared with zero,
+  `is_empty` in an `assert!`, `is_err` in an `assert!`, a needless
+  conversion.
+- **Cause**: lints not kept in mind. The two in `kyubi-core` stood in
+  proved code, which was proved again after the change of form.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `a_failed_invitation_keeps_its_reason` finds an invitation sent, unknown
+
+- **Check**: `kyubi-matrix`'s `it` tests, in a cloud container that ran
+  other tests meanwhile.
+- **Change under test**: the times of arrival (D709), which send
+  nothing. With twelve copies at a time the test fails as often without
+  the change (4 of 150 runs) as with it (3 of 150).
+- **What failed**: "the invitation fails: Ok(())", where the homeserver
+  was to refuse it.
+- **Cause**: not found. The mock refuses the first, fourth and seventh
+  request for an invitation, so one request more or fewer than expected
+  moves every refusal after it.
+- **Bug**: none known.
+- **Follow-up**: `TODO.md`, "Two account tests that fail on a busy
+  machine".
+- **Model**: the test's: not looked up.
 
 ### 2026-12-25, `a_room_from_the_last_run_is_answered_for_as_it_is_now` after a merge, wrong check
 
@@ -8323,4 +8425,47 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none in kyubi.
 - **Follow-up**: the test waits for the reading that shows the act, and
   fails if none comes: 400 runs with forty at a time pass.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, Clippy over the whole workspace on the received times, slip
+
+- **Check**: `cargo clippy --workspace --all-targets --all-features` in
+  a cloud container, before the landing was filed.
+- **Change under test**: when each message came in (D709), whose answers
+  reach the window as `AccountEvent::Arrived`.
+- **What failed**: two end-to-end tests of `kyubi-e2e` match every
+  account event without a rest arm, and lacked the new one.
+- **Cause**: until then clippy ran on the crates of the change alone.
+- **Bug**: none.
+- **Follow-up**: fixed in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, Clippy on a lint no longer expected in `focus_frame`, slip
+
+- **Check**: `cargo clippy --workspace --all-targets --all-features` in
+  a cloud container.
+- **Change under test**: `dim` in a high-contrast theme (D414).
+- **What failed**: `unfulfilled_lint_expectations`, a warning here and
+  an error on CI. With one flag fewer the function has too few for
+  `fn_params_excessive_bools`.
+- **Cause**: only the last line of the output had been read, which says
+  "Finished" with warnings too.
+- **Bug**: none.
+- **Follow-up**: the expectation is gone, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, CI on the buttons in reach, a test too slow
+
+- **Check**: `test-ui` of a landing (job 160405682327), which repeats
+  the interface tests with `ITERATIONS=50`.
+- **Change under test**: the buttons of a message on its own row (D700).
+- **What failed**:
+  `mouse_tests::the_pointer_reaches_a_message_s_buttons` was stopped at
+  the limit of 1,200 seconds.
+- **Cause**: it moved the pointer 4,320 times, and each move draws the
+  window. Here it had run once and not 50 times.
+- **Bug**: none.
+- **Follow-up**: 84 moves, chosen where the way enters another row: 116
+  seconds for 50 runs. The other 26 new interface tests, timed the same
+  way, take under 30 seconds each.
 - **Model**: Claude Opus 5.6 in Claude Code.

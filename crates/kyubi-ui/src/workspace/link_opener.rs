@@ -388,7 +388,7 @@ impl Workspace {
     pub(super) fn open_uri(&mut self, uri: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
         let focused = self.layout.focused_panel();
         let PanelKind::Timeline(account, _) = self.panel_kind(focused) else {
-            self.status = Some("Refused: open a matrix: URI from a room's timeline".into());
+            self.status = Some("Refused: go to a room first".into());
             cx.notify();
             return;
         };
@@ -415,13 +415,13 @@ impl Workspace {
         }
         let focused = self.layout.focused_panel();
         let PanelKind::Timeline(account, room) = self.panel_kind(focused) else {
-            self.status = Some("Refused: the focused panel is no timeline".into());
+            self.status = Some("Refused: go to a room first".into());
             cx.notify();
             return;
         };
         let panel = focused.raw();
         let Some(row) = self.timeline_ui.get(&panel).and_then(|ui| ui.selected) else {
-            self.status = Some("Refused: no message selected".into());
+            self.status = Some("Refused: select a message first".into());
             cx.notify();
             return;
         };

@@ -272,6 +272,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["emoji_picker::NextCategory", "emoji_picker::PrevCategory"],
     ),
     (
+        "invite_dialog::Take",
+        "a click on a person the invite dialog suggests",
+        &["invite_dialog::SelectNext", "invite_dialog::Send"],
+    ),
+    (
         "add_account::UseConnection",
         "a click on one of the form's connections",
         &["add_account::NextConnection"],

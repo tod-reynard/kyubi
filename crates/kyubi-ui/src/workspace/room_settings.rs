@@ -190,7 +190,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> bool {
         let Some((account, room)) = self.settings_room(space) else {
-            self.refuse("Refused: no room or space is selected", cx);
+            self.refuse("Refused: select a room or a space first", cx);
             return false;
         };
         if self.accounts.get(account).is_none_or(|a| a.removed) {

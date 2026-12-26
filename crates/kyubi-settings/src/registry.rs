@@ -361,6 +361,11 @@ pub enum RegistryError {
     },
 }
 
+/// The settings that had another name before, by that name. A file may go on
+/// using the old one: it is read as the new one, and an edit of the setting
+/// changes or removes the line where it stands (D414).
+pub const RENAMED: &[(&str, &str)] = &[("appearance.focus_border", "appearance.focus_mark")];
+
 /// Every registered setting, sorted by key so schemas and listings do not
 /// depend on link order.
 #[derive(Debug, Clone)]
@@ -419,6 +424,14 @@ impl Registry {
             .binary_search_by(|m| m.key.cmp(key))
             .ok()
             .and_then(|i| self.metas.get(i).copied())
+    }
+
+    /// The setting a file means by `key`, its own name or an old one.
+    pub fn named(&self, key: &str) -> Option<&'static SettingMeta> {
+        self.get(key).or_else(|| {
+            let (_, new) = RENAMED.iter().find(|(old, _)| *old == key)?;
+            self.get(new)
+        })
     }
 
     /// Whether `path` (dot-joined segments) is a registered key or a dotted

@@ -1098,7 +1098,7 @@ impl Workspace {
     fn focused_search(&mut self, cx: &mut Context<'_, Self>) -> Option<&mut PanelState> {
         let panel = self.layout.focused_panel().raw();
         if !self.search.panels.contains_key(&panel) {
-            self.status = Some("Refused: the focused panel is no search".into());
+            self.status = Some("Refused: go to a message search first".into());
             cx.notify();
         }
         self.search.panels.get_mut(&panel)
@@ -1305,7 +1305,7 @@ impl Workspace {
             .get(&panel.raw())
             .and_then(|s| Some((s, s.selected_line()?)))
         else {
-            self.status = Some("Refused: no message selected".into());
+            self.status = Some("Refused: select a message first".into());
             cx.notify();
             return;
         };

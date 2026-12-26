@@ -9,7 +9,8 @@
 //! What the menu completes, and which bytes of the draft an entry replaces,
 //! is the core's `completion_at` (CM-1 to CM-5), asked in every frame about
 //! the focused composer; so is which entry a step selects (`menu_move`,
-//! CM-6) and whether a space follows an entry (`space_after`, CM-7). What
+//! CM-6), where the word an entry replaces ends (`word_end`, CM-14, D413)
+//! and whether a space follows an entry (`space_after`, CM-7). What
 //! `enter` and `escape` do while the menu is open is `enter_step`'s and
 //! `escape_step`'s. The entries for a query are in the order of the core's
 //! `keys::rank_named` (D551). This file gathers what there is to offer,
@@ -28,10 +29,11 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, deferred, div,
     prelude::FluentBuilder as _,
 };
-use gpui_base::input::{Textarea, TextareaState};
-use kyubi_core::completion::{Completes, MenuStep, completion_at, menu_move, space_after};
+use gpui_base::input::{Textarea, TextareaState, Undo};
+use kyubi_core::completion::{
+    Completes, MenuStep, completion_at, menu_move, space_after, word_end,
+};
 use kyubi_core::composer::{CompletionMenu, Mention};
-use kyubi_core::ids::MatrixUri;
 use kyubi_feature_api::command_line::usage_line;
 use kyubi_feature_api::composer::{CommandSpec, FlagSpec, FlagTakes, ValueKind};
 use kyubi_matrix::account::actor::Command;
@@ -156,7 +158,7 @@ fn person_text(name: Option<String>, user_id: &str) -> String {
 }
 
 /// A user ID without its server, by which a person is found too.
-fn local_part(user_id: &str) -> &str {
+pub(super) fn local_part(user_id: &str) -> &str {
     let id = user_id.strip_prefix('@').unwrap_or(user_id);
     id.split_once(':').map_or(id, |(local, _)| local)
 }
@@ -315,7 +317,7 @@ impl CompletionUi {
 
 /// The entries of `all` that `query` finds by their name, the best first
 /// (D551).
-fn ranked<T>(query: &str, all: Vec<T>, name: impl Fn(&T) -> String) -> Vec<T> {
+pub(super) fn ranked<T>(query: &str, all: Vec<T>, name: impl Fn(&T) -> String) -> Vec<T> {
     ranked_by(query, all, |one| (name(one), String::new()))
 }
 
@@ -351,6 +353,32 @@ fn mentions_in(state: &TextareaState) -> Vec<Mention> {
             end: range.end,
         })
         .collect()
+}
+
+/// Before the field of `state` handles an `undo`: where that takes back
+/// nothing but the space a completion put behind a mention, it goes on to the
+/// mention, so that one `undo` brings the word back that was completed (D413).
+/// The field keeps the two as steps of their own and has no way to join them.
+pub(super) fn undone(state: &Entity<TextareaState>, window: &Window, cx: &mut App) {
+    let before = state.read(cx).value();
+    let state = state.downgrade();
+    window.defer(cx, move |window, cx| {
+        let Some(state) = state.upgrade() else {
+            return;
+        };
+        let state = state.read(cx);
+        let now = state.value();
+        let only_the_space = state.tokens().iter().any(|token| {
+            now.split_at_checked(token.range().end)
+                .is_some_and(|(to, from)| {
+                    let rest = before.strip_prefix(to);
+                    rest.and_then(|rest| rest.strip_prefix(' ')) == Some(from)
+                })
+        });
+        if only_the_space && state.focus_handle(cx).is_focused(window) {
+            window.dispatch_action(Box::new(Undo), cx);
+        }
+    });
 }
 
 impl Workspace {
@@ -947,8 +975,28 @@ impl Workspace {
         }
     }
 
+    /// Where the bytes end that an entry of `menu` replaces: with the word
+    /// the caret stands in (D413).
+    fn replaced_to(&self, menu: &Menu, cx: &App) -> usize {
+        // What stands in a command ends as the command's name does.
+        let kind = if let Kind::Message(kind) = menu.trigger.kind {
+            kind
+        } else {
+            Completes::Command
+        };
+        let panels = self.layout.panels().into_iter();
+        let mut at = panels.filter(|p| p.raw() == menu.panel);
+        let composer = at.find_map(|p| self.composer_at(self.messages_at(p)?));
+        composer.map_or(menu.caret, |composer| {
+            let state = composer.read(cx);
+            let (text, mentions) = (state.value(), mentions_in(state));
+            word_end(text.as_bytes(), menu.caret, &mentions, kind)
+        })
+    }
+
     /// Puts the menu's entry at place `entry`, from 0, in the draft of its
-    /// composer, and a space behind it where the core says so.
+    /// composer for the word the caret stands in (D413), and a space behind it
+    /// where the core says so.
     pub(super) fn accept_completion(
         &mut self,
         entry: Option<usize>,
@@ -965,6 +1013,10 @@ impl Workspace {
         else {
             self.completion.menu = Some(menu);
             return self.refuse("Refused: the menu has no entry at that place", cx);
+        };
+        let menu = Menu {
+            caret: self.replaced_to(&menu, cx),
+            ..menu
         };
         let at = self
             .layout
@@ -994,28 +1046,26 @@ impl Workspace {
         let acct = model.acct;
         composer.update(cx, |state, cx| {
             let spaced = and_space && space_after(state.value().as_bytes(), range.end);
+            let space = if spaced { " " } else { "" };
             state.set_selected_range(range.clone(), cx);
             let text = match put {
                 Put::Text(text) => text,
                 Put::Mention(to, text) => {
                     let token = draft_text::token(acct, to, text.clone());
-                    if state
-                        .replace_range_with_token(range, token, window, cx)
-                        .is_ok()
-                    {
-                        ""
-                    } else {
-                        // A name the field takes no token for.
-                        text
+                    let put = state.replace_range_with_token(range, token, window, cx);
+                    if put.is_ok() {
+                        if spaced {
+                            // A step of its own for `undo`: see `undone`.
+                            state.insert(space, window, cx);
+                        }
+                        return;
                     }
+                    // A name the field takes no token for.
+                    text
                 }
             };
-            if !text.is_empty() {
-                state.replace(text.to_owned(), window, cx);
-            }
-            if spaced {
-                state.insert(" ", window, cx);
-            }
+            // One edit, so that one `undo` takes it back.
+            state.replace(format!("{text}{space}"), window, cx);
         });
         // An entry in a preview's draft keeps it, as typing does (D99).
         self.keep_preview(at.panel.raw(), cx);
@@ -1065,7 +1115,7 @@ impl Workspace {
             return;
         }
         let Some((at, row)) = self.focused_message() else {
-            return self.refuse("Refused: no message selected", cx);
+            return self.refuse("Refused: select a message first", cx);
         };
         let Some(sender) = row.sender.filter(|_| may_mention(row)) else {
             return self.refuse("Refused: nobody else sent this message", cx);
@@ -1076,7 +1126,7 @@ impl Workspace {
         let id = row.sender_id.as_deref().unwrap_or(&row.sender_name);
         let put = Put::Mention(MentionTo::User(sender), person_text(named, id));
         let Some(composer) = self.composer_at(at) else {
-            return self.refuse("Refused: the focused panel has no composer", cx);
+            return self.refuse("Refused: go to a room first", cx);
         };
         let range = composer.read(cx).selected_range();
         self.put_in(at, range, &put, true, window, cx);
@@ -1109,11 +1159,7 @@ impl Workspace {
             }
             MentionTo::Room(of) => Self::timeline_entry(model, *of).map(|entry| entry.face.seed),
             MentionTo::Everyone | MentionTo::Nobody | MentionTo::Emoji(_) => None,
-            MentionTo::Link(href) => {
-                let uri = MatrixUri::parse_link(href)?;
-                let id = std::str::from_utf8(uri.id()).ok()?;
-                Some(kyubi_matrix::account::avatars::seed(id))
-            }
+            MentionTo::Link(href) => self.link_seed(Some(account), href),
         };
         draft
             .mentions
@@ -1349,14 +1395,7 @@ impl Workspace {
             Choice::Person(person) => {
                 let named = person_name(person);
                 let shown = named.clone().unwrap_or_else(|| person.user_id.clone());
-                let mark = self.person_avatar(
-                    at.account,
-                    at.room,
-                    person.face,
-                    &shown,
-                    20.,
-                    Some(Element::TimelineAvatars),
-                );
+                let mark = self.sender_face(at.account, at.room, person.face, &shown, 20.);
                 let id = || id_text(person.user_id.clone(), &[person.user_id.as_str()]);
                 let colour = t.hashed(person.face.seed);
                 let (name, id) = match named {
@@ -1386,7 +1425,7 @@ impl Workspace {
                 let mark = face.map_or_else(
                     || sign("#"),
                     |face| {
-                        self.room_avatar(at.account, *room, face, of, 20., Element::RoomListAvatar)
+                        self.room_face(at.account, *room, face, of, 20.)
                             .into_any_element()
                     },
                 );

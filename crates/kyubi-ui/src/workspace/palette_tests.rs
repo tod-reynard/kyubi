@@ -229,7 +229,11 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("message_text::Close", &[]),
     (
         "reactions::Close",
-        &["timeline::ShowReactions", "timeline::ShowEmoji"],
+        &[
+            "timeline::ShowReactions",
+            "timeline::ShowEmoji",
+            "timeline::ShowReaders",
+        ],
     ),
     ("reactions::ScrollDown", &[]),
     ("reactions::ScrollUp", &[]),
@@ -280,6 +284,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("room::StartDm", &[]),
     ("room::CancelStartDm", &[]),
     ("invite_dialog::Send", &[]),
+    ("invite_dialog::SelectNext", &[]),
+    ("invite_dialog::SelectPrev", &[]),
     ("invite_dialog::Cancel", &[]),
     ("invite_dialog::NextField", &[]),
     ("report_dialog::Send", &[]),

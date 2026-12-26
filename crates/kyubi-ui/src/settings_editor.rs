@@ -1285,6 +1285,9 @@ pub struct EditorState {
     items: RefCell<Vec<(&'static str, u64)>>,
     /// How the next frame scrolls to the selected row.
     reveal: Cell<Reveal>,
+    /// Whether the selected row is brought into view once more when the
+    /// frame being drawn is laid out.
+    measure: Cell<bool>,
     /// The scroll of the list of sections.
     sections: ScrollHandle,
     /// Whether the user scrolled the list since it last went to the
@@ -1345,6 +1348,7 @@ impl EditorState {
             list,
             items: RefCell::default(),
             reveal: Cell::default(),
+            measure: Cell::default(),
             sections: ScrollHandle::new(),
             scrolled,
             marked: Cell::default(),

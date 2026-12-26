@@ -78,6 +78,39 @@ pub(super) fn stretch(narrowing: &Narrowing) -> Stretch {
     stretch_in(narrowing, &system_zone())
 }
 
+/// All of a time in `zone`, for where a shorter one is drawn (D702): "Wednesday
+/// 2026-12-23 10:19:05 UTC+09:00", or none as [`time_text`] has none.
+fn whole_in(ms: u64, zone: &TimeZone) -> Option<String> {
+    let at = Timestamp::from_millisecond(i64::try_from(ms).ok()?).ok()?;
+    let t = at.to_zoned_datetime(zone.clone());
+    let offset = if t.offset().is_zero() {
+        String::new()
+    } else {
+        t.strftime("%:z").to_string()
+    };
+    let clock = t.strftime("%Y-%m-%d %H:%M:%S");
+    Some(format!("{} {clock} UTC{offset}", weekday(t.weekday())))
+}
+
+/// The day `ms` lies on in `zone`, as a number that grows by one a day, or
+/// none as [`time_text`] has none.
+pub(super) fn day_number(ms: u64, zone: &TimeZone) -> Option<i64> {
+    let at = Timestamp::from_millisecond(i64::try_from(ms).ok()?).ok()?;
+    let day = zone.to_datetime(at).date();
+    let first = jiff::civil::date(1970, 1, 1);
+    Some(i64::from(day.since(first).ok()?.get_days()))
+}
+
+/// This device's clock, in milliseconds since the Unix epoch.
+pub(super) fn now() -> u64 {
+    u64::try_from(Timestamp::now().as_millisecond()).unwrap_or_default()
+}
+
+/// [`whole_in`] this machine's zone.
+pub(super) fn whole(ms: u64) -> Option<String> {
+    whole_in(ms, &system_zone())
+}
+
 /// The head of a timeline row's label, "sender, time, text", or
 /// "sender, text" for a row without a time it can show.
 pub(super) fn row_head_in(sender: &str, time: Option<u64>, text: &str, zone: &TimeZone) -> String {
@@ -107,6 +140,23 @@ pub(crate) fn row_head(sender: &str, time: Option<u64>, text: &str) -> String {
 /// a tooltip: `YYYY-MM-DD HH:MM`.
 pub(crate) fn moment(ms: u64) -> Option<String> {
     time_text(ms, &system_zone())
+}
+
+/// When somebody read a message, short: its minute if that was today, else
+/// the date before it, in this machine's zone.
+pub(super) fn today_or_moment(ms: u64) -> Option<String> {
+    let zone = system_zone();
+    let full = time_text(ms, &zone)?;
+    let (date, minute) = full.split_once(' ')?;
+    let today = u64::try_from(Timestamp::now().as_millisecond())
+        .ok()
+        .and_then(|now| time_text(now, &zone));
+    let is_today = today.is_some_and(|now| now.split(' ').next() == Some(date));
+    Some(if is_today {
+        minute.to_owned()
+    } else {
+        full.clone()
+    })
 }
 
 /// The minute a row draws beside its sender, `HH:MM` in this machine's
@@ -142,7 +192,18 @@ pub(super) fn lately(ms: u64) -> Option<String> {
 pub(super) fn day(ms: u64) -> Option<String> {
     let at = Timestamp::from_millisecond(i64::try_from(ms).ok()?).ok()?;
     let t = system_zone().to_datetime(at);
-    let weekday = match t.weekday() {
+    Some(format!(
+        "{} {:04}-{:02}-{:02}",
+        weekday(t.weekday()),
+        t.year(),
+        t.month(),
+        t.day()
+    ))
+}
+
+/// A day's name, as the interface has it.
+const fn weekday(day: Weekday) -> &'static str {
+    match day {
         Weekday::Monday => "Monday",
         Weekday::Tuesday => "Tuesday",
         Weekday::Wednesday => "Wednesday",
@@ -150,13 +211,7 @@ pub(super) fn day(ms: u64) -> Option<String> {
         Weekday::Friday => "Friday",
         Weekday::Saturday => "Saturday",
         Weekday::Sunday => "Sunday",
-    };
-    Some(format!(
-        "{weekday} {:04}-{:02}-{:02}",
-        t.year(),
-        t.month(),
-        t.day()
-    ))
+    }
 }
 
 /// A room with nothing unread.
@@ -372,7 +427,9 @@ mod tests {
     use kyubi_matrix::account::search::narrowed;
 
     use super::super::preset_tests::account_one;
-    use super::{entry_badge, entry_label, entry_marks, row_head_in, stretch_in, time_text};
+    use super::{
+        entry_badge, entry_label, entry_marks, row_head_in, stretch_in, time_text, whole_in,
+    };
 
     /// 2026-12-13 09:05:30.250 UTC.
     const MS: u64 = 1_797_152_730_250;
@@ -423,6 +480,27 @@ mod tests {
         // Before the epoch, and after the last day there is.
         assert_eq!(stretch("before:1812", &utc).1, Some(0));
         assert_eq!(stretch("after:9999", &utc).0, Some(u64::MAX));
+    }
+
+    /// D702: with the day, the second and the offset, a negative and a half
+    /// one too.
+    #[test]
+    fn a_whole_time_leaves_nothing_out() {
+        let whole = |zone: &TimeZone| whole_in(MS, zone);
+        assert_eq!(
+            whole(&TimeZone::UTC).as_deref(),
+            Some("Sunday 2026-12-13 09:05:30 UTC")
+        );
+        assert_eq!(
+            whole(&TimeZone::fixed(offset(-10))).as_deref(),
+            Some("Saturday 2026-12-12 23:05:30 UTC-10:00")
+        );
+        let half = jiff::tz::Offset::from_seconds(5 * 3600 + 1800).expect("an offset");
+        assert_eq!(
+            whole(&TimeZone::fixed(half)).as_deref(),
+            Some("Sunday 2026-12-13 14:35:30 UTC+05:30")
+        );
+        assert_eq!(whole_in(u64::MAX, &TimeZone::UTC), None);
     }
 
     #[test]

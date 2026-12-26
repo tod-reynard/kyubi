@@ -13,7 +13,7 @@ use gpui::{
 use gpui_component::Root;
 use kyubi_core::layout::{Axis, OpenKind, Side};
 use kyubi_matrix::account::rows::{
-    Reaction, RoomKey, RowContent, RowKey, Shield, TimelineRow, UserKey,
+    Reaction, RoomKey, RowContent, RowKey, RowReader, Shield, TimelineRow, UserKey,
 };
 use kyubi_settings::groups::KeymapPreset;
 
@@ -520,8 +520,8 @@ fn a_reactions_tooltip_names_who_reacted(cx: &mut TestAppContext) {
     assert!(found(cx, "reaction-tip").is_none(), "no tooltip yet");
     rest_on(cx, ".row.1.reaction.1");
     let drawn = crate::emoji::drawn::take();
-    let who = "You\nMika @mika:example.org\nand 1 more";
-    for said in [who, "thumbs up", ":+1: :thumbsup:"] {
+    let who = ["You", "Mika", "@mika", ":example.org", "and 1 more"];
+    for said in who.into_iter().chain(["thumbs up", ":+1: :thumbsup:"]) {
         assert!(drawn.contains(said), "{said:?} is not among {drawn:?}");
     }
     let pill = cx.update(|window, _| window.rem_size()) * (21. / 16.);
@@ -537,7 +537,9 @@ fn a_reactions_tooltip_names_who_reacted(cx: &mut TestAppContext) {
     point_at(cx, point(px(1.), px(1.)));
     rest_on(cx, ".row.1.reaction.2");
     let drawn = crate::emoji::drawn::take();
-    assert!(drawn.contains("Ren @ren:example.org"), "{drawn:?}");
+    for who in ["Ren", "@ren", ":example.org"] {
+        assert!(drawn.contains(who), "{who:?} is not among {drawn:?}");
+    }
     assert!(found(cx, "tip-key-2").is_some(), "its own key");
 }
 
@@ -599,7 +601,7 @@ fn pointing_at_an_emoji_shows_it_large(cx: &mut TestAppContext) {
     }
     let rows = vec![plain, html_row(2, "party", html)];
     let (ws, cx, p) = room(cx, rows);
-    let spot = |row: u64, n: usize| format!("emoji-{p}-{row}-0-{n}");
+    let spot = |row: u64, n: usize| format!("emoji-{p}-{row}-0-{n}-0");
     for (n, said, others) in [
         (0, ["party popper", ":tada:"], "thumbs up"),
         (
@@ -680,6 +682,116 @@ fn the_keys_show_a_messages_emoji(cx: &mut TestAppContext) {
     assert!(found(cx, &card).is_none(), "the same keys close it");
 }
 
+/// The middle of message `row`'s button `name`.
+fn button(cx: &mut VisualTestContext, p: u64, row: u64, name: &str) -> Point<Pixels> {
+    let id = format!("kyubi.panel.timeline.{p}.row.{row}.{name}");
+    cx.update(|window, cx| {
+        let all = Pressables::drawn(window, cx);
+        let button = all.iter().find(|d| d.id.as_ref() == id);
+        button.expect("the button is drawn").bounds.center()
+    })
+}
+
+/// B710, D700: the pointer reaches the buttons of the message it is on by the
+/// straight way from anywhere in it, for a message with a head or without
+/// (D264), the topmost and the last too: on the way the buttons stay where
+/// they are and stay that message's, and a press replies to it. The selections
+/// and the message's lower half are tried in the wide panel alone: the landing
+/// runs this test 50 times, and each step of the pointer draws the window.
+#[gpui::test]
+fn the_pointer_reaches_a_message_s_buttons(cx: &mut TestAppContext) {
+    let said = |key: u64, person: u64, minute: u64| {
+        let mut row = message_row(key, false);
+        row.sender = Some(UserKey(person));
+        row.time = Some(1_765_000_000_000 + minute * 60_000);
+        row
+    };
+    // 6 and 9 have a head; 7 and 8 follow 6, and 10 follows 9.
+    let rows = vec![
+        said(6, 1, 0),
+        said(7, 1, 1),
+        said(8, 1, 2),
+        said(9, 2, 3),
+        said(10, 2, 4),
+    ];
+    let (ws, cx, p) = room(cx, rows);
+    for (width, tried) in [(1400., 5), (700., 1), (420., 1)] {
+        cx.simulate_resize(size(px(width), px(700.)));
+        settle(cx);
+        for row in [6, 8, 10] {
+            let all = [(None, 0.15), (None, 0.85), (Some(row), 0.5)];
+            let all = all
+                .into_iter()
+                .chain([(Some(row + 1), 0.85), (Some(row - 1), 0.15)]);
+            for (selected, down) in all.take(tried) {
+                ws.update(cx, |ws, cx| {
+                    ws.timeline_ui.entry(p).or_default().selected = selected.map(RowKey);
+                    ws.list_keys = Some(p);
+                    cx.notify();
+                });
+                let frame = bounds(cx, &format!("row-{p}-{row}-frame"));
+                let from = point(
+                    frame.left() + frame.size.width * 0.2,
+                    frame.top() + frame.size.height * down,
+                );
+                let case = format!("{width}, row {row}, {selected:?}, {down}");
+                point_at(cx, from);
+                let buttons = bounds(cx, &format!("row-buttons-{p}-{row}"));
+                let reply = button(cx, p, row, "reply");
+                for way in [0.5, 0.8, 0.9, 1.] {
+                    point_at(cx, from + (reply - from) * way);
+                    assert_eq!(
+                        found(cx, &format!("row-buttons-{p}-{row}")),
+                        Some(buttons),
+                        "{case}, {way} of the way"
+                    );
+                }
+                cx.simulate_click(reply, NONE);
+                settle(cx);
+                ws.update(cx, |ws, _| {
+                    let shown = ws.timeline_ui.entry(p).or_default();
+                    let to = shown.reply_to.take().map(|reply| reply.0);
+                    assert_eq!(to, Some(RowKey(row)), "{case}");
+                    ws.list_keys = Some(p);
+                });
+            }
+        }
+    }
+}
+
+/// The React button opens the emoji picker for its message, which keeps its
+/// buttons where they are while the picker is open, and sends nothing by
+/// itself.
+#[gpui::test]
+fn the_react_button_opens_the_picker(cx: &mut TestAppContext) {
+    let mut follows = message_row(7, false);
+    let mut first = message_row(6, false);
+    for (row, minute) in [(&mut first, 0), (&mut follows, 1)] {
+        row.sender = Some(UserKey(1));
+        row.time = Some(1_765_000_000_000 + minute * 60_000);
+    }
+    let (ws, cx, p) = room(cx, vec![first, follows]);
+    for row in [6, 7] {
+        let frame = bounds(cx, &format!("row-{p}-{row}-frame"));
+        point_at(cx, frame.center());
+        let buttons = bounds(cx, &format!("row-buttons-{p}-{row}"));
+        let react = button(cx, p, row, "react");
+        point_at(cx, react);
+        cx.simulate_click(react, NONE);
+        settle(cx);
+        cx.update(|_, cx| {
+            assert_eq!(ws.read(cx).picking_reaction(p, RowKey(row)), Some(false));
+        });
+        cx.simulate_keystrokes("h e a");
+        settle(cx);
+        let now = found(cx, &format!("row-buttons-{p}-{row}"));
+        assert_eq!(now, Some(buttons), "row {row}");
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+        cx.update(|_, cx| assert!(ws.read(cx).emoji_picker.is_none()));
+    }
+}
+
 /// B216: a message's buttons stand beside every message's notes, time and
 /// readers, whether it is pointed at or selected, in a wide panel and a
 /// narrow one, with a head or without (D264), and the shield's tooltip opens
@@ -699,13 +811,20 @@ fn a_messages_buttons_leave_its_marks_alone(cx: &mut TestAppContext) {
     // The first and the last have a head, and the three between them none.
     let mut last = marked(10, true);
     last.time = Some(1_765_000_900_000);
-    let rows = vec![
+    let mut rows = vec![
         marked(6, true),
         marked(7, true),
         marked(8, false),
         marked(9, true),
         last,
     ];
+    // Somebody read up to 6, 8 and 9, and nobody's place is the others'.
+    for (at, reader) in [(0, 11), (2, 12), (3, 13)] {
+        rows[at].readers.push(RowReader {
+            person: person(reader, Some("Ren"), "@ren:example.org"),
+            at: None,
+        });
+    }
     let (ws, cx, p) = room(cx, rows);
     for width in [1400., 700., 420.] {
         cx.simulate_resize(size(px(width), px(700.)));
@@ -724,9 +843,13 @@ fn a_messages_buttons_leave_its_marks_alone(cx: &mut TestAppContext) {
                     let headed = [6, 10].contains(&other);
                     let avatar = found(cx, &format!("row-{p}-{other}-avatar"));
                     assert_eq!(avatar.is_some(), headed, "{other}");
-                    for part in ["marks", "time", "readers-column"] {
+                    for part in ["edited", "shield", "time", "readers"] {
                         let Some(marks) = found(cx, &format!("row-{p}-{other}-{part}")) else {
-                            assert_eq!((other, part), (8, "marks"), "it has no notes");
+                            let none = match part {
+                                "readers" => [7, 10].contains(&other),
+                                part => part != "time" && other == 8,
+                            };
+                            assert!(none, "{part} of {other}");
                             continue;
                         };
                         assert!(

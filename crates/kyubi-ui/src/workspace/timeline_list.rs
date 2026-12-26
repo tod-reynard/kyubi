@@ -484,6 +484,13 @@ impl TimelineLists {
         }
     }
 
+    /// Whether panel `panel` last drew the message `key` as one that arrived
+    /// late (D701).
+    pub(super) fn late(&self, panel: u64, key: RowKey) -> bool {
+        let shown = self.panels.get(&panel);
+        shown.is_some_and(|shown| shown.runs.late(key))
+    }
+
     /// The rows on screen of `panel` as its list's latest layout drew them,
     /// if it is a timeline panel that was drawn.
     pub(super) fn on_screen(&self, panel: u64) -> Option<OnScreen> {

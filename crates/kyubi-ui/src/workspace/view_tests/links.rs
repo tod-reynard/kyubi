@@ -7,12 +7,16 @@
 //! `link::Confirm`, a copy-only link is copied and never opened, a
 //! second link is refused while a question waits, and a Matrix link to a
 //! room the account has not joined asks before it joins; `shift-y` copies
-//! the selected row's permalink as the panel's account writes it.
+//! the selected row's permalink as the panel's account writes it. A long
+//! room ID wraps beside its sigil.
 
 use std::sync::{Arc, Mutex};
 
 use eyeball_im::VectorDiff;
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{
+    Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext,
+    VisualTestContext, Window, div, px,
+};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
@@ -27,6 +31,7 @@ use kyubi_settings::store::{AccountInfo, Options, Settings};
 
 use super::super::link_opener::{LINK_WAITS, actions as link};
 use super::super::rich_rows::actions::OpenLink;
+use super::super::room_info::actions::CopyId;
 use super::super::{PanelKind, Workspace};
 use super::{click, feed, workspace};
 use crate::settings::SettingsGlobal;
@@ -340,6 +345,32 @@ impl AccountHandle for Joining {
     }
 }
 
+/// B711: each link of a message says itself what it opens. Along one line,
+/// the tooltip of the link the pointer was on goes, and the one it is on
+/// now shows its own.
+#[gpui::test]
+fn each_link_of_a_message_has_its_own_tooltip(cx: &mut TestAppContext) {
+    let (first, second) = ("https://one.example/", "https://two.example/");
+    // The row's own markup closes the second link.
+    let two = format!("{first}\">one</a> or <a href=\"{second}");
+    let (_workspace, cx, panel) = shown(cx, "tips", Some((NetworkPolicy::Direct, false)), &two);
+    let mut rest_on = |n: usize| {
+        let name: &'static str = format!("link-{panel}-5-0-{n}-0").leak();
+        let at = cx.debug_bounds(name).expect("the link");
+        cx.simulate_mouse_move(at.center(), None, gpui::Modifiers::default());
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        let _before = crate::emoji::drawn::take();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let drawn = crate::emoji::drawn::take();
+        [first, second].map(|url| drawn.iter().any(|text| text.contains(url)))
+    };
+    assert_eq!(rest_on(0), [true, false]);
+    assert_eq!(rest_on(1), [false, true]);
+    assert_eq!(rest_on(0), [true, false]);
+}
+
 /// LA-9: a Matrix link to a room the account has not joined asks first,
 /// and nothing is confirmed until `link::Confirm`; then the link goes to
 /// the actor again, confirmed, the joined room opens, and the event the
@@ -576,4 +607,49 @@ fn a_links_question_is_answered_by_clicks(cx: &mut TestAppContext) {
     click(cx, ".link.yes");
     assert_eq!(cx.opened_url().as_deref(), Some(href));
     assert_eq!(asked(&workspace, cx), None);
+}
+
+/// A window that shows an identifier as the room info view does, in a
+/// width.
+struct Named {
+    workspace: Entity<Workspace>,
+    id: &'static str,
+    width: f32,
+}
+
+impl Render for Named {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let part = ("id", "Room ID", "Copy the room ID");
+        let ws = self.workspace.read(cx);
+        let named = ws.info_name(("info", 1), part, self.id, Box::new(CopyId));
+        div().w(px(self.width)).child(named)
+    }
+}
+
+/// The ID of a room of version 12 needs two lines in a narrow panel, and
+/// both hold as much of it as fits: its `!` stands on no line of its own
+/// (B496).
+#[gpui::test]
+fn a_long_room_id_starts_beside_its_sigil(cx: &mut TestAppContext) {
+    let handle = Arc::new(Quiet {
+        acct: AcctId::new_random(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let (shown, cx) = cx.add_window_view(|_, _| Named {
+        workspace,
+        id: "!a",
+        width: 300.,
+    });
+    let mut height = |id: &'static str, width: f32| {
+        shown.update(cx, |shown, cx| {
+            (shown.id, shown.width) = (id, width);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.debug_bounds("info-1-id").expect("the ID").size.height
+    };
+    let line = height("!a", 300.);
+    let long = "!hxiFLhDATPa5HnJJYwhbr4qBxHOkdN97U8tkVgW8tf4";
+    assert_eq!(height(long, 260.), line * 2.);
+    assert_eq!(height(long, 900.), line);
 }

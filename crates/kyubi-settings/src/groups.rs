@@ -68,24 +68,24 @@ pub enum Contrast {
     High,
 }
 
-/// How the focused panel is marked while the centre is split: by a border
-/// of this colour, by none, or by dimming the others.
+/// How the focused panel is marked: by a border of this colour while the
+/// centre is split, by dimming the others, or not at all.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
-pub enum FocusBorder {
-    /// The colour of the room the panel shows, or the theme's accent where
-    /// it shows none.
+pub enum FocusMark {
+    /// A border in the colour of the room the panel shows, or in the theme's
+    /// accent where it shows none.
     #[default]
     Room,
-    /// The theme's accent.
+    /// A border in the theme's accent.
     Accent,
-    /// A neutral grey.
+    /// A grey border.
     Neutral,
-    /// No border.
-    Off,
-    /// No border, and the other panels are dimmed. In a high-contrast theme
-    /// a border in the accent, and nothing is dimmed.
+    /// No border. Every other panel is dimmed, and all of them while the
+    /// navigator or another dock has the focus.
     Dim,
+    /// No border, and nothing is dimmed.
+    Off,
 }
 
 /// The face emoji are drawn in (D133, D212): the system's, which is the
@@ -245,12 +245,11 @@ pub struct Appearance {
     #[setting(max_scope = "profile", keywords = ["zoom", "scale", "size", "font", "text", "larger", "smaller"])]
     pub zoom: Zoom,
 
-    /// # Focused panel's border
-    /// The colour of the focused panel's border while the centre is split:
-    /// the colour of the room it shows, the theme's accent, or a neutral
-    /// grey.
+    /// # How the focused panel stands out
+    /// What tells the panel your keys go to from the others beside it: a
+    /// border while the window is split, or the others dimmed.
     #[setting(max_scope = "profile", keywords = ["focus", "border", "frame", "colour"])]
-    pub focus_border: FocusBorder,
+    pub focus_mark: FocusMark,
 
     /// # More identity colours
     /// Whether the theme's few identity colours grow to as many as it
@@ -279,7 +278,7 @@ impl Default for Appearance {
             mode: AppearanceMode::default(),
             contrast: Contrast::default(),
             zoom: Zoom::default(),
-            focus_border: FocusBorder::default(),
+            focus_mark: FocusMark::default(),
             expand_palette: true,
             emoji: EmojiStyle::default(),
             icon_stroke: IconStroke::default(),
@@ -343,9 +342,10 @@ impl Default for StatusBar {
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance.identity_colours", order = 105)]
 pub struct IdentityColours {
-    /// An account's fallback avatar in the account rail.
-    #[setting(max_scope = "profile", keywords = ["account", "avatar", "colour"])]
-    pub account_rail_avatar: bool,
+    /// Every fallback avatar: what stands for a person, a room, a space or
+    /// an account without a picture, wherever it is drawn.
+    #[setting(max_scope = "profile", keywords = ["avatar", "initials", "person", "room", "space", "account", "colour"])]
+    pub avatars: bool,
     /// The dot on an account that has a room or another view open, in the
     /// account rail.
     #[setting(max_scope = "profile", keywords = ["account", "open", "panel", "dot", "colour"])]
@@ -353,9 +353,6 @@ pub struct IdentityColours {
     /// The mark under the chosen account in the account rail.
     #[setting(max_scope = "profile", keywords = ["account", "indicator", "colour"])]
     pub account_rail_indicator: bool,
-    /// A space's fallback avatar in the space rail.
-    #[setting(max_scope = "profile", keywords = ["space", "avatar", "colour"])]
-    pub space_rail_avatar: bool,
     /// The mark beside the chosen space in the space rail.
     #[setting(max_scope = "profile", keywords = ["space", "indicator", "colour"])]
     pub space_rail_indicator: bool,
@@ -366,21 +363,12 @@ pub struct IdentityColours {
     /// The space's name at the top of the room list.
     #[setting(max_scope = "profile", keywords = ["space", "name", "colour"])]
     pub room_list_space_name: bool,
-    /// The space's fallback avatar at the top of the room list.
-    #[setting(max_scope = "profile", keywords = ["space", "avatar", "colour"])]
-    pub room_list_space_avatar: bool,
     /// A subspace's name in the room list.
     #[setting(max_scope = "profile", keywords = ["subspace", "name", "colour"])]
     pub room_list_subspace_name: bool,
-    /// A subspace's fallback avatar in the room list.
-    #[setting(max_scope = "profile", keywords = ["subspace", "avatar", "colour"])]
-    pub room_list_subspace_avatar: bool,
     /// A room's name in the room list.
     #[setting(max_scope = "profile", keywords = ["room", "name", "colour"])]
     pub room_list_name: bool,
-    /// A room's fallback avatar in the room list.
-    #[setting(max_scope = "profile", keywords = ["room", "avatar", "colour"])]
-    pub room_list_avatar: bool,
     /// The mark beside the open room in the room list.
     #[setting(max_scope = "profile", keywords = ["room", "indicator", "colour"])]
     pub room_list_indicator: bool,
@@ -391,12 +379,6 @@ pub struct IdentityColours {
     /// A room's name on its tab.
     #[setting(max_scope = "profile", keywords = ["tab", "name", "colour"])]
     pub tab_name: bool,
-    /// A room's fallback avatar on its tab.
-    #[setting(max_scope = "profile", keywords = ["tab", "avatar", "colour"])]
-    pub tab_avatar: bool,
-    /// An account's fallback avatar on the tab of a panel it is in.
-    #[setting(max_scope = "profile", keywords = ["tab", "account", "avatar", "colour"])]
-    pub tab_account_avatar: bool,
     /// The mark over the active tab.
     #[setting(max_scope = "profile", keywords = ["tab", "indicator", "colour"])]
     pub tab_indicator: bool,
@@ -407,9 +389,6 @@ pub struct IdentityColours {
     /// The room's name in its title bar.
     #[setting(max_scope = "profile", keywords = ["title", "name", "colour"])]
     pub title_bar_name: bool,
-    /// The room's fallback avatar in its title bar.
-    #[setting(max_scope = "profile", keywords = ["title", "avatar", "colour"])]
-    pub title_bar_avatar: bool,
     /// The accent bar down the left of the room's title bar.
     #[setting(max_scope = "profile", keywords = ["title", "accent", "bar", "colour"])]
     pub title_bar_accent: bool,
@@ -417,9 +396,6 @@ pub struct IdentityColours {
     /// colour.
     #[setting(max_scope = "profile", keywords = ["composer", "accent", "bar", "colour"])]
     pub composer_accent: bool,
-    /// The account's fallback avatar in the composer.
-    #[setting(max_scope = "profile", keywords = ["composer", "avatar", "colour"])]
-    pub composer_avatar: bool,
     /// The account's user ID in the composer's placeholder text.
     #[setting(max_scope = "profile", keywords = ["composer", "placeholder", "colour"])]
     pub composer_user_id: bool,
@@ -429,25 +405,9 @@ pub struct IdentityColours {
     /// People's display names in the timeline.
     #[setting(max_scope = "profile", keywords = ["sender", "name", "colour"])]
     pub timeline_names: bool,
-    /// People's fallback avatars in the timeline.
-    #[setting(max_scope = "profile", keywords = ["sender", "avatar", "colour"])]
-    pub timeline_avatars: bool,
     /// The pills of @-mentions in messages.
     #[setting(max_scope = "profile", keywords = ["mention", "pill", "colour"])]
     pub timeline_mentions: bool,
-    /// An account's fallback avatar in the navigator's list of what is on
-    /// screen.
-    #[setting(max_scope = "profile", keywords = ["account", "avatar", "navigator", "colour"])]
-    pub on_screen_avatar: bool,
-    /// An account's fallback avatar in the account manager.
-    #[setting(max_scope = "profile", keywords = ["account", "manager", "avatar", "colour"])]
-    pub account_manager_avatar: bool,
-    /// An account's fallback avatar in the verification panel.
-    #[setting(max_scope = "profile", keywords = ["account", "verification", "avatar", "colour"])]
-    pub verification_avatar: bool,
-    /// An account's fallback avatar in the status bar.
-    #[setting(max_scope = "profile", keywords = ["account", "status", "avatar", "colour"])]
-    pub status_bar_avatar: bool,
     /// The swatch beside an account's tag or ID in lists and headers.
     #[setting(max_scope = "profile", keywords = ["account", "marker", "swatch", "colour"])]
     pub account_marker: bool,
@@ -458,39 +418,26 @@ impl Default for IdentityColours {
     /// grey (D116).
     fn default() -> Self {
         Self {
-            account_rail_avatar: true,
+            avatars: true,
             account_rail_open_panel: true,
             account_rail_indicator: true,
-            space_rail_avatar: true,
             space_rail_indicator: true,
             space_rail_unread: true,
             room_list_space_name: true,
-            room_list_space_avatar: true,
             room_list_subspace_name: true,
-            room_list_subspace_avatar: true,
             room_list_name: true,
-            room_list_avatar: true,
             room_list_indicator: true,
             room_list_unread: true,
             tab_name: true,
-            tab_avatar: true,
-            tab_account_avatar: true,
             tab_indicator: true,
             tab_account_indicator: true,
             title_bar_name: true,
-            title_bar_avatar: true,
             title_bar_accent: true,
             composer_accent: true,
-            composer_avatar: true,
             composer_user_id: false,
             composer_room_alias: false,
             timeline_names: true,
-            timeline_avatars: true,
             timeline_mentions: true,
-            on_screen_avatar: true,
-            account_manager_avatar: true,
-            verification_avatar: true,
-            status_bar_avatar: true,
             account_marker: true,
         }
     }
@@ -513,11 +460,11 @@ pub enum KeymapPreset {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ModalKeys {
+    /// Vim's: the composer has Insert, Normal and Visual modes.
+    Vim,
     /// The preset's keys alone.
     #[default]
     None,
-    /// Vim's: the composer has Insert, Normal and Visual modes.
-    Vim,
 }
 
 /// How far the modal keys reach (D561).
@@ -807,6 +754,7 @@ impl JsonSchema for MarkerTag {
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
 )]
 #[serde(rename_all = "kebab-case")]
+#[schemars(transform = crate::schema::off_last)]
 pub enum StartMode {
     /// Stay paused each time, until you connect the account yourself.
     Paused,
@@ -990,13 +938,13 @@ pub enum SendKey {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConfirmSend {
+    /// Ask before every send.
+    Always,
+    /// Ask before the first send of the session.
+    FirstInSession,
     /// Never ask.
     #[default]
     Never,
-    /// Ask before the first send of the session.
-    FirstInSession,
-    /// Ask before every send.
-    Always,
 }
 
 /// Which pastes ask first (D351). Variants are listed from the safest to the
@@ -1417,6 +1365,7 @@ pub struct Logs {
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
 )]
 #[serde(rename_all = "kebab-case")]
+#[schemars(transform = crate::schema::off_last)]
 pub enum MediaAutoload {
     /// Never load media until you click it.
     Never,
@@ -1434,6 +1383,7 @@ pub enum MediaAutoload {
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
 )]
 #[serde(rename_all = "kebab-case")]
+#[schemars(transform = crate::schema::off_last)]
 pub enum CheckOwnMedia {
     /// Never look.
     Never,
@@ -2230,11 +2180,11 @@ pub enum IconBadgeProfiles {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum IconFlash {
+    /// Until you open Kyubi.
+    UntilOpened,
     /// A few flashes.
     #[default]
     Brief,
-    /// Until you open Kyubi.
-    UntilOpened,
     /// Not at all.
     Off,
 }

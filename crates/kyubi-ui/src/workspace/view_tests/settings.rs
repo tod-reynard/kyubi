@@ -456,6 +456,129 @@ fn a_checkbox_switches_its_setting(cx: &mut TestAppContext) {
     let _removed = std::fs::remove_dir_all(&dir);
 }
 
+/// Where the last frame drew `key`'s row.
+fn row_at(cx: &mut VisualTestContext, key: &str) -> Bounds<Pixels> {
+    drawn(cx, &format!(".setting.{key}")).unwrap_or_else(|| panic!("{key} is drawn"))
+}
+
+/// Scrolls by the wheel until `key`'s row, selected or not, lies at about
+/// `at`, a share of the way down the rows.
+fn wheel_to(cx: &mut VisualTestContext, key: &str, at: f32) -> Bounds<Pixels> {
+    let window = cx.update(|window, _| window.viewport_size());
+    let head = drawn(cx, ".target.profile")
+        .expect("the tab is drawn")
+        .bottom();
+    let row = row_at(cx, key);
+    let goal = head + (window.height - head - row.size.height) * at;
+    wheel(cx, f32::from(goal - row.top()));
+    let row = row_at(cx, key);
+    assert!((row.top() - goal).abs() < px(2.), "{row:?} {goal:?}");
+    row
+}
+
+/// B715: a setting in view stays where it is when it is changed, whatever
+/// its widget, by a press, from the keyboard and by a reset. Its row then
+/// says where the value is set, so its height is another, and in a narrow
+/// window what the editor says takes a line above the rows.
+#[gpui::test]
+fn a_changed_setting_stays_where_it_is(cx: &mut TestAppContext) {
+    stays(cx, 1100.);
+}
+
+#[gpui::test]
+fn a_changed_setting_stays_where_it_is_in_a_narrow_window(cx: &mut TestAppContext) {
+    stays(cx, 620.);
+}
+
+fn stays(cx: &mut TestAppContext, width: f32) {
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
+    cx.simulate_resize(size(px(width), px(700.)));
+    cx.run_until_parked();
+    let still = |cx: &mut VisualTestContext, key: &str, was: Bounds<Pixels>, what: &str| {
+        for frame in 0..3 {
+            let now = row_at(cx, key).top();
+            assert!(
+                (now - was.top()).abs() < px(1.),
+                "{key} after {what}, frame {frame}: {now:?}, not {:?}",
+                was.top()
+            );
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        }
+    };
+    for (key, press) in [
+        ("timeline.show_membership_events", ".value"),
+        ("composer.send_key", ".value"),
+        ("notifications.quiet_whole_days", ".value.sunday"),
+        ("privacy.attachments.jpeg_quality", ".value"),
+    ] {
+        let part = format!(".setting.{key}{press}");
+        for at in [0.3, 0.7] {
+            select(cx, key);
+            let was = wheel_to(cx, key, at);
+            // Another setting is the selected one, out of view, so that the
+            // press selects this one too.
+            let far = shown(&workspace, cx).rows[0].key;
+            let editor = panel(&workspace, cx);
+            workspace.update(cx, |ws, cx| {
+                let state = ws.editors.get_mut(&editor.raw()).expect("an editor");
+                state.selected = Some(far);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            still(cx, key, was, "nothing");
+            click(cx, &part);
+            assert_eq!(shown(&workspace, cx).selected(), key);
+            still(cx, key, was, "a press");
+            match shown(&workspace, cx).row(key).widget {
+                "choice" => keys(cx, "j enter"),
+                "number" => {
+                    keys(cx, "secondary-a");
+                    cx.simulate_input("61");
+                    keys(cx, "enter");
+                }
+                _ => {}
+            }
+            assert!(shown(&workspace, cx).row(key).here.is_some(), "{key}");
+            still(cx, key, was, "a change");
+            keys(cx, "x");
+            assert_eq!(shown(&workspace, cx).row(key).here, None, "{key}");
+            still(cx, key, was, "a reset");
+        }
+    }
+    let key = "timeline.show_membership_events";
+    select(cx, key);
+    let was = wheel_to(cx, key, 0.5);
+    keys(cx, "enter");
+    assert!(shown(&workspace, cx).row(key).here.is_some());
+    still(cx, key, was, "enter");
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
+/// B715: a changed setting that the edge cuts off comes into view whole and
+/// no further, at its new height.
+#[gpui::test]
+fn a_changed_setting_at_the_edge_comes_into_view(cx: &mut TestAppContext) {
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
+    let key = "timeline.show_membership_events";
+    select(cx, key);
+    let whole = wheel_to(cx, key, 0.7).size.height;
+    while row_at(cx, key).size.height > whole * 0.7 {
+        wheel(cx, 5.);
+    }
+    // What the edge cuts off isn't drawn, so this is where the edge is.
+    let edge = row_at(cx, key).bottom();
+    click(cx, &format!(".setting.{key}.value"));
+    assert!(shown(&workspace, cx).row(key).here.is_some());
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let now = row_at(cx, key);
+    assert!(now.size.height > whole, "with where it is set: {now:?}");
+    assert!((now.bottom() - edge).abs() < px(1.5), "{now:?} {edge:?}");
+    assert!(in_view(cx, key), "{now:?}");
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
 /// The list of an enum's values opens with the current one selected, takes
 /// the row's keys while it is open, and writes the one chosen, by key or by
 /// press; a press outside it or `escape` leaves the setting alone.

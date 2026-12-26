@@ -329,3 +329,52 @@ fn a_reset_of_an_unset_key_writes_nothing() {
         "{ \"log.filter\": \"info\" }"
     );
 }
+
+/// A file may go on using a setting's old name (D414): it is in force, an
+/// edit changes the line where it stands, and a reset takes it away, so that
+/// the old value never comes back from under the new name.
+#[test]
+fn a_file_with_a_settings_old_name_keeps_working() {
+    let files = [
+        (
+            "settings.jsonc",
+            "{\n  \"appearance\": { \"focus_border\": \"dim\" }\n}\n",
+        ),
+        (
+            "settings.jsonc",
+            "{\n  \"appearance.focus_border\": \"dim\"\n}\n",
+        ),
+        ("settings.toml", "[appearance]\nfocus_border = \"dim\"\n"),
+        ("settings.yaml", "appearance:\n  focus_border: dim\n"),
+    ];
+    for (at, (file, text)) in files.into_iter().enumerate() {
+        let config = config(&format!("old-name-{at}"));
+        write_file(&config, file, text);
+        let mut settings = load(&config, FileFormat::Toml);
+        let mark = |settings: &Settings| {
+            settings
+                .stack(&Context::Window { profile: "default" })
+                .expect("stack")
+                .get("appearance.focus_mark")
+                .expect("resolves")
+                .value
+        };
+        assert_eq!(mark(&settings), json!("dim"), "{text}");
+        let problems = settings.files().map(|f| f.read.diagnostics.len());
+        assert_eq!(problems.sum::<usize>(), 0, "{text}");
+        settings
+            .write(&set(
+                Target::Application,
+                "appearance.focus_mark",
+                json!("off"),
+            ))
+            .expect("it is set");
+        assert_eq!(mark(&settings), json!("off"), "{text}");
+        assert!(!read_file(&config, file).contains("dim"), "{text}");
+        settings
+            .write(&reset(Target::Application, "appearance.focus_mark"))
+            .expect("it is reset");
+        assert_eq!(mark(&settings), json!("room"), "{text}");
+        assert!(!read_file(&config, file).contains("focus_"), "{text}");
+    }
+}

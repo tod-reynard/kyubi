@@ -298,6 +298,15 @@ pub fn plain_text(markdown: &str) -> String {
     out
 }
 
+/// Turns round the values of an enum that lists them from the safest, for
+/// its `SafeOrder`: "never" and "paused" are then offered last, as everywhere
+/// else (D414). The safety order is the enum's own and stays.
+pub(crate) fn off_last(schema: &mut schemars::Schema) {
+    if let Some(Value::Array(items)) = schema.get_mut("oneOf") {
+        items.reverse();
+    }
+}
+
 /// Rewrites a `oneOf` of described constants, which schemars emits for an
 /// enum with documented variants, into `enum` with VS Code's
 /// `enumDescriptions` and `markdownEnumDescriptions`.

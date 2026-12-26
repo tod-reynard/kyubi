@@ -3608,8 +3608,8 @@ is proposed:*
 - **Associated data.** It is the file's purpose label
   (`kyubi accounts.enc v1`, `kyubi session/windows.enc v1`,
   `kyubi session.enc v1`, `kyubi thread memory v1`, `kyubi drafts v1`,
-  `kyubi rooms.enc v1`), so a sealed file put in another one's place
-  does not open.
+  `kyubi arrivals v1` and a hash of the room, `kyubi rooms.enc v1`), so
+  a sealed file put in another one's place does not open.
 - **Writing.** The file is written to a temporary name beside the
   target, flushed with `sync_all`, then renamed over it.
 - **The thread memory** (2026-12-03, the threads module): which threads
@@ -3639,6 +3639,21 @@ is proposed:*
   until the next start once the account has left the room. A value that
   does not open is read as no drafts, and the next write replaces it. It
   goes with the store when the account is removed.
+- **When messages came in** (2026-12-25,
+  [D709](architecture.md#decision-records),
+  `kyubi_matrix::account::arrivals`): for each joined room, the newest
+  1,000 events by a hash of their IDs, with the time each came in, by
+  this device's clock, or none. It is one sealed value for each room
+  beside the drafts, under a name that is a hash as well, and no value
+  opens in another room's place. Both hashes are keyed by the account's
+  store key, so nobody without it can tell which room or event one
+  stands for; how many rooms there are can be counted, as in the store
+  itself. What is new to someone who can open the store is when this
+  computer was on and connected, which the store did not say. It is in
+  no log, snapshot, setting or export and nothing sends it. A room's
+  goes when the account leaves the room, or at the next start where it
+  was left meanwhile, and all go with the store. A value that does not
+  open is read as none, and the next answer of the server replaces it.
 - **The registry.** `Registry::load` reports a file that does not open
   or parse as `Unreadable`, never as empty, so the caller can keep it
   aside.

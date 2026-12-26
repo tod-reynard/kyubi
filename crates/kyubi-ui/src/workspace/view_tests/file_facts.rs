@@ -502,7 +502,7 @@ fn a_moderator_sees_a_note(cx: &mut TestAppContext) {
                 .timelines
                 .get(&RoomKey(1));
             let row = rows.and_then(|rows| rows.iter().find(|row| row.key.0 == 3));
-            ws.row_notes(panel, Reader::Eye, row.expect("the row is loaded"))
+            ws.row_notes(panel, Reader::Eye, row.expect("the row is loaded"), false)
                 .into_iter()
                 .filter(|note| note.kind == Kind::Exposed)
                 .map(|note| note.text)

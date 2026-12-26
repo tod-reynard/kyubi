@@ -3566,7 +3566,7 @@ identifier appears as its tag, never in clear". Growing is the smallest
 change under which every byte of every match is redacted, and it changes
 no value whose matches do not overlap.
 
-### D116. Identity colours on every element that names an account, room or space, grown from anchors in the theme (accepted; the rails' selection rings superseded by D127; the marker's colour as an account's colour with a switch off superseded by D140)
+### D116. Identity colours on every element that names an account, room or space, grown from anchors in the theme (accepted; the rails' selection rings superseded by D127; the marker's colour as an account's colour with a switch off superseded by D140; the avatars' switches superseded by D499)
 
 The owner asked on 2026-12-20 that everything with a stable ID take its
 colour from that ID, as people's names do, each element on its own
@@ -4578,7 +4578,7 @@ is the fallback and needs its own record (Q4). gpui-component 1.1.0
 (2026-12-21) passes the workspace's seven-day publish-age cooldown on
 2026-12-28 and is then an ordinary bump.
 
-### D138. A row's notes are icons before its time, and the time comes last (accepted)
+### D138. A row's notes are icons before its time, and the time comes last (accepted; where each note stands superseded by D703)
 
 The owner asked on 2026-12-21 that the time always come last in a row's
 head, at its right edge, in the same column as every other row's time: a
@@ -6877,7 +6877,7 @@ easiest to get wrong, and it moves words their writer meant for one room
 into another. Having it wait in the composer shows both before anything
 leaves.
 
-### D267. A reaction says who sent it, beside its emoji drawn large (accepted; the choices listed as proposed are proposed)
+### D267. A reaction says who sent it, beside its emoji drawn large (accepted; how the people are listed superseded by D704; the choices listed as proposed are proposed)
 
 Decided on 2026-12-22 at the owner's request: pointing at a reaction
 under a message shows its emoji larger, and who reacted.
@@ -9356,7 +9356,7 @@ centre when the window grows, and one more press hides it.
 Reason: D200. A button that does nothing one can see is broken, whatever
 it did to the layout.
 
-### D492. Notices are fainter, and a menu points at what it is for (accepted)
+### D492. Notices are fainter, and a menu points at what it is for (accepted; where a menu stands superseded by D705)
 
 2026-12-23. The owner asked for both.
 
@@ -9485,6 +9485,52 @@ it and the snapshot's `identity` of a members view (automation protocol
 61). The person panel (D440), one click away, says it in a sentence that
 names the person and follows each change by itself. The list never told
 that a verified person's identity had changed; the person panel does.
+
+### D498. The invite dialog suggests people from the account's direct chats (accepted)
+
+2026-12-23. The dialog asked for a user ID typed in full, which hardly
+anyone knows by heart, and only a key and the palette opened it.
+
+- **Who is suggested**: the people of the account's first 60 joined
+  direct chats, in the order of the room list, without those who are in
+  the room, invited to it or banned from it. Up to five are listed, and
+  before anything is typed the first of them.
+- **Where they come from**: the account's own store. Opening the dialog
+  asks the homeserver nothing, and people whom only another account
+  knows are not suggested (D11). A search of the homeserver's user
+  directory would tell it what is typed, letter by letter, so there is
+  none.
+- **Two presses**: `enter` on a selected person, or a click, puts their
+  user ID in the field and sends nothing. Inviting is the next press,
+  with the whole ID in sight, since two people may have the same name. A
+  whole user ID that was typed selects nobody, so `enter` invites
+  exactly that.
+- **Ways in**: a button in the member list's header, "Invite someone" in
+  a room's menu in the navigator and on its tab, the key and the
+  palette. From a panel that is not the room's timeline the action opens
+  the timeline first.
+
+The proved rules of the composer's menu decide what `enter` does and
+where the selection goes (`enter_step`, `menu_move`); the order is the
+core's `rank`. The snapshot tells the names suggested, or length
+markers, and never a user ID (automation protocol 62).
+
+### D499. One switch for the colour of every fallback avatar (accepted)
+
+The owner asked for it on 2026-12-23. D116 and D140 gave each place that
+draws an avatar a switch of its own, fourteen in the end, and other
+places, such as the member list, had none and always took their colour.
+
+`appearance.identity_colours.avatars`, on by default, now stands for all
+of them: the avatars of people, rooms, spaces and accounts without a
+picture, wherever they are drawn, the account's badge on a tab (D496)
+included. Off, each is its initials in muted ink on a plain raised tile
+with a hairline edge, because in the light theme the tile alone is hard
+to tell from what lies under it. The functions that draw an avatar no
+longer take the element it is drawn as, so that a new place cannot be
+left out. Names, marks, bars and unread dots keep their switches (D116).
+An old switch left in a settings file is an unknown key: the file still
+counts as read (D147).
 
 ### D269. Matrix links and names typed as text are links (accepted; the choices listed as proposed are proposed)
 
@@ -13972,6 +14018,33 @@ of D412 stands.
 Reason: the draft was written as an answer, and its author should not
 have to go and find the message again to send it.
 
+### D700. A message's buttons are where the pointer can get to them (accepted; the choices listed as proposed are proposed)
+
+The owner reported on 2026-12-23 that the buttons of messages under one
+name could not be clicked, since they moved away, and asked for a button
+that opens the emoji picker instead of one that sends a thumbs-up. This
+adds to D206 and D264.
+
+- **On the message's own row.** A message without a head has no line
+  with a name to put its buttons on. They stood over the row above, so
+  the pointer entered that row on its way, and its buttons, another row
+  further up, took their place. While the pointer is used they now lie
+  over the end of the message's own first line and cover its height: no
+  other row is between them and any place on the message.
+- **With the keys** the selected message's buttons stand over the end of
+  the row above, with their names, so that it can be read whole while
+  the selection moves (**proposed**). Moving the pointer brings them to
+  the row.
+- **The row stays marked as pointed at** while the pointer is on its
+  buttons, so it is plain which message they act on.
+- **React opens the picker** (`timeline::PickReaction`), whose first
+  entries are the common reactions, for the message pointed at and the
+  selected one. The buttons stay as they are while it is open. The
+  letters that react at once (D303) and the menu's entries stay.
+
+Reason: a button that moves away from the pointer cannot be used, and
+one that sends something at a press should say what.
+
 ### D701. A message out of its time says so (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for the full date and time on hover, for
@@ -14030,10 +14103,219 @@ sender's server.
   messages above what was read, and let a wrong clock put them anywhere.
 
 The core decides, for the whole list at once
-(`kyubi-core::message_times`, component 140).
+(`kyubi-core::message_times`, component 140). Kyubi keeps no time of
+arrival yet (D702), so until then the order decides for every message.
 
 Reason: the order cannot tell a reader why a message stands where it
 does, and a time of day alone misleads when the day is another.
+
+### D702. Pointing at a time gives it whole (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the whole date and time in the tooltip
+of a message's time.
+
+- **Every shortened time has a tooltip** with the weekday, the date, the
+  time to the second and the offset from UTC, in this machine's zone:
+  "Sent Wednesday 2026-12-23 10:19:05 UTC+09:00". So do the times in the
+  thread list, the inbox, the search results, the pinned messages, the
+  image viewer and the list of a message's readers. The log's rows
+  already show all of theirs (**proposed**).
+- **It says "Sent"**, since it is what the sender's server says.
+- **By key** `timeline::ShowRowNotes` (`g n`) says it in the status bar
+  before the message's notes.
+- When this device received the message is to follow. Matrix gives
+  clients no time of arrival, so Kyubi has to keep it itself first.
+
+Reason: a clock time is enough while a room is read as it goes, and not
+when somebody looks for when something was said.
+
+### D703. Each of a row's notes has the place of what it is about (accepted; the choices listed as proposed are proposed)
+
+The owner saw on 2026-12-23 that the shields of messages under one name
+did not line up with the shield of the first, asked for the shield at
+the far right with its place kept free on the other rows, and asked how
+the other icons and the readers' avatars go together with it. This
+supersedes where D138 puts the notes; what they say, their icons, their
+colours and their tooltips stand.
+
+- **The encryption's note has a column of its own** at the right edge of
+  every row, after the time, on the row's first line. It is as wide on a
+  row without a note, so every time and every shield stands in one
+  column, with a head or without (D264).
+- **One icon in it.** A message another account decrypted (D46) that has
+  a shield too shows the shield, and its tooltip and its label say both.
+  A shield is the more serious of the two (**proposed**).
+- **Edited and pinned follow the last word of the text**, on its line,
+  since they are about the text. The text leaves them their place, so
+  they never stand on a line alone. After a picture, a file, a code
+  block or a table they stand beside its foot (**proposed**). The mark
+  of a file that gives something away (D582) stands with them.
+- **How far the sending is stands where the readers will**: under the
+  time. A message goes from being sent to sent to read, and each of the
+  three takes the place of the one before it. Where an edit of a message
+  that was read is being sent, both stand there.
+- **The words for screen readers and `g n` are as they were.**
+
+A message's buttons (D700) never cover the shield, the time or the
+readers. They may cover "edited" and "pinned" where the one line of a
+message fills the panel's width, for as long as the message is pointed
+at; `g n` says both.
+
+Reason: the owner's request. Marks whose number differs from row to row
+cannot share one line and also stand in columns, so each goes to what it
+is about, and only the one that warns keeps a column.
+
+### D704. Who has read a message and who reacted are lists of people (accepted; the choices listed as proposed are proposed)
+
+The owner found the readers' tooltip hard on the eye on 2026-12-23 and
+asked for a richer one. It was one text with every name, user ID and
+time in it.
+
+- **A line for each person**: the avatar, the display name in the
+  person's colour, the user ID after it, smaller and fainter, and at the
+  end when they read it, the newest first. A user ID that does not fit
+  beside the name goes under it whole (D130).
+- **Ten people, then "and 4 more"** (**proposed**). A reaction's tooltip
+  has the same lines beside its large emoji, "You" first (D267).
+- **The whole list** is a card under the rows, as that of who reacted: a
+  press on the avatars, "Who has read it" in the message's menu, or
+  `timeline::ShowReaders` (`g v`) for the selected message. It follows
+  the selection, scrolls, and closes with `escape` or the same command.
+  One of the two cards is open at a time. In a low panel the card gets
+  lower and its list scrolls.
+- **Nothing is asked and nothing is sent**, as in D185 and D267.
+
+Reason: the owner's request, and one look for every list of people a
+message has. The card is there because the keyboard must reach what
+hovering shows (D200) and a tooltip cannot scroll.
+
+### D705. A menu points at the middle of its thing, clear of the pointer (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for some space between the pointer and the
+tip of a right-click menu, and for the tip to aim at the middle of what
+the menu is for. This supersedes where D492 has the menu stand.
+
+- **Something small** (a tab, an account or a space on the rail, a
+  button): the menu stands beside the whole of it, wherever on it the
+  pointer is, and its tip aims at its middle. Under or over it where it
+  is wide, as a tab, so that the menu does not cover the tabs beside it;
+  right or left of it otherwise.
+- **A row of a list, or a message**: it may be as wide as the window, so
+  the menu stands beside the pointer, past the pointer's own picture,
+  and its tip aims at the middle of the row's height. In a row higher
+  than 56 design pixels, as a long message, the tip stays at the
+  pointer's height, since the middle may be far off (**proposed**).
+- **By key** the menu stands where it would by the mouse: at the same
+  place for something small, and near the start of a row.
+- As before it stands on the first side with room for the whole of it
+  and its tip, never leaves the window, and has no tip where no side has
+  room.
+- **Letting go of the right button presses nothing**, even where the
+  menu has to lie under the pointer.
+
+Reason: the owner's request.
+
+### D706. A tooltip draws whom it names in their colour (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 for people's colours in tooltips. The
+lists of who read and who reacted have them (D704); this is about the
+others.
+
+- **A user ID that a tooltip names** has its person's colour, as in the
+  tooltip of a mention, of an account, of a tab and of a message read
+  with another account's keys.
+- **A display name before the ID** has the colour in the ID's place, as
+  in the message itself: the member list's tooltip.
+- **The switch is `timeline_names`** (**proposed**), as for the lists.
+
+Reason: the owner's request. One function draws the tooltips' text, so
+the next one that names a person has the colour by itself.
+
+### D707. A link to a room has the room's colour (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 for links to rooms in the rooms' identity
+colours. Until then their pills had the accent's (D116).
+
+- **The colour is the room's own**, which is by its room ID, so that the
+  link, the room's row and its tab match. A link to a message has the
+  colour of its room. The composer's pills follow the same rule.
+- **An address is looked up among the account's rooms** by their main
+  address, and nothing is asked of a server for a colour.
+- **An address of no room the account has** takes a colour of its own
+  text (**proposed**), which changes to the room's once the account is
+  in the room. One that several rooms claim keeps its own too: a room
+  may write another's address into its state, and the colour must not
+  vouch for it.
+- **The switch is `timeline_mentions`**, as for people.
+
+Reason: the owner's request. The accent for the unknown ones would leave
+most links to rooms in one colour, since people mostly share rooms that
+the others are not in yet.
+
+### D708. A plain message is shown without the white space around it (accepted)
+
+The owner asked for it on 2026-12-25. Some clients and bridges send a
+message with line breaks or spaces before or after its text, which made
+its row higher than the text.
+
+- **What is dropped** is all white space before and after the text of a
+  message without HTML, in its row, in a quote of it, in a thread's
+  summary and in what is copied. White space within the text stays.
+- **The source view** shows the message as it was sent.
+
+Reason: the owner's request, and what other clients do.
+
+### D709. When a message was received is kept in the encrypted database (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 whether a message's time is when it was
+sent or received, and for the other one in the tooltip where the two
+differ. Matrix says only when a message was sent. So Kyubi notes itself
+when each one came in, by this device's clock.
+
+- **Which messages have a time.** Those that came as something new: in
+  an answer of the server for a room this account already had a record
+  of, that left nothing out before them (`limited`), and with no message
+  after them that was known before. A joined room's first messages,
+  history loaded later, and what stands after a gap have none, and
+  nothing is made up for them.
+- **What the tooltip says.** "Received" with the whole time under
+  "Sent", where the two are a minute or more apart, whichever is the
+  earlier (**proposed**). A message that came while the computer was off
+  has the time it came in afterwards, since that is when it was
+  received. `timeline::ShowRowNotes` says the same, and the tooltip of a
+  late message's mark says when it came in.
+- **When it makes a message late (D701).** Only where this device was
+  connected when the message says it was sent: the server's answers had
+  come without a pause of more than 90 seconds, by the wall clock, from
+  before that time until the message, within one run of the sync.
+  Otherwise the wait may have been this device's own, and the order of
+  the messages decides as before. This takes the place of D701's
+  "connected and caught up", since nothing says when an account has
+  caught up: the room list goes on filling after a start, room by room.
+  A message sent meanwhile in a room that is not in it yet counts, and
+  would be marked wrongly only if that takes five minutes.
+- **A clock that is wrong** makes these times wrong too: they are this
+  device's, and nothing here can tell.
+- **What is kept.** For each room the newest 1,000 events by a hash of
+  their IDs, each with its time or none (**proposed**). The events of
+  the next answer are told from known ones by it.
+- **Where.** In the account's encrypted database, sealed as the drafts
+  are (D412), since the database keeps such values as they are given. A
+  time of arrival says when this computer was on and connected. So it is
+  in no log, no snapshot, no setting and no export, never leaves the
+  machine, and goes with the account, and with the room once it is left.
+  A room that was left while this device was off is noticed at the next
+  start, unless the server no longer names it: its record, which only
+  the account's own key opens, then stays until the account goes. The
+  status line may say the time, like the tooltip, and the automation's
+  dump of the accessibility tree masks it as it masks all text.
+
+The core decides all of it (`kyubi-core::message_arrivals`, component
+140, TI-14 and on); the shell notes the answers, keeps the record and
+hands the times over. This settles what D702 left to follow.
+
+Reason: the owner's request. A guess would be worse than nothing here:
+"Received" is read as a fact about this computer.
 
 ### D720. Connections offer post-quantum key exchange first, by a setting (accepted; the choices listed as proposed are proposed)
 

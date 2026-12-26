@@ -23,8 +23,9 @@ use kyubi_matrix::account::actor::{AccountEvent, AccountState};
 use kyubi_matrix::account::avatars::{Face, Profile, seed as id_seed};
 use kyubi_matrix::account::quiet::Mutes;
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, SpaceTab};
-use kyubi_settings::groups::{FocusBorder, IdentityColours};
+use kyubi_settings::groups::{FocusMark, IdentityColours};
 
+use super::super::id_draw;
 use super::super::identity::{self, Element, FRAME_WEIGHT, quiet_frame};
 use super::super::{PanelKind, Workspace};
 use super::message_row;
@@ -48,7 +49,7 @@ fn draw(cx: &mut VisualTestContext) {
 }
 
 /// Whether two colours are one, whatever the opacity they are drawn at.
-fn same(a: Hsla, b: Hsla) -> bool {
+pub(super) fn same(a: Hsla, b: Hsla) -> bool {
     (a.h - b.h).abs() < 1e-4 && (a.s - b.s).abs() < 1e-4 && (a.l - b.l).abs() < 1e-4
 }
 
@@ -196,25 +197,27 @@ fn opened(cx: &mut TestAppContext) -> (gpui::Entity<Workspace>, &mut VisualTestC
 /// Each element drawn as a tile, a bar or a dot takes its identity colour
 /// with its own switch on, every other off, and keeps the theme's with
 /// every switch on but its own (D116). A fallback avatar whose switch is
-/// off is a plain raised tile, an account's too (D127).
+/// off is a plain raised tile with a hairline edge, an account's too (D127,
+/// D499).
 #[gpui::test]
 fn each_switch_colours_its_element_alone(cx: &mut TestAppContext) {
     let (workspace, cx) = opened(cx);
     let nav = navigator(&workspace, cx);
     let (one, two) = (timeline(&workspace, cx, 1), timeline(&workspace, cx, 2));
     assert!(one != 0 && two != 0, "both rooms are open");
-    let (room_ctx, sub_ctx, hashed, raised) = workspace.update(cx, |ws, _| {
+    let (room_ctx, sub_ctx, hashed, raised, edge) = workspace.update(cx, |ws, _| {
         let room_ctx = ws.timeline_context(0, RoomKey(1)).raw();
         let sub_ctx = ws.timeline_context(0, RoomKey(11)).raw();
         let hashed = [id_seed(USER), SPACE, SUBSPACE, ROOM, OTHER_ROOM, SENDER]
             .map(|seed| ws.tokens.hashed(seed));
-        (room_ctx, sub_ctx, hashed, ws.tokens.surface_raised)
+        let t = &ws.tokens;
+        (room_ctx, sub_ctx, hashed, t.surface_raised, t.divider)
     });
     let [account, space, subspace, room, other_room, sender] = hashed;
     let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
     let cases: Vec<(Element, &'static str, Hsla)> = vec![
         (
-            Element::AccountRailAvatar,
+            Element::Avatars,
             leak(format!("rail-{nav}-1-avatar")),
             account,
         ),
@@ -229,7 +232,7 @@ fn each_switch_colours_its_element_alone(cx: &mut TestAppContext) {
             account,
         ),
         (
-            Element::SpaceRailAvatar,
+            Element::Avatars,
             leak(format!("navigator-{nav}-space-0")),
             space,
         ),
@@ -239,17 +242,17 @@ fn each_switch_colours_its_element_alone(cx: &mut TestAppContext) {
             space,
         ),
         (
-            Element::RoomListSpaceAvatar,
+            Element::Avatars,
             leak(format!("navigator-{nav}-head-avatar")),
             space,
         ),
         (
-            Element::RoomListSubspaceAvatar,
+            Element::Avatars,
             leak(format!("navigator-{nav}-avatar-{sub_ctx}")),
             subspace,
         ),
         (
-            Element::RoomListAvatar,
+            Element::Avatars,
             leak(format!("navigator-{nav}-avatar-{room_ctx}")),
             room,
         ),
@@ -258,15 +261,15 @@ fn each_switch_colours_its_element_alone(cx: &mut TestAppContext) {
             leak(format!("navigator-{nav}-edge-{room_ctx}")),
             room,
         ),
-        (Element::TabAvatar, leak(format!("tab-{one}-room")), room),
+        (Element::Avatars, leak(format!("tab-{one}-room")), room),
         (
-            Element::TabAvatar,
+            Element::Avatars,
             leak(format!("tab-{two}-room")),
             other_room,
         ),
         (Element::TabIndicator, leak(format!("tab-{one}-rule")), room),
         (
-            Element::TitleBarAvatar,
+            Element::Avatars,
             leak(format!("timeline-header-{one}-avatar")),
             room,
         ),
@@ -281,12 +284,12 @@ fn each_switch_colours_its_element_alone(cx: &mut TestAppContext) {
             account,
         ),
         (
-            Element::ComposerAvatar,
+            Element::Avatars,
             leak(format!("composer-{one}-avatar")),
             account,
         ),
         (
-            Element::TimelineAvatars,
+            Element::Avatars,
             leak(format!("row-{one}-1-avatar")),
             sender,
         ),
@@ -313,10 +316,15 @@ fn each_switch_colours_its_element_alone(cx: &mut TestAppContext) {
             !off.iter().any(|c| same(*c, want)),
             "{key} off: {selector} keeps the theme's colour, {off:?}"
         );
-        if key.ends_with("_avatar") {
+        if element == Element::Avatars {
             assert!(
                 off.iter().any(|c| same(*c, raised)),
                 "{key} off: {selector} is a plain tile, {off:?}"
+            );
+            let edges = bordered_over(cx, selector);
+            assert!(
+                edges.iter().any(|c| same(*c, edge)),
+                "{key} off: {selector} has an edge, {edges:?}"
             );
         }
     }
@@ -359,21 +367,21 @@ fn the_defaults_are_d116_s_and_the_snapshot_says_them(cx: &mut TestAppContext) {
         .map(Element::key)
         .collect();
     assert_eq!(off, ["composer_user_id", "composer_room_alias"]);
-    assert_eq!(FocusBorder::default(), FocusBorder::Room);
+    assert_eq!(FocusMark::default(), FocusMark::Room);
 
     let (handle, _) = hearing();
     let (workspace, cx) = browsing(cx, handle);
     let snap = cx.update(|_, cx| workspace.read(cx).snapshot(cx));
     assert_eq!(snap.identity_colours.len(), Element::ALL.len() - 2);
     assert!(!snap.identity_colours.contains(&"composer_user_id"));
-    assert_eq!(snap.focus_border, "room");
+    assert_eq!(snap.focus_mark, "room");
     workspace.update(cx, |ws, _| {
         ws.identity_colours = identity::switches(false);
-        ws.focus_border = FocusBorder::Neutral;
+        ws.focus_mark = FocusMark::Neutral;
     });
     let snap = cx.update(|_, cx| workspace.read(cx).snapshot(cx));
     assert_eq!(snap.identity_colours, Vec::<&str>::new());
-    assert_eq!(snap.focus_border, "neutral");
+    assert_eq!(snap.focus_mark, "neutral");
 }
 
 /// The elements drawn as text (names, the composer's hint, @-mentions)
@@ -408,9 +416,61 @@ fn a_name_takes_its_colour_through_its_switch(cx: &mut TestAppContext) {
     });
 }
 
+/// D706: a tooltip draws the person it names in their colour where names
+/// have one, and in the text's otherwise.
+#[gpui::test]
+fn a_tooltip_draws_whom_it_names_in_their_colour(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    workspace.update(cx, |ws, _| {
+        let id = "@mara:example.org";
+        let whole = std::ops::Range {
+            start: 0,
+            end: id.len(),
+        };
+        let tip = id_draw::tip_text(id, &[whole]);
+        ws.identity_colours = identity::only(Element::TimelineNames, true);
+        let colour = ws.tokens.hashed(id_seed(id));
+        assert_eq!(ws.people_colours(&tip), [(0..id.len(), colour.into())]);
+        ws.identity_colours = identity::only(Element::TimelineNames, false);
+        assert_eq!(ws.people_colours(&tip), []);
+    });
+}
+
+/// D707: a link has the colour of whom or what it names: a person's or a
+/// room's by its ID, also for a message there, and a room's by its main
+/// address. An address two rooms claim, or none, has its own.
+#[gpui::test]
+fn a_link_has_the_colour_of_what_it_names(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    seed(&workspace, cx);
+    workspace.update(cx, |ws, _| {
+        let own = id_seed;
+        let link = |ws: &Workspace, id: &str| {
+            let id = id.replace('#', "%23");
+            ws.link_seed(Some(0), &format!("https://matrix.to/#/{id}"))
+        };
+        let (user, room) = ("@mara:example.org", "!den:example.org");
+        assert_eq!(link(ws, user), Some(own(user)));
+        assert_eq!(link(ws, room), Some(own(room)));
+        assert_eq!(link(ws, "!den:example.org/$event"), Some(own(room)));
+        let den = "#den:example.org";
+        assert_eq!(link(ws, den), Some(own(den)), "not known");
+        den.clone_into(&mut ws.accounts[0].rooms[0].address);
+        let known = ws.accounts[0].rooms[0].face.seed;
+        assert_ne!(known, own(den));
+        assert_eq!(link(ws, den), Some(known));
+        den.clone_into(&mut ws.accounts[0].rooms[1].address);
+        assert_ne!(ws.accounts[0].rooms[1].face.seed, known);
+        assert_eq!(link(ws, den), Some(own(den)), "claimed by two");
+        assert_eq!(ws.link_seed(Some(0), "https://example.org"), None);
+    });
+}
+
 /// With the centre split, the focused group's frame is the colour of the
 /// room its active panel shows, by default; the accent or the text as
-/// `appearance.focus_border` says; the accent where the panel shows no
+/// `appearance.focus_mark` says; the accent where the panel shows no
 /// room; and nothing for a group not focused (D117). Each is mixed into
 /// the theme's ordinary border (D141).
 #[gpui::test]
@@ -434,7 +494,7 @@ fn the_focused_frame_takes_its_room_s_colour(cx: &mut TestAppContext) {
         let panel = ws.layout.focused_panel();
         assert_eq!(ws.panel_kind(panel), PanelKind::Timeline(0, RoomKey(2)));
         let t = ws.tokens.clone();
-        ws.focus_border = FocusBorder::Room;
+        ws.focus_mark = FocusMark::Room;
         let quiet = |colour| quiet_frame(&t, colour);
         assert_eq!(
             ws.group_frame(focus, Some(panel)),
@@ -445,9 +505,9 @@ fn the_focused_frame_takes_its_room_s_colour(cx: &mut TestAppContext) {
             quiet(t.accent),
             "no room shown"
         );
-        ws.focus_border = FocusBorder::Accent;
+        ws.focus_mark = FocusMark::Accent;
         assert_eq!(ws.group_frame(focus, Some(panel)), quiet(t.accent));
-        ws.focus_border = FocusBorder::Neutral;
+        ws.focus_mark = FocusMark::Neutral;
         assert_eq!(ws.group_frame(focus, Some(panel)), quiet(t.text));
         let other = ws
             .layout
@@ -853,21 +913,31 @@ fn the_focused_frame_is_one_quiet_solid_pixel(cx: &mut TestAppContext) {
 /// Three accounts' user IDs.
 const IDS: [&str; 3] = ["@ada:example.org", "@bea:example.org", "@cyd:example.org"];
 
-/// Every element drawn in an account's colour (D116, D140), each with its
-/// neutral look: an avatar a plain raised tile, a mark the muted grey.
-const ACCOUNT_ELEMENTS: [(Element, bool); 12] = [
-    (Element::AccountRailAvatar, true),
-    (Element::AccountRailOpenPanel, false),
-    (Element::AccountRailIndicator, false),
-    (Element::TabAccountAvatar, true),
-    (Element::TabAccountIndicator, false),
-    (Element::ComposerAccent, false),
-    (Element::ComposerAvatar, true),
-    (Element::OnScreenAvatar, true),
-    (Element::AccountManagerAvatar, true),
-    (Element::VerificationAvatar, true),
-    (Element::StatusBarAvatar, true),
-    (Element::AccountMarker, false),
+/// Every element drawn in an account's colour (D116, D140).
+const ACCOUNT_ELEMENTS: [Element; 6] = [
+    Element::Avatars,
+    Element::AccountRailOpenPanel,
+    Element::AccountRailIndicator,
+    Element::TabAccountIndicator,
+    Element::ComposerAccent,
+    Element::AccountMarker,
+];
+
+/// Every place such an element is drawn in: its selector without the
+/// numbers of panels and accounts.
+const ACCOUNT_PLACES: [&str; 12] = [
+    "rail---avatar",
+    "rail---presence",
+    "rail---indicator",
+    "status--avatar",
+    "marker--swatch",
+    "account---avatar",
+    "verification--avatar",
+    "composer--accent",
+    "composer--avatar",
+    "tab--account",
+    "tab--account-rule",
+    "onscreen---avatar",
 ];
 
 /// Every element of an account drawn in `workspace` now: its selector, the
@@ -890,11 +960,7 @@ fn account_elements(
     let mut wanted: Vec<(String, usize, Element)> = Vec::new();
     for i in 0..accounts {
         let n = i + 1;
-        wanted.push((
-            format!("rail-{nav}-{n}-avatar"),
-            i,
-            Element::AccountRailAvatar,
-        ));
+        wanted.push((format!("rail-{nav}-{n}-avatar"), i, Element::Avatars));
         wanted.push((
             format!("rail-{nav}-{n}-presence"),
             i,
@@ -905,42 +971,30 @@ fn account_elements(
             i,
             Element::AccountRailIndicator,
         ));
-        wanted.push((format!("status-{i}-avatar"), i, Element::StatusBarAvatar));
+        wanted.push((format!("status-{i}-avatar"), i, Element::Avatars));
         wanted.push((format!("marker-{i}-swatch"), i, Element::AccountMarker));
     }
     for (p, kind, account) in panels {
         if kind == PanelKind::View(ViewKind::AccountManager) {
             for i in 0..accounts {
-                wanted.push((
-                    format!("account-{p}-{i}-avatar"),
-                    i,
-                    Element::AccountManagerAvatar,
-                ));
+                wanted.push((format!("account-{p}-{i}-avatar"), i, Element::Avatars));
             }
         }
         let Some(i) = account else {
             continue;
         };
         if matches!(kind, PanelKind::Verification(_)) {
-            wanted.push((
-                format!("verification-{p}-avatar"),
-                i,
-                Element::VerificationAvatar,
-            ));
+            wanted.push((format!("verification-{p}-avatar"), i, Element::Avatars));
         }
         wanted.push((format!("composer-{p}-accent"), i, Element::ComposerAccent));
-        wanted.push((format!("composer-{p}-avatar"), i, Element::ComposerAvatar));
-        wanted.push((format!("tab-{p}-account"), i, Element::TabAccountAvatar));
+        wanted.push((format!("composer-{p}-avatar"), i, Element::Avatars));
+        wanted.push((format!("tab-{p}-account"), i, Element::Avatars));
         wanted.push((
             format!("tab-{p}-account-rule"),
             i,
             Element::TabAccountIndicator,
         ));
-        wanted.push((
-            format!("onscreen-{nav}-{p}-avatar"),
-            i,
-            Element::OnScreenAvatar,
-        ));
+        wanted.push((format!("onscreen-{nav}-{p}-avatar"), i, Element::Avatars));
     }
     let mut drawn = Vec::new();
     for (selector, i, element) in wanted {
@@ -967,14 +1021,14 @@ fn give_ids(workspace: &gpui::Entity<Workspace>, cx: &mut VisualTestContext, ids
 
 /// Checks every account element drawn now against the switches: in the
 /// colour of the user ID its account has (`ids`) where its switch is on,
-/// and neutral, in no account's colour, where it is off. Adds each element
-/// it saw to `seen`.
+/// and neutral, in no account's colour, where it is off: an avatar a plain
+/// raised tile, a mark the muted grey. Adds each place it saw to `seen`.
 fn check_account_elements(
     workspace: &gpui::Entity<Workspace>,
     cx: &mut VisualTestContext,
     ids: [usize; 3],
     at: &str,
-    seen: &mut Vec<Element>,
+    seen: &mut Vec<String>,
 ) {
     let (switches, colours, raised, muted) = workspace.update(cx, |ws, _| {
         let t = &ws.tokens;
@@ -1001,18 +1055,20 @@ fn check_account_elements(
                 "{at}: {key} on, {selector} is in account {i}'s ID's colour, {got:?}"
             );
         } else {
-            let tile = ACCOUNT_ELEMENTS
-                .iter()
-                .any(|(e, tile)| *e == element && *tile);
-            let want = if tile { raised } else { muted };
+            let want = if element == Element::Avatars {
+                raised
+            } else {
+                muted
+            };
             assert!(
                 got.iter().any(|c| same(*c, want))
                     && !got.iter().any(|c| colours.iter().any(|o| same(*c, *o))),
                 "{at}: {key} off, {selector} is neutral, {got:?}"
             );
         }
-        if !seen.contains(&element) {
-            seen.push(element);
+        let place: String = selector.chars().filter(|c| !c.is_ascii_digit()).collect();
+        if !seen.contains(&place) {
+            seen.push(place);
         }
     }
 }
@@ -1024,7 +1080,7 @@ fn check_all(
     workspace: &gpui::Entity<Workspace>,
     cx: &mut VisualTestContext,
     phase: &str,
-    seen: &mut Vec<Element>,
+    seen: &mut Vec<String>,
 ) {
     for ids in shuffles() {
         for on in [true, false] {
@@ -1037,7 +1093,7 @@ fn check_all(
             check_account_elements(workspace, cx, ids, &at, seen);
         }
     }
-    for (element, _) in ACCOUNT_ELEMENTS {
+    for element in ACCOUNT_ELEMENTS {
         for on in [true, false] {
             workspace.update(cx, |ws, cx| {
                 ws.identity_colours = identity::only(element, on);
@@ -1114,10 +1170,9 @@ fn no_account_takes_a_colour_from_its_place(cx: &mut TestAppContext) {
     draw(cx);
     check_all(&workspace, cx, "verification", &mut seen);
 
-    let missed: Vec<&str> = ACCOUNT_ELEMENTS
-        .iter()
-        .filter(|(e, _)| !seen.contains(e))
-        .map(|(e, _)| e.key())
+    let missed: Vec<&str> = ACCOUNT_PLACES
+        .into_iter()
+        .filter(|place| !seen.iter().any(|s| s == place))
         .collect();
     assert!(
         missed.is_empty(),

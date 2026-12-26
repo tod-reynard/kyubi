@@ -253,11 +253,15 @@ impl Workspace {
                         revealed: true,
                         picked,
                         presses: &presses,
+                        account: self
+                            .panel_numbered(p)
+                            .and_then(|panel| self.panel_account(panel)),
                         actor: HighlightStyle::default(),
                         // Its images are their descriptions.
                         emoji: &|_| None,
                     },
                 )
+                .0
             };
             let drawn = match block.kind {
                 BlockKind::Heading(level) => {

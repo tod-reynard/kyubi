@@ -108,7 +108,7 @@ fn defaults_are_the_documented_ones() {
         ("appearance.mode", json!("system")),
         ("appearance.contrast", json!("system")),
         ("appearance.zoom", json!(100)),
-        ("appearance.focus_border", json!("room")),
+        ("appearance.focus_mark", json!("room")),
         ("appearance.expand_palette", json!(true)),
         ("appearance.emoji", json!("system")),
         ("appearance.icon_stroke", json!(100)),
@@ -118,10 +118,7 @@ fn defaults_are_the_documented_ones() {
         ("appearance.status_bar.tasks", json!(true)),
         ("appearance.status_bar.accounts", json!(true)),
         ("appearance.status_bar.keep_messages", json!(false)),
-        (
-            "appearance.identity_colours.account_rail_avatar",
-            json!(true),
-        ),
+        ("appearance.identity_colours.avatars", json!(true)),
         ("appearance.identity_colours.room_list_name", json!(true)),
         ("appearance.identity_colours.composer_user_id", json!(false)),
         (
@@ -129,16 +126,6 @@ fn defaults_are_the_documented_ones() {
             json!(false),
         ),
         ("appearance.identity_colours.timeline_mentions", json!(true)),
-        ("appearance.identity_colours.on_screen_avatar", json!(true)),
-        (
-            "appearance.identity_colours.account_manager_avatar",
-            json!(true),
-        ),
-        (
-            "appearance.identity_colours.verification_avatar",
-            json!(true),
-        ),
-        ("appearance.identity_colours.status_bar_avatar", json!(true)),
         ("appearance.identity_colours.account_marker", json!(true)),
         ("keymap.preset", json!("kyubi")),
         ("keymap.modal", json!("none")),
@@ -264,10 +251,10 @@ fn documented_scopes_and_merge_kinds() {
     for key in [
         "appearance.mode",
         "appearance.contrast",
-        "appearance.focus_border",
+        "appearance.focus_mark",
         "appearance.expand_palette",
         "appearance.emoji",
-        "appearance.identity_colours.account_rail_avatar",
+        "appearance.identity_colours.avatars",
         "network.require_tor",
         "profile.label",
         "privacy.clipboard.secret_clear_secs",
@@ -763,4 +750,15 @@ fn free_text_says_whether_it_identifies_someone() {
         "timeline.quick_reactions",
     ];
     assert_eq!(identifying, pinned);
+}
+
+/// An old name of a setting stands for one there is, and is itself none.
+#[test]
+fn renamed_settings_have_a_new_name() {
+    let registry = registry();
+    for (old, new) in kyubi_settings::RENAMED {
+        assert!(registry.get(old).is_none(), "{old} is a setting");
+        let named = registry.named(old).expect("the new name is a setting");
+        assert_eq!(named.key, *new);
+    }
 }

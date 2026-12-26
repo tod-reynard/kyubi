@@ -16,7 +16,7 @@ use gpui::{
 };
 use gpui_base::input::InputState;
 use gpui_component::TitleBar;
-use kyubi_core::identity::{FocusBorder, Frame, focus_frame};
+use kyubi_core::identity::{FocusMark, Frame, focus_frame};
 use kyubi_core::layout::{Axis, DockPress, Layout, NodeId, PanelId, Region};
 use kyubi_core::thread_rules::RoomBadge;
 use kyubi_matrix::account::rows::RoomKey;
@@ -26,7 +26,7 @@ use super::context_menu::actions::{At, Open as OpenMenu, Subject};
 use super::context_menu::{APP_MENU, HasMenu as _, side_of};
 use super::identity::{Element, quiet_frame};
 use super::key_tip::{Words, key_cap};
-use super::navigator_view::{id_text, id_tip};
+use super::navigator_view::id_text;
 use super::status_bar::at_click;
 use super::window_buttons::{End, window_buttons};
 use super::{PanelKind, SettingsOf, Workspace, node_name, region_name};
@@ -87,7 +87,7 @@ fn bar_is_crowded(
 }
 /// The height of a tab bar.
 pub(super) const TAB_BAR: f32 = 32.;
-/// How much of a group `appearance.focus_border` dims is its veil (D493).
+/// How much of a group `appearance.focus_mark` dims is its veil (D493).
 const VEIL: f32 = 0.35;
 /// How opaque the button of a jump that leads nowhere is (D494).
 const NOWHERE: f32 = 0.4;
@@ -780,7 +780,7 @@ impl Workspace {
                 );
             }
             PanelKind::Verification(account) | PanelKind::Search(account, None) => {
-                let avatar = self.account_avatar(account, 16., Element::TabAccountAvatar);
+                let avatar = self.account_face(account, 16.);
                 let avatar = avatar.debug_selector(|| format!("tab-{p}-account"));
                 return Some(div().flex_none().child(avatar));
             }
@@ -796,15 +796,15 @@ impl Workspace {
         let shown = if let PanelKind::Person(_, person) = self.panel_kind(panel) {
             let face = self.person_face(account, person)?;
             let name = self.person_name(account, person).unwrap_or_default();
-            self.person_avatar(account, room, face, &name, size, Some(Element::TabAvatar))
+            self.sender_face(account, room, face, &name, size)
         } else {
             let face = self.child_face(account, room).unwrap_or_default();
-            self.room_avatar(account, room, face, &name, size, Element::TabAvatar)
+            self.room_face(account, room, face, &name, size)
         };
         let shown = shown.debug_selector(|| format!("tab-{p}-room"));
         Some(if mixed {
             let named = format!("tab-{p}-account");
-            self.with_account(shown, account, Element::TabAccountAvatar, back, named)
+            self.with_account(shown, account, back, named)
         } else {
             div().flex_none().child(shown)
         })
@@ -890,7 +890,7 @@ impl Workspace {
                 }
             })
             .menu_of(Subject::Panel { panel: p })
-            .tooltip(id_tip(
+            .tooltip(self.id_tip(
                 self.title_for(Reader::Eye, panel),
                 self.panel_account_id(panel).as_slice(),
             ))
@@ -1039,7 +1039,7 @@ impl Workspace {
                     })
                 })
                 .on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
-                .tooltip(id_tip(
+                .tooltip(self.id_tip(
                     self.title_for(Reader::Eye, *panel),
                     self.panel_account_id(*panel).as_slice(),
                 ))
@@ -1247,7 +1247,7 @@ impl Workspace {
                 window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
             })
             .menu_of(Subject::Panel { panel: p })
-            .tooltip(id_tip(
+            .tooltip(self.id_tip(
                 self.title_for(Reader::Eye, panel),
                 self.panel_account_id(panel).as_slice(),
             ))
@@ -1295,7 +1295,7 @@ impl Workspace {
     /// The colour of a group's frame, as the core decides it (UC-12, D117,
     /// D120): for the focused one of a split centre, the colour of the room
     /// its `active` panel shows, or the theme's accent where it shows none,
-    /// or the accent or the text as `appearance.focus_border` says, mixed
+    /// or the accent or the text as `appearance.focus_mark` says, mixed
     /// into the theme's ordinary border ([`quiet_frame`], D141); nothing for
     /// a lone centre group or a group in a dock.
     pub(super) fn group_frame(&self, id: NodeId, active: Option<PanelId>) -> gpui::Hsla {
@@ -1312,31 +1312,28 @@ impl Workspace {
     }
 
     /// How the core has tab group `id` drawn, whose active tab shows the
-    /// room of seed `room`, by `appearance.focus_border` (D117, D493).
+    /// room of seed `room`, by `appearance.focus_mark` (D117, D493, D414).
     fn group_look(&self, id: NodeId, room: Option<u64>) -> Frame {
-        let border = match self.focus_border {
-            kyubi_settings::groups::FocusBorder::Room => FocusBorder::Room,
-            kyubi_settings::groups::FocusBorder::Accent => FocusBorder::Accent,
-            kyubi_settings::groups::FocusBorder::Neutral => FocusBorder::Neutral,
-            kyubi_settings::groups::FocusBorder::Off => FocusBorder::Off,
-            kyubi_settings::groups::FocusBorder::Dim => FocusBorder::Dim,
+        let mark = match self.focus_mark {
+            kyubi_settings::groups::FocusMark::Room => FocusMark::Room,
+            kyubi_settings::groups::FocusMark::Accent => FocusMark::Accent,
+            kyubi_settings::groups::FocusMark::Neutral => FocusMark::Neutral,
+            kyubi_settings::groups::FocusMark::Dim => FocusMark::Dim,
+            kyubi_settings::groups::FocusMark::Off => FocusMark::Off,
         };
-        let in_centre = |group| self.layout.region_of(group) == Some(Region::Centre);
-        let focus = self.layout.focus();
         focus_frame(
-            in_centre(id),
+            self.layout.region_of(id) == Some(Region::Centre),
             self.layout.reading_order(Region::Centre).len(),
-            focus == id,
-            in_centre(focus),
-            border,
+            self.layout.focus() == id,
+            mark,
             room,
-            self.tokens.high_contrast,
         )
     }
 
-    /// The veil over tab group `id` where `appearance.focus_border` dims it:
+    /// The veil over tab group `id` where `appearance.focus_mark` dims it:
     /// the panels' own background, so that what is under it loses strength
-    /// evenly. It takes no press, and a screen reader does not meet it.
+    /// evenly, in a high-contrast theme too (D414). It takes no press, and a
+    /// screen reader does not meet it.
     pub(super) fn veil(&self, id: NodeId) -> Option<gpui::Div> {
         (self.group_look(id, None) == Frame::Dimmed).then(|| {
             div()

@@ -2454,6 +2454,11 @@ pub struct PollDraftSnapshot {
 pub struct InviteDialogSnapshot {
     /// How many characters the user-ID field holds.
     pub user_chars: usize,
+    /// The names of the people suggested, or length markers, without a user
+    /// ID (protocol 64).
+    pub people: Vec<String>,
+    /// The place of the selected one, from 1 (protocol 64).
+    pub selected: Option<usize>,
     /// Whether its invite is out, waiting for the account's answer.
     pub sending: bool,
     /// How many characters the reason has (protocol 63).

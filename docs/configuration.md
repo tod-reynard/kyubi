@@ -876,6 +876,12 @@ safer of two values, or their greatest lower bound.
 | allow-list set | `safe = "subset"` | intersection |
 | block-list set | `safe = "superset"` | union |
 
+The order in which a setting's choices are offered is another matter:
+from the most to the least, with "off" or "never" last
+([D414](architecture.md#decision-records)). An enum whose safety order
+begins with "never" or "paused" is turned round for the settings editor
+and the schemas by `#[schemars(transform = crate::schema::off_last)]`.
+
 A setting with a safety order is **security-ordered**. Every
 security-ordered setting must carry the tag `privacy` or `security`; a
 registry test checks this.
@@ -1142,19 +1148,23 @@ replacing the subschema, as Zed does with `replace_subschema`
 **As built** (M3, 2026-12-01). The derive in `kyubi-settings-macros`
 takes the attribute names of the example above. An enum field's safety
 order is declared on the field as `safe = "variants"`, which requires
-the enum to derive `SafeOrder`, so a missing order is a compile error.
-Each `SettingMeta` carries function pointers for its default (serialized
-from the group's `Default`), its value schema and a typed check through
-`serde_path_to_error`. The `x-kyubi-*` keywords, `markdownDescription`,
-`enumDescriptions` and `default` are added by the schema generator
-(`kyubi_settings::schema`) rather than through schemars' `extend`, so
-the derive emits no schema keywords of its own. The generator takes the
-`permits` answer as an argument, because that answer is `kyubi-core`'s
-(D15). The rules the attributes alone decide (tighten-only needs an
-order, union and deep-merge have none, application implies
-`sync = never`, the `nonempty_scopes` and `third-party` rules, the
-privacy or security tag on a security-ordered key) fail the build; the
-rules that need the type or the default are registry tests.
+the enum to derive `SafeOrder`, so a missing order is a compile error. A
+setting that gets a new name is listed in `kyubi_settings::RENAMED` with
+its old one, which files may go on using: it is read as the new one,
+without a problem reported, and an edit changes the line where it stands
+(D414). Each `SettingMeta` carries function pointers for its default
+(serialized from the group's `Default`), its value schema and a typed
+check through `serde_path_to_error`. The `x-kyubi-*` keywords,
+`markdownDescription`, `enumDescriptions` and `default` are added by the
+schema generator (`kyubi_settings::schema`) rather than through
+schemars' `extend`, so the derive emits no schema keywords of its own.
+The generator takes the `permits` answer as an argument, because that
+answer is `kyubi-core`'s (D15). The rules the attributes alone decide
+(tighten-only needs an order, union and deep-merge have none,
+application implies `sync = never`, the `nonempty_scopes` and
+`third-party` rules, the privacy or security tag on a security-ordered
+key) fail the build; the rules that need the type or the default are
+registry tests.
 
 ## Initial registry outline
 
@@ -1192,10 +1202,11 @@ security-ordered, with the safe end first.
 | `appearance.zoom` | whole number from 50 to 300, default **100** | profile | replace | how large everything in the window is drawn, in percent of its usual size ([D170](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#interface-zoom)). `secondary-+`, `secondary--` and `secondary-0` write it to the window's profile; of two windows whose profiles differ, the last to apply its own wins, as with `appearance.mode` ([Q424](open-questions.md#settled-by-a-test-or-prototype)). Read since 2026-12-21 |
 | `appearance.light_theme` | theme name (runtime enum), default `kyubi-light` | profile | replace | same reason |
 | `appearance.dark_theme` | theme name (runtime enum), default `kyubi-dark` | profile | replace | same reason |
-| `appearance.focus_border` | **`room`**, `accent`, `neutral`, `off`, `dim` | profile | replace | how the focused panel is marked while the centre is split. By a border: the colour of the room its active tab shows (the accent where it shows none), the theme's accent, or a neutral grey ([D117](architecture.md#decision-records)), drawn one solid pixel wide and mixed 40% into the theme's `border` ([D141](architecture.md#decision-records)). By no border (`off`), or by dimming the centre's other groups instead (`dim`; in a high-contrast theme an accent border), both since 2026-12-23 ([D493](architecture.md#decision-records)). Read since 2026-12-20 |
+| `appearance.focus_mark` | **`room`**, `accent`, `neutral`, `dim`, `off` | profile | replace | how the focused panel is marked. By a border while the centre is split: the colour of the room its active tab shows (the accent where it shows none), the theme's accent, or a neutral grey ([D117](architecture.md#decision-records)), drawn one solid pixel wide and mixed 40% into the theme's `border` ([D141](architecture.md#decision-records)). By no border (`off`), or by dimming every other panel of the centre instead (`dim`, in a high-contrast theme too, and all of them while a dock has the focus), both since 2026-12-23 ([D493, D414](architecture.md#decision-records)). Read since 2026-12-20. Called `appearance.focus_border` until 2026-12-26; a file may still say so |
 | `appearance.expand_palette` | **`true`**, `false` | profile | replace | whether the theme's identity palette grows from its anchors to as many colours as the theme allows (the built-in themes: about 80, at least 0.04 apart in OKLab), so that fewer people, rooms and spaces share one; off, the anchors are the palette ([D117, D120](architecture.md#decision-records)). Read since 2026-12-20 |
 | `appearance.emoji` | **`system`**, `twemoji`, `openmoji`, `noto`, `blobmoji` | profile | replace | the face emoji are drawn in: the platform's own (with Twemoji's flags where it has none), or the bundled Twemoji, OpenMoji, Noto or Blobmoji ([D133, D212](architecture.md#decision-records)). On macOS and Linux the bundled faces draw as `system` until they are shown to draw in colour there (`TODO.md`). Read since 2026-12-21; `noto` and `blobmoji` since 2026-12-22 |
 | `appearance.icon_stroke` | whole number from 50 to 200, default **100** | profile | replace | how thick the lines of the icons are, in percent of what Lucide draws them with, a stroke of 2 on its grid of 24 ([D600, D601](architecture.md#decision-records)); applied at once. As for the emoji face, of two windows whose profiles differ the last to apply its own wins. Read since 2026-12-23 |
+| `appearance.identity_colours.avatars` | **`true`**, `false` | profile | replace | whether an avatar without a picture has its identity colour, for people, rooms, spaces and accounts wherever they are drawn ([D499](architecture.md#decision-records)). Read since 2026-12-23. It replaces the `…_avatar` and `…_avatars` switches of `appearance.identity_colours.<element>` below, which are unknown keys now |
 | `appearance.status_bar.shown` | **`true`**, `false` | profile | replace | whether the status bar is drawn ([D420](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar)); hidden, it is still drawn while it has a message. Read since 2026-12-22, as are the next three |
 | `appearance.status_bar.keys` | **`true`**, `false` | profile | replace | whether it names keys that lead on from where the keyboard is |
 | `appearance.status_bar.log` | **`true`**, `false` | profile | replace | whether it has the button that shows the log and hides it again ([D436](architecture.md#decision-records)). Read since 2026-12-23 |
@@ -1204,7 +1215,7 @@ security-ordered, with the safe end first.
 | `appearance.status_bar.keep_messages` | **`false`**, `true` | profile | replace | whether a message stays until it is dismissed or replaced, instead of leaving after 6 to 20 seconds |
 | `appearance.identity_colours.<element>` | booleans, **`true`** but `composer_user_id` and `composer_room_alias` (**`false`**) | profile | replace | one switch per element that names an account, room or space ([D116](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#hashed-colours)): `account_rail_{avatar,open_panel,indicator}`, `space_rail_{avatar,indicator,unread}`, `room_list_{space_name,space_avatar,subspace_name,subspace_avatar,name,avatar,indicator,unread}`, `tab_{name,avatar,account_avatar,indicator,account_indicator}`, `title_bar_{name,avatar,accent}`, `composer_{accent,avatar,user_id,room_alias}`, `timeline_{names,avatars,mentions}`, `on_screen_avatar`, `account_manager_avatar`, `verification_avatar`, `status_bar_avatar`, `account_marker`. An account's element off, or before its user ID is known, is neutral, never in a colour from its place (D140). Read since 2026-12-20; the rails' `ring` switches removed and the switch of the dot on an account with a panel open added 2026-12-21 (D127), called `account_rail_presence` until 2026-12-23, `tab_account_indicator` added that day (D496), `space_rail_unread` added the same day (D128), `room_list_unread` added 2026-12-22 (D451), and the five account avatars and `account_marker` the same day (D140) |
 | `keymap.preset` | **`kyubi`**, `standard` | application | replace | the default keymap's preset ([D101](architecture.md#decision-records)); read at startup. `vim-like` was a third value until 2026-12-23 and is not known any more (D560) |
-| `keymap.modal` | **`none`**, `vim` | application | replace | Vim's keys on top of the preset, with modes in the composer ([D560](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#vim-keys)); read at startup |
+| `keymap.modal` | `vim`, **`none`** | application | replace | Vim's keys on top of the preset, with modes in the composer ([D560](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#vim-keys)); read at startup |
 | `keymap.modal_scope` | **`everywhere`**, `composer_only` | application | replace | how far `keymap.modal` reaches: lists, messages and windows too, or only the composer and the text of a message (D560); without effect while `keymap.modal` is `none`; read at startup |
 | `keyboard.which_key_delay` | milliseconds, bounded, default 300 | profile | replace | kyubi's overlay delay, not GPUI's fixed chord timeout |
 | `keyboard.hint_alphabet` | string of hint characters, default `asdfghjklqwertyuiop` (D122) | profile | replace | |
@@ -1238,9 +1249,9 @@ security-ordered, with the safe end first.
 | `privacy.attachments.max_dimension` | pixels, 1 to 16384, default 2048 | room | replace | long-edge cap when re-encoding ([D85](architecture.md#decision-records)). Registered 2026-12-13; the bounds are the schema's `minimum` and `maximum`, and a typed read refuses a value outside them too. Applied since 2026-12-22 (D290); a value that cannot be read stops the attachment |
 | `privacy.attachments.jpeg_quality` | 1 to 100, default 85 | room | replace | the quality a re-encoded image is written at as JPEG ([D85](architecture.md#decision-records)). Registered 2026-12-13, bounded as `max_dimension` is, and applied since 2026-12-22 (D290) with the same refusal |
 | `privacy.attachments.ffmpeg_path` | path or `none`, default unset | application | replace | restricted. Unset, kyubi looks for `ffmpeg` on `PATH` when an image needs it (HEIC or AVIF, [D51](architecture.md#decision-records)) and uses it only after the user approves its full path once; the answer is written here, a path or `none`, so it is asked once. Never used for `tor` and `tor-external` accounts until a test shows ffmpeg's whitelists stop all network access ([Q107](open-questions.md#settled-by-a-test-or-prototype)). ffmpeg's egress inventory row is 48 ([privacy-and-security.md](privacy-and-security.md#the-inventory)). Registered 2026-12-12 as text: a path, `none`, or empty for unset, the default; not applied yet: `kyubi-media` can run the ffmpeg it names, but the account actor gives it none until the re-encode is built (AT-22 and AT-23 change first for [D85](architecture.md#decision-records)) and [Q300](open-questions.md#for-the-user) is answered ([TODO.md](../TODO.md), "HEIC and AVIF through the user's ffmpeg") |
-| `privacy.media.autoload` | `never`, **`joined`**, `all` | room | replace | ordered; also limited by `m.media_preview_config`. Registered 2026-12-16 and read for every avatar; a message's media is not shown yet |
+| `privacy.media.autoload` | `all`, **`joined`**, `never` | room | replace | ordered; also limited by `m.media_preview_config`. Registered 2026-12-16 and read for every avatar; a message's media is not shown yet |
 | `privacy.media.autoload_other_servers` | `false`, **`true`** | room | replace | ordered; `false` holds back what another server than the account's own hosts until it is clicked ([D78](architecture.md#decision-records), Q160). Registered 2026-12-16 |
-| `privacy.media.check_own` | `never`, **`downloaded`**, `fetch` | room | replace | ordered; whether kyubi looks for metadata in the files the account sent, and whether it downloads its pictures for that, once each and slowly ([D581](architecture.md#decision-records), [Q870](open-questions.md#for-the-user)). Read by the account actor for each file that is drawn. Registered 2026-12-23 |
+| `privacy.media.check_own` | `fetch`, **`downloaded`**, `never` | room | replace | ordered; whether kyubi looks for metadata in the files the account sent, and whether it downloads its pictures for that, once each and slowly ([D581](architecture.md#decision-records), [Q870](open-questions.md#for-the-user)). Read by the account actor for each file that is drawn. Registered 2026-12-23 |
 | `privacy.media.mark_exposed` | **`false`**, `true` | room | replace | ordered; marks messages whose file gives something away, where the account may delete other people's messages ([D582](architecture.md#decision-records)). Registered 2026-12-23 |
 | `privacy.receipts.public` | **`false`**, `true` | room | replace | ordered |
 | `privacy.typing.send` | **`false`**, `true` | room | replace | ordered |
@@ -1272,7 +1283,7 @@ security-ordered, with the safe end first.
 | `notifications.quiet_whole_days` | set of weekdays, default none | room | replace | days that are quiet from midnight to midnight |
 | `notifications.badge` | **`number`**, `dot`, `off` | application | replace | [D830](architecture.md#decision-records): what kyubi's icon in the taskbar or the dock shows of the unread messages that notify. On Linux `dot` shows the number, since the docks draw no dot (D832) |
 | `notifications.badge_profiles` | **`active`**, `shown` | application | replace | [D830](architecture.md#decision-records): whether the badge and the window's title count every profile whose accounts run, or only the one the window shows |
-| `notifications.flash` | **`brief`**, `until-opened`, `off` | application | replace | [D831](architecture.md#decision-records): how the icon asks for attention when a notification is shown and no window of kyubi is active |
+| `notifications.flash` | `until-opened`, **`brief`**, `off` | application | replace | [D831](architecture.md#decision-records): how the icon asks for attention when a notification is shown and no window of kyubi is active |
 | `notifications.sound` | sound name or `none` | room | replace | |
 | `notifications.level` | `all`, **`mentions`**, `quiet`, `mute` | room | replace | [D500](architecture.md#decision-records): which messages notify, and which leave a mark; sealed for a room or a space. `mute` for an account mutes the account, direct messages included ([D504](architecture.md#decision-records)) |
 | `notifications.direct_level` | **`all`**, `mentions`, `quiet`, `mute`, `same` | account | replace | [D500](architecture.md#decision-records): the level of direct messages, except in a muted account; `same` follows `notifications.level` |
@@ -1285,7 +1296,7 @@ security-ordered, with the safe end first.
 | `timeline.group_window_minutes` | integer, bounded | room | replace | |
 | `composer.send_key` | **`enter`**, `ctrl-enter` | room | replace | |
 | `composer.markdown` | **`true`**, `false` | room | replace | |
-| `composer.confirm_send` | **`never`**, `first-in-session`, `always` | room | replace | |
+| `composer.confirm_send` | `always`, `first-in-session`, **`never`** | room | replace | |
 | `composer.read_only` | `true`, **`false`** | room | replace | ordered `true` ⊑ `false`; nothing others would see is done there as this account ([D350](architecture.md#decision-records)) |
 | `composer.paste_check` | `other-account`, **`other-profile`**, `never` | room | replace | ordered `other-account` ⊑ `other-profile` ⊑ `never`; which pastes of text copied as another account ask first ([D351](architecture.md#decision-records)) |
 | `composer.long_messages.send_as_file` | `automatic`, **`ask`**, `off` | room | replace | whether a long message goes as a file ([D670](architecture.md#decision-records)); built 2026-12-23 |
@@ -1324,7 +1335,7 @@ security-ordered, with the safe end first.
 | `threads.open_in` | **`split`**, `tab` | profile | replace | a module's own setting, under its `<id>.` prefix. `split` opens a thread in its timeline's thread place, a tab group beside the timeline: another one the centre has, or a new one when it has none ([D615](architecture.md#decision-records)); `tab` opens it as a tab in the timeline's own tab group ([ui-and-keyboard.md](ui-and-keyboard.md)). There is no `replace` value, which would put the thread in the timeline's place and take away the timeline whose thread place [D17](architecture.md#decision-records) keeps |
 | `threads.tab_replaces` | **`true`**, `false` | profile | replace | with `threads.open_in = "tab"`: whether a thread takes the place of its timeline's earlier thread tab (`true`) or opens as another tab ([D60](architecture.md#decision-records); the core's `open_thread_tab`, LT-43) |
 | `threads.subscriptions` | **`true`**, `false` | account | replace | use thread subscriptions (MSC4306, MSC4308) where the homeserver advertises `org.matrix.msc4306`; on by default ([D49](architecture.md#decision-records)). Read when an account's client is built, so a change applies at its next start ([features-and-mscs.md](features-and-mscs.md#threads)) |
-| `threads.notify` | **`subscribed`**, `all`, `mentions` | room | replace | which thread replies may notify: the core's `ThreadNotify` (TH-8, [verification.md](verification.md#27-thread-rules)). No desktop notification path exists yet ([TODO.md](../TODO.md), the threads module) |
+| `threads.notify` | `all`, **`subscribed`**, `mentions` | room | replace | which thread replies may notify: the core's `ThreadNotify` (TH-8, [verification.md](verification.md#27-thread-rules)). No desktop notification path exists yet ([TODO.md](../TODO.md), the threads module) |
 | `application.start_profile` | **`last`**, `ask`, or a profile's name | application | replace | which profile launch activates ([D241](architecture.md#decision-records)) |
 | `profile.label` | text, default empty | profile | replace | what the switcher calls the profile; empty shows its name (D241) |
 | `window.restore_layout` | **`true`**, `false` | profile | replace | |

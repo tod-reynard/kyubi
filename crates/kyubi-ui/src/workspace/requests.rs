@@ -39,7 +39,6 @@ use super::Workspace;
 use super::acting::{Target, Wanted, counted};
 use super::labels::level_of;
 use super::members::actions::OpenRequests;
-use super::navigator_view::id_tip;
 use super::notifier::do_not_disturb;
 use super::status::StatusLine;
 use crate::a11y::{self, Pressable as _};
@@ -314,7 +313,7 @@ impl Workspace {
                 .role(Role::Button)
                 .aria_label(label.clone())
                 .pressable(id, a11y::click_handler(Some(p), Box::new(OpenRequests)))
-                .tooltip(id_tip(label, &[]))
+                .tooltip(self.id_tip(label, &[]))
                 .cursor_pointer()
                 .flex_none()
                 .px(scaled(7.))

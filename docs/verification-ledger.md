@@ -69975,6 +69975,131 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Human help**: none.
 
+### 2026-12-23, Message times, verified
+
+- **Component and properties**:
+  [140. Message times](verification.md#140-message-times), TI-1 to TI-13
+  ([D701](architecture.md#decision-records)), in
+  `kyubi-core::message_times`, against the spec frozen for the third
+  time in `3b308fd`. The body of `row_times` and the proofs of the
+  thirteen open lemmas are verified.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, `high`, as the verus-specifier,
+    frozen in `b21cba11`, revised in `d4fb86a5` after the first audit,
+    and given one more trigger in `3b308fd`.
+  - Audits: two, `claude-fable-5-2`, `high`, as the verus-auditor.
+  - Proof: `claude-opus-5-6` as the verus-prover, a subagent of its own
+    (Claude Code harness, cloud container). No switch of model.
+  - Escalation: one, to the specifier, for the triggers of one
+    quantifier of `spec_believed`, accepted (*Spec review*).
+
+- **Size**: `message_times.rs` has 2,808 lines without blank and comment
+  lines, 1,922 more than the frozen spec. Of those about 310 are exec
+  (the body and eleven private functions, with their contracts and
+  hints), 226 are 23 private specification functions, and 1,375 are
+  proof: 31 private lemmas and the bodies of the thirteen lemmas that
+  were open, 461 of them the values written a second time for
+  `compute_only`. Counted by a script over the formatted source.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  module was proved outside the crate with the release's `verus` binary,
+  about 3 s a run. The failed runs that taught something:
+  - `lemma_believed_by_one_above`: the encoding, below.
+  - `row_times` ran out of its rlimit with the loops and the literal
+    clauses in one function. The loops are now in `answers`, whose
+    contract is the rule alone, and the clauses in four lemmas.
+  - The clause on two servers who wrote one after the other failed after
+    the lemma that states it: its trigger names both of its conclusions,
+    and the solver looks at one of them at a time. The lemma names the
+    two hypotheses instead.
+  - The clause with three servers took 84,038 instantiations and 26
+    million units, by a trigger on three rows. On `spec_claims` of the
+    three rows it takes 1.4 million.
+  - `lemma_ti10_an_undrawn_row_may_go` ran out of its rlimit in one
+    piece and is three lemmas.
+
+  The costliest function is `answers`, at 5.1 to 5.3 million units with
+  six seeds. A scripted trim took out about twenty hints.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,185 verified, 0 errors.
+  - `cargo clippy -p kyubi-core --all-targets -- -D warnings`, rustdoc
+    with warnings denied and verusfmt's check passed;
+    `scripts/verus-api-check.py`: 0 findings in 727 files. The crate has
+    no test of this module.
+
+- **Exec bugs a failed proof exposed**: none; no run of a body failed by
+  a wrong answer.
+
+- **Second statements**: those section 140 lists for each property;
+  TI-11 has none of its own.
+
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan is 41 misreadings of the rule, each caught by a clause or a lemma
+  in its own check, a Python model of the rule, and slips of the body.
+
+- **Second check**: none yet; the `TODO.md` item "The tests of message
+  times" stays open. Before the freeze the specifier's Python model
+  agreed with a linear way to compute the rule on 660,000 random lists.
+  The prover ran the compiled `row_times` against that model on 400,000
+  random lists of up to twelve rows: no answer differed, and 400,000
+  rows took a tenth of a second with reading and printing. Neither
+  script is committed.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a recursive specification function with
+  an existential over its own call, as in the layout tree's chain of
+  arrangements. In the second case of `spec_believed` the only trigger
+  is `spec_believed(rows, now, k)`. Verus writes that call inside the
+  body as another function, with fuel, and no term outside the body
+  gives the solver that function at a chosen `k`. So a known witness is
+  never tried. A function of four lines with the same shape fails in the
+  same way. What was tried:
+  - on the lemma, the witness and all its conjuncts asserted, and
+    `reveal_with_fuel` with 2;
+  - on the small function, `reveal_with_fuel` with 3, `by (compute)`,
+    which unfolds without end, and `by (nonlinear_arith)`, for another
+    solver context.
+
+  With `--smt-option smt.mbqi=true`, which looks for instances without
+  triggers, the lemma verified as it stood, so it followed from the
+  frozen text. The gate does not set that option. The answer was a
+  second trigger, on a term that is no recursive call.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: two audits. The first led to the revision: servers
+  instead of people; `now` instead of a flag for a capped time; one
+  agreeing server is enough in a list of three or more; a message known
+  to have arrived within five minutes is never late (TI-12). The second
+  had no finding that needed a change. The prover changed no
+  specification function, `requires` or `ensures`. It asked the
+  specifier for a second trigger in the second case of `spec_believed`,
+  `spec_well_before(rows[k], rows[at])` beside the one it had. The
+  specifier accepted it: it changes no meaning and starts no matching
+  loop, and the module's cost goes from 19.36 to 19.38 million units. It
+  found no proof that leaves the text alone. With it the module verifies
+  with six seeds: 74 verified, 0 errors.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 140 lists under *Not proved*.
+
+- **Notes**: `row_times` makes four passes over the rows, up, down, up
+  and down, each with a fixed amount of work a row, and allocates two
+  lists of the rows' length, so it is linear in the rows. The lemmas in
+  values are worked out by `compute_only` on private functions that are
+  proved to agree with the rule, since the rule itself quantifies. TI-8,
+  TI-10 and TI-13 share one lemma: a list whose counting messages stand
+  in another in the same order, with no other between them.
+
 ### 2026-12-25, Message times (when a message came in), not verified
 
 - **Component and properties**: an addition to
@@ -70063,3 +70188,190 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   section 140 lists under *Not proved*.
 
 - **Notes**: no caller exists yet; it is planned for the same feature.
+
+### 2026-12-25, Message times (when a message came in), verified
+
+- **Component and properties**:
+  [140. Message times](verification.md#140-message-times), TI-14 to
+  TI-24, all proved: the four bodies of `kyubi-core::message_arrivals`,
+  against the spec frozen the same day (the entry above). The spec is
+  unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: the audit (D89): `claude-fable-5-2`, `high`, the
+  verus-auditor, a subagent. The bodies and their proof:
+  `claude-opus-5-6`, the session that builds the feature and launched
+  both, and not the verus-prover, since the proof is small. It had read
+  the frozen module and the specifier's report, and not the copy with
+  bodies.
+
+- **Size**: 112 lines of bodies with their invariants and proof blocks,
+  and 135 lines for one specification function and two lemmas, without
+  blank and comment lines, counted by a script over the change.
+
+- **Effort**: one session. The proof went through on its first run
+  against the solver. One run before it was refused, since `vstd` has no
+  specification of `u64::abs_diff`. The module alone: 44 verified, 0
+  errors, in 6 seconds; so with three more random seeds. Two lines were
+  then written in the form clippy asks for, and it was proved again with
+  the same result.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above.
+
+- **Mutants**: none run; the slips and misreadings of the entry above
+  wait for the independent pass (D84, in `TODO.md`).
+
+- **Second check**: none yet; the `TODO.md` item "The tests of message
+  times".
+
+- **Human help**: none.
+
+- **Unsupported features met**: `u64::abs_diff`; two cases say it.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit found nothing wrong in the four contracts,
+  and two gaps in what section 140 asked of the shell: a connection that
+  another sync keeps alive over restarts of the room list's, and answers
+  lost to a reader that is too slow. Both are closed there, by what the
+  shell gives. It also asked about a clock that is always wrong, which
+  D709 and *Not proved* now name.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 140 lists under *Not proved*.
+
+- **Notes**: none.
+
+### 2026-12-26, User colours (which groups are dimmed), verified
+
+- **Component and properties**:
+  [42. User colours](verification.md#42-user-colours), UC-12 and UC-14
+  amended for [D414](architecture.md#decision-records): `focus_frame` in
+  `kyubi-core::identity` loses the arguments for the theme's contrast
+  and for whether the centre has the focus. `dim` dims every group of
+  the centre that has not the focus. Proved before, on 2026-12-23.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and the body,
+  `claude-opus-5-6` (Claude Code harness, at a reasoning-effort setting
+  of 8), in the session that wrote D414 and the shell. No
+  verus-specifier and no verus-prover took part: the change only takes
+  cases away.
+
+- **Size**: about 40 lines fewer in `identity.rs`; no proof line.
+
+- **Effort**: two runs, one for each step the owner asked for, neither
+  failed. The module alone: 71 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the last clause of `focus_frame`, the answer by
+  the setting for every group, as before.
+
+- **Mutants**: none run. The planned ones of 2026-12-23 stand but for
+  (1), (2), (5) and (8), which are about cases that are gone or now the
+  rule.
+
+- **Second check**: `the_frame_of_every_case` in `kyubi-ui`'s
+  `tests/core/identity_colours.rs`, by the author of the change. One by
+  neither Verus role is owed (D77, in `TODO.md`).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the `verus-auditor` (`claude-fable-5-2`), a subagent,
+  twice on 2026-12-26, after each step: one finding, on a row of the
+  table of shell tests that still named the theme's contrast, mended. It
+  compared the clauses of the other four settings with those proved
+  before and found them unchanged. The owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell passes and how strongly it dims.
+
+- **Notes**: none.
+
+### 2026-12-26, Where a completed word ends, verified
+
+- **Component and properties**:
+  [108. Completion, the emoji grid and stored drafts](verification.md#108-completion-the-emoji-grid-and-stored-drafts),
+  CM-14, a new property for D413 in `kyubi-core::completion`: `word_end`
+  with `breaks`, `joins` and `ceiling_of`; and CM-7 amended, which now
+  puts no space before a `=`. CM-1 to CM-6 and CM-8 to CM-13 are
+  unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and the proof,
+  `claude-opus-5-6` (Claude Code harness, at a reasoning-effort setting
+  of 8), in the session that wrote D413 and the shell. No
+  verus-specifier and no verus-prover took part, so one author wrote
+  design, specification, body and proof.
+
+- **Size**: about 400 added lines of `completion.rs`, comments and
+  values included.
+
+- **Effort**: one session. Failed runs: two for a trigger that a fact
+  about every place before the end lacked, stated with `assert forall`
+  since; and one for the lemma of a letter that goes with its word,
+  which left out that an emoji's word also gives back its last joints.
+  The module alone: 138 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses on `word_end`, of what is
+  never replaced and of ending between two characters;
+  `lemma_cm14_in_values`; `lemma_cm14_of_a_short_code`;
+  `lemma_cm14_beside_a_mention`;
+  `lemma_cm14_a_letter_goes_with_its_word`; for the `=` of CM-7 its
+  clause.
+
+- **Mutants**: run on 2026-12-26 by the author, and each rejected: a
+  word gives back no joints; the no-break space's first byte ends no
+  word; the colon that closes a short code stays; a comma is of the
+  word; the word goes on through a mention; the end is always the caret.
+
+- **Second check**: `kyubi-ui`'s view test
+  `an_entry_replaces_the_whole_word`, by the author of the spec. One by
+  neither Verus role is owed (D77, in `TODO.md`).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the `verus-auditor` (`claude-fable-5-2`), a subagent,
+  on 2026-12-26, seven findings. Three changed the specification: a
+  no-break space and guillemets were taken for letters, so an entry took
+  the word behind them too; a flag's name completed before its `=` got a
+  space that took its value away; and an emoji's word gave back a `-` or
+  `_` even where the closing colon stood behind it. One asked for more
+  cases in values, which are there. The rest are readings, now named in
+  section 108: other scripts' punctuation and joiners, writing without
+  spaces, and `/` and `=` inside a user ID. The amended specification
+  was not audited again. The owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell gives the start and the caret of
+  the draft the menu was drawn for, and that one `undo` takes back the
+  mention and its space, which the text field keeps as two steps.
+
+- **Notes**: none.

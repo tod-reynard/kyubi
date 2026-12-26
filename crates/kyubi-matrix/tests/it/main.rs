@@ -17,6 +17,8 @@ mod account_state;
 mod actor_timelines;
 #[path = "../adding.rs"]
 mod adding;
+#[path = "../arrivals.rs"]
+mod arrivals;
 #[path = "../attachments.rs"]
 mod attachments;
 #[path = "../avatars.rs"]

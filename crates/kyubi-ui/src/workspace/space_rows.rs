@@ -23,7 +23,7 @@ use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::spaces::{JoinRule, Membership, SpaceChild};
 
 use super::identity::Element;
-use super::navigator_view::{id_line, id_tip};
+use super::navigator_view::id_line;
 use super::questions::module_action;
 use super::space_browser::{actions, core_membership, way_of};
 use super::{PanelKind, Workspace};
@@ -207,9 +207,10 @@ impl Workspace {
                     .flex_row()
                     .items_center()
                     .gap(scaled(9.))
-                    .children(room.zip(face).map(|(room, face)| {
-                        self.room_avatar(account, room, face, name, 24., Element::TitleBarAvatar)
-                    }))
+                    .children(
+                        room.zip(face)
+                            .map(|(room, face)| self.room_face(account, room, face, name, 24.)),
+                    )
                     .child(
                         div()
                             .debug_selector(|| format!("sbheader-{p}-name"))
@@ -238,8 +239,8 @@ impl Workspace {
                                 .flex_row()
                                 .items_center()
                                 .gap(scaled(6.))
-                                .tooltip(id_tip(format!("Browsed as {short}"), own.as_slice()))
-                                .child(self.account_avatar(account, 18., Element::TitleBarAvatar))
+                                .tooltip(self.id_tip(format!("Browsed as {short}"), own.as_slice()))
+                                .child(self.account_face(account, 18.))
                                 .child(
                                     id_line(
                                         short.clone(),
@@ -403,7 +404,7 @@ impl Workspace {
             .when(row.selected, |d| d.bg(t.selection))
             .when(!row.selected, |d| d.hover(|d| d.bg(t.hover)))
             .child(fold)
-            .child(self.room_avatar(account, c.room, face, &c.name, 28., Element::RoomListAvatar))
+            .child(self.room_face(account, c.room, face, &c.name, 28.))
             .child(
                 div()
                     .flex_1()

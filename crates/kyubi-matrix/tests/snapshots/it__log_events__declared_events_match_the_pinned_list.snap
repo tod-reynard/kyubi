@@ -51,6 +51,7 @@ account.thread_subscription info subscribed:boolean
 account.thread_failed warn command:string,reason:string
 account.threads_paged debug|warn ok:boolean,end:boolean
 account.thread_memory info written:boolean
+account.arrivals.not_kept warn written:boolean
 account.drafts_read info read:boolean
 account.drafts_written debug|warn written:boolean
 account.mentionable_read debug|warn ok:boolean,full:boolean

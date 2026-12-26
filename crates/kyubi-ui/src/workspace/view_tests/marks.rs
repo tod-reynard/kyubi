@@ -13,7 +13,7 @@ use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
 use kyubi_core::thread_rules::{RoomBadge, Subscription, UnreadCounts};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadInfo, ThreadKey};
-use kyubi_settings::groups::FocusBorder;
+use kyubi_settings::groups::FocusMark;
 
 use super::super::{Workspace, node_name};
 use super::click;
@@ -76,9 +76,9 @@ fn a_dock_s_button_shows_and_hides_it_at_any_width(cx: &mut TestAppContext) {
     assert!(gave_way, "a window was too small for the dock");
 }
 
-/// `dim` lays a veil over the panels beside the focused one, and over none
-/// while the focus is in a dock; `off` draws nothing. A high-contrast theme
-/// has a frame for `dim`, and no veil (D493).
+/// `dim` lays a veil over the panels beside the focused one, and over every
+/// one while the focus is in a dock, a lone one too; `off` draws nothing. A
+/// high-contrast theme changes none of it (D493, D414).
 #[gpui::test]
 fn the_other_panels_are_dimmed(cx: &mut TestAppContext) {
     let (handle, _) = hearing();
@@ -86,16 +86,15 @@ fn the_other_panels_are_dimmed(cx: &mut TestAppContext) {
     open(&workspace, cx, 1, OpenKind::Target);
     let beside = OpenKind::Beside(Axis::Horizontal, Side::After);
     open(&workspace, cx, 2, beside);
-    let veils = |cx: &mut VisualTestContext, border: FocusBorder, high: bool| {
+    let veils = |cx: &mut VisualTestContext, border: FocusMark, high: bool| {
         let (focus, groups) = workspace.update(cx, |ws, cx| {
-            ws.focus_border = border;
+            ws.focus_mark = border;
             ws.tokens.high_contrast = high;
             cx.notify();
             let centre = ws.layout.reading_order(Region::Centre);
             (ws.layout.focus(), centre)
         });
         draw(cx);
-        assert_eq!(groups.len(), 2, "the centre is split");
         let mut veiled = |id| drawn(cx, format!("group-{}-veil", node_name(id)));
         let veiled: Vec<_> = groups.iter().copied().filter(|id| veiled(*id)).collect();
         assert!(!veiled.contains(&focus), "never the focused one");
@@ -104,16 +103,39 @@ fn the_other_panels_are_dimmed(cx: &mut TestAppContext) {
         });
         (veiled.len(), framed)
     };
-    assert_eq!(veils(cx, FocusBorder::Dim, false), (1, false));
-    assert_eq!(veils(cx, FocusBorder::Dim, true), (0, true));
-    assert_eq!(veils(cx, FocusBorder::Off, false), (0, false));
-    assert_eq!(veils(cx, FocusBorder::Off, true), (0, false));
-    assert_eq!(veils(cx, FocusBorder::Accent, false), (0, true));
+    assert_eq!(veils(cx, FocusMark::Dim, false), (1, false));
+    assert_eq!(veils(cx, FocusMark::Dim, true), (1, false));
+    assert_eq!(veils(cx, FocusMark::Off, false), (0, false));
+    assert_eq!(veils(cx, FocusMark::Off, true), (0, false));
+    assert_eq!(veils(cx, FocusMark::Accent, false), (0, true));
     cx.dispatch_action(actions::FocusDock {
         side: actions::Side::Left,
     });
     draw(cx);
-    assert_eq!(veils(cx, FocusBorder::Dim, false), (0, false));
+    assert_eq!(veils(cx, FocusMark::Dim, false), (2, false));
+    assert_eq!(veils(cx, FocusMark::Off, false), (0, false));
+}
+
+/// The one panel of a centre that is not split is dimmed while the focus is
+/// in a dock, and not once it has the focus.
+#[gpui::test]
+fn a_lone_panel_is_dimmed_from_a_dock(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    open(&workspace, cx, 1, OpenKind::Target);
+    let group = workspace.update(cx, |ws, cx| {
+        ws.focus_mark = FocusMark::Dim;
+        cx.notify();
+        ws.layout.focus()
+    });
+    let veil = format!("group-{}-veil", node_name(group));
+    draw(cx);
+    assert!(!drawn(cx, veil.clone()), "the focused one");
+    cx.dispatch_action(actions::FocusDock {
+        side: actions::Side::Left,
+    });
+    draw(cx);
+    assert!(drawn(cx, veil), "the focus is in the navigator");
 }
 
 /// A press on a veiled panel reaches what is under the veil.
@@ -126,7 +148,7 @@ fn a_dimmed_panel_takes_the_press(cx: &mut TestAppContext) {
     let beside = OpenKind::Beside(Axis::Horizontal, Side::After);
     open(&workspace, cx, 2, beside);
     workspace.update(cx, |ws, cx| {
-        ws.focus_border = FocusBorder::Dim;
+        ws.focus_mark = FocusMark::Dim;
         cx.notify();
     });
     draw(cx);

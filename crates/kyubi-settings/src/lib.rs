@@ -40,8 +40,8 @@ pub mod yaml;
 
 pub use kyubi_settings_macros::{SafeOrder, Setting};
 pub use registry::{
-    Deprecation, Effect, GroupRef, MergeKind, Registry, RegistryError, SafeOrder, SafeOrderDecl,
-    Scope, Setting, SettingGroup, SettingMeta, Storage, SyncMode, Tag, ValueError,
+    Deprecation, Effect, GroupRef, MergeKind, RENAMED, Registry, RegistryError, SafeOrder,
+    SafeOrderDecl, Scope, Setting, SettingGroup, SettingMeta, Storage, SyncMode, Tag, ValueError,
 };
 
 use vstd::prelude::*;

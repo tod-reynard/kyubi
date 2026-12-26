@@ -30,7 +30,7 @@ const LONGEST: usize = 128;
 const MARKS: &str = "([{<\"'*_~|>";
 
 /// The characters before which a completion gets no space.
-const CLOSERS: &str = " \t\n\r)]}>\"',.;:!?*_~|`-/";
+const CLOSERS: &str = " \t\n\r)]}>\"',.;:!?*_~|`-/=";
 
 fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r')
@@ -691,7 +691,7 @@ fn a_space_unless_one_or_a_closer_stands_there() {
             }
         }
     }
-    assert_eq!(without, 23, "four kinds of white space and nineteen marks");
+    assert_eq!(without, 24, "four kinds of white space and twenty marks");
     assert!(space_after(b"", 0));
     assert!(space_after(b"", 1));
 }

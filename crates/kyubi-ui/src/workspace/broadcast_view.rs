@@ -474,7 +474,7 @@ impl Workspace {
             .rooms
             .iter()
             .find(|e| e.room == room)?;
-        Some(self.held_room_avatar(account, entry.face, name, 18., Element::OnScreenAvatar))
+        Some(self.held_room_face(account, entry.face, name, 18.))
     }
 
     /// What the ticked rooms come to, what to know of it, and the buttons.

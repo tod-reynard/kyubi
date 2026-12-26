@@ -12,12 +12,13 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 use kyubi_core::layout::{NodeId, OpenKind, PanelId, Region};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 use kyubi_matrix::storage::AcctId;
 
+use super::super::switcher::Destination;
 use super::super::{PanelKind, SettingsOf, Workspace};
 use super::{Joined, workspace, workspace_of};
 use crate::actions;
@@ -339,6 +340,47 @@ fn the_selected_entry_opens_under_its_own_account(cx: &mut TestAppContext) {
         status.as_deref(),
         Some("Refused: that entry is no longer listed")
     );
+}
+
+/// In a narrow panel the account beside a place gives way before the
+/// place's name does, and keeps its swatch and a start.
+#[gpui::test]
+fn an_account_gives_way_to_a_place_s_name(cx: &mut TestAppContext) {
+    let handle = || -> Arc<dyn AccountHandle> {
+        Arc::new(Counting {
+            acct: AcctId::new_random(),
+            commands: Arc::default(),
+        })
+    };
+    let (workspace, cx) = workspace_of(cx, vec![handle(), handle()]);
+    workspace.update(cx, |ws, _| {
+        ws.accounts[0].marker.tag = Some("the account of the allotment club".to_owned());
+        ws.accounts[0].rooms[0].name = "Tools and seeds".to_owned();
+    });
+    cx.dispatch_action(actions::NewTab);
+    let place = Destination::Room(0, RoomKey(1)).name();
+    let mut widths = |window: f32| {
+        cx.simulate_resize(size(px(window), px(700.)));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let mut of = |part: &str| {
+            let name = format!("place-{place}-{part}").leak();
+            cx.debug_bounds(name).expect("the room is listed")
+        };
+        let (name, account) = (of("name"), of("account"));
+        assert!(name.right() <= account.left(), "at {window}");
+        assert!(account.right() <= px(window), "at {window}");
+        (name.size.width, account.size.width)
+    };
+    let (name, account) = widths(1600.);
+    let mut narrowed = false;
+    for window in [900., 700., 600., 500., 420.] {
+        let now = widths(window);
+        assert!(now.1 >= px(56.), "the account keeps a start at {window}");
+        assert!(now.0 == name || now.1 <= px(57.), "{now:?} at {window}");
+        narrowed |= now.0 == name && now.1 < account;
+    }
+    assert!(narrowed, "the account gave way and the name did not");
 }
 
 /// A new-tab panel brought back by `workspace::ReopenClosed` has its

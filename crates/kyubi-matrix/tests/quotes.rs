@@ -49,10 +49,10 @@ const OLD: &str = "$old:hs.test";
 /// Answers given in order: to the room list's connection of the sliding
 /// sync, where null is a failure, or to requests for one event.
 #[derive(Clone, Default)]
-struct Queue(Arc<Mutex<VecDeque<Value>>>);
+pub(crate) struct Queue(Arc<Mutex<VecDeque<Value>>>);
 
 impl Queue {
-    fn push(&self, answer: Value) {
+    pub(crate) fn push(&self, answer: Value) {
         self.0.lock().expect("the queue").push_back(answer);
     }
 
@@ -102,7 +102,7 @@ fn event(id: &str, sender: &str, time: u64, kind: &str, content: &Value) -> Valu
     })
 }
 
-fn text(id: &str, sender: &str, body: &str) -> Value {
+pub(crate) fn text(id: &str, sender: &str, body: &str) -> Value {
     let content = json!({ "msgtype": "m.text", "body": body });
     event(id, sender, 1_000, "m.room.message", &content)
 }
@@ -142,7 +142,7 @@ fn deletion(id: &str, of: &str) -> Value {
 
 /// A sync answer with `events` in the room, after a gap where `gap` names
 /// the token before them.
-fn sync(events: &[Value], gap: Option<&str>) -> Value {
+pub(crate) fn sync(events: &[Value], gap: Option<&str>) -> Value {
     json!({
         "pos": "1",
         "lists": { "all_rooms": { "count": 1 } },

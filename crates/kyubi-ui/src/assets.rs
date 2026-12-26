@@ -179,6 +179,9 @@ icons! {
     Pencil => "lucide/pencil",
     /// A clock face: a message being sent (D138).
     Clock => "lucide/clock",
+    /// A clock with an arrow that turns back: a message that arrived late
+    /// (D701).
+    Late => "lucide/history",
     /// A gear: the settings.
     Settings => "lucide/settings",
     /// A check mark: a ticked box.

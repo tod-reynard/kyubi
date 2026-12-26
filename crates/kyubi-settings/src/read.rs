@@ -689,7 +689,7 @@ impl Reader<'_, '_> {
             let mut hit = None;
             for i in 1..=segments.len() {
                 let candidate = segments.get(..i).map_or_default(|s| s.join("."));
-                if let Some(meta) = self.registry.get(&candidate) {
+                if let Some(meta) = self.registry.named(&candidate) {
                     hit = Some((meta, i));
                     break;
                 }

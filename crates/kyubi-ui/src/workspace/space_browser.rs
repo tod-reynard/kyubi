@@ -867,10 +867,7 @@ impl Workspace {
             _ => None,
         };
         let Some((account, space)) = target else {
-            self.refuse(
-                "Refused: choose a space tab in the navigator, or a subspace in a space browser",
-                cx,
-            );
+            self.refuse("Refused: choose a space in the room list first", cx);
             return Err(HostError::NothingSelected);
         };
         self.open_browser(panel, account, space, window, cx)
@@ -1184,7 +1181,7 @@ impl Workspace {
             return Err(HostError::NotHere);
         };
         let Some(selected) = ui.selected() else {
-            self.refuse("Refused: no room selected", cx);
+            self.refuse("Refused: select a room first", cx);
             return Err(HostError::NothingSelected);
         };
         // What `Expand` does on the row is the core's answer (SH-13).
@@ -1241,7 +1238,7 @@ impl Workspace {
             return Err(HostError::NotHere);
         };
         let Some(selected) = ui.selected() else {
-            self.refuse("Refused: no room selected", cx);
+            self.refuse("Refused: select a room first", cx);
             return Err(HostError::NothingSelected);
         };
         // What `Collapse` on the row drops, and whether the selection
@@ -1395,11 +1392,11 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> bool {
         let PanelKind::SpaceBrowser(context) = self.panel_kind(self.layout.focused_panel()) else {
-            self.refuse("Refused: the focused panel is no space browser", cx);
+            self.refuse("Refused: go to a space's list of rooms first", cx);
             return false;
         };
         let Some(leaving) = self.browsers.get(&context).map(|ui| ui.leave.is_some()) else {
-            self.refuse("Refused: the focused panel is no space browser", cx);
+            self.refuse("Refused: go to a space's list of rooms first", cx);
             return false;
         };
         if leaving {
@@ -1440,7 +1437,7 @@ impl Workspace {
     /// as `j` and `k` move through its rooms. It chooses nothing.
     pub(super) fn browser_select_leave_room(&mut self, room: u64, cx: &mut Context<'_, Self>) {
         let PanelKind::SpaceBrowser(context) = self.panel_kind(self.layout.focused_panel()) else {
-            self.refuse("Refused: the focused panel is no space browser", cx);
+            self.refuse("Refused: go to a space's list of rooms first", cx);
             return;
         };
         let at = self.browsers.get(&context).and_then(|ui| {
@@ -1516,7 +1513,7 @@ impl Workspace {
             }
             // The core answers `NothingSelected` exactly when no row is.
             (OpenAnswer::NothingSelected, _) | (_, None) => {
-                self.refuse("Refused: no room selected", cx);
+                self.refuse("Refused: select a room first", cx);
                 Err(HostError::NothingSelected)
             }
         }
@@ -1543,7 +1540,7 @@ impl Workspace {
             }
             // The core answers `NothingSelected` exactly when no row is.
             (JoinAnswer::NothingSelected, _) | (_, None) => {
-                self.refuse("Refused: no room selected", cx);
+                self.refuse("Refused: select a room first", cx);
                 Err(HostError::NothingSelected)
             }
         }
@@ -1707,7 +1704,7 @@ impl Workspace {
             .get(&context)
             .and_then(|ui| ui.selected().map(|s| (ui.account, s.child.room, s.list)))
         else {
-            self.refuse("Refused: no room selected", cx);
+            self.refuse("Refused: select a room first", cx);
             return Err(HostError::NothingSelected);
         };
         let Some(model) = self.accounts.get(account) else {

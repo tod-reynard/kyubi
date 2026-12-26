@@ -95,11 +95,11 @@ pub enum OpenIn {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Notify {
+    /// Replies in every thread.
+    All,
     /// Replies in threads you are subscribed to, and mentions.
     #[default]
     Subscribed,
-    /// Replies in every thread.
-    All,
     /// Mentions alone.
     Mentions,
 }

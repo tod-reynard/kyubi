@@ -24,7 +24,7 @@
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, FontWeight, GlobalElementId, Hsla,
     InspectorElementId, IntoElement, LayoutId, Pixels, Rems, SharedString, StyledText, TextRun,
-    TextSystem, Window, font, point, px,
+    TextStyleRefinement, TextSystem, Window, font, point, px,
 };
 
 use crate::assets::{MONO, SANS};
@@ -222,6 +222,9 @@ pub(crate) struct OnBaseline {
     /// The baseline below the top of the box, or for `None` the baseline
     /// of a line in the text style the text stands in ([`line_baseline`]).
     baseline: Option<Rems>,
+    /// Whether the text is all in the monospace face and may be cut short
+    /// ([`OnBaseline::cut_as_mono`]).
+    mono: bool,
     /// The name the test build records the painted baseline under.
     #[cfg(test)]
     probe: Option<String>,
@@ -239,6 +242,7 @@ pub(crate) fn on_baseline(
     OnBaseline {
         text,
         baseline: Some(baseline),
+        mono: false,
         #[cfg(test)]
         probe: Some(probe()),
     }
@@ -256,6 +260,7 @@ pub(crate) fn on_line_baseline(
     OnBaseline {
         text,
         baseline: None,
+        mono: false,
         #[cfg(test)]
         probe: Some(probe()),
     }
@@ -291,6 +296,16 @@ fn line_baseline(window: &Window) -> Pixels {
 }
 
 impl OnBaseline {
+    /// For a text that is all in the monospace face. GPUI looks for the
+    /// place to cut a line in the face around the text, not the text's own:
+    /// in a narrower one the text seems to fit, gets no ellipsis and loses
+    /// its last characters at the edge (B499). The baseline stays the one
+    /// of the face around it.
+    pub(crate) const fn cut_as_mono(mut self) -> Self {
+        self.mono = true;
+        self
+    }
+
     /// Where GPUI draws the baseline of the laid-out line below the top it
     /// is painted from, as `text_system/line.rs` does: from the shaped
     /// line's own ascent and descent. `None` before layout or for no line.
@@ -330,7 +345,13 @@ impl Element for OnBaseline {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        self.text.request_layout(id, inspector_id, window, cx)
+        let face = self.mono.then(|| TextStyleRefinement {
+            font_family: Some(SharedString::from(MONO)),
+            ..TextStyleRefinement::default()
+        });
+        window.with_text_style(face, |window| {
+            self.text.request_layout(id, inspector_id, window, cx)
+        })
     }
 
     fn prepaint(
@@ -376,7 +397,7 @@ impl Element for OnBaseline {
         if let (Some(probe), Some(drawn)) = (&self.probe, self.drawn_baseline()) {
             let top = self.text.layout().bounds().origin.y;
             let row = device_row(top + drawn, window.scale_factor());
-            probes::record(probe, row);
+            probes::record(probe, row, self.text.layout().text());
         }
         self.text.paint(
             id,
@@ -400,11 +421,20 @@ pub(crate) mod probes {
 
     thread_local! {
         static ROWS: RefCell<HashMap<String, f32>> = RefCell::new(HashMap::new());
+        static TEXTS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
     }
 
-    /// Records the device row `probe`'s baseline was painted on.
-    pub(crate) fn record(probe: &str, row: f32) {
+    /// Records the device row `probe`'s baseline was painted on, and its
+    /// text as it was cut.
+    pub(crate) fn record(probe: &str, row: f32, text: String) {
         ROWS.with(|rows| rows.borrow_mut().insert(probe.to_owned(), row));
+        TEXTS.with(|texts| texts.borrow_mut().insert(probe.to_owned(), text));
+    }
+
+    /// The text last painted for `probe`, with the ellipsis where it was
+    /// cut short.
+    pub(crate) fn text(probe: &str) -> Option<String> {
+        TEXTS.with(|texts| texts.borrow().get(probe).cloned())
     }
 
     /// The device row `probe`'s baseline was last painted on.
@@ -415,5 +445,6 @@ pub(crate) mod probes {
     /// Forgets every recorded row, before a frame is drawn afresh.
     pub(crate) fn clear() {
         ROWS.with(|rows| rows.borrow_mut().clear());
+        TEXTS.with(|texts| texts.borrow_mut().clear());
     }
 }

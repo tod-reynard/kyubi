@@ -388,6 +388,7 @@ impl Kyubi {
                 | AccountEvent::Notification(_)
                 | AccountEvent::ReadUpTo { .. }
                 | AccountEvent::Deleted(_)
+                | AccountEvent::Arrived(_)
                 | AccountEvent::Activity(_)
                 | AccountEvent::Unread(_)
                 | AccountEvent::Looks(_)
