@@ -1105,12 +1105,20 @@ fn unplaced(mark: Mark, at: Option<usize>, Ghost(rows): Ghost<Seq<ReadRow>>) -> 
     }
 }
 
+/// Whether a row is a message to a reader, by what it shows.
+fn is_message(kind: RowKind) -> (is_message: bool)
+    ensures
+        is_message == spec_is_message(kind),
+{
+    selectable(kind) && !matches!(kind, RowKind::Change)
+}
+
 /// Whether a row is a message of somebody else.
 fn counts(row: ReadRow) -> (counts: bool)
     ensures
         counts <==> !row.own && spec_is_message(row.kind),
 {
-    !row.own && selectable(row.kind)
+    !row.own && is_message(row.kind)
 }
 
 /// RR-1. Finds the first new row in one pass, and whether the mark's row is
@@ -1248,7 +1256,7 @@ fn newest_below(rows: &[ReadRow], screen: Screen) -> (below: bool)
         lemma_first(picks, screen.end as int, rows@.len() as int);
     }
     let mut i = screen.end;
-    while i < rows.len() && !selectable(rows[i].kind)
+    while i < rows.len() && !is_message(rows[i].kind)
         invariant
             screen.end <= i,
             forall|j: int|

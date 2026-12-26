@@ -21,7 +21,8 @@
 //! precondition, and none panics.
 use crate::key_pool::RowKind;
 #[cfg(verus_only)]
-use crate::key_pool::spec_selectable;
+use crate::key_pool::{lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn, spec_selectable};
+use std::collections::{BTreeMap, BTreeSet};
 use vstd::prelude::*;
 
 verus! {
@@ -860,8 +861,114 @@ pub fn look(member: bool, room: LookRead, account: LookRead) -> (look: Look)
                 ==> look is Collapsed
         },
 {
-    let _ = (member, room, account);
-    Look::Hidden
+    let drawn = match (room.membership, account.membership) {
+        (Some(drawn), _) | (None, Some(drawn)) => drawn,
+        (None, None) => true,
+    };
+    if member && !drawn {
+        return Look::Hidden;
+    }
+    match (room.look, account.look) {
+        (Some(Some(entry)), _) | (None, Some(Some(entry))) => entry,
+        _ => Look::Collapsed,
+    }
+}
+
+/// Whether nothing is drawn for a row.
+fn absent(row: RunRow) -> (absent: bool)
+    ensures
+        absent == spec_absent(row),
+{
+    matches!(row.stands, Stands::Nothing | Stands::Change(Look::Hidden))
+}
+
+/// Whether a row is a change that folds.
+fn folds(row: RunRow) -> (folds: bool)
+    ensures
+        folds == spec_folds(row),
+{
+    matches!(row.stands, Stands::Change(Look::Collapsed))
+}
+
+/// Whether `open` holds a key.
+fn holds(open: &[u64], key: u64) -> (holds: bool)
+    ensures
+        holds == open@.contains(key),
+{
+    let mut x: usize = 0;
+    while x < open.len()
+        invariant
+            x <= open.len(),
+            forall|y: int| 0 <= y < x ==> #[trigger] open@[y] != key,
+        decreases open.len() - x,
+    {
+        if open[x] == key {
+            return true;
+        }
+        x += 1;
+    }
+    false
+}
+
+/// A run, once its end was looked for.
+#[derive(Clone, Copy)]
+struct Run {
+    /// The place of its first change.
+    head: usize,
+    /// The place of its last change.
+    last: usize,
+    /// How many changes it has.
+    changes: usize,
+    /// Whether a key holds it open.
+    open: bool,
+}
+
+/// Whether `run` is the one that begins with the change at its `head`.
+spec fn spec_is_run(rows: Seq<RunRow>, open: Seq<u64>, run: Run) -> bool {
+    &&& run.head <= run.last < rows.len() && spec_folds(rows[run.head as int])
+    &&& run.head == spec_head(rows, run.head as int, run.head as int)
+    &&& run.last == spec_last(rows, run.head + 1, run.head as int)
+    &&& run.changes == spec_changes(rows, run.head as int, run.last + 1)
+    &&& run.open == spec_is_open(rows, open, run.head as int, run.last as int)
+}
+
+/// Walks on from the first change of a run to its end.
+fn run_from(rows: &[RunRow], open: &[u64], head: usize) -> (run: Run)
+    requires
+        head < rows@.len(),
+        spec_folds(rows@[head as int]),
+        head == spec_head(rows@, head as int, head as int),
+    ensures
+        run.head == head,
+        spec_is_run(rows@, open@, run),
+{
+    let mut run = Run { head, last: head, changes: 1, open: holds(open, rows[head].key) };
+    let mut at = head + 1;
+    proof {
+        reveal_with_fuel(spec_changes, 2);
+    }
+    while at < rows.len() && (folds(rows[at]) || absent(rows[at]))
+        invariant
+            head == run.head,
+            head <= run.last < at <= rows.len(),
+            spec_folds(rows@[head as int]),
+            spec_last(rows@, head + 1, head as int) == spec_last(rows@, at as int, run.last as int),
+            run.changes == spec_changes(rows@, head as int, at as int),
+            run.changes == spec_changes(rows@, head as int, run.last + 1),
+            run.changes <= at - head,
+            run.open == spec_is_open(rows@, open@, head as int, run.last as int),
+            forall|k: int| run.last < k < at ==> !spec_folds(#[trigger] rows@[k]),
+        decreases rows.len() - at,
+    {
+        if folds(rows[at]) {
+            let held = run.open || holds(open, rows[at].key);
+            run.last = at;
+            run.changes += 1;
+            run.open = held;
+        }
+        at += 1;
+    }
+    run
 }
 
 /// Decides what each row of a timeline's list draws, once the runs of collapsed
@@ -883,8 +990,104 @@ pub fn places(rows: &[RunRow], open: &[u64]) -> (places: Vec<Place>)
         places@.len() == rows@.len(),
         forall|i: int| 0 <= i < rows@.len() ==> spec_draws(rows@, open@, i, #[trigger] places@[i]),
 {
-    let _ = (rows, open);
-    Vec::new()
+    let mut places: Vec<Place> = Vec::new();
+    // The run that was met last. It ends before `next`.
+    let mut run = Run { head: 0, last: 0, changes: 0, open: false };
+    let mut next: usize = 0;
+    let mut i: usize = 0;
+    while i < rows.len()
+        invariant
+            i <= rows.len(),
+            places@.len() == i,
+            forall|k: int| 0 <= k < i ==> #[trigger] places@[k] == spec_place(rows@, open@, k),
+            next > 0 ==> next == run.last + 1 && run.head < i && spec_is_run(rows@, open@, run),
+            forall|k: int| 0 <= k < i && spec_folds(#[trigger] rows@[k]) ==> k < next,
+        decreases rows.len() - i,
+    {
+        let place = if absent(rows[i]) {
+            Place::Absent
+        } else if !folds(rows[i]) {
+            Place::Apart
+        } else {
+            proof {
+                lemma_run(rows@, i as int);
+                if next > 0 {
+                    lemma_run(rows@, run.head as int);
+                }
+            }
+            if i >= next {
+                proof {
+                    let head = spec_head(rows@, i as int, i as int);
+                    if head < i {
+                        // The first change of its run was met before, so it is of
+                        // the run that was met last, and that ends before `i`.
+                        assert(spec_together(rows@, i as int, head));
+                        if head < run.head {
+                            assert(spec_together(rows@, i as int, run.head as int));
+                        } else {
+                            assert(spec_together(rows@, run.head as int, head));
+                        }
+                    }
+                }
+                run = run_from(rows, open, i);
+                next = run.last + 1;
+            }
+            proof {
+                assert(spec_together(rows@, run.head as int, i as int));
+            }
+            if run.head == run.last {
+                Place::Apart
+            } else if run.open {
+                if i == run.head {
+                    Place::Opened { last: run.last, changes: run.changes }
+                } else {
+                    Place::Below { head: run.head }
+                }
+            } else if i == run.head {
+                Place::Closed { last: run.last, changes: run.changes }
+            } else {
+                Place::Within { head: run.head }
+            }
+        };
+        places.push(place);
+        i += 1;
+    }
+    proof {
+        assert forall|i: int| 0 <= i < rows@.len() implies spec_draws(
+            rows@,
+            open@,
+            i,
+            #[trigger] places@[i],
+        ) by {
+            lemma_draws(rows@, open@, i);
+        }
+    }
+    places
+}
+
+/// Whether the key is that of one of the changes from `head` to `last`.
+fn keeps(rows: &[RunRow], head: usize, last: usize, key: u64) -> (keeps: bool)
+    requires
+        last < rows@.len(),
+    ensures
+        keeps == spec_keeps(rows@, head as int, last as int, key),
+{
+    let mut at = head;
+    while at <= last
+        invariant
+            head <= at,
+            last < rows@.len(),
+            forall|j: int|
+                head <= j < at && j <= last ==> !(spec_folds(#[trigger] rows@[j]) && rows@[j].key
+                    == key),
+        decreases last + 1 - at,
+    {
+        if folds(rows[at]) && rows[at].key == key {
+            return true;
+        }
+        at += 1;
+    }
+    false
 }
 
 /// Opens or closes the run of changes that the first row with `key` is in.
@@ -908,8 +1111,71 @@ pub fn toggled(rows: &[RunRow], open: &[u64], key: u64) -> (toggled: Option<Togg
         toggled matches Some(now) ==> forall|i: int| #[trigger]
             spec_is_row_of(rows@, key, i) ==> spec_turns(rows@, open@, i, now@),
 {
-    let _ = (rows, open, key);
-    None
+    proof {
+        lemma_turns(rows@, open@, key);
+    }
+    let mut at: usize = 0;
+    while at < rows.len() && rows[at].key != key
+        invariant
+            at <= rows.len(),
+            spec_row_of(rows@, key, 0) == spec_row_of(rows@, key, at as int),
+        decreases rows.len() - at,
+    {
+        at += 1;
+    }
+    if at == rows.len() || !folds(rows[at]) {
+        return None;
+    }
+    let mut head = at;
+    let mut back = at;
+    while back > 0 && (folds(rows[back - 1]) || absent(rows[back - 1]))
+        invariant
+            back <= head <= at < rows.len(),
+            spec_head(rows@, at as int, at as int) == spec_head(rows@, back as int, head as int),
+        decreases back,
+    {
+        back -= 1;
+        if folds(rows[back]) {
+            head = back;
+        }
+    }
+    proof {
+        lemma_run(rows@, at as int);
+        assert(spec_together(rows@, at as int, head as int));
+    }
+    let run = run_from(rows, open, head);
+    if run.head == run.last {
+        return None;
+    }
+    let mut now: Vec<u64> = Vec::new();
+    let ghost stays = |held: u64| !spec_keeps(rows@, run.head as int, run.last as int, held);
+    let mut x: usize = 0;
+    while x < open.len()
+        invariant
+            x <= open.len(),
+            run.last < rows@.len(),
+            stays == |held: u64| !spec_keeps(rows@, run.head as int, run.last as int, held),
+            run.open ==> now@ == open@.take(x as int).filter(stays),
+            !run.open ==> now@ == open@.take(x as int),
+        decreases open.len() - x,
+    {
+        proof {
+            reveal(Seq::filter);
+            assert(open@.take(x + 1).drop_last() =~= open@.take(x as int));
+            assert(open@.take(x + 1) =~= open@.take(x as int).push(open@[x as int]));
+        }
+        if !run.open || !keeps(rows, run.head, run.last, open[x]) {
+            now.push(open[x]);
+        }
+        x += 1;
+    }
+    proof {
+        assert(open@.take(open@.len() as int) =~= open@);
+    }
+    if !run.open {
+        now.push(key);
+    }
+    Some(Toggled { open: now, head: rows[head].key, opened: !run.open })
 }
 
 /// Says what a change of the room is to the timeline's selection and reader,
@@ -925,8 +1191,48 @@ pub fn change_kind(place: Place) -> (kind: RowKind)
         place is Apart || place is Closed || place is Opened || place is Below ==> kind is Change,
         spec_selectable(kind) <==> !(place is Absent) && !(place is Within),
 {
-    let _ = place;
-    RowKind::Undrawn
+    proof {
+        let kind = spec_change_kind(place);
+        lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(kind);
+    }
+    match place {
+        Place::Absent | Place::Within { .. } => RowKind::Undrawn,
+        Place::Apart | Place::Closed { .. } | Place::Opened { .. } | Place::Below { .. } => {
+            RowKind::Change
+        },
+    }
+}
+
+/// Whether `known` holds the persons of a list, and nobody else.
+spec fn spec_knows(known: BTreeSet<u64>, people: Seq<u64>) -> bool {
+    &&& vstd::std_specs::btree::btree_set_wf(&known)
+    &&& forall|p: u64| #[trigger] known@.contains(p) <==> people.contains(p)
+}
+
+/// Whether `one` holds a deed with all who did it.
+spec fn spec_all_named(deeds: Seq<Deed>, one: Told, deed: u64) -> bool {
+    &&& one.deed == deed && one.others == 0
+    &&& one.named@ == spec_people(deeds, deed)
+    &&& one.times == spec_times(deeds, deed)
+}
+
+/// Whether `told` holds the deeds met so far with all who did them, with
+/// `known` the persons of each and `places` where each deed stands.
+spec fn spec_so_far(
+    met: Seq<Deed>,
+    told: Seq<Told>,
+    known: Seq<BTreeSet<u64>>,
+    places: BTreeMap<u64, usize>,
+) -> bool {
+    let all = spec_deeds(met);
+    &&& told.len() == all.len() && known.len() == all.len()
+    &&& forall|k: int| 0 <= k < told.len() ==> spec_all_named(met, #[trigger] told[k], all[k])
+    &&& forall|k: int| 0 <= k < told.len() ==> spec_knows(#[trigger] known[k], told[k].named@)
+    &&& vstd::std_specs::btree::btree_map_wf(&places)
+    &&& forall|deed: u64| #[trigger] places@.contains_key(deed) <==> all.contains(deed)
+    &&& forall|deed: u64| #[trigger]
+        places@.contains_key(deed) ==> places@[deed] < all.len() && all[places@[deed] as int]
+            == deed
 }
 
 /// Says who did what in a run of changes, for its one line: "Ann, Ben and 3
@@ -953,8 +1259,136 @@ pub fn told(deeds: &[Deed], most: usize) -> (told: Vec<Told>)
         forall|k: int|
             0 <= k < told@.len() ==> spec_tells(deeds@, most as int, (#[trigger] told@[k])@),
 {
-    let _ = (deeds, most);
-    Vec::new()
+    let mut told: Vec<Told> = Vec::new();
+    let mut known: Vec<BTreeSet<u64>> = Vec::new();
+    let mut places: BTreeMap<u64, usize> = BTreeMap::new();
+    let mut i: usize = 0;
+    while i < deeds.len()
+        invariant
+            i <= deeds.len(),
+            spec_so_far(deeds@.take(i as int), told@, known@, places),
+        decreases deeds.len() - i,
+    {
+        let change = deeds[i];
+        let ghost met = deeds@.take(i as int);
+        let ghost more = deeds@.take(i + 1);
+        proof {
+            assert(more.drop_last() =~= met);
+            lemma_deeds_once(met);
+            lemma_done(met, change.deed);
+            lemma_push(spec_deeds(met), change.deed);
+        }
+        let at = if let Some(at) = places.get(&change.deed) {
+            *at
+        } else {
+            let end = told.len();
+            places.insert(change.deed, end);
+            told.push(Told { deed: change.deed, named: Vec::new(), others: 0, times: 0 });
+            known.push(BTreeSet::new());
+            end
+        };
+        told[at].times += 1;
+        if let Some(who) = change.who {
+            let first = known[at].insert(who);
+            if first {
+                proof {
+                    lemma_push(told@[at as int].named@, who);
+                }
+                told[at].named.push(who);
+            }
+        }
+        i += 1;
+    }
+    proof {
+        assert(deeds@.take(deeds@.len() as int) =~= deeds@);
+    }
+    let ghost all = spec_deeds(deeds@);
+    let mut k: usize = 0;
+    while k < told.len()
+        invariant
+            k <= told.len(),
+            all == spec_deeds(deeds@),
+            told@.len() == all.len(),
+            forall|l: int|
+                0 <= l < k ==> (#[trigger] told@[l])@ == spec_told_of(deeds@, most as nat, all[l]),
+            forall|l: int|
+                k <= l < told.len() ==> spec_all_named(deeds@, #[trigger] told@[l], all[l]),
+        decreases told.len() - k,
+    {
+        let people = told[k].named.len();
+        if people > most && people - most > 1 {
+            told[k].named.truncate(most);
+            told[k].others = people - most;
+        }
+        k += 1;
+    }
+    proof {
+        lemma_deeds_in_order(deeds@);
+        assert forall|i: int| 0 <= i < deeds@.len() implies spec_is_told(
+            told@,
+            (#[trigger] deeds@[i]).deed,
+        ) by {
+            lemma_done(deeds@, deeds@[i].deed);
+            let k = all.index_of(deeds@[i].deed);
+            assert(told@[k]@.deed == deeds@[i].deed);
+        }
+        assert forall|k: int| 0 <= k < told@.len() implies spec_tells(
+            deeds@,
+            most as int,
+            (#[trigger] told@[k])@,
+        ) by {
+            lemma_tells(deeds@, most as nat, all[k]);
+        }
+        assert forall|k: int, l: int|
+            #![trigger told@[k], told@[l]]
+            0 <= k < l < told@.len() implies spec_done_before(
+            deeds@,
+            told@[k].deed,
+            told@[l].deed,
+        ) by {}
+    }
+    told
+}
+
+/// Whether one of two leaves belongs before the other.
+fn less(a: Leaf, b: Leaf) -> (less: bool)
+    ensures
+        less == spec_less(a, b),
+{
+    if a.path != b.path {
+        a.path < b.path
+    } else if a.item && b.item {
+        a.value < b.value
+    } else {
+        !a.item && b.item
+    }
+}
+
+/// Whether a content is in order.
+fn in_order(leaves: &[Leaf]) -> (in_order: bool)
+    ensures
+        in_order == spec_in_order(leaves@),
+{
+    let mut next: usize = 1;
+    while next < leaves.len()
+        invariant
+            1 <= next,
+            forall|i: int, j: int|
+                #![trigger leaves@[i], leaves@[j]]
+                0 <= i && j == i + 1 && j < next && j < leaves@.len() ==> spec_less(
+                    leaves@[i],
+                    leaves@[j],
+                ) || (leaves@[i].item && leaves@[i] == leaves@[j]),
+        decreases leaves.len() - next,
+    {
+        let (a, b) = (leaves[next - 1], leaves[next]);
+        let follows = less(a, b) || (a.item && b.item && a.path == b.path && a.value == b.value);
+        if !follows {
+            return false;
+        }
+        next += 1;
+    }
+    true
 }
 
 /// Lists what differs between a content and the one before it (D1031), by one
@@ -978,8 +1412,784 @@ pub fn difference(before: &[Leaf], after: &[Leaf]) -> (lines: Option<Vec<Differs
         // RC-12, RC-13, in the terms of the contents themselves.
         lines matches Some(lines) ==> spec_leads(before@, after@, lines@),
 {
-    let _ = (before, after);
-    None
+    proof {
+        lemma_in_order(before@);
+        lemma_in_order(after@);
+    }
+    if !in_order(before) || !in_order(after) {
+        return None;
+    }
+    let mut lines: Vec<Differs> = Vec::new();
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    let ghost all = spec_merged(before@, after@, 0, 0);
+    while i < before.len() || j < after.len()
+        invariant
+            i <= before.len(),
+            j <= after.len(),
+            lines@ + spec_merged(before@, after@, i as int, j as int) == all,
+        decreases before.len() - i + after.len() - j,
+    {
+        let ghost listed = lines@;
+        let ghost (x, y) = spec_step(before@, after@, i as int, j as int);
+        let ghost rest = spec_merged(before@, after@, x, y);
+        if j == after.len() || (i < before.len() && less(before[i], after[j])) {
+            lines.push(Differs { before: Some(i), after: None });
+            i += 1;
+        } else if i == before.len() || less(after[j], before[i]) {
+            lines.push(Differs { before: None, after: Some(j) });
+            j += 1;
+        } else {
+            if before[i].value != after[j].value {
+                lines.push(Differs { before: Some(i), after: Some(j) });
+            }
+            i += 1;
+            j += 1;
+        }
+        assert(lines@.len() > listed.len() ==> lines@ + rest =~= listed + (seq![lines@.last()]
+            + rest));
+    }
+    proof {
+        lemma_leads(before@, after@);
+    }
+    Some(lines)
+}
+
+// ---------------------------------------------------------------------------
+// What the walks over the rows find
+// ---------------------------------------------------------------------------
+/// RC-4. The walk back finds the first change of the run that the change at `i`
+/// is in.
+proof fn lemma_head(rows: Seq<RunRow>, at: int, found: int, i: int)
+    requires
+        0 <= at <= found <= i < rows.len(),
+        spec_together(rows, i, found),
+        forall|k: int| at <= k < found ==> !spec_folds(#[trigger] rows[k]) && spec_absent(rows[k]),
+    ensures
+        spec_head(rows, at, found) <= found,
+        spec_together(rows, i, spec_head(rows, at, found)),
+        forall|j: int| #[trigger] spec_together(rows, i, j) ==> spec_head(rows, at, found) <= j,
+    decreases at,
+{
+    if at > 0 {
+        if spec_folds(rows[at - 1]) {
+            lemma_head(rows, at - 1, at - 1, i);
+        } else if spec_absent(rows[at - 1]) {
+            lemma_head(rows, at - 1, found, i);
+        }
+    }
+}
+
+/// RC-4. The walk on finds the last change of the run that the change at `i` is
+/// in.
+proof fn lemma_last(rows: Seq<RunRow>, at: int, found: int, i: int)
+    requires
+        0 <= i <= found < at <= rows.len(),
+        spec_together(rows, i, found),
+        forall|k: int| found < k < at ==> !spec_folds(#[trigger] rows[k]) && spec_absent(rows[k]),
+    ensures
+        found <= spec_last(rows, at, found),
+        spec_together(rows, i, spec_last(rows, at, found)),
+        forall|j: int| #[trigger] spec_together(rows, i, j) ==> j <= spec_last(rows, at, found),
+    decreases rows.len() - at,
+{
+    if at < rows.len() {
+        if spec_folds(rows[at]) {
+            lemma_last(rows, at + 1, at, i);
+        } else if spec_absent(rows[at]) {
+            lemma_last(rows, at + 1, found, i);
+        }
+    }
+}
+
+/// RC-4. The run that the change at `i` is in is the changes from what the walk
+/// back finds to what the walk on finds, and both find the same from each of
+/// them.
+proof fn lemma_run(rows: Seq<RunRow>, i: int)
+    requires
+        0 <= i < rows.len(),
+        spec_folds(rows[i]),
+    ensures
+        ({
+            let head = spec_head(rows, i, i);
+            let last = spec_last(rows, i + 1, i);
+            &&& 0 <= head <= i <= last < rows.len()
+            &&& spec_folds(rows[head]) && spec_folds(rows[last])
+            &&& forall|j: int| #[trigger]
+                spec_together(rows, i, j) <==> head <= j <= last && spec_folds(rows[j])
+            &&& forall|j: int| #[trigger]
+                spec_together(rows, i, j) ==> spec_head(rows, j, j) == head && spec_last(
+                    rows,
+                    j + 1,
+                    j,
+                ) == last
+        }),
+{
+    let head = spec_head(rows, i, i);
+    let last = spec_last(rows, i + 1, i);
+    lemma_head(rows, i, i, i);
+    lemma_last(rows, i + 1, i, i);
+    assert forall|j: int| head <= j <= last && spec_folds(rows[j]) implies #[trigger] spec_together(
+        rows,
+        i,
+        j,
+    ) by {}
+    assert forall|j: int| #[trigger] spec_together(rows, i, j) implies spec_head(rows, j, j) == head
+        && spec_last(rows, j + 1, j) == last by {
+        lemma_head(rows, j, j, j);
+        lemma_last(rows, j + 1, j, j);
+        lemma_one_run(rows, i, j, head);
+        lemma_one_run(rows, i, j, last);
+        lemma_one_run(rows, j, i, spec_head(rows, j, j));
+        lemma_one_run(rows, j, i, spec_last(rows, j + 1, j));
+    }
+}
+
+/// RC-4. Two changes of one run are of one run with the same changes.
+proof fn lemma_one_run(rows: Seq<RunRow>, i: int, j: int, k: int)
+    requires
+        spec_together(rows, i, j),
+        spec_together(rows, i, k),
+    ensures
+        spec_together(rows, j, k),
+{
+}
+
+/// RC-4. The number of changes that the walk counts is that of the filter.
+proof fn lemma_changes(rows: Seq<RunRow>, from: int, to: int, picks: spec_fn(RunRow) -> bool)
+    requires
+        0 <= from <= to <= rows.len(),
+        forall|row: RunRow| #[trigger] picks(row) == spec_folds(row),
+    ensures
+        spec_changes(rows, from, to) == rows.subrange(from, to).filter(picks).len(),
+        spec_changes(rows, from, to) <= to - from,
+    decreases to - from,
+{
+    reveal(Seq::filter);
+    if from < to {
+        lemma_changes(rows, from, to - 1, picks);
+        assert(rows.subrange(from, to).drop_last() =~= rows.subrange(from, to - 1));
+    }
+}
+
+/// RC-5. The keys that hold a run open, in the terms of the rows.
+proof fn lemma_held(rows: Seq<RunRow>, open: Seq<u64>, i: int)
+    requires
+        0 <= i < rows.len(),
+        spec_folds(rows[i]),
+    ensures
+        spec_held_open(rows, open, i) == spec_is_open(
+            rows,
+            open,
+            spec_head(rows, i, i),
+            spec_last(rows, i + 1, i),
+        ),
+{
+    let head = spec_head(rows, i, i);
+    let last = spec_last(rows, i + 1, i);
+    lemma_run(rows, i);
+    if spec_is_open(rows, open, head, last) {
+        let j = choose|j: int|
+            head <= j <= last && spec_folds(#[trigger] rows[j]) && open.contains(rows[j].key);
+        assert(spec_together(rows, i, j));
+    }
+}
+
+/// RC-3 to RC-5. What the walks say of a row is what it draws, in the terms of
+/// the rows.
+proof fn lemma_draws(rows: Seq<RunRow>, open: Seq<u64>, i: int)
+    requires
+        rows.len() <= usize::MAX,
+        0 <= i < rows.len(),
+    ensures
+        spec_draws(rows, open, i, spec_place(rows, open, i)),
+{
+    if spec_folds(rows[i]) {
+        let head = spec_head(rows, i, i);
+        let last = spec_last(rows, i + 1, i);
+        lemma_run(rows, i);
+        lemma_held(rows, open, i);
+        lemma_changes(
+            rows,
+            head,
+            last + 1,
+            |row: RunRow| row.stands == Stands::Change(Look::Collapsed),
+        );
+        assert(spec_together(rows, i, head) && spec_together(rows, i, last));
+    }
+}
+
+/// RC-6. The walk finds the first row with a key.
+proof fn lemma_row_of(rows: Seq<RunRow>, key: u64, at: int)
+    requires
+        0 <= at <= rows.len(),
+        forall|j: int| 0 <= j < at ==> (#[trigger] rows[j]).key != key,
+    ensures
+        forall|i: int| #[trigger]
+            spec_is_row_of(rows, key, i) <==> spec_row_of(rows, key, at) == Some(i),
+    decreases rows.len() - at,
+{
+    if at < rows.len() && rows[at].key != key {
+        lemma_row_of(rows, key, at + 1);
+    }
+}
+
+/// RC-7. What is left of the keys when a run is closed.
+proof fn lemma_kept(open: Seq<u64>, keeps: spec_fn(u64) -> bool)
+    ensures
+        forall|held: u64| #[trigger]
+            open.filter(keeps).contains(held) <==> open.contains(held) && keeps(held),
+        (forall|held: u64| #[trigger] open.contains(held) ==> keeps(held)) ==> open.filter(keeps)
+            == open,
+    decreases open.len(),
+{
+    reveal(Seq::filter);
+    if open.len() > 0 {
+        let before = open.drop_last();
+        lemma_kept(before, keeps);
+        lemma_push(before.filter(keeps), open.last());
+        if forall|held: u64| #[trigger] open.contains(held) ==> keeps(held) {
+            assert forall|held: u64| #[trigger] before.contains(held) implies keeps(held) by {
+                assert(open.contains(held));
+            }
+            assert(open.contains(open.last()));
+        }
+    }
+}
+
+/// RC-6, RC-7. What the walks say of a press is what it does, in the terms of
+/// the rows.
+proof fn lemma_turns(rows: Seq<RunRow>, open: Seq<u64>, key: u64)
+    ensures
+        spec_toggled(rows, open, key) is Some <==> exists|i: int, j: int|
+            i != j && #[trigger] spec_is_row_of(rows, key, i) && #[trigger] spec_together(
+                rows,
+                i,
+                j,
+            ),
+        spec_toggled(rows, open, key) matches Some(now) ==> forall|i: int| #[trigger]
+            spec_is_row_of(rows, key, i) ==> spec_turns(rows, open, i, now),
+{
+    lemma_row_of(rows, key, 0);
+    if let Some(i) = spec_row_of(rows, key, 0) {
+        assert(spec_is_row_of(rows, key, i));
+        if spec_folds(rows[i]) {
+            let head = spec_head(rows, i, i);
+            let last = spec_last(rows, i + 1, i);
+            lemma_run(rows, i);
+            lemma_held(rows, open, i);
+            assert(spec_together(rows, i, head) && spec_together(rows, i, last));
+            lemma_kept(open, |held: u64| !spec_keeps(rows, head, last, held));
+            assert forall|held: u64| #[trigger]
+                spec_keeps(rows, head, last, held) == spec_key_of_run(rows, i, held) by {
+                if spec_keeps(rows, head, last, held) {
+                    let j = choose|j: int|
+                        head <= j <= last && spec_folds(#[trigger] rows[j]) && rows[j].key == held;
+                    assert(spec_together(rows, i, j));
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// What the walks over the deeds find
+// ---------------------------------------------------------------------------
+/// RC-9. The deeds that are told are those that were done, and one that was
+/// never done was done by nobody.
+proof fn lemma_done(deeds: Seq<Deed>, deed: u64)
+    ensures
+        spec_deeds(deeds).contains(deed) <==> exists|i: int|
+            0 <= i < deeds.len() && (#[trigger] deeds[i]).deed == deed,
+        spec_times(deeds, deed) > 0 <==> spec_deeds(deeds).contains(deed),
+        spec_times(deeds, deed) <= deeds.len(),
+        spec_times(deeds, deed) == deeds.filter(|change: Deed| change.deed == deed).len(),
+        !spec_deeds(deeds).contains(deed) ==> spec_people(deeds, deed) == Seq::<u64>::empty(),
+    decreases deeds.len(),
+{
+    reveal(Seq::filter);
+    if deeds.len() > 0 {
+        let last = deeds.last().deed;
+        let before = spec_deeds(deeds.drop_last());
+        lemma_done(deeds.drop_last(), deed);
+        lemma_push(before, last);
+        if before.contains(deed) {
+            let i = choose|i: int|
+                0 <= i < deeds.len() - 1 && (#[trigger] deeds.drop_last()[i]).deed == deed;
+        }
+        if last != deed {
+            assert forall|i: int|
+                0 <= i < deeds.len() && (#[trigger] deeds[i]).deed == deed implies before.contains(
+                deed,
+            ) by {
+                assert(deeds.drop_last()[i].deed == deed);
+            }
+        }
+    }
+}
+
+/// What a list holds with one number more behind it.
+proof fn lemma_push(list: Seq<u64>, one: u64)
+    ensures
+        forall|x: u64| #[trigger] list.push(one).contains(x) <==> list.contains(x) || x == one,
+{
+    assert forall|x: u64| list.contains(x) || x == one implies #[trigger] list.push(one).contains(
+        x,
+    ) by {
+        if list.contains(x) {
+            assert(list.push(one)[list.index_of(x)] == x);
+        } else {
+            assert(list.push(one)[list.len() as int] == one);
+        }
+    }
+}
+
+/// RC-9. The deeds stand once each.
+proof fn lemma_deeds_once(deeds: Seq<Deed>)
+    ensures
+        spec_deeds(deeds).no_duplicates(),
+    decreases deeds.len(),
+{
+    if deeds.len() > 0 {
+        lemma_deeds_once(deeds.drop_last());
+    }
+}
+
+/// RC-9. The deeds stand in the order in which each was first done.
+proof fn lemma_deeds_in_order(deeds: Seq<Deed>)
+    ensures
+        forall|k: int, l: int|
+            #![trigger spec_deeds(deeds)[k], spec_deeds(deeds)[l]]
+            0 <= k < l < spec_deeds(deeds).len() ==> spec_done_before(
+                deeds,
+                spec_deeds(deeds)[k],
+                spec_deeds(deeds)[l],
+            ),
+    decreases deeds.len(),
+{
+    if deeds.len() > 0 {
+        let start = deeds.drop_last();
+        let before = spec_deeds(start);
+        let all = spec_deeds(deeds);
+        lemma_deeds_in_order(start);
+        assert forall|k: int, l: int|
+            #![trigger all[k], all[l]]
+            0 <= k < l < all.len() implies spec_done_before(deeds, all[k], all[l]) by {
+            assert(all[k] == before[k]);
+            let i = if l < before.len() {
+                choose|i: int|
+                    0 <= i < start.len() && (#[trigger] start[i]).deed == all[k] && forall|j: int|
+                        0 <= j <= i ==> (#[trigger] start[j]).deed != all[l]
+            } else {
+                lemma_done(start, all[k]);
+                lemma_done(start, all[l]);
+                choose|i: int| 0 <= i < start.len() && (#[trigger] start[i]).deed == all[k]
+            };
+            assert forall|j: int| 0 <= j <= i implies (#[trigger] deeds[j]).deed != all[l] by {
+                assert(start[j].deed != all[l]);
+            }
+        }
+    }
+}
+
+/// RC-10. The walk finds the persons who did a deed, each once, by the first
+/// time each did.
+proof fn lemma_people(deeds: Seq<Deed>, deed: u64)
+    ensures
+        spec_all_who(deeds, deed, spec_people(deeds, deed)),
+    decreases deeds.len(),
+{
+    if deeds.len() > 0 {
+        let start = deeds.drop_last();
+        let before = spec_people(start, deed);
+        let all = spec_people(deeds, deed);
+        let n = start.len() as int;
+        lemma_people(start, deed);
+        assert forall|p: u64, i: int| #[trigger]
+            spec_did(deeds, deed, p, i) <==> spec_did(start, deed, p, i) || (i == n && spec_did(
+                deeds,
+                deed,
+                p,
+                n,
+            )) by {}
+        assert forall|p: u64|
+            #![trigger all.contains(p)]
+            #![trigger spec_did_ever(deeds, deed, p)]
+            all.contains(p) <==> spec_did_ever(deeds, deed, p) by {
+            if let Some(who) = deeds.last().who {
+                lemma_push(before, who);
+            }
+            if spec_did_ever(start, deed, p) {
+                let i = choose|i: int| #[trigger] spec_did(start, deed, p, i);
+                assert(spec_did(deeds, deed, p, i));
+            }
+            if all.contains(p) && !before.contains(p) {
+                assert(spec_did(deeds, deed, p, n));
+            }
+        }
+        assert forall|a: int, b: int|
+            #![trigger all[a], all[b]]
+            0 <= a < b < all.len() implies spec_did_first(deeds, deed, all[a], all[b]) by {
+            assert(before.contains(before[a]));
+            let i = if b < before.len() {
+                choose|i: int| #[trigger]
+                    spec_did(start, deed, all[a], i) && forall|j: int| #[trigger]
+                        spec_did(start, deed, all[b], j) ==> i < j
+            } else {
+                choose|i: int| #[trigger] spec_did(start, deed, all[a], i)
+            };
+            assert(spec_did(deeds, deed, all[a], i));
+        }
+    }
+}
+
+/// RC-9, RC-10. What the walks tell of a deed that was done is true, in the
+/// terms of the changes.
+proof fn lemma_tells(deeds: Seq<Deed>, most: nat, deed: u64)
+    requires
+        spec_deeds(deeds).contains(deed),
+    ensures
+        spec_tells(deeds, most as int, spec_told_of(deeds, most, deed)),
+{
+    lemma_done(deeds, deed);
+    lemma_people(deeds, deed);
+}
+
+// ---------------------------------------------------------------------------
+// What the walk over two contents finds
+// ---------------------------------------------------------------------------
+/// RC-11. Neighbours in order are all in order.
+proof fn lemma_in_order(leaves: Seq<Leaf>)
+    ensures
+        spec_in_order(leaves) == spec_sorted(leaves),
+{
+    if spec_in_order(leaves) {
+        assert forall|i: int, j: int|
+            #![trigger leaves[i], leaves[j]]
+            0 <= i < j < leaves.len() implies spec_may_follow(leaves[i], leaves[j]) by {
+            lemma_follows(leaves, i, j);
+        }
+    }
+}
+
+/// RC-11. In a content whose neighbours are in order, a leaf may follow any
+/// before it.
+proof fn lemma_follows(leaves: Seq<Leaf>, i: int, j: int)
+    requires
+        spec_in_order(leaves),
+        0 <= i < j < leaves.len(),
+    ensures
+        spec_may_follow(leaves[i], leaves[j]),
+    decreases j - i,
+{
+    if i < j - 1 {
+        lemma_follows(leaves, i, j - 1);
+    }
+}
+
+/// RC-12, RC-13. Whether a walk may have come to these places: what is left of
+/// either content may stand behind what was passed of the other.
+spec fn spec_reached(before: Seq<Leaf>, after: Seq<Leaf>, i: int, j: int) -> bool {
+    &&& 0 <= i <= before.len() <= usize::MAX
+    &&& 0 <= j <= after.len() <= usize::MAX
+    &&& spec_sorted(before) && spec_sorted(after)
+    &&& forall|b: int, a: int|
+        #![trigger before[b], after[a]]
+        0 <= b < i && j <= a < after.len() ==> spec_may_follow(before[b], after[a])
+    &&& forall|a: int, b: int|
+        #![trigger after[a], before[b]]
+        0 <= a < j && i <= b < before.len() ==> spec_may_follow(after[a], before[b])
+}
+
+/// RC-12, RC-13. Where the walk goes on to from a place it has reached is
+/// reached too.
+proof fn lemma_reached(before: Seq<Leaf>, after: Seq<Leaf>, i: int, j: int)
+    requires
+        spec_reached(before, after, i, j),
+    ensures
+        i < before.len() && (j == after.len() || spec_less(before[i], after[j])) ==> spec_reached(
+            before,
+            after,
+            i + 1,
+            j,
+        ),
+        j < after.len() && (i == before.len() || spec_less(after[j], before[i])) ==> spec_reached(
+            before,
+            after,
+            i,
+            j + 1,
+        ),
+        i < before.len() && j < after.len() && !spec_less(before[i], after[j]) && !spec_less(
+            after[j],
+            before[i],
+        ) ==> spec_reached(before, after, i + 1, j + 1),
+{
+}
+
+/// RC-12, RC-13. The lines from a place on can be shown, name places from there
+/// on, and stand in order.
+proof fn lemma_lines(before: Seq<Leaf>, after: Seq<Leaf>, i: int, j: int)
+    requires
+        spec_reached(before, after, i, j),
+    ensures
+        ({
+            let lines = spec_merged(before, after, i, j);
+            &&& forall|k: int|
+                0 <= k < lines.len() ==> spec_is_line(before, after, #[trigger] lines[k])
+            &&& forall|k: int| 0 <= k < lines.len() ==> spec_from(#[trigger] lines[k], i, j)
+            &&& forall|k: int, l: int|
+                #![trigger lines[k], lines[l]]
+                0 <= k < l < lines.len() ==> spec_line_follows(before, after, lines[k], lines[l])
+        }),
+    decreases before.len() - i + after.len() - j,
+{
+    lemma_reached(before, after, i, j);
+    if i < before.len() || j < after.len() {
+        let lines = spec_merged(before, after, i, j);
+        let (x, y) = spec_step(before, after, i, j);
+        lemma_lines(before, after, x, y);
+        let rest = spec_merged(before, after, x, y);
+        assert forall|k: int| 0 <= k < lines.len() implies spec_is_line(
+            before,
+            after,
+            #[trigger] lines[k],
+        ) && spec_from(lines[k], i, j) by {}
+        assert forall|k: int, l: int|
+            #![trigger lines[k], lines[l]]
+            0 <= k < l < lines.len() implies spec_line_follows(
+            before,
+            after,
+            lines[k],
+            lines[l],
+        ) by {
+            if lines.len() > rest.len() {
+                assert(lines[l] == rest[l - 1]);
+            }
+        }
+    }
+}
+
+/// Whether a line names no place before `i` in the one content and `j` in the
+/// other.
+spec fn spec_from(line: Differs, i: int, j: int) -> bool {
+    &&& line.before matches Some(b) ==> i <= b
+    &&& line.after matches Some(a) ==> j <= a
+}
+
+/// Where the walk over two contents goes on to.
+spec fn spec_step(before: Seq<Leaf>, after: Seq<Leaf>, i: int, j: int) -> (int, int) {
+    if j == after.len() || (i < before.len() && spec_less(before[i], after[j])) {
+        (i + 1, j)
+    } else if i == before.len() || spec_less(after[j], before[i]) {
+        (i, j + 1)
+    } else {
+        (i + 1, j + 1)
+    }
+}
+
+/// RC-12. How often a content holds a leaf, with one more before the rest.
+proof fn lemma_one_copy(one: Leaf, rest: Seq<Leaf>, leaf: Leaf)
+    ensures
+        spec_copies(seq![one] + rest, leaf) == spec_copies(rest, leaf) + if one == leaf {
+            1int
+        } else {
+            0int
+        },
+{
+    broadcast use Seq::lemma_filter_prepend;
+
+}
+
+/// RC-12. How many lines take a leaf away and how many add it, with one line
+/// more before the rest.
+proof fn lemma_one_line(
+    before: Seq<Leaf>,
+    after: Seq<Leaf>,
+    one: Differs,
+    rest: Seq<Differs>,
+    leaf: Leaf,
+)
+    ensures
+        spec_taken(before, seq![one] + rest, leaf) == spec_taken(before, rest, leaf) + if (
+        one.before matches Some(b) && before[b as int] == leaf) {
+            1int
+        } else {
+            0int
+        },
+        spec_added(after, seq![one] + rest, leaf) == spec_added(after, rest, leaf) + if (
+        one.after matches Some(a) && after[a as int] == leaf) {
+            1int
+        } else {
+            0int
+        },
+{
+    broadcast use Seq::lemma_filter_prepend;
+
+}
+
+/// RC-12. Lines of which none takes a leaf away take it no times.
+proof fn lemma_none_taken(before: Seq<Leaf>, lines: Seq<Differs>, leaf: Leaf)
+    requires
+        forall|k: int|
+            0 <= k < lines.len() ==> ((#[trigger] lines[k]).before matches Some(b)
+                ==> before[b as int] != leaf),
+    ensures
+        spec_taken(before, lines, leaf) == 0,
+    decreases lines.len(),
+{
+    reveal(Seq::filter);
+    if lines.len() > 0 {
+        lemma_none_taken(before, lines.drop_last(), leaf);
+    }
+}
+
+/// RC-12. Lines of which none adds a leaf add it no times.
+proof fn lemma_none_added(after: Seq<Leaf>, lines: Seq<Differs>, leaf: Leaf)
+    requires
+        forall|k: int|
+            0 <= k < lines.len() ==> ((#[trigger] lines[k]).after matches Some(a)
+                ==> after[a as int] != leaf),
+    ensures
+        spec_added(after, lines, leaf) == 0,
+    decreases lines.len(),
+{
+    reveal(Seq::filter);
+    if lines.len() > 0 {
+        lemma_none_added(after, lines.drop_last(), leaf);
+    }
+}
+
+/// RC-12. From a place on, copy by copy: what is left of the one content, with
+/// what is added, is what is left of the other, with what is taken away; and no
+/// leaf is both.
+proof fn lemma_copies(before: Seq<Leaf>, after: Seq<Leaf>, i: int, j: int, leaf: Leaf)
+    requires
+        spec_reached(before, after, i, j),
+    ensures
+        ({
+            let lines = spec_merged(before, after, i, j);
+            let taken = spec_taken(before, lines, leaf);
+            let added = spec_added(after, lines, leaf);
+            &&& spec_copies(before.skip(i), leaf) + added == spec_copies(after.skip(j), leaf)
+                + taken
+            &&& taken == 0 || added == 0
+        }),
+    decreases before.len() - i + after.len() - j,
+{
+    let lines = spec_merged(before, after, i, j);
+    lemma_reached(before, after, i, j);
+    if i < before.len() || j < after.len() {
+        let (x, y) = spec_step(before, after, i, j);
+        let rest = spec_merged(before, after, x, y);
+        lemma_copies(before, after, x, y, leaf);
+        lemma_lines(before, after, x, y);
+        if x > i {
+            assert(before.skip(i) =~= seq![before[i]] + before.skip(x));
+            lemma_one_copy(before[i], before.skip(x), leaf);
+        }
+        if y > j {
+            assert(after.skip(j) =~= seq![after[j]] + after.skip(y));
+            lemma_one_copy(after[j], after.skip(y), leaf);
+        }
+        if lines.len() > rest.len() {
+            let line = lines[0];
+            lemma_one_line(before, after, line, rest, leaf);
+            if x > i && before[i] == leaf {
+                lemma_none_added(after, rest, leaf);
+            }
+            if y > j && after[j] == leaf {
+                lemma_none_taken(before, rest, leaf);
+            }
+        }
+    } else {
+        reveal(Seq::filter);
+    }
+}
+
+/// RC-12, RC-13. The walk leads from the one content to the other, in the terms
+/// of the contents.
+proof fn lemma_leads(before: Seq<Leaf>, after: Seq<Leaf>)
+    requires
+        before.len() <= usize::MAX,
+        after.len() <= usize::MAX,
+        spec_sorted(before),
+        spec_sorted(after),
+    ensures
+        spec_leads(before, after, spec_merged(before, after, 0, 0)),
+{
+    let lines = spec_merged(before, after, 0, 0);
+    lemma_lines(before, after, 0, 0);
+    assert(before.skip(0) =~= before);
+    assert(after.skip(0) =~= after);
+    assert forall|leaf: Leaf|
+        #![trigger spec_copies(before, leaf)]
+        #![trigger spec_copies(after, leaf)]
+        #![trigger spec_taken(before, lines, leaf)]
+        #![trigger spec_added(after, lines, leaf)]
+        spec_copies(before, leaf) + spec_added(after, lines, leaf) == spec_copies(after, leaf)
+            + spec_taken(before, lines, leaf) && (spec_taken(before, lines, leaf) == 0
+            || spec_added(after, lines, leaf) == 0) by {
+        lemma_copies(before, after, 0, 0, leaf);
+    }
+}
+
+/// RC-12. Between what is left of two contents there is no line exactly if it
+/// is the same.
+proof fn lemma_no_lines(before: Seq<Leaf>, after: Seq<Leaf>, i: int, j: int)
+    requires
+        0 <= i <= before.len(),
+        0 <= j <= after.len(),
+    ensures
+        spec_merged(before, after, i, j).len() == 0 <==> before.skip(i) == after.skip(j),
+    decreases before.len() - i + after.len() - j,
+{
+    if i < before.len() && j < after.len() {
+        lemma_no_lines(before, after, i + 1, j + 1);
+        assert(before.skip(i) =~= seq![before[i]] + before.skip(i + 1));
+        assert(after.skip(j) =~= seq![after[j]] + after.skip(j + 1));
+        if before.skip(i) == after.skip(j) {
+            assert(before.skip(i)[0] == after.skip(j)[0]);
+            assert(before.skip(i).skip(1) =~= before.skip(i + 1));
+            assert(after.skip(j).skip(1) =~= after.skip(j + 1));
+        }
+    } else if i < before.len() || j < after.len() {
+    } else {
+        assert(before.skip(i) =~= after.skip(j));
+    }
+}
+
+/// RC-12, RC-13. Walked the other way round from a place on, each line is the
+/// same with old for new.
+proof fn lemma_back(before: Seq<Leaf>, after: Seq<Leaf>, i: int, j: int)
+    requires
+        0 <= i <= before.len(),
+        0 <= j <= after.len(),
+    ensures
+        ({
+            let lines = spec_merged(before, after, i, j);
+            let back = spec_merged(after, before, j, i);
+            &&& lines.len() == back.len()
+            &&& forall|k: int|
+                0 <= k < lines.len() ==> #[trigger] back[k] == (Differs {
+                    before: lines[k].after,
+                    after: lines[k].before,
+                })
+        }),
+    decreases before.len() - i + after.len() - j,
+{
+    if i < before.len() || j < after.len() {
+        let (x, y) = spec_step(before, after, i, j);
+        lemma_back(before, after, x, y);
+        let lines = spec_merged(before, after, i, j);
+        let back = spec_merged(after, before, j, i);
+        assert forall|k: int| 0 <= k < lines.len() implies #[trigger] back[k] == (Differs {
+            before: lines[k].after,
+            after: lines[k].before,
+        }) by {
+            let rest = spec_merged(before, after, x, y);
+            let rest_back = spec_merged(after, before, y, x);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1073,6 +2283,38 @@ proof fn lemma_rc3_to_rc5_places_in_values()
             Place::Within { head: 9 },
         ],
 {
+    let rows = spec_example();
+    reveal_with_fuel(spec_head, 12);
+    reveal_with_fuel(spec_last, 12);
+    reveal_with_fuel(spec_changes, 12);
+    let one = seq![99u64, 6];
+    assert(!spec_is_open(rows, one, 9, 10));
+    assert(spec_places(rows, seq![]) =~= seq![
+        Place::Apart,
+        Place::Closed { last: 5, changes: 3 },
+        Place::Absent,
+        Place::Absent,
+        Place::Within { head: 1 },
+        Place::Within { head: 1 },
+        Place::Apart,
+        Place::Apart,
+        Place::Apart,
+        Place::Closed { last: 10, changes: 2 },
+        Place::Within { head: 9 },
+    ]);
+    assert(spec_places(rows, one) =~= seq![
+        Place::Apart,
+        Place::Opened { last: 5, changes: 3 },
+        Place::Absent,
+        Place::Absent,
+        Place::Below { head: 1 },
+        Place::Below { head: 1 },
+        Place::Apart,
+        Place::Apart,
+        Place::Apart,
+        Place::Closed { last: 10, changes: 2 },
+        Place::Within { head: 9 },
+    ]);
 }
 
 /// RC-6, RC-7. In values, over the same list: opened from its middle, closed
@@ -1095,6 +2337,17 @@ proof fn lemma_rc6_rc7_presses_in_values()
             &&& spec_toggled(rows, seq![1, 4, 8], 77) is None
         }),
 {
+    let rows = spec_example();
+    reveal_with_fuel(spec_row_of, 13);
+    reveal_with_fuel(spec_head, 12);
+    let some = seq![11u64, 6, 99, 2];
+    let stays = |held: u64| !spec_keeps(rows, 1, 5, held);
+    assert(spec_is_open(rows, some, 1, 5));
+    assert(rows[1].key == 2 && rows[5].key == 6);
+    assert(!spec_keeps(rows, 1, 5, 11) && !spec_keeps(rows, 1, 5, 99));
+    assert(some.filter(stays) =~= seq![11, 99]) by {
+        reveal_with_fuel(Seq::filter, 5);
+    }
 }
 
 /// RC-7. A press turns its own run and no other. Where no two rows have one
@@ -1119,6 +2372,40 @@ proof fn lemma_rc7_a_press_turns_its_run_alone(rows: Seq<RunRow>, open: Seq<u64>
             }
         }),
 {
+    let key = rows[at].key;
+    let head = spec_head(rows, at, at);
+    let last = spec_last(rows, at + 1, at);
+    let now = spec_toggled(rows, open, key)->0.open;
+    lemma_row_of(rows, key, 0);
+    assert(spec_is_row_of(rows, key, at));
+    lemma_run(rows, at);
+    lemma_push(open, key);
+    lemma_kept(open, |held: u64| !spec_keeps(rows, head, last, held));
+    if spec_folds(rows[i]) {
+        lemma_run(rows, i);
+        let from = spec_head(rows, i, i);
+        let to = spec_last(rows, i + 1, i);
+        if spec_together(rows, at, i) {
+            if !spec_is_open(rows, open, head, last) {
+                assert(now.contains(rows[at].key));
+            } else {
+                assert(!spec_is_open(rows, now, head, last));
+            }
+        } else {
+            assert forall|j: int|
+                from <= j <= to && spec_folds(#[trigger] rows[j]) implies now.contains(rows[j].key)
+                == open.contains(rows[j].key) by {
+                assert(spec_together(rows, i, j));
+                if spec_keeps(rows, head, last, rows[j].key) || rows[j].key == key {
+                    assert(spec_together(rows, at, j));
+                }
+            }
+            if spec_is_open(rows, open, from, to) {
+                let j = choose|j: int|
+                    from <= j <= to && spec_folds(#[trigger] rows[j]) && open.contains(rows[j].key);
+            }
+        }
+    }
 }
 
 /// RC-7. A run that is opened and closed again leaves the keys as they were,
@@ -1134,6 +2421,20 @@ proof fn lemma_rc7_open_and_close_again(rows: Seq<RunRow>, open: Seq<u64>, key: 
             )
         }),
 {
+    let now = spec_toggled(rows, open, key)->0.open;
+    lemma_row_of(rows, key, 0);
+    let i = spec_row_of(rows, key, 0)->0;
+    assert(spec_is_row_of(rows, key, i));
+    let head = spec_head(rows, i, i);
+    let last = spec_last(rows, i + 1, i);
+    let stays = |held: u64| !spec_keeps(rows, head, last, held);
+    lemma_run(rows, i);
+    lemma_push(open, key);
+    lemma_kept(open, stays);
+    assert(now.filter(stays) == open) by {
+        reveal(Seq::filter);
+        assert(now.drop_last() =~= open);
+    }
 }
 
 /// RC-8. In a closed run the selection may rest on the first change alone, and
@@ -1157,6 +2458,40 @@ proof fn lemma_rc8_a_closed_run_is_one_row(rows: Seq<RunRow>, open: Seq<u64>, i:
         spec_places(rows, open)[i] matches Place::Below { head } ==> head < rows.len()
             && spec_places(rows, open)[head as int] is Opened,
 {
+    let place = spec_place(rows, open, i);
+    let head = spec_head(rows, i, i);
+    lemma_draws(rows, open, i);
+    lemma_run(rows, i);
+    assert(spec_together(rows, i, head));
+    lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(spec_change_kind(place));
+    lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(
+        spec_change_kind(spec_place(rows, open, head)),
+    );
+}
+
+/// RC-9, RC-10. What the walks find with one change more.
+proof fn lemma_one_more(deeds: Seq<Deed>, one: Deed)
+    ensures
+        spec_deeds(deeds.push(one)) == if spec_deeds(deeds).contains(one.deed) {
+            spec_deeds(deeds)
+        } else {
+            spec_deeds(deeds).push(one.deed)
+        },
+        forall|deed: u64| #[trigger]
+            spec_people(deeds.push(one), deed) == match one.who {
+                Some(who) if one.deed == deed && !spec_people(deeds, deed).contains(
+                    who,
+                ) => spec_people(deeds, deed).push(who),
+                _ => spec_people(deeds, deed),
+            },
+        forall|deed: u64| #[trigger]
+            spec_times(deeds.push(one), deed) == spec_times(deeds, deed) + if one.deed == deed {
+                1nat
+            } else {
+                0nat
+            },
+{
+    assert(deeds.push(one).drop_last() =~= deeds);
 }
 
 /// RC-9, RC-10. In values: the line of D1030; three persons who are all named
@@ -1203,6 +2538,60 @@ proof fn lemma_rc9_rc10_lines_in_values()
             ]
         }),
 {
+    let (joined, left) = (100u64, 200u64);
+    let did = |deed: u64, who: u64| Deed { deed, who: Some(who) };
+    let none = Seq::<Deed>::empty();
+    // "Ann, Ben and 3 others joined · Cem left"
+    let a = none.push(did(joined, 1)).push(did(joined, 2));
+    let b = a.push(did(left, 3)).push(did(joined, 4));
+    let c = b.push(did(joined, 5)).push(did(joined, 6));
+    lemma_one_more(none, did(joined, 1));
+    lemma_one_more(none.push(did(joined, 1)), did(joined, 2));
+    assert(seq![joined][0] == joined);
+    lemma_one_more(a, did(left, 3));
+    lemma_one_more(a.push(did(left, 3)), did(joined, 4));
+    assert(seq![joined].push(left) =~= seq![joined, left]);
+    lemma_one_more(b, did(joined, 5));
+    lemma_one_more(b.push(did(joined, 5)), did(joined, 6));
+    assert(spec_people(c, joined).take(2) =~= seq![1, 2]);
+    assert(c =~= seq![
+        did(joined, 1),
+        did(joined, 2),
+        did(left, 3),
+        did(joined, 4),
+        did(joined, 5),
+        did(joined, 6),
+    ]);
+    assert(spec_told(c, 2) =~= seq![
+        ToldModel { deed: joined, named: seq![1, 2], others: 3, times: 5 },
+        ToldModel { deed: left, named: seq![3], others: 0, times: 1 },
+    ]);
+    // Three who are all named.
+    let d = a.push(did(joined, 3));
+    lemma_one_more(a, did(joined, 3));
+    assert(spec_people(d, joined) =~= seq![1, 2, 3]);
+    assert(d =~= seq![did(joined, 1), did(joined, 2), did(joined, 3)]);
+    assert(spec_told(d, 2) =~= seq![
+        ToldModel { deed: joined, named: seq![1, 2, 3], others: 0, times: 3 },
+    ]);
+    // Who came, went and came back, and somebody whom the shell does not know.
+    let nobody = Deed { deed: joined, who: None };
+    let e = none.push(did(joined, 1)).push(did(left, 1));
+    lemma_one_more(none.push(did(joined, 1)), did(left, 1));
+    lemma_one_more(e, did(joined, 1));
+    lemma_one_more(e.push(did(joined, 1)), nobody);
+    let f = e.push(did(joined, 1)).push(nobody);
+    assert(f =~= seq![did(joined, 1), did(left, 1), did(joined, 1), nobody]);
+    assert(spec_told(f, 2) =~= seq![
+        ToldModel { deed: joined, named: seq![1], others: 0, times: 3 },
+        ToldModel { deed: left, named: seq![1], others: 0, times: 1 },
+    ]);
+    // Two of whom none is named.
+    assert(spec_people(a, joined).take(0) =~= seq![]);
+    assert(a =~= seq![did(joined, 1), did(joined, 2)]);
+    assert(spec_told(a, 0) =~= seq![
+        ToldModel { deed: joined, named: seq![], others: 2, times: 2 },
+    ]);
 }
 
 /// A single value at a path, for the examples.
@@ -1253,6 +2642,57 @@ proof fn lemma_rc12_rc13_a_difference_in_values()
             ],
         ),
 {
+    let before = seq![
+        spec_single(1, 10),
+        spec_entry(2, 20),
+        spec_entry(2, 22),
+        spec_single(3, 30),
+        spec_entry(5, 50),
+        spec_entry(5, 50),
+        spec_single(6, 60),
+        spec_single(7, 70),
+    ];
+    let after = seq![
+        spec_single(1, 11),
+        spec_entry(2, 20),
+        spec_entry(2, 21),
+        spec_entry(2, 22),
+        spec_single(4, 40),
+        spec_entry(5, 50),
+        spec_entry(6, 60),
+        spec_single(7, 70),
+    ];
+    let walk = |i: int, j: int| spec_merged(before, after, i, j);
+    assert(walk(7, 7) =~= seq![]) by {
+        reveal_with_fuel(spec_merged, 2);
+    }
+    assert(walk(6, 6) =~= seq![
+        Differs { before: Some(6), after: None },
+        Differs { before: None, after: Some(6) },
+    ]) by {
+        reveal_with_fuel(spec_merged, 2);
+    }
+    assert(walk(4, 5) =~= seq![Differs { before: Some(5), after: None }] + walk(6, 6)) by {
+        reveal_with_fuel(spec_merged, 2);
+    }
+    assert(walk(3, 4) =~= seq![
+        Differs { before: Some(3), after: None },
+        Differs { before: None, after: Some(4) },
+    ] + walk(4, 5)) by {
+        reveal_with_fuel(spec_merged, 2);
+    }
+    assert(walk(1, 1) =~= seq![Differs { before: None, after: Some(2) }] + walk(3, 4)) by {
+        reveal_with_fuel(spec_merged, 3);
+    }
+    assert(walk(0, 0) =~= seq![
+        Differs { before: Some(0), after: Some(0) },
+        Differs { before: None, after: Some(2) },
+        Differs { before: Some(3), after: None },
+        Differs { before: None, after: Some(4) },
+        Differs { before: Some(5), after: None },
+        Differs { before: Some(6), after: None },
+        Differs { before: None, after: Some(6) },
+    ]);
 }
 
 /// RC-11. In values: what is no order. Two single values at one path, equal
@@ -1285,6 +2725,8 @@ proof fn lemma_rc12_nothing_differs_in_equal_contents(before: Seq<Leaf>, after: 
         spec_difference(before, after) matches Some(lines) && (lines.len() == 0 <==> before
             == after),
 {
+    lemma_no_lines(before, after, 0, 0);
+    assert(before.skip(0) =~= before && after.skip(0) =~= after);
 }
 
 /// RC-12, RC-13. Read the other way round, a difference has the same lines in
@@ -1304,6 +2746,9 @@ proof fn lemma_rc12_the_other_way_round(before: Seq<Leaf>, after: Seq<Leaf>)
             _ => false,
         },
 {
+    if spec_in_order(before) && spec_in_order(after) {
+        lemma_back(before, after, 0, 0);
+    }
 }
 
 } // verus!

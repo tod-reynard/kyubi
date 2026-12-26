@@ -66466,3 +66466,97 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   whether the run is open, its last and its number need its end. In
   `reading.rs` the two bodies need `selectable(kind)` and no change;
   `origin` keeps `selectable`.
+
+### 2026-12-26, Changes of the room, verified
+
+- **Component and properties**:
+  [177. Changes of the room](verification.md#177-changes-of-the-room),
+  RC-1 to RC-14, in `kyubi-core::changes`, against the second freeze of
+  the entry "Changes of the room, not verified" of the same day; and the
+  two bodies of
+  [119. Reading a room](verification.md#119-reading-a-room) that RR-1
+  and RR-7 as restated there had left open. All proved. No specification
+  function, `requires` or `ensures` of the freeze was changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification: see the entry it is in. The
+  proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+  session that builds the feature (Claude Code harness, cloud
+  container), at a reasoning-effort setting of 8. No switch of model and
+  no escalation to the specifier.
+
+- **Size**: `changes.rs` grew from 901 to 2,215 lines without blank and
+  comment lines, counted by a script. Of these 233 are lines of exec
+  functions (their signatures counted, their contracts, invariants and
+  hints not), 535 are specification functions, seven of them the proof's
+  own, 1,093 are lemmas with their statements, and 241 are contracts,
+  invariants and hints of the exec functions. In `reading.rs` one
+  private function more, `is_message`, and two lines changed.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The module was iterated outside the crate, with a stub for
+  `RowKind` and what the specification says of it, at 4 to 14 s a run.
+  The six bodies verified in the first run that held them: `look`,
+  `places`, `toggled` and `change_kind` in the first, `told` and
+  `difference` in the second. Six runs failed, each for want of a hint:
+  (1) `lemma_kept`, that a filter which every item passes changes
+  nothing: the condition for the shorter list; (2) the same, and
+  `lemma_copies`, where a closure written again in the lemma was not the
+  one in `spec_copies`; (3) `lemma_copies` again, a lemma called before
+  the fact it needs in `lemma_rc8_a_closed_run_is_one_row`, and
+  `lemma_rc9_rc10_lines_in_values`, for the lists written with a
+  closure; (4) the same two, the closures being the cause again; (5)
+  `lemma_copies` over the resource limit with vstd's
+  `lemma_filter_prepend` broadcast in the whole lemma, mended by two
+  small lemmas that alone use it; (6) three of the four examples of
+  `lemma_rc9_rc10_lines_in_values`, for the same reason as in (3). Then
+  83 verified, 0 errors. A script tried to take out each hint of one
+  line, and 66 were not needed. `reading` verified in the first run with
+  `is_message`. Clippy asked for three other forms; one of them,
+  `if let` joined with `&&`, Verus does not take. The gate for the whole
+  crate with `--no-cheating`: 9882 verified, 0 errors, in 9 minutes on
+  the container's four cores. The module takes 7 to 8 s of it by itself,
+  the slowest function about 2 s; no resource limit was raised.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as listed in the entry of the spec. All of them
+  are proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  entry of the spec.
+
+- **Second check**: as in the entry of the spec: not built, and an item
+  of `TODO.md`.
+
+- **Human help**: none. The specifier's notes named the lemma that
+  carries RC-3 to RC-8 (`lemma_run`) and the lemmas of vstd for filters.
+
+- **Unsupported features met**: a `let` in a condition that is joined
+  with another (`if let Some(x) = y && z`), for which clippy's
+  `collapsible_if` asks: "Verus does not currently support `let`
+  expressions in conditions". The inner condition has a name of its own
+  now.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry of the spec. The prover noticed no
+  gap in it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 177 lists under *Not proved*.
+
+- **Notes**: a closure that captures a variable, written again in a
+  lemma with the same text, was not the one in the specification
+  function, so what is proved of `s.filter(mine)` says nothing of
+  `s.filter(theirs)`. Two ways round it held here: reveal `Seq::filter`
+  and prove the step by induction over the specification function that
+  hides the closure (`lemma_none_taken`), or let a broadcast lemma of
+  vstd find the closure by its trigger, in a lemma that does nothing
+  else (`lemma_one_line`). A list in an `ensures` whose items a closure
+  makes is best met with the same literal and `=~=` in the body.
