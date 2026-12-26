@@ -1841,9 +1841,9 @@ text goes, and that a file which would show what a spoiler hides is
 never sent unasked; and of LM-12 that such a text gives no caption.
 Component 186 (sharing history) is on it too: HX-1 to HX-6, when keys
 leave the machine, to which devices and which of them, HX-7, HX-10,
-HX-14 and HX-15, when an offered bundle is fetched and imported, HX-16
-and HX-17, how much and what of it, and HX-18, what a row read with a
-shared key says.
+HX-11, HX-14 and HX-15, when an offered bundle is fetched and imported,
+HX-16 and HX-17, how much and what of it, and HX-18, what a row read
+with a shared key says.
 
 ### Checking a spec by mutating it
 

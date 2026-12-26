@@ -4,24 +4,24 @@
 //! taking them from somebody who offers (D1100 to D1103).
 //!
 //! Component 186 of [verification.md](../../../docs/verification.md),
-//! properties HX-1 to HX-23.
+//! properties HX-1 to HX-20.
 //!
 //! - [`share_history`]: whether the account may give a person the keys of a
 //!   room, what the user is asked first, and the [`SharePermit`] to do it;
-//! - [`device_gets`] and [`session_goes`]: which of the person's devices gets
-//!   the file's key, and which sessions the file holds;
-//! - [`Offers`]: the bundles that wait for the user's word, as a sans-IO step
-//!   over what happens to them;
-//! - [`Ahead`]: which bundles came for rooms the account has not joined yet, so
-//!   that they become offers when it does;
-//! - [`offer_judged`]: whether an offer is shown and may be approved, and how
-//!   the user knows the person;
+//! - [`SharePermit::device_gets`] and [`session_goes`]: which of the person's
+//!   devices gets the file's key, and which sessions the file holds;
+//! - [`Offers`]: the bundles that people sent the account, as a sans-IO step over
+//!   what happens to them, with what a room shows of them ([`Offers::shown`])
+//!   and what may be imported ([`Offers::wanted`]);
+//! - [`offer_judged`]: whether an offer may be shown and approved, and how the
+//!   user knows the person;
 //! - [`download_goes_on`] and [`bundle_keys`]: how much of a bundle is read,
 //!   and which of its keys are imported;
 //! - [`row_says`]: what a message read with a shared key says.
 //!
-//! Rooms and people are the shell's interned keys, never Matrix identifiers.
-//! What it does with an [`OfferAction`] is described in the component's section.
+//! Rooms, people and bundles are the shell's interned keys, never Matrix
+//! identifiers. What the shell does with an [`OfferAction`] is described in the
+//! component's section.
 use crate::key_verification::PartyKind;
 use crate::person::SendTo;
 use crate::room_list::Membership;
@@ -29,17 +29,14 @@ use vstd::prelude::*;
 
 verus! {
 
-/// HX-8. How many offers wait for one account at most.
-pub const MOST_OFFERS: usize = 32;
+/// HX-8. How many offers an account remembers at most.
+pub const MOST_OFFERS: usize = 512;
 
-/// HX-8. How many offers wait for one room at most.
-pub const MOST_ROOM_OFFERS: usize = 4;
+/// HX-8. How many of them may be one person's at most.
+pub const MOST_SENDER_OFFERS: usize = 128;
 
-/// HX-21. How many bundles are noted for rooms not joined yet at most.
-pub const MOST_NOTES: usize = 512;
-
-/// HX-21. How many of them may be one person's at most.
-pub const MOST_SENDER_NOTES: usize = 128;
+/// HX-20. How many offers a room shows at a time, unless more are being fetched.
+pub const MOST_SHOWN: usize = 4;
 
 /// HX-7. For how many milliseconds after an accepted invitation matrix-sdk
 /// takes a bundle of the person who invited: 24 hours, that moment itself not
@@ -91,9 +88,26 @@ pub enum PersonIdentity {
     /// It is another one than the user once verified, and that is not settled:
     /// matrix-sdk's verification violation.
     Changed,
+    /// It is another one than kyubi first saw of the person, whom the user never
+    /// verified, and that is not settled: matrix-sdk's
+    /// `identity_needs_user_approval`.
+    Replaced,
     /// There is one, and the user has not compared keys with the person.
     NotVerified,
     /// There is one, and the user has compared keys with the person.
+    Verified,
+}
+
+/// How the user knows a person whose identity can be relied on at all. The later
+/// in the list, the better.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum KnownAs {
+    /// The user has not compared keys with them, and their identity is another
+    /// one than kyubi first saw.
+    Replaced,
+    /// The user has not compared keys with them.
+    NotVerified,
+    /// The user has compared keys with them.
     Verified,
 }
 
@@ -150,9 +164,8 @@ pub struct ShareFacts {
     pub more_in_backup: bool,
     /// Whether another member of the room has the person's display name.
     pub same_name: bool,
-    /// Whether the user said yes to the question, or asked for none
-    /// (`--yes`).
-    pub confirmed: bool,
+    /// What the user said to the question.
+    pub yes: ShareYes,
 }
 
 /// Why nothing is shared. Where several hold, the first of this list is told.
@@ -215,6 +228,20 @@ pub struct Mentions {
     pub same_name: bool,
     /// The user has not compared keys with the person.
     pub not_verified: bool,
+    /// The person's identity is another one than kyubi first saw. `not_verified`
+    /// holds as well then.
+    pub replaced: bool,
+}
+
+/// What the user said to the question.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ShareYes {
+    /// Nothing yet.
+    NotAsked,
+    /// Yes, to a question that said this.
+    Answered(Mentions),
+    /// They asked for no question (`--yes`).
+    Skipped,
 }
 
 /// What a [`SharePermit`] names.
@@ -223,6 +250,8 @@ pub ghost struct SharePermitModel {
     pub room: u64,
     /// The person they may go to.
     pub person: u64,
+    /// How the user knew the person when they said yes.
+    pub known_as: KnownAs,
 }
 
 /// What a [`ShareAnswer`] says.
@@ -235,21 +264,39 @@ pub ghost enum ShareModel {
     Go(SharePermitModel),
 }
 
+/// How the user knows a person by their identity, where it can be relied on.
+pub closed spec fn spec_known_as(identity: PersonIdentity) -> Option<KnownAs> {
+    match identity {
+        PersonIdentity::Missing | PersonIdentity::Changed => None,
+        PersonIdentity::Replaced => Some(KnownAs::Replaced),
+        PersonIdentity::NotVerified => Some(KnownAs::NotVerified),
+        PersonIdentity::Verified => Some(KnownAs::Verified),
+    }
+}
+
+/// HX-5, HX-10. How well the user knows a person, as a number.
+pub closed spec fn spec_sureness(known_as: KnownAs) -> int {
+    match known_as {
+        KnownAs::Replaced => 1,
+        KnownAs::NotVerified => 2,
+        KnownAs::Verified => 3,
+    }
+}
+
 /// HX-5. Whether a device gets the key of the file: the person's own identity
 /// signed it, the user did not block it, and that identity is one the account
-/// gives keys to.
+/// gives keys to, and no worse known than when the user said yes.
 pub closed spec fn spec_device_gets(
+    yes_to: KnownAs,
     identity: PersonIdentity,
     send_to: SendTo,
     device: TheirDevice,
 ) -> bool {
     &&& device.signed
     &&& !device.blocked
-    &&& match identity {
-        PersonIdentity::Missing | PersonIdentity::Changed => false,
-        PersonIdentity::NotVerified => send_to != SendTo::Verified,
-        PersonIdentity::Verified => true,
-    }
+    &&& spec_known_as(identity) matches Some(known_as) && spec_sureness(known_as) >= spec_sureness(
+        yes_to,
+    ) && (send_to is Verified ==> known_as is Verified)
 }
 
 /// HX-6. Whether a session's key is in the file for a room.
@@ -321,7 +368,7 @@ pub closed spec fn spec_refusal(facts: ShareFacts, devices: Seq<TheirDevice>) ->
         Some(ShareRefusal::NoIdentity)
     } else if facts.identity is Changed {
         Some(ShareRefusal::IdentityChanged)
-    } else if facts.send_to is Verified && facts.identity is NotVerified {
+    } else if facts.send_to is Verified && !(facts.identity is Verified) {
         Some(ShareRefusal::VerifiedPeopleOnly)
     } else if spec_not_signed(devices) == devices.len() {
         Some(ShareRefusal::NoSignedDevice)
@@ -329,31 +376,69 @@ pub closed spec fn spec_refusal(facts: ShareFacts, devices: Seq<TheirDevice>) ->
         Some(ShareRefusal::DevicesBlocked)
     } else if facts.sessions == 0 && !facts.more_in_backup {
         Some(ShareRefusal::NoKeys)
-    } else if facts.sessions == 0 && facts.confirmed {
+    } else if facts.sessions == 0 && !(facts.yes is NotAsked) {
         Some(ShareRefusal::BackupNotRead)
     } else {
         None
     }
 }
 
+/// HX-3. What the question says.
+pub closed spec fn spec_mentions(facts: ShareFacts, devices: Seq<TheirDevice>) -> Mentions {
+    Mentions {
+        not_signed: spec_not_signed(devices) as usize,
+        blocked: spec_blocked(devices) as usize,
+        same_name: facts.same_name,
+        not_verified: !(facts.identity is Verified),
+        replaced: facts.identity is Replaced,
+    }
+}
+
+/// HX-2. Whether what the user said covers a question that would say `now`: they
+/// answered one that said all of it, or skipped it where it says neither that
+/// the name is another member's too nor that the identity is another one.
+pub closed spec fn spec_covers(yes: ShareYes, now: Mentions) -> bool {
+    match yes {
+        ShareYes::NotAsked => false,
+        ShareYes::Answered(said) => {
+            &&& now.not_signed <= said.not_signed
+            &&& now.blocked <= said.blocked
+            &&& now.same_name ==> said.same_name
+            &&& now.not_verified ==> said.not_verified
+            &&& now.replaced ==> said.replaced
+        },
+        ShareYes::Skipped => !now.same_name && !now.replaced,
+    }
+}
+
 /// HX-1 to HX-4. What a wish to share leads to: a refusal, else the question
-/// while the user has not said yes, else the permit for this room and person.
+/// while the user's yes does not cover it, else the permit for this room and
+/// person.
 pub closed spec fn spec_share(facts: ShareFacts, devices: Seq<TheirDevice>) -> ShareModel {
     match spec_refusal(facts, devices) {
         Some(why) => ShareModel::Refused(why),
-        None => if facts.confirmed {
-            ShareModel::Go(SharePermitModel { room: facts.room, person: facts.person })
-        } else {
-            ShareModel::Ask(
-                Mentions {
-                    not_signed: spec_not_signed(devices) as usize,
-                    blocked: spec_blocked(devices) as usize,
-                    same_name: facts.same_name,
-                    not_verified: facts.identity is NotVerified,
-                },
-            )
+        None => match spec_known_as(facts.identity) {
+            Some(known_as) if spec_covers(
+                facts.yes,
+                spec_mentions(facts, devices),
+            ) => ShareModel::Go(
+                SharePermitModel { room: facts.room, person: facts.person, known_as },
+            ),
+            _ => ShareModel::Ask(spec_mentions(facts, devices)),
         },
     }
+}
+
+/// HX-2, HX-3 a second time. How many devices the person did not sign, counted
+/// by listing them.
+pub closed spec fn spec_list_not_signed(devices: Seq<TheirDevice>) -> nat {
+    devices.filter(|device: TheirDevice| !device.signed).len()
+}
+
+/// HX-2, HX-3 a second time. How many of the devices the person signed are
+/// blocked, counted by listing them.
+pub closed spec fn spec_list_blocked(devices: Seq<TheirDevice>) -> nat {
+    devices.filter(|device: TheirDevice| device.signed && device.blocked).len()
 }
 
 /// HX-1 a second time. Whether a reason holds, each by itself and without
@@ -388,8 +473,8 @@ pub closed spec fn spec_stands(
             0 <= i < devices.len() ==> !(#[trigger] devices[i]).signed,
         ShareRefusal::DevicesBlocked => forall|i: int|
             0 <= i < devices.len() ==> (#[trigger] devices[i]).signed ==> devices[i].blocked,
-        ShareRefusal::BackupNotRead => facts.sessions == 0 && facts.more_in_backup
-            && facts.confirmed,
+        ShareRefusal::BackupNotRead => facts.sessions == 0 && facts.more_in_backup && facts.yes
+            != ShareYes::NotAsked,
         ShareRefusal::NoKeys => facts.sessions == 0 && !facts.more_in_backup,
     }
 }
@@ -429,6 +514,8 @@ pub struct SharePermit {
     room: u64,
     /// The person they may go to.
     person: u64,
+    /// How the user knew the person when they said yes.
+    known_as: KnownAs,
     /// The facts the permit was issued under. Ghost state, erased from the
     /// built code; the underscore tells rustc that the field is unread there on
     /// purpose.
@@ -439,7 +526,7 @@ impl View for SharePermit {
     type V = SharePermitModel;
 
     closed spec fn view(&self) -> SharePermitModel {
-        SharePermitModel { room: self.room, person: self.person }
+        SharePermitModel { room: self.room, person: self.person, known_as: self.known_as }
     }
 }
 
@@ -469,7 +556,7 @@ impl SharePermit {
     }
 
     /// The person they may go to. The call that takes the permit sends the
-    /// file's key to devices of this person, by [`device_gets`].
+    /// file's key to devices of this person, by [`SharePermit::device_gets`].
     pub fn person(&self) -> (person: u64)
         ensures
             person == self@.person,
@@ -479,6 +566,40 @@ impl SharePermit {
             use_type_invariant(self);
         }
         self.person
+    }
+
+    /// Decides whether one of the person's devices gets the key of the file. The
+    /// shell asks it for each device once the homeserver was asked for them anew,
+    /// with the identity as it is then.
+    ///
+    /// - HX-5: exactly a device that the person's identity signed and the user did
+    ///   not block, of a person whose identity is there and has not changed since
+    ///   the user verified it; under `verified-devices` only of a person the user
+    ///   verified; and never of one whom the user knows less well now than when
+    ///   they said yes. A device that is only marked as verified by hand gets
+    ///   nothing, whatever the setting.
+    /// - HX-19: the function has no precondition and never panics.
+    pub fn device_gets(
+        &self,
+        identity: PersonIdentity,
+        send_to: SendTo,
+        device: TheirDevice,
+    ) -> (gets: bool)
+        ensures
+            gets == spec_device_gets(self@.known_as, identity, send_to, device),
+            // HX-5.
+            !device.signed || device.blocked ==> !gets,
+            identity == PersonIdentity::Missing || identity == PersonIdentity::Changed ==> !gets,
+            device.signed && !device.blocked && identity == PersonIdentity::Verified ==> gets,
+            device.signed && !device.blocked && identity == PersonIdentity::NotVerified ==> (gets
+                <==> (send_to == SendTo::All || send_to == SendTo::CrossSigned) && self@.known_as
+                != KnownAs::Verified),
+            device.signed && !device.blocked && identity == PersonIdentity::Replaced ==> (gets
+                <==> (send_to == SendTo::All || send_to == SendTo::CrossSigned) && self@.known_as
+                == KnownAs::Replaced),
+    {
+        let _ = (self.known_as, identity, send_to, device);
+        false
     }
 }
 
@@ -510,15 +631,19 @@ impl View for ShareAnswer {
 /// Decides whether the account shares a room's older messages with a person.
 /// `devices` are the person's, as the account's store has them now. It is asked
 /// for the question, and again once the user said yes, each time with facts read
-/// for it: it remembers nothing.
+/// for it: it remembers nothing, and the shell gives back what the question said
+/// ([`ShareYes::Answered`]).
 ///
 /// - HX-1: refused exactly when a [`ShareRefusal`] holds, and the first of the
 ///   list that does is told.
-/// - HX-2: what is not refused is asked about until the user has said yes, and
-///   nothing goes without that yes.
+/// - HX-2: what is not refused is asked about until the user has said yes to a
+///   question that said all it has to say now. `--yes` skips the question, but
+///   not where another member has the same name or the person's identity is
+///   another one than kyubi first saw.
 /// - HX-3: the question says how many devices get nothing and why, whether
-///   another member has the same name, and whether the person is not verified.
-/// - HX-4: the permit is for this room and this person.
+///   another member has the same name, whether the person is not verified, and
+///   whether their identity is another one.
+/// - HX-4: the permit is for this room and this person, as the user knew them.
 /// - HX-19: the function has no precondition and never panics.
 pub fn share_history(facts: ShareFacts, devices: &[TheirDevice]) -> (answer: ShareAnswer)
     ensures
@@ -530,12 +655,8 @@ pub fn share_history(facts: ShareFacts, devices: &[TheirDevice]) -> (answer: Sha
         // HX-1. Where one holds, nothing is asked and nothing goes.
         !(answer is Refused) ==> forall|why: ShareRefusal|
             !#[trigger] spec_stands(facts, devices@, why),
-        // HX-2.
-        !facts.confirmed ==> !(answer is Go),
-        facts.confirmed ==> !(answer is Ask),
         // HX-2. All that has to hold before a key goes, in one place.
         answer is Go <==> {
-            &&& facts.confirmed
             &&& facts.whose == PartyKind::Other
             &&& facts.membership == Some(Membership::Joined)
             &&& facts.their_membership == Some(Membership::Joined)
@@ -543,53 +664,51 @@ pub fn share_history(facts: ShareFacts, devices: &[TheirDevice]) -> (answer: Sha
             &&& facts.visibility == HistoryVisibility::Shared || facts.visibility
                 == HistoryVisibility::WorldReadable
             &&& facts.signing == OwnSigning::DeviceSigned
-            &&& facts.identity == PersonIdentity::Verified || (facts.identity
-                == PersonIdentity::NotVerified && facts.send_to != SendTo::Verified)
+            &&& facts.identity == PersonIdentity::Verified || ((facts.identity
+                == PersonIdentity::NotVerified || facts.identity == PersonIdentity::Replaced)
+                && facts.send_to != SendTo::Verified)
             &&& exists|i: int|
                 0 <= i < devices@.len() && (#[trigger] devices@[i]).signed && !devices@[i].blocked
-            &&& facts.sessions > 0
+            &&& facts.sessions
+                > 0
+            // What the user said covers what there is to say.
+            &&& match facts.yes {
+                ShareYes::NotAsked => false,
+                ShareYes::Skipped => !facts.same_name && facts.identity != PersonIdentity::Replaced,
+                ShareYes::Answered(said) => {
+                    &&& facts.same_name ==> said.same_name
+                    &&& facts.identity == PersonIdentity::NotVerified ==> said.not_verified
+                    &&& facts.identity == PersonIdentity::Replaced ==> said.not_verified
+                        && said.replaced
+                    &&& spec_list_not_signed(devices@) <= said.not_signed
+                    &&& spec_list_blocked(devices@) <= said.blocked
+                },
+            }
         },
         // HX-3.
         answer matches ShareAnswer::Ask(mentions) ==> {
             &&& mentions.same_name == facts.same_name
             &&& mentions.not_verified <==> facts.identity == PersonIdentity::NotVerified
-            &&& mentions.not_signed == 0 <==> forall|i: int|
-                0 <= i < devices@.len() ==> (#[trigger] devices@[i]).signed
-            &&& mentions.blocked == 0 <==> forall|i: int|
-                0 <= i < devices@.len() ==> !((#[trigger] devices@[i]).signed
-                    && devices@[i].blocked)
+                || facts.identity == PersonIdentity::Replaced
+            &&& mentions.replaced <==> facts.identity == PersonIdentity::Replaced
+            &&& mentions.not_signed == spec_list_not_signed(devices@)
+            &&& mentions.blocked == spec_list_blocked(devices@)
             &&& mentions.not_signed + mentions.blocked < devices@.len()
         },
         // HX-4.
-        answer matches ShareAnswer::Go(permit) ==> permit@.room == facts.room && permit@.person
-            == facts.person && permit.issued_under() == (facts, devices@),
+        answer matches ShareAnswer::Go(permit) ==> {
+            &&& permit@.room == facts.room
+            &&& permit@.person == facts.person
+            &&& match permit@.known_as {
+                KnownAs::Replaced => facts.identity == PersonIdentity::Replaced,
+                KnownAs::NotVerified => facts.identity == PersonIdentity::NotVerified,
+                KnownAs::Verified => facts.identity == PersonIdentity::Verified,
+            }
+            &&& permit.issued_under() == (facts, devices@)
+        },
 {
     let _ = (facts, devices);
     ShareAnswer::Refused(ShareRefusal::NoKeys)
-}
-
-/// Decides whether one of the person's devices gets the key of the file. The
-/// shell asks it for each device once the homeserver was asked for them anew,
-/// with the identity as it is then.
-///
-/// - HX-5: exactly a device that the person's identity signed and the user did
-///   not block, of a person whose identity is there and has not changed since
-///   the user verified it; and under `verified-devices` only of a person the
-///   user verified. A device that is only marked as verified by hand gets
-///   nothing, whatever the setting.
-/// - HX-19: the function has no precondition and never panics.
-pub fn device_gets(identity: PersonIdentity, send_to: SendTo, device: TheirDevice) -> (gets: bool)
-    ensures
-        gets == spec_device_gets(identity, send_to, device),
-        // HX-5.
-        !device.signed || device.blocked ==> !gets,
-        identity == PersonIdentity::Missing || identity == PersonIdentity::Changed ==> !gets,
-        device.signed && !device.blocked && identity == PersonIdentity::Verified ==> gets,
-        device.signed && !device.blocked && identity == PersonIdentity::NotVerified ==> (gets
-            <==> send_to == SendTo::All || send_to == SendTo::CrossSigned),
-{
-    let _ = (identity, send_to, device);
-    false
 }
 
 /// Decides whether the key of a session is in the file for `room`. The shell
@@ -623,9 +742,13 @@ pub enum SenderDevice {
     Signed,
 }
 
-/// What decides whether an offer is shown and may be approved.
+/// What decides whether an offer may be shown and approved. The shell reads all
+/// of it anew each time it asks.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct OfferFacts {
+    /// Who the sender is to the account: itself, another account kyubi holds, or
+    /// anyone else (KV-13).
+    pub whose: PartyKind,
     /// The account's membership of the room, `None` for a room it does not know.
     pub membership: Option<Membership>,
     /// The sender's membership of the room, `None` where it is not known.
@@ -638,22 +761,18 @@ pub struct OfferFacts {
     pub identity: PersonIdentity,
 }
 
-/// How the user knows the person whose offer they may approve.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum KnownAs {
-    /// The user has not compared keys with them, and is told so.
-    NotVerified,
-    /// The user has compared keys with them.
-    Verified,
-}
-
 /// Why an offer is not shown and not approved. Where several hold, the first of
 /// this list is told.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum OfferRefusal {
+    /// The sender is the account itself or another account kyubi holds (D46).
+    OwnAccount,
+    /// The list of the accounts kyubi holds could not be read, so the sender may
+    /// be one of them.
+    AccountsNotRead,
     /// The account is not in the room, or not yet.
     NotJoined,
-    /// The sender is not in the room.
+    /// The sender is not in the room, or not known to be.
     SenderNotHere,
     /// The account ignores the sender.
     Ignored,
@@ -676,15 +795,17 @@ pub struct InviteTaken {
     pub ms_ago: Option<u64>,
 }
 
-/// What is known when the details of a bundle arrive.
+/// What is known when the details of a bundle arrive. The rooms' memberships
+/// are not asked for: a bundle may come before them.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ArrivalFacts {
-    /// The account's membership of the room, `None` for a room it does not know.
-    pub membership: Option<Membership>,
-    /// The sender is the account's own user, on another device.
-    pub own: bool,
+    /// Who the sender is to the account (KV-13).
+    pub whose: PartyKind,
     /// The account ignores the sender.
     pub ignored: bool,
+    /// The account has reason to hear from the sender. Whoever it has none to
+    /// hear from goes first where there are too many offers (HX-8).
+    pub known: bool,
     /// The invitation matrix-sdk waits for a bundle of, if there is one for the
     /// room.
     pub invite: Option<InviteTaken>,
@@ -700,9 +821,13 @@ pub enum OfferPhase {
     /// The last fetch failed in a way that can pass. It waits for the user
     /// again.
     Failed,
+    /// The user did not want it, or its fetch is over for good. It is not shown
+    /// again, and is remembered so that the same bundle is not offered anew.
+    Dismissed,
 }
 
-/// One offer.
+/// One bundle that the account remembers: what a person offers for a room. The
+/// bundle's details stay in matrix-sdk's store.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Offer {
     /// Its key, which no other offer of the same [`Offers`] ever has.
@@ -711,6 +836,11 @@ pub struct Offer {
     pub room: u64,
     /// Who offers them.
     pub sender: u64,
+    /// The bundle: the shell's interned key of a digest of its details.
+    pub bundle: u64,
+    /// The account had reason to hear from the sender when the bundle came, or
+    /// came again.
+    pub known: bool,
     /// Where it stands.
     pub phase: OfferPhase,
 }
@@ -722,6 +852,32 @@ pub struct SavedOffer {
     pub room: u64,
     /// Who offers.
     pub sender: u64,
+    /// The bundle. What is on disk is its digest, which the shell interns when
+    /// it reads the list.
+    pub bundle: u64,
+    /// As [`Offer::known`].
+    pub known: bool,
+    /// It was [`OfferPhase::Dismissed`].
+    pub dismissed: bool,
+}
+
+/// The facts of one offer, for [`Offers::shown`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FreshFacts {
+    /// The offer.
+    pub key: u64,
+    /// What is known of it now.
+    pub now: OfferFacts,
+}
+
+/// An offer that the room's timeline shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ShownOffer {
+    /// The offer, as it stands.
+    pub offer: Offer,
+    /// How the user knows the person. It is `None` only for an offer that is
+    /// being fetched and could not be approved any more.
+    pub known_as: Option<KnownAs>,
 }
 
 /// How a fetch and its import ended.
@@ -731,20 +887,22 @@ pub enum FetchEnd {
     Done,
     /// It failed in a way that can pass, such as the network.
     FailedForNow,
-    /// It failed for good: the file is gone, too large, not a bundle or without
-    /// a usable key.
+    /// It failed for good: the file or its details are gone, or it is too large,
+    /// not a bundle or without a usable key.
     FailedForGood,
 }
 
 /// What happened to an account's offers.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum OfferInput {
-    /// The details of a bundle arrived.
+    /// The details of a bundle arrived, or were found in matrix-sdk's store.
     Arrived {
         /// The room.
         room: u64,
         /// Who sent it.
         sender: u64,
+        /// The bundle.
+        bundle: u64,
         /// What is known of them.
         facts: ArrivalFacts,
     },
@@ -752,6 +910,8 @@ pub enum OfferInput {
     Approved {
         /// The offer.
         key: u64,
+        /// How the notice said that the user knows the person.
+        shown_as: KnownAs,
         /// What is known of the sender, asked for after the press.
         now: OfferFacts,
     },
@@ -775,7 +935,7 @@ pub enum OfferInput {
         /// Who invited.
         sender: u64,
     },
-    /// The account is no longer in a room.
+    /// The account is no longer in a room, or declined its invitation.
     Left {
         /// The room.
         room: u64,
@@ -792,9 +952,9 @@ pub enum OfferInput {
 pub enum OfferAction {
     /// Nothing but writing the offers down, where they changed.
     Nothing,
-    /// Fetch the bundle that this person sent for this room, and import it. The
-    /// shell asks [`Offers::wanted`] right before the import, and reports the
-    /// end under the same key.
+    /// Fetch this bundle, which this person sent for this room, and import it.
+    /// The shell asks [`Offers::wanted`] of the details it read and again right
+    /// before the import, and reports the end under the same key.
     Fetch {
         /// The offer.
         key: u64,
@@ -802,6 +962,8 @@ pub enum OfferAction {
         room: u64,
         /// Who offered.
         sender: u64,
+        /// The bundle that was approved.
+        bundle: u64,
     },
     /// Tell the user why the offer cannot be approved. It stays as it is.
     Refused {
@@ -810,9 +972,17 @@ pub enum OfferAction {
         /// Why.
         why: OfferRefusal,
     },
+    /// The user knows the person less well than the notice said. Nothing is
+    /// fetched, and the notice is shown again with what it has to say now.
+    ShowAgain {
+        /// The offer.
+        key: u64,
+        /// How the user knows the person now.
+        known_as: KnownAs,
+    },
     /// Tell the user how the fetch ended.
     Ended {
-        /// The offer. It is gone unless the end is
+        /// The offer. It is shown again only where the end is
         /// [`FetchEnd::FailedForNow`].
         key: u64,
         /// The room.
@@ -836,8 +1006,6 @@ pub ghost struct OffersModel {
 pub ghost enum Gone {
     /// That of this person for this room.
     Pair(u64, u64),
-    /// The one with this key.
-    Key(u64),
     /// All of this room.
     Room(u64),
     /// All of this person.
@@ -848,7 +1016,6 @@ pub ghost enum Gone {
 pub closed spec fn spec_goes(gone: Gone, offer: Offer) -> bool {
     match gone {
         Gone::Pair(room, sender) => offer.room == room && offer.sender == sender,
-        Gone::Key(key) => offer.key == key,
         Gone::Room(room) => offer.room == room,
         Gone::Sender(sender) => offer.sender == sender,
     }
@@ -870,14 +1037,14 @@ pub closed spec fn spec_without(offers: Seq<Offer>, gone: Gone) -> Seq<Offer>
     }
 }
 
-/// How many offers are of a room.
-pub closed spec fn spec_in_room(offers: Seq<Offer>, room: u64) -> nat
+/// HX-8. How many offers are of a person.
+pub closed spec fn spec_of(offers: Seq<Offer>, sender: u64) -> nat
     decreases offers.len(),
 {
     if offers.len() == 0 {
         0
     } else {
-        spec_in_room(offers.drop_last(), room) + if offers.last().room == room {
+        spec_of(offers.drop_last(), sender) + if offers.last().sender == sender {
             1nat
         } else {
             0
@@ -921,8 +1088,8 @@ pub closed spec fn spec_sound(m: OffersModel) -> bool {
     &&& forall|i: int, j: int|
         0 <= i < j < m.offers.len() ==> !((#[trigger] m.offers[i]).room == (
         #[trigger] m.offers[j]).room && m.offers[i].sender == m.offers[j].sender)
-    &&& m.offers.len() <= 32
-    &&& forall|room: u64| #[trigger] spec_in_room(m.offers, room) <= 4
+    &&& m.offers.len() <= 512
+    &&& forall|sender: u64| #[trigger] spec_of(m.offers, sender) <= 128
 }
 
 /// HX-7. Whether matrix-sdk takes a bundle of this person by itself: they
@@ -934,45 +1101,160 @@ pub closed spec fn spec_sdk_takes(sender: u64, invite: Option<InviteTaken>) -> b
     }
 }
 
-/// HX-8. The offers once a person's newest for a room is there: their older one
-/// is gone, and the new one stands last under the next key, where there is room
-/// for it and a key is left.
-pub closed spec fn spec_taken(m: OffersModel, room: u64, sender: u64) -> OffersModel {
-    let others = spec_without(m.offers, Gone::Pair(room, sender));
-    if others.len() < MOST_OFFERS && spec_in_room(others, room) < MOST_ROOM_OFFERS && m.next
-        < u64::MAX {
-        OffersModel {
-            next: (m.next + 1) as u64,
-            offers: others.push(Offer { key: m.next, room, sender, phase: OfferPhase::Waiting }),
-        }
+/// HX-7. Whether an arriving bundle is one to remember. An unread list of
+/// accounts does not stand against it: the offer is not shown until it is read.
+pub closed spec fn spec_kept(sender: u64, facts: ArrivalFacts) -> bool {
+    &&& facts.whose is Other || facts.whose is Unread
+    &&& !facts.ignored
+    &&& !spec_sdk_takes(sender, facts.invite)
+}
+
+/// HX-8. Whether the account has reason to hear from a person: one of their
+/// offers says so.
+pub closed spec fn spec_has_reason(offers: Seq<Offer>, sender: u64) -> bool {
+    exists|i: int|
+        0 <= i < offers.len() && (#[trigger] offers[i]).sender == sender && offers[i].known
+}
+
+/// HX-8. Whether an offer may go for the last of `offers`, which is the new one.
+/// None goes while it is being fetched. Where the new one's sender has too many
+/// (`own`), it is one of theirs; and nobody whom the account has reason to hear
+/// from loses one to somebody it has none to hear from.
+pub closed spec fn spec_may_go(offers: Seq<Offer>, own: bool, offer: Offer) -> bool {
+    &&& !(offer.phase is Fetching)
+    &&& own ==> offer.sender == offers.last().sender
+    &&& spec_has_reason(offers, offer.sender) ==> spec_has_reason(offers, offers.last().sender)
+}
+
+/// HX-8. Whether of two offers that may go `a` goes rather than `b`, whichever
+/// is older: those of people the account has no reason to hear from first, then
+/// those of whoever has more, then those the user is done with.
+pub closed spec fn spec_goes_sooner(offers: Seq<Offer>, a: Offer, b: Offer) -> bool {
+    if spec_has_reason(offers, a.sender) != spec_has_reason(offers, b.sender) {
+        spec_has_reason(offers, b.sender)
+    } else if spec_of(offers, a.sender) != spec_of(offers, b.sender) {
+        spec_of(offers, a.sender) > spec_of(offers, b.sender)
     } else {
-        OffersModel { next: m.next, offers: others }
+        a.phase is Dismissed && !(b.phase is Dismissed)
     }
 }
 
-/// HX-7, HX-8. The offers once the details of a bundle arrived. One for a room
-/// the account has not joined is no offer; [`Ahead`] notes it. The store keeps
+/// HX-8. The place, among the first `n`, of the offer that goes for the last of
+/// `offers`, if one may. Of several that nothing tells apart the oldest goes.
+pub closed spec fn spec_to_go(offers: Seq<Offer>, own: bool, n: int) -> Option<int>
+    decreases n,
+{
+    if n <= 0 {
+        None
+    } else {
+        let before = spec_to_go(offers, own, n - 1);
+        if !spec_may_go(offers, own, offers[n - 1]) {
+            before
+        } else {
+            match before {
+                None => Some(n - 1),
+                Some(i) => if spec_goes_sooner(offers, offers[n - 1], offers[i]) {
+                    Some(n - 1)
+                } else {
+                    before
+                },
+            }
+        }
+    }
+}
+
+/// HX-8. The offers once a bundle that is not among them is to be remembered.
+/// The person's older one for the room is gone, since the store has only the
+/// newer, and the new one stands last under the next key. Where there is no
+/// place, one goes for it, or it is not kept.
+pub closed spec fn spec_taken(m: OffersModel, new: SavedOffer) -> OffersModel {
+    let others = spec_without(m.offers, Gone::Pair(new.room, new.sender));
+    let all = others.push(
+        Offer {
+            key: m.next,
+            room: new.room,
+            sender: new.sender,
+            bundle: new.bundle,
+            known: new.known,
+            phase: if new.dismissed {
+                OfferPhase::Dismissed
+            } else {
+                OfferPhase::Waiting
+            },
+        },
+    );
+    let own = spec_of(others, new.sender) >= MOST_SENDER_OFFERS;
+    if m.next == u64::MAX {
+        OffersModel { next: m.next, offers: others }
+    } else if !own && others.len() < MOST_OFFERS {
+        OffersModel { next: (m.next + 1) as u64, offers: all }
+    } else {
+        match spec_to_go(all, own, others.len() as int) {
+            Some(i) => OffersModel { next: (m.next + 1) as u64, offers: all.remove(i) },
+            None => OffersModel { next: m.next, offers: others },
+        }
+    }
+}
+
+/// HX-7. Whether this very bundle is remembered, of this person for this room.
+pub closed spec fn spec_has_bundle(
+    offers: Seq<Offer>,
+    room: u64,
+    sender: u64,
+    bundle: u64,
+) -> bool {
+    exists|i: int|
+        0 <= i < offers.len() && (#[trigger] offers[i]).room == room && offers[i].sender == sender
+            && offers[i].bundle == bundle
+}
+
+/// HX-7, HX-8. The offers once a bundle is to be remembered. One that is there
+/// already stays as it stands, but for a reason to hear from its sender that is
+/// new.
+pub closed spec fn spec_put(m: OffersModel, new: SavedOffer) -> OffersModel {
+    if spec_has_bundle(m.offers, new.room, new.sender, new.bundle) {
+        OffersModel {
+            next: m.next,
+            offers: Seq::new(
+                m.offers.len(),
+                |i: int|
+                    if spec_goes(Gone::Pair(new.room, new.sender), m.offers[i]) {
+                        Offer { known: m.offers[i].known || new.known, ..m.offers[i] }
+                    } else {
+                        m.offers[i]
+                    },
+            ),
+        }
+    } else {
+        spec_taken(m, new)
+    }
+}
+
+/// HX-7, HX-8. The offers once the details of a bundle arrived. The store keeps
 /// one bundle of a person for a room, so an older offer is of nothing any more,
-/// also where the new one is no offer.
+/// also where the new one is not kept.
 pub closed spec fn spec_arrived(
     m: OffersModel,
     room: u64,
     sender: u64,
+    bundle: u64,
     facts: ArrivalFacts,
 ) -> OffersModel {
-    if facts.membership != Some(Membership::Joined) || facts.own || facts.ignored || spec_sdk_takes(
-        sender,
-        facts.invite,
-    ) {
-        OffersModel { next: m.next, offers: spec_without(m.offers, Gone::Pair(room, sender)) }
+    if spec_kept(sender, facts) {
+        spec_put(m, SavedOffer { room, sender, bundle, known: facts.known, dismissed: false })
     } else {
-        spec_taken(m, room, sender)
+        OffersModel { next: m.next, offers: spec_without(m.offers, Gone::Pair(room, sender)) }
     }
 }
 
-/// HX-14. Whether an offer is shown and may be approved, and why not.
+/// HX-14. Whether an offer may be shown and approved, how the user knows the
+/// person, and why not.
 pub closed spec fn spec_judged(facts: OfferFacts) -> Result<KnownAs, OfferRefusal> {
-    if facts.membership != Some(Membership::Joined) {
+    if facts.whose is SameUser || facts.whose is OwnAccount {
+        Err(OfferRefusal::OwnAccount)
+    } else if facts.whose is Unread {
+        Err(OfferRefusal::AccountsNotRead)
+    } else if facts.membership != Some(Membership::Joined) {
         Err(OfferRefusal::NotJoined)
     } else if facts.their_membership != Some(Membership::Joined) {
         Err(OfferRefusal::SenderNotHere)
@@ -982,42 +1264,51 @@ pub closed spec fn spec_judged(facts: OfferFacts) -> Result<KnownAs, OfferRefusa
         Err(OfferRefusal::DeviceUnknown)
     } else if facts.device is NotSigned || facts.identity is Missing {
         Err(OfferRefusal::DeviceNotSigned)
-    } else if facts.identity is Changed {
-        Err(OfferRefusal::IdentityChanged)
-    } else if facts.identity is NotVerified {
-        Ok(KnownAs::NotVerified)
     } else {
-        Ok(KnownAs::Verified)
+        match spec_known_as(facts.identity) {
+            None => Err(OfferRefusal::IdentityChanged),
+            Some(known_as) => Ok(known_as),
+        }
     }
 }
 
-/// HX-10. An approval: an offer that waits is fetched where it may be, and
-/// anything else changes nothing.
-pub closed spec fn spec_approved(m: OffersModel, key: u64, facts: OfferFacts) -> (
+/// HX-10. An approval: an offer that waits is fetched where it may be and the
+/// notice did not say too much of the person. Anything else changes nothing.
+pub closed spec fn spec_approved(m: OffersModel, key: u64, shown_as: KnownAs, now: OfferFacts) -> (
     OffersModel,
     OfferAction,
 ) {
     match spec_offer(m.offers, key) {
         None => (m, OfferAction::Nothing),
-        Some(offer) => if offer.phase is Fetching {
+        Some(offer) => if offer.phase is Fetching || offer.phase is Dismissed {
             (m, OfferAction::Nothing)
         } else {
-            match spec_judged(facts) {
+            match spec_judged(now) {
                 Err(why) => (m, OfferAction::Refused { key, why }),
-                Ok(_) => (
-                    OffersModel {
-                        next: m.next,
-                        offers: spec_phased(m.offers, key, OfferPhase::Fetching),
-                    },
-                    OfferAction::Fetch { key, room: offer.room, sender: offer.sender },
-                ),
+                Ok(known_as) => if spec_sureness(known_as) < spec_sureness(shown_as) {
+                    (m, OfferAction::ShowAgain { key, known_as })
+                } else {
+                    (
+                        OffersModel {
+                            next: m.next,
+                            offers: spec_phased(m.offers, key, OfferPhase::Fetching),
+                        },
+                        OfferAction::Fetch {
+                            key,
+                            room: offer.room,
+                            sender: offer.sender,
+                            bundle: offer.bundle,
+                        },
+                    )
+                },
             }
         },
     }
 }
 
-/// HX-11. The end of a fetch: one that can be tried again leaves the offer, and
-/// any other ends it. An end for an offer that is not being fetched is none.
+/// HX-11. The end of a fetch: after one that can be tried again the offer waits,
+/// and after any other the user is done with it. An end for an offer that is not
+/// being fetched is none.
 pub closed spec fn spec_ended(m: OffersModel, key: u64, end: FetchEnd) -> (
     OffersModel,
     OfferAction,
@@ -1027,13 +1318,13 @@ pub closed spec fn spec_ended(m: OffersModel, key: u64, end: FetchEnd) -> (
         Some(offer) => if !(offer.phase is Fetching) {
             (m, OfferAction::Nothing)
         } else {
-            let offers = if end is FailedForNow {
-                spec_phased(m.offers, key, OfferPhase::Failed)
+            let phase = if end is FailedForNow {
+                OfferPhase::Failed
             } else {
-                spec_without(m.offers, Gone::Key(key))
+                OfferPhase::Dismissed
             };
             (
-                OffersModel { next: m.next, offers },
+                OffersModel { next: m.next, offers: spec_phased(m.offers, key, phase) },
                 OfferAction::Ended { key, room: offer.room, sender: offer.sender, end },
             )
         },
@@ -1046,12 +1337,15 @@ pub closed spec fn spec_step(m: OffersModel, input: OfferInput) -> (OffersModel,
     let after = |gone: Gone|
         (OffersModel { next: m.next, offers: spec_without(m.offers, gone) }, OfferAction::Nothing);
     match input {
-        OfferInput::Arrived { room, sender, facts } => (
-            spec_arrived(m, room, sender, facts),
+        OfferInput::Arrived { room, sender, bundle, facts } => (
+            spec_arrived(m, room, sender, bundle, facts),
             OfferAction::Nothing,
         ),
-        OfferInput::Approved { key, now } => spec_approved(m, key, now),
-        OfferInput::NotNow { key } => after(Gone::Key(key)),
+        OfferInput::Approved { key, shown_as, now } => spec_approved(m, key, shown_as, now),
+        OfferInput::NotNow { key } => (
+            OffersModel { next: m.next, offers: spec_phased(m.offers, key, OfferPhase::Dismissed) },
+            OfferAction::Nothing,
+        ),
         OfferInput::Ended { key, end } => spec_ended(m, key, end),
         OfferInput::InvitationAccepted { room, sender } => after(Gone::Pair(room, sender)),
         OfferInput::Left { room } => after(Gone::Room(room)),
@@ -1059,10 +1353,92 @@ pub closed spec fn spec_step(m: OffersModel, input: OfferInput) -> (OffersModel,
     }
 }
 
-/// HX-15. Whether the offer with a key is being fetched, so that its bundle may
-/// be imported.
-pub closed spec fn spec_wanted(m: OffersModel, key: u64) -> bool {
-    spec_offer(m.offers, key) matches Some(offer) && offer.phase is Fetching
+/// HX-15. Whether this bundle may be imported under this key: the offer is being
+/// fetched, and the bundle is the one that was offered.
+pub closed spec fn spec_wanted(m: OffersModel, key: u64, bundle: u64) -> bool {
+    spec_offer(m.offers, key) matches Some(offer) && offer.phase is Fetching && offer.bundle
+        == bundle
+}
+
+/// HX-20. How the user knows the person of an offer by the facts given for it,
+/// where it may be shown. Of several facts for one key the last count, and an
+/// offer without any is not shown.
+pub closed spec fn spec_shown_as(facts: Seq<FreshFacts>, key: u64) -> Option<KnownAs>
+    decreases facts.len(),
+{
+    if facts.len() == 0 {
+        None
+    } else if facts.last().key == key {
+        spec_judged(facts.last().now).ok()
+    } else {
+        spec_shown_as(facts.drop_last(), key)
+    }
+}
+
+/// HX-20. How many offers of a room are being fetched.
+pub closed spec fn spec_fetching(offers: Seq<Offer>, room: u64) -> nat
+    decreases offers.len(),
+{
+    if offers.len() == 0 {
+        0
+    } else {
+        spec_fetching(offers.drop_last(), room) + if offers.last().room == room
+            && offers.last().phase is Fetching {
+            1nat
+        } else {
+            0
+        }
+    }
+}
+
+/// HX-20. The offers that are shown, where `places` are left for those that are
+/// not being fetched. The newest come first to a place.
+pub closed spec fn spec_shown_in(
+    offers: Seq<Offer>,
+    room: u64,
+    facts: Seq<FreshFacts>,
+    places: int,
+) -> Seq<ShownOffer>
+    decreases offers.len(),
+{
+    if offers.len() == 0 {
+        Seq::empty()
+    } else {
+        let offer = offers.last();
+        let known_as = spec_shown_as(facts, offer.key);
+        if offer.room != room || offer.phase is Dismissed {
+            spec_shown_in(offers.drop_last(), room, facts, places)
+        } else if offer.phase is Fetching {
+            spec_shown_in(offers.drop_last(), room, facts, places).push(
+                ShownOffer { offer, known_as },
+            )
+        } else if known_as is Some && places > 0 {
+            spec_shown_in(offers.drop_last(), room, facts, places - 1).push(
+                ShownOffer { offer, known_as },
+            )
+        } else {
+            spec_shown_in(offers.drop_last(), room, facts, places)
+        }
+    }
+}
+
+/// HX-20. What a room shows: every offer that is being fetched, and of those
+/// that may be shown the newest, up to 4 in all.
+pub closed spec fn spec_shown(offers: Seq<Offer>, room: u64, facts: Seq<FreshFacts>) -> Seq<
+    ShownOffer,
+> {
+    spec_shown_in(offers, room, facts, MOST_SHOWN - spec_fetching(offers, room))
+}
+
+/// HX-13. What is written down of an offer.
+pub closed spec fn spec_saved(offer: Offer) -> SavedOffer {
+    SavedOffer {
+        room: offer.room,
+        sender: offer.sender,
+        bundle: offer.bundle,
+        known: offer.known,
+        dismissed: offer.phase is Dismissed,
+    }
 }
 
 /// HX-13. The offers from a list that was written down, each taken as if its
@@ -1073,18 +1449,18 @@ pub closed spec fn spec_restored(saved: Seq<SavedOffer>, first: u64) -> OffersMo
     if saved.len() == 0 {
         OffersModel { next: first, offers: Seq::empty() }
     } else {
-        spec_taken(spec_restored(saved.drop_last(), first), saved.last().room, saved.last().sender)
+        spec_put(spec_restored(saved.drop_last(), first), saved.last())
     }
 }
 
-/// HX-13. How many entries of a list are of a room.
-pub closed spec fn spec_saved_in_room(saved: Seq<SavedOffer>, room: u64) -> nat
+/// HX-13. How many entries of a list are of a person.
+pub closed spec fn spec_saved_of(saved: Seq<SavedOffer>, sender: u64) -> nat
     decreases saved.len(),
 {
     if saved.len() == 0 {
         0
     } else {
-        spec_saved_in_room(saved.drop_last(), room) + if saved.last().room == room {
+        spec_saved_of(saved.drop_last(), sender) + if saved.last().sender == sender {
             1nat
         } else {
             0
@@ -1094,9 +1470,11 @@ pub closed spec fn spec_saved_in_room(saved: Seq<SavedOffer>, room: u64) -> nat
 
 /// HX-13. Whether a list is one that kyubi may have written.
 pub closed spec fn spec_as_written(saved: Seq<SavedOffer>) -> bool {
-    &&& saved.no_duplicates()
-    &&& saved.len() <= 32
-    &&& forall|room: u64| #[trigger] spec_saved_in_room(saved, room) <= 4
+    &&& forall|i: int, j: int|
+        0 <= i < j < saved.len() ==> !((#[trigger] saved[i]).room == (#[trigger] saved[j]).room
+            && saved[i].sender == saved[j].sender)
+    &&& saved.len() <= 512
+    &&& forall|sender: u64| #[trigger] spec_saved_of(saved, sender) <= 128
 }
 
 /// The offers after a run of inputs.
@@ -1115,51 +1493,167 @@ pub closed spec fn spec_action_at(m: OffersModel, inputs: Seq<OfferInput>, i: in
     spec_step(spec_run(m, inputs.take(i)), inputs[i]).1
 }
 
-/// HX-8 a second time. Whether some offer is this person's for this room.
+/// HX-7 a second time. Whether some offer is this person's for this room.
 pub closed spec fn spec_offers(offers: Seq<Offer>, room: u64, sender: u64) -> bool {
     exists|i: int|
         0 <= i < offers.len() && (#[trigger] offers[i]).room == room && offers[i].sender == sender
 }
 
-/// HX-7, HX-8 a second time, by who is in and who is not: what an arrival does.
-/// `one` is 1 where the person had an offer for the room already, whose place
-/// the new one can take.
+/// HX-8 a second time. Whether the account has reason to hear from `who`, the
+/// new offer counted.
+pub closed spec fn spec_reason_in_words(before: Seq<Offer>, new: Offer, who: u64) -> bool {
+    ||| new.sender == who && new.known
+    ||| exists|offer: Offer| #[trigger] before.contains(offer) && offer.sender == who && offer.known
+}
+
+/// HX-8 a second time. Whether an offer that is there may go for the new one.
+/// `own` says that the new one's sender has 128 already.
+pub closed spec fn spec_can_go(before: Seq<Offer>, new: Offer, own: bool, offer: Offer) -> bool {
+    &&& before.contains(offer)
+    &&& offer.phase != OfferPhase::Fetching
+    &&& if own {
+        offer.sender == new.sender
+    } else {
+        // A stranger's new one takes nothing from anybody else.
+        spec_reason_in_words(before, new, new.sender) || !spec_reason_in_words(
+            before,
+            new,
+            offer.sender,
+        )
+    }
+}
+
+/// HX-8 a second time, as four sieves one after the other: whether `gone` is the
+/// offer that has to go for the new one.
+pub closed spec fn spec_has_to_go(before: Seq<Offer>, new: Offer, own: bool, gone: Offer) -> bool {
+    let reason = |who: u64| spec_reason_in_words(before, new, who);
+    let has = |who: u64|
+        spec_of(before, who) + if who == new.sender {
+            1int
+        } else {
+            0
+        };
+    // It is one that may go.
+    &&& spec_can_go(
+        before,
+        new,
+        own,
+        gone,
+    )
+    // It is of somebody the account has no reason to hear from, where one of
+    // theirs may go.
+    &&& reason(gone.sender) ==> forall|other: Offer| #[trigger]
+        spec_can_go(before, new, own, other) ==> reason(
+            other.sender,
+        )
+    // Of these, nobody has more than its sender.
+    &&& forall|other: Offer| #[trigger]
+        spec_can_go(before, new, own, other) && reason(other.sender) == reason(gone.sender) ==> has(
+            other.sender,
+        ) <= has(
+            gone.sender,
+        )
+    // Of those of the people who have as many, it is one the user is done with,
+    // where there is such a one, and the oldest of what is left.
+    &&& forall|other: Offer| #[trigger]
+        spec_can_go(before, new, own, other) && reason(other.sender) == reason(gone.sender) && has(
+            other.sender,
+        ) == has(gone.sender) ==> if gone.phase == OfferPhase::Dismissed {
+            other.phase == OfferPhase::Dismissed ==> gone.key <= other.key
+        } else {
+            other.phase != OfferPhase::Dismissed && gone.key <= other.key
+        }
+}
+
+/// HX-8 a second time. Whether the new one's sender has 128 offers, and none of
+/// them for this room, whose place it could take.
+pub closed spec fn spec_has_too_many(before: Seq<Offer>, new: Offer) -> bool {
+    !spec_offers(before, new.room, new.sender) && spec_of(before, new.sender) == 128
+}
+
+/// One where something holds, and none where it does not.
+pub closed spec fn spec_one(yes: bool) -> int {
+    if yes {
+        1
+    } else {
+        0
+    }
+}
+
+/// HX-8 a second time, by who is in and who is not: what a bundle that is not
+/// among the offers does to them.
+pub closed spec fn spec_new_in_words(before: OffersModel, new: Offer, after: OffersModel) -> bool {
+    // Their older one for the room makes a place.
+    let had = spec_offers(before.offers, new.room, new.sender);
+    let own = spec_has_too_many(before.offers, new);
+    let full = own || (!had && before.offers.len() == 512);
+    let kept = before.next < u64::MAX && (full ==> exists|offer: Offer| #[trigger]
+        spec_can_go(before.offers, new, own, offer));
+    &&& after.offers.contains(new) <==> kept
+    &&& after.next == before.next + spec_one(
+        kept,
+    )
+    // Nothing else is new, and the older one is gone.
+    &&& forall|offer: Offer| #[trigger]
+        after.offers.contains(offer) && offer != new ==> before.offers.contains(offer) && !(
+        offer.room == new.room && offer.sender
+            == new.sender)
+        // Whatever else is gone had to go, and it is one at most.
+    &&& forall|gone: Offer| #[trigger]
+        before.offers.contains(gone) && !after.offers.contains(gone) ==> (gone.room == new.room
+            && gone.sender == new.sender) || (kept && full && spec_has_to_go(
+            before.offers,
+            new,
+            own,
+            gone,
+        ))
+    &&& after.offers.len() == before.offers.len() - spec_one(had) - spec_one(kept && full)
+        + spec_one(kept)
+}
+
+/// HX-7, HX-8 a second time: what an arrival does.
 pub closed spec fn spec_arrival_in_words(
     before: OffersModel,
     room: u64,
     sender: u64,
+    bundle: u64,
     facts: ArrivalFacts,
     after: OffersModel,
 ) -> bool {
-    let one: int = if spec_offers(before.offers, room, sender) {
-        1
+    let sdk_has_it = facts.invite matches Some(invite) && invite.by == sender && (
+    invite.ms_ago matches Some(ms_ago) && ms_ago < 24 * 60 * 60 * 1000);
+    if facts.whose == PartyKind::SameUser || facts.whose == PartyKind::OwnAccount || facts.ignored
+        || sdk_has_it {
+        spec_only_these_went(before, after, |o: Offer| o.room == room && o.sender == sender)
+    } else if exists|offer: Offer| #[trigger]
+        before.offers.contains(offer) && offer.room == room && offer.sender == sender
+            && offer.bundle == bundle {
+        // The same bundle again, whatever became of it.
+        &&& after.next == before.next
+        &&& after.offers.len() == before.offers.len()
+        &&& forall|i: int|
+            0 <= i < before.offers.len() ==> {
+                let was = before.offers[i];
+                let is = #[trigger] after.offers[i];
+                if was.room == room && was.sender == sender && facts.known {
+                    is == (Offer { known: true, ..was })
+                } else {
+                    is == was
+                }
+            }
     } else {
-        0
-    };
-    // Everybody else's offers stay, and none is added.
-    &&& forall|offer: Offer|
-        offer.room != room || offer.sender != sender ==> (#[trigger] after.offers.contains(offer)
-            <==> before.offers.contains(
-            offer,
-        ))
-        // The person's own is the new one, never the older.
-    &&& forall|offer: Offer| #[trigger]
-        after.offers.contains(offer) && offer.room == room && offer.sender == sender ==> offer.key
-            == before.next && offer.phase == OfferPhase::Waiting
-    &&& spec_offers(after.offers, room, sender) <==> {
-        &&& facts.membership == Some(Membership::Joined)
-        &&& !facts.own
-        &&& !facts.ignored
-        &&& facts.invite matches Some(invite) ==> invite.by != sender || (
-        invite.ms_ago matches Some(ms_ago) ==> ms_ago >= 24 * 60 * 60 * 1000)
-        &&& before.offers.len() - one < 32
-        &&& spec_in_room(before.offers, room) - one < 4
-        &&& before.next < u64::MAX
-    }
-    &&& after.next == before.next + if spec_offers(after.offers, room, sender) {
-        1int
-    } else {
-        0
+        spec_new_in_words(
+            before,
+            Offer {
+                key: before.next,
+                room,
+                sender,
+                bundle,
+                known: facts.known,
+                phase: OfferPhase::Waiting,
+            },
+            after,
+        )
     }
 }
 
@@ -1167,50 +1661,66 @@ pub closed spec fn spec_arrival_in_words(
 pub closed spec fn spec_approval_in_words(
     before: OffersModel,
     key: u64,
-    facts: OfferFacts,
+    shown_as: KnownAs,
+    now: OfferFacts,
     after: OffersModel,
     action: OfferAction,
 ) -> bool {
+    // The offer is there, and waits for the user.
+    let waits = |i: int|
+        {
+            &&& 0 <= i < before.offers.len()
+            &&& before.offers[i].key == key
+            &&& before.offers[i].phase == OfferPhase::Waiting || before.offers[i].phase
+                == OfferPhase::Failed
+        };
+    let allowed = {
+        &&& now.whose == PartyKind::Other
+        &&& now.membership == Some(Membership::Joined)
+        &&& now.their_membership == Some(Membership::Joined)
+        &&& !now.ignored
+        &&& now.device == SenderDevice::Signed
+        &&& now.identity != PersonIdentity::Missing
+        &&& now.identity != PersonIdentity::Changed
+    };
+    // The notice said more than holds now.
+    let too_much = match shown_as {
+        KnownAs::Verified => now.identity != PersonIdentity::Verified,
+        KnownAs::NotVerified => now.identity == PersonIdentity::Replaced,
+        KnownAs::Replaced => false,
+    };
     match action {
-        OfferAction::Fetch { key: named, room, sender } => {
+        OfferAction::Fetch { key: named, room, sender, bundle } => {
             &&& named == key
-            &&& facts.membership == Some(Membership::Joined)
-            &&& facts.their_membership == Some(Membership::Joined)
-            &&& !facts.ignored
-            &&& facts.device == SenderDevice::Signed
-            &&& facts.identity == PersonIdentity::NotVerified || facts.identity
-                == PersonIdentity::Verified
+            &&& allowed
+            &&& !too_much
             &&& after.next == before.next
-            &&& exists|i: int|
-                {
-                    &&& 0 <= i < before.offers.len()
-                    &&& (#[trigger] before.offers[i]).key == key
-                    &&& before.offers[i].room == room
-                    &&& before.offers[i].sender == sender
-                    &&& before.offers[i].phase != OfferPhase::Fetching
-                    &&& after.offers =~= before.offers.update(
-                        i,
-                        Offer { key, room, sender, phase: OfferPhase::Fetching },
-                    )
-                }
+            &&& exists|i: int| #[trigger]
+                waits(i) && before.offers[i].room == room && before.offers[i].sender == sender
+                    && before.offers[i].bundle == bundle && after.offers =~= before.offers.update(
+                    i,
+                    Offer { phase: OfferPhase::Fetching, ..before.offers[i] },
+                )
         },
-        OfferAction::Refused { key: named, why } => {
+        OfferAction::Refused { key: named, .. } => {
             &&& named == key
             &&& after == before
-            &&& exists|i: int|
-                0 <= i < before.offers.len() && (#[trigger] before.offers[i]).key == key
-                    && before.offers[i].phase != OfferPhase::Fetching
-            &&& facts.membership != Some(Membership::Joined) || facts.their_membership != Some(
-                Membership::Joined,
-            ) || facts.ignored || facts.device != SenderDevice::Signed || facts.identity
-                == PersonIdentity::Missing || facts.identity == PersonIdentity::Changed
+            &&& exists|i: int| #[trigger] waits(i)
+            &&& !allowed
         },
-        // Approved twice, or gone.
+        OfferAction::ShowAgain { key: named, known_as } => {
+            &&& named == key
+            &&& after == before
+            &&& exists|i: int| #[trigger] waits(i)
+            &&& allowed
+            &&& too_much
+            &&& known_as == KnownAs::Replaced <==> now.identity == PersonIdentity::Replaced
+            &&& known_as != KnownAs::Verified
+        },
+        // Approved twice, dismissed, or gone.
         OfferAction::Nothing => {
             &&& after == before
-            &&& forall|i: int|
-                0 <= i < before.offers.len() && (#[trigger] before.offers[i]).key == key
-                    ==> before.offers[i].phase == OfferPhase::Fetching
+            &&& forall|i: int| !#[trigger] waits(i)
         },
         OfferAction::Ended { .. } => false,
     }
@@ -1233,17 +1743,21 @@ pub closed spec fn spec_end_in_words(
             &&& exists|i: int|
                 {
                     &&& 0 <= i < before.offers.len()
-                    &&& #[trigger] before.offers[i] == (Offer {
-                        key,
-                        room,
-                        sender,
-                        phase: OfferPhase::Fetching,
-                    })
-                    &&& end == FetchEnd::FailedForNow ==> after.offers =~= before.offers.update(
+                    &&& (#[trigger] before.offers[i]).key == key
+                    &&& before.offers[i].room == room
+                    &&& before.offers[i].sender == sender
+                    &&& before.offers[i].phase == OfferPhase::Fetching
+                    &&& after.offers =~= before.offers.update(
                         i,
-                        Offer { key, room, sender, phase: OfferPhase::Failed },
+                        Offer {
+                            phase: match end {
+                                FetchEnd::Done => OfferPhase::Dismissed,
+                                FetchEnd::FailedForNow => OfferPhase::Failed,
+                                FetchEnd::FailedForGood => OfferPhase::Dismissed,
+                            },
+                            ..before.offers[i]
+                        },
                     )
-                    &&& end != FetchEnd::FailedForNow ==> after.offers =~= before.offers.remove(i)
                 }
         },
         OfferAction::Nothing => {
@@ -1252,13 +1766,13 @@ pub closed spec fn spec_end_in_words(
                 0 <= i < before.offers.len() && (#[trigger] before.offers[i]).key == key
                     ==> before.offers[i].phase != OfferPhase::Fetching
         },
-        OfferAction::Fetch { .. } | OfferAction::Refused { .. } => false,
+        _ => false,
     }
 }
 
-/// HX-11, HX-12 a second time: exactly the offers for which `goes` holds are
-/// gone, and nothing else changed. That they keep their order follows from
-/// their keys, which ascend.
+/// HX-12 a second time: exactly the offers for which `goes` holds are gone, and
+/// nothing else changed. That they keep their order follows from their keys,
+/// which ascend.
 spec fn spec_only_these_went(
     before: OffersModel,
     after: OffersModel,
@@ -1278,22 +1792,36 @@ pub closed spec fn spec_step_in_words(
     action: OfferAction,
 ) -> bool {
     match input {
-        OfferInput::Arrived { room, sender, facts } => spec_arrival_in_words(
+        OfferInput::Arrived { room, sender, bundle, facts } => spec_arrival_in_words(
             before,
             room,
             sender,
+            bundle,
             facts,
             after,
         ) && action == OfferAction::Nothing,
-        OfferInput::Approved { key, now } => spec_approval_in_words(
+        OfferInput::Approved { key, shown_as, now } => spec_approval_in_words(
             before,
             key,
+            shown_as,
             now,
             after,
             action,
         ),
-        OfferInput::NotNow { key } => spec_only_these_went(before, after, |o: Offer| o.key == key)
-            && action == OfferAction::Nothing,
+        OfferInput::NotNow { key } => {
+            &&& action == OfferAction::Nothing
+            &&& after.next == before.next
+            &&& after.offers.len() == before.offers.len()
+            &&& forall|i: int|
+                0 <= i < before.offers.len() ==> if before.offers[i].key == key {
+                    #[trigger] after.offers[i] == (Offer {
+                        phase: OfferPhase::Dismissed,
+                        ..before.offers[i]
+                    })
+                } else {
+                    after.offers[i] == before.offers[i]
+                }
+        },
         OfferInput::Ended { key, end } => spec_end_in_words(before, key, end, after, action),
         OfferInput::InvitationAccepted { room, sender } => spec_only_these_went(
             before,
@@ -1310,9 +1838,58 @@ pub closed spec fn spec_step_in_words(
     }
 }
 
-/// The offers of one account that wait for the user, or are being fetched. Only
+/// HX-20 a second time: what is shown, by which offers are in and which are left
+/// out.
+pub closed spec fn spec_shown_in_words(
+    offers: Seq<Offer>,
+    room: u64,
+    facts: Seq<FreshFacts>,
+    shown: Seq<ShownOffer>,
+) -> bool {
+    let is_shown = |offer: Offer|
+        exists|k: int| 0 <= k < shown.len() && (#[trigger] shown[k]).offer == offer;
+    // Each is an offer of the room that the user is not done with, once and in
+    // the list's order, with what the facts say of the person.
+    &&& forall|k: int|
+        0 <= k < shown.len() ==> {
+            let offer = (#[trigger] shown[k]).offer;
+            &&& offers.contains(offer)
+            &&& offer.room == room
+            &&& offer.phase != OfferPhase::Dismissed
+            &&& offer.phase != OfferPhase::Fetching ==> shown[k].known_as is Some
+            &&& shown[k].known_as == spec_shown_as(facts, offer.key)
+            &&& shown[k].known_as matches Some(known_as) ==> exists|f: int|
+                0 <= f < facts.len() && (#[trigger] facts[f]).key == offer.key && spec_judged(
+                    facts[f].now,
+                ) == Ok::<KnownAs, OfferRefusal>(known_as)
+        }
+    &&& forall|j: int, k: int|
+        0 <= j < k < shown.len() ==> (#[trigger] shown[j]).offer.key < (
+        #[trigger] shown[k]).offer.key
+    // Whatever is being fetched is there.
+    &&& forall|offer: Offer| #[trigger]
+        offers.contains(offer) && offer.room == room && offer.phase == OfferPhase::Fetching
+            ==> is_shown(
+            offer,
+        )
+    // There are 4 at most, unless more are being fetched.
+    &&& shown.len() <= 4 || forall|k: int|
+        0 <= k < shown.len() ==> (#[trigger] shown[k]).offer.phase
+            == OfferPhase::Fetching
+        // One that could be shown is left out only where there are 4, of which none
+        // but those being fetched is older.
+    &&& forall|offer: Offer| #[trigger]
+        offers.contains(offer) && offer.room == room && offer.phase != OfferPhase::Dismissed
+            && spec_shown_as(facts, offer.key) is Some && !is_shown(offer) ==> shown.len() >= 4
+            && forall|k: int|
+            0 <= k < shown.len() ==> (#[trigger] shown[k]).offer.phase == OfferPhase::Fetching
+                || shown[k].offer.key > offer.key
+}
+
+/// The bundles that an account remembers, one of a person for a room. Only
 /// [`Offers::none`] and [`Offers::restored`] make one, and only
-/// [`Offers::step`] changes it.
+/// [`Offers::step`] changes it. Which of them are shown is asked each time
+/// ([`Offers::shown`]).
 pub struct Offers {
     /// The key the next offer gets.
     next: u64,
@@ -1350,10 +1927,10 @@ impl Offers {
     /// account starts again in the same run, so that a key which a window still
     /// has names none of the new ones.
     ///
-    /// - HX-13: a list that kyubi wrote comes back as it was, every offer
-    ///   waiting for the user, also one that was being fetched. Of any other
-    ///   list each entry is taken as if it arrived now, so the limits hold and
-    ///   the last of several of one person for one room counts.
+    /// - HX-13: a list that kyubi wrote comes back as it was. What the user was
+    ///   done with still is, and every other offer waits for the user, also one
+    ///   that was being fetched. Of any other list each entry is taken as if it
+    ///   arrived now, so the limits hold.
     /// - HX-19: the function has no precondition and never panics.
     pub fn restored(saved: &[SavedOffer], first: u64) -> (offers: Offers)
         ensures
@@ -1364,9 +1941,16 @@ impl Offers {
             forall|i: int|
                 0 <= i < offers@.offers.len() ==> {
                     let offer = #[trigger] offers@.offers[i];
-                    &&& offer.phase == OfferPhase::Waiting
                     &&& first <= offer.key
-                    &&& saved@.contains(SavedOffer { room: offer.room, sender: offer.sender })
+                    &&& offer.phase == OfferPhase::Waiting || offer.phase == OfferPhase::Dismissed
+                    &&& exists|j: int|
+                        {
+                            &&& 0 <= j < saved@.len()
+                            &&& (#[trigger] saved@[j]).room == offer.room
+                            &&& saved@[j].sender == offer.sender
+                            &&& saved@[j].bundle == offer.bundle
+                            &&& saved@[j].dismissed <==> offer.phase == OfferPhase::Dismissed
+                        }
                 },
             // HX-13. What kyubi wrote comes back whole and in its order.
             spec_as_written(saved@) && first + saved@.len() <= u64::MAX ==> {
@@ -1377,7 +1961,13 @@ impl Offers {
                         key: (first + i) as u64,
                         room: saved@[i].room,
                         sender: saved@[i].sender,
-                        phase: OfferPhase::Waiting,
+                        bundle: saved@[i].bundle,
+                        known: saved@[i].known,
+                        phase: if saved@[i].dismissed {
+                            OfferPhase::Dismissed
+                        } else {
+                            OfferPhase::Waiting
+                        },
                     })
             },
     {
@@ -1385,8 +1975,34 @@ impl Offers {
         Offers { next: first, offers: Vec::new() }
     }
 
-    /// The offers, the oldest first. What is written down of them is each one's
-    /// room and sender, in this order.
+    /// What is written down of the offers, in their order. The shell writes it
+    /// after each step that changed them, with the digest of each bundle in
+    /// place of its key.
+    ///
+    /// - HX-13: every offer, those the user is done with among them.
+    /// - HX-19: the function has no precondition and never panics.
+    pub fn saved(&self) -> (saved: Vec<SavedOffer>)
+        ensures
+            saved@ == self@.offers.map_values(|offer: Offer| spec_saved(offer)),
+            spec_as_written(saved@),
+            // HX-13.
+            saved@.len() == self@.offers.len(),
+            forall|i: int|
+                0 <= i < saved@.len() ==> {
+                    let offer = self@.offers[i];
+                    &&& (#[trigger] saved@[i]).room == offer.room
+                    &&& saved@[i].sender == offer.sender
+                    &&& saved@[i].bundle == offer.bundle
+                    &&& saved@[i].known == offer.known
+                    &&& saved@[i].dismissed <==> offer.phase == OfferPhase::Dismissed
+                },
+    {
+        let _ = &self.offers;
+        Vec::new()
+    }
+
+    /// All offers, the oldest first, for the shell to read the facts of a room's
+    /// before it asks [`Offers::shown`].
     pub fn offers(&self) -> (offers: &[Offer])
         ensures
             offers@ == self@.offers,
@@ -1411,39 +2027,71 @@ impl Offers {
         self.next
     }
 
-    /// Decides whether what was fetched for the offer `key` may still be
-    /// imported. The shell asks right before the import, in the same turn of the
-    /// account's task.
+    /// Decides which offers the timeline of `room` shows, the oldest first.
+    /// `facts` are those of the room's offers, read anew for this call. The shell
+    /// asks whenever one of them, or the offers, changed.
     ///
-    /// - HX-15: exactly while the offer is there and being fetched. So nothing
-    ///   is imported once the user said not now, a newer bundle came, the
-    ///   account left the room or ignored the person, or matrix-sdk took over.
+    /// - HX-20: each offer that is being fetched, and the newest of those that
+    ///   [`offer_judged`] accepts, up to 4 in all. An offer that may not be shown
+    ///   takes nobody's place. What the user is done with, and what has no facts
+    ///   here, is not shown.
     /// - HX-19: the function has no precondition and never panics.
-    pub fn wanted(&self, key: u64) -> (wanted: bool)
+    pub fn shown(&self, room: u64, facts: &[FreshFacts]) -> (shown: Vec<ShownOffer>)
         ensures
-            wanted == spec_wanted(self@, key),
+            shown@ == spec_shown(self@.offers, room, facts@),
+            spec_sound(self@),
+            // HX-20.
+            spec_shown_in_words(self@.offers, room, facts@, shown@),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        let _ = (&self.offers, room, facts);
+        Vec::new()
+    }
+
+    /// Decides whether a bundle may be imported for the offer `key`. The shell
+    /// asks it of the details it read for the fetch, before it downloads, and
+    /// again right before the import, in the same turn of the account's task.
+    ///
+    /// - HX-15: exactly while the offer is being fetched, and only the bundle
+    ///   that was offered. So nothing is imported once the user said not now,
+    ///   another bundle came, the account left the room or ignored the person, or
+    ///   matrix-sdk took over.
+    /// - HX-19: the function has no precondition and never panics.
+    pub fn wanted(&self, key: u64, bundle: u64) -> (wanted: bool)
+        ensures
+            wanted == spec_wanted(self@, key, bundle),
             // HX-15.
             wanted <==> exists|i: int|
                 0 <= i < self@.offers.len() && (#[trigger] self@.offers[i]).key == key
-                    && self@.offers[i].phase == OfferPhase::Fetching,
+                    && self@.offers[i].phase == OfferPhase::Fetching && self@.offers[i].bundle
+                    == bundle,
     {
-        let _ = key;
+        let _ = (&self.offers, key, bundle);
         false
     }
 
     /// Takes one input, and says what the shell does.
     ///
-    /// - HX-7: the details of a bundle become an offer where the account is in
-    ///   the room, unless the sender is the account's own user or ignored, or
-    ///   matrix-sdk takes the bundle by itself.
-    /// - HX-8: a person has one offer for a room, the newest, under a new key;
-    ///   there are at most 4 for a room and 32 for an account, and a further one
-    ///   is not taken. Nobody's offer goes because of another person's.
+    /// - HX-7: the details of a bundle are remembered, whether or not the account
+    ///   is in the room, unless the sender is an account kyubi holds or ignored,
+    ///   or matrix-sdk takes the bundle by itself. A person has one offer for a
+    ///   room, the newest. The same bundle again changes nothing, but that the
+    ///   account may have reason to hear from the sender now.
+    /// - HX-8: there are at most 128 offers of a person and 512 in all. For one
+    ///   more of a person with 128 one of their own goes. For one more than 512
+    ///   one goes of somebody the account has no reason to hear from, else of
+    ///   anybody, but not for a stranger: theirs is not kept then. It is of
+    ///   whoever has the most, one the user is done with rather than another, and
+    ///   the oldest. None goes while it is being fetched.
     /// - HX-9: a key is the counter's, and no two offers ever have the same.
-    /// - HX-10: an approval starts one fetch, of an offer that waits and may be
-    ///   approved with these facts. Any other changes nothing.
-    /// - HX-11: not now ends an offer. So does the end of its fetch, unless it
-    ///   can be tried again; and an end for an offer that is not being fetched
+    /// - HX-10: an approval starts one fetch, of an offer that waits, may be
+    ///   approved with these facts, and whose notice did not say that the user
+    ///   knows the person better than they do now. Any other changes nothing.
+    /// - HX-11: not now, a fetch that is done and one that failed for good
+    ///   dismiss an offer. It stays, and is never shown again. After a failure
+    ///   that can pass it waits. An end for an offer that is not being fetched
     ///   changes nothing.
     /// - HX-12: an accepted invitation ends the offer of the person who invited,
     ///   leaving a room all of the room, and ignoring somebody all of theirs.
@@ -1460,7 +2108,7 @@ impl Offers {
             // HX-10. Only the user's approval starts a fetch.
             action is Fetch ==> input is Approved,
     {
-        let _ = input;
+        let _ = (&self.offers, input);
         proof {
             use_type_invariant(&*self);
         }
@@ -1468,423 +2116,65 @@ impl Offers {
     }
 }
 
-/// Decides whether an offer is shown, and how the user knows who offers. An
-/// approval is judged by the same rule, with facts read after the press.
+/// Decides whether an offer may be shown and approved, and how the user knows
+/// who offers. [`Offers::shown`] and an approval judge by the same rule.
 ///
-/// - HX-14: shown exactly when the account and the sender are both in the room,
-///   the sender is not ignored, the sender's identity signed the device that
-///   sent it, and that identity did not change after the user verified it. A
-///   person the user has not verified is told apart from one they have.
+/// - HX-14: exactly when the sender is no account kyubi holds, the account and
+///   the sender are both in the room, the sender is not ignored, the sender's
+///   identity signed the device that sent it, and that identity did not change
+///   after the user verified it. A person the user has not verified is told apart
+///   from one they have, and one whose identity is another than kyubi first saw
+///   from both.
 /// - HX-19: the function has no precondition and never panics.
+///
+/// # Errors
+///
+/// The first [`OfferRefusal`] of its list that holds: the offer is not shown,
+/// and an approval of it fetches nothing.
 pub fn offer_judged(facts: OfferFacts) -> (judged: Result<KnownAs, OfferRefusal>)
     ensures
         judged == spec_judged(facts),
         // HX-14.
-        judged == Ok::<KnownAs, OfferRefusal>(KnownAs::Verified) <==> facts.membership == Some(
-            Membership::Joined,
-        ) && facts.their_membership == Some(Membership::Joined) && !facts.ignored && facts.device
-            == SenderDevice::Signed && facts.identity == PersonIdentity::Verified,
-        judged == Ok::<KnownAs, OfferRefusal>(KnownAs::NotVerified) <==> facts.membership == Some(
-            Membership::Joined,
-        ) && facts.their_membership == Some(Membership::Joined) && !facts.ignored && facts.device
-            == SenderDevice::Signed && facts.identity == PersonIdentity::NotVerified,
+        judged is Ok <==> {
+            &&& facts.whose == PartyKind::Other
+            &&& facts.membership == Some(Membership::Joined)
+            &&& facts.their_membership == Some(Membership::Joined)
+            &&& !facts.ignored
+            &&& facts.device == SenderDevice::Signed
+            &&& facts.identity == PersonIdentity::Verified || facts.identity
+                == PersonIdentity::NotVerified || facts.identity == PersonIdentity::Replaced
+        },
+        judged matches Ok(known_as) ==> match known_as {
+            KnownAs::Replaced => facts.identity == PersonIdentity::Replaced,
+            KnownAs::NotVerified => facts.identity == PersonIdentity::NotVerified,
+            KnownAs::Verified => facts.identity == PersonIdentity::Verified,
+        },
         // HX-14. The reason that is told holds, and those before it do not.
-        judged matches Err(why) ==> match why {
-            OfferRefusal::NotJoined => facts.membership != Some(Membership::Joined),
-            OfferRefusal::SenderNotHere => facts.membership == Some(Membership::Joined)
-                && facts.their_membership != Some(Membership::Joined),
-            OfferRefusal::Ignored => facts.membership == Some(Membership::Joined)
-                && facts.their_membership == Some(Membership::Joined) && facts.ignored,
-            OfferRefusal::DeviceUnknown => !facts.ignored && facts.device == SenderDevice::Unknown,
-            OfferRefusal::DeviceNotSigned => !facts.ignored && (facts.device
-                == SenderDevice::NotSigned || (facts.device == SenderDevice::Signed
-                && facts.identity == PersonIdentity::Missing)),
-            OfferRefusal::IdentityChanged => !facts.ignored && facts.device == SenderDevice::Signed
-                && facts.identity == PersonIdentity::Changed,
+        judged matches Err(why) ==> {
+            let other = facts.whose == PartyKind::Other;
+            let both_here = facts.membership == Some(Membership::Joined) && facts.their_membership
+                == Some(Membership::Joined);
+            match why {
+                OfferRefusal::OwnAccount => facts.whose == PartyKind::SameUser || facts.whose
+                    == PartyKind::OwnAccount,
+                OfferRefusal::AccountsNotRead => facts.whose == PartyKind::Unread,
+                OfferRefusal::NotJoined => other && facts.membership != Some(Membership::Joined),
+                OfferRefusal::SenderNotHere => other && facts.membership == Some(Membership::Joined)
+                    && facts.their_membership != Some(Membership::Joined),
+                OfferRefusal::Ignored => other && both_here && facts.ignored,
+                OfferRefusal::DeviceUnknown => other && both_here && !facts.ignored && facts.device
+                    == SenderDevice::Unknown,
+                OfferRefusal::DeviceNotSigned => other && both_here && !facts.ignored && (
+                facts.device == SenderDevice::NotSigned || (facts.device == SenderDevice::Signed
+                    && facts.identity == PersonIdentity::Missing)),
+                OfferRefusal::IdentityChanged => other && both_here && !facts.ignored
+                    && facts.device == SenderDevice::Signed && facts.identity
+                    == PersonIdentity::Changed,
+            }
         },
 {
     let _ = facts;
     Err(OfferRefusal::NotJoined)
-}
-
-// ---------------------------------------------------------------------------
-// Bundles ahead of the joining.
-// ---------------------------------------------------------------------------
-/// The note that a bundle of a person came for a room that the account had not
-/// joined. The bundle's details stay in matrix-sdk's store.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Note {
-    /// The room.
-    pub room: u64,
-    /// Who sent it.
-    pub sender: u64,
-}
-
-/// The notes that are not of a person for a room, in their order.
-pub closed spec fn spec_not_of_pair(notes: Seq<Note>, room: u64, sender: u64) -> Seq<Note> {
-    notes.filter(|note: Note| !(note.room == room && note.sender == sender))
-}
-
-/// HX-22. The notes that are of a room, in their order.
-pub closed spec fn spec_of_room(notes: Seq<Note>, room: u64) -> Seq<Note> {
-    notes.filter(|note: Note| note.room == room)
-}
-
-/// HX-22. The notes that are not of a room, in their order.
-pub closed spec fn spec_not_of_room(notes: Seq<Note>, room: u64) -> Seq<Note> {
-    notes.filter(|note: Note| note.room != room)
-}
-
-/// HX-22. The notes that are not of a person, in their order.
-pub closed spec fn spec_not_of_sender(notes: Seq<Note>, sender: u64) -> Seq<Note> {
-    notes.filter(|note: Note| note.sender != sender)
-}
-
-/// HX-21. How many notes are of a person.
-pub closed spec fn spec_notes_of(notes: Seq<Note>, sender: u64) -> nat
-    decreases notes.len(),
-{
-    if notes.len() == 0 {
-        0
-    } else {
-        spec_notes_of(notes.drop_last(), sender) + if notes.last().sender == sender {
-            1nat
-        } else {
-            0
-        }
-    }
-}
-
-/// HX-21. Whether nobody has more notes than this person.
-pub closed spec fn spec_has_most(notes: Seq<Note>, sender: u64) -> bool {
-    forall|i: int|
-        0 <= i < notes.len() ==> spec_notes_of(notes, (#[trigger] notes[i]).sender)
-            <= spec_notes_of(notes, sender)
-}
-
-/// HX-21. The place of a person's oldest note from `from` on, or the length
-/// where they have none.
-pub closed spec fn spec_oldest_of(notes: Seq<Note>, sender: u64, from: int) -> int
-    decreases notes.len() - from,
-{
-    if from >= notes.len() || notes[from].sender == sender {
-        from
-    } else {
-        spec_oldest_of(notes, sender, from + 1)
-    }
-}
-
-/// HX-21. The place, from `from` on, of the oldest note of the people who have
-/// the most.
-pub closed spec fn spec_oldest_of_most(notes: Seq<Note>, from: int) -> int
-    decreases notes.len() - from,
-{
-    if from >= notes.len() || spec_has_most(notes, notes[from].sender) {
-        from
-    } else {
-        spec_oldest_of_most(notes, from + 1)
-    }
-}
-
-/// HX-20, HX-21. The notes with one more, which stands last. The person's older
-/// one for the room is gone. Where the person has too many now, their oldest
-/// goes, and where there are too many of all, the oldest of whoever has the
-/// most.
-pub closed spec fn spec_noted(notes: Seq<Note>, room: u64, sender: u64) -> Seq<Note> {
-    let next = spec_not_of_pair(notes, room, sender).push(Note { room, sender });
-    if spec_notes_of(next, sender) > MOST_SENDER_NOTES {
-        next.remove(spec_oldest_of(next, sender, 0))
-    } else if next.len() > MOST_NOTES {
-        next.remove(spec_oldest_of_most(next, 0))
-    } else {
-        next
-    }
-}
-
-/// HX-20. The notes once the details of a bundle arrived. In a room the account
-/// is in it is for [`Offers`] and not noted, and neither is one of the account's
-/// own user or of somebody ignored; an older note of the same person and room
-/// goes all the same, since the store keeps their newest bundle alone.
-pub closed spec fn spec_ahead_arrived(
-    notes: Seq<Note>,
-    room: u64,
-    sender: u64,
-    facts: ArrivalFacts,
-) -> Seq<Note> {
-    if facts.membership == Some(Membership::Joined) || facts.own || facts.ignored {
-        spec_not_of_pair(notes, room, sender)
-    } else {
-        spec_noted(notes, room, sender)
-    }
-}
-
-/// HX-22. Whose bundles are noted for a room, the oldest first.
-pub closed spec fn spec_senders(notes: Seq<Note>, room: u64) -> Seq<u64> {
-    spec_of_room(notes, room).map_values(|note: Note| note.sender)
-}
-
-/// HX-23. The notes from a list that was written down, each taken as if its
-/// bundle had come now, one after the other.
-pub closed spec fn spec_ahead_restored(saved: Seq<Note>) -> Seq<Note>
-    decreases saved.len(),
-{
-    if saved.len() == 0 {
-        Seq::empty()
-    } else {
-        spec_noted(spec_ahead_restored(saved.drop_last()), saved.last().room, saved.last().sender)
-    }
-}
-
-/// HX-20, HX-21. The notes are such as an account may have: none is there twice,
-/// and there are not more than there may be.
-pub closed spec fn spec_ahead_sound(notes: Seq<Note>) -> bool {
-    &&& notes.no_duplicates()
-    &&& notes.len() <= 512
-    &&& forall|sender: u64| #[trigger] spec_notes_of(notes, sender) <= 128
-}
-
-/// HX-20 to HX-22 a second time. Whether one note is there and another after it.
-pub closed spec fn spec_older(notes: Seq<Note>, older: Note, newer: Note) -> bool {
-    exists|i: int, j: int|
-        0 <= i < j < notes.len() && #[trigger] notes[i] == older && #[trigger] notes[j] == newer
-}
-
-/// HX-21 a second time: whether `gone` is the note that has to go for a new one
-/// of `sender`, where there is no place. A person with 128 loses their own
-/// oldest. Else it is one of a person of whom nobody has more, the new one
-/// counted, and every older note is of a person who has fewer.
-pub closed spec fn spec_has_to_go(before: Seq<Note>, sender: u64, gone: Note) -> bool {
-    let has = |who: u64|
-        spec_notes_of(before, who) + if who == sender {
-            1int
-        } else {
-            0
-        };
-    if spec_notes_of(before, sender) == 128 {
-        &&& gone.sender == sender
-        &&& forall|older: Note| #[trigger]
-            spec_older(before, older, gone) ==> older.sender != sender
-    } else {
-        &&& has(sender) <= has(gone.sender)
-        &&& forall|other: Note| #[trigger]
-            before.contains(other) ==> has(other.sender) <= has(gone.sender)
-        &&& forall|older: Note| #[trigger]
-            spec_older(before, older, gone) ==> has(older.sender) < has(gone.sender)
-    }
-}
-
-/// HX-20, HX-21 a second time, by who is in and who is not: what an arrival does
-/// to the notes. `one` is 1 where the person had a note for the room already.
-pub closed spec fn spec_noting_in_words(
-    before: Seq<Note>,
-    room: u64,
-    sender: u64,
-    facts: ArrivalFacts,
-    after: Seq<Note>,
-) -> bool {
-    let new = Note { room, sender };
-    let one: int = if before.contains(new) {
-        1
-    } else {
-        0
-    };
-    let noted = facts.membership != Some(Membership::Joined) && !facts.own && !facts.ignored;
-    let full = noted && one == 0 && (spec_notes_of(before, sender) == 128 || before.len() == 512);
-    // One goes where there is no place, and none where there is.
-    let many: int = before.len() - one + if !noted || full {
-        0int
-    } else {
-        1
-    };
-    // The new one is the newest, or not there. None is made up, and those that
-    // stay keep their order.
-    &&& noted ==> after.len() > 0 && after.last() == new
-    &&& !noted ==> !after.contains(new)
-    &&& forall|note: Note| #[trigger] after.contains(note) && note != new ==> before.contains(note)
-    &&& forall|older: Note, newer: Note| #[trigger]
-        spec_older(after, older, newer) && newer != new ==> spec_older(before, older, newer)
-    &&& forall|gone: Note| #[trigger]
-        before.contains(gone) && !after.contains(gone) && gone != new ==> full && spec_has_to_go(
-            before,
-            sender,
-            gone,
-        )
-    &&& after.len() == many
-}
-
-/// HX-22 a second time: exactly the notes for which `goes` holds are gone, and
-/// the others keep their order.
-pub closed spec fn spec_only_these_notes_went(
-    before: Seq<Note>,
-    after: Seq<Note>,
-    goes: spec_fn(Note) -> bool,
-) -> bool {
-    &&& forall|note: Note| #[trigger] after.contains(note) <==> before.contains(note) && !goes(note)
-    &&& forall|older: Note, newer: Note| #[trigger]
-        spec_older(after, older, newer) ==> spec_older(before, older, newer)
-}
-
-/// The bundles of an account that came for rooms it has not joined yet. Only
-/// [`Ahead::none`] and [`Ahead::restored`] make one. A note is not shown, and
-/// nothing is fetched for it.
-pub struct Ahead {
-    /// The notes, the oldest first.
-    notes: Vec<Note>,
-}
-
-impl View for Ahead {
-    type V = Seq<Note>;
-
-    closed spec fn view(&self) -> Seq<Note> {
-        self.notes@
-    }
-}
-
-impl Ahead {
-    /// HX-20, HX-21. The notes are such as an account may have.
-    #[verifier::type_invariant]
-    spec fn well_formed(self) -> bool {
-        spec_ahead_sound(self@)
-    }
-
-    /// No notes, for an account that never had one.
-    pub fn none() -> (ahead: Ahead)
-        ensures
-            ahead@.len() == 0,
-    {
-        Ahead { notes: Vec::new() }
-    }
-
-    /// The notes from the list that was written down, whatever it holds.
-    ///
-    /// - HX-23: a list that kyubi wrote comes back as it was. Of any other list
-    ///   each entry is taken as if its bundle came now, so the limits hold and
-    ///   the last of several of one person for one room counts.
-    /// - HX-19: the function has no precondition and never panics.
-    pub fn restored(saved: &[Note]) -> (ahead: Ahead)
-        ensures
-            ahead@ == spec_ahead_restored(saved@),
-            spec_ahead_sound(ahead@),
-            // HX-23. Nothing is made up.
-            forall|note: Note| #[trigger] ahead@.contains(note) ==> saved@.contains(note),
-            // HX-23. The last entry is always there.
-            saved@.len() > 0 ==> ahead@.len() > 0 && ahead@.last() == saved@.last(),
-            // HX-23. What kyubi wrote comes back whole and in its order.
-            saved@.no_duplicates() && saved@.len() <= 512 && (forall|sender: u64| #[trigger]
-                spec_notes_of(saved@, sender) <= 128) ==> ahead@ == saved@,
-    {
-        let _ = saved;
-        Ahead { notes: Vec::new() }
-    }
-
-    /// The notes, the oldest first. They are written down as they are, in this
-    /// order.
-    pub fn notes(&self) -> (notes: &[Note])
-        ensures
-            notes@ == self@,
-            spec_ahead_sound(self@),
-    {
-        proof {
-            use_type_invariant(self);
-        }
-        self.notes.as_slice()
-    }
-
-    /// Takes the details of a bundle that arrived. The shell gives every arrival
-    /// to [`Offers::step`] and to this, with the same facts.
-    ///
-    /// - HX-20: noted is a bundle for a room the account is not in, unless the
-    ///   sender is the account's own user or ignored. A person has one note for a
-    ///   room, at the newest place. Whatever arrives, an older note of the same
-    ///   person and room goes.
-    /// - HX-21: at most 512 are noted, and 128 of one person. For one more than
-    ///   128 of a person their oldest goes. For one more than 512 the oldest note
-    ///   goes of the people who have the most, the new one counted.
-    /// - HX-19: the function has no precondition and never panics.
-    pub fn arrived(&mut self, room: u64, sender: u64, facts: ArrivalFacts)
-        ensures
-            final(self)@ == spec_ahead_arrived(old(self)@, room, sender, facts),
-            spec_ahead_sound(old(self)@),
-            spec_ahead_sound(final(self)@),
-            // HX-20, HX-21, by who is in the list before and after.
-            spec_noting_in_words(old(self)@, room, sender, facts, final(self)@),
-    {
-        proof {
-            use_type_invariant(&*self);
-        }
-        let _ = (room, sender, facts);
-    }
-
-    /// The account joined a room. Takes its notes out and says whose bundles
-    /// they are of, the oldest first. The shell gives each to [`Offers::step`]
-    /// as an [`OfferInput::Arrived`], with facts read then.
-    ///
-    /// - HX-22: exactly the senders noted for this room, each once, the oldest
-    ///   first; and exactly their notes go.
-    /// - HX-19: the function has no precondition and never panics.
-    pub fn joined(&mut self, room: u64) -> (senders: Vec<u64>)
-        ensures
-            final(self)@ == spec_not_of_room(old(self)@, room),
-            senders@ == spec_senders(old(self)@, room),
-            spec_ahead_sound(old(self)@),
-            spec_ahead_sound(final(self)@),
-            // HX-22.
-            spec_only_these_notes_went(old(self)@, final(self)@, |note: Note| note.room == room),
-            forall|sender: u64| #[trigger]
-                senders@.contains(sender) <==> old(self)@.contains(Note { room, sender }),
-            forall|i: int, j: int|
-                0 <= i < j < senders@.len() ==> spec_older(
-                    old(self)@,
-                    Note { room, sender: #[trigger] senders@[i] },
-                    Note { room, sender: #[trigger] senders@[j] },
-                ),
-    {
-        let _ = room;
-        proof {
-            use_type_invariant(&*self);
-        }
-        Vec::new()
-    }
-
-    /// The account left a room, or declined its invitation.
-    ///
-    /// - HX-22: exactly the notes of this room go.
-    /// - HX-19: the function has no precondition and never panics.
-    pub fn left(&mut self, room: u64)
-        ensures
-            final(self)@ == spec_not_of_room(old(self)@, room),
-            spec_ahead_sound(old(self)@),
-            spec_ahead_sound(final(self)@),
-            // HX-22.
-            spec_only_these_notes_went(old(self)@, final(self)@, |note: Note| note.room == room),
-    {
-        proof {
-            use_type_invariant(&*self);
-        }
-        let _ = room;
-    }
-
-    /// The account ignores a person.
-    ///
-    /// - HX-22: exactly the notes of this person go.
-    /// - HX-19: the function has no precondition and never panics.
-    pub fn ignored(&mut self, sender: u64)
-        ensures
-            final(self)@ == spec_not_of_sender(old(self)@, sender),
-            spec_ahead_sound(old(self)@),
-            spec_ahead_sound(final(self)@),
-            // HX-22.
-            spec_only_these_notes_went(
-                old(self)@,
-                final(self)@,
-                |note: Note| note.sender == sender,
-            ),
-    {
-        proof {
-            use_type_invariant(&*self);
-        }
-        let _ = sender;
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2185,7 +2475,7 @@ pub fn row_says(own: bool, shared: bool, shield: SdkShield) -> (says: RowSays)
 // The properties a second time: values, and runs.
 // ---------------------------------------------------------------------------
 /// The facts of a share that goes: somebody unverified in an encrypted room
-/// with shared history, one key, and the user's yes.
+/// with shared history, one key, and `--yes`.
 spec fn spec_a_good_share() -> ShareFacts {
     ShareFacts {
         room: 7,
@@ -2201,7 +2491,7 @@ spec fn spec_a_good_share() -> ShareFacts {
         sessions: 1,
         more_in_backup: false,
         same_name: false,
-        confirmed: true,
+        yes: ShareYes::Skipped,
     }
 }
 
@@ -2212,7 +2502,9 @@ proof fn lemma_hx1_shares_in_values()
         ({
             let good = spec_a_good_share();
             let one = seq![TheirDevice { signed: true, blocked: false }];
-            let go = ShareModel::Go(SharePermitModel { room: 7, person: 3 });
+            let go_as = |known_as: KnownAs|
+                ShareModel::Go(SharePermitModel { room: 7, person: 3, known_as });
+            let go = go_as(KnownAs::NotVerified);
             let no = |why: ShareRefusal| ShareModel::Refused(why);
             &&& spec_share(good, one) == go
             &&& spec_share(ShareFacts { visibility: HistoryVisibility::WorldReadable, ..good }, one)
@@ -2252,7 +2544,7 @@ proof fn lemma_hx1_shares_in_values()
                     ..good
                 },
                 one,
-            ) == go
+            ) == go_as(KnownAs::Verified)
             &&& spec_share(good, Seq::empty()) == no(ShareRefusal::NoSignedDevice)
             &&& spec_share(good, seq![TheirDevice { signed: true, blocked: true }]) == no(
                 ShareRefusal::DevicesBlocked,
@@ -2262,10 +2554,97 @@ proof fn lemma_hx1_shares_in_values()
                 ShareRefusal::BackupNotRead,
             )
             &&& spec_share(
-                ShareFacts { sessions: 0, more_in_backup: true, confirmed: false, ..good },
+                ShareFacts { sessions: 0, more_in_backup: true, yes: ShareYes::NotAsked, ..good },
                 one,
             ) is Ask
         }),
+{
+}
+
+/// HX-2 in values. What each yes is good for: a person not verified, one of whose
+/// two devices they did not sign.
+proof fn lemma_hx2_what_a_yes_covers_in_values()
+    ensures
+        ({
+            let good = spec_a_good_share();
+            let two = seq![
+                TheirDevice { signed: true, blocked: false },
+                TheirDevice { signed: false, blocked: false },
+            ];
+            let said = Mentions {
+                not_signed: 1,
+                blocked: 0,
+                same_name: false,
+                not_verified: true,
+                replaced: false,
+            };
+            let named = ShareFacts { same_name: true, ..good };
+            let replaced = ShareFacts { identity: PersonIdentity::Replaced, ..good };
+            let gets = |facts: ShareFacts, yes: ShareYes|
+                spec_share(ShareFacts { yes, ..facts }, two);
+            &&& gets(good, ShareYes::NotAsked) == ShareModel::Ask(said)
+            &&& gets(good, ShareYes::Skipped) is Go
+            &&& gets(
+                good,
+                ShareYes::Answered(said),
+            ) is Go
+            // More devices are left out than the question said, or fewer.
+            &&& gets(good, ShareYes::Answered(Mentions { not_signed: 0, ..said }))
+                == ShareModel::Ask(said)
+            &&& gets(
+                good,
+                ShareYes::Answered(Mentions { not_signed: 2, blocked: 1, ..said }),
+            ) is Go
+            // One more is unsigned and one fewer blocked: that was not said.
+            &&& gets(good, ShareYes::Answered(Mentions { not_signed: 0, blocked: 1, ..said }))
+                == ShareModel::Ask(
+                said,
+            )
+            // Somebody verified is asked about as well.
+            &&& gets(ShareFacts { identity: PersonIdentity::Verified, ..good }, ShareYes::NotAsked)
+                == ShareModel::Ask(
+                Mentions { not_verified: false, ..said },
+            )
+            // What skipping the question does not skip.
+            &&& gets(named, ShareYes::Skipped) == ShareModel::Ask(
+                Mentions { same_name: true, ..said },
+            )
+            &&& gets(replaced, ShareYes::Skipped) == ShareModel::Ask(
+                Mentions { replaced: true, ..said },
+            )
+            // What came up after the question.
+            &&& gets(named, ShareYes::Answered(said)) is Ask
+            &&& gets(replaced, ShareYes::Answered(said)) is Ask
+            &&& gets(
+                good,
+                ShareYes::Answered(Mentions { not_verified: false, ..said }),
+            ) is Ask
+            // And once it was said.
+            &&& gets(named, ShareYes::Answered(Mentions { same_name: true, ..said })) is Go
+            &&& gets(replaced, ShareYes::Answered(Mentions { replaced: true, ..said }))
+                == ShareModel::Go(
+                SharePermitModel { room: 7, person: 3, known_as: KnownAs::Replaced },
+            )
+            // Less to say than the question said.
+            &&& gets(
+                good,
+                ShareYes::Answered(Mentions { replaced: true, same_name: true, ..said }),
+            ) is Go
+        }),
+{
+}
+
+/// HX-2. A yes to the very question that is asked shares, where nothing changed
+/// and there is a key: nobody is asked in a circle.
+pub proof fn lemma_hx2_a_yes_to_this_question_shares(facts: ShareFacts, devices: Seq<TheirDevice>)
+    requires
+        facts.sessions > 0,
+        devices.len() <= usize::MAX,
+    ensures
+        spec_share(facts, devices) matches ShareModel::Ask(mentions) ==> spec_share(
+            ShareFacts { yes: ShareYes::Answered(mentions), ..facts },
+            devices,
+        ) is Go,
 {
 }
 
@@ -2280,20 +2659,37 @@ proof fn lemma_hx3_mentions_in_values()
                 TheirDevice { signed: true, blocked: true },
                 TheirDevice { signed: false, blocked: true },
             ];
-            &&& spec_share(ShareFacts { confirmed: false, ..spec_a_good_share() }, four)
+            let ask = ShareFacts { yes: ShareYes::NotAsked, ..spec_a_good_share() };
+            &&& spec_share(ask, four) == ShareModel::Ask(
+                Mentions {
+                    not_signed: 2,
+                    blocked: 1,
+                    same_name: false,
+                    not_verified: true,
+                    replaced: false,
+                },
+            )
+            &&& spec_share(ShareFacts { identity: PersonIdentity::Replaced, ..ask }, four.take(1))
                 == ShareModel::Ask(
-                Mentions { not_signed: 2, blocked: 1, same_name: false, not_verified: true },
+                Mentions {
+                    not_signed: 0,
+                    blocked: 0,
+                    same_name: false,
+                    not_verified: true,
+                    replaced: true,
+                },
             )
             &&& spec_share(
-                ShareFacts {
-                    confirmed: false,
-                    same_name: true,
-                    identity: PersonIdentity::Verified,
-                    ..spec_a_good_share()
-                },
+                ShareFacts { same_name: true, identity: PersonIdentity::Verified, ..ask },
                 four.take(1),
             ) == ShareModel::Ask(
-                Mentions { not_signed: 0, blocked: 0, same_name: true, not_verified: false },
+                Mentions {
+                    not_signed: 0,
+                    blocked: 0,
+                    same_name: true,
+                    not_verified: false,
+                    replaced: false,
+                },
             )
         }),
 {
@@ -2303,8 +2699,9 @@ proof fn lemma_hx3_mentions_in_values()
 /// is one that the question does not count as left out.
 pub proof fn lemma_hx5_a_share_reaches_a_device(facts: ShareFacts, devices: Seq<TheirDevice>)
     ensures
-        spec_share(facts, devices) is Go ==> exists|i: int|
+        spec_share(facts, devices) matches ShareModel::Go(permit) ==> exists|i: int|
             0 <= i < devices.len() && spec_device_gets(
+                permit.known_as,
                 facts.identity,
                 facts.send_to,
                 #[trigger] devices[i],
@@ -2312,92 +2709,218 @@ pub proof fn lemma_hx5_a_share_reaches_a_device(facts: ShareFacts, devices: Seq<
 {
 }
 
-/// HX-7 in values. Room 7, person 3: a stranger's bundle is an offer; the
-/// inviter's is the SDK's until the day is over, and another person's, or one
-/// after a clock was set back, never is. For a room the account is not in, or
-/// does not know, nothing is an offer.
+/// HX-7 in values. Room 7, person 3. The first bundle is remembered. The same
+/// again changes nothing but a reason to hear from them, also where the user is
+/// done with it; another one is a new offer under a new key. The inviter's is
+/// the SDK's until the day is over, and another person's, or one after a clock
+/// was set back, never is. One of an account kyubi holds, or of somebody
+/// ignored, is not kept, and takes the older one away.
 proof fn lemma_hx7_arrivals_in_values()
     ensures
         ({
             let start = OffersModel { next: 5, offers: Seq::empty() };
             let plain = ArrivalFacts {
-                membership: Some(Membership::Joined),
-                own: false,
+                whose: PartyKind::Other,
                 ignored: false,
+                known: false,
                 invite: None,
             };
-            let place = |membership: Option<Membership>| ArrivalFacts { membership, ..plain };
+            let known = ArrivalFacts { known: true, ..plain };
+            let whose = |whose: PartyKind| ArrivalFacts { whose, ..plain };
             let invited = |by: u64, ms_ago: Option<u64>|
                 ArrivalFacts { invite: Some(InviteTaken { by, ms_ago }), ..plain };
-            let taken = OffersModel {
+            let one = |key: u64, bundle: u64, known: bool, phase: OfferPhase|
+                OffersModel {
+                    next: (key + 1) as u64,
+                    offers: seq![Offer { key, room: 7, sender: 3, bundle, known, phase }],
+                };
+            let taken = one(5, 20, false, OfferPhase::Waiting);
+            let done = one(5, 20, false, OfferPhase::Dismissed);
+            &&& spec_arrived(start, 7, 3, 20, plain) == taken
+            &&& spec_arrived(start, 7, 3, 20, whose(PartyKind::Unread)) == taken
+            &&& spec_arrived(taken, 7, 3, 20, plain) == taken
+            &&& spec_arrived(taken, 7, 3, 20, known) == one(5, 20, true, OfferPhase::Waiting)
+            &&& spec_arrived(done, 7, 3, 20, plain) == done
+            &&& spec_arrived(done, 7, 3, 20, known) == one(5, 20, true, OfferPhase::Dismissed)
+            &&& spec_arrived(done, 7, 3, 21, plain) == one(6, 21, false, OfferPhase::Waiting)
+            &&& spec_arrived(taken, 7, 3, 21, known) == one(6, 21, true, OfferPhase::Waiting)
+            &&& spec_arrived(start, 7, 3, 20, invited(3, Some(0))) == start
+            &&& spec_arrived(start, 7, 3, 20, invited(3, Some(86_399_999))) == start
+            &&& spec_arrived(start, 7, 3, 20, invited(3, Some(86_400_000))) == taken
+            &&& spec_arrived(start, 7, 3, 20, invited(3, None)) == taken
+            &&& spec_arrived(start, 7, 3, 20, invited(4, Some(0))) == taken
+            &&& spec_arrived(start, 7, 3, 20, whose(PartyKind::SameUser)) == start
+            &&& spec_arrived(start, 7, 3, 20, whose(PartyKind::OwnAccount)) == start
+            &&& spec_arrived(start, 7, 3, 20, ArrivalFacts { ignored: true, ..plain }) == start
+            &&& spec_arrived(taken, 7, 3, 20, whose(PartyKind::OwnAccount)) == OffersModel {
                 next: 6,
-                offers: seq![Offer { key: 5, room: 7, sender: 3, phase: OfferPhase::Waiting }],
-            };
-            &&& spec_arrived(start, 7, 3, plain) == taken
-            &&& spec_arrived(start, 7, 3, invited(3, Some(0))) == start
-            &&& spec_arrived(start, 7, 3, invited(3, Some(86_399_999))) == start
-            &&& spec_arrived(start, 7, 3, invited(3, Some(86_400_000))) == taken
-            &&& spec_arrived(start, 7, 3, invited(3, None)) == taken
-            &&& spec_arrived(start, 7, 3, invited(4, Some(0))) == taken
-            &&& spec_arrived(start, 7, 3, place(None)) == start
-            &&& spec_arrived(start, 7, 3, place(Some(Membership::Invited))) == start
-            &&& spec_arrived(start, 7, 3, place(Some(Membership::Left))) == start
-            &&& spec_arrived(start, 7, 3, place(Some(Membership::Knocked))) == start
-            &&& spec_arrived(start, 7, 3, place(Some(Membership::Banned))) == start
-            &&& spec_arrived(start, 7, 3, ArrivalFacts { own: true, ..plain }) == start
-            &&& spec_arrived(start, 7, 3, ArrivalFacts { ignored: true, ..plain }) == start
+                offers: Seq::empty(),
+            }
         }),
 {
 }
 
-/// HX-8 in values. Four people offer the history of room 7. A fifth is not
-/// taken, and can still offer that of room 8; the second offers again, and
-/// their new offer stands last under a new key.
-proof fn lemma_hx8_four_for_a_room_in_values()
+/// HX-8 in values. Persons 3 and 5 have two offers each and person 4 has one;
+/// the account has reason to hear from person 5 alone. The last of each list is
+/// the new one.
+proof fn lemma_hx8_who_goes_in_values()
     ensures
         ({
-            let offer = |key: u64, room: u64, sender: u64|
-                Offer { key, room, sender, phase: OfferPhase::Waiting };
-            let saved = |sender: u64| SavedOffer { room: 7, sender };
-            let four = spec_restored(seq![saved(1), saved(2), saved(3), saved(4)], 0);
-            &&& four == OffersModel {
-                next: 4,
-                offers: seq![offer(0, 7, 1), offer(1, 7, 2), offer(2, 7, 3), offer(3, 7, 4)],
-            }
-            &&& spec_taken(four, 7, 5) == four
-            &&& spec_taken(four, 8, 5) == OffersModel {
-                next: 5,
-                offers: four.offers.push(offer(4, 8, 5)),
-            }
-            &&& spec_taken(four, 7, 2) == OffersModel {
-                next: 5,
-                offers: seq![offer(0, 7, 1), offer(2, 7, 3), offer(3, 7, 4), offer(4, 7, 2)],
-            }
+            let offer = |key: u64, sender: u64, phase: OfferPhase|
+                Offer { key, room: key, sender, bundle: key, known: sender == 5, phase };
+            let there = |a: OfferPhase, b: OfferPhase, c: OfferPhase|
+                seq![
+                    offer(0, 5, OfferPhase::Dismissed),
+                    offer(1, 4, OfferPhase::Dismissed),
+                    offer(2, 3, a),
+                    offer(3, 3, b),
+                    offer(4, 5, c),
+                ];
+            let goes = |offers: Seq<Offer>, sender: u64, own: bool|
+                spec_to_go(
+                    offers.push(offer(5, sender, OfferPhase::Waiting)),
+                    own,
+                    offers.len() as int,
+                );
+            let w = OfferPhase::Waiting;
+            let f = OfferPhase::Fetching;
+            let d = OfferPhase::Dismissed;
+            // The oldest of the stranger who has the most, though somebody has one
+            // that the user is done with.
+            &&& goes(there(w, w, w), 6, false) == Some(
+                2int,
+            )
+            // Of theirs, one that the user is done with goes first.
+            &&& goes(there(w, d, w), 6, false) == Some(
+                3int,
+            )
+            // Not one that is being fetched.
+            &&& goes(there(f, w, w), 6, false) == Some(3int)
+            &&& goes(there(f, f, w), 6, false) == Some(
+                1int,
+            )
+            // The new one counts: person 4 has as many now, and the older offer.
+            &&& goes(there(w, w, w), 4, false) == Some(
+                1int,
+            )
+            // Person 5 loses one only where no stranger's may go, and only to
+            // somebody the account has reason to hear from.
+            &&& goes(there(w, w, w).remove(1).remove(1).remove(1), 5, false) == Some(0int)
+            &&& goes(there(w, w, w).remove(1).remove(1).remove(1), 6, false) is None
+            &&& goes(there(w, w, w), 5, false) == Some(
+                2int,
+            )
+            // Whoever has too many loses one of their own.
+            &&& goes(there(w, w, w), 5, true) == Some(0int)
+            &&& goes(there(w, w, f), 5, true) == Some(0int)
+            &&& goes(there(f, f, w), 3, true) is None
         }),
 {
 }
 
-/// HX-8. An account with 32 offers takes no further one, whatever the room, but
-/// still a newer one of somebody whose offer is there.
-pub proof fn lemma_hx8_no_more_than_32(m: OffersModel, room: u64, sender: u64)
+/// HX-8. What fits is kept, and nothing goes for it, whoever sent the others.
+pub proof fn lemma_hx8_what_fits_is_kept(m: OffersModel, new: SavedOffer)
     requires
         spec_sound(m),
-        m.offers.len() == 32,
+        !spec_offers(m.offers, new.room, new.sender),
+        m.offers.len() <= 511,
+        spec_of(m.offers, new.sender) <= 127,
         m.next < u64::MAX,
+        !new.dismissed,
     ensures
-        !spec_offers(m.offers, room, sender) ==> spec_taken(m, room, sender) == m,
-        spec_offers(m.offers, room, sender) ==> spec_taken(m, room, sender).offers.len() == 32
-            && spec_taken(m, room, sender).offers.last() == (Offer {
-            key: m.next,
-            room,
-            sender,
-            phase: OfferPhase::Waiting,
+        spec_put(m, new) == (OffersModel {
+            next: (m.next + 1) as u64,
+            offers: m.offers.push(
+                Offer {
+                    key: m.next,
+                    room: new.room,
+                    sender: new.sender,
+                    bundle: new.bundle,
+                    known: new.known,
+                    phase: OfferPhase::Waiting,
+                },
+            ),
         }),
+{
+}
+
+/// HX-8. A person with 128 offers of which none is being fetched or dismissed
+/// loses the first of them for a further one, also where all 512 are there, and
+/// nobody else loses one.
+pub proof fn lemma_hx8_the_own_oldest_goes(m: OffersModel, new: SavedOffer, first: int)
+    requires
+        spec_sound(m),
+        m.next < u64::MAX,
+        !spec_offers(m.offers, new.room, new.sender),
+        spec_of(m.offers, new.sender) == 128,
+        0 <= first < m.offers.len(),
+        m.offers[first].sender == new.sender,
+        forall|i: int| 0 <= i < first ==> (#[trigger] m.offers[i]).sender != new.sender,
+        forall|i: int|
+            0 <= i < m.offers.len() && (#[trigger] m.offers[i]).sender == new.sender ==> {
+                m.offers[i].phase == OfferPhase::Waiting || m.offers[i].phase == OfferPhase::Failed
+            },
+    ensures
+        spec_put(m, new).offers.len() == m.offers.len(),
+        spec_put(m, new).offers.drop_last() == m.offers.remove(first),
+        spec_put(m, new).offers.last().key == m.next,
+{
+}
+
+/// HX-8. What nobody can do to another person: whoever loses an offer to
+/// somebody else's bundle had it in a full list, not being fetched, and is a
+/// stranger wherever the other is one.
+pub proof fn lemma_hx8_what_is_safe_from_others(
+    m: OffersModel,
+    room: u64,
+    sender: u64,
+    bundle: u64,
+    facts: ArrivalFacts,
+    lost: Offer,
+)
+    requires
+        spec_sound(m),
+        m.offers.contains(lost),
+        lost.sender != sender,
+        !spec_arrived(m, room, sender, bundle, facts).offers.contains(lost),
+    ensures
+        m.offers.len() == 512,
+        lost.phase != OfferPhase::Fetching,
+        lost.known ==> facts.known || exists|i: int|
+            0 <= i < m.offers.len() && (#[trigger] m.offers[i]).sender == sender
+                && m.offers[i].known,
+{
+}
+
+/// HX-8. Among strangers, and among those the account has reason to hear from,
+/// nobody can push out a person who has no more than they have, unless all they
+/// have themselves is being fetched.
+pub proof fn lemma_hx8_only_who_has_more_loses(
+    m: OffersModel,
+    room: u64,
+    sender: u64,
+    bundle: u64,
+    facts: ArrivalFacts,
+    lost: Offer,
+    theirs: Offer,
+)
+    requires
+        spec_sound(m),
+        m.offers.contains(lost),
+        lost.sender != sender,
+        !spec_arrived(m, room, sender, bundle, facts).offers.contains(lost),
+        m.offers.contains(theirs),
+        theirs.sender == sender,
+        theirs.phase != OfferPhase::Fetching,
+        spec_has_reason(m.offers, lost.sender) <==> spec_has_reason(m.offers, sender)
+            || facts.known,
+    ensures
+        spec_of(m.offers, lost.sender) > spec_of(m.offers, sender),
 {
 }
 
 /// HX-9. Over any run a key names one offer: whatever has it at two moments is
-/// of the same room and the same person.
+/// of the same room and person, and the same bundle.
 pub proof fn lemma_hx9_a_key_names_one_offer(
     m: OffersModel,
     inputs: Seq<OfferInput>,
@@ -2415,6 +2938,7 @@ pub proof fn lemma_hx9_a_key_names_one_offer(
     ensures
         a.room == b.room,
         a.sender == b.sender,
+        a.bundle == b.bundle,
 {
 }
 
@@ -2459,30 +2983,80 @@ pub proof fn lemma_hx10_one_fetch_for_an_approval(
 {
 }
 
-/// HX-11. What is still said of an offer after a newer one took its place
+/// HX-10 in values. An offer that waits, approved from a notice that said one
+/// thing of the person, where another holds now.
+proof fn lemma_hx10_what_the_notice_said_in_values()
+    ensures
+        ({
+            let m = OffersModel {
+                next: 6,
+                offers: seq![
+                    Offer {
+                        key: 5,
+                        room: 7,
+                        sender: 3,
+                        bundle: 20,
+                        known: false,
+                        phase: OfferPhase::Waiting,
+                    },
+                ],
+            };
+            let gets = |shown_as: KnownAs, identity: PersonIdentity|
+                spec_step(
+                    m,
+                    OfferInput::Approved {
+                        key: 5,
+                        shown_as,
+                        now: OfferFacts { identity, ..spec_a_good_offer() },
+                    },
+                ).1;
+            let fetch = OfferAction::Fetch { key: 5, room: 7, sender: 3, bundle: 20 };
+            let again = |known_as: KnownAs| OfferAction::ShowAgain { key: 5, known_as };
+            &&& gets(KnownAs::Verified, PersonIdentity::Verified) == fetch
+            &&& gets(KnownAs::Verified, PersonIdentity::NotVerified) == again(KnownAs::NotVerified)
+            &&& gets(KnownAs::Verified, PersonIdentity::Replaced) == again(KnownAs::Replaced)
+            &&& gets(KnownAs::NotVerified, PersonIdentity::Verified) == fetch
+            &&& gets(KnownAs::NotVerified, PersonIdentity::NotVerified) == fetch
+            &&& gets(KnownAs::NotVerified, PersonIdentity::Replaced) == again(KnownAs::Replaced)
+            &&& gets(KnownAs::Replaced, PersonIdentity::Verified) == fetch
+            &&& gets(KnownAs::Replaced, PersonIdentity::NotVerified) == fetch
+            &&& gets(KnownAs::Replaced, PersonIdentity::Replaced) == fetch
+            &&& gets(KnownAs::Replaced, PersonIdentity::Changed) == (OfferAction::Refused {
+                key: 5,
+                why: OfferRefusal::IdentityChanged,
+            })
+        }),
+{
+}
+
+/// HX-11. What is still said of an offer after another bundle took its place
 /// changes nothing: neither the end of its fetch, nor an approval, nor a
 /// not-now.
 pub proof fn lemma_hx11_nothing_reaches_the_newer_offer(
     m: OffersModel,
     old_one: Offer,
+    bundle: u64,
     facts: ArrivalFacts,
     end: FetchEnd,
+    shown_as: KnownAs,
     now: OfferFacts,
+    any: u64,
 )
     requires
         spec_sound(m),
         m.offers.contains(old_one),
+        bundle != old_one.bundle,
     ensures
         ({
             let newer = spec_step(
                 m,
-                OfferInput::Arrived { room: old_one.room, sender: old_one.sender, facts },
+                OfferInput::Arrived { room: old_one.room, sender: old_one.sender, bundle, facts },
             ).0;
             &&& spec_step(newer, OfferInput::Ended { key: old_one.key, end }) == (
                 newer,
                 OfferAction::Nothing,
             )
-            &&& spec_step(newer, OfferInput::Approved { key: old_one.key, now }) == (
+            &&& spec_step(newer, OfferInput::Approved { key: old_one.key, shown_as, now }) == (
                 newer,
                 OfferAction::Nothing,
             )
@@ -2490,8 +3064,31 @@ pub proof fn lemma_hx11_nothing_reaches_the_newer_offer(
                 newer,
                 OfferAction::Nothing,
             )
-            &&& !spec_wanted(newer, old_one.key)
+            &&& !spec_wanted(newer, old_one.key, any)
         }),
+{
+}
+
+/// HX-11. What the user is done with stays so over any run, as long as it is
+/// remembered. So the same bundle, found again, is not offered again, and only
+/// another one of this person for this room is.
+pub proof fn lemma_hx11_dismissed_for_good(
+    m: OffersModel,
+    inputs: Seq<OfferInput>,
+    i: int,
+    j: int,
+    a: Offer,
+    b: Offer,
+)
+    requires
+        spec_sound(m),
+        0 <= i <= j <= inputs.len(),
+        spec_run(m, inputs.take(i)).offers.contains(a),
+        spec_run(m, inputs.take(j)).offers.contains(b),
+        a.key == b.key,
+        a.phase == OfferPhase::Dismissed,
+    ensures
+        b.phase == OfferPhase::Dismissed,
 {
 }
 
@@ -2499,7 +3096,8 @@ pub proof fn lemma_hx11_nothing_reaches_the_newer_offer(
 /// imported.
 pub closed spec fn spec_takes_back(input: OfferInput, offer: Offer) -> bool {
     match input {
-        OfferInput::Arrived { room, sender, .. } => room == offer.room && sender == offer.sender,
+        OfferInput::Arrived { room, sender, bundle, facts } => room == offer.room && sender
+            == offer.sender && (bundle != offer.bundle || !spec_kept(sender, facts)),
         OfferInput::Approved { .. } => false,
         OfferInput::NotNow { key } => key == offer.key,
         OfferInput::Ended { key, .. } => key == offer.key,
@@ -2511,29 +3109,35 @@ pub closed spec fn spec_takes_back(input: OfferInput, offer: Offer) -> bool {
 }
 
 /// HX-15. Over any run from offers of which none is being fetched, as after a
-/// start: what may be imported was approved by the user, with facts that allow
-/// it, and nothing since took that back.
+/// start: a bundle that may be imported was approved by the user, as that very
+/// bundle, with facts that allow it and that say no less of the person than the
+/// notice did; and nothing since took that back.
 pub proof fn lemma_hx15_only_what_was_approved(
     m: OffersModel,
     inputs: Seq<OfferInput>,
     offer: Offer,
+    bundle: u64,
 )
     requires
         spec_sound(m),
         forall|i: int|
             0 <= i < m.offers.len() ==> (#[trigger] m.offers[i]).phase != OfferPhase::Fetching,
         spec_run(m, inputs).offers.contains(offer),
-        spec_wanted(spec_run(m, inputs), offer.key),
+        spec_wanted(spec_run(m, inputs), offer.key, bundle),
     ensures
+        bundle == offer.bundle,
         exists|i: int|
             {
                 &&& 0 <= i < inputs.len()
-                &&& (#[trigger] inputs[i]) matches OfferInput::Approved { key, now } && key
-                    == offer.key && spec_judged(now) is Ok
+                &&& (#[trigger] inputs[i]) matches OfferInput::Approved { key, shown_as, now }
+                    && key == offer.key && (spec_judged(now) matches Ok(known_as) && spec_sureness(
+                    known_as,
+                ) >= spec_sureness(shown_as))
                 &&& spec_action_at(m, inputs, i) == (OfferAction::Fetch {
                     key: offer.key,
                     room: offer.room,
                     sender: offer.sender,
+                    bundle,
                 })
                 &&& forall|k: int|
                     i < k < inputs.len() ==> !spec_takes_back(#[trigger] inputs[k], offer)
@@ -2541,13 +3145,13 @@ pub proof fn lemma_hx15_only_what_was_approved(
 {
 }
 
-/// HX-12 in values. Person 3 offers the history of rooms 7 and 8, and person 4
-/// that of room 7: what each of the three endings leaves.
+/// HX-11, HX-12 in values. Person 3 offers the history of rooms 7 and 8, and
+/// person 4 that of room 7: what each of the four endings leaves.
 proof fn lemma_hx12_endings_in_values()
     ensures
         ({
             let offer = |key: u64, room: u64, sender: u64|
-                Offer { key, room, sender, phase: OfferPhase::Waiting };
+                Offer { key, room, sender, bundle: key, known: false, phase: OfferPhase::Waiting };
             let three = OffersModel {
                 next: 3,
                 offers: seq![offer(0, 7, 3), offer(1, 8, 3), offer(2, 7, 4)],
@@ -2559,148 +3163,159 @@ proof fn lemma_hx12_endings_in_values()
             ]
             &&& left(OfferInput::Left { room: 7 }) == seq![offer(1, 8, 3)]
             &&& left(OfferInput::Ignored { sender: 3 }) == seq![offer(2, 7, 4)]
-            &&& left(OfferInput::NotNow { key: 1 }) == seq![offer(0, 7, 3), offer(2, 7, 4)]
+            &&& left(OfferInput::NotNow { key: 1 }) == seq![
+                offer(0, 7, 3),
+                Offer { phase: OfferPhase::Dismissed, ..offer(1, 8, 3) },
+                offer(2, 7, 4),
+            ]
         }),
 {
 }
 
-/// HX-13 in values. A list with person 3 twice for one room gives one offer, in
-/// the later place; and the first key is the one that was asked for.
+/// HX-13 in values. A list with two bundles of person 3 for one room gives one
+/// offer, the later; one that was dismissed stays so; and the first key is the
+/// one that was asked for.
 proof fn lemma_hx13_restored_in_values()
     ensures
         ({
-            let saved = |room: u64, sender: u64| SavedOffer { room, sender };
-            spec_restored(seq![saved(7, 3), saved(8, 4), saved(7, 3)], 10) == OffersModel {
+            let saved = |room: u64, sender: u64, bundle: u64, dismissed: bool|
+                SavedOffer { room, sender, bundle, known: false, dismissed };
+            spec_restored(
+                seq![saved(7, 3, 20, true), saved(8, 4, 21, true), saved(7, 3, 22, false)],
+                10,
+            ) == OffersModel {
                 next: 13,
                 offers: seq![
-                    Offer { key: 11, room: 8, sender: 4, phase: OfferPhase::Waiting },
-                    Offer { key: 12, room: 7, sender: 3, phase: OfferPhase::Waiting },
+                    Offer {
+                        key: 11,
+                        room: 8,
+                        sender: 4,
+                        bundle: 21,
+                        known: false,
+                        phase: OfferPhase::Dismissed,
+                    },
+                    Offer {
+                        key: 12,
+                        room: 7,
+                        sender: 3,
+                        bundle: 22,
+                        known: false,
+                        phase: OfferPhase::Waiting,
+                    },
                 ],
             }
         }),
 {
 }
 
-/// HX-7, HX-20. A bundle for a room the account is not in takes no place of the
-/// offers, and no bundle is an offer and a note at once.
-pub proof fn lemma_hx20_an_offer_or_a_note(
-    m: OffersModel,
-    notes: Seq<Note>,
-    room: u64,
-    sender: u64,
-    facts: ArrivalFacts,
-)
+/// HX-13. What is written down and read back is all of it, in its order: only
+/// the keys are new, and what was being fetched or had failed waits.
+pub proof fn lemma_hx13_there_and_back(m: OffersModel, first: u64)
     requires
         spec_sound(m),
-        spec_ahead_sound(notes),
+        first + m.offers.len() <= u64::MAX,
     ensures
         ({
-            let offers = spec_arrived(m, room, sender, facts);
-            let ahead = spec_ahead_arrived(notes, room, sender, facts);
-            &&& facts.membership != Some(Membership::Joined) && !spec_offers(m.offers, room, sender)
-                ==> offers == m
-            &&& facts.membership != Some(Membership::Joined) && !facts.own && !facts.ignored
-                ==> ahead.contains(Note { room, sender })
-            &&& !(spec_offers(offers.offers, room, sender) && ahead.contains(Note { room, sender }))
+            let back = spec_restored(
+                m.offers.map_values(|offer: Offer| spec_saved(offer)),
+                first,
+            ).offers;
+            &&& back.len() == m.offers.len()
+            &&& forall|i: int|
+                0 <= i < back.len() ==> #[trigger] back[i] == (Offer {
+                    key: (first + i) as u64,
+                    phase: if m.offers[i].phase == OfferPhase::Dismissed {
+                        OfferPhase::Dismissed
+                    } else {
+                        OfferPhase::Waiting
+                    },
+                    ..m.offers[i]
+                })
         }),
 {
 }
 
-/// HX-20, HX-22 in values. Persons 3 and 4 share the history of rooms 7 and 8
-/// before the account joins them. A second bundle of person 3 for room 7 moves
-/// their note to the end; the same in a room that is joined, of an ignored
-/// person or of the account itself takes it away; and joining room 7 gives its
-/// two senders, the oldest first.
-proof fn lemma_hx20_notes_in_values()
+/// The facts of an offer that may be shown: somebody not verified, in a room
+/// that both are in, from a device they signed.
+spec fn spec_a_good_offer() -> OfferFacts {
+    OfferFacts {
+        whose: PartyKind::Other,
+        membership: Some(Membership::Joined),
+        their_membership: Some(Membership::Joined),
+        ignored: false,
+        device: SenderDevice::Signed,
+        identity: PersonIdentity::NotVerified,
+    }
+}
+
+/// HX-20 in values. Six people offer the history of room 7. The first is being
+/// fetched, the fourth has not joined, and of the other four the oldest finds no
+/// place. Once the user is done with the newest, it has one.
+proof fn lemma_hx20_shown_in_values()
     ensures
         ({
-            let note = |room: u64, sender: u64| Note { room, sender };
-            let three = seq![note(7, 3), note(8, 3), note(7, 4)];
-            let invited = ArrivalFacts {
-                membership: Some(Membership::Invited),
-                own: false,
-                ignored: false,
-                invite: None,
-            };
-            let unknown = ArrivalFacts { membership: None, ..invited };
-            let joined = ArrivalFacts { membership: Some(Membership::Joined), ..invited };
-            &&& spec_ahead_arrived(Seq::empty(), 7, 3, unknown) == seq![note(7, 3)]
-            &&& spec_ahead_arrived(three, 7, 3, invited) == seq![note(8, 3), note(7, 4), note(7, 3)]
-            &&& spec_ahead_arrived(three, 8, 4, unknown) == three.push(note(8, 4))
-            &&& spec_ahead_arrived(three, 7, 3, joined) == seq![note(8, 3), note(7, 4)]
-            &&& spec_ahead_arrived(three, 7, 3, ArrivalFacts { ignored: true, ..invited }) == seq![
-                note(8, 3),
-                note(7, 4),
+            let offer = |key: u64, phase: OfferPhase|
+                Offer { key, room: 7, sender: key, bundle: key, known: false, phase };
+            let six = |last: OfferPhase|
+                seq![
+                    offer(1, OfferPhase::Fetching),
+                    offer(2, OfferPhase::Waiting),
+                    offer(3, OfferPhase::Failed),
+                    offer(4, OfferPhase::Waiting),
+                    offer(5, OfferPhase::Waiting),
+                    offer(6, last),
+                ];
+            let good = spec_a_good_offer();
+            let facts = seq![
+                FreshFacts { key: 1, now: good },
+                FreshFacts { key: 2, now: good },
+                FreshFacts {
+                    key: 3,
+                    now: OfferFacts { identity: PersonIdentity::Verified, ..good },
+                },
+                FreshFacts { key: 4, now: OfferFacts { their_membership: None, ..good } },
+                FreshFacts {
+                    key: 5,
+                    now: OfferFacts { identity: PersonIdentity::Replaced, ..good },
+                },
+                FreshFacts { key: 6, now: good },
+            ];
+            let shown = |offer: Offer, known_as: KnownAs|
+                ShownOffer { offer, known_as: Some(known_as) };
+            &&& spec_shown(six(OfferPhase::Waiting), 7, facts) == seq![
+                shown(offer(1, OfferPhase::Fetching), KnownAs::NotVerified),
+                shown(offer(3, OfferPhase::Failed), KnownAs::Verified),
+                shown(offer(5, OfferPhase::Waiting), KnownAs::Replaced),
+                shown(offer(6, OfferPhase::Waiting), KnownAs::NotVerified),
             ]
-            &&& spec_ahead_arrived(three, 8, 4, ArrivalFacts { own: true, ..invited }) == three
-            &&& spec_senders(three, 7) == seq![3u64, 4]
-            &&& spec_senders(three, 9) == Seq::<u64>::empty()
-            &&& spec_not_of_room(three, 7) == seq![note(8, 3)]
-            &&& spec_not_of_sender(three, 3) == seq![note(7, 4)]
+            &&& spec_shown(six(OfferPhase::Dismissed), 7, facts) == seq![
+                shown(offer(1, OfferPhase::Fetching), KnownAs::NotVerified),
+                shown(offer(2, OfferPhase::Waiting), KnownAs::NotVerified),
+                shown(offer(3, OfferPhase::Failed), KnownAs::Verified),
+                shown(offer(5, OfferPhase::Waiting), KnownAs::Replaced),
+            ]
+            &&& spec_shown(six(OfferPhase::Waiting), 8, facts) == Seq::<ShownOffer>::empty()
+            &&& spec_shown(six(OfferPhase::Waiting), 7, Seq::empty()) == seq![
+                ShownOffer { offer: offer(1, OfferPhase::Fetching), known_as: None },
+            ]
         }),
 {
 }
 
-/// HX-21. Nobody can push out the notes of a person who has no more than they
-/// have: where an arrival takes another person's note away, that person had more
-/// notes than the sender.
-pub proof fn lemma_hx21_only_who_has_more_loses(
-    notes: Seq<Note>,
+/// HX-20. A hidden offer takes nobody's place: what is shown is the same without
+/// any offer that may not be shown now, or that the user is done with.
+pub proof fn lemma_hx20_a_hidden_offer_takes_no_place(
+    offers: Seq<Offer>,
     room: u64,
-    sender: u64,
-    facts: ArrivalFacts,
-    lost: Note,
+    facts: Seq<FreshFacts>,
+    i: int,
 )
     requires
-        spec_ahead_sound(notes),
-        notes.contains(lost),
-        lost.sender != sender,
-        !spec_ahead_arrived(notes, room, sender, facts).contains(lost),
+        0 <= i < offers.len(),
+        offers[i].phase != OfferPhase::Fetching,
+        spec_shown_as(facts, offers[i].key) is None || offers[i].phase == OfferPhase::Dismissed,
     ensures
-        notes.len() == 512,
-        spec_notes_of(notes, lost.sender) > spec_notes_of(notes, sender),
-{
-}
-
-/// HX-21. Below both limits nothing goes, whoever sent the others: a person's
-/// first 128 bundles for rooms not joined are all noted while there is a place.
-pub proof fn lemma_hx21_what_fits_is_noted(notes: Seq<Note>, room: u64, sender: u64)
-    requires
-        spec_ahead_sound(notes),
-        !notes.contains(Note { room, sender }),
-        notes.len() <= 511,
-        spec_notes_of(notes, sender) <= 127,
-    ensures
-        spec_noted(notes, room, sender) == notes.push(Note { room, sender }),
-{
-}
-
-/// HX-21. A person who has 128 notes loses the first of them for a further one,
-/// also where all 512 are there, and nobody else loses one.
-pub proof fn lemma_hx21_the_own_oldest_goes(notes: Seq<Note>, room: u64, sender: u64, first: int)
-    requires
-        spec_ahead_sound(notes),
-        !notes.contains(Note { room, sender }),
-        spec_notes_of(notes, sender) == 128,
-        0 <= first < notes.len(),
-        notes[first].sender == sender,
-        forall|i: int| 0 <= i < first ==> (#[trigger] notes[i]).sender != sender,
-    ensures
-        spec_noted(notes, room, sender) == notes.remove(first).push(Note { room, sender }),
-{
-}
-
-/// HX-23 in values. A list with person 3 twice for one room gives one note, in
-/// the later place.
-proof fn lemma_hx23_restored_in_values()
-    ensures
-        ({
-            let note = |room: u64, sender: u64| Note { room, sender };
-            spec_ahead_restored(seq![note(7, 3), note(8, 4), note(7, 3)]) == seq![
-                note(8, 4),
-                note(7, 3),
-            ]
-        }),
+        spec_shown(offers, room, facts) == spec_shown(offers.remove(i), room, facts),
 {
 }
 

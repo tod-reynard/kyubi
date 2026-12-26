@@ -289,7 +289,7 @@ attempt, successful or not, is recorded in
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
-| 186 | Sharing history with somebody already in the room | `kyubi-core::history_share` | HX-1 to HX-23 | Keys of a room's older messages go only after the user's yes, from a member of an encrypted room whose history is open to new members, to a member who is no account Kyubi holds, and to those of their devices that they signed and the user did not block; a bundle that no invitation announced waits as an offer once the account is in the room, at most 4 for a room and 32 for an account, one that comes before is noted, at most 512 and 128 of one person, and an offer is fetched and imported only while the user's approval of that very offer stands; no more than 32 MiB and 50,000 keys, only of the offer's room, and none said to come from the account itself; a row read with a shared key says who shared it and never looks surer ([D1100 to D1103](architecture.md#decision-records)); specified 2026-12-26, revised the same day before its audit, not proved yet |
+| 186 | Sharing history with somebody already in the room | `kyubi-core::history_share` | HX-1 to HX-20 | Keys of a room's older messages go only after a yes that covers what the question has to say, from a member of an encrypted room whose history is open to new members, to a member who is no account Kyubi holds, and to those of their devices that they signed and the user did not block; a bundle that no invitation announced is remembered, at most 512 and 128 of one person, with strangers' making place first; a room shows at most 4 at a time, a hidden one takes nobody's place, and one the user is done with is not offered again; one is fetched and imported only while the user's approval of that very bundle stands; no more than 32 MiB and 50,000 keys, only of the offer's room, and none said to come from the account itself; a row read with a shared key says who shared it and never looks surer ([D1100 to D1103](architecture.md#decision-records)); specified 2026-12-26, revised the same day after its audit, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -41334,39 +41334,39 @@ somebody who offers them
 ([D1100 to D1103](architecture.md#decision-records),
 [the design](accounts-and-crypto.md#sharing-history-with-somebody-already-in-the-room)).
 Whether the keys may go, which devices get them, which sessions go,
-which arriving bundle becomes an offer, how many wait, which are noted
-until the account joins, when one is fetched, which of its keys are
+which arriving bundles are remembered and which make place for others,
+what a room shows of them, when one is fetched, which of its keys are
 taken, and what a row read with a shared key says are choices over plain
 data, so under D15 the core makes them: `kyubi-core::history_share`,
-specified on 2026-12-26 and revised the same day, before its audit, for
-the bundles that come before the account has joined
-([Q1100](open-questions.md#for-the-user)). It is not proved yet.
+specified on 2026-12-26 and revised the same day after its audit
+([D89](architecture.md#decision-records)). It is not proved yet.
+
+An **offer** is one bundle that the account remembers: what one person
+sent for one room. It waits, is being fetched, has failed, or is
+dismissed. Whether it is shown is no state of it but is asked anew each
+time.
 
 *Sketch (as frozen):*
 
 ```rust
 pub fn share_history(facts: ShareFacts, devices: &[TheirDevice]) -> (answer: ShareAnswer);
-pub fn device_gets(identity: PersonIdentity, send_to: SendTo, device: TheirDevice) -> (gets: bool);
 pub fn session_goes(room: u64, session: HeldSession) -> (goes: bool);
-pub struct SharePermit { /* private */ }        // room(), person()
+pub struct SharePermit { /* private */ }
+impl SharePermit {
+    pub fn room(&self) -> (room: u64);
+    pub fn person(&self) -> (person: u64);
+    pub fn device_gets(&self, identity: PersonIdentity, send_to: SendTo, device: TheirDevice) -> (gets: bool);
+}
 pub struct Offers { /* private */ }
 impl Offers {
     pub fn none() -> (offers: Offers);
     pub fn restored(saved: &[SavedOffer], first: u64) -> (offers: Offers);
+    pub fn saved(&self) -> (saved: Vec<SavedOffer>);
     pub fn offers(&self) -> (offers: &[Offer]);
     pub fn next_key(&self) -> (next: u64);
-    pub fn wanted(&self, key: u64) -> (wanted: bool);
+    pub fn shown(&self, room: u64, facts: &[FreshFacts]) -> (shown: Vec<ShownOffer>);
+    pub fn wanted(&self, key: u64, bundle: u64) -> (wanted: bool);
     pub fn step(&mut self, input: OfferInput) -> (action: OfferAction);
-}
-pub struct Ahead { /* private */ }
-impl Ahead {
-    pub fn none() -> (ahead: Ahead);
-    pub fn restored(saved: &[Note]) -> (ahead: Ahead);
-    pub fn notes(&self) -> (notes: &[Note]);
-    pub fn arrived(&mut self, room: u64, sender: u64, facts: ArrivalFacts);
-    pub fn joined(&mut self, room: u64) -> (senders: Vec<u64>);
-    pub fn left(&mut self, room: u64);
-    pub fn ignored(&mut self, sender: u64);
 }
 pub fn offer_judged(facts: OfferFacts) -> (judged: Result<KnownAs, OfferRefusal>);
 pub fn download_goes_on(read: u64) -> (goes_on: bool);
@@ -41378,56 +41378,81 @@ pub fn row_says(own: bool, shared: bool, shield: SdkShield) -> (says: RowSays);
 but for the last:
 
 - **`share_history`** is asked by the account's actor for the question,
-  with `confirmed` false unless the user wrote `--yes`, and again after
-  the yes, with every fact read anew. The room's keys are downloaded
-  from the account's backup, if that has not been done, after the yes
-  and before the second call, or before the one call of `--yes`, so that
-  the judgement that gives the permit has the real `sessions` and
+  with `yes` as `NotAsked`, or `Skipped` where the user wrote `--yes`.
+  An `Ask` is shown, and after the yes it is asked again with every fact
+  read anew and with `Answered` and the very `Mentions` the question
+  showed. If it answers `Ask` once more, the new question is shown,
+  which says what came up. The room's keys are downloaded from the
+  account's backup, if that has not been done, after the yes and before
+  the next call, or before the one call of `--yes`, so that the
+  judgement that gives the permit has the real `sessions` and
   `more_in_backup` false.
 - **`session_goes`** counts the sessions, and later fills the file.
 - **The call that sends** takes the `SharePermit` by value. It asks the
   homeserver for the person's devices, reads their identity again, and
-  asks `device_gets` of each device. If none is left it sends nothing
-  and says so.
+  asks the permit's `device_gets` of each device. If none is left it
+  sends nothing and says so.
 - **`Offers`** lives in the account's actor, one for each account, and
-  every input goes through `step`. After each step the actor writes down
-  the room and the sender of each of `offers`, sealed with the account's
-  data, and a start reads them with `restored`.
-- **`Ahead`** lives beside `Offers` in the same actor. Every arrival
-  goes to `Offers::step` and to `Ahead::arrived`, with the same facts.
-  When the account is seen to have joined a room, on this device or
-  another, and at a start for each joined room that has notes, the actor
-  calls `joined` and gives each sender it names, in that order, to
-  `Offers::step` as an `Arrived`, with facts read then; a sender whose
-  details the SDK's store no longer has is left out. After an invitation
-  that was accepted on this device, `InvitationAccepted` comes after
-  these: by the time the join is seen the SDK may have taken the
-  inviter's bundle and cleared its record of the invitation, so that
-  `invite` says nothing of it any more. `left` and `ignored` go with
-  `OfferInput::Left` and `OfferInput::Ignored`, declining an invitation
-  being a `Left`. The notes are written down with the offers in one
-  piece, so that a crash while a room is joined loses neither.
-- **The bundle that was shown.** With each `Arrived` that makes an offer
-  the actor remembers a digest of the file's details (its address, key
-  and hash) as the SDK's store has them, and for a restored offer it
-  takes the digest at the start. After an approval it reads the stored
-  details once, compares them, and downloads and imports by what it
-  read. If they differ, the bundle was replaced without the actor seeing
-  it: it downloads nothing, and gives `Ended` with `FailedForGood` for
-  the old key and then a new `Arrived`, so the new bundle is an offer of
-  its own and is not taken under the old approval. Details that are gone
-  end the offer the same way, without the `Arrived`. The digest never
-  reaches a log.
-- **`offer_judged`** says whether a notice is shown. Its facts are asked
-  for anew after *Get the messages* and go into `OfferInput::Approved`.
+  every input goes through `step`. After each step that changed them the
+  actor writes down what `saved` gives, sealed with the account's data,
+  with the digest of each bundle in place of its number. A start reads
+  the list, gives each digest a number, and hands it to `restored`.
+- **A bundle's number** stands for a digest of the file's details (its
+  address, key and hash) as the SDK's store has them: the same number
+  for the same digest, and never the same for two. The actor takes the
+  digest whenever it reads details. No digest reaches a log.
+- **`Arrived`** is given for each bundle the stream names, whatever the
+  account's place in the room, and for each that the actor finds when it
+  looks into the SDK's store. It looks at a start, for the room and
+  person of each offer, and after a join, as below. Finding the same
+  bundle again is harmless (HX-7).
+- **After a join** the actor asks the store for a bundle of whoever it
+  has reason to expect one of, such as the person who invited the
+  account to a space of this room. It does not look for one of the
+  person whose invitation to this very room was accepted, since the SDK
+  takes that one, and its details stay in the store afterwards.
+- **`known`**, the account's reason to hear from a person, holds when
+  the person shares a room with the account that the account has joined,
+  or the user has verified them. An invitation is no reason, since
+  anybody can send one. When the account joins a room, or an identity is
+  verified, the actor gives each offer of a person who is known now but
+  not in the offer once more, as an `Arrived` with the offer's own
+  bundle.
+- **`shown`** is asked for a room whose timeline is on screen, and again
+  when the offers change, or anything its facts are made of: a
+  membership of the account or of a sender, a device, an identity, the
+  ignored people, the accounts Kyubi holds. The actor reads the facts of
+  each of the room's `offers` first and gives them with the offer's key.
+  An offer that is not shown is told to nobody.
+- **An approval** carries `shown_as`, how the notice on screen said the
+  user knows the person. The facts are asked for anew after
+  *Get the messages*. On `ShowAgain` the notice is shown again with what
+  holds now, and says that something changed.
+- **A fetch** reads the stored details once, takes their digest, and
+  asks `wanted` with its number before it downloads anything. If that is
+  false because the details are another bundle's, the actor gives that
+  bundle as an `Arrived`, which makes it an offer of its own. If there
+  are no details any more, it gives `Ended` with `FailedForGood`. It
+  then downloads by what it read.
 - **`download_goes_on`** is asked of the length the server names, and of
-  the bytes read after each piece, the piece among them.
+  the bytes read after each piece, the piece among them. The actor reads
+  the file by a download of its own that stops there, through the
+  account's client. The SDK's media calls return the whole file and know
+  no limit, so they are not used.
 - **`bundle_keys`** goes over the keys of the opened file. Then the
-  actor takes every arrival that waits in the stream, asks `wanted`, and
-  imports at once what `bundle_keys` named, all without an `.await`
-  between that could let another input in. It empties the bundle's list
-  of `withheld` entries before that, since `receive_room_key_bundle`
-  imports those as well and `bundle_keys` does not see them.
+  actor takes every arrival that waits in the stream, asks `wanted`
+  again, and imports at once what `bundle_keys` named, all without an
+  `.await` between that could let another input in. It empties the
+  bundle's list of `withheld` entries before that, since
+  `receive_room_key_bundle` imports those as well and `bundle_keys` does
+  not see them.
+- **What was imported is counted by the shell**, from the store before
+  and after, or from the stream of received keys of the machine that
+  imports. `receive_room_key_bundle` says nothing: it returns success
+  also where it took no key, for example because it does not trust the
+  sender's device. The account's own machine does not know of the import
+  (D1103), so its streams are silent. If nothing came, the end is
+  `FailedForGood`, unless every key was there already.
 - **`row_says`** is asked for each encrypted row where its shield is
   made. Where the person who shared the key is also the message's
   sender, `CannotTell` is said in other words, since "*name* shared the
@@ -41438,40 +41463,52 @@ but for the last:
 **What the specification assumes**, read in matrix-sdk 0.20.1 on
 2026-12-26, and does not check:
 
-- `room` and `person` are the shell's interned keys: one for each room
-  and each user ID, for the length of a run.
+- `room`, `person` and `sender` are the shell's interned keys: one for
+  each room and each user ID, for the length of a run.
 - **`whose`** comes from `key_verification`'s comparison with all the
-  accounts Kyubi holds, of every profile (KV-13).
+  accounts Kyubi holds, of every profile (KV-13), for sharing, for
+  arrivals and for offers alike.
 - **`visibility`** is the room's state as the store has it. A room
   without the event has `shared` history, as the specification says; the
   shell passes `Unknown` only for a room whose state was not read and
   for a value it does not know.
 - **`signed`** is about the person's identity as it is now, not about a
   device the user marked as verified by hand.
+- **`identity`** is asked of the SDK in this order: there is none,
+  `Missing`; `has_verification_violation`, `Changed`; `is_verified`,
+  `Verified`; `identity_needs_user_approval`, `Replaced`; else
+  `NotVerified`. The last but one compares the identity with the first
+  one the store saw of the person ("pinned"), so on a new computer a
+  replaced identity looks like any other.
 - **An arrival's `invite`** is the SDK's own record,
   `RoomPendingKeyBundleDetails`, read as soon as the stream names the
   bundle. The SDK clears it once it has taken a bundle, so an actor that
-  reads it late sees none and makes an offer of a bundle that was taken.
-  That offer is needless and harmless: the import adds nothing.
+  reads it late sees none and remembers a bundle that was taken. That
+  offer is needless and harmless: the import adds nothing.
 - **The SDK's store keeps the details of every bundle**, also for a room
   the account does not know (`receive_room_key_bundle_data`, which does
   not look at the room; only the SDK's own task passes over an unknown
   one). It keeps one of a sender for a room: a newer one takes the older
-  one's place, whatever kyubi thinks of it.
+  one's place, whatever Kyubi thinks of it. It never drops one, not even
+  after the import (`maybe_accept_key_bundle` has a note to do so
+  later). So a look into the store finds what the user has long
+  answered, and HX-7 and HX-11 have to know it again.
 - **The stream can lose arrivals.** `historic_room_key_stream` is a
   broadcast channel for 10 items, which tokio rounds up to 16, and drops
   the oldest with a line in the log. The SDK sends all bundles of one
   sync without a pause, so of 40 that come together most may never be
-  seen, by `Offers` or by `Ahead`. The store has them, but can only be
-  asked for a room and a person. So after a join the actor also asks it
-  for the bundle of whoever it has reason to expect one of, such as the
-  person who invited the account to a space of this room, and gives what
-  it finds as an `Arrived`. A room without notes is no proof that nobody
-  shared.
-- **`OfferInput::Left`** and `Ahead::left` are given for any room the
-  account is no longer in or invited to, an invitation it declined among
-  them, and not for a room it never had to do with: a bundle for a room
-  of a space may come before anything else of it.
+  seen. The store has them, but can only be asked for a room and a
+  person, which is why the actor looks after a join. A room without
+  offers is no proof that nobody shared.
+- **`OfferInput::Left`** is given for a room the account is no longer in
+  or invited to, an invitation it declined among them, and not for a
+  room it never had to do with: a bundle for a room of a space may come
+  before anything else of it.
+- **What happened while Kyubi was closed** needs no input. A room that
+  was left, or a person who was ignored, on another device leaves its
+  offers in the list that is read back. They are not shown and cannot be
+  approved, since the facts for that are read anew (HX-14, HX-20). They
+  hold a place until a limit takes it.
 
 **Properties.** The first clause of each contract names a specification
 function; what is listed as the second statement says the rule again in
@@ -41489,81 +41526,125 @@ other terms.
   setting is `verified-devices` and the user has not verified the
   person; the person signed none of their devices; the user blocked each
   one they signed; there is no key and the backup was not read, once the
-  user said yes; there is no key. Second statements: `spec_stands`, each
-  reason by itself, and `spec_rank`, their order, in the second to
-  fourth clause of `share_history`; and `lemma_hx1_shares_in_values`.
-- HX-2. Nothing goes without the user's yes. What is not refused is
-  asked about while the user has not said it, however well the person is
-  known, and is shared once they have. Second statement: the clause on
-  `Go`, which lists every condition in literal terms, and the two before
-  it.
+  user said yes; there is no key. A replaced identity of a person never
+  verified is no refusal. Second statements: `spec_stands`, each reason
+  by itself, and `spec_rank`, their order, in the second to fourth
+  clause of `share_history`; and `lemma_hx1_shares_in_values`.
+- HX-2. Nothing goes without a yes that covers all the question has to
+  say now. While the user has said nothing they are asked, however well
+  they know the person. `--yes` covers everything but a name that
+  another member has too and a replaced identity. A yes to a question
+  covers what that question said: fewer devices left out than it said is
+  covered, and more, of either count, or anything it did not mention is
+  asked about again. A yes to the very question that is asked shares,
+  where nothing changed. Second statements: the clause on `Go`, which
+  lists every condition in literal terms,
+  `lemma_hx2_what_a_yes_covers_in_values`, and
+  `lemma_hx2_a_yes_to_this_question_shares`.
 - HX-3. What the question mentions: how many of the person's devices get
   nothing because their owner did not sign them, how many of the others
   because the user blocked them, whether another member has the same
-  name, and whether the user has not verified the person. Second
-  statements: the clause on `Ask`, and `lemma_hx3_mentions_in_values`.
-- HX-4. The permit is for the room and the person that were judged, only
-  `share_history` makes one, and it cannot be copied, so one yes shares
-  once. Second statements: the last clause of `share_history`, with the
-  facts it was issued under, and `lemma_hx1_shares_in_values`.
+  name, whether the user has not verified the person, and whether the
+  person's identity is another one than Kyubi first saw. Second
+  statements: the clause on `Ask`, which counts the devices by listing
+  them, and `lemma_hx3_mentions_in_values`.
+- HX-4. The permit is for the room and the person that were judged, and
+  names how the user knew them. Only `share_history` makes one, and it
+  cannot be copied, so one yes shares once. Second statements: the last
+  clause of `share_history`, with the facts it was issued under, and
+  `lemma_hx1_shares_in_values`.
 - HX-5. Which device gets the file's key: one that the person's identity
   signed and the user did not block, of a person whose identity is there
   and did not change; under `verified-devices` only of somebody the user
-  verified. No setting widens this. Where a share goes, some device gets
-  it. Second statements: the literal clauses of `device_gets`, and
-  `lemma_hx5_a_share_reaches_a_device`.
+  verified. If the user knows the person less well now than when they
+  said yes, no device gets it. No setting widens this. Where a share
+  goes, some device gets it. Second statements: the literal clauses of
+  `device_gets`, and `lemma_hx5_a_share_reaches_a_device`.
 - HX-6. Which session goes: one of this room that its creator marked
   `shared_history`. Second statement: the three literal clauses of
   `session_goes`.
-- HX-7. Which arriving bundle becomes an offer: every one for a room the
-  account has joined, but those of the account's own user, of somebody
-  the account ignores, and of the person whose invitation the account
-  accepted on this device less than 24 hours ago, which the SDK takes by
-  itself. One for any other room is no offer and takes no place. Second
-  statements: `spec_arrival_in_words`, a clause of `step`, and
-  `lemma_hx7_arrivals_in_values`.
-- HX-8. How many wait. One of a person for a room, the newest, under a
-  new key and at the end of the list; at most 4 for a room and 32 for an
-  account. A further one is not taken, and nobody's offer goes because
-  of another person's. Second statements: `spec_arrival_in_words`,
-  `lemma_hx8_four_for_a_room_in_values` and `lemma_hx8_no_more_than_32`.
-- HX-9. A key names one offer for good: the counter never goes back, and
-  what is gone does not come back under its key. Second statements:
+- HX-7. Which arriving bundle is remembered: every one, whether or not
+  the account is in the room and whether or not it may be shown now, but
+  those of the account's own user, of another account Kyubi holds, of
+  somebody the account ignores, and of the person whose invitation the
+  account accepted on this device less than 24 hours ago, which the SDK
+  takes by itself. A person has one offer for a room, the newest.
+  Another bundle of theirs is a new offer: it waits, under a new key and
+  in the last place, whatever became of the older one, which is gone.
+  The same bundle again changes nothing, neither its key nor its place
+  nor that it was dismissed, but that `known` may come to hold. A bundle
+  that is not remembered takes the person's older offer for the room
+  away. Second statements: `spec_arrival_in_words`, a clause of `step`,
+  and `lemma_hx7_arrivals_in_values`.
+- HX-8. How many are remembered: at most 512, and 128 of one person. For
+  one more of a person with 128, one of their own goes. For one more
+  than 512, one goes of somebody the account has no reason to hear from,
+  and only where no such offer may go, one of somebody it has. If the
+  new one's own sender is somebody it has no reason to hear from, nobody
+  else's goes in that last case, and the new one is not kept. Among the
+  offers this leaves it is one of whoever has the most, the new one
+  counted; of theirs, a dismissed one rather than another; and then the
+  oldest. An offer that is being fetched never goes. Where no offer may
+  go, the new one is not kept. Second statements: `spec_new_in_words`
+  with `spec_has_to_go`, which sieves the offers in these four steps,
+  `lemma_hx8_who_goes_in_values`, `lemma_hx8_what_fits_is_kept`,
+  `lemma_hx8_the_own_oldest_goes`, `lemma_hx8_what_is_safe_from_others`
+  and `lemma_hx8_only_who_has_more_loses`.
+- HX-9. A key names one offer for good, with its room, person and
+  bundle: the counter never goes back, and what is gone does not come
+  back under its key. Second statements:
   `lemma_hx9_a_key_names_one_offer` and
   `lemma_hx9_what_is_gone_stays_gone`, over any run.
 - HX-10. What an approval does. It starts the fetch of an offer that
   waits, or whose last fetch failed, where `offer_judged` allows it with
-  the facts read after the press. Where it does not, the user is told
-  why and the offer stays. An approval of an offer that is gone or being
-  fetched does nothing, so pressing twice fetches once. Nothing else
-  starts a fetch. Second statements: `spec_approval_in_words` and the
-  last clause of `step`, and `lemma_hx10_one_fetch_for_an_approval`.
-- HX-11. What ends an offer besides: *Not now*, also while it is being
-  fetched; a fetch that is done or failed for good. One that failed in a
-  way that can pass leaves the offer, to be tried again. The end of a
-  fetch that is not going on changes nothing, and nothing that is still
-  said of an older offer touches the newer one. Second statements:
-  `spec_end_in_words`, `spec_only_these_went`, and
-  `lemma_hx11_nothing_reaches_the_newer_offer`.
+  the facts read after the press and these say no less of the person
+  than the notice did: a verified person is more than one not verified,
+  and that more than one with a replaced identity. If they are not
+  allowed, the user is told why; if they say less, the notice is shown
+  again; and either way the offer stays. An approval of an offer that is
+  gone, dismissed or being fetched does nothing, so pressing twice
+  fetches once. Nothing else starts a fetch. Second statements:
+  `spec_approval_in_words` and the last clause of `step`,
+  `lemma_hx10_what_the_notice_said_in_values`, and
+  `lemma_hx10_one_fetch_for_an_approval`.
+- HX-11. When the user is done with an offer: after *Not now*, also
+  while it is being fetched, and when its fetch is done or failed for
+  good. It is dismissed then: it stays in the list, is never shown or
+  fetched again, and only another bundle of the person for the room
+  makes a new offer. A fetch that failed in a way that can pass leaves
+  the offer, to be tried again. The end of a fetch that is not going on
+  changes nothing, and nothing that is still said of an older offer
+  touches the newer one. Second statements: the clause on `NotNow` in
+  `spec_step_in_words`, `spec_end_in_words`,
+  `lemma_hx11_dismissed_for_good` over any run,
+  `lemma_hx11_nothing_reaches_the_newer_offer`, and the lines of
+  `lemma_hx7_arrivals_in_values` on a dismissed one.
 - HX-12. An accepted invitation ends the offer of the person who
   invited, for that room; leaving a room ends all of the room; ignoring
-  somebody ends all of theirs; and nothing else goes. Second statements:
+  somebody ends all of theirs; dismissed ones and those being fetched
+  among them; and nothing else goes. Second statements:
   `spec_only_these_went`, and `lemma_hx12_endings_in_values`.
-- HX-13. What a start reads back. A list that Kyubi wrote comes back
-  whole and in its order, every offer waiting. Any other list, which may
-  hold anything, is taken as if each entry arrived now, so that HX-8
-  holds and nothing is being fetched. Second statements: the two literal
-  clauses of `restored`, and `lemma_hx13_restored_in_values`.
-- HX-14. Which offer is shown and may be approved: the account and the
-  sender are both in the room, the sender is not ignored, the sender's
-  identity signed the device it came from, and that identity did not
-  change after the user verified it. Somebody the user has not verified
-  is told apart from somebody they have. Second statement: the literal
-  clauses of `offer_judged`, one for each answer and refusal.
+- HX-13. What is written down and read back: every offer with its room,
+  person, bundle, `known`, and whether it was dismissed. A list that
+  Kyubi wrote comes back whole and in its order. What was dismissed
+  still is, and every other offer waits. Any other list, which may hold
+  anything, is taken as if each entry arrived now, so that HX-8 holds;
+  nothing in it is made up, and nothing is being fetched. Second
+  statements: the literal clauses of `saved` and `restored`,
+  `lemma_hx13_there_and_back`, and `lemma_hx13_restored_in_values`.
+- HX-14. Which offer may be shown and approved: the sender is neither
+  the account's own user nor another account Kyubi holds, and that could
+  be read; the account and the sender are both in the room; the sender
+  is not ignored; the sender's identity signed the device it came from;
+  and that identity did not change after the user verified it. The
+  answer tells three kinds of people apart: verified, not verified, and
+  with a replaced identity. Second statement: the literal clauses of
+  `offer_judged`, on its yes, on each kind and on each refusal.
 - HX-15. What is imported is what the user approved, and only while it
-  is still wanted: over any run, an offer whose bundle may be imported
-  had an approval with facts that allow it, and since then nothing took
-  that back. Second statements: the literal clause of `wanted`, and
+  is still wanted: over any run, a bundle that may be imported had an
+  approval, under its key and as this bundle, with facts that allow it
+  and say no less than the notice did, and since then nothing took that
+  back. Second statements: the literal clause of `wanted`, and
   `lemma_hx15_only_what_was_approved`.
 - HX-16. How much of a bundle is read: up to 32 MiB and 50,000 keys. One
   that is larger is refused whole. Second statements: the clauses in
@@ -41582,94 +41663,95 @@ other terms.
   `lemma_hx18_rows_in_values`.
 - HX-19. Totality. No function has a precondition, and none panics,
   whatever it is given.
-- HX-20. Which bundle is noted: one for a room the account has not
-  joined, or does not know, whose sender is neither the account's own
-  user nor ignored. A person has one note for a room, at the newest
-  place: a further bundle moves it there. An arrival that is not noted
-  takes an older note of the same person and room away. Nothing is an
-  offer and a note at once. Second statements: `spec_noting_in_words`, a
-  clause of `Ahead::arrived`, `lemma_hx20_an_offer_or_a_note` and
-  `lemma_hx20_notes_in_values`.
-- HX-21. How many are noted: at most 512, and 128 of one person. The new
-  one is always there. For one more than 128 of a person their oldest
-  goes; else for one more than 512 the oldest note goes among those of
-  the people who have the most, the new one counted. So a person's note
-  goes for another's bundle only where they had more notes than the
-  other. Second statements: `spec_noting_in_words` with
-  `spec_has_to_go`, `lemma_hx21_only_who_has_more_loses`,
-  `lemma_hx21_what_fits_is_noted` and `lemma_hx21_the_own_oldest_goes`.
-- HX-22. What takes notes out. Joining a room takes out all of the room
-  and names their senders, each once and the oldest first; leaving it or
-  declining its invitation takes out all of the room; ignoring somebody
-  all of theirs; and nothing else goes. Second statements: the literal
-  clauses of `joined`, `spec_only_these_notes_went` on all three, and
-  `lemma_hx20_notes_in_values`.
-- HX-23. What a start reads back of the notes. A list that Kyubi wrote
-  comes back as it was. Any other list, which may hold anything, is
-  taken as if each entry came now, so that HX-20 and HX-21 hold. Second
-  statements: the literal clauses of `Ahead::restored`, and
-  `lemma_hx23_restored_in_values`.
+- HX-20. What a room shows, given fresh facts for its offers: each offer
+  that is being fetched, and of the others those that `offer_judged`
+  accepts and that are not dismissed, the newest first, until there are
+  4 in all. They come in the list's order, each with how the user knows
+  the person. An offer that may not be shown, was dismissed, or has no
+  facts takes nobody's place. An offer that is being fetched is there
+  whatever the facts say; if they would not allow it any more, nothing
+  is said of how the user knows the person. Second statements:
+  `spec_shown_in_words`, a clause of `shown` that says which offers are
+  in and why one is left out, `lemma_hx20_shown_in_values`, and
+  `lemma_hx20_a_hidden_offer_takes_no_place`.
 
 **Readings chosen**, where D1100 to D1102 are silent:
 
-1. **An unread list of accounts refuses.** Without it, a person could be
-   an account of another profile, to which nothing may go.
+1. **An unread list of accounts refuses** a share and an approval.
+   Without it, a person could be an account of another profile, to which
+   nothing may go. A bundle that arrives meanwhile is remembered, since
+   the list can be read later.
 2. **What is not known refuses**: whether the room is encrypted, and a
    history setting that Kyubi does not know. matrix-sdk 0.20.1 treats an
    unknown value of the latter as open.
 3. **`encryption.send_to` holds here as well**: under `verified-devices`
-   the history goes to verified people only. `all-devices` does not
-   widen D1100: an unsigned device gets nothing.
+   the history goes to verified people only, and so not to one with a
+   replaced identity, whatever they answer. `all-devices` does not widen
+   D1100: an unsigned device gets nothing.
 4. **A blocked device gets nothing.** The SDK's own share under the
    strategy that this resembles does not look at blocks (Q740).
 5. **The backup is read after the yes**, as the design's order has it,
    so "there is no key" can be said for sure only then. With no key here
-   and more perhaps in the backup, the question is asked all the same.
-   The second call refuses with `BackupNotRead` where the backup could
-   not be read, and with `NoKeys` where it held nothing.
-6. **A yes covers what changed since the question**, such as a further
-   device that gets nothing, unless the change is a refusal. The user is
-   not asked twice.
-7. **A device that is unsigned and blocked** counts as unsigned:
-   unblocking it would not help.
-8. **A newer bundle ends the older offer even where it becomes no
-   offer** (the limits, an ignored sender), because the store has only
-   the newer one. The older one's file is out of reach.
-9. **An invitation whose acceptance lies in the future** by this
-   computer's clock is not one the SDK waits for, as in its own code. At
-   exactly 24 hours the SDK does not take a bundle either.
-10. **A refused approval leaves the offer**, since what stands against
-    it, such as a device not signed yet, can pass.
-11. **Failed offers wait again after a restart**, and an offer that was
+   and more perhaps in the backup, the question is asked all the same. A
+   call after the yes refuses with `BackupNotRead` where the backup
+   could not be read, and with `NoKeys` where it held nothing. This
+   comes before another question, which would be about nothing.
+6. **The two counts of devices are compared each by itself**: one more
+   unsigned device asks again though a blocked one is gone, since the
+   sentence about it was not said.
+7. **A replaced identity counts as not verified as well.** So a yes to a
+   question that said it was replaced also covers the person once that
+   is settled.
+8. **A yes settles nothing with the SDK**: the replaced identity stays
+   one until the user verifies the person, since nothing in Kyubi
+   accepts it for the SDK, and the next share asks again.
+9. **Between the yes and the sending** the identity may get worse. Then
+   nothing goes to any device and the answer says so, since nobody can
+   be asked any more. This also holds for a verified person who is not
+   verified any more, though a new question would allow it.
+10. **A device that is unsigned and blocked** counts as unsigned:
+    unblocking it would not help.
+11. **A bundle that is not remembered ends the person's older offer for
+    the room**, because the store has only the newer one, or the sender
+    is one nothing is taken from. Where there is no older one to end,
+    nothing changes.
+12. **An invitation whose acceptance lies in the future** by this
+    computer's clock is not one the SDK waits for, as in its own code.
+    At exactly 24 hours the SDK does not take a bundle either.
+13. **The account has reason to hear from a person if any of their
+    offers says so.** It is remembered with the offer and never taken
+    back while the offer is there, since it only decides who makes
+    place.
+14. **What the new one counts for.** It counts among its sender's, so of
+    two people with as many offers, the sender of one more is the one
+    with the most.
+15. **"First among equals"** for a dismissed offer means among those of
+    the people with the most: a dismissed one of a person with fewer
+    stays.
+16. **A refused approval leaves the offer**, since what stands against
+    it, such as a device not signed yet, can pass. It is not shown while
+    it cannot be approved.
+17. **An approval does not ask whether the offer was among those
+    shown.** A notice can still be on screen when a newer offer has
+    taken its place, and the user approved what it says.
+18. **Leaving a room and ignoring somebody forget what was dismissed
+    too.** After coming back the same bundle may be offered again: to
+    the user it is a new stay in the room.
+19. **Failed offers wait again after a restart**, and an offer that was
     being fetched does too.
-12. **A sender's device that the user blocked** is no refusal, since
-    blocking is about whom keys are sent to. So is an offer from another
-    account Kyubi holds no refusal: D46 is about giving keys, and the
-    user decides about this one.
-13. **Exactly 32 MiB and exactly 50,000 keys** are allowed.
-14. **An unusable key does not stand in the way** of a usable one of the
+20. **A sender's device that the user blocked** is no refusal, since
+    blocking is about whom keys are sent to.
+21. **A fetch is not stopped by facts that change after the approval**,
+    such as the sender's leaving the room. The approval was judged with
+    facts of its moment, and D1101 asks for no more.
+22. **More than four of a room can be shown** where more than four are
+    being fetched.
+23. **Exactly 32 MiB and exactly 50,000 keys** are allowed.
+24. **An unusable key does not stand in the way** of a usable one of the
     same session, which would let a bundle hide a key from the count.
-15. **Only the general reason of a grey shield gives way** to the words
+25. **Only the general reason of a grey shield gives way** to the words
     on the sharer. D1102 speaks of "the general ones"; every other
     reason, such as an unsigned device, is said beside them.
-16. **A bundle for a room not joined ends an older offer of the same
-    person and room** as any other does. There is one only where the
-    leaving was not told first.
-17. **A note does not look at the invitation** the SDK waits for a
-    bundle of. That decides when the room is joined and the bundle
-    arrives anew.
-18. **A person who has 128 notes loses their own oldest** though others
-    have places left, and a new bundle is always noted, since the newest
-    is the likeliest to be wanted.
-19. **What joining takes out meets the limits of HX-8.** Of more than
-    four people who shared one room the first four become offers. An
-    account that joins more than 32 rooms with notes and answers none of
-    the notices gets offers for the first 32, and what is taken out
-    beyond that is told to nobody. The bundle stays in the SDK's store,
-    and the person can share again.
-20. **A note is not shown.** The account is in no room where a notice
-    could stand, and the invitations speak for themselves. A note for a
-    room that is never joined stays until a limit pushes it out.
 
 **Answered by recommendation**: which offers wait unseen, and what
 becomes of a bundle that comes before the account has joined
@@ -41681,15 +41763,22 @@ becomes of a bundle that comes before the account has joined
   refused, puts in no session `session_goes` refused, stops the
   download, asks `wanted` right before the import, and gives facts that
   are true and new. The permit makes sure of the first judgement alone.
-- That the file fetched is the one that was shown. The actor compares a
-  digest before it downloads, and reads the stream before it asks
-  `wanted`, as *The callers* says; no function of the core asks for
-  either.
+- That `Answered` carries what the question on screen said, and
+  `shown_as` what the notice said. The core has only the shell's word.
+- That a bundle's number stands for the details the actor downloads by.
+  The core compares the number; the digest is the shell's.
+- That an identity seen as `Replaced` is the one the question or the
+  notice was about. One that is replaced a second time between the
+  question and the sending looks the same.
+- That `known` is right. It decides only which offers go first.
 - That every bundle is seen. The stream can lose some, as said above.
-- That the actor gives an arrival to both lists with the same facts, and
-  each sender that `joined` names to `Offers::step`.
 - That a sharer tells the truth about who made a session. Nothing can
   prove it (D1102), which is why HX-18 says who shared.
+- That an approved bundle does no harm to what comes later. A false key
+  under the number of a session that the account does not hold yet makes
+  the SDK drop the real one when it comes, and those messages stay
+  unreadable. Kyubi cannot tell such a key apart, MSC4268 names the
+  danger, and D1102 takes it as a reason to ask first.
 - The words of the question, of the notice and of the row, and how far
   back the person will be able to read.
 - What the receiving client does.
@@ -41946,7 +42035,7 @@ island lands.
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
 | The message a reply answers | `kyubi-matrix`; `kyubi-ui` (the callers) | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the message a reply answers"), for neither Verus role ([D77](architecture.md#decision-records)), from D690 to D692 and the prose of RP-1 to RP-12 and not from the specification functions. Random runs of every input at every moment against a model that keeps the whole list of what happened and works out from it, each time, what is known of the message and which requests are allowed, with the requests counted; runs as a homeserver would make them, an answer for each request and none without; every stage under every input, each list built through a `match` with no wildcard; random rows with few numbers, screens that end before they begin or past the list, and numbers that wait, against a walk with the standard library's sets; `quote_shown` over every input against D691's table, and `draft_step` over every input against D692's sentences. In the shell: one request goes for a reply on screen and none for one scrolled past; a redaction that comes while the request is out; the network lost and back; an answer that is another event counts as a failure |
 | What an address says | `kyubi-ui` | Built 2026-12-26 in `tests/core/address_facts.rs` by the shell's author, by neither Verus role, from D980 to D982, IANA's registries and the format of a table; the author had seen the interface with its contracts, so only partly independent ([D77](architecture.md#decision-records)). Both ends of every block that is not public and the addresses beside them, as IPv4 and written as IPv6; 300 pairs of random tables, one for each kind of address, against a search through the list of ranges they were made of, whole and broken off at every byte; 2,000 tables of random bytes; every kind over every route and value of `privacy.expect_vpn`; random runs of marks against a list kept by hand. PD-19: 20,000 random dismissals, findings and sets of checked accounts against its prose. The five tests of AF-1 to AF-11 fail on the frozen spec's stub bodies (2026-12-26). PD-17 to PD-19 are also tested through the dashboard, in `view_tests/privacy.rs`: the finding dismissed, seen again from the same network, after an answer without a list of devices, from another network, and again from the first |
-| Sharing history with somebody already in the room | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of shared history"), by neither Verus role ([D77](architecture.md#decision-records)), from D1100 to D1102, the design, the answer to Q1100 and the prose of HX-1 to HX-23 and not from the specification functions: every combination of the facts of a share but the numbers, each list built through a `match` with no wildcard, with up to three devices; random runs of every input on a list of offers against a model that keeps maps from room and person to an offer and the whole history of approvals; random runs of arrivals, joinings, leavings and ignored people on both lists together, with few people and with many, against a model that keeps the notes in a list and counts with the standard library's maps; lists to read back that hold anything; the limits one below, at and one above; random keys of a few sessions against a model with the standard library's sets; and every shield with and without a sharer |
+| Sharing history with somebody already in the room | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of shared history"), by neither Verus role ([D77](architecture.md#decision-records)), from D1100 to D1102, the design and the prose of HX-1 to HX-20 and not from the specification functions: every combination of the facts of a share but the numbers, each list built through a `match` with no wildcard, with up to three devices, and every yes, the one to another question among them; `device_gets` of a permit for each way the user can know a person, under every identity and setting; random runs of every input against a model that keeps a map from room and person to an offer, the whole history of approvals and everything that was dismissed, with few people and with many, so that both limits are met, and with the offer that makes place found by sorting a list; what is shown, for random facts, against a filter and a sort of the test's own; lists to read back that hold anything; the limits one below, at and one above; random keys of a few sessions against a model with the standard library's sets; and every shield with and without a sharer |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

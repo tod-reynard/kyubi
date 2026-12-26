@@ -5865,36 +5865,35 @@ document in brackets at the end of an entry is the one that raised it.
   [D596](architecture.md#decision-records).*
 
 - **Q1100. Offers of older messages that nobody sees.** (Raised
-  2026-12-26 by the specification of component 186.)
-  [D1101](architecture.md#decision-records) lets 4 offers wait for a
-  room and 32 for an account, and shows only those that may be approved.
-  An offer for a room the account is only invited to, or from somebody
-  who is not in the room, waits unseen, since it can become one that is
-  shown. Every invitation that comes with history makes such an offer
-  until it is accepted. Somebody who invites the account to many rooms
-  could fill the 32 places so, and a real offer would then be dropped
-  without a word. Choose: (a) as specified: an offer never pushes out
-  another person's, and declining an invitation, which ends the offers
-  of its room, makes room again; or (b) an offer that may be shown takes
-  the place of the oldest one that may not. Recommended: (a), since
-  refusing beats losing something the user may have been about to
-  approve, and the invitations themselves are in plain sight. Built as
-  (a). [verification.md §186]
+  2026-12-26 by the specification of component 186.) Somebody can send
+  the account the keys of a room before the account has joined it,
+  before Kyubi knows of their own joining, or from a device they have
+  not signed yet. Such a bundle may not be shown yet, but it can become
+  one that may. If it counts against the same small limits as what is
+  shown, a person nobody sees can fill them, and a real offer is dropped
+  without a word. Choose: (a) an offer never pushes out another
+  person's, whether it is shown or not; (b) an offer that may be shown
+  takes the place of the oldest that may not; or (c) what is remembered
+  and what is shown are apart: everything is remembered up to a large
+  limit, and what a room shows is worked out anew each time from what
+  may be shown then. Recommended: (c). [verification.md §186]
 
   *Decided by recommendation, 2026-12-26, open to change*
-  ([D840](architecture.md#decision-records)): neither. An offer is only
-  made for a room the account has joined, so what nobody sees takes none
-  of the 32 places. A bundle that comes earlier is noted, by room and
-  person, and becomes an offer when the account joins. Otherwise the
-  history of a space's rooms, shared along with the invitation to the
-  space, would fill the places with its first 32 rooms and lose the
-  rest. At most 512 bundles are noted, and 128 of one person. A further
-  one of a person with 128 takes the place of their oldest; beyond 512
-  the oldest note goes of whoever has the most, so somebody who sends
-  many cannot push out a person who sent few. Leaving a room, declining
-  its invitation and ignoring the person take their notes out. Not
-  settled by this: an account that joins more than 32 such rooms and
-  answers none of the notices gets offers for the first 32.
+  ([D840](architecture.md#decision-records)), in
+  [D1101](architecture.md#decision-records): (c). One bundle per person
+  and room is remembered, the newest, 128 per person and 512 per
+  account, whether or not the account is in the room. A room shows the 4
+  newest of those that may be shown now, and always one that is being
+  fetched. So a bundle that may not be shown takes nobody's place, and
+  it appears by itself once it may be. Where there are too many, those
+  of people the account has no reason to hear from go first, and a
+  stranger's new bundle never pushes out one of somebody the account
+  knows. A dismissed bundle is remembered as well, since the SDK's store
+  never forgets one and it would be offered again. An earlier answer of
+  the same day kept two lists, one of offers in joined rooms and one of
+  notes for the others. The audit of the specification found that
+  somebody in a joined room whose device was not signed could still fill
+  the first.
 
 ## Settled by a test or prototype
 

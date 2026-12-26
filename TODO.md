@@ -6081,22 +6081,26 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       own calls would replace the detour of D1103 (upstream wait
       `matrix-sdk-history-share`).
 
-- [ ] **The property test of shared history** (HX-1 to HX-23,
+- [ ] **The property test of shared history** (HX-1 to HX-20,
       [verification.md §186](docs/verification.md#186-sharing-history-with-somebody-already-in-the-room)),
       in `kyubi-matrix`, by neither Verus role (D77), from D1100 to
       D1102, the design and the prose of the properties, without reading
       `history_share`'s specification functions. Problem: nothing checks
       the specification apart from its author. Done when every
-      combination of a share's facts, with up to three devices, is
-      checked against the design's list of refusals; random runs of
-      arrivals, approvals, ends, invitations, leavings and ignored
-      people against a model of the test's own; the same runs with
-      joinings, for the bundles that come before the account has joined
-      ([Q1100](docs/open-questions.md#for-the-user)); lists to read back
-      that hold anything; the limits (4, 32, 128, 512, 24 hours, 32 MiB,
-      50,000 keys) one below, at and one above; random keys of few
-      sessions; and every shield with and without a sharer; the table of
-      property tests says so, and the test fails on the frozen stubs.
+      combination of a share's facts, with up to three devices and every
+      kind of yes, is checked against the design's list of refusals and
+      its rule on when the user is asked again; `device_gets` against
+      the settings, for each way the user can know a person; random runs
+      of arrivals, the same bundle again among them, approvals, ends,
+      not-nows, invitations, leavings and ignored people against a model
+      of the test's own; the same runs with so many people and bundles
+      that both limits are met, with people the account knows and
+      strangers; what a room shows, for random facts; lists to read back
+      that hold anything, and what is written read back; the limits (4,
+      128, 512, 24 hours, 32 MiB, 50,000 keys) one below, at and one
+      above; random keys of few sessions; and every shield with and
+      without a sharer; the table of property tests says so, and the
+      test fails on the frozen stubs.
 
 ## Work from questions decided by recommendation
 

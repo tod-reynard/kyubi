@@ -2613,7 +2613,11 @@ thing, through the panel's account:
    whose key goes along. There can be older ones, and the question says
    so. It names the user ID beside the display name. It adds a sentence
    when some of the person's devices get nothing, because their owner
-   has not cross-signed them, and when another member has the same name.
+   has not cross-signed them, when another member has the same name, and
+   when the person's identity is another one than Kyubi first saw.
+   `--yes` skips the question, but not in the last two cases. A yes
+   counts for what the question said: if something else has come up when
+   it is judged again, the question is asked again.
 3. **The share** downloads the account's backed-up keys of the room if
    that has not been done, collects the sessions marked
    `shared_history`, uploads them as an encrypted file, asks for the
@@ -2641,29 +2645,35 @@ offer.
 #### Being offered history
 
 The SDK keeps the details of a bundle it does not take, by room and
-sender, and tells who listens to `historic_room_key_stream`. Kyubi asks
-the core about each: one the SDK takes by itself is left to it, and any
-other for a room the account is in becomes an offer. One for a room it
-has not joined yet, such as those that come with an invitation to a
-space, is only noted, and becomes an offer when the account joins (at
-most 512 notes, 128 of one person;
-[Q1100](open-questions.md#for-the-user)). The offers are kept with the
-account's encrypted data, without the file's address or key, which stay
-in the SDK's store.
+sender, and tells who listens to `historic_room_key_stream`. Kyubi tells
+the core of each. One the SDK takes by itself is left to it, and nothing
+is taken from another account Kyubi holds or from somebody ignored.
+Every other bundle is remembered, whether or not the account is in the
+room yet, such as those that come with an invitation to a space: one of
+a person for a room, the newest, at most 128 of one person and 512 in
+all. The room shows those that may be approved now, at most 4 at a time,
+and works that out anew whenever a membership, a device or an identity
+changes ([Q1100](open-questions.md#for-the-user)). The offers are kept
+with the account's encrypted data, with a digest of the bundle's details
+but without the file's address or key, which stay in the SDK's store.
 
 - **The notice** stands over the room's timeline: who offers older
   messages, that the user takes this person's word for who wrote them,
-  and whether the two have compared keys. It has *Get the messages* and
-  *Not now*, each with a key. *Not now* forgets the offer; a new one
+  and whether the two have compared keys, with words of its own for
+  somebody whose identity is another one than Kyubi first saw. It has
+  *Get the messages* and *Not now*, each with a key. After *Not now* the
+  same bundle is not offered again, also after a restart; another one
   from the same person shows again, and ignoring the person ends them.
 - **On approval** the sender's devices and identity are asked for again
-  and judged again. Then the file is downloaded, up to the limit, and
-  its keys are looked through: only the room's, no session said to be
-  from one of the account's own devices, and no more than the limit.
-  What is left is imported.
+  and judged again. If less is known of the person than the notice said,
+  nothing is fetched and the notice is shown again. If the person has
+  sent another bundle meanwhile, that one is a new offer. Then the file
+  is downloaded, up to the limit, and its keys are looked through: only
+  the room's, no session said to be from one of the account's own
+  devices, and no more than the limit. What is left is imported.
 - **A failure** is said in the notice with its reason. One that can pass
   (the network) can be tried again; a file that is gone, too large or
-  not a bundle ends the offer.
+  not a bundle ends the offer, and it is not made again.
 - **Without an offer**, a run of messages from before the account joined
   says once that a member of the room can share them with
   `/sharehistory`.

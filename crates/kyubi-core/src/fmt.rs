@@ -10357,8 +10357,8 @@ debug_variants!(crate::message_index::Kind {
     Poll
 });
 
-// Sharing history (HX-1 to HX-23). Rooms, people and sessions are the shell's
-// interned keys, and the rest are names and counts, which name nothing.
+// Sharing history (HX-1 to HX-20). Rooms, people, bundles and sessions are the
+// shell's interned keys, and the rest are names and counts, which name nothing.
 debug_variants!(crate::history_share::HistoryVisibility {
     WorldReadable,
     Shared,
@@ -10374,6 +10374,7 @@ debug_variants!(crate::history_share::OwnSigning {
 debug_variants!(crate::history_share::PersonIdentity {
     Missing,
     Changed,
+    Replaced,
     NotVerified,
     Verified
 });
@@ -10404,10 +10405,13 @@ debug_variants!(crate::history_share::SenderDevice {
     Signed
 });
 debug_variants!(crate::history_share::KnownAs {
+    Replaced,
     NotVerified,
     Verified
 });
 debug_variants!(crate::history_share::OfferRefusal {
+    OwnAccount,
+    AccountsNotRead,
     NotJoined,
     SenderNotHere,
     Ignored,
@@ -10418,7 +10422,8 @@ debug_variants!(crate::history_share::OfferRefusal {
 debug_variants!(crate::history_share::OfferPhase {
     Waiting,
     Fetching,
-    Failed
+    Failed,
+    Dismissed
 });
 debug_variants!(crate::history_share::FetchEnd {
     Done,
@@ -10447,7 +10452,18 @@ impl fmt::Debug for crate::history_share::Mentions {
             .field("blocked", &self.blocked)
             .field("same_name", &self.same_name)
             .field("not_verified", &self.not_verified)
+            .field("replaced", &self.replaced)
             .finish()
+    }
+}
+
+impl fmt::Debug for crate::history_share::ShareYes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAsked => f.write_str("NotAsked"),
+            Self::Answered(said) => f.debug_tuple("Answered").field(said).finish(),
+            Self::Skipped => f.write_str("Skipped"),
+        }
     }
 }
 
@@ -10476,6 +10492,8 @@ impl fmt::Debug for crate::history_share::Offer {
             .field("key", &self.key)
             .field("room", &self.room)
             .field("sender", &self.sender)
+            .field("bundle", &self.bundle)
+            .field("known", &self.known)
             .field("phase", &self.phase)
             .finish()
     }
@@ -10486,6 +10504,18 @@ impl fmt::Debug for crate::history_share::SavedOffer {
         f.debug_struct("SavedOffer")
             .field("room", &self.room)
             .field("sender", &self.sender)
+            .field("bundle", &self.bundle)
+            .field("known", &self.known)
+            .field("dismissed", &self.dismissed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::history_share::ShownOffer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShownOffer")
+            .field("offer", &self.offer)
+            .field("known_as", &self.known_as)
             .finish()
     }
 }
@@ -10499,37 +10529,31 @@ impl fmt::Debug for crate::history_share::Offers {
     }
 }
 
-impl fmt::Debug for crate::history_share::Note {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Note")
-            .field("room", &self.room)
-            .field("sender", &self.sender)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::history_share::Ahead {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Ahead")
-            .field("notes", &self.notes())
-            .finish()
-    }
-}
-
 impl fmt::Debug for crate::history_share::OfferAction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Nothing => f.write_str("Nothing"),
-            Self::Fetch { key, room, sender } => f
+            Self::Fetch {
+                key,
+                room,
+                sender,
+                bundle,
+            } => f
                 .debug_struct("Fetch")
                 .field("key", key)
                 .field("room", room)
                 .field("sender", sender)
+                .field("bundle", bundle)
                 .finish(),
             Self::Refused { key, why } => f
                 .debug_struct("Refused")
                 .field("key", key)
                 .field("why", why)
+                .finish(),
+            Self::ShowAgain { key, known_as } => f
+                .debug_struct("ShowAgain")
+                .field("key", key)
+                .field("known_as", known_as)
                 .finish(),
             Self::Ended {
                 key,
