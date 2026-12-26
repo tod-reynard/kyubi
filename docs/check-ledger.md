@@ -7442,3 +7442,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test gives the draw itself. With a draw of 0 it
   fails as CI did.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, a wait after sleep that draws no time, flaky check
+
+- **Check**: `kyubi-ui`'s
+  `stage_tests::apart::a_wait_that_slept_ends_a_random_time_after_waking`
+  in a landing's run on Windows (51905110050).
+- **Change under test**: six features, none of which touches the wait.
+- **What failed**: right after the computer wakes, the profile no longer
+  waited.
+- **Cause**: the wait is drawn from 0 to 5,000 ms, each as likely as the
+  others, and 0 ms is over at once. So one round in 5,001 fails, and a
+  landing runs 150. With the draw fixed at 0,
+  `pausing_tests::after_a_sleep_an_account_waits_a_time_of_its_own`
+  failed too.
+- **Bug**: none. A wait of nothing was one draw of many.
+- **Follow-up**: a draw of 0 waits 1 ms, so that nothing happens in the
+  moment of waking. Both tests pass with the shortest wait.
+- **Model**: `claude-opus-5-6`, in Claude Code.
