@@ -232,7 +232,9 @@ impl Workspace {
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
+                            .relative()
                             .bg(self.navigator_ground(panel, t.surface))
+                            .when(!self.shows_through(panel), |d| d.children(t.grain()))
                             .map(|d| match self.render_create_join(p, cx) {
                                 Some(dialog) => d.child(dialog),
                                 None => d

@@ -625,7 +625,7 @@ impl Workspace {
             .child(
                 div()
                     .flex_none()
-                    .w(scaled(92.))
+                    .w(scaled(104.))
                     .text_size(scaled(12.))
                     .when(sliding.keyed, |d| d.font_weight(FontWeight::SEMIBOLD))
                     .child(name),
