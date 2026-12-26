@@ -104,6 +104,7 @@ use crate::syntax::{self, Syntax};
 use crate::theme::{OUTLINE, TEXT, Tokens, scaled, spaced};
 
 pub(super) mod document;
+mod topic_text;
 
 /// The rich-text actions: core timeline actions.
 pub mod actions {
@@ -1507,6 +1508,48 @@ fn steps(indent: usize) -> Rems {
     scaled(16.0 * f32::from(u16::try_from(indent).unwrap_or(u16::MAX)))
 }
 
+/// The blocks of `rich` under one another, its tables as grids, but for
+/// those in a `details` that is not `open`. `line` draws the block at a place
+/// that is no rule, its left margin given.
+fn draw_blocks(
+    rich: &Prepared,
+    revealed: bool,
+    t: &Tokens,
+    open: &dyn Fn(usize) -> bool,
+    mut line: impl FnMut(usize, &Block, Rems) -> AnyElement,
+) -> gpui::Div {
+    let mut column = div().flex().flex_col().gap(scaled(4.)).min_w_0();
+    // The cells of the table being drawn, which goes into the column once a
+    // block outside it follows.
+    let mut cells: Vec<(TableCell, AnyElement)> = Vec::new();
+    for (at, block) in rich.drawn(revealed).iter().enumerate() {
+        if !block.fold.inside.iter().all(|d| open(*d)) {
+            continue;
+        }
+        if let Some((last, _)) = cells.last()
+            && block.cell.map(|cell| cell.table) != Some(last.table)
+        {
+            column = column.child(draw_table(std::mem::take(&mut cells), t));
+        }
+        // A cell's text is indented within its cell.
+        let left = steps(block.indent - block.cell.map_or(0, |c| c.indent.min(block.indent)));
+        let drawn = if block.kind == BlockKind::Rule {
+            let rule = div().my_1().ml(left).h(px(1.)).bg(t.divider);
+            rule.into_any_element()
+        } else {
+            line(at, block, left)
+        };
+        match block.cell {
+            Some(cell) => cells.push((cell, drawn)),
+            None => column = column.child(drawn),
+        }
+    }
+    if !cells.is_empty() {
+        column = column.child(draw_table(cells, t));
+    }
+    column
+}
+
 /// A table of `cells`, given in reading order, each with a block of its
 /// text: a grid whose columns are as wide as their longest text, and share
 /// what width there is where that is not enough.
@@ -1978,6 +2021,19 @@ fn parse_in_background(
     (account, room, key): (usize, RoomKey, RowKey),
     cx: &mut Context<'_, Workspace>,
 ) {
+    parse_then(source, theme, cx, move |ws| {
+        ws.rich_text_ready(account, room, key);
+    });
+}
+
+/// [`parse_in_background`] for any text, with what the workspace does once
+/// the answer is in.
+fn parse_then(
+    source: RichSource,
+    theme: Theme,
+    cx: &mut Context<'_, Workspace>,
+    then: impl FnOnce(&mut Workspace) + 'static,
+) {
     store(&source.text, theme, Slot::Pending);
     let task = cx.background_spawn({
         let source = source.clone();
@@ -1987,7 +2043,7 @@ fn parse_in_background(
         let done = task.await;
         store(&source.text, theme, Slot::Done(done));
         let _drawn = this.update(cx, |ws, cx| {
-            ws.rich_text_ready(account, room, key);
+            then(ws);
             cx.notify();
         });
     })
@@ -2300,29 +2356,7 @@ impl Workspace {
         // A `details` is closed until the panel opens it (D139).
         let open = |d: usize| self.details_open(p, key, d);
         let workspace = cx.weak_entity();
-        let mut column = div().flex().flex_col().gap(scaled(4.)).min_w_0();
-        // The cells of the table being drawn, which goes into the column once
-        // a block outside it follows.
-        let mut cells: Vec<(TableCell, AnyElement)> = Vec::new();
-        for (at, block) in rich.drawn(revealed).iter().enumerate() {
-            if !block.fold.inside.iter().all(|d| open(*d)) {
-                continue;
-            }
-            if let Some((last, _)) = cells.last()
-                && block.cell.map(|cell| cell.table) != Some(last.table)
-            {
-                column = column.child(draw_table(std::mem::take(&mut cells), t));
-            }
-            // A cell's text is indented within its cell.
-            let left = steps(block.indent - block.cell.map_or(0, |c| c.indent.min(block.indent)));
-            if block.kind == BlockKind::Rule {
-                let rule = div().my_1().ml(left).h(px(1.)).bg(t.divider);
-                match block.cell {
-                    Some(cell) => cells.push((cell, rule.into_any_element())),
-                    None => column = column.child(rule),
-                }
-                continue;
-            }
+        let mut column = draw_blocks(&rich, revealed, t, &open, |at, block, left| {
             // Nothing for an emoji whose address is none of the row's.
             let emoji = |uri: &str| self.emoji_picture((account, room), row, uri);
             let spot = Spot {
@@ -2339,18 +2373,11 @@ impl Workspace {
                 links_in: Some((account, room, link_tips::came(row))),
             };
             let line = self.draw_block(&rich, block, &spot, cx).ml(left);
-            let line = match block.fold.summary {
+            match block.fold.summary {
                 Some(d) => self.summary_line(line, view, (p, key, d), open(d)),
                 None => line.into_any_element(),
-            };
-            match block.cell {
-                Some(cell) => cells.push((cell, line)),
-                None => column = column.child(line),
             }
-        }
-        if !cells.is_empty() {
-            column = column.child(draw_table(cells, t));
-        }
+        });
         if rich.shortened && view != "timeline" {
             // The source panel opens from a timeline panel's row only.
             column = column.child(
@@ -3077,6 +3104,22 @@ impl Workspace {
                 return;
             }
         };
+        let row = self.message_row(action.panel, action.row).ok();
+        let from = (panel, row.map(|found| found.row));
+        self.act_on_link(from, account, href, window, cx);
+    }
+
+    /// Does with the link `href` that panel `panel` shows, in the message
+    /// `row` if it is in one, what the core answers for `account`'s network
+    /// policy.
+    fn act_on_link(
+        &mut self,
+        (panel, row): (u64, Option<RowKey>),
+        account: usize,
+        href: String,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         if let Some(link) = app_link::parse(&href) {
             self.open_app_link(&link, window, cx);
             return;
@@ -3087,9 +3130,7 @@ impl Workspace {
                 self.show_linked_person(panel, account, href, window, cx);
             }
             LinkAction::OpenInApp => {
-                let row = self.message_row(action.panel, action.row).ok();
-                let from = (panel, row.map(|found| found.row));
-                self.send_link_from(from, account, href, false, window, cx);
+                self.send_link_from((panel, row), account, href, false, window, cx);
             }
             LinkAction::Confirm { bypasses_proxy } => self.ask_link(
                 panel,

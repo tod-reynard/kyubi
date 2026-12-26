@@ -2415,6 +2415,12 @@ invites the user, so under D16 the path needs its inventory row and item
 - *Item 17.* `just leak-test` was not run for this change; the request
   takes the account's client, which the leak tier exercises.
 
+**What row 56 sends of a topic** (since 2026-12-25,
+[D950](architecture.md#decision-records)). The topic goes out as plain
+text and as the HTML that its Markdown gives, both to the same
+homeserver in the same request. A spoiler is `[Spoiler]` in the plain
+text, and a topic that hides text and is too long for HTML is not sent.
+
 **Row 46 against the
 [third-party egress review](#third-party-egress-review)** (M6 R5-A,
 2026-12-07). Attachments go to the account's own homeserver only, so

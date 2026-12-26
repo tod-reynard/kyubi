@@ -7245,6 +7245,74 @@ Backfilled on 2026-12-19 (issue 2).
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, the Manage view moves as a save asks, bug
+
+- **Check**:
+  `view_tests::moderation::nothing_moves_as_a_name_is_typed_or_a_save_asks`,
+  a view test that was there before, in the whole run of `kyubi-ui`'s
+  tests in a cloud container.
+- **Change under test**: a room's topic is edited as Markdown (D950).
+- **What failed**: with the question before a save open, every line
+  below the topic stood 19.5 px higher.
+- **Cause**: a new note under the topic's field was drawn only with the
+  field, which a save takes away.
+- **Bug**: none in the ledger, it had not landed.
+- **Follow-up**: the note stays while the save asks, in this entry's
+  commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, a topic with a custom emoji starts without its formatting, bug
+
+- **Check**:
+  `edit_source::tests::a_topic_starts_from_markdown_and_says_what_is_lost`,
+  a new unit test, on its first run, after the view tests of the topic's
+  field had passed.
+- **Change under test**: a room's topic is edited as Markdown (D950).
+- **What failed**: the field held `Tea :cup:` where the topic has "Tea"
+  in bold.
+- **Cause**: the draft of a message that hides nothing falls back to its
+  plain body, so the second try, with the emoji as its name, was never
+  reached.
+- **Bug**: none in the ledger, it had not landed.
+- **Follow-up**: the first draft counts only where it gives the topic
+  again, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, two search tests hear the topic asked for, wrong check
+
+- **Check**:
+  `view_tests::search::a_slash_searches_the_room_and_the_keys_walk_what_is_found`
+  and `view_tests::search::the_search_chords_work_from_the_composer`, in
+  the same run.
+- **Change under test**: a timeline follows its room's details, for the
+  topic in its header (D950).
+- **What failed**: the tests compare every command the account heard
+  since the room was opened, and there was one more.
+- **Cause**: the tests, which took the list from before the search.
+- **Bug**: none.
+- **Follow-up**: they name the command first, in this entry's commit.
+  Two tests of the search over all accounts
+  (`one_list_for_all_accounts_by_the_keyboard_alone` and
+  `..._by_the_mouse_alone`) failed the same way on 2026-12-26 when the
+  two features were merged, and name it too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the header of a room waits for its topic, wrong check
+
+- **Check**:
+  `view_tests::timeline_look::every_written_text_of_a_room_is_drawn_with_the_chosen_emoji`,
+  a view test that was there before, in the second whole run of
+  `kyubi-ui`'s tests in a cloud container.
+- **Change under test**: the header shows no topic until the account's
+  actor has read it, since the room list's plain text may say what a
+  spoiler hides (D950).
+- **What failed**: the topic was not among the texts drawn.
+- **Cause**: the test set the topic in the room list alone.
+- **Bug**: none.
+- **Follow-up**: the test hands over the room's details too, in this
+  entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, clippy on the window bar's edge, slip
 
 - **Check**: clippy with `--all-targets`, in a cloud container, and
@@ -8029,6 +8097,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: fixed in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, a link knows its message on one branch and its topic on the other, slip
+
+- **Check**: the build of `kyubi-ui`, on this branch merged with the
+  commits about to land before it, in a cloud container.
+- **Change under test**: a topic's link acts as a message's (D950).
+- **What failed**: `act_on_link`, taken out of `open_link` here, named
+  `action`, which the way back to a link (D521) had added to the same
+  lines on its branch.
+- **Cause**: two branches changed one function. The merge of the text
+  had no conflict.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: `act_on_link` takes the message the link is in, if it
+  is in one, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-26, the second lockfile in a landing, slip
 

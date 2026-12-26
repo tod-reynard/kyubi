@@ -312,6 +312,7 @@ impl Workspace {
         self.members.forget_panels();
         self.sidebars.forget_panels();
         self.manage.forget_panels();
+        self.topics.forget_panels();
         self.acting.keep(&none);
         self.deleting.keep(&none);
         self.knocking.keep(&none);

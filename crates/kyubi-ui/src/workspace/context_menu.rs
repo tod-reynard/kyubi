@@ -1474,6 +1474,10 @@ impl Workspace {
                 items.on_chosen("unread", "Go to the first unread message", unread);
                 items.on_chosen("mark_read", "Mark the room read", accounts::MarkRead);
             }
+            if !self.not_joined_yet(account, room) && self.topic_text(account, room).is_some() {
+                let show = super::topic::actions::ShowTopic;
+                items.on_chosen("topic", "Show the topic", show);
+            }
             self.about_room(items, account, room);
             // What a narrow header leaves out is here (`header_fit`), the
             // members further down.

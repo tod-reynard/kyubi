@@ -420,6 +420,10 @@ fn left(outcome: MembershipOutcome) -> (Fate, Item) {
     }
 }
 
+/// Why a topic that hides something is not sent.
+pub(super) const SPOILER_TOO_LONG: &str =
+    "it is too long to be sent with formatting, and its spoilers would show without";
+
 /// What became of a change of a room's settings; with `agreed` it was sent,
 /// and otherwise only asked about.
 fn changed(answer: &EditAnswer, agreed: bool) -> (Fate, Item) {
@@ -439,6 +443,7 @@ fn changed(answer: &EditAnswer, agreed: bool) -> (Fate, Item) {
         EditAnswer::Refused(EditRefusal::Level(level)) => {
             (format!("it takes power level {level}"), Item::Refused)
         }
+        EditAnswer::SpoilerTooLong => (SPOILER_TOO_LONG.to_owned(), Item::Refused),
         EditAnswer::Failed(failure) => (failure.to_string(), failed_item(*failure)),
         // The other answers are of other changes.
         _ => ("it could not be changed".to_owned(), Item::Failed),

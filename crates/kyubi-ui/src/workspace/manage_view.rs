@@ -190,6 +190,11 @@ impl Workspace {
                 .turn(self.manage_count(p, cx)),
             )
             .children(foot)
+            // Of a link in the topic.
+            .children(
+                self.render_link_ask(p, false)
+                    .map(|ask| div().flex_none().px(scaled(14.)).child(ask)),
+            )
             .into_any_element()
     }
 
@@ -589,7 +594,7 @@ impl Workspace {
         admin: &RoomAdmin,
         open: bool,
         (at, line): (usize, &Line),
-        cx: &gpui::App,
+        cx: &Context<'_, Self>,
     ) -> (String, Vec<AnyElement>) {
         let t = &self.tokens;
         let words = |text: String| {
@@ -614,22 +619,45 @@ impl Workspace {
         match line {
             Line::Name | Line::Topic => {
                 let topic = *line == Line::Topic;
-                let text = if topic { &admin.topic } else { &admin.name };
+                // It stays while a save asks, so that nothing below moves.
+                let writes = topic && admin.refuses(state.at().1, line.kind()).is_none();
+                let note = writes.then(|| {
+                    let note = if state.topic_whole {
+                        "Markdown works here."
+                    } else {
+                        "Markdown works here. It cannot write some of this topic's formatting, \
+                         which is lost once you save a change."
+                    };
+                    div()
+                        .text_size(scaled(11.5))
+                        .text_color(t.text_muted)
+                        .child(note)
+                        .into_any_element()
+                });
+                if !open && let Some(shown) = admin.topic.as_ref().filter(|_| topic) {
+                    let shown = self.draw_topic((MANAGE_VIEW, p), state.at(), shown, cx);
+                    let shown = div()
+                        .min_h(scaled(30.))
+                        .py(scaled(5.))
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .text_color(t.text_muted)
+                        .child(shown);
+                    let shown = [shown.into_any_element()].into_iter().chain(note);
+                    return (String::new(), shown.collect());
+                }
                 if !open {
-                    let text = text.clone().filter(|text| !text.is_empty());
-                    let shown = text.unwrap_or_else(|| "None".to_owned());
-                    return (
-                        String::new(),
-                        vec![
-                            div()
-                                .min_h(scaled(30.))
-                                .flex()
-                                .items_center()
-                                .text_color(t.text_muted)
-                                .child(div().min_w_0().child(crate::emoji::text(shown)))
-                                .into_any_element(),
-                        ],
-                    );
+                    let name = admin.name.clone().filter(|name| !topic && !name.is_empty());
+                    let shown = name.unwrap_or_else(|| "None".to_owned());
+                    let shown = div()
+                        .min_h(scaled(30.))
+                        .flex()
+                        .items_center()
+                        .text_color(t.text_muted)
+                        .child(div().min_w_0().child(crate::emoji::text(shown)));
+                    let shown = [shown.into_any_element()].into_iter().chain(note);
+                    return (String::new(), shown.collect());
                 }
                 let field = if topic {
                     self.manage_box(
@@ -646,7 +674,9 @@ impl Workspace {
                     )
                     .child(Input::new(&state.name))
                 };
-                (String::new(), vec![field.into_any_element()])
+                let mut shown = vec![field.into_any_element()];
+                shown.extend(note);
+                (String::new(), shown)
             }
             Line::Encrypt => toggle(
                 "On",

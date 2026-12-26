@@ -31,7 +31,7 @@ use super::super::link_tips::LinkAt;
 use super::super::rich_text_actions::{OpenLink, ToggleSpoilers};
 use super::super::{PanelKind, Workspace};
 use super::links::{linked_row, settings};
-use super::{feed, workspace};
+use super::{feed, topics, workspace};
 use crate::accounts::ShowLinks;
 
 const MIKA: &str = "https://matrix.to/#/@mika:example.org";
@@ -438,6 +438,35 @@ fn a_followed_link_to_a_person_shows_their_profile(cx: &mut TestAppContext) {
         assert_eq!(asked.people, [(mika, Cause::Opened)], "{way}");
         assert_eq!(asked.opened, 0, "{way}: no chat is looked for");
     }
+}
+
+/// A topic's link shows whom it names as a message's does, and a click on it
+/// shows them, from a view that has no messages too (D950).
+#[gpui::test]
+fn a_topics_link_to_a_person_shows_them(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx, true, "nothing");
+    let topic = topics::formatted("ask Mika", &format!("ask {}", link(MIKA, "@Mika")));
+    w.cx.dispatch_action(crate::workspace::room_info_actions::Open);
+    topics::read(&w.workspace, w.cx, Some(topic), false);
+    w.draw();
+    let panel = w
+        .workspace
+        .update(w.cx, |ws, _| ws.layout.focused_panel().raw());
+    let at = w.middle_of(&format!("kyubi.panel.room_info.{panel}.topic_text.link.0"));
+    w.move_to(at);
+    w.rest();
+    assert_eq!(w.looks(), [(MIKA.to_owned(), false)]);
+    assert!(w.drawn("link-tip-person"));
+    w.cx.simulate_click(at, gpui::Modifiers::default());
+    w.draw();
+    let shown = w
+        .workspace
+        .update(w.cx, |ws, _| ws.panel_kind(ws.layout.focused_panel()));
+    let mika = PersonIn {
+        room: RoomKey(1),
+        user: UserKey(3),
+    };
+    assert_eq!(shown, PanelKind::Person(0, mika));
 }
 
 /// A link that ruma takes for no user says so and opens nothing.

@@ -10517,6 +10517,28 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
     }
 }
 
+debug_variants!(crate::topic::TopicForm { Plain, Html, Other });
+
+// A form of a room's topic (TP-2): its kind and whether it has text, no text.
+impl fmt::Debug for crate::topic::TopicText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TopicText")
+            .field("form", &self.form)
+            .field("blank", &self.blank)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::topic::TopicShown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unset => f.write_str("Unset"),
+            Self::Topic => f.write_str("Topic"),
+            Self::Form(at) => f.debug_tuple("Form").field(at).finish(),
+        }
+    }
+}
+
 // The quick reactions (QR-1 to QR-10): the shell's own numbers, places and
 // counts, never an emoji.
 debug_variants!(crate::quick_reactions::Counting {
@@ -10926,27 +10948,5 @@ impl fmt::Debug for crate::theme_fonts::FontPlaces {
             .field("kyubi", &self.kyubi)
             .field("system", &self.system)
             .finish()
-    }
-}
-
-debug_variants!(crate::topic::TopicForm { Plain, Html, Other });
-
-// A form of a room's topic (TP-2): its kind and whether it has text, no text.
-impl fmt::Debug for crate::topic::TopicText {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TopicText")
-            .field("form", &self.form)
-            .field("blank", &self.blank)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::topic::TopicShown {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unset => f.write_str("Unset"),
-            Self::Topic => f.write_str("Topic"),
-            Self::Form(at) => f.debug_tuple("Form").field(at).finish(),
-        }
     }
 }

@@ -100,6 +100,7 @@ pub mod spaces;
 pub mod steer;
 pub mod texts;
 pub mod threads;
+pub mod topic;
 pub mod tor_service;
 mod typing;
 pub mod unread;

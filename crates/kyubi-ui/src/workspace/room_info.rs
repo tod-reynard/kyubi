@@ -12,7 +12,8 @@
 //! layout core's `open(from, facts, OpenKind::Target)` places it (D8, D17),
 //! and asks the account's actor to follow the room
 //! (`RoomInfoCommand::Open`), which reads its own store alone and sends
-//! again what changes, until no room info view shows the room.
+//! again what changes, until no room info view and no timeline shows the
+//! room: a timeline's header has its topic (`topic.rs`).
 //!
 //! A view longer than its panel scrolls with the source panel's keys
 //! (`source.rs`).
@@ -203,6 +204,8 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
+        // The way there from the topic's card.
+        self.topics.close(from.raw());
         self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
     }
 
@@ -229,8 +232,8 @@ impl Workspace {
         }
     }
 
-    /// Follows every room an info view shows, and stops following those
-    /// none shows any more.
+    /// Follows every room an info view or a timeline shows, and stops
+    /// following those none shows any more.
     pub(super) fn reconcile_room_info(&mut self) {
         let open: Vec<(u64, usize, RoomKey)> = self
             .layout
@@ -242,9 +245,17 @@ impl Workspace {
             })
             .collect();
         self.room_info.scrolls.retain(|key, _| open.contains(key));
-        let shown: Vec<(usize, RoomKey)> = open
-            .iter()
-            .map(|&(_, account, room)| (account, room))
+        let shown: Vec<(usize, RoomKey)> = self
+            .layout
+            .panels()
+            .into_iter()
+            .filter_map(|p| match self.panel_kind(p) {
+                PanelKind::RoomInfo(account, room) => Some((account, room)),
+                PanelKind::Timeline(account, room) if !self.not_joined_yet(account, room) => {
+                    Some((account, room))
+                }
+                _ => None,
+            })
             .collect();
         for key in open {
             self.room_info.scrolls.entry(key).or_default();
@@ -282,18 +293,30 @@ impl Workspace {
     ) {
         let RoomInfoEvent::Read { room, details } = event;
         if let Some(held) = self.room_info.rooms.get_mut(&(account, room)) {
-            *held = details.map_or(Followed::Unknown, Followed::Read);
+            let was = std::mem::replace(held, details.map_or(Followed::Unknown, Followed::Read));
+            let same = match (&was, &*held) {
+                (Followed::Read(was), Followed::Read(now)) => was.topic == now.topic,
+                _ => true,
+            };
+            if !same {
+                self.mask_topic((account, room));
+            }
             self.data_revision += 1;
             cx.notify();
         }
     }
 
     /// What (account, room) is, once the actor said.
-    fn room_details(&self, account: usize, room: RoomKey) -> Option<&RoomDetails> {
+    pub(super) fn room_details(&self, account: usize, room: RoomKey) -> Option<&RoomDetails> {
         match self.room_info.rooms.get(&(account, room))? {
             Followed::Read(details) => Some(details),
             Followed::Asked | Followed::Unknown => None,
         }
+    }
+
+    /// Whether the actor is asked what (account, room) is, answered or not.
+    pub(super) fn follows_room(&self, account: usize, room: RoomKey) -> bool {
+        self.room_info.rooms.contains_key(&(account, room))
     }
 
     /// Whether the focused room info view has an address to copy.
@@ -347,6 +370,7 @@ impl Workspace {
         panel: PanelId,
         account: usize,
         room: RoomKey,
+        cx: &Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
@@ -482,14 +506,24 @@ impl Workspace {
                     .gap(scaled(16.))
                     .child(head)
                     .children(details.topic.as_ref().map(|topic| {
+                        let edit = details.may_set_topic.then(|| {
+                            self.icon_button(
+                                format!("{id}.edit_topic"),
+                                Icon::Pencil,
+                                "Edit the topic",
+                                false,
+                                Some(p),
+                                Box::new(super::topic::actions::Edit),
+                            )
+                        });
+                        let topic =
+                            self.draw_topic((ROOM_INFO_VIEW, p), (account, room), topic, cx);
                         div()
-                            .id(SharedString::from(format!("room-info-{p}-topic")))
-                            .role(Role::Paragraph)
-                            .aria_label(topic.clone())
-                            .accessibility_id(format!("{id}.topic"))
-                            .text_size(scaled(13.))
-                            .line_height(scaled(19.))
-                            .child(crate::emoji::text(topic.clone()))
+                            .flex()
+                            .flex_row()
+                            .gap(scaled(8.))
+                            .child(div().flex_1().min_w_0().child(topic))
+                            .children(edit)
                     }))
                     .child(ways)
                     .child(
@@ -526,11 +560,21 @@ impl Workspace {
             div().flex_grow(1.).min_h_0(),
             body,
         );
-        match self.room_info.scroll_of(p, account, room) {
+        let body = match self.room_info.scroll_of(p, account, room) {
             Some(handle) => body.track(handle),
             None => body,
-        }
-        .into_any_element()
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_grow(1.)
+            .min_h_0()
+            .child(body)
+            .children(
+                self.render_link_ask(p, false)
+                    .map(|ask| div().flex_none().px(scaled(14.)).child(ask)),
+            )
+            .into_any_element()
     }
 
     /// A way on from panel `p`, a `view`, as a button with its words.
@@ -682,7 +726,9 @@ impl Workspace {
                 Some(Followed::Unknown) => "unknown",
                 Some(Followed::Asked) | None => "loading",
             },
-            topic: details.and_then(|d| d.topic.clone()),
+            topic: details
+                .and_then(|d| d.topic.as_ref())
+                .map(|topic| topic.text.to_string()),
             has_address: details.is_some_and(|d| d.address.is_some()),
             joined: details.map_or(0, |d| d.joined),
             invited: details.map_or(0, |d| d.invited),

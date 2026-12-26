@@ -167,6 +167,8 @@
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
+//! For a room's topic: which of the forms its event holds is shown ([`topic`]).
+//!
 //! For `/calculate` and `/convert`: which commas a sum may hold, which `in` is
 //! the inch, and where the amount of a conversion ends ([`sums`]).
 //!
@@ -193,8 +195,6 @@
 //! For the address that a homeserver saw: whether a line on the internet can
 //! have it, what a table says of it, which word its network gets, and which
 //! networks the user marked as their home network ([`address_facts`]).
-//!
-//! For a room's topic: which of the forms its event holds is shown ([`topic`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token

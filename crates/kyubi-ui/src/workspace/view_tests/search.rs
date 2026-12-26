@@ -26,6 +26,7 @@ use kyubi_matrix::account::search::{
     Bounds, Found, MessageRef, Older, SearchCommand, SearchEvent, SearchResults, SearchScope,
 };
 use kyubi_matrix::account::spaces::JoinRule;
+use kyubi_matrix::account::topic::Topic;
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::KeymapPreset;
 use tokio::sync::oneshot;
@@ -251,6 +252,7 @@ fn a_slash_searches_the_room_and_the_keys_walk_what_is_found(cx: &mut TestAppCon
     let (handle, heard) = fake();
     let (workspace, cx) = workspace(cx, handle);
     in_room(&workspace, cx);
+    assert_eq!(said(&heard), ["info 1"], "the topic in the header");
     cx.simulate_keystrokes("/");
     cx.run_until_parked();
     assert_eq!(
@@ -437,7 +439,7 @@ fn one_list_for_all_accounts_by_the_keyboard_alone(cx: &mut TestAppContext) {
     said(&other);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    assert_eq!(said(&heard), ["locate 1"]);
+    assert_eq!(said(&heard), ["locate 1", "info 1"]);
     assert_eq!(said(&other), Vec::<String>::new());
     assert_eq!(focused(&workspace, cx), PanelKind::Timeline(0, RoomKey(1)));
 
@@ -450,7 +452,7 @@ fn one_list_for_all_accounts_by_the_keyboard_alone(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(said(&heard), Vec::<String>::new());
-    assert_eq!(said(&other), ["locate 8"], "by its own number");
+    assert_eq!(said(&other), ["locate 8", "info 1"], "by its own number");
     assert_eq!(focused(&workspace, cx), PanelKind::Timeline(1, RoomKey(1)));
 }
 
@@ -483,7 +485,7 @@ fn one_list_for_all_accounts_by_the_mouse_alone(cx: &mut TestAppContext) {
     let at = drawn(cx, "kyubi.panel.search.", ".result.1.as.2");
     click(cx, at);
     assert_eq!(said(&heard), Vec::<String>::new());
-    assert_eq!(said(&other), ["locate 1"]);
+    assert_eq!(said(&other), ["locate 1", "info 1"]);
     assert_eq!(focused(&workspace, cx), PanelKind::Timeline(1, RoomKey(1)));
 }
 
@@ -747,6 +749,7 @@ fn the_search_chords_work_from_the_composer(cx: &mut TestAppContext) {
     in_room(&workspace, cx);
     cx.dispatch_action(crate::accounts::FocusComposer);
     cx.run_until_parked();
+    assert_eq!(said(&heard), ["info 1"], "the topic in the header");
     cx.simulate_keystrokes("secondary-f");
     cx.run_until_parked();
     assert_eq!(
@@ -816,10 +819,11 @@ fn a_search_says_how_far_it_reached(cx: &mut TestAppContext) {
     assert!(!model.contains("example.org"), "{model}");
 }
 
-fn details() -> RoomDetails {
+pub(super) fn details() -> RoomDetails {
     RoomDetails {
         name: "general".to_owned(),
-        topic: Some("Tea and trains".to_owned()),
+        topic: Topic::plain("Tea and trains"),
+        may_set_topic: false,
         face: Face::default(),
         address: Some("#general:example.org".to_owned()),
         id: "!general:example.org".to_owned(),
@@ -967,7 +971,7 @@ fn a_long_room_info_scrolls_by_key(cx: &mut TestAppContext) {
     cx.run_until_parked();
     workspace.update(cx, |ws, cx| {
         let mut long = details();
-        long.topic = Some("Tea and trains\n".repeat(200));
+        long.topic = Topic::plain(&"Tea and trains\n".repeat(200));
         ws.room_info_event(
             0,
             RoomInfoEvent::Read {
