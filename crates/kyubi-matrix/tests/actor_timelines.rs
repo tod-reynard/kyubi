@@ -417,7 +417,8 @@ impl Account {
             return;
         }
         if resets_list(&diffs) {
-            let mut fresh = Vector::new();
+            // Changes to the rows before may come ahead of the reset.
+            let mut fresh = self.rows.clone();
             for diff in diffs.iter().cloned() {
                 diff.apply(&mut fresh);
             }

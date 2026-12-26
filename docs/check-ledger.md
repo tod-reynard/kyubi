@@ -7032,3 +7032,39 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test looks after the last second too. 1,200 rounds
   pass, where three tries before had failed within 200.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-25, two tests of `quotes::` on a slow Windows machine, wrong check
+
+- **Check**: `quotes::an_ignored_sender_is_not_shown` and
+  `quotes::the_homeserver_is_asked_once_when_the_turn_comes` in
+  `kyubi-matrix`, unit, the job `test (windows-2025)` of CI run
+  51849835549.
+- **Change under test**: a landing run of several features (75d433f6).
+  None of them changed the quotes. One opens a room without asking the
+  homeserver, which leaves the row more to come after the opening.
+- **What failed**: "the row is listed".
+- **Cause**: the tests took the actor as done once it said nothing for
+  750 ms, and looked at the rows then. On that machine they took 11 and
+  17 seconds, and the rows came later. With 2 ms in place of the 750, 9
+  of the 17 tests failed on the development machine, these two in the
+  same line. They now wait for the rows and for what a quote shows, and
+  pass 12 times out of 12 with 2 ms and three runs at once.
+- **Bug**: none.
+- **Follow-up**: this entry's commit. That run showed another mistake:
+  the tests' account applied a batch with a reset to an empty list,
+  though changes to the rows before may stand ahead of it.
+- **Model**: Claude Opus 5.6, Claude Code.
+
+### 2026-12-25, `texts::loads_end_with_the_account_and_with_their_asker`, wrong check
+
+- **Check**: that test in `kyubi-matrix`, unit, in a full run on a
+  developer's machine; 24 runs of it alone passed.
+- **Change under test**: none that it reaches.
+- **What failed**: that one load is under way.
+- **Cause**: the load asks a homeserver that answers at once, so on a
+  busy machine it was over before the test looked. The answer is now
+  held back for longer than the test may take, and the test looks once
+  the homeserver was asked.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6, Claude Code.
