@@ -51,7 +51,6 @@ use kyubi_core::settings_search::{SettingEntry, nearest_scope, settings_listed};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::room_settings::RoomChange;
 use kyubi_settings::edit::EditOp;
-use kyubi_settings::groups::OpenLinksWith;
 use kyubi_settings::read::Section as FileSection;
 use kyubi_settings::rooms::{RoomReport, RoomSetting};
 use kyubi_settings::schema::{FileFormat, Slot, SlotPermit, plain_text};
@@ -1234,6 +1233,8 @@ fn row(
 
 /// The values of `links.open_with`, the `browsers` found among them.
 fn open_with(browsers: &[(String, String)]) -> Shape {
+    use kyubi_settings::groups::OpenLinksWith;
+
     let choice = |value: &str, label: &str, description: &str| Choice {
         value: value.to_owned(),
         label: label.to_owned(),

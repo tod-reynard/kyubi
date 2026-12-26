@@ -65297,464 +65297,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
-### 2026-12-25, Which browser a link opens in, not verified
-
-- **Component and properties**:
-  [158. Which browser a link opens in](verification.md#158-which-browser-a-link-opens-in),
-  in `kyubi-core::link_browser`, a new module and a new component.
-  Attempted: LB-1 to LB-13 (what no browser takes, what a link leaves
-  behind, mail and FTP, when a link opens at once, nothing leaves Tor
-  without consent, the marked browser, what is offered, what may be
-  opened, the choice for a profile, doubt, repeated keys, totality, a
-  Tor Browser that already runs). Specified, audited, revised to D902
-  and frozen again; not proved. Component 13 is unchanged; for links in
-  messages this one takes over LA-2, LA-6 and LA-11.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier (Claude Code harness, a subagent in a cloud
-  container), at a reasoning-effort setting of 8. The interface came
-  from the session that writes the shell's side.
-
-- **Size**: one file, `link_browser.rs`: eight types and a ghost one,
-  seven public functions with stub bodies, 25 specification functions,
-  two of them the examples' data, and 16 lemmas with empty bodies.
-
-- **Effort**: two sessions, of about 60 and 40 minutes, the second after
-  the audit. In both the bodies and the proofs were first written on a
-  copy outside the repository, to see that the contracts can be met. The
-  first text's module verified there at the fourth run (48 verified, 0
-  errors, about 100 s a run); a run before it had shown one clause of
-  LB-10 to be false (see *Notes*). On the second copy everything but
-  LB-10 verified, the new and changed statements among it, at the fifth
-  run (59 verified, 3 errors, those being LB-10's function and two
-  lemmas, whose text is the first copy's and which were left as stubs).
-  The copies are not in the repository, and the prover writes its own.
-  The frozen file: 13 verified and 21 errors, the seven stubs and 14 of
-  the 16 lemmas; `lemma_lb13_by_example` and
-  `lemma_lb8_at_once_only_by_consent` need no proof.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: listed for each property in section 158. In
-  short: LB-1 to LB-9 literal clauses, exactly when, on the function
-  that answers; LB-1 `lemma_lb1_as_component_13_says`; LB-1 and LB-3
-  `lemma_lb1_lb3_by_example`; LB-4 and LB-5 `lemma_lb4_lb5_by_example`;
-  LB-5 `lemma_lb5_nothing_is_left_without_consent` and
-  `lemma_lb5_dont_ask_again`; LB-6 `lemma_lb6_by_example`; LB-7
-  `lemma_lb7_the_marked_one_is_offered` and `lemma_lb7_by_example`; LB-8
-  `lemma_lb8_what_was_offered_opens`,
-  `lemma_lb8_at_once_only_by_consent` and
-  `lemma_lb8_a_change_of_connection_by_example`; LB-9
-  `lemma_lb9_a_choice_for_the_profile`; LB-10
-  `lemma_lb10_one_site_in_every_form` and `lemma_lb10_by_example`; LB-11
-  `lemma_lb11_the_first_entry_counts`; LB-12 the signatures; LB-13 the
-  literal clauses and `lemma_lb13_by_example`.
-
-- **Mutants**: planned for the independent mutation pass (D84), which
-  has not run. Misreadings, each applied to the specification function
-  and the body together: (1) LB-1, `magnet` is looked at before a local
-  path, so a UNC path with that scheme is copied; (2) LB-2, a policy
-  that is not known leaves nothing behind; (3) LB-3, `ftp` counts as a
-  web link; (4) LB-4, a hidden browser is not there for the setting; (5)
-  LB-5, consent for Tor does not count while the connection is not
-  known; (6) LB-5, consent does not count for "the last one used"; (7)
-  LB-5, the system's handler counts as Tor Browser where the system is
-  said to use one; (8) LB-5, only Tor is guarded, so that a link passes
-  a proxy by unasked; (9) LB-6, a doubtful address over Tor still has
-  Tor Browser marked; (10) LB-6, over Tor without a Tor Browser the last
-  one used is marked; (11) LB-6, over Tor the Tor Browser last used is
-  marked, not the first; (12) LB-6, a browser the setting names is
-  marked when the user asked for the panel; (13) LB-7, the system's
-  handler is always offered; (14) LB-5 and LB-8, consent to or a warning
-  of the proxy covers Tor; (15) LB-8, a browser gets an `ftp` link; (16)
-  LB-9, the profile is offered under `proxy`; (17) LB-10, `www.` makes
-  another site; (18) LB-10, a subdomain is the same site; (19) LB-11,
-  the last entry with a key counts. Slips in the body: (20) LB-2,
-  `network.require_tor` is not read under `proxy`; (21) LB-4, the user's
-  wish for the panel is not read; (22) LB-6, a hidden browser used last
-  is marked; (23) LB-7, hidden browsers are offered; (24) LB-8, no look
-  at the scheme before a browser is found; (25) LB-3, the panel for
-  `mailto` warns of nothing; (26) LB-9, offered but over Tor; (27)
-  LB-10, `www.` is dropped before the dot; (28) LB-11, the search runs
-  from the end; (29) LB-5, any consent counts for everything. Since the
-  audit, misreadings: (30) LB-1, a Matrix link of a pooled message still
-  opens in Kyubi; (31) LB-1, a pooled message's links are offered to
-  copy; (32) LB-5, consent for Tor does not cover the proxy; (33) LB-5,
-  consent for Tor wins over a doubtful address; (34) LB-6, with consent
-  for Tor the last one used is marked over Tor; (35) LB-13, the link is
-  copied where the shell cannot tell; (36) LB-13, it is copied for any
-  browser that runs and takes none. Slips: (37) LB-1, `decide` does not
-  read `pooled`; (38) LB-5, what is left behind and the consent change
-  places; (39) LB-8, `may_open` does not read the warning. The specifier
-  tried 22 of the first text's on the first copy: 1 to 6, 8 to 11, 13,
-  14, 16, 17, 19 to 25 and 29, of which 5, 6, 8, 14 and 29 then read
-  otherwise. On the second copy it tried those that touch what changed:
-  2, 5, 6, 8, 14 and 29 to 39. Verus rejected them all, each misreading
-  in a clause or lemma that is not the specification function's own. Of
-  the new ones, 34 rests on one statement, the clause of `decide` for
-  what is marked.
-
-- **Second check**: none yet; an open item of [TODO.md](../TODO.md)
-  ("The property test of which browser a link opens in"), for neither
-  Verus role (D77).
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: written from D900 and D901 and the interface asked
-  for, and checked against the shell of today,
-  `workspace/link_opener.rs`, which had been read before and asks the
-  core again when the user confirms, with the policy as it is then. That
-  led to the two arguments of `may_open` that say what the panel warned
-  of and what holds now: the interface as asked for would have opened
-  any browser from a panel drawn before the account went over to Tor.
-
-  The verus-auditor (D89; Claude Fable 5.2, 2026-12-25) read the first
-  frozen text (LB-1 to LB-12): nothing wrong, four weaknesses and two
-  doubts. [D902](architecture.md#decision-records) answers them, and
-  settles [Q1190 and Q1191](open-questions.md#for-the-user), which the
-  first text had raised.
-
-  1. WEAK: that a message is pooled (D46) was no input, so nothing kept
-     the core from opening its links. Answer: `Click::pooled`; `decide`
-     refuses every link of such a message, Matrix links too (LB-1).
-  2. WEAK: `own` counted what was set for a space, and reading 3 and
-     "Not proved" said opposite things of it. Answer: `own` is gone. The
-     consent, `links.leave_unasked`, takes its place as `Click::agreed`,
-     resolved like every setting (LB-5).
-  3. WEAK: a choice made under `direct` went on to count after the
-     account moved to Tor, with no warning ever shown (Q1190). Answer: a
-     link leaves something behind unasked only where the consent covers
-     it, by the relation that `may_open` has for a warning. The kind of
-     the rule makes no difference, and a policy that is not known counts
-     as Tor. `may_open` is asked with the consent before a link opens at
-     once, and no longer with what is left behind at that moment, which
-     told it nothing (LB-5, LB-8).
-  4. WEAK: D901's rule for a Tor Browser that already runs was in no
-     specification. Answer: `start` (LB-13).
-  5. DOUBT: a panel that opens links while the connection is not known,
-     against D541, which opens no browser then. Answer: the panel stays;
-     D902 replaces that bullet of D541 for links in messages. EG-9's
-     prose now says that it does not speak of them; its contract is
-     unchanged.
-  6. DOUBT: the core reads the scheme alone, and D901 speaks of an
-     address that begins with `http://` or `https://`. Answer: a duty of
-     the shell, which passes the address the URL library wrote (D902);
-     listed under "Not proved".
-
-  The revised text has not been audited. The component decides when a
-  user leaves Tor, so it belongs on the high-stakes list; the owner has
-  not read its top-level statements.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the bodies and the lemmas, the prover's; and what
-  section 158 lists under "Not proved".
-
-- **Notes**: the first form of `lemma_lb10_one_site_in_every_form` said
-  that of two final dots one stays, for every site. It is false for the
-  site `www`: `www..` without one dot is `www.`, which then loses its
-  `www.`. The clause now speaks of names of more than three bytes. On
-  the copy that lemma went over the resource limit in one of the
-  mutants' runs, so it wants its cases proved apart. `egress` re-exports
-  four words of component 13's specification and one lemma to the crate,
-  under `verus_only`. The first text's
-  `lemma_lb5_nothing_set_elsewhere_leaves_tor` is replaced, with the
-  rule it stated. A proof of LB-1 needs what `spec_link_action`,
-  `local_path` and `confirmable_scheme` say to be exported from
-  `egress::link` as lemmas, since they are closed.
-
-### 2026-12-25, Which browser a link opens in, verified
-
-- **Component and properties**:
-  [158. Which browser a link opens in](verification.md#158-which-browser-a-link-opens-in),
-  in `kyubi-core::link_browser`, against the spec frozen in `9910e21`.
-  Proved: LB-1 to LB-13, each with its second statements. Not proved:
-  none. The entry of the specification is the one above.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier; the proof, `claude-opus-5-6`, as the verus-prover, at
-  a reasoning-effort setting of 8. Claude Code harness, subagents in a
-  cloud container. No escalation to the specifier during the proof and
-  no switch of model.
-
-- **Size**: `link_browser.rs` went from 1,290 to 2,074 lines by `wc -l`:
-  the seven bodies, ten private exec functions with their own `ensures`,
-  three private specification functions and 14 private lemmas. In
-  `egress`, four private functions that compare a scheme with a word
-  (`is_file`, `is_ftp`, `is_magnet`, `is_mailto`) became `pub(crate)`,
-  so that they are not written twice; no contract there changed.
-
-- **Effort**: one session of about 50 minutes. Runs of the module in the
-  crate: the first, 61 verified and 2 errors; the second, 63 and 0. Both
-  errors were one missing hint, that a list without its first none is
-  the list (`skip(0)`), where a loop begins (`first_tor`, `find`). The
-  hints were then trimmed by a script on a copy with `egress` cut down
-  to what the module reads, at about 4 s a run: of 162 it took out 42.
-  The solver spends 1.7 s on the module, 8.8 million rlimit units,
-  before the trimming. The whole crate with `--no-cheating` and
-  `--check-toolchain`: 8,908 verified, 0 errors, in 6 min 38 s. Clippy
-  refused one function after a first gate run had passed (8,908
-  verified), so that run was repeated
-  ([check-ledger.md](check-ledger.md)).
-
-- **Exec bugs a failed proof exposed**: none; both failures needed a
-  hint.
-
-- **Second statements**: as in the specification's entry; all proved.
-  `lemma_lb8_at_once_only_by_consent` and `lemma_lb13_by_example` have
-  empty bodies.
-
-- **Mutants**: planned, not run by the prover (D84). The plan stands as
-  the specification's entry has it.
-
-- **Second check**: missing; the `TODO.md` item "The property test of
-  which browser a link opens in" stays open.
-
-- **Human help**: none.
-
-- **Unsupported features met**: a `let` chain, which clippy asked for in
-  `decide_web`; one `match` with a guard took its place.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: as in the specification's entry. The prover found no
-  clause that is false or cannot be proved, and changed none. It noticed
-  a gap, for the specifier. D902 was reworded after the freeze: "Don't
-  ask again" *raises* the consent to what the panel warned of, never
-  lowers it, and leaves it alone where Tor Browser was chosen. Step 7 of
-  the caller in section 158 and `lemma_lb5_dont_ask_again` still say
-  that it is *set* to what was warned of, which would lower a consent
-  for Tor to one for the proxy in a panel the user asked for. And which
-  consent to store is now a choice over plain data that no function of
-  the core makes (D15). The owner has not read the component's top-level
-  statements.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: what section 158 lists under *Not proved*, and
-  which consent "Don't ask again" stores.
-
-- **Notes**: LB-1's comparison with component 13 needed no new lemma in
-  `egress::link`: `lemma_la7_the_answer_is_a_function_of_the_link`,
-  exported already, says in literal terms what the closed functions
-  decide. What the panel lists is proved through `shown_places`, the
-  places its browsers come from: strictly rising places give the order
-  and that each is there once.
-
-### 2026-12-25, Which browser a link opens in, additions of the second audit, not verified
-
-- **Component and properties**:
-  [158. Which browser a link opens in](verification.md#158-which-browser-a-link-opens-in),
-  in `kyubi-core::link_browser`, on top of the proof of the entry above.
-  Attempted: LB-14, new (what "Don't ask again" makes of the consent,
-  `consent_after`); LB-8, `may_open` is told that a message is pooled;
-  LB-6, a general clause for the marked browser outside Tor. Specified
-  and frozen, not proved.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier (Claude Code harness, a subagent in a cloud
-  container), at a reasoning-effort setting of 8.
-
-- **Size**: `link_browser.rs` went from 2,074 to 2,242 lines by `wc -l`:
-  one public function with a stub body, one argument of `may_open`,
-  which its proved body does not read yet, two specification functions
-  (`spec_consent_after`, `shows`) and two lemmas; the statements of
-  `decide`, `lemma_lb5_dont_ask_again` and the three lemmas of LB-8
-  changed.
-
-- **Effort**: one session. The frozen file: 62 verified and 4 errors:
-  `decide`, `may_open`, `consent_after`, and
-  `lemma_lb10_one_site_in_every_form` (see *Notes*). On a copy outside
-  the repository, with bodies for the first three and one hint in
-  `decide`, all verified at the first run but that lemma of LB-10 (65
-  verified, 1 error, about 90 s a run). The copy is not in the
-  repository, and the prover writes its own.
-
-- **Exec bugs a failed proof exposed**: none.
-
-- **Second statements**: LB-14 the clauses of `consent_after`,
-  `lemma_lb14_raised_to_what_was_said`, `lemma_lb14_by_example` and
-  `lemma_lb5_dont_ask_again`; LB-8 the clause `pooled ==> !r`,
-  `lemma_lb8_what_was_offered_opens` without its escape for pooled
-  messages, and two cases of
-  `lemma_lb8_a_change_of_connection_by_example`; LB-6 two clauses of
-  `decide`, for the system's browser and for the first shown.
-
-- **Mutants**: planned for the independent mutation pass (D84), numbered
-  on from the specification's entry. Misreadings, each applied to the
-  specification function and the body together: (40) LB-14, the consent
-  is set to what the panel warned of, so a warning of the proxy lowers
-  one for Tor; (41) LB-14, the choice of Tor Browser raises it too; (42)
-  LB-14, a consent for the proxy is not raised to Tor; (43) LB-14, a
-  panel that warned of nothing takes the consent back; (44) LB-14, any
-  warning raises it to Tor; (45) LB-8, `may_open` opens links of a
-  pooled message; (46) LB-6, the system's browser is passed over; (47)
-  LB-6, outside Tor the last browser shown is marked, not the first.
-  Slips: (48) LB-14, the consent and the warning change places in the
-  comparison; (49) LB-8, the body of `may_open` does not read `pooled`;
-  (50) LB-14, the consent is returned as it was. The specifier tried 40
-  to 49 on the copy, and 50 is the frozen stub. Verus rejected them all,
-  each misreading in a clause or lemma that is not the specification
-  function's own.
-
-- **Second check**: none yet; the open item of [TODO.md](../TODO.md)
-  ("The property test of which browser a link opens in") now covers
-  LB-14, `consent_after` over all 18 cases among it.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: the verus-auditor (D89; Claude Fable 5.2, 2026-12-25)
-  read what `9910e21` changed. Three findings:
-  1. WRONG: step 7 of the caller and `lemma_lb5_dont_ask_again` set the
-     consent to what the panel warned of. D902, as reworded in
-     `838b7cf`, raises it, never lowers it, and leaves it alone where
-     the panel did not warn or Tor Browser was chosen. The auditor's
-     case: a room names another browser, the account is over Tor by now
-     without consent, and in a second room Tor Browser is chosen for the
-     account; the consent set by that would open the first room's links
-     outside Tor unasked. Answer: the core decides it, `consent_after`
-     (LB-14); the lemma is stated through it, and the case is the first
-     of `lemma_lb14_by_example`.
-  2. WEAK: `may_open` was not told that a message is pooled, and the
-     lemma that ties it to `decide` had an escape for that. Answer: the
-     argument `pooled`, the clause `pooled ==> !r`, and no escape.
-  3. WEAK: nothing said that every start of Tor Browser carries
-     `--allow-remote`, without which no later link can be handed over.
-     Answer: step 6 of the caller says it, and "Not proved" lists it as
-     a duty of the shell.
-
-  The prover noted that outside Tor the steps of LB-6 after the last one
-  used had only examples as a second statement. Answer: the two clauses
-  named above.
-
-  Reading 14 of section 158 is new and wants the owner: `agreed` is
-  resolved in the panel's room, so a choice for the account made in a
-  room with a lower consent of its own can lower the account's, against
-  the words of D902. These additions have not been audited, and the
-  owner has not read the component's top-level statements.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the bodies of `consent_after` and `may_open`, and
-  the proof of `decide`'s new clauses, the prover's; and what section
-  158 lists under "Not proved".
-
-- **Notes**: `lemma_lb10_one_site_in_every_form`, whose text and proof
-  did not change, went over the resource limit in the frozen file and on
-  the copy, there with `--rlimit 60` too, and passed in the runs of the
-  mutants. So its proof is unstable, and wants its cases proved apart.
-  No caller exists yet: `workspace/link_opener.rs` is to call these
-  functions in the same feature.
-
-### 2026-12-25, Which browser a link opens in, additions of the second audit, verified
-
-- **Component and properties**:
-  [158. Which browser a link opens in](verification.md#158-which-browser-a-link-opens-in),
-  in `kyubi-core::link_browser`, against the spec frozen in `d18a077`.
-  Proved: LB-14 (`consent_after` and its lemmas), LB-8 with the argument
-  `pooled` of `may_open`, the two general clauses of LB-6 in `decide`;
-  and LB-10 again, with a proof that is stable. Not proved: none. The
-  entry of the specification is the one above.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier; the proof, `claude-opus-5-6`, as the verus-prover, at
-  a reasoning-effort setting of 8. Claude Code harness, subagents in a
-  cloud container. No escalation to the specifier and no switch of
-  model.
-
-- **Size**: `link_browser.rs` went from 2,242 to 2,334 lines by `wc -l`:
-  the body of `consent_after`, one condition in `may_open`, one lemma
-  call in `decide`, and six private lemmas, `lemma_the_first_shown` for
-  LB-6 and five for LB-10.
-
-- **Effort**: one session, Verus in the container. Failed runs of the
-  module: the frozen file, 62 verified and 4 errors, as the entry above
-  says (two bodies not written, one hint missing in `decide`,
-  `lemma_lb10_one_site_in_every_form` over the resource limit at 30
-  million units); and one run with another solver seed (see *Notes*).
-  The first run with the bodies and the split lemma: 70 verified, 0
-  errors. Of the seven hints of that run, tried one at a time on a copy,
-  one was not needed and went; the hints of the second split were not
-  tried. At the end the module in the crate: 72 verified, 0 errors.
-  `--no-cheating` refuses `--verify-module`, so that check ran without a
-  focus on a copy of the crate cut down to this module and what it reads
-  of `egress` and `network`: 303 verified, 0 errors. The whole crate was
-  not run with `--no-cheating`; no other module changed.
-
-- **Exec bugs a failed proof exposed**: none; the two bodies were not
-  written yet.
-
-- **Second statements**: as in the specification's entry; all proved.
-  `lemma_lb14_raised_to_what_was_said` and `lemma_lb14_by_example` have
-  empty bodies.
-
-- **Mutants**: planned, not run by the prover (D84). The plan stands as
-  the entries of the specification have it.
-
-- **Second check**: missing; the `TODO.md` item "The property test of
-  which browser a link opens in" stays open.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: no clause is false or could not be proved, and none
-  was changed. The doc comment of `consent_after` said that `agreed` is
-  resolved in the panel's room; it now says for the account or room that
-  is set, as reading 14 has it since `e277e76`, after the entry above
-  was written. The additions were audited after the proof, on 2026-12-26
-  (`claude-fable-5-2`, as the verus-auditor): none is wrong or weak. The
-  audit found three places where the shell and section 158 differed, and
-  asked whether a warning of an unknown connection should store consent;
-  D904, B1100 and the section's steps 4 and 7 answer them. The owner has
-  not read the component's top-level statements.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: what section 158 lists under *Not proved*.
-
-- **Notes**: `lemma_lb10_one_site_in_every_form` proved seven cases over
-  one name in one query. With a lemma for each way to write a host, it
-  spends 0.12 to 0.18 million units. The seeds then showed a second
-  unstable proof that no run had failed on: `lemma_lb10_by_example`
-  passed with 0.9 to 1.7 million units and went over a limit of 5 with
-  seed 4. It now compares each pair of hosts by its length or by one
-  byte that differs. The module passes with the seeds 0 to 5 at half the
-  default limit (`-V spinoff-all --rlimit 5`), with no function above
-  1.3 million units ([check-ledger.md](check-ledger.md)). Cargo calls
-  the crate fresh and runs nothing when only the seed changes, so the
-  source has to be touched before each run.
-
 ### 2026-12-23, When an account is connected, not verified
 
 - **Component and properties**:
@@ -66965,6 +66507,464 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   settings leave the list to their profiles. A `z3` that a killed run
   leaves behind goes on by itself, and some of them never end: kill them
   too.
+
+### 2026-12-25, Which browser a link opens in, not verified
+
+- **Component and properties**:
+  [158. Which browser a link opens in](verification.md#158-which-browser-a-link-opens-in),
+  in `kyubi-core::link_browser`, a new module and a new component.
+  Attempted: LB-1 to LB-13 (what no browser takes, what a link leaves
+  behind, mail and FTP, when a link opens at once, nothing leaves Tor
+  without consent, the marked browser, what is offered, what may be
+  opened, the choice for a profile, doubt, repeated keys, totality, a
+  Tor Browser that already runs). Specified, audited, revised to D902
+  and frozen again; not proved. Component 13 is unchanged; for links in
+  messages this one takes over LA-2, LA-6 and LA-11.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (Claude Code harness, a subagent in a cloud
+  container), at a reasoning-effort setting of 8. The interface came
+  from the session that writes the shell's side.
+
+- **Size**: one file, `link_browser.rs`: eight types and a ghost one,
+  seven public functions with stub bodies, 25 specification functions,
+  two of them the examples' data, and 16 lemmas with empty bodies.
+
+- **Effort**: two sessions, of about 60 and 40 minutes, the second after
+  the audit. In both the bodies and the proofs were first written on a
+  copy outside the repository, to see that the contracts can be met. The
+  first text's module verified there at the fourth run (48 verified, 0
+  errors, about 100 s a run); a run before it had shown one clause of
+  LB-10 to be false (see *Notes*). On the second copy everything but
+  LB-10 verified, the new and changed statements among it, at the fifth
+  run (59 verified, 3 errors, those being LB-10's function and two
+  lemmas, whose text is the first copy's and which were left as stubs).
+  The copies are not in the repository, and the prover writes its own.
+  The frozen file: 13 verified and 21 errors, the seven stubs and 14 of
+  the 16 lemmas; `lemma_lb13_by_example` and
+  `lemma_lb8_at_once_only_by_consent` need no proof.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: listed for each property in section 158. In
+  short: LB-1 to LB-9 literal clauses, exactly when, on the function
+  that answers; LB-1 `lemma_lb1_as_component_13_says`; LB-1 and LB-3
+  `lemma_lb1_lb3_by_example`; LB-4 and LB-5 `lemma_lb4_lb5_by_example`;
+  LB-5 `lemma_lb5_nothing_is_left_without_consent` and
+  `lemma_lb5_dont_ask_again`; LB-6 `lemma_lb6_by_example`; LB-7
+  `lemma_lb7_the_marked_one_is_offered` and `lemma_lb7_by_example`; LB-8
+  `lemma_lb8_what_was_offered_opens`,
+  `lemma_lb8_at_once_only_by_consent` and
+  `lemma_lb8_a_change_of_connection_by_example`; LB-9
+  `lemma_lb9_a_choice_for_the_profile`; LB-10
+  `lemma_lb10_one_site_in_every_form` and `lemma_lb10_by_example`; LB-11
+  `lemma_lb11_the_first_entry_counts`; LB-12 the signatures; LB-13 the
+  literal clauses and `lemma_lb13_by_example`.
+
+- **Mutants**: planned for the independent mutation pass (D84), which
+  has not run. Misreadings, each applied to the specification function
+  and the body together: (1) LB-1, `magnet` is looked at before a local
+  path, so a UNC path with that scheme is copied; (2) LB-2, a policy
+  that is not known leaves nothing behind; (3) LB-3, `ftp` counts as a
+  web link; (4) LB-4, a hidden browser is not there for the setting; (5)
+  LB-5, consent for Tor does not count while the connection is not
+  known; (6) LB-5, consent does not count for "the last one used"; (7)
+  LB-5, the system's handler counts as Tor Browser where the system is
+  said to use one; (8) LB-5, only Tor is guarded, so that a link passes
+  a proxy by unasked; (9) LB-6, a doubtful address over Tor still has
+  Tor Browser marked; (10) LB-6, over Tor without a Tor Browser the last
+  one used is marked; (11) LB-6, over Tor the Tor Browser last used is
+  marked, not the first; (12) LB-6, a browser the setting names is
+  marked when the user asked for the panel; (13) LB-7, the system's
+  handler is always offered; (14) LB-5 and LB-8, consent to or a warning
+  of the proxy covers Tor; (15) LB-8, a browser gets an `ftp` link; (16)
+  LB-9, the profile is offered under `proxy`; (17) LB-10, `www.` makes
+  another site; (18) LB-10, a subdomain is the same site; (19) LB-11,
+  the last entry with a key counts. Slips in the body: (20) LB-2,
+  `network.require_tor` is not read under `proxy`; (21) LB-4, the user's
+  wish for the panel is not read; (22) LB-6, a hidden browser used last
+  is marked; (23) LB-7, hidden browsers are offered; (24) LB-8, no look
+  at the scheme before a browser is found; (25) LB-3, the panel for
+  `mailto` warns of nothing; (26) LB-9, offered but over Tor; (27)
+  LB-10, `www.` is dropped before the dot; (28) LB-11, the search runs
+  from the end; (29) LB-5, any consent counts for everything. Since the
+  audit, misreadings: (30) LB-1, a Matrix link of a pooled message still
+  opens in Kyubi; (31) LB-1, a pooled message's links are offered to
+  copy; (32) LB-5, consent for Tor does not cover the proxy; (33) LB-5,
+  consent for Tor wins over a doubtful address; (34) LB-6, with consent
+  for Tor the last one used is marked over Tor; (35) LB-13, the link is
+  copied where the shell cannot tell; (36) LB-13, it is copied for any
+  browser that runs and takes none. Slips: (37) LB-1, `decide` does not
+  read `pooled`; (38) LB-5, what is left behind and the consent change
+  places; (39) LB-8, `may_open` does not read the warning. The specifier
+  tried 22 of the first text's on the first copy: 1 to 6, 8 to 11, 13,
+  14, 16, 17, 19 to 25 and 29, of which 5, 6, 8, 14 and 29 then read
+  otherwise. On the second copy it tried those that touch what changed:
+  2, 5, 6, 8, 14 and 29 to 39. Verus rejected them all, each misreading
+  in a clause or lemma that is not the specification function's own. Of
+  the new ones, 34 rests on one statement, the clause of `decide` for
+  what is marked.
+
+- **Second check**: none yet; an open item of [TODO.md](../TODO.md)
+  ("The property test of which browser a link opens in"), for neither
+  Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: written from D900 and D901 and the interface asked
+  for, and checked against the shell of today,
+  `workspace/link_opener.rs`, which had been read before and asks the
+  core again when the user confirms, with the policy as it is then. That
+  led to the two arguments of `may_open` that say what the panel warned
+  of and what holds now: the interface as asked for would have opened
+  any browser from a panel drawn before the account went over to Tor.
+
+  The verus-auditor (D89; Claude Fable 5.2, 2026-12-25) read the first
+  frozen text (LB-1 to LB-12): nothing wrong, four weaknesses and two
+  doubts. [D902](architecture.md#decision-records) answers them, and
+  settles [Q1190 and Q1191](open-questions.md#for-the-user), which the
+  first text had raised.
+
+  1. WEAK: that a message is pooled (D46) was no input, so nothing kept
+     the core from opening its links. Answer: `Click::pooled`; `decide`
+     refuses every link of such a message, Matrix links too (LB-1).
+  2. WEAK: `own` counted what was set for a space, and reading 3 and
+     "Not proved" said opposite things of it. Answer: `own` is gone. The
+     consent, `links.leave_unasked`, takes its place as `Click::agreed`,
+     resolved like every setting (LB-5).
+  3. WEAK: a choice made under `direct` went on to count after the
+     account moved to Tor, with no warning ever shown (Q1190). Answer: a
+     link leaves something behind unasked only where the consent covers
+     it, by the relation that `may_open` has for a warning. The kind of
+     the rule makes no difference, and a policy that is not known counts
+     as Tor. `may_open` is asked with the consent before a link opens at
+     once, and no longer with what is left behind at that moment, which
+     told it nothing (LB-5, LB-8).
+  4. WEAK: D901's rule for a Tor Browser that already runs was in no
+     specification. Answer: `start` (LB-13).
+  5. DOUBT: a panel that opens links while the connection is not known,
+     against D541, which opens no browser then. Answer: the panel stays;
+     D902 replaces that bullet of D541 for links in messages. EG-9's
+     prose now says that it does not speak of them; its contract is
+     unchanged.
+  6. DOUBT: the core reads the scheme alone, and D901 speaks of an
+     address that begins with `http://` or `https://`. Answer: a duty of
+     the shell, which passes the address the URL library wrote (D902);
+     listed under "Not proved".
+
+  The revised text has not been audited. The component decides when a
+  user leaves Tor, so it belongs on the high-stakes list; the owner has
+  not read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the prover's; and what
+  section 158 lists under "Not proved".
+
+- **Notes**: the first form of `lemma_lb10_one_site_in_every_form` said
+  that of two final dots one stays, for every site. It is false for the
+  site `www`: `www..` without one dot is `www.`, which then loses its
+  `www.`. The clause now speaks of names of more than three bytes. On
+  the copy that lemma went over the resource limit in one of the
+  mutants' runs, so it wants its cases proved apart. `egress` re-exports
+  four words of component 13's specification and one lemma to the crate,
+  under `verus_only`. The first text's
+  `lemma_lb5_nothing_set_elsewhere_leaves_tor` is replaced, with the
+  rule it stated. A proof of LB-1 needs what `spec_link_action`,
+  `local_path` and `confirmable_scheme` say to be exported from
+  `egress::link` as lemmas, since they are closed.
+
+### 2026-12-25, Which browser a link opens in, verified
+
+- **Component and properties**:
+  [158. Which browser a link opens in](verification.md#158-which-browser-a-link-opens-in),
+  in `kyubi-core::link_browser`, against the spec frozen in `9910e21`.
+  Proved: LB-1 to LB-13, each with its second statements. Not proved:
+  none. The entry of the specification is the one above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier; the proof, `claude-opus-5-6`, as the verus-prover, at
+  a reasoning-effort setting of 8. Claude Code harness, subagents in a
+  cloud container. No escalation to the specifier during the proof and
+  no switch of model.
+
+- **Size**: `link_browser.rs` went from 1,290 to 2,074 lines by `wc -l`:
+  the seven bodies, ten private exec functions with their own `ensures`,
+  three private specification functions and 14 private lemmas. In
+  `egress`, four private functions that compare a scheme with a word
+  (`is_file`, `is_ftp`, `is_magnet`, `is_mailto`) became `pub(crate)`,
+  so that they are not written twice; no contract there changed.
+
+- **Effort**: one session of about 50 minutes. Runs of the module in the
+  crate: the first, 61 verified and 2 errors; the second, 63 and 0. Both
+  errors were one missing hint, that a list without its first none is
+  the list (`skip(0)`), where a loop begins (`first_tor`, `find`). The
+  hints were then trimmed by a script on a copy with `egress` cut down
+  to what the module reads, at about 4 s a run: of 162 it took out 42.
+  The solver spends 1.7 s on the module, 8.8 million rlimit units,
+  before the trimming. The whole crate with `--no-cheating` and
+  `--check-toolchain`: 8,908 verified, 0 errors, in 6 min 38 s. Clippy
+  refused one function after a first gate run had passed (8,908
+  verified), so that run was repeated
+  ([check-ledger.md](check-ledger.md)).
+
+- **Exec bugs a failed proof exposed**: none; both failures needed a
+  hint.
+
+- **Second statements**: as in the specification's entry; all proved.
+  `lemma_lb8_at_once_only_by_consent` and `lemma_lb13_by_example` have
+  empty bodies.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specification's entry has it.
+
+- **Second check**: missing; the `TODO.md` item "The property test of
+  which browser a link opens in" stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a `let` chain, which clippy asked for in
+  `decide_web`; one `match` with a guard took its place.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the specification's entry. The prover found no
+  clause that is false or cannot be proved, and changed none. It noticed
+  a gap, for the specifier. D902 was reworded after the freeze: "Don't
+  ask again" *raises* the consent to what the panel warned of, never
+  lowers it, and leaves it alone where Tor Browser was chosen. Step 7 of
+  the caller in section 158 and `lemma_lb5_dont_ask_again` still say
+  that it is *set* to what was warned of, which would lower a consent
+  for Tor to one for the proxy in a panel the user asked for. And which
+  consent to store is now a choice over plain data that no function of
+  the core makes (D15). The owner has not read the component's top-level
+  statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 158 lists under *Not proved*, and
+  which consent "Don't ask again" stores.
+
+- **Notes**: LB-1's comparison with component 13 needed no new lemma in
+  `egress::link`: `lemma_la7_the_answer_is_a_function_of_the_link`,
+  exported already, says in literal terms what the closed functions
+  decide. What the panel lists is proved through `shown_places`, the
+  places its browsers come from: strictly rising places give the order
+  and that each is there once.
+
+### 2026-12-25, Which browser a link opens in, additions of the second audit, not verified
+
+- **Component and properties**:
+  [158. Which browser a link opens in](verification.md#158-which-browser-a-link-opens-in),
+  in `kyubi-core::link_browser`, on top of the proof of the entry above.
+  Attempted: LB-14, new (what "Don't ask again" makes of the consent,
+  `consent_after`); LB-8, `may_open` is told that a message is pooled;
+  LB-6, a general clause for the marked browser outside Tor. Specified
+  and frozen, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (Claude Code harness, a subagent in a cloud
+  container), at a reasoning-effort setting of 8.
+
+- **Size**: `link_browser.rs` went from 2,074 to 2,242 lines by `wc -l`:
+  one public function with a stub body, one argument of `may_open`,
+  which its proved body does not read yet, two specification functions
+  (`spec_consent_after`, `shows`) and two lemmas; the statements of
+  `decide`, `lemma_lb5_dont_ask_again` and the three lemmas of LB-8
+  changed.
+
+- **Effort**: one session. The frozen file: 62 verified and 4 errors:
+  `decide`, `may_open`, `consent_after`, and
+  `lemma_lb10_one_site_in_every_form` (see *Notes*). On a copy outside
+  the repository, with bodies for the first three and one hint in
+  `decide`, all verified at the first run but that lemma of LB-10 (65
+  verified, 1 error, about 90 s a run). The copy is not in the
+  repository, and the prover writes its own.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: LB-14 the clauses of `consent_after`,
+  `lemma_lb14_raised_to_what_was_said`, `lemma_lb14_by_example` and
+  `lemma_lb5_dont_ask_again`; LB-8 the clause `pooled ==> !r`,
+  `lemma_lb8_what_was_offered_opens` without its escape for pooled
+  messages, and two cases of
+  `lemma_lb8_a_change_of_connection_by_example`; LB-6 two clauses of
+  `decide`, for the system's browser and for the first shown.
+
+- **Mutants**: planned for the independent mutation pass (D84), numbered
+  on from the specification's entry. Misreadings, each applied to the
+  specification function and the body together: (40) LB-14, the consent
+  is set to what the panel warned of, so a warning of the proxy lowers
+  one for Tor; (41) LB-14, the choice of Tor Browser raises it too; (42)
+  LB-14, a consent for the proxy is not raised to Tor; (43) LB-14, a
+  panel that warned of nothing takes the consent back; (44) LB-14, any
+  warning raises it to Tor; (45) LB-8, `may_open` opens links of a
+  pooled message; (46) LB-6, the system's browser is passed over; (47)
+  LB-6, outside Tor the last browser shown is marked, not the first.
+  Slips: (48) LB-14, the consent and the warning change places in the
+  comparison; (49) LB-8, the body of `may_open` does not read `pooled`;
+  (50) LB-14, the consent is returned as it was. The specifier tried 40
+  to 49 on the copy, and 50 is the frozen stub. Verus rejected them all,
+  each misreading in a clause or lemma that is not the specification
+  function's own.
+
+- **Second check**: none yet; the open item of [TODO.md](../TODO.md)
+  ("The property test of which browser a link opens in") now covers
+  LB-14, `consent_after` over all 18 cases among it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (D89; Claude Fable 5.2, 2026-12-25)
+  read what `9910e21` changed. Three findings:
+  1. WRONG: step 7 of the caller and `lemma_lb5_dont_ask_again` set the
+     consent to what the panel warned of. D902, as reworded in
+     `838b7cf`, raises it, never lowers it, and leaves it alone where
+     the panel did not warn or Tor Browser was chosen. The auditor's
+     case: a room names another browser, the account is over Tor by now
+     without consent, and in a second room Tor Browser is chosen for the
+     account; the consent set by that would open the first room's links
+     outside Tor unasked. Answer: the core decides it, `consent_after`
+     (LB-14); the lemma is stated through it, and the case is the first
+     of `lemma_lb14_by_example`.
+  2. WEAK: `may_open` was not told that a message is pooled, and the
+     lemma that ties it to `decide` had an escape for that. Answer: the
+     argument `pooled`, the clause `pooled ==> !r`, and no escape.
+  3. WEAK: nothing said that every start of Tor Browser carries
+     `--allow-remote`, without which no later link can be handed over.
+     Answer: step 6 of the caller says it, and "Not proved" lists it as
+     a duty of the shell.
+
+  The prover noted that outside Tor the steps of LB-6 after the last one
+  used had only examples as a second statement. Answer: the two clauses
+  named above.
+
+  Reading 14 of section 158 is new and wants the owner: `agreed` is
+  resolved in the panel's room, so a choice for the account made in a
+  room with a lower consent of its own can lower the account's, against
+  the words of D902. These additions have not been audited, and the
+  owner has not read the component's top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies of `consent_after` and `may_open`, and
+  the proof of `decide`'s new clauses, the prover's; and what section
+  158 lists under "Not proved".
+
+- **Notes**: `lemma_lb10_one_site_in_every_form`, whose text and proof
+  did not change, went over the resource limit in the frozen file and on
+  the copy, there with `--rlimit 60` too, and passed in the runs of the
+  mutants. So its proof is unstable, and wants its cases proved apart.
+  No caller exists yet: `workspace/link_opener.rs` is to call these
+  functions in the same feature.
+
+### 2026-12-25, Which browser a link opens in, additions of the second audit, verified
+
+- **Component and properties**:
+  [158. Which browser a link opens in](verification.md#158-which-browser-a-link-opens-in),
+  in `kyubi-core::link_browser`, against the spec frozen in `d18a077`.
+  Proved: LB-14 (`consent_after` and its lemmas), LB-8 with the argument
+  `pooled` of `may_open`, the two general clauses of LB-6 in `decide`;
+  and LB-10 again, with a proof that is stable. Not proved: none. The
+  entry of the specification is the one above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier; the proof, `claude-opus-5-6`, as the verus-prover, at
+  a reasoning-effort setting of 8. Claude Code harness, subagents in a
+  cloud container. No escalation to the specifier and no switch of
+  model.
+
+- **Size**: `link_browser.rs` went from 2,242 to 2,334 lines by `wc -l`:
+  the body of `consent_after`, one condition in `may_open`, one lemma
+  call in `decide`, and six private lemmas, `lemma_the_first_shown` for
+  LB-6 and five for LB-10.
+
+- **Effort**: one session, Verus in the container. Failed runs of the
+  module: the frozen file, 62 verified and 4 errors, as the entry above
+  says (two bodies not written, one hint missing in `decide`,
+  `lemma_lb10_one_site_in_every_form` over the resource limit at 30
+  million units); and one run with another solver seed (see *Notes*).
+  The first run with the bodies and the split lemma: 70 verified, 0
+  errors. Of the seven hints of that run, tried one at a time on a copy,
+  one was not needed and went; the hints of the second split were not
+  tried. At the end the module in the crate: 72 verified, 0 errors.
+  `--no-cheating` refuses `--verify-module`, so that check ran without a
+  focus on a copy of the crate cut down to this module and what it reads
+  of `egress` and `network`: 303 verified, 0 errors. The whole crate was
+  not run with `--no-cheating`; no other module changed.
+
+- **Exec bugs a failed proof exposed**: none; the two bodies were not
+  written yet.
+
+- **Second statements**: as in the specification's entry; all proved.
+  `lemma_lb14_raised_to_what_was_said` and `lemma_lb14_by_example` have
+  empty bodies.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the entries of the specification have it.
+
+- **Second check**: missing; the `TODO.md` item "The property test of
+  which browser a link opens in" stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: no clause is false or could not be proved, and none
+  was changed. The doc comment of `consent_after` said that `agreed` is
+  resolved in the panel's room; it now says for the account or room that
+  is set, as reading 14 has it since `e277e76`, after the entry above
+  was written. The additions were audited after the proof, on 2026-12-26
+  (`claude-fable-5-2`, as the verus-auditor): none is wrong or weak. The
+  audit found three places where the shell and section 158 differed, and
+  asked whether a warning of an unknown connection should store consent;
+  D904, B1100 and the section's steps 4 and 7 answer them. The owner has
+  not read the component's top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 158 lists under *Not proved*.
+
+- **Notes**: `lemma_lb10_one_site_in_every_form` proved seven cases over
+  one name in one query. With a lemma for each way to write a host, it
+  spends 0.12 to 0.18 million units. The seeds then showed a second
+  unstable proof that no run had failed on: `lemma_lb10_by_example`
+  passed with 0.9 to 1.7 million units and went over a limit of 5 with
+  seed 4. It now compares each pair of hosts by its length or by one
+  byte that differs. The module passes with the seeds 0 to 5 at half the
+  default limit (`-V spinoff-all --rlimit 5`), with no function above
+  1.3 million units ([check-ledger.md](check-ledger.md)). Cargo calls
+  the crate fresh and runs nothing when only the seed changes, so the
+  source has to be touched before each run.
 
 ### 2026-12-25, Member order and filter (a merge sort), verified
 

@@ -32,7 +32,6 @@ kyubi-matrix.workspace = true
 # Pictures resized to the device pixels they cover, and modules'
 # thumbnails decoded, through kyubi's own decoders (D143).
 kyubi-media.workspace = true
-# The browsers of this computer and their start (D900, D901).
 kyubi-platform.workspace = true
 kyubi-settings.workspace = true
 schemars.workspace = true
