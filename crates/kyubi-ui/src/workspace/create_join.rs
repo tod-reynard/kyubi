@@ -9,8 +9,9 @@
 //! of the room tree, for the account the navigator browses, which it names.
 //! It has three pages, each with one field: a new room, a new space, and an
 //! address. `tab` and `shift-tab` go between the pages, `secondary-e` turns a new
-//! room's encryption off and on, `enter` does what the page's button says,
-//! and `escape` closes the dialog. Browsing another account or space closes
+//! room's encryption off and on, `secondary-shift-e` that of its name and
+//! topic where `labs.encrypted_state` offers it (D1093), `enter` does what
+//! the page's button says, and `escape` closes the dialog. Browsing another account or space closes
 //! it too.
 //!
 //! Nothing is sent before `create_join::Submit`. A creation is the actor's
@@ -39,18 +40,27 @@ use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::knocking::Place;
 use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkOutcome, LinkTarget, link_reply};
 use kyubi_matrix::account::new_room::{
-    CreateError, CreateOutcome, CreateRoom, NewRoomKind, create_reply,
+    CreateError, CreateOutcome, CreateRoom, Created, Encrypts, NewRoomKind, create_reply,
 };
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::knocking::{From, Wish};
 use super::staged::InPlace as _;
+use super::status::StatusLine;
 use super::{Workspace, id_draw, move_in};
 use crate::a11y::{self, Pressable as _};
+use crate::features::account_switch;
 use crate::scroll::scrolled;
 use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
+
+/// What the user is told where a new room's encrypted name didn't go out.
+const UNNAMED: &str = "The room was created, but its name could not be sent encrypted, so it \
+                       has none yet. Give it one under Manage.";
+
+/// The setting that offers to encrypt a room's name and topic.
+const ENCRYPTED_STATE: &str = "labs.encrypted_state";
 
 /// The dialog's actions, and the one that opens it.
 pub mod actions {
@@ -72,6 +82,9 @@ pub mod actions {
             PrevPage,
             /// Turn encryption off for the new room, or on again.
             ToggleEncryption,
+            /// Encrypt the new room's name and topic too, or not, where
+            /// `labs.encrypted_state` offers it.
+            ToggleStateEncryption,
             /// Create the room or the space, join the room, or start the
             /// chat: what the page's button says.
             Submit,
@@ -158,6 +171,7 @@ pub(super) enum CreateAct {
     Move(Step),
     Show(Page),
     ToggleEncryption,
+    ToggleStateEncryption,
     Submit,
     Cancel,
 }
@@ -233,6 +247,8 @@ pub(super) struct CreateJoin {
     name: Entity<InputState>,
     address: Entity<InputState>,
     encrypted: bool,
+    /// Whether the user wants the room's name and topic encrypted too.
+    encrypted_state: bool,
     sending: bool,
     problem: Option<Problem>,
     /// The button's word follows the address as it is typed.
@@ -257,6 +273,8 @@ pub struct CreateJoinSnap {
     pub chars: usize,
     /// Whether a new room will be encrypted.
     pub encrypted: bool,
+    /// Whether its name and topic will be too, where that is offered.
+    pub encrypted_state: Option<bool>,
     /// The word on the button.
     pub submit: &'static str,
     /// Whether what was asked is out.
@@ -350,6 +368,7 @@ impl Workspace {
                 name,
                 address,
                 encrypted: true,
+                encrypted_state: false,
                 sending: false,
                 problem: None,
                 _changes: changes,
@@ -413,6 +432,16 @@ impl Workspace {
                 }
                 None
             }
+            CreateAct::ToggleStateEncryption => {
+                let offered = self.offers_encrypted_state(cx).is_some();
+                if let Some(dialog) = self.navigator.create.as_mut()
+                    && offered
+                    && !dialog.sending
+                {
+                    dialog.encrypted_state = !dialog.encrypted_state;
+                }
+                None
+            }
             CreateAct::Show(page) => Some(page),
             CreateAct::Move(step) => {
                 let at = Page::ALL.iter().position(|p| *p == dialog.page);
@@ -445,8 +474,12 @@ impl Workspace {
         let problem = match dialog.page {
             Page::Room | Page::Space if text.is_empty() => Some(Problem::Empty),
             Page::Room => {
-                let encrypted = dialog.encrypted;
-                self.send_create(text, NewRoomKind::Room { encrypted }, window, cx)
+                let encrypts = match (dialog.encrypted, self.offers_encrypted_state(cx)) {
+                    (false, _) => Encrypts::Nothing,
+                    (true, Some(true)) => Encrypts::MessagesAndState,
+                    (true, _) => Encrypts::Messages,
+                };
+                self.send_create(text, NewRoomKind::Room { encrypts }, window, cx)
             }
             Page::Space => self.send_create(text, NewRoomKind::Space, window, cx),
             Page::Address => self.send_address(&text, window, cx),
@@ -479,11 +512,14 @@ impl Workspace {
             let outcome: Option<CreateOutcome> = answer.await.ok();
             let _updated = this.in_place(cx, |this, window, cx| {
                 match outcome {
-                    Some(Ok(room)) => {
+                    Some(Ok(Created { room, named })) => {
                         let space = kind == NewRoomKind::Space;
                         let arriving = Arriving::new(account, room, space);
                         if this.create_done(id, arriving, window, cx) && !space {
                             this.open_room(account, room, OpenKind::Target, window, cx);
+                        }
+                        if !named {
+                            this.status = Some(StatusLine::failed(UNNAMED));
                         }
                     }
                     Some(Err(error)) => this.create_failed(id, Problem::Create(error)),
@@ -621,7 +657,7 @@ impl Workspace {
                 dialog.sending = false;
                 dialog.problem = Some(problem);
             }
-            None => self.status = Some(super::status::StatusLine::failed(problem.text())),
+            None => self.status = Some(StatusLine::failed(problem.text())),
         }
     }
 
@@ -692,8 +728,22 @@ impl Workspace {
             Page::Room | Page::Space => "Name",
             Page::Address => "Address of a room, a space or a person",
         };
-        let encryption =
-            (dialog.page == Page::Room).then(|| self.render_encryption(&base, dialog.encrypted));
+        let encryption = (dialog.page == Page::Room).then(|| {
+            self.render_box(
+                format!("{base}.encrypted"),
+                "Encrypt its messages",
+                dialog.encrypted,
+                Box::new(actions::ToggleEncryption),
+            )
+        });
+        let state_encryption = self.offers_encrypted_state(cx).map(|chosen| {
+            self.render_box(
+                format!("{base}.encrypted_state"),
+                "Encrypt its name and topic too",
+                chosen,
+                Box::new(actions::ToggleStateEncryption),
+            )
+        });
         let notes = self.create_notes(dialog, cx).into_iter().map(|text| {
             div()
                 .text_size(scaled(12.))
@@ -756,6 +806,7 @@ impl Workspace {
             )
             .child(self.add_field(what, "CreateJoinField", dialog.field()))
             .children(encryption)
+            .children(state_encryption)
             .children(notes)
             .children(problem)
             .child(self.render_create_buttons(p, &base, dialog, cx));
@@ -796,25 +847,38 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The box that says whether a new room is encrypted.
-    fn render_encryption(&self, base: &str, encrypted: bool) -> AnyElement {
-        let label = "Encrypt its messages";
+    /// Whether a new room's name and topic are to be encrypted; `None` where
+    /// that isn't offered: on the other pages, in a room whose messages
+    /// aren't, and while the account has `labs.encrypted_state` off.
+    fn offers_encrypted_state(&self, cx: &App) -> Option<bool> {
+        let dialog = self.navigator.create.as_ref()?;
+        let acct = self.accounts.get(dialog.account)?.acct.to_string();
+        let room = dialog.page == Page::Room && dialog.encrypted;
+        let offered = room && account_switch(ENCRYPTED_STATE, &acct, cx);
+        offered.then_some(dialog.encrypted_state)
+    }
+
+    /// A box that says what of a new room is encrypted.
+    fn render_box(
+        &self,
+        id: String,
+        label: &'static str,
+        chosen: bool,
+        action: Box<dyn gpui::Action>,
+    ) -> AnyElement {
         div()
-            .id(SharedString::from(format!("{base}.encrypted")))
+            .id(SharedString::from(id.clone()))
             .role(Role::CheckBox)
             .aria_label(label)
-            .aria_toggled(encrypted.into())
-            .pressable(
-                format!("{base}.encrypted"),
-                a11y::click_handler(None, Box::new(actions::ToggleEncryption)),
-            )
+            .aria_toggled(chosen.into())
+            .pressable(id, a11y::click_handler(None, action))
             .cursor_pointer()
             .flex()
             .flex_row()
             .items_center()
             .gap(scaled(8.))
             .text_size(scaled(12.5))
-            .child(self.tick_mark(encrypted))
+            .child(self.tick_mark(chosen))
             .child(label)
             .into_any_element()
     }
@@ -824,7 +888,12 @@ impl Workspace {
         let mut notes = Vec::new();
         match dialog.page {
             Page::Room => {
-                notes.push(if dialog.encrypted {
+                notes.push(if self.offers_encrypted_state(cx) == Some(true) {
+                    "Only people who are invited can join. The homeservers can't read the \
+                     room's name and topic. They still see its members, who changed what kind \
+                     of thing and when, and its picture. Most other Matrix apps show the room \
+                     without a name, and so does an invitation to it. This can't be undone."
+                } else if dialog.encrypted {
                     "Only people who are invited can join. The room's name is not encrypted: \
                      the members' homeservers can read it. Encryption cannot be turned off \
                      later."
@@ -912,6 +981,7 @@ impl Workspace {
             page: dialog.page.key(),
             chars: dialog.field().read(cx).value().chars().count(),
             encrypted: dialog.page == Page::Room && dialog.encrypted,
+            encrypted_state: self.offers_encrypted_state(cx),
             submit: submit_word(dialog, cx),
             sending: dialog.sending,
             problem: dialog.problem.as_ref().map(Problem::name),

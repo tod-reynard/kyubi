@@ -1102,6 +1102,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "labs.encrypted_state": {
+      "type": "boolean",
+      "title": "Encrypt room names and topics",
+      "description": "Offer to encrypt a room's name, topic and pinned messages as its\nmessages are, when you create a room and in its Manage view\n(MSC4362, an unfinished proposal). It can't be undone for a room, and\nin most other Matrix apps such a room has no name. Off, nothing\noffers it. Rooms that have it already are shown and kept as they are\neither way.",
+      "markdownDescription": "Offer to encrypt a room's name, topic and pinned messages as its\nmessages are, when you create a room and in its Manage view\n(MSC4362, an unfinished proposal). It can't be undone for a room, and\nin most other Matrix apps such a room has no name. Off, nothing\noffers it. Rooms that have it already are shown and kept as they are\neither way.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "mouse.fast_scroll": {
       "type": "integer",
       "minimum": 1,
@@ -3789,6 +3799,22 @@ expression: s
           "markdownDescription": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
           "default": 500,
           "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
+    "labs": {
+      "type": "object",
+      "properties": {
+        "encrypted_state": {
+          "type": "boolean",
+          "title": "Encrypt room names and topics",
+          "description": "Offer to encrypt a room's name, topic and pinned messages as its\nmessages are, when you create a room and in its Manage view\n(MSC4362, an unfinished proposal). It can't be undone for a room, and\nin most other Matrix apps such a room has no name. Off, nothing\noffers it. Rooms that have it already are shown and kept as they are\neither way.",
+          "markdownDescription": "Offer to encrypt a room's name, topic and pinned messages as its\nmessages are, when you create a room and in its Manage view\n(MSC4362, an unfinished proposal). It can't be undone for a room, and\nin most other Matrix apps such a room has no name. Off, nothing\noffers it. Rooms that have it already are shown and kept as they are\neither way.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         }

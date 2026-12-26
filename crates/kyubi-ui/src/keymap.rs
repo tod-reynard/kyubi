@@ -743,6 +743,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                     all("tab", create_join::NextPage, dialog),
                     all("shift-tab", create_join::PrevPage, dialog),
                     all("secondary-e", create_join::ToggleEncryption, dialog),
+                    all(
+                        "secondary-shift-e",
+                        create_join::ToggleStateEncryption,
+                        dialog,
+                    ),
                     all("enter", create_join::Submit, dialog),
                     all("escape", create_join::Cancel, dialog),
                 ]

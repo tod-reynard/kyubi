@@ -1974,6 +1974,21 @@ pub struct Encryption {
     pub send_to: SendTo,
 }
 
+/// # Labs
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "labs", order = 950)]
+pub struct Labs {
+    /// # Encrypt room names and topics
+    /// Offer to encrypt a room's name, topic and pinned messages as its
+    /// messages are, when you create a room and in its Manage view
+    /// (MSC4362, an unfinished proposal). It can't be undone for a room, and
+    /// in most other Matrix apps such a room has no name. Off, nothing
+    /// offers it. Rooms that have it already are shown and kept as they are
+    /// either way.
+    #[setting(max_scope = "account", keywords = ["experiment", "encryption", "state", "name", "topic", "msc4362"])]
+    pub encrypted_state: bool,
+}
+
 /// # Key pool
 /// Reading, with the keys of your other accounts in this profile, messages
 /// an account cannot decrypt itself. Keys never move between accounts.

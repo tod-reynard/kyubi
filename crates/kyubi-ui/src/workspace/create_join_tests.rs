@@ -12,18 +12,22 @@
 use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
+use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::{OpenKind, Region};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkOutcome, LinkTarget};
-use kyubi_matrix::account::new_room::{CreateError, CreateOutcome, NewRoomKind};
+use kyubi_matrix::account::new_room::{CreateError, CreateOutcome, Created, Encrypts, NewRoomKind};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, SpaceTab};
 use kyubi_matrix::storage::AcctId;
+use kyubi_settings::schema::FileFormat;
+use kyubi_settings::store::{AccountInfo, Options, Settings};
 use tokio::sync::oneshot;
 
 use super::create_join::{Arriving, CreateJoinSnap, actions as create};
 use super::view_tests::workspace_of;
 use super::{PanelKind, Workspace};
+use crate::settings::SettingsGlobal;
 use crate::snapshot::ModelSnap;
 
 /// What a fake account was asked that these tests are about, with the
@@ -85,6 +89,15 @@ fn dialog<const N: usize>(
     cx.dispatch_action(create::OpenCreateJoin);
     cx.run_until_parked();
     (workspace, inboxes, cx)
+}
+
+fn room(encrypts: Encrypts) -> NewRoomKind {
+    NewRoomKind::Room { encrypts }
+}
+
+fn made(room: u64, named: bool) -> Created {
+    let room = RoomKey(room);
+    Created { room, named }
 }
 
 /// Takes what the account was asked since the last call.
@@ -211,13 +224,13 @@ fn a_new_room_opens_and_is_shown(cx: &mut TestAppContext) {
         panic!("a creation");
     };
     assert_eq!(name, "Garden");
-    assert_eq!(kind, NewRoomKind::Room { encrypted: true });
+    assert_eq!(kind, room(Encrypts::Messages));
     assert!(snap(&workspace, cx).is_some_and(|s| s.sending));
     // A second `enter` sends nothing while the first is out.
     press(cx, "enter");
     assert!(take(&inbox).is_empty());
 
-    done.send(Ok(RoomKey(77))).expect("the dialog waits");
+    done.send(Ok(made(77, true))).expect("the dialog waits");
     cx.run_until_parked();
     assert_eq!(snap(&workspace, cx), None);
     assert_eq!(open_room(&workspace, cx), Some(RoomKey(77)));
@@ -245,7 +258,7 @@ fn a_new_room_opens_and_is_shown(cx: &mut TestAppContext) {
     press(cx, "enter");
     assert!(matches!(
         take(&inbox).as_slice(),
-        [Asked::Create(_, NewRoomKind::Room { encrypted: false }, _)]
+        [Asked::Create(_, kind, _)] if *kind == room(Encrypts::Nothing)
     ));
     assert!(take(&other).is_empty(), "no other account is asked");
 }
@@ -261,7 +274,7 @@ fn a_new_space_is_browsed(cx: &mut TestAppContext) {
     let Some(Asked::Create(_, NewRoomKind::Space, done)) = take(&inbox).pop() else {
         panic!("a new space");
     };
-    done.send(Ok(RoomKey(90))).expect("the dialog waits");
+    done.send(Ok(made(90, true))).expect("the dialog waits");
     cx.run_until_parked();
     assert_eq!(open_room(&workspace, cx), None);
     workspace.update(cx, |ws, cx| {
@@ -425,7 +438,7 @@ fn a_late_answer_takes_no_focus(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
         assert_eq!(open_room(&workspace, cx), Some(RoomKey(5)));
-        done.send(Ok(RoomKey(77))).expect("still awaited");
+        done.send(Ok(made(77, true))).expect("still awaited");
         cx.run_until_parked();
         assert_eq!(open_room(&workspace, cx), Some(RoomKey(5)));
         assert_eq!(snap(&workspace, cx), None);
@@ -452,7 +465,7 @@ fn the_browsed_account_is_the_one_asked(cx: &mut TestAppContext) {
         panic!("the second account creates it");
     };
     assert!(take(&first).is_empty());
-    done.send(Ok(RoomKey(77))).expect("the dialog waits");
+    done.send(Ok(made(77, true))).expect("the dialog waits");
     cx.run_until_parked();
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
@@ -488,4 +501,68 @@ fn no_account_opens_no_dialog(cx: &mut TestAppContext) {
         assert!(said.is_some_and(|s| s.starts_with("Refused")));
         assert!(ws.layout.root(Region::Centre).is_some());
     });
+}
+
+/// Turns `labs.encrypted_state` on for the first account.
+fn with_labs(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    let dir = std::env::temp_dir().join(format!("kyubi-labs-{}", std::process::id()));
+    let _clean = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the config directory");
+    let on = r#"{ "labs.encrypted_state": true }"#;
+    std::fs::write(dir.join("settings.jsonc"), on).expect("the user file");
+    let mut settings = Settings::load(Options {
+        config: dir.clone(),
+        machine_policy: None,
+        env: kyubi_core::network::EnvFindings {
+            whonix_workstation_file: false,
+            whonix_marker_file: false,
+            tails_version_file: false,
+            tor_socks_vars: false,
+        },
+        new_file_format: FileFormat::Jsonc,
+    })
+    .expect("the settings load")
+    .with_memory_accounts();
+    let _removed = std::fs::remove_dir_all(&dir);
+    let acct = workspace.read_with(cx, |ws, _| ws.accounts.first().map(|m| m.acct.to_string()));
+    settings.set_account(
+        &acct.expect("an account"),
+        AccountInfo {
+            profile: "default".to_owned(),
+            network: NetworkPolicy::Direct,
+        },
+    );
+    cx.update(|_, cx| cx.set_global(SettingsGlobal(settings)));
+}
+
+/// A room's name and topic can be encrypted too where `labs.encrypted_state`
+/// says so, and only with its messages; it is not chosen by itself. Where the
+/// name then didn't go out, the room opens and the user is told (D1093).
+#[gpui::test]
+fn a_new_rooms_name_is_encrypted_when_asked_for(cx: &mut TestAppContext) {
+    let (workspace, [inbox], cx) = dialog(cx);
+    let choice = |cx: &mut VisualTestContext| {
+        let snap = snap(&workspace, cx).expect("the dialog");
+        (snap.encrypted, snap.encrypted_state)
+    };
+    press(cx, "secondary-shift-e");
+    assert_eq!(choice(cx), (true, None), "not offered");
+    with_labs(&workspace, cx);
+    assert_eq!(choice(cx), (true, Some(false)));
+    press(cx, "secondary-shift-e");
+    assert_eq!(choice(cx), (true, Some(true)));
+    press(cx, "secondary-e");
+    assert_eq!(choice(cx), (false, None), "not without its messages");
+    press(cx, "secondary-e");
+    write(&workspace, cx, "Garden");
+    press(cx, "enter");
+    let Some(Asked::Create(_, kind, done)) = take(&inbox).pop() else {
+        panic!("a creation");
+    };
+    assert_eq!(kind, room(Encrypts::MessagesAndState));
+    done.send(Ok(made(77, false))).expect("the dialog waits");
+    cx.run_until_parked();
+    assert_eq!(open_room(&workspace, cx), Some(RoomKey(77)));
+    let told = workspace.read_with(cx, |ws, _| ws.status.clone());
+    assert!(told.is_some_and(|line| line.text().contains("could not be sent encrypted")));
 }

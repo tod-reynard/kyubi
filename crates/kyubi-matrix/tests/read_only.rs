@@ -22,7 +22,7 @@ use kyubi_matrix::account::image_packs::{PackImage, Stated};
 use kyubi_matrix::account::links::LinkCommand;
 use kyubi_matrix::account::members::MembersCommand;
 use kyubi_matrix::account::mentions::DraftText;
-use kyubi_matrix::account::new_room::{CreateRoom, NewRoomKind};
+use kyubi_matrix::account::new_room::{CreateRoom, Encrypts, NewRoomKind};
 use kyubi_matrix::account::pins::PinCommand;
 use kyubi_matrix::account::poll_start::AnswerRef;
 use kyubi_matrix::account::polls::{NewPollKind, PollCommand, PollNames};
@@ -645,7 +645,9 @@ async fn a_new_room_asks_for_the_account() {
         let gate = r.gate(Some(values));
         let room = put!(r, gate, |done| Command::CreateRoom(CreateRoom {
             name: "Tea".to_owned(),
-            kind: NewRoomKind::Room { encrypted: true },
+            kind: NewRoomKind::Room {
+                encrypts: Encrypts::Messages
+            },
             done,
         }));
         let chat = put!(r, gate, |done| Command::Members(

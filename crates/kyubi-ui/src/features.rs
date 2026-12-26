@@ -1110,6 +1110,20 @@ fn unsupported_read(value: Option<&str>) -> UnsupportedRead {
     }
 }
 
+/// Whether the switch `key` is on for account `acct`, at account scope. One
+/// that can't be read is off.
+pub(crate) fn account_switch(key: &str, acct: &str, cx: &App) -> bool {
+    let value = cx.try_global::<SettingsGlobal>().and_then(|settings| {
+        let context = SettingsContext::Account {
+            account: acct,
+            place: Place::Account,
+        };
+        let stack = settings.0.stack(&context).ok()?;
+        stack.get(key).ok()?.value.as_bool()
+    });
+    value == Some(true)
+}
+
 /// What reading `timeline.unsupported_events` for account `acct` gave, at
 /// account scope.
 fn account_unsupported_read(acct: &str, cx: &App) -> UnsupportedRead {

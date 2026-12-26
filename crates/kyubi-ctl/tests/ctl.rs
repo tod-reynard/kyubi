@@ -80,6 +80,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                 page: "room".to_owned(),
                 chars: 6,
                 encrypted: true,
+                encrypted_state: None,
                 submit: "Create room".to_owned(),
                 sending: false,
                 problem: Some("refused".to_owned()),

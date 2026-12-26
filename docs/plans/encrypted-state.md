@@ -41,7 +41,8 @@ People with a client that lacks it see a room named after its members.
 
 ## What is built, in this order
 
-Built so far: reading and sending (2026-12-26).
+Built so far: reading, sending, and the choice for a new room
+(2026-12-26).
 
 1. **Reading**, always on (D1090, D1091). Kyubi asks its homeserver for
    the encrypted state of the rooms that say they have it, since the

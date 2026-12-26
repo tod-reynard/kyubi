@@ -85,6 +85,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("create_join::NextPage", &[]),
     ("create_join::PrevPage", &[]),
     ("create_join::ToggleEncryption", &[]),
+    ("create_join::ToggleStateEncryption", &[]),
     ("create_join::Submit", &[]),
     ("create_join::Cancel", &[]),
     ("leave_room::Confirm", &[]),

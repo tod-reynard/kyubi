@@ -3798,10 +3798,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 .await;
             }
             Command::Reach(command) => actor.reach(command),
-            Command::CreateRoom(command) => {
-                let _busy = actor.busy.raise();
-                new_room::create(&actor.client, &actor.keys, command).await;
-            }
+            Command::CreateRoom(command) => actor.create_room(command),
             Command::ChangeMembership(command) => actor.change_membership(command),
             Command::Knock(command) => actor.knock(command).await,
             Command::MarkRead(command) => actor.mark_read(command),
@@ -4380,6 +4377,22 @@ impl Actor {
         self.tasks.push(tokio::spawn(
             async move {
                 room_membership::run(&client, &keys, command, |room| own.withdrew(room)).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`Command::CreateRoom`], on a task of its own: an encrypted name
+    /// follows the room (D1093).
+    fn create_room(&mut self, command: CreateRoom) {
+        let client = self.client.clone();
+        let keys = self.keys.clone();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                new_room::create(&client, &keys, command).await;
                 drop(busy);
             }
             .in_current_span(),

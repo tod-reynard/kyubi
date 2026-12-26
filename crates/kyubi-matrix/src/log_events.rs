@@ -506,7 +506,8 @@ pub const ACCOUNT_LINK_JOINED: &str = "account.link_joined";
 /// created.
 pub const ACCOUNT_LINK_CHAT_STARTED: &str = "account.link_chat_started";
 /// The user created a room or a space from the navigator (D177); `space`
-/// says which, `outcome` is `created` or why it is not.
+/// says which, `outcome` is `created`, `created_unnamed` where its encrypted
+/// name didn't go out (D1093), or why it is not.
 pub const ACCOUNT_ROOM_CREATED: &str = "account.room_created";
 /// The user answered an invitation, asked to leave a room or withdrew a
 /// request to join (D280); `ask` says which, `outcome` is `joined`, `left`,

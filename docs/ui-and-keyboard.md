@@ -2763,14 +2763,17 @@ last space opens a dialog in place of the tree, for the browsed account,
 which it names. It has three pages, each with one field: a new room, a
 new space, and an address, which is a room's, a space's or a user's, or
 a Matrix link. A new room is encrypted unless that is turned off; the
-dialog says that the name is not. An address goes the way of a link in a
-message (LA-8 to LA-10), and the button says whether it joins or starts
-a chat. Nothing is joined or made before the button is pressed; an alias
-that a joined room claims is looked up first (B263). What was made or
-joined opens, if the dialog still has the keys, and the navigator shows
-it once the account lists it; otherwise the status line says that it is
-there. A failure is told in the dialog, which keeps what was typed.
-Browsing another account or space closes the dialog. Context
+dialog says that the name is not. With `labs.encrypted_state` a second
+box encrypts the name and topic too, and the dialog then says what the
+homeservers still see and that it can't be undone
+([D1093](architecture.md#decision-records)). An address goes the way of
+a link in a message (LA-8 to LA-10), and the button says whether it
+joins or starts a chat. Nothing is joined or made before the button is
+pressed; an alias that a joined room claims is looked up first (B263).
+What was made or joined opens, if the dialog still has the keys, and the
+navigator shows it once the account lists it; otherwise the status line
+says that it is there. A failure is told in the dialog, which keeps what
+was typed. Browsing another account or space closes the dialog. Context
 `NavigatorDialog` in place of `Navigator`, and `CreateJoinField` around
 the field:
 
@@ -2778,6 +2781,7 @@ the field:
 |---|---|---|
 | `tab` / `shift-tab` | next / previous page (`create_join::NextPage`, `PrevPage`; `create_join::ShowPage {page}` names one) | |
 | `secondary-e` | turn a new room's encryption off, or on again (`create_join::ToggleEncryption`) | |
+| `secondary-shift-e` | with `labs.encrypted_state`: encrypt the new room's name and topic too, or not (`create_join::ToggleStateEncryption`) | |
 | `enter` | create, join or start the chat (`create_join::Submit`) | |
 | `escape` | close the dialog; what was sent goes on (`create_join::Cancel`) | |
 

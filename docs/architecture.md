@@ -15463,8 +15463,11 @@ and chose to build all of it, off by default. Plan:
 - **`labs.encrypted_state`**, off by default (D651), shows the choice in
   the dialog for a new room and in Manage. Without it Kyubi still reads,
   and still encrypts in rooms that have it on.
-- **A new room** is created without its name and topic, which follow
-  encrypted once Kyubi sees that the room's state is.
+- **A new room** is created without its name, which follows encrypted.
+  If that fails the room has none, and the user is told to give it one
+  in Manage: the name never goes out in the clear instead, and not later
+  by itself. The choice is not made for the user, and needs encrypted
+  messages.
 - **An existing room** gets the flag beside the algorithm and rotation
   it had, and its present state is sent again, encrypted.
 - **The question** says that it can't be undone, what the homeserver

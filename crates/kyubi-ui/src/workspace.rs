@@ -4434,6 +4434,11 @@ impl Render for Workspace {
                     this.create_step(create_join::CreateAct::ToggleEncryption, w, cx);
                 }),
             )
+            .on_action(cx.listener(
+                |this, _: &create_join::actions::ToggleStateEncryption, w, cx| {
+                    this.create_step(create_join::CreateAct::ToggleStateEncryption, w, cx);
+                },
+            ))
             .on_action(
                 cx.listener(|this, _: &create_join::actions::Submit, w, cx| {
                     this.create_step(create_join::CreateAct::Submit, w, cx);

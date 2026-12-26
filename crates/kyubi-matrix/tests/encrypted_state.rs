@@ -16,6 +16,7 @@ use kyubi_core::encrypted_state::Shown;
 use kyubi_matrix::account::actor::{Command, Options};
 use kyubi_matrix::account::encrypted_state::StateMarks;
 use kyubi_matrix::account::moderation::{Failure, ModerationCommand, stopper};
+use kyubi_matrix::account::new_room::{CreateRoom, Encrypts, NewRoomKind, create_reply};
 use kyubi_matrix::account::room_admin::{EditAnswer, RoomChange, RoomEdit};
 use kyubi_matrix::account::room_info::{RoomDetails, RoomInfoCommand};
 use matrix_sdk::Client;
@@ -709,6 +710,20 @@ async fn a_name_leaves_encrypted_under_the_proposals_own_flag() {
     account
         .until(|account| listed(account) == Some("Garden"))
         .await;
+    can_encrypt(&account).await;
+    let sent = json!({ "event_id": "$sent" });
+    answer_encrypted(&account, ResponseTemplate::new(200).set_body_json(sent)).await;
+    assert_eq!(rename(&account, "Beans").await, EditAnswer::Done);
+    assert_eq!(
+        states_sent(&account).await,
+        ["m.room.encrypted/m.room.name:"]
+    );
+    account.stop().await;
+}
+
+/// Sets the account up to encrypt what it sends: without an identity of its
+/// own it encrypts nothing.
+async fn can_encrypt(account: &Account) {
     for (path, answer) in [
         ("/keys/upload$", json!({ "one_time_key_counts": {} })),
         ("/keys/device_signing/upload$", json!({})),
@@ -722,7 +737,6 @@ async fn a_name_leaves_encrypted_under_the_proposals_own_flag() {
             .mount(account.server.server())
             .await;
     }
-    // Without an identity of its own the account encrypts nothing.
     let encryption = account.client.encryption();
     let made = encryption.bootstrap_cross_signing(None).await;
     made.expect("cross-signing is set up");
@@ -732,15 +746,66 @@ async fn a_name_leaves_encrypted_under_the_proposals_own_flag() {
         .ok(Vec::new())
         .mount()
         .await;
+}
+
+/// How the homeserver answers an encrypted state event.
+async fn answer_encrypted(account: &Account, answer: ResponseTemplate) {
     Mock::given(path_regex(r"/state/m\.room\.encrypted/"))
         .and(method("PUT"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "event_id": "$sent" })))
+        .respond_with(answer)
         .mount(account.server.server())
         .await;
-    assert_eq!(rename(&account, "Beans").await, EditAnswer::Done);
-    assert_eq!(
-        states_sent(&account).await,
-        ["m.room.encrypted/m.room.name:"]
-    );
-    account.stop().await;
+}
+
+/// A room whose state is encrypted from its creation gets its name after it,
+/// encrypted. Where that fails the user is told, and nobody gets the name in
+/// the clear (D1093).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_rooms_name_goes_out_encrypted_or_not_at_all() {
+    let sent = json!({ "event_id": "$sent" });
+    let refusal = json!({ "errcode": "M_FORBIDDEN", "error": "" });
+    for (of, answer, named) in [
+        (
+            "sealed-new",
+            ResponseTemplate::new(200).set_body_json(sent),
+            true,
+        ),
+        (
+            "sealed-new-refused",
+            ResponseTemplate::new(403).set_body_json(refusal),
+            false,
+        ),
+    ] {
+        let server = Server::new(first(false), Vec::new());
+        let session = Session::new();
+        let account = start(of, &server, &[&session]).await;
+        can_encrypt(&account).await;
+        answer_encrypted(&account, answer).await;
+        Mock::given(path_regex("/createRoom$"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "room_id": "!new:hs.test" })),
+            )
+            .expect(1)
+            .mount(account.server.server())
+            .await;
+        let (done, answer) = create_reply();
+        account.command(Command::CreateRoom(CreateRoom {
+            name: "Orchard".to_owned(),
+            kind: NewRoomKind::Room {
+                encrypts: Encrypts::MessagesAndState,
+            },
+            done,
+        }));
+        let made = answer.await.expect("an answer").expect("it is created");
+        assert_eq!(made.named, named);
+        assert_eq!(
+            states_sent(&account).await,
+            ["m.room.encrypted/m.room.name:"]
+        );
+        let requests = account.server.server().received_requests().await;
+        let told = requests.unwrap_or_default().into_iter();
+        let mut told = told.map(|r| String::from_utf8_lossy(&r.body).into_owned());
+        assert!(!told.any(|body| body.contains("Orchard")));
+        account.stop().await;
+    }
 }

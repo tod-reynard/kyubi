@@ -10,19 +10,30 @@
 //! account's own homeserver, on the account's own client, only when the
 //! user presses the dialog's button. The room is invite-only and unlisted,
 //! has no address and invites nobody, and the homeserver chooses its
-//! version. Its name is a state event, which is never encrypted: the
-//! dialog says so. `request` is what is sent.
+//! version. Its name is a state event, which the homeserver can read unless
+//! the user has the room's state encrypted: the dialog says so. `request` is
+//! what is sent.
+//!
+//! A room whose state is encrypted
+//! ([D1093](../../../../docs/architecture.md#decision-records)) is created
+//! without its name, which follows encrypted. It is a room without a name
+//! where that fails, and the user is told: nothing sends the name in the
+//! clear, or later by itself.
 //!
 //! A creation is never sent twice by itself: the SDK does not retry it,
 //! and one that brought no answer is reported as unclear, since the
 //! homeserver may have made the room.
 
+use std::time::Duration;
+
+use matrix_sdk::config::RequestConfig;
 use matrix_sdk::ruma::api::client::room::Visibility;
 use matrix_sdk::ruma::api::client::room::create_room::RoomPowerLevelsContentOverride;
 use matrix_sdk::ruma::api::client::room::create_room::v3::{CreationContent, Request, RoomPreset};
 use matrix_sdk::ruma::api::error::ErrorKind;
-use matrix_sdk::ruma::events::InitialStateEvent;
 use matrix_sdk::ruma::events::room::encryption::RoomEncryptionEventContent;
+use matrix_sdk::ruma::events::room::name::RoomNameEventContent;
+use matrix_sdk::ruma::events::{InitialStateEvent, StateEventType};
 use matrix_sdk::ruma::int;
 use matrix_sdk::ruma::room::RoomType;
 use matrix_sdk::ruma::serde::Raw;
@@ -30,15 +41,31 @@ use matrix_sdk::{Client, Room};
 use tokio::sync::oneshot;
 
 use super::rows::{Keys, RoomKey};
+use super::state_writes::send_state;
 use crate::log_events;
+
+/// How long the name of a new room may take to go out encrypted, with the
+/// SDK's tries after the first.
+const NAME_WAITS: Duration = Duration::from_secs(60);
+
+/// What of a new room is encrypted, from its start and for good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Encrypts {
+    /// Nothing.
+    Nothing,
+    /// Its messages.
+    Messages,
+    /// Its messages, and its name and what else of its state can be (D1093).
+    MessagesAndState,
+}
 
 /// What to create.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NewRoomKind {
     /// A room for messages.
     Room {
-        /// Whether its messages are encrypted from the start.
-        encrypted: bool,
+        /// What of it is encrypted.
+        encrypts: Encrypts,
     },
     /// A space.
     Space,
@@ -116,8 +143,18 @@ impl CreateError {
     }
 }
 
-/// What a creation answers: the room, joined.
-pub type CreateOutcome = Result<RoomKey, CreateError>;
+/// What was created.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Created {
+    /// The room, joined.
+    pub room: RoomKey,
+    /// Whether it has its name: one that was to go out encrypted may not
+    /// have.
+    pub named: bool,
+}
+
+/// What a creation answers.
+pub type CreateOutcome = Result<Created, CreateError>;
 
 /// A channel for a creation's answer.
 pub fn create_reply() -> (
@@ -134,27 +171,33 @@ pub fn create_reply() -> (
 /// clients do not show a space's messages.
 fn request(name: &str, kind: NewRoomKind) -> Result<Request, serde_json::Error> {
     let mut request = Request::new();
-    request.name = Some(name.to_owned());
+    let encrypts = match kind {
+        NewRoomKind::Room { encrypts } => encrypts,
+        NewRoomKind::Space => Encrypts::Nothing,
+    };
+    if encrypts != Encrypts::MessagesAndState {
+        request.name = Some(name.to_owned());
+    }
     request.preset = Some(RoomPreset::PrivateChat);
     request.visibility = Visibility::Private;
-    match kind {
-        NewRoomKind::Room { encrypted: true } => {
-            request.initial_state = vec![
-                InitialStateEvent::with_empty_state_key(
-                    RoomEncryptionEventContent::with_recommended_defaults(),
-                )
-                .to_raw_any(),
-            ];
-        }
-        NewRoomKind::Room { encrypted: false } => {}
-        NewRoomKind::Space => {
-            let mut content = CreationContent::new();
-            content.room_type = Some(RoomType::Space);
-            request.creation_content = Some(Raw::new(&content)?);
-            let mut levels = RoomPowerLevelsContentOverride::new();
-            levels.events_default = Some(int!(100));
-            request.power_level_content_override = Some(Raw::new(&levels)?);
-        }
+    let encryption = RoomEncryptionEventContent::with_recommended_defaults();
+    let encryption = match encrypts {
+        Encrypts::Nothing => None,
+        Encrypts::Messages => Some(encryption),
+        Encrypts::MessagesAndState => Some(encryption.with_encrypted_state()),
+    };
+    let encryption = encryption.map(InitialStateEvent::with_empty_state_key);
+    request.initial_state = encryption
+        .iter()
+        .map(InitialStateEvent::to_raw_any)
+        .collect();
+    if kind == NewRoomKind::Space {
+        let mut content = CreationContent::new();
+        content.room_type = Some(RoomType::Space);
+        request.creation_content = Some(Raw::new(&content)?);
+        let mut levels = RoomPowerLevelsContentOverride::new();
+        levels.events_default = Some(int!(100));
+        request.power_level_content_override = Some(Raw::new(&levels)?);
     }
     Ok(request)
 }
@@ -170,17 +213,51 @@ async fn send(client: &Client, name: &str, kind: NewRoomKind) -> Result<Room, Cr
     })
 }
 
+/// Gives a room whose state is encrypted its name (D1092). Whether it has it.
+async fn send_name(room: &Room, name: &str) -> bool {
+    let Ok(content) = Raw::new(&RoomNameEventContent::new(name.to_owned())) else {
+        return false;
+    };
+    let state = (&StateEventType::RoomName, "");
+    // The same name twice does no harm, unlike a room.
+    let config = RequestConfig::short_retry();
+    let sent = send_state(
+        room,
+        state,
+        content.cast_unchecked(),
+        Some(true),
+        Some(config),
+    );
+    tokio::time::timeout(NAME_WAITS, sent)
+        .await
+        .is_ok_and(|sent| sent.is_ok())
+}
+
 /// Creates what `command` asks for, and answers it.
 pub(super) async fn create(client: &Client, keys: &Keys, command: CreateRoom) {
     let CreateRoom { name, kind, done } = command;
-    let created = send(client, &name, kind).await;
+    let encrypts = Encrypts::MessagesAndState;
+    let created = match send(client, &name, kind).await {
+        Ok(room) => {
+            let apart = kind == NewRoomKind::Room { encrypts };
+            Ok(Created {
+                room: keys.room(room.room_id()),
+                named: !apart || send_name(&room, &name).await,
+            })
+        }
+        Err(error) => Err(error),
+    };
     log_events::ended!(
-        created.is_ok(), info | warn,
+        created.is_ok_and(|made| made.named), info | warn,
         name: log_events::ACCOUNT_ROOM_CREATED,
         space = kind == NewRoomKind::Space,
-        outcome = created.as_ref().map_or_else(|e| e.name(), |_| "created")
+        outcome = match created {
+            Ok(Created { named: true, .. }) => "created",
+            Ok(Created { named: false, .. }) => "created_unnamed",
+            Err(error) => error.name(),
+        }
     );
-    let _gone = done.send(created.map(|room| keys.room(room.room_id())));
+    let _gone = done.send(created);
 }
 
 #[cfg(test)]
@@ -191,7 +268,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::super::rows::Keys;
-    use super::{CreateError, CreateRoom, NewRoomKind, create, create_reply, request};
+    use super::{CreateError, CreateRoom, Encrypts, NewRoomKind, create, create_reply, request};
 
     /// The parts of a request the homeserver reads, as JSON.
     fn sent(kind: NewRoomKind) -> Value {
@@ -232,24 +309,35 @@ mod tests {
         all
     }
 
+    fn room(encrypts: Encrypts) -> NewRoomKind {
+        NewRoomKind::Room { encrypts }
+    }
+
+    /// The name stays out of the request where it is to be encrypted (D1093).
     #[test]
-    fn a_room_is_private_and_encrypted_unless_that_is_turned_off() {
-        assert_eq!(
-            sent(NewRoomKind::Room { encrypted: true }),
-            plain(&json!({ "initial_state": [{
+    fn a_room_is_private_and_encrypted_as_the_user_chose() {
+        let mut content = json!({
+            "algorithm": "m.megolm.v1.aes-sha2",
+            "rotation_period_ms": 604_800_000,
+            "rotation_period_msgs": 100,
+        });
+        let encryption = |content: &Value| {
+            json!([{
                 "type": "m.room.encryption",
                 "state_key": "",
-                "content": {
-                    "algorithm": "m.megolm.v1.aes-sha2",
-                    "rotation_period_ms": 604_800_000,
-                    "rotation_period_msgs": 100,
-                },
-            }] }))
-        );
+                "content": content,
+            }])
+        };
         assert_eq!(
-            sent(NewRoomKind::Room { encrypted: false }),
-            plain(&json!({}))
+            sent(room(Encrypts::Messages)),
+            plain(&json!({ "initial_state": encryption(&content) }))
         );
+        content["io.element.msc4362.encrypt_state_events"] = json!(true);
+        assert_eq!(
+            sent(room(Encrypts::MessagesAndState)),
+            plain(&json!({ "name": null, "initial_state": encryption(&content) }))
+        );
+        assert_eq!(sent(room(Encrypts::Nothing)), plain(&json!({})));
     }
 
     #[test]
