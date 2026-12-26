@@ -673,11 +673,6 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("ok", "boolean")],
     },
     EventDecl {
-        name: PROFILE_ACCOUNTS_MOVED,
-        level: "info",
-        fields: &[("accounts", "number"), ("written", "string")],
-    },
-    EventDecl {
         name: ACCOUNT_REMOVAL_BEGAN,
         level: "info",
         fields: &[("kind", "string"), ("keep_settings", "boolean")],
@@ -715,6 +710,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_RESTORE_LISTED,
         level: "info",
         fields: &[("accounts", "number"), ("starting", "number")],
+    },
+    EventDecl {
+        name: PROFILE_ACCOUNTS_MOVED,
+        level: "info|warn",
+        fields: &[("accounts", "number"), ("written", "string")],
     },
     EventDecl {
         name: PROFILE_STOPPED,

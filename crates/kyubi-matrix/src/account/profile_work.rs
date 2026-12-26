@@ -166,16 +166,22 @@ impl Manager {
                     shared.key_pool.register(acct, &profile, order);
                 }
             }
-            tracing::info!(
-                name: log_events::PROFILE_ACCOUNTS_MOVED,
-                accounts,
-                written = written.name()
-            );
             if written == Written::Yes {
+                tracing::info!(
+                    name: log_events::PROFILE_ACCOUNTS_MOVED,
+                    accounts,
+                    written = written.name()
+                );
                 // A set-aside copy of the windows' layouts names the old
                 // profile, and may name the accounts' rooms under it.
                 windows.push(Op::ClearRejected);
                 windows.drain(&shared.book);
+            } else {
+                tracing::warn!(
+                    name: log_events::PROFILE_ACCOUNTS_MOVED,
+                    accounts,
+                    written = written.name()
+                );
             }
             let _heard = tx.send(written);
         });
