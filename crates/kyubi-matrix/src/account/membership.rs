@@ -709,15 +709,34 @@ async fn accept(client: &Client, room: &Room) -> MembershipOutcome {
     }
 }
 
+/// Whether the user confirmed an ask, and how it is then carried out.
+enum Confirmed {
+    /// The user has not been asked.
+    No,
+    /// At once.
+    Yes,
+    /// The leave of one room of a list, in the account's turn.
+    InTurn(Stop),
+}
+
 /// Carries out one ask.
 async fn change(
     client: &Client,
     keys: &Keys,
     key: RoomKey,
     ask: MembershipAsk,
-    confirmed: bool,
+    confirmed: Confirmed,
     reason: Option<&Reason>,
 ) -> MembershipOutcome {
+    let confirmed = match confirmed {
+        Confirmed::InTurn(stop) => {
+            return leave_in_turn(client, keys, key, reason, &stop)
+                .await
+                .map(|()| MembershipChange::Left);
+        }
+        Confirmed::Yes => true,
+        Confirmed::No => false,
+    };
     let sdk_room = room_of(client, keys, key);
     let answer = answer(sdk_room.as_ref(), key, ask, confirmed);
     match (answer, sdk_room) {
@@ -753,15 +772,12 @@ pub async fn run(client: &Client, keys: &Keys, command: ChangeMembership) {
         stop,
         done,
     } = command;
-    let reason = reason.as_ref();
-    let outcome = match stop {
-        Some(stop) if confirmed && ask == MembershipAsk::Leave => {
-            leave_in_turn(client, keys, room, reason, &stop)
-                .await
-                .map(|()| MembershipChange::Left)
-        }
-        _ => change(client, keys, room, ask, confirmed, reason).await,
+    let confirmed = match stop {
+        Some(stop) if confirmed && ask == MembershipAsk::Leave => Confirmed::InTurn(stop),
+        _ if confirmed => Confirmed::Yes,
+        _ => Confirmed::No,
     };
+    let outcome = change(client, keys, room, ask, confirmed, reason.as_ref()).await;
     tracing::info!(
         name: log_events::ACCOUNT_MEMBERSHIP_CHANGED,
         ask = ask.name(),

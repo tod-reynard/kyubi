@@ -1266,9 +1266,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::membership_actions as room;
         const PAGE: &str = "Invitation && !Input";
         use crate::workspace::room_commands_actions as rooms;
+        use crate::workspace::tasks_actions as tasks;
         const ASKING: &str = "LeavingRoom && !Input";
         const ROOMS: &str = "RoomsQuestion && !Input";
-        use crate::workspace::tasks_actions as tasks;
         rows.extend([NAV, PAGE].into_iter().flat_map(|at| {
             [
                 vim("space i a", room::AcceptInvitation, at),
