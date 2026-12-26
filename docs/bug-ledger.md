@@ -10529,6 +10529,32 @@ found is answered under I or V, which would have come before it.
   and after it had ended.
 - **Fixed by**: this entry's commit.
 
+### B843. 2026-12-26, a click on the taskbar unmaximizes any program's window
+
+- **Found by**: the owner using the app, and then another program.
+- **Where**: `kyubi-platform`'s `taskbar.rs`, unverified shell.
+- **What goes wrong**: to take the light off its taskbar button when a
+  flash ended (B842), kyubi told the taskbar through
+  `ITaskbarList::ActivateTab` that its own button was the active one,
+  and then that the front window's was. Explorer does not forget such a
+  word. From the first flash that ended, a click on the button of the
+  maximized window in front gave it its smaller size instead of
+  minimizing it, whichever program it belonged to, until Explorer was
+  restarted.
+- **Since**: 92d1cc8af.
+- **Would have caught it first**: the same tests on every OS
+  ([O](#checks-the-entries-call-for)), with a second program's window on
+  the real desktop that must answer clicks on its button in the same way
+  before and after each of kyubi's actions. It does not exist.
+- **Regression test**: none runs. `clippy.toml` forbids the call. On a
+  CI machine with Windows Server 2025, a script made the calls and
+  clicked the button of another program's maximized window: it was
+  minimized each time until the two `ActivateTab` calls and restored
+  each time after them, and `FlashWindowEx` with `FLASHW_STOP` alone
+  changed nothing.
+- **Fixed by**: this entry's commit, which makes the call no more. The
+  button may stay lit after a flash, as in B842, until kyubi is opened.
+
 ### B880. 2026-12-23, a key file with a passphrase given up stays for good
 
 - **Found by**: the shell-reviewer (Claude Opus 5.6), reading the
