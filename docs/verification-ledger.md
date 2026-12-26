@@ -66338,3 +66338,69 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   settings leave the list to their profiles. A `z3` that a killed run
   leaves behind goes on by itself, and some of them never end: kill them
   too.
+
+### 2026-12-26, The row of a space in the navigator, verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-8 and NL-9, new, for [D454](architecture.md#decision-records):
+  `space_row` in `kyubi-core::levels`, with its types. Proved: both. Not
+  proved: none. NL-1 to NL-7 are unchanged. Frozen in the commit "Freeze
+  the spec of a space's row and its own messages", audited, and frozen
+  again in "Take a space's level and who wrote its message into the spec
+  of its row".
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, the body and the proof,
+  `claude-opus-5-6` (Claude Code harness, cloud container, at a
+  reasoning-effort setting of 8), in the session that wrote D454 and the
+  shell. No verus-specifier and no verus-prover took part, so one author
+  wrote design, specification, body and proof. The audit,
+  `claude-fable-5-2` as the verus-auditor.
+
+- **Size**: 136 lines added to the module and 1 removed, documentation,
+  contract, body, proof and one lemma together (`git diff --numstat`).
+
+- **Effort**: one proof attempt. CI run 51961766130 (`check-verus`)
+  verified the crate at the first try: 9,819 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of `space_row` and
+  `lemma_nl8_a_folded_space_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. (1) NL-8, an unfolded row with the marks of what is under it; (2)
+  NL-8, a folded row without the space's own; (3) NL-8, the space's
+  badge before its level; (4) NL-9, the words while only something under
+  the space is unread; (5) NL-9, the words for a join; (6) NL-9, the
+  words in rows that show none.
+
+- **Second check**: missing. `TODO.md`'s "The test of a space's row"
+  holds it, for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the `verus-auditor`, a subagent, on 2026-12-26, on
+  the first freeze. It found that the caller had to apply the space's
+  level, tell a message from a join and ask only in rows that show
+  messages, all of which are inputs now; that a message waiting for its
+  key leaves older words beside its dot, now under "not proved"; and
+  that the section did not say what `quiet` does, that subspaces count
+  among what is under a space, and that only the number of a space under
+  itself is counted once. The revised specification was not audited
+  again. The owner has not read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 117 lists for NL-8 and NL-9.
+
+- **Notes**: none.
