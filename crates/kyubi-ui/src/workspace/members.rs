@@ -109,7 +109,7 @@ use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::palette::fold;
 use crate::snapshot::{ChatAskSnap, MemberSnap, ModelSnap};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, row_height, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, spaced};
 
 /// The view name in accessibility IDs, and its key context.
 pub(super) const MEMBERS_VIEW: &str = "members";
@@ -484,9 +484,7 @@ const fn role_heading(role: MemberRole) -> &'static str {
 }
 
 /// How high one line of a members list is, in design pixels.
-fn member_line() -> f32 {
-    row_height(38., 30.)
-}
+const MEMBER_LINE: f32 = 38.;
 
 impl Default for PanelState {
     fn default() -> Self {
@@ -1790,7 +1788,7 @@ impl Workspace {
     fn role_line(&self, role: MemberRole, count: usize) -> AnyElement {
         div()
             .w_full()
-            .h(scaled(member_line()))
+            .h(scaled(MEMBER_LINE))
             .px(scaled(12.))
             .pb(spaced(3.))
             .flex()
@@ -1902,7 +1900,7 @@ impl Workspace {
             .menu_of(Subject::Member { panel, member: key })
             .tooltip(id_tip(tooltip, &[member.user_id.as_str()]))
             .cursor_pointer()
-            .h(scaled(member_line()))
+            .h(scaled(MEMBER_LINE))
             .mx(scaled(6.))
             .px(scaled(6.))
             .flex()
