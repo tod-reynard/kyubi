@@ -131,6 +131,25 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
                 .attr_opt("place", place),
         );
     }
+    if let Some(question) = &snapshot.knock {
+        window = window.child(
+            Node::new("dialog", "ask to join")
+                .attr("panel", question.panel.to_string())
+                .attr("named", question.named.to_string())
+                .attr("sending", question.sending.to_string())
+                .attr("reason", format!("{} chars", question.reason_chars)),
+        );
+    }
+    for list in &snapshot.requests {
+        let mut node = Node::new("list", "asking to join")
+            .attr("account", list.account.clone())
+            .attr("room", list.room.clone())
+            .attr("total", list.total.to_string());
+        for person in &list.people {
+            node = node.child(Node::new("listitem", person.clone()));
+        }
+        window = window.child(node);
+    }
     if let Some(question) = &snapshot.acting {
         let mut node = Node::new("alertdialog", question.act.clone())
             .attr("panel", question.panel.to_string())
@@ -872,11 +891,14 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
         PanelModel::Search {
             account,
             account_label: _,
+            scope,
+            left_out,
             room,
             room_name: _,
             query,
             state,
             found,
+            exact,
             looked,
             unreadable,
             older,
@@ -885,10 +907,13 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
+                .attr("scope", scope.clone())
+                .attr("left_out", left_out.to_string())
                 .attr_opt("room", room.clone())
                 .attr("query", query.clone())
                 .attr("state", state.clone())
                 .attr("found", found.to_string())
+                .flag("exact", *exact)
                 .attr("looked", looked.to_string())
                 .attr("unreadable", unreadable.to_string())
                 .attr("older", older.clone())
@@ -897,6 +922,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 let mut item = Node::new("listitem", result.reference.clone())
                     .with_ref(result.reference.clone())
                     .attr("room", result.room.clone())
+                    .attr("accounts", result.accounts.join(","))
+                    .attr("opens_as", result.opens_as.clone())
                     .attr_opt("sender", result.sender.clone())
                     .attr("time", result.time.to_string())
                     .attr_opt("has", result.has.clone())

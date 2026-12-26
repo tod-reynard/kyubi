@@ -346,7 +346,7 @@ impl Workspace {
     /// The colour seed of `room`, as `account` lists it.
     pub(super) fn room_seed(&self, account: usize, room: RoomKey) -> Option<u64> {
         let model = self.accounts.get(account)?;
-        Self::timeline_entry(model, room).map(|entry| entry.face.seed)
+        model.room_face(room).map(|face| face.seed)
     }
 
     /// The identity colour `element` takes from `room`, as `account` lists

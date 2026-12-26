@@ -19,6 +19,8 @@ mod gui;
 mod inventory;
 #[path = "../keyring.rs"]
 mod keyring;
+#[path = "../knocking.rs"]
+mod knocking;
 #[path = "../leak.rs"]
 mod leak;
 #[path = "../membership.rs"]
