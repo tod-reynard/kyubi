@@ -174,10 +174,11 @@ async fn send(client: &Client, name: &str, kind: NewRoomKind) -> Result<Room, Cr
 pub(super) async fn create(client: &Client, keys: &Keys, command: CreateRoom) {
     let CreateRoom { name, kind, done } = command;
     let created = send(client, &name, kind).await;
-    tracing::info!(
+    log_events::ended!(
+        created.is_ok(), info | warn,
         name: log_events::ACCOUNT_ROOM_CREATED,
         space = kind == NewRoomKind::Space,
-        outcome = created.as_ref().map_or_else(|e| e.name(), |_| "created"),
+        outcome = created.as_ref().map_or_else(|e| e.name(), |_| "created")
     );
     let _gone = done.send(created.map(|room| keys.room(room.room_id())));
 }
