@@ -54809,6 +54809,64 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: for the prover: the lemma of NL-9 needs an induction over
   the messages, with `drop_last` and the filter of a `push`.
 
+### 2026-12-26, Messages to everyone in a room, verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-8 and NL-9, in `kyubi-core::levels::everyone`, against the spec
+  frozen in the entry above. Proved: the whole contracts of the three
+  exec functions and the three lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its audit, as in the entry
+  above. The proof: `claude-opus-5-6`, in the verus-prover's role, by
+  the session that wrote the specification and builds the setting, at a
+  reasoning-effort setting of 8. Specifier and prover are one here.
+
+- **Size**: three exec bodies of 13 lines without a proof hint, an
+  induction of 14 lines for `lemma_nl9_the_number_is_of_the_messages`,
+  and one new private lemma, `lemma_nl9_within`.
+
+- **Effort**: one session. 10 of the module verified by itself, with 0
+  errors, in about two minutes, the dependencies' build included.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: all that the entry above plans were run, and one more:
+  `counted_for_everyone` without asking whether matrix-sdk had counted
+  the message. The wrong rules were put into the body and the
+  specification function together, the two slips into the body alone,
+  and those in different functions shared a run. Verus rejected every
+  one, by a literal clause of the function; `weigh`'s wrong settings
+  also by the lemma of NL-8 in values, and the one more also by both
+  lemmas of NL-9. None survived.
+
+- **Second check**: missing, as in the entry above. Beside it, a test of
+  `kyubi-matrix` compares the counted messages with matrix-sdk's own
+  number, message by message.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement changed with the proof.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 117's *Not proved* lists.
+
+- **Notes**: `filter` is not unfolded by default: the induction needs
+  `reveal(Seq::filter)`.
+
 ### 2026-12-23, The inbox's look under notification levels, verified
 
 - **Component and properties**:

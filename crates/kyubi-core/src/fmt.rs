@@ -8981,6 +8981,7 @@ debug_variants!(crate::levels::LevelFrom {
     Direct,
     Outer
 });
+debug_variants!(crate::levels::everyone::RoomMentions { Mention, Ordinary });
 debug_variants!(crate::levels::Matched {
     Nothing,
     Ordinary,

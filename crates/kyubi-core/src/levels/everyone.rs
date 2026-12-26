@@ -119,7 +119,17 @@ pub fn weigh(setting: RoomMentions, to_everyone: bool, all: Verdict, without: Ve
         // it than of an ordinary message.
         w.everyone <==> to_everyone && !(without.matched is Loud) && !without.highlight,
 {
-    Weight { verdict: all, without: false, everyone: false }
+    let other = to_everyone && matches!(setting, RoomMentions::Ordinary);
+    let stands_out = matches!(without.matched, Matched::Loud) || without.highlight;
+    Weight {
+        verdict: if other {
+            without
+        } else {
+            all
+        },
+        without: other,
+        everyone: to_everyone && !stands_out,
+    }
 }
 
 /// Decides whether a message is one of those matrix-sdk counts as a mention
@@ -135,7 +145,7 @@ pub fn counted_for_everyone(counted: bool, to_everyone: bool, without: Verdict) 
         alone == spec_counted_for_everyone(counted, to_everyone, without),
         alone <==> counted && to_everyone && !without.highlight,
 {
-    counted
+    counted && to_everyone && !without.highlight
 }
 
 /// Decides how many mentions of a room count as such, for its number, its
@@ -154,7 +164,10 @@ pub fn own_mentions(setting: RoomMentions, mentions: u64, everyone: u64) -> (own
         setting is Ordinary && everyone <= mentions ==> own + everyone == mentions,
         setting is Ordinary && everyone >= mentions ==> own == 0,
 {
-    mentions
+    match setting {
+        RoomMentions::Mention => mentions,
+        RoomMentions::Ordinary => mentions.saturating_sub(everyone),
+    }
 }
 
 /// NL-8 in values: a message with `@room` alone, one with a keyword as well,
@@ -264,7 +277,33 @@ pub proof fn lemma_nl9_the_number_is_of_the_messages(setting: RoomMentions, aske
         spec_to_everyone(asked) <= spec_highlights(asked) <= u64::MAX,
         spec_own_mentions(setting, spec_highlights(asked) as u64, spec_to_everyone(asked) as u64)
             == spec_standing(setting, asked),
+    decreases asked.len(),
 {
+    reveal(Seq::filter);
+    if asked.len() > 0 {
+        let before = asked.drop_last();
+        assert forall|i: int|
+            0 <= i < before.len() && (#[trigger] before[i]).0
+                && before[i].2.highlight implies before[i].1.highlight by {
+            assert(before[i] == asked[i]);
+        }
+        assert(asked.last() == asked[asked.len() - 1]);
+        lemma_nl9_the_number_is_of_the_messages(setting, before);
+        lemma_nl9_within(before);
+    }
+    lemma_nl9_within(asked);
+}
+
+/// The messages that highlight are no more than there are.
+proof fn lemma_nl9_within(asked: Seq<Asked>)
+    ensures
+        spec_highlights(asked) <= asked.len(),
+    decreases asked.len(),
+{
+    reveal(Seq::filter);
+    if asked.len() > 0 {
+        lemma_nl9_within(asked.drop_last());
+    }
 }
 
 } // verus!
