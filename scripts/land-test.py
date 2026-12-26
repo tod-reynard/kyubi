@@ -452,7 +452,8 @@ def test_batch() -> None:
 
 
 def test_place() -> None:
-    """A request that is replaced while it waits keeps its place."""
+    """A request that is replaced while it waits keeps its place, and so does
+    one whose script stopped at a conflict with master (D797)."""
     with sandbox() as box:
         def line() -> list[str]:
             land.ROOT = box.clone
@@ -482,6 +483,30 @@ def test_place() -> None:
         land_together.fetch()
         again("t3/two")
         expect("and so does the next feature of a branch that landed one", line(), ["t3/one", "t3/two"])
+
+
+    # A conflict with master ends the script, and its place is kept (D797).
+    with sandbox() as box:
+        box.commit("mine", a="mine\n")
+        box.move_master(a="theirs\n")
+        status, report = box.land()
+        expect("a conflict with master leaves the request, and says so",
+               (status, box.waiting(), "takes its place in the line" in report), (2, ["t3/work"], True))
+        box.ask("later", d="d\n")
+        box.git("reset", "-q", "--hard", "origin/master")
+        box.commit("mine, refitted", b="b\n")
+        box.conclusion = ""
+        orders = []
+
+        def look() -> None:
+            land_together.fetch()
+            orders.append([r.ref.removeprefix(land_together.REQUESTS) for r in land_together.requests()])
+            box.conclusion = "success"
+
+        box.on_wait = look
+        status, _ = box.land()
+        expect("the refitted feature stands where the first one did, and lands", (status, orders[:1]),
+               (0, [["t3/work", "t3/later"]]))
 
 
 def test_unblocks() -> None:
@@ -705,7 +730,8 @@ def test_batch_of_others() -> None:
         expect("a withdrawn culprit leaves the others in one run", (status, sizes, box.waiting()),
                (0, [4, 3], ["t3/four", "t3/three"]))
 
-    # A conflict that turns up after a batch failed takes the request back.
+    # A conflict that turns up after a batch failed ends the script and leaves
+    # the request, for the refitted one to take its place (D797).
     with sandbox() as box:
         box.commit("mine", b="b\n")
         box.ask("two", c="c\n")
@@ -719,8 +745,8 @@ def test_batch_of_others() -> None:
 
         box.bad = bad
         status, _ = box.land()
-        expect("a feature that conflicts after its batch failed waits no longer", (status, box.waiting()),
-               (2, ["t3/two"]))
+        expect("a feature that conflicts after its batch failed keeps its request", (status, box.waiting()),
+               (2, ["t3/two", "t3/work"]))
 
     # A withdrawn landing leaves the run, and its script stops.
     with sandbox() as box:

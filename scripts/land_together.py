@@ -16,7 +16,9 @@ the machine that started it is gone. When a batch fails, at most half of it
 goes into the next run, until the one that fails is alone; that one's script
 ends with CI's failure and the rest land. `--withdraw` takes a request back,
 out of a run too. A landing whose script was cut off goes on when it is
-started again, if neither the branch nor the message changed.
+started again, if neither the branch nor the message changed. One that stops
+at a conflict with master leaves its request, whose place the refitted one takes
+(D797).
 
 A machine that may push but not delete branches leaves its request, like the
 lock, to landing-lock.yml, which runs `land.py --free` on GitHub (D142).
@@ -570,6 +572,12 @@ def land_feature(args: argparse.Namespace) -> int:
         # interrupted, which takes this feature out of the run.
         if isinstance(stop, KeyboardInterrupt):
             give_up(own)
+        elif isinstance(stop, land.Conflict):
+            # The refitted feature takes this request's place (D797).
+            name = own.ref.removeprefix(REQUESTS)
+            land.say("the request stays, and what "
+                     + ("this branch" if branch else f"a branch called {name}")
+                     + " asks to land next takes its place in the line; `just land --withdraw` gives it up")
         elif alone or run is None:
             withdraw(own)
             # A run that failed goes on for its other jobs' results until

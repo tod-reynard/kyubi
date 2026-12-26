@@ -3918,7 +3918,9 @@ frozen spec aside.
    ends it here. The landing is announced as a request, the branch
    `land/<branch>`: a commit on HEAD with the landing's message and no
    files, so that no workflow runs for it. A request that replaces one
-   of its branch that still waits keeps that one's place in the line.
+   of its branch that still waits keeps that one's place in the line. A
+   script that stops at a conflict with master leaves its request, so
+   the refitted feature stands where the first one did (D797).
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist, with a commit on top for each other
    request that waits and merges, the oldest first, twelve at most

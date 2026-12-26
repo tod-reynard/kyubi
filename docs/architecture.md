@@ -13672,6 +13672,32 @@ who may write. Zed and VS Code use such a socket besides, to hand a file
 to the window that is open; kyubi's own hand-over of links comes with
 their registration.
 
+### D797. A landing that has to be refitted keeps its place in the line (proposed)
+
+It amends [D220](#decision-records). A request that is replaced while it
+waits leaves its place to the new one, but a script that met a conflict
+with master took its request back before it stopped, so the refitted
+feature was asked for as a new one. On 2026-12-26 two features went from
+about the 28th place to the end of a line of 50 that way, one of them
+for a clash in the bug ledger alone. With twelve features a run, most
+landings clash with something that waits, and a large feature might
+never come to the front.
+
+- **The request stays.** A script that stops at a conflict with master
+  leaves its request on origin. The next one of the same branch takes
+  its place, as any that replaces another does.
+- **Nothing else takes it along.** What conflicts with master is in no
+  run, so the old text cannot land beside the refitted one. If master
+  changes so that it merges again, it lands as it was asked for.
+- **No time limit.** A request whose script died has always stayed too,
+  and one that conflicts costs the others one merge for each new master.
+  `just land --withdraw` gives a place up.
+- **What failed alone still goes to the end**, since its feature was at
+  fault.
+
+Rejected: writing the first request's time somewhere else and carrying
+it along for two hours. The request is that record already.
+
 ### D800. Kyubi comes as an installer for Windows and an AppImage for Linux (accepted for the kinds, D826; the tools and details proposed)
 
 The owner chose on 2026-12-23 that a first release is usable and
