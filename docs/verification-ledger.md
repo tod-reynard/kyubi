@@ -37615,6 +37615,109 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: all of OL-1 to OL-8, until the proof; and what
   section 184 lists under *Not proved*.
 
+### 2026-12-26, A message on one line, verified
+
+- **Component and properties**:
+  [184. A message on one line](verification.md#184-a-message-on-one-line),
+  OL-1 to OL-8 of [D696](architecture.md#decision-records), as frozen in
+  the entry before: `rich_line`, the three readers of `RichLine`, the
+  private functions and all 22 lemmas. No specification function,
+  `requires` or `ensures` changed, compared item by item with the frozen
+  text.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, with the audit and the amendment, as the entry before
+  says. The proof, `claude-opus-5-6`, as the verus-prover, a subagent of
+  the session that writes D696 (Claude Code harness, cloud container),
+  at a reasoning-effort setting of 8. No escalation to the specifier and
+  no switch of model.
+
+- **Size**: the module has 5,473 lines, comments included, where the
+  frozen text had 2,094. New are 34 specification functions, 73 lemmas
+  and eight exec functions, seven of them methods of a private struct
+  (below).
+
+- **Effort**: one session. The module ran by itself on CI nine times,
+  and once more to drop hints. The runs, with the cause of each failure:
+
+  1. 114 verified, 7 errors. `first_line`'s invariant did not name the
+     parameter that a variable of the same name shadowed;
+     `lemma_most_is` lacked its base case; the loop of `rich_line`, with
+     every kind of token in one body, ran out of its resource limit, and
+     so did four worked examples that unfolded the whole walk at once.
+  2. 119 verified, 11 errors, all in the examples: nothing unfolded the
+     walk before the first token.
+  3. 130 verified, 0 errors, with one example at 97 % of its limit.
+  4. A script then took out hint assertions by halves, function by
+     function, in 18 rounds on CI: 209 of 245 were not needed. The crate
+     passed the gate with all of them still in.
+  5. 131 verified, 1 error: an example that no edit had touched ran out
+     of its resource limit.
+  6. The same, with another example.
+  7. 132 verified, 0 errors, with `spec_line` hidden in the examples.
+  8. 134 verified, 0 errors, with a lemma for each step of an example's
+     walk.
+  9. Four more seeds of the solver: under two of them the longest
+     example ran out. It is now in three parts.
+  10. Six seeds: 136 verified, 0 errors under each. The heaviest,
+      `lemma_start_placed`, took 6 to 19 million of its 30 million
+      units.
+
+  The whole crate with `--no-cheating` and `--check-toolchain`, by
+  `check-verus` on the same code: 10,169 verified, 0 errors. The API
+  scan: 0 findings. No resource limit was raised.
+
+  How it is proved: a private ghost walk takes one token after another
+  as the body does, and `lemma_walk` proves by induction that what it
+  holds is what the specification says of that position. The body is
+  tied to the walk alone, and the second statements to the specification
+  alone.
+
+- **What changed in the body**: `rich_line`'s loop is now a private
+  struct, `Pass`, with a method for each kind of token, since one body
+  for all of them did not fit the resource limit. The proof shows that
+  it answers what the specification says, as the frozen body was meant
+  to; that the two bodies agree was read and not proved.
+
+- **Exec bugs a failed proof exposed**: none. No failed run showed a
+  wrong answer, and no statement turned out false.
+
+- **Second statements**: as listed in the component's section, all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  entry before. Its slips name the frozen body: `last_spoiler`, `blank`
+  and `cut` are now set in `Pass::place`, `frame.out` in `Pass::close`
+  and `summed` in `Pass::enter`.
+
+- **Second check**: missing; the `TODO.md` item "The property test of a
+  message on one line".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the audit in the entry before. The prover
+  found no gap. The owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 184 names under "Not proved".
+
+- **Notes**: a worked example over a step function was the least steady
+  part of the proof. What steadied it: the recursive walk hidden
+  (`hide`), one lemma that takes a single step from one written-out
+  state to the next, and no more than some ten steps in one lemma. Edits
+  elsewhere in the module moved the cost of an untouched example from 9
+  to over 30 million units before that.
+
 ### 2026-12-19, Account state (a stop keeps a pause, a Tor outage ends in a start), verified
 
 - **Component and properties**:
