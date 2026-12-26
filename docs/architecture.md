@@ -9425,7 +9425,7 @@ notification and were not in the inbox (B376).
   leaves that off (D175), since it asks in rooms that missed nothing
   too.
 
-### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed)
+### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed; that the log's button carries no count superseded by D814 on 2026-12-26)
 
 The owner asked for both on 2026-12-23: a click on the inbox in the
 status bar shows the inbox, also where the bottom dock shows something
@@ -13036,6 +13036,32 @@ either, since only Vim's keys reached the log.
 - **The tooltip of a button that shows a view** has the toggle's key, or
   while the view is not shown the key that opens it.
 - **A test reads the sources**: every icon names its colour.
+
+### D814. The log's button counts the warnings and errors nobody has seen (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for a badge on the log's button, "for
+warnings and above". It supersedes D436's "It carries no count".
+
+- **What counts**: every record of level `warn` or `error` that the log
+  keeps, Kyubi's own and the libraries', of every profile, since the log
+  was last on screen. The count goes on from the start of the run, so
+  what went wrong before the window opened is in it.
+- **What clears it**: a log panel on screen, in any window. While one
+  is, there is no badge. What the panel's filter leaves out counts as
+  seen too (**proposed**).
+- **An error is louder than a warning.** With warnings alone the badge
+  is as quiet as the inbox's. With an error among them it is in the
+  danger colour and has an exclamation mark before the number, so that
+  nobody needs the colour to tell (**proposed**). The number is that of
+  both together.
+- **The button says it in words** to a screen reader and in its tooltip:
+  how many errors, and how many warnings.
+- **It costs nothing at rest.** The log wakes the windows when it stores
+  a warning or an error, at most four times a second, and nothing asks
+  it in between.
+- **The core decides** what counts, what is unseen and how loud the
+  badge is (`kyubi_core::log_badge`,
+  [verification.md §151](verification.md#151-the-badge-of-the-logs-button)).
 
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 
