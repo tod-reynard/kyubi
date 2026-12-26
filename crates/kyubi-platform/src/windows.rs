@@ -136,6 +136,40 @@ pub(crate) fn high_contrast() -> Option<bool> {
     Some(answer.dwFlags.contains(HCF_HIGHCONTRASTON))
 }
 
+/// The transparency setting, the effects this build can draw and the accent
+/// colour. A setting that cannot be read counts as off.
+pub(crate) fn window_looks() -> crate::WindowLooks {
+    use windows::UI::ViewManagement::{UIColorType, UISettings};
+
+    let build = build_number().unwrap_or(0);
+    let settings = UISettings::new();
+    let settings = settings.as_ref().ok();
+    let transparency = settings.and_then(|s| s.AdvancedEffectsEnabled().ok());
+    let accent = settings.and_then(|s| s.GetColorValue(UIColorType::Accent).ok());
+    crate::WindowLooks {
+        transparency: Some(transparency.unwrap_or(false)),
+        wallpaper: build >= 22621,
+        blur: build >= 17763,
+        accent: accent.map(|c| [c.R, c.G, c.B]),
+    }
+}
+
+/// The build of Windows, such as 22621.
+#[expect(unsafe_code, reason = "the system's version (D35, D1001)")]
+fn build_number() -> Option<u32> {
+    use windows::Wdk::System::SystemServices::RtlGetVersion;
+    use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
+
+    let mut version = OSVERSIONINFOW {
+        dwOSVersionInfoSize: u32::try_from(size_of::<OSVERSIONINFOW>()).ok()?,
+        ..Default::default()
+    };
+    // SAFETY: `version` has its size set and is filled before the call
+    // returns.
+    unsafe { RtlGetVersion(&raw mut version) }.ok().ok()?;
+    Some(version.dwBuildNumber)
+}
+
 // --- SIDs --------------------------------------------------------------------
 
 /// A SID in an owned, suitably aligned buffer.

@@ -274,7 +274,7 @@ attempt, successful or not, is recorded in
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 156 | Theme lookup | `kyubi-core::theme_lookup` | TK-1 to TK-10 | A part of the interface takes each value from the first theme that sets it: the theme the part is taken from and what that extends, the chosen theme and what that extends, then Kyubi's own bundled one, which no theme of the user's own can stand in for; a missing theme, a circle or a ninth theme ends a chain, is told, and never leaves a value unset; a colour is made readable by the fewest steps towards white or black, or the answer says that none will do; and a security mark always has a colour with 4.5:1 on its surface ([D881, D883, D885](architecture.md#decision-records)); specified, amended after its audit and proved 2026-12-25 |
-| 171 | See-through surfaces | `kyubi-core::see_through` | SU-1 to SU-8 | A window is see-through only where that is asked for, high contrast is off, the system's transparency is not off and the system can draw it; where a colour lies over something Kyubi does not control, it covers as little as it may while every ink still has its contrast on whatever can be seen there, for every colour behind and either rounding, and it is solid where nothing less will do; and a colour is made readable on such grounds by the fewest steps towards white or black, or the answer says that none will do ([D883, D884, D885](architecture.md#decision-records)); specified and frozen 2026-12-26, not proved |
+| 171 | See-through surfaces | `kyubi-core::see_through` | SU-1 to SU-8 | A window is see-through only where that is asked for, high contrast is off, the system's transparency is not off and the system can draw it; where a colour lies over something Kyubi does not control, it covers as little as it may while every ink still has its contrast on whatever can be seen there, for every colour behind and either rounding, and it is solid where nothing less will do; and a colour is made readable on such grounds by the fewest steps towards white or black, or the answer says that none will do ([D883, D884, D885](architecture.md#decision-records)); specified and proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -38556,8 +38556,7 @@ opaque a surface has to be so that what is written on it can be read
 whatever is behind, and which colour near a given one can be read there.
 It is `kyubi-core::see_through`.
 
-**Status.** Specified and frozen 2026-12-26. Not audited and not proved:
-the bodies are stubs.
+**Status.** Specified, audited, frozen and proved 2026-12-26.
 
 *Sketch:*
 
@@ -38577,24 +38576,27 @@ pub fn readable_through(colour: Rgb, grounds: &[Ground], need: Contrast) -> (r: 
 `Contrast` and the mix are [component 156](#156-theme-lookup)'s (TK-6,
 TK-7).
 
-**The caller** is `kyubi-ui`'s theme code, in the same step of the plan;
-it is not written yet. What it is to do:
+**The caller** is `kyubi-ui`'s theme code (`theme/window.rs`). What it
+does:
 
 - It asks `window_effect` when the theme, the contrast, or the system's
   transparency setting changes, and sets the window's background to the
-  answer. A setting it cannot read is `Unknown`.
+  answer. A system without such a setting is `Unknown`; one that has it
+  and cannot be read counts as `Off`.
 - For each surface that is not solid it asks `cover` with the surface's
   colour, every ink drawn on it and 4.5:1, and paints the surface at
   that percentage, **in one layer**. A hovered or chosen row is a ground
   of its own that takes the place of the surface's and does not lie on
   top of it.
-- Among the inks are the security marks, as `mark_colour` (TK-10)
-  answers for the surface's solid colour, and not as Kyubi's theme has
-  them. Such a colour always has 4.5:1 there, so a mark never forces the
-  surface to be solid, and at the answered cover it can be read as it is
-  (`lemma_su7_a_mark_among_the_inks_stays`). This is meant to settle
-  [Q1172](open-questions.md#for-the-user) without a small solid ground
-  for each mark.
+- The security marks are not among the inks. `mark_colour` (TK-10) moves
+  a mark only as far as 4.5:1 on the solid surface asks for, so a mark
+  that was moved lies just above that, and as an ink it would make the
+  surface solid (audit of 2026-12-26). The caller asks
+  `readable_through` for each mark, with the ground at the cover it is
+  painted with, and where the answer is `None` gives the mark a small
+  solid ground ([D1000](architecture.md#decision-records), which settles
+  Q1172). A mark that is among the inks all the same stays as it is
+  (`lemma_su7_a_mark_among_the_inks_stays`).
 - An ink that lacks the contrast on the surface itself, such as the
   colour of disabled text, makes the surface solid. The caller leaves
   out what need not be read.

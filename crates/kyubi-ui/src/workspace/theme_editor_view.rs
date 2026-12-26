@@ -760,6 +760,7 @@ impl Workspace {
                 TabArg::Shape => "Take the shape from",
                 TabArg::Text => "Take the fonts from",
                 TabArg::Icons => "Take the icons from",
+                TabArg::Window => "Take the window from",
             }
         } else {
             now.title
@@ -1004,6 +1005,20 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// Why the window is as it is, where that may surprise.
+    fn window_note(&self) -> &'static str {
+        if self.tokens.high_contrast {
+            "In high contrast the window is solid, without grain and in the theme's own accent \
+             colour."
+        } else if self.tokens.made.is_through() {
+            "Kyubi covers more than the opacity says where text could be lost on what is behind \
+             the window. `appearance.window.keep_readable` turns that off."
+        } else {
+            "Something shows through only where your system can draw it and its own transparency \
+             setting is on. Messages always stay solid."
+        }
+    }
+
     /// What a tab says below its values.
     fn render_theme_note(&self, p: u64, t: &Tokens) -> Option<AnyElement> {
         let note = match self.theme_editor.tab {
@@ -1017,6 +1032,7 @@ impl Workspace {
                  always come from Kyubi, so that no theme can make an unencrypted room look \
                  encrypted."
             }
+            TabArg::Window => self.window_note(),
         };
         Some(
             div()

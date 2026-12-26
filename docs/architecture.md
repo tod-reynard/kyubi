@@ -13290,7 +13290,7 @@ theme editor's "Fix it".
 Reason: mixing in white or black keeps the HSV hue but for rounding, so
 a red stays a red, and needs only whole numbers, so it can be proved.
 
-### D884. See-through windows are for themes that ask for them (accepted; not built)
+### D884. See-through windows are for themes that ask for them (accepted)
 
 - **A theme names an effect, not a system's feature**: `solid`,
   `wallpaper` (Mica), `blur` (acrylic, the blur of macOS and of Wayland)
@@ -13302,7 +13302,8 @@ a red stays a red, and needs only whole numbers, so it can be proved.
   read 2026-12-25).
 - **Only the window bar, the navigator and the status bar are
   see-through**, and the window is solid in high contrast and where the
-  system's transparency is off.
+  system's transparency is off. How much of the theme's colour covers
+  what is behind them is D1000's.
 
 Reason: messages have to be read, and what lies behind a window is never
 under a theme's control.
@@ -13451,3 +13452,71 @@ dyslexia.
 Reason: a theme is judged by looking at one's own rooms, so changes have
 to show at once, and trying must cost nothing. A copy that holds the
 changes alone takes what Kyubi later mends in the original.
+
+### D1000. How see-through a part of the window is, is decided by what has to be read on it (accepted; the choices listed as proposed are proposed)
+
+Fills in D884 and settles Q1172.
+
+- **Text is read whatever is behind the window.** Text, secondary text,
+  links and errors keep 4.5:1 on the window bar, the navigator and the
+  status bar over every colour that can be behind them, and not only
+  over black and white: a grey can hide what both of those show. Where
+  the wanted opacity is too low for that, more of the theme's colour
+  covers what is behind, up to all of it. That is the core's answer
+  (component 171, `kyubi_core::see_through`). In Kyubi's own colours at
+  least 83 to 93 percent are covered.
+- **The user can turn that off** with `appearance.window.keep_readable`,
+  and then the opacity is what they or the theme say, from 30 percent. A
+  theme can't turn it off.
+- **A security mark is readable either way.** It takes the nearest
+  colour that has 4.5:1 there over everything that can be behind it, and
+  where there is none, a small solid ground of its own (D885). So a mark
+  is never the reason that a window is solid.
+- **`wallpaper` becomes the blur where the system has no Mica**, `blur`
+  and `glass` never become Mica, and all of them become solid where the
+  system draws none. The window is also solid in high contrast and where
+  the system's transparency is off or can't be read. Linux has no such
+  setting, so there the theme or the user decides.
+- **With gaps between panels only the two bars are see-through**
+  (**proposed**). The gap's colour covers the corners of the panels
+  (D886), which only works in one solid colour.
+- **A dock that lies over the centre is solid**, the navigator in it
+  too, or the messages under it would show through.
+
+Reason: the desktop behind a window is the one surface that neither the
+theme nor Kyubi knows, so what is promised about it has to hold for
+every colour.
+
+### D1001. The system's accent colour is a choice, and is made readable (accepted)
+
+- **`appearance.window.system_accent`, which a theme can give, takes the
+  accent colour of the system's settings**: `UISettings` on Windows,
+  `controlAccentColor` on macOS and the settings portal on Linux. Off by
+  default. Where the system has none, the theme's stays.
+- **It colours the accent, the focus ring and links**, each as the
+  nearest colour that has 3:1, for links 4.5:1, on all four surfaces.
+  Text on the accent is made readable in turn. Where that can't be done
+  the theme's accent stays.
+- **The user's own accent colour wins over it**, in `appearance.custom`
+  and in the theme editor. High contrast keeps the scheme's own.
+- **The colour leaves the computer nowhere**: it is no part of a log
+  line or a report.
+
+Reason: it is the one colour a user has already chosen for everything on
+their computer, and it was never chosen to be read on Kyubi's surfaces.
+
+### D1002. A grain lies under the content and gives way to the text (accepted; the choices listed as proposed are proposed)
+
+- **`appearance.window.grain`, which a theme can give, is a fine noise**
+  of black and white specks on a panel's surface, from 0 to 20 percent
+  strong. It lies under what is in the panel: never on pictures, text or
+  marks.
+- **To the core a grain is a colour that shows through the surface**
+  (D1000), so with `keep_readable` it is never so strong that a speck
+  hides text. High contrast has none.
+- **Kyubi makes it itself**, as one tile of 256 by 256 device pixels
+  that is laid out on one grid for the whole window (**proposed**). A
+  theme brings no picture for it.
+
+Reason: `gpui` 0.3.0 draws neither noise nor tiles, and a tile that is
+always the same costs a few quads a frame.

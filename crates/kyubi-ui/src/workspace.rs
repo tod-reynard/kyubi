@@ -54,6 +54,7 @@ use crate::emoji::faces::EmojiFaces as _;
 use crate::features::FeatureState;
 use crate::module_rows;
 use crate::os_contrast::{self, SystemContrast};
+use crate::os_window;
 use crate::palette::{Listing, Palette};
 use crate::scroll::scrolled;
 use crate::settings::SettingsGlobal;
@@ -310,6 +311,8 @@ mod typed_in;
 mod typing;
 mod unread;
 mod verification;
+#[cfg(test)]
+mod window_tests;
 pub use verification::{FlowSnap, ResetSnap, VerificationSnap};
 #[cfg(test)]
 mod contract_tests;
@@ -839,16 +842,19 @@ impl Workspace {
         let which_key = cx.new(|cx| WhichKey::new(Tokens::for_look(ThemeMode::Light), window, cx));
         let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
             os_contrast::refresh(cx);
+            os_window::refresh(cx);
             this.apply_appearance(window, cx);
         });
         let activation = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
             os_contrast::refresh(cx);
+            os_window::refresh(cx);
             if !window.is_window_active() {
                 this.hide_addresses(cx);
             }
             this.window_activity(window, cx);
         });
         let contrast = cx.observe_global_in::<SystemContrast>(window, Self::apply_appearance);
+        let looks = cx.observe_global_in::<os_window::Asked>(window, Self::apply_appearance);
         let dnd_end = notifier::observe_dnd_end(cx);
         let tor = require_tor::observe(cx);
         let held_keys = std::rc::Rc::default();
@@ -1004,8 +1010,8 @@ impl Workspace {
             shown: false,
             covered: false,
             _subscriptions: vec![
-                appearance, activation, contrast, dnd_end, tor, keystrokes, counted, quit, moved,
-                settings,
+                appearance, activation, contrast, looks, dnd_end, tor, keystrokes, counted, quit,
+                moved, settings,
             ],
         };
         this.listen_for_badges(window, cx);
@@ -1234,6 +1240,9 @@ impl Workspace {
         faults.append(&mut missing);
         faults.dedup();
         self.mode = look.mode;
+        if tokens.made.window() != self.tokens.made.window() {
+            window.set_background_appearance(tokens.made.window());
+        }
         self.tokens = tokens;
         self.tell_theme_faults(faults);
         self.which_key
@@ -3429,7 +3438,9 @@ impl Workspace {
                 .flex_grow(1.)
                 .min_h_0()
                 .min_w_0()
-                .bg(t.surface)
+                .when(!self.shows_through(panel), |d| {
+                    d.bg(t.surface).children(t.grain())
+                })
                 .shows(Token::Surface)
                 .text_color(t.text)
                 // A press anywhere in a panel focuses it, as `ctrl-w` and a
@@ -3840,6 +3851,30 @@ impl Workspace {
         .into_any_element()
     }
 
+    /// Whether something shows through the navigator (D884): where the
+    /// window is made so, but not where panels have gaps between them, whose
+    /// colour covers the panels' corners.
+    fn is_through(&self) -> bool {
+        self.tokens.made.is_through() && shape::gap().is_none()
+    }
+
+    /// Whether something shows through panel `panel`: the navigator in a dock
+    /// that lies beside the centre and not over it.
+    fn shows_through(&self, panel: PanelId) -> bool {
+        if !self.is_through() || self.panel_kind(panel) != PanelKind::View(ViewKind::Navigator) {
+            return false;
+        }
+        let (em, lines) = self.window_units;
+        let docks = self.layout.dock_extents(em, lines);
+        let group = self.layout.group_of(panel);
+        match group.and_then(|group| self.layout.region_of(group)) {
+            Some(Region::Left) => !docks.left.overlay,
+            Some(Region::Right) => !docks.right.overlay,
+            Some(Region::Bottom) => !docks.bottom.overlay,
+            Some(Region::Centre) | None => false,
+        }
+    }
+
     /// Dock `r` as the core draws it in a window of `win` text units
     /// (LT-23): beside the centre, over its edge, or not at all.
     fn render_dock(&mut self, r: Region, win: (u32, u32), cx: &mut Context<'_, Self>) -> DrawnDock {
@@ -3867,10 +3902,13 @@ impl Workspace {
             .accessibility_id(format!("kyubi.dock.{}", region_name(r)))
             .flex()
             .flex_shrink_0()
-            .bg(if shape::gap().is_some() && !extent.overlay {
-                self.tokens.background
-            } else {
-                self.tokens.surface
+            .when(extent.overlay || !self.is_through(), |d| {
+                let gaps = shape::gap().is_some() && !extent.overlay;
+                d.bg(if gaps {
+                    self.tokens.background
+                } else {
+                    self.tokens.surface
+                })
             });
         // EX-1: text units become rems.
         #[expect(
@@ -4069,7 +4107,7 @@ impl Render for Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .bg(t.background)
+            .when(!t.made.is_through(), |d| d.bg(t.background))
             .children(self.hear_pointing(cx))
             .shows(Token::Background)
             .text_color(t.text)
@@ -5874,6 +5912,8 @@ impl Render for Workspace {
                     .flex_row()
                     .flex_grow(1.)
                     .min_h_0()
+                    // Only the bars and the navigator let anything through.
+                    .when(!self.is_through(), |d| d.bg(t.background))
                     .when_some(shape::gap(), |d, gap| {
                         // In a maximized window what is at the screen's edge
                         // stays there, where the pointer finds it without
@@ -5891,6 +5931,7 @@ impl Render for Workspace {
                             .flex_col()
                             .flex_grow(1.)
                             .min_w_0()
+                            .bg(t.background)
                             .when_some(shape::gap(), |d, gap| d.gap(scaled(gap)))
                             .child(
                                 div()

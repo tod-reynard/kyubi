@@ -237,6 +237,7 @@ notice kept, before it goes in.
 3. **The editor.** *Built 2026-12-26* (D889,
    [how it works](../ui-and-keyboard.md#the-theme-editor)).
 4. **See-through windows, accent colour, grain and images.**
+   *Built 2026-12-26* (D1000 to D1002) but for background images.
 5. **The other themes**, and high-contrast schemes made from the others.
 
 Left for later: Liquid Glass, a place to share themes, a converter for

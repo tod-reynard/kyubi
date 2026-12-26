@@ -6667,9 +6667,10 @@ pixel. The display's own scale factor applies on top.
 
 ### Theme files and tokens
 
-*Built 2026-12-25 for colours, and 2026-12-26 for shape, icons and fonts
-by name* ([D880 to D888](architecture.md#decision-records)); font files,
-window backgrounds and the editor are planned in
+*Built 2026-12-25 for colours, and 2026-12-26 for shape, icons, fonts by
+name and the window*
+([D880 to D888, D1000 to D1002](architecture.md#decision-records)); font
+files and pictures are planned in
 [plans/runtime-theming.md](plans/runtime-theming.md).
 
 A theme is a folder with a `theme.toml`, `theme.jsonc` or `theme.yaml`:
@@ -6688,6 +6689,7 @@ bundled theme is used in its place. The file has:
 | `[shape]` | `corners`, `spacing`, `gaps`, `lines`, `shadows`, `raised`, `focus_border`, as the settings `appearance.shape.*` and `appearance.focus_border` have them |
 | `[fonts]` | `interface` and `code`, each the name of a font on the system |
 | `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
+| `[window]` | `effect`, `opacity`, `system_accent`, `grain`, as the settings `appearance.window.*` have them |
 | `icons/<name>.svg`, beside the file | Icons in the place of Kyubi's own, by the names of the files in `crates/kyubi-ui/assets/icons` |
 
 A colour is `"#rrggbb"`, `"#rgb"`, `"oklch(L C H)"` or a name from the
@@ -6708,8 +6710,20 @@ with what that extends, then the chosen theme (`appearance.theme`) with
 what that extends, then Kyubi's own. So the light colours of one theme
 go with the dark ones of another. What a theme gives of shape, fonts and
 icons takes the place of a setting's default, so the user's own setting
-wins over it, and `appearance.from.shape`, `.fonts` and `.icons` take
-each from another theme (D886).
+wins over it, and `appearance.from.shape`, `.fonts`, `.icons` and
+`.window` take each from another theme (D886).
+
+**A see-through window.** `effect` is `solid`, `wallpaper` (Mica on
+Windows 11), `blur` or `glass` (a blur until Kyubi draws Liquid Glass).
+It shows through the window bar, the navigator and the status bar, and
+never through messages. Kyubi covers as much of it as text needs to be
+read over any colour, however low the `opacity`, until the user turns
+`appearance.window.keep_readable` off. The window is solid in high
+contrast, where the system's own transparency is off, and where the
+system can't blur: on X11, and on a Wayland compositor without
+`ext-background-effect-v1` or KDE's older protocol. With gaps between
+panels the navigator is solid too (D884, D1000). Text is drawn without
+subpixel smoothing in such a window, which `gpui` 0.3.0 decides.
 
 **A mistake costs one value.** A colour that cannot be read, a token
 that does not exist or a cycle of `extends` is told in the status bar

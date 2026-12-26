@@ -5855,6 +5855,10 @@ document in brackets at the end of an entry is the one that raised it.
   there is none. Recommended: (a). Needed only when see-through windows
   are built; until then every surface is solid. [verification.md, Theme
   lookup]
+  *Settled 2026-12-26 by [D1000](architecture.md#decision-records):* a
+  mark is moved on until it is read over everything that can be behind
+  it, which nearly always works since the text there is covered for the
+  same contrast, and gets the small ground of (a) where no colour is.
 
 - **Q880. When has an `on-demand` account been left?** (Raised
   2026-12-23 with component 146.) D595 pauses it so many minutes after

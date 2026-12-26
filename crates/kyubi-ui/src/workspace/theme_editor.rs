@@ -86,6 +86,8 @@ pub mod actions {
         Text,
         /// The icons and emoji.
         Icons,
+        /// What shows through the window, its grain and the accent colour.
+        Window,
     }
 
     /// Show one part of the theme.
@@ -196,11 +198,12 @@ pub mod actions {
 use actions::{SliderArg, TabArg};
 
 /// The tabs, in order.
-pub(super) const TABS: [(TabArg, &str); 4] = [
+pub(super) const TABS: [(TabArg, &str); 5] = [
     (TabArg::Colours, "Colours"),
     (TabArg::Shape, "Shape"),
     (TabArg::Text, "Text"),
     (TabArg::Icons, "Icons"),
+    (TabArg::Window, "Window"),
 ];
 
 /// A colour's sliders, in order, each with its name and its last number.
@@ -244,6 +247,7 @@ impl Line {
             Part::Shape => TabArg::Shape,
             Part::Fonts => TabArg::Text,
             Part::Icons => TabArg::Icons,
+            Part::Window => TabArg::Window,
         };
         Some((tab, Self::Setting(given.key)))
     }
@@ -259,6 +263,7 @@ pub(super) fn lines(tab: TabArg) -> Vec<Line> {
         TabArg::Shape => Part::Shape,
         TabArg::Text => Part::Fonts,
         TabArg::Icons => Part::Icons,
+        TabArg::Window => Part::Window,
     };
     let settings = Given::of(part).map(|given| Line::Setting(given.key));
     std::iter::once(Line::From).chain(settings).collect()
@@ -581,6 +586,7 @@ impl Workspace {
             (TabArg::Shape, _) => from_key(Some(Part::Shape), false),
             (TabArg::Text, _) => from_key(Some(Part::Fonts), false),
             (TabArg::Icons, _) => from_key(Some(Part::Icons), false),
+            (TabArg::Window, _) => from_key(Some(Part::Window), false),
         }
     }
 
@@ -1391,6 +1397,7 @@ impl Workspace {
                 TabArg::Shape => "shape",
                 TabArg::Text => "text",
                 TabArg::Icons => "icons",
+                TabArg::Window => "window",
             },
             slider: match editor.slider {
                 SliderArg::Lightness => "lightness",
@@ -1419,6 +1426,7 @@ const fn from_key(part: Option<Part>, light: bool) -> &'static str {
         (Some(Part::Shape), _) => "appearance.from.shape",
         (Some(Part::Fonts), _) => "appearance.from.fonts",
         (Some(Part::Icons), _) => "appearance.from.icons",
+        (Some(Part::Window), _) => "appearance.from.window",
     }
 }
 

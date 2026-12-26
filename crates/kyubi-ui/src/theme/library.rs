@@ -150,6 +150,14 @@ impl<'a> Wish<'a> {
         }
     }
 
+    /// Whether the user chose the colour of `token` in a scheme themselves,
+    /// in their settings or in the theme editor.
+    pub fn sets(&self, kind: SchemeKind, token: Token) -> bool {
+        let sets = |scheme: &Scheme| scheme.colours.contains_key(&token);
+        self.custom.is_some_and(|c| sets(custom_scheme(c, kind)))
+            || self.draft.and_then(|d| d.scheme(kind)).is_some_and(sets)
+    }
+
     /// The theme `id` by itself.
     pub const fn only(id: &'a str) -> Self {
         Self {
@@ -158,6 +166,16 @@ impl<'a> Wish<'a> {
             custom: None,
             draft: None,
         }
+    }
+}
+
+/// The user's own colours of a scheme.
+const fn custom_scheme(custom: &AppearanceCustom, kind: SchemeKind) -> &Scheme {
+    match kind {
+        SchemeKind::Light => &custom.light,
+        SchemeKind::Dark => &custom.dark,
+        SchemeKind::LightHighContrast => &custom.light_high_contrast,
+        SchemeKind::DarkHighContrast => &custom.dark_high_contrast,
     }
 }
 
@@ -275,12 +293,7 @@ impl Library {
             ThemeMode::Dark => wish.from[1],
         };
         let order = part_order(&self.entries, from, wish.theme, KYUBI);
-        let custom = wish.custom.map(|c| match kind {
-            SchemeKind::Light => &c.light,
-            SchemeKind::Dark => &c.dark,
-            SchemeKind::LightHighContrast => &c.light_high_contrast,
-            SchemeKind::DarkHighContrast => &c.dark_high_contrast,
-        });
+        let custom = wish.custom.map(|c| custom_scheme(c, kind));
         let themes = order.places.iter().filter_map(|at| self.themes.get(*at));
         let draft = wish.draft.and_then(|draft| draft.scheme(kind));
         let rows: Vec<Vec<Option<Paint<'_>>>> = [row(draft, None), row(custom, None)]
@@ -307,6 +320,7 @@ impl Library {
                 Part::Shape => from.shape.theme(),
                 Part::Fonts => from.fonts.theme(),
                 Part::Icons => from.icons.theme(),
+                Part::Window => from.window.theme(),
             };
             let order = part_order(&self.entries, from, theme, KYUBI);
             let given: Vec<&Given> = Given::of(part).collect();

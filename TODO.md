@@ -3319,6 +3319,21 @@ What M6 built is under Done. What is left of the rules in
       `36ed1b37` and passes on the proved bodies, and each surviving
       mutant is fixed or explained.
 
+- [ ] The property test of see-through surfaces, component 171 (SU-1 to
+      SU-8;
+      [verification.md §171](docs/verification.md#171-see-through-surfaces),
+      [D883, D884, D1000](docs/architecture.md#decision-records)), and
+      its independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The component is
+      verified since 2026-12-26. Left: the test that the row
+      "See-through surfaces" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, by neither Verus role and by somebody who has not read
+      the specification functions (D77), and the mutants its ledger
+      entries plan. Done when the test fails on the stubs of `d484f439`
+      and passes on the proved bodies, and each surviving mutant is
+      fixed or explained.
+
 - [ ] One layout edit for a panel that goes back to its dock
       ([D780](docs/architecture.md#decision-records)). The shell moves
       it with several of the layout's edits, so the undo stack gets
@@ -5299,30 +5314,32 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and a11y tests pin `en`.
 
 - [ ] Themes ([plan](docs/plans/runtime-theming.md),
-      [D880 to D889](docs/architecture.md#decision-records)). *Problem:*
-      Kyubi has one look, its four colour schemes are constants, and
-      corners, spacing and fonts are too. *Intended outcome:* theme
-      directories with colours, shape, fonts, icons and a window
-      material, the user's own values over them, parts of several themes
-      combined, a theme editor, and the bundled themes the plan lists.
-      *Done when:* the five steps of the plan have landed: colours;
-      shape, fonts and icons; the editor; see-through windows, accent
-      colour, grain and images; the remaining themes and high-contrast
-      schemes made from the others. *Built 2026-12-25:* the first step,
-      colours: theme folders, the schema, the user's own colours,
-      `appearance.theme`, the palette's entries, and Catppuccin,
-      Gruvbox, Nord and Solarized. Left of it: a theme is read again
-      when its file is saved, by the watcher of D530 (until then
-      `appearance::ReloadThemes`); `kyubi config check` reads the user's
-      themes too; and names in a user's high-contrast scheme fall back
-      to `text` where its identity colours have less than 7:1.
-      *Built 2026-12-26:* shape, icons and fonts by name (D886 to D888).
-      Left of the second step: font files that a theme brings, once the
-      locked-down process (D850) is there to clean them.
+      [D880 to D889, D1000 to D1002](docs/architecture.md#decision-records)).
+      *Problem:* Kyubi has one look, its four colour schemes are
+      constants, and corners, spacing and fonts are too.
+      *Intended outcome:* theme directories with colours, shape, fonts,
+      icons and a window material, the user's own values over them,
+      parts of several themes combined, a theme editor, and the bundled
+      themes the plan lists. *Done when:* the five steps of the plan
+      have landed: colours; shape, fonts and icons; the editor;
+      see-through windows, accent colour, grain and images; the
+      remaining themes and high-contrast schemes made from the others.
+      *Built 2026-12-25:* the first step, colours: theme folders, the
+      schema, the user's own colours, `appearance.theme`, the palette's
+      entries, and Catppuccin, Gruvbox, Nord and Solarized. Left of it:
+      a theme is read again when its file is saved, by the watcher of
+      D530 (until then `appearance::ReloadThemes`); `kyubi config check`
+      reads the user's themes too; and names in a user's high-contrast
+      scheme fall back to `text` where its identity colours have less
+      than 7:1. *Built 2026-12-26:* shape, icons and fonts by name (D886
+      to D888). Left of the second step: font files that a theme brings,
+      once the locked-down process (D850) is there to clean them.
       *Built 2026-12-26:* the theme editor (D889). Left of the third
       step: `.shows(..)` on more of what is drawn, so that pointing
       finds every colour (links in messages, names of buttons, the focus
-      ring).
+      ring). *Built 2026-12-26:* see-through bars and navigator, the
+      system's accent colour and grain (D1000 to D1002). Left of the
+      fourth step: background images.
 
 - [ ] Exploratory: sandboxed plugin / extension system ("maybe")
       ([plan](docs/plans/plugin-system.md),

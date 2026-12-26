@@ -274,6 +274,8 @@ From
   forwarding (component 93).
 - **`TF-`** is the prefix of text files (component 124).
 - **`TK-`** is the prefix of the theme lookup (component 156).
+- **`SU-`** is the prefix of see-through surfaces (component 171, module
+  `see_through`).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before

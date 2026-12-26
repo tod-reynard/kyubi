@@ -514,7 +514,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .bg(t.background)
+            .bg(t.through(t.background))
             .border_t(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(11.5))
