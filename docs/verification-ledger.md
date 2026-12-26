@@ -64965,6 +64965,92 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   of 85 and 170 (908 and 4020), the second of which no lemma of
   `rich_text` gives yet.
 
+### 2026-12-26, Strengthened colour schemes, verified
+
+- **Component and properties**:
+  [172. Strengthened colour schemes](verification.md#172-strengthened-colour-schemes),
+  in `kyubi-core::strong_scheme`, against the specification frozen in
+  `43f10c6f`. Attempted and proved: HC-1 to HC-7. Not proved: none. No
+  public signature, specification function, `ensures` or lemma statement
+  of the frozen text changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry before.
+  - Bodies and proof: `claude-opus-5-6`, at a reasoning-effort setting
+    of 8, as the verus-prover, a subagent (Claude Code harness, in a
+    cloud container). No switch of model and no escalation to the
+    specifier.
+
+- **Size**: `strong_scheme.rs` has 678 lines without blank and comment
+  lines, counted by a script: 43 of exec bodies, 59 of invariants and
+  proof steps in them, 92 of signatures and contracts of exec functions,
+  113 of specification functions, 159 of the lemmas' statements, 177 of
+  their proofs, and 35 of types, imports and attributes. New are four
+  private exec functions, four private specification functions and seven
+  private lemmas. `rich_text.rs` gained one lemma, a table of 24 linear
+  values. `theme_lookup.rs` gained one, that a colour is mixed channel
+  by channel, and `lemma_steps_passed` became visible to the crate with
+  its contract unchanged.
+
+- **Effort**: one session of about 35 minutes, with Verus in the cloud
+  container and not on CI, as the task asked. The module ran in a crate
+  root of seven modules, with `registry::same_text` copied in, in 5
+  seconds a run. Two runs until every obligation had gone through:
+  1. 19 verified, 4 errors. The contrast of white or black at 4.5:1 had
+     no trigger (`lemma_hc5_black_or_white_reads_on_the_grounds`); the
+     lemma on a moved grey did not see that white fails where black is
+     taken; and `lemma_what_reads_stays` asked for `spec_reads_on`,
+     which is closed to this module, and now asks for the contrasts.
+  2. 23 verified, 0 errors.
+
+  A scripted trim pass over 123 assertions and lemma calls, each cut run
+  with three seeds, took 13 out in ten minutes. The final text of the
+  module verified with six more seeds, the largest proof at 1.6 of 30
+  million rlimit units. `rich_text` and `theme_lookup` verified as well
+  (269 verified). The gate, `cargo verus verify -p kyubi-core` with
+  `--no-cheating`: 9628 verified, 0 errors, in 6 min 42 s. Clippy with
+  warnings denied, rustdoc, `cargo check --all-targets`,
+  `verusfmt --check` and the API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. Both kinds of failure
+  lacked a hint.
+
+- **Second statements**: as in the entry before; all are proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: none yet; the row "Strengthened colour schemes" of
+  *Property tests in the shell* describes it, for neither Verus role
+  (D77). `kyubi-core` holds no tests, so none was added there.
+
+- **Human help**: none. The specifier's notes named the lemmas to build
+  on and the linear values that were missing.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor passed the specification before the
+  proof, as the task said. The proof found nothing to change.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 172 lists under "Not proved".
+
+- **Notes**: one lemma, `lemma_passed`, carries every worked value: the
+  search passes over all steps up to one at which neither mix has the
+  contrast on some ground, since a mix of fewer steps lies between the
+  two in every channel. Each example then needs only the step before the
+  answer and the answer, for the red as for the greys, and the ink that
+  no mix can help is the case of 255 steps. `strengthen` looks at each
+  colour's mixes up to the first that reads, so at most 512 mixes on
+  each ground or fill.
+
 ### 2026-12-23, The taskbar's icon, not verified
 
 - **Component and properties**:

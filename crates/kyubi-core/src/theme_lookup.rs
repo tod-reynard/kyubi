@@ -1513,7 +1513,14 @@ proof fn lemma_one_surface(colour: Rgb, back: Rgb, need: Contrast)
 }
 
 /// TK-8. Steps at which neither mix can be read are passed over.
-proof fn lemma_steps_passed(colour: Rgb, backs: Seq<Rgb>, need: Contrast, from: int, to: int)
+/// Strengthened colour schemes use it too (HC-5).
+pub(crate) proof fn lemma_steps_passed(
+    colour: Rgb,
+    backs: Seq<Rgb>,
+    need: Contrast,
+    from: int,
+    to: int,
+)
     requires
         0 <= from <= to <= 256,
         forall|steps: int, pole: Pole|
@@ -1559,6 +1566,21 @@ pub(crate) proof fn lemma_tk8_a_step_of_the_search(
             spec_reads_on(fore, backs, need) <==> forall|i: int|
                 0 <= i < backs.len() ==> spec_contrasts(fore, #[trigger] backs[i], need),
 {
+}
+
+/// TK-6. A colour is mixed channel by channel, for the modules that mix
+/// colours other than greys (HC-1).
+pub(crate) proof fn lemma_tk6_a_mix_by_channels(colour: Rgb, pole: Pole, steps: int)
+    requires
+        0 <= steps <= 255,
+    ensures
+        spec_mix(colour, pole, steps).red == spec_mix_channel(colour.red as int, pole, steps),
+        spec_mix(colour, pole, steps).green == spec_mix_channel(colour.green as int, pole, steps),
+        spec_mix(colour, pole, steps).blue == spec_mix_channel(colour.blue as int, pole, steps),
+{
+    lemma_tk6_a_mix_is_the_nearest(colour.red as int, steps);
+    lemma_tk6_a_mix_is_the_nearest(colour.green as int, steps);
+    lemma_tk6_a_mix_is_the_nearest(colour.blue as int, steps);
 }
 
 /// The grey with one value in all three channels.

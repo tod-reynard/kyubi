@@ -4062,6 +4062,51 @@ pub(crate) proof fn lemma_hs7_linear_under_see_through_surfaces()
     reveal(spec_linear_15);
 }
 
+/// HS-7, in values: the linear values that the worked examples of
+/// `crate::strong_scheme` (HC-5 and HC-7) reach, with that of the darkest
+/// ground of a light scheme and of the lightest of a dark one (HC-1).
+pub(crate) proof fn lemma_hs7_linear_in_strengthened_schemes()
+    ensures
+        spec_linear(0) == 0,
+        spec_linear(0x09) == 27,
+        spec_linear(0x20) == 144,
+        spec_linear(0x21) == 152,
+        spec_linear(0x3e) == 482,
+        spec_linear(0x3f) == 497,
+        spec_linear(0x40) == 513,
+        spec_linear(0x4a) == 685,
+        spec_linear(0x4b) == 704,
+        spec_linear(0x55) == 908,
+        spec_linear(0x56) == 931,
+        spec_linear(0x62) == 1221,
+        spec_linear(0x77) == 1845,
+        spec_linear(0xa9) == 3968,
+        spec_linear(0xaa) == 4020,
+        spec_linear(0xb4) == 4564,
+        spec_linear(0xb5) == 4621,
+        spec_linear(0xc7) == 5711,
+        spec_linear(0xc8) == 5776,
+        spec_linear(0xc9) == 5841,
+        spec_linear(0xe3) == 7682,
+        spec_linear(0xf7) == 9301,
+        spec_linear(0xf8) == 9387,
+        spec_linear(0xff) == 10000,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_0);
+    reveal(spec_linear_2);
+    reveal(spec_linear_3);
+    reveal(spec_linear_4);
+    reveal(spec_linear_5);
+    reveal(spec_linear_6);
+    reveal(spec_linear_7);
+    reveal(spec_linear_10);
+    reveal(spec_linear_11);
+    reveal(spec_linear_12);
+    reveal(spec_linear_14);
+    reveal(spec_linear_15);
+}
+
 /// HS-7. What the contrast check computes: two colours have a contrast of
 /// at least 4.5:1 exactly when twice the lighter luminance plus 0.05 is at
 /// least nine times the darker plus 0.05, in hundred-millionths.
