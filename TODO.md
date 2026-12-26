@@ -302,14 +302,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] The chord-only `standard` keymap preset
       ([D28, D50](docs/architecture.md#decision-records)). Built, with a
       test that each listed chord runs its action and that the palette
-      reaches the rest. Left: module fragments are bound whatever the
-      preset, `space` and bare keys included
-      ([Q202](docs/open-questions.md#for-the-user)); the `ctrl-w`
-      sequences stay in both presets
-      ([Q203](docs/open-questions.md#for-the-user)); and a preset
-      changed in a running session takes effect at the next start. Done
-      when both questions are answered and followed, and a changed
-      preset is bound at once or the editor says that it waits.
+      reaches the rest. The modules' `space` sequences left it on
+      2026-12-25, and their other bare keys stay
+      ([D564](docs/architecture.md#decision-records)), as do the
+      `ctrl-w` sequences ([Q203](docs/open-questions.md#for-the-user)).
+      Left: a preset changed in a running session takes effect at the
+      next start. Done when a changed preset is bound at once or the
+      editor says that it waits.
 
 - [ ] Saved layouts, what D480 leaves
       ([Layout presets and saved layouts](docs/ui-and-keyboard.md#layout-presets-and-saved-layouts)).
@@ -1329,14 +1328,13 @@ What M6 built is under Done. What is left of the rules in
       it, every path uses it, and `Workspace::note_strayed` with its
       refusal is gone.
 
-- [ ] Report to matrix-rust-sdk that `Room::leave` follows a room's
-      `predecessor` without checking it
-      ([D281](docs/architecture.md#decision-records), B220). The report
-      is the owner's to send, to the project's security contact first.
-      Done when it is reported and the answer is recorded; once the SDK
-      checks (upstream wait `sdk-leave-room`; 0.21.0 does not, read
-      2026-12-23), `ThisRoomOnly` is needed only where the client holds
-      no create event.
+- [ ] Record what matrix-rust-sdk answers about `Room::leave`, which
+      follows a room's `predecessor` without checking it
+      ([D281](docs/architecture.md#decision-records), B220). The owner
+      has reported it, as told on 2026-12-25. Done when the answer is
+      recorded; once the SDK checks (upstream wait `sdk-leave-room`;
+      0.21.0 does not, read 2026-12-23), `ThisRoomOnly` is needed only
+      where the client holds no create event.
 
 - [ ] The tests of joining and leaving a room, and of an invitation to a
       space (JL-1 to JL-5, JL-7, RL-24;
@@ -1367,13 +1365,6 @@ What M6 built is under Done. What is left of the rules in
       lines, with characters of more than one byte; and lists of rooms
       of every join rule, the sender in them or not, of none to more
       than five of each kind, against a plain filter and sort.
-
-- [ ] What an invitation's page still leaves out
-      ([D282](docs/architecture.md#decision-records)): the rooms the
-      sender shares with the profile's other accounts, once the profile
-      view has them (D442), each marked with its account. Done when they
-      stand there by the page's own functions. The inbox's list of
-      invitations has the facts in short since 2026-12-23.
 
 - [ ] The tests of moderation (MO-1 to MO-23;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -3096,8 +3087,11 @@ What M6 built is under Done. What is left of the rules in
       gone (2026-12-23), but features that waited to land beside it had
       tests with `KeymapPreset::VimLike`, so `kyubi-settings` keeps a
       hidden constant of that name for them, which no setting reaches.
-      Done when the tests say `Keymap::vim(KeymapPreset::Standard)` and
-      the constant is removed.
+      On master none does since then; one of the settings' links (D710)
+      may still bring one. Done when the tests say
+      `Keymap::vim(KeymapPreset::Standard)`, the constant is removed,
+      and so is the sentence under the media viewer's keys in
+      ui-and-keyboard.md that says the preset is gone.
 
 - [ ] The property test of Vim keys, component 123
       ([verification.md](docs/verification.md#123-vim-keys), D560 to
@@ -5471,11 +5465,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       not at the device or the connection. Profile fields besides the
       time zone, and names that differ in single rooms, are not looked
       at. A direct chat counts as unencrypted while kyubi does not know
-      its state, which is until its first sync. *Intended outcome:* the
-      pictures' line with its button; the buttons lead to the device and
-      the connection once the account manager has them (D540); the other
-      profile fields are listed; and a chat whose state is not known is
-      no finding. *Done when:* each has a view test.
+      its state, which is until its first sync. An address is judged as
+      the homeserver last saw it; nothing asks from where the account
+      would be seen now, which needs a third party and the egress review
+      (D16, D980). *Intended outcome:* the pictures' line with its
+      button; the buttons lead to the device and the connection once the
+      account manager has them (D540); the other profile fields are
+      listed; a chat whose state is not known is no finding; and a press
+      checks the address the account goes out from. *Done when:* each
+      has a view test.
 
 - [ ] Per-account VPN SOCKS5 proxy pools (Mullvad / IVPN / manual)
       ([plan](docs/plans/per-account-vpn-proxies.md),
@@ -6225,6 +6223,31 @@ to a verified rule begins with the verus-specifier.
       `highlight_count` is no help, since Synapse sends 0 for it under
       simplified sliding sync. Test: `kyubi-matrix`, `looks.rs`,
       `it_finds_what_the_homeserver_counted`, and in the running app.
+
+- [x] The tests of what an address says (AF-1 to AF-11, component 167,
+      and PD-17 to PD-19, component 126), by neither Verus role and by
+      somebody who has not read the specification functions of
+      `kyubi-core::address_facts` and `kyubi-core::privacy_audit` (D77),
+      written from
+      [D980 to D982](docs/architecture.md#decision-records), IANA's
+      registries and the format of a table in
+      [verification.md §167](docs/verification.md#167-what-an-address-says),
+      in `kyubi-ui`: both ends of every block of the registries and the
+      addresses beside them; random tables, whole, broken off and
+      damaged, asked through `look_up` in pairs with different values,
+      against a naive reader over a list of ranges, with IPv4 addresses
+      written both ways; every kind under every route and value of
+      `privacy.expect_vpn`; random runs of marks; and the dashboard's
+      finding, dismissed and seen again from another network, and again
+      from the first after a check that saw another, one that failed and
+      one of another account (`is_over`). The row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      is to be added with them. Done when they fail on the frozen spec's
+      stub bodies and pass on the proved ones. Done 2026-12-26 in
+      `crates/kyubi-ui/tests/core/address_facts.rs` and
+      `view_tests/privacy.rs`, by the shell's author: the five tests of
+      AF-1 to AF-11 fail on the stub bodies of the frozen spec and pass
+      on the proved ones.
 
 - [x] Connections prefer post-quantum key exchange (2026-12-23,
       [D720](docs/architecture.md#decision-records)).
@@ -7499,6 +7522,16 @@ to a verified rule begins with the verus-specifier.
       `it::downloads`; `kyubi-platform`'s `received.rs`; `kyubi-media`'s
       `tests/saved.rs`.
 
+- [x] What an invitation's page still left out
+      ([D282, D283](docs/architecture.md#decision-records)). Done
+      2026-12-26: the page lists the rooms and spaces that any account
+      of the profile shares with the sender, each with a badge for the
+      accounts in it, and says when an account has not been read. The
+      inbox's list of invitations has the facts in short since the same
+      day, of the invited account alone, and says so. Tested:
+      `kyubi-ui`'s `workspace/membership_tests.rs` and
+      `view_tests/inbox/tabs.rs`, and `kyubi-matrix`'s `person` tests.
+
 - [x] An invitation says what this device knows of its sender
       ([D282](docs/architecture.md#decision-records),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#invitations-and-leaving)).
@@ -7507,9 +7540,8 @@ to a verified rule begins with the verus-specifier.
       spaces are shared, cuts what the sender wrote, asks no server, and
       opens the profile on `u` or a click. The core cuts and picks (JL-8
       to JL-10, verified). Tested: `kyubi-matrix`'s `membership` tests
-      and `kyubi-ui`'s `workspace/membership_tests.rs`. Left, as open
-      items: the independent tests of component 95, and other accounts
-      and the inbox.
+      and `kyubi-ui`'s `workspace/membership_tests.rs`. Left, as an open
+      item: the independent tests of component 95.
 
 - [x] Invitations are answered, and rooms left, by mouse and by keyboard
       ([D280 and D281](docs/architecture.md#decision-records),

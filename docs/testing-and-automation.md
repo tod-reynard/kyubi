@@ -1935,13 +1935,13 @@ stack alone, for live automation sessions.
   device, and the navigator must browse the pinned tab, the only one
   left, listing `planning`. After the navigator's report, at the end of
   the run, `peer-a` invites `kyubi-a` to `hall` and sends there;
-  `space r e` on that row in account 1's timeline must open the
-  timeline's report dialog for the event and the homeserver take the
+  `reporting::ReportEvent` on that row in account 1's timeline must open
+  the timeline's report dialog for the event and the homeserver take the
   report; `timeline::OpenMembers` must list `hall`'s members with the
-  account once and a moderator at level 50, and `space r u` on another
-  member must open the members view's report dialog for that member,
-  which the homeserver takes too. Each report's outcome is the first
-  `account.report_*` record after it in the log outline. Since
+  account once and a moderator at level 50, and `reporting::ReportUser`
+  on another member must open the members view's report dialog for that
+  member, which the homeserver takes too. Each report's outcome is the
+  first `account.report_*` record after it in the log outline. Since
   2026-12-13 (M6 task 8A) the accessibility contract also runs with each
   view open that has selectable elements, each with one selected (the
   thread panel, the thread list, the space browser and its leave

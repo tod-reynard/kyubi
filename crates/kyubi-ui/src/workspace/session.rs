@@ -64,8 +64,8 @@ use super::layouts::{Preset, TimelineState};
 use super::privacy::account_number;
 use super::saved_layouts::{Load, Previous};
 use super::session_file::{
-    self, Contexts, Dismissals, Extra, GeometryFile, Id, Loaded, NavFile, NodeFile, PanelFile,
-    PanelPath, RegionName, RoleFile, SavedLayouts, WindowFile, Windows, WindowsFile,
+    self, Contexts, Dismissals, Extra, GeometryFile, Homes, Id, Loaded, NavFile, NodeFile,
+    PanelFile, PanelPath, RegionName, RoleFile, SavedLayouts, WindowFile, Windows, WindowsFile,
     unavailable_facts,
 };
 use super::session_plan::{
@@ -1058,6 +1058,7 @@ impl Workspace {
         window.layouts.clone_from(&self.session.layouts);
         window.dismissed = Dismissals::of(&self.privacy.dismissed);
         window.link_browser.clone_from(&self.links.last);
+        window.homes = Homes::of(&self.privacy.homes.0);
         let file = WindowsFile {
             version: session_file::VERSION,
             windows: vec![window],
@@ -1231,6 +1232,7 @@ impl Workspace {
                 self.session.layouts = layouts;
                 self.privacy.dismissed = self.session.windows.borrow().dismissed(own);
                 self.links.last = self.session.windows.borrow().link_browser(own);
+                self.privacy.homes.0 = self.session.windows.borrow().homes(own);
                 // An account can have left while no window of the profile was
                 // open (D480).
                 let here = self.nav_accounts().into_iter();

@@ -7101,6 +7101,26 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test opens the inbox's tab, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, a tour of the planted texts opens another room on Windows, wrong check
+
+- **Check**: `kyubi-automation`'s
+  `no_reply_carries_planted_text_without_its_permit`, in a landing's run
+  of the tests on Windows.
+- **Change under test**: the `space` keys that belong to the Vim keys
+  alone (D564), with five other features. None of them is the cause.
+- **What failed**: a module's text and the draft were never seen. The
+  same code then failed in 13 of 24 runs on a Windows runner, four at a
+  time, and in none of 25 on Linux under load.
+- **Cause**: the tour tried once to open its room, before the navigator
+  had the account's space. `navigator::ShowNthSpace` was refused, and
+  `navigator::OpenNthRoom` then opened the first room outside spaces, an
+  invitation, or none. Nothing opened the room again before the texts
+  were looked for.
+- **Bug**: none.
+- **Follow-up**: the tour opens no room without the space, and tries for
+  up to ten seconds, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, a module's fallback row after merging master, flake
 
 - **Check**: all of `kyubi-ui`'s unit tests on the merged tree of the
@@ -7233,6 +7253,24 @@ Backfilled on 2026-12-19 (issue 2).
   commit. The first failure of the same run hid it, since the stages
   stop at one.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, all tests beside each other in a small container, environment
+
+- **Check**: the tests of `kyubi-matrix` and `kyubi-ui`, both at once,
+  in a cloud container of four cores and 16 GB.
+- **Change under test**: what the review of D283 found, before landing.
+- **What failed**: 1 of the 746 tests against the mock server,
+  `what_a_sync_answer_left_out_is_reported_before_the_newest`, which
+  heard nothing in the time it waits. The system killed the interface's
+  tests for lack of memory.
+- **Cause**: the tests of `every_entry_does`, which open a window for
+  each entry of the palette, hold more than 12 GB together, and the
+  machine stood still for a while. The test passed 15 times of 15 on its
+  own, and so did all of the interface's when those ran apart.
+- **Bug**: none.
+- **Follow-up**: none. GitHub's machines run each crate's tests on their
+  own.
+- **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-25, `a_room_from_the_last_run_is_answered_for_as_it_is_now` after a merge, wrong check
 
@@ -7375,4 +7413,21 @@ Backfilled on 2026-12-19 (issue 2).
   entry below the end of the test's window. The list scrolls there.
 - **Bug**: none.
 - **Follow-up**: the tests press "Mouse", which stands near the top.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `a_wait_that_slept_ends_a_random_time_after_waking` drew no time, wrong check
+
+- **Check**: `kyubi-ui`'s unit tests with 50 rounds each, in the landing
+  of 39045410, on Windows.
+- **Change under test**: six features, none of which touches profiles
+  that never run together.
+- **What failed**: the profile no longer waited right after the computer
+  woke, in the round with seed 16.
+- **Cause**: the time a profile waits after waking is drawn from 0 to
+  5,000 milliseconds, and the test takes it for more than none. The draw
+  is the operating system's, so the seed does not repeat it: one round
+  in 5,001 fails, which stops about one landing in 50.
+- **Bug**: none.
+- **Follow-up**: the test gives the draw itself. With a draw of 0 it
+  fails as CI did.
 - **Model**: `claude-opus-5-6`, in Claude Code.
