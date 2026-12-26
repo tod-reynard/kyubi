@@ -66569,7 +66569,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (59) MR-10, no changes at all given back by `own_write`; (60) MR-11,
   the lines of the request put after the rest: the first clause of
   `levels_write` on what is given back. For (43) the example is now of a
-  room with either rule.
+  room with either rule. Added with the third audit's answer, a
+  misreading, applied to both: (61) MR-14, a room whose rule names no
+  room is told that it is in no space: `spec_judged`, and
+  `lemma_mr14_in_values`.
 
 - **Second check**: missing. The test owed is described in the
   component's row in verification.md's *Property tests in the shell*,
@@ -66628,9 +66631,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `spec_in_the_way`, `spec_stopped_for`, the clauses of `check` on
   `done` and `Over`, and `lemma_mr14_in_values`. A script outside the
   tree held `spec_standing` against these clauses for every join rule,
-  set and reading, and found no difference. Verus has not run on this
-  text, and it has not been audited. On the high-stakes list: the owner
-  has not read the top-level statements.
+  set and reading, and found no difference. Verus accepts its text on
+  CI, with the 45 unproved functions as its only errors. On the
+  high-stakes list: the owner has not read the top-level statements. The
+  third audit, of `923d83b2` on the same day by the same agent, found
+  nothing that lets a request out that D1020 or D1021 rule out, and one
+  wrong reason: a room whose members-only rule names no room was told to
+  be in no space. Changed by the session that planned D1020, as the
+  audit proposed: `Why::NamesNone`, in `spec_fate` and `spec_judged`.
+  Three doubts are answered in section 175's duties of the shell: an
+  allow entry that is no room makes the rule not read, moderation asking
+  about what the list did not show ends the change, and where a warning
+  without a line stands.
 
 - **Upgrade breakage**: none yet.
 

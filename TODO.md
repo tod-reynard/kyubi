@@ -2994,6 +2994,16 @@ What M6 built is under Done. What is left of the rules in
       when it stands in `kyubi-ui` and `kyubi-matrix` and passes on the
       proved bodies.
 
+- [ ] The rule "members of its spaces" of a room whose allow list holds
+      only entries that are no rooms. *Problem:* the "Manage" view shows
+      such a room as open to the members of its joined spaces and offers
+      to save that, but `write_join` (`kyubi-matrix`
+      `account/room_admin.rs`) keeps an allow list that is not empty, so
+      the spaces are not written and nobody can join. Read from the code
+      by the audit of component 175 on 2026-12-26, not run. *Outcome:*
+      what is saved is what was shown (D471). Done when a test with such
+      a list passes, with the bug in the ledger.
+
 - [ ] The property test of adding an account
       ([verification.md](docs/verification.md#98-adding-an-account)), by
       neither Verus role and by an agent that has not read

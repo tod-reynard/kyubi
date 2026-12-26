@@ -40021,7 +40021,7 @@ pub struct SettingState { pub agreement: Agreement, pub groups: Vec<Group>,
                           pub unread: Vec<u64>, pub without: Vec<u64> }
 pub fn state_of(rooms: &[RoomFacts], subject: Subject) -> (state: SettingState);
 
-pub enum Why { Unread, Unsettable, NoSpace, Forbidden }
+pub enum Why { Unread, Unsettable, NoSpace, NamesNone, Forbidden }
 pub enum Fate { Change, LeftOut, Same, Cannot(Why), Without }
 pub struct Pair { pub room: u64, pub space: bool, pub setting: Setting, pub old: Option<Value>,
                   pub new: Value, pub let_in: Option<u64>, pub fate: Fate }
@@ -40159,7 +40159,9 @@ the shell is to do:
   from those for single lines. A warning stands at the line of the
   permission it is about, and the one about the account's own level at
   that of the default level. A permission that everyone would get and
-  that has no line there is named at the line of the default level.
+  that has no line there is named at the line whose change opens it:
+  that of the default level where it has one, and else that of the other
+  default (`state_default`, `events_default`) the permission follows.
 - **For a setting of Kyubi's own `allowed` stays empty.** The core does
   not look at it: the user may always change them.
 - **`left_out`** belongs to one edit and goes with it when the user
@@ -40196,10 +40198,16 @@ the shell is to do:
 - **What is written is the token's lines**: for a topic the text of that
   number, for a rule that lets in the members of its spaces the rooms of
   that number, for power levels these entries and no other. Where the
-  room's rule names rooms already these are the ones that stay.
+  room's rule names rooms already these are the ones that stay, and the
+  allow list is written back whole, with any entry that is no room.
+- **A join rule with an entry Kyubi does not know in its allow list is
+  `Unread`** (reading 3): the number is of the rooms alone, and would
+  call such a rule the same as one without the entry.
 - **After the request** it calls `over` for a change that was made or
   refused, by the homeserver or, on the `Clear`, by moderation, and
-  `again` for one to be tried again.
+  `again` for one to be tried again. Where moderation asks there about
+  something the list did not show, nothing is sent: the change is told
+  as not made, with what it would open, and `over` is called.
 - **Where a write cannot be made** it has the room's changes back. It
   reads the room again and asks both once more, or leaves the room alone
   and tells their `lines` as not made; it does not try without end. A
@@ -40330,15 +40338,17 @@ other terms.
 - MR-14. Members of its spaces. A rule that lets them in, with or
   without asking (`Restricted`, `KnockRestricted`), cannot be given to a
   room in no space that the account knows, for a reason of its own
-  (`NoSpace`). Else the list, the change and the request carry the
-  number of the set that was shown, and a room whose set is another one
-  or none before the request is left alone, for `Spaces`, whether it has
-  the old rule still or the new one already: it is done only where the
-  new rule lets in the members of the rooms that were shown. For every
-  other value the set neither is shown nor counts. Second statements:
-  `spec_judged`, `spec_asked_for` and `spec_in_the_way`, which looks at
-  the number and not at the rule, the clauses of `check` on what is done
-  (`spec_same_spaces`), and `lemma_mr14_in_values`.
+  (`NoSpace`), nor to one that has the other such rule and names no room
+  in it, for another (`NamesNone`). Else the list, the change and the
+  request carry the number of the set that was shown, and a room whose
+  set is another one or none before the request is left alone, for
+  `Spaces`, whether it has the old rule still or the new one already: it
+  is done only where the new rule lets in the members of the rooms that
+  were shown. For every other value the set neither is shown nor counts.
+  Second statements: `spec_judged`, `spec_asked_for` and
+  `spec_in_the_way`, which looks at the number and not at the rule, the
+  clauses of `check` on what is done (`spec_same_spaces`), and
+  `lemma_mr14_in_values`.
 - MR-15. What only rooms have. A space is `Without` encryption, by the
   core itself, and without a permission or a setting of Kyubi's own of
   which the page says so, even if the facts hold a value for it; no
@@ -40410,8 +40420,9 @@ any input.
     nobody in, so its set is empty and not the spaces the room is in. If
     a room has such a rule by the time of the request, it is not done.
     When the list is made, such a room cannot be changed to the other
-    rule that names spaces (`NoSpace`); the "Manage" view for one room
-    can, and puts the room's spaces in.
+    rule that names spaces, and the list says why (`NamesNone`), which
+    is not that it is in no space; the "Manage" view for one room can
+    change it, and puts the room's spaces in.
 18. **What comes back where a write cannot be made** are `RoomChanges`
     and not the `Clear`, so that the next request has a new reading. The
     permit does not come back: moderation is asked anew with that

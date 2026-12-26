@@ -465,7 +465,11 @@ pub closed spec fn spec_fate(room: RoomModel, subject: Subject, edited: EditedMo
         } else if !spec_settable(subject.setting, edited.new) {
             Fate::Cannot(Why::Unsettable)
         } else if spec_names_rooms(edited.new) && room.let_in is None {
-            Fate::Cannot(Why::NoSpace)
+            if spec_names_rooms(old) {
+                Fate::Cannot(Why::NamesNone)
+            } else {
+                Fate::Cannot(Why::NoSpace)
+            }
         } else if !spec_may(subject.setting, edited, room.room) {
             Fate::Cannot(Why::Forbidden)
         } else if edited.left_out.contains(room.room) {
@@ -582,6 +586,9 @@ pub open spec fn spec_judged(room: RoomModel, held: Held, edited: EditedModel, p
         JoinRule::KnockRestricted,
     );
     let nobody = members && room.let_in is None;
+    let names_none = held == Held::Is(Value::Join(JoinRule::Restricted)) || held == Held::Is(
+        Value::Join(JoinRule::KnockRestricted),
+    );
     let allowed = pair.setting is Own || edited.allowed.contains(room.room);
     let left_out = edited.left_out.contains(room.room);
     &&& pair.space == room.space
@@ -594,7 +601,8 @@ pub open spec fn spec_judged(room: RoomModel, held: Held, edited: EditedModel, p
     &&& pair.fate == Fate::Cannot(Why::Unread) <==> held is Unread
     &&& pair.fate is Same <==> held == Held::Is(edited.new)
     &&& pair.fate == Fate::Cannot(Why::Unsettable) <==> differs && !settable
-    &&& pair.fate == Fate::Cannot(Why::NoSpace) <==> differs && settable && nobody
+    &&& pair.fate == Fate::Cannot(Why::NoSpace) <==> differs && settable && nobody && !names_none
+    &&& pair.fate == Fate::Cannot(Why::NamesNone) <==> differs && settable && nobody && names_none
     &&& pair.fate == Fate::Cannot(Why::Forbidden) <==> differs && settable && !nobody && !allowed
     &&& pair.fate is LeftOut <==> differs && settable && !nobody && allowed && left_out
     &&& pair.fate is Change <==> differs && settable && !nobody && allowed && !left_out
@@ -1075,6 +1083,9 @@ pub enum Why {
     /// The rule lets in the members of the room's spaces, and the account
     /// knows of none.
     NoSpace,
+    /// The rule lets in the members of rooms, as the room's rule does already,
+    /// but that one names no room, so nobody can be shown whom it would let in.
+    NamesNone,
     /// The user may not set it to this there.
     Forbidden,
 }
@@ -2978,6 +2989,9 @@ pub proof fn lemma_mr14_in_values()
             &&& pair(invite, None, members, may).fate == Fate::Cannot(Why::NoSpace)
             &&& pair(invite, None, knock, may).fate == Fate::Cannot(Why::NoSpace)
             &&& pair(invite, None, members, seq![]).fate == Fate::Cannot(Why::NoSpace)
+            &&& pair(members, None, knock, may).fate == Fate::Cannot(Why::NamesNone)
+            &&& pair(knock, None, members, seq![]).fate == Fate::Cannot(Why::NamesNone)
+            &&& pair(members, None, invite, may).fate is Change
             &&& pair(invite, None, JoinRule::Knock, may).fate is Change
             &&& pair(members, None, members, may).fate is Same
             &&& pair(invite, Some(9), members, may).fate is Change
@@ -2992,8 +3006,9 @@ pub proof fn lemma_mr14_in_values()
                 Stop::Spaces,
             )
             &&& spec_standing(line(members, Some(9)), room(members, Some(9))) is Done
-            &&& spec_standing(line(members, Some(9)), room(members, Some(8)))
-                == Standing::Stopped(Stop::Spaces)
+            &&& spec_standing(line(members, Some(9)), room(members, Some(8))) == Standing::Stopped(
+                Stop::Spaces,
+            )
             &&& spec_standing(line(knock, Some(9)), room(knock, None)) == Standing::Stopped(
                 Stop::Spaces,
             )
@@ -3037,11 +3052,7 @@ pub proof fn lemma_mr14_in_values()
             })
             &&& check(Some(8)) =~~= (CheckedModel {
                 done: seq![],
-                next: NextModel::Stop {
-                    line: join,
-                    why: Stop::Spaces,
-                    left: seq![join, listed],
-                },
+                next: NextModel::Stop { line: join, why: Stop::Spaces, left: seq![join, listed] },
             })
         }),
 {

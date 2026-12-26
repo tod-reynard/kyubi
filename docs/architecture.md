@@ -14205,7 +14205,9 @@ spec.
 - **"Members of its spaces" means the spaces the room was in when the
   list was shown**, as D471 names them for one room. A room in no space
   the account knows cannot get it, and the list says so. If the room's
-  spaces changed by the time it is sent, the room is left alone.
+  spaces changed by the time it is sent, the room is left alone. A room
+  whose rule is of that kind already but names no room lets nobody in;
+  it is not changed from here, and the list says that instead.
 - **The core knows which of the listed are spaces.** It gives a space no
   change of a setting that only rooms have, encryption above all, and
   counts spaces apart from rooms, for "7 changes in 3 rooms and 1

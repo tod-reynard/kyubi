@@ -10223,6 +10223,7 @@ debug_variants!(crate::several_rooms::Why {
     Unread,
     Unsettable,
     NoSpace,
+    NamesNone,
     Forbidden
 });
 
