@@ -1268,43 +1268,18 @@ What M6 built is under Done. What is left of the rules in
       reset on the server's page and it finishes, and another cancels
       while it waits.
 
-- [ ] The identity reset's property test (IR-1 to IR-11, IR-13 to IR-19;
-      [verification.md](docs/verification.md#property-tests-in-the-shell)),
-      for neither Verus role (D77), in `kyubi-matrix`, written from
-      [accounts-and-crypto.md](docs/accounts-and-crypto.md#resetting-the-identity)
-      and D390 without reading `identity_reset`'s specification
-      functions: every stage under every input, built through a `match`
-      with no wildcard, against the design's table; every run of up to
-      four inputs from `Idle` and random longer ones, against a history
-      the test keeps itself: no deletion before the server took the keys
-      in the same reset, none in a reset that ended unchanged, the three
-      steps in order before the finished end, a backup in the way
-      deleted before another try, one request at a time; every pair of
-      reads behind the safer ways; every end of a call with every pair
-      of reads of the master key, stopped and not, with the private keys
-      held, missing and unread; flows of up to three stages, and several
-      of them; and the gate, the moves and the button over every stage
-      and state. Done when the test exists, fails on the frozen spec's
-      stubs and passes on the proved bodies.
-
-- [ ] Two more property tests for neither Verus role (D77), each written
-      from the design without reading the specification functions, in
-      `kyubi-matrix`
-      ([verification.md](docs/verification.md#property-tests-in-the-shell)).
-      The passphrase (ST-4, ST-9 and ST-18 to ST-22, from
-      [privacy-and-security.md](docs/privacy-and-security.md#passphrase-fallback)
-      and D392): every store under every setting, keyring and file;
-      every start; numbers around each bound; lengths around 8. Asking
-      for the own keys again (IR-20 to IR-26, from D393 and D396): every
-      input under every reading and state, and random runs against a
-      history the test keeps itself, with at most two requests that the
-      account may sign after between two readings as verified or returns
-      of the connection, one request after each return whatever the
-      device reads as, each after its wait, and none beside a reset; and
-      an actor test in which the server is out of reach for both
-      requests and the device heals once it is back. Done when all
-      exist, fail on the frozen specs' stubs and pass on the proved
-      bodies.
+- [ ] What the property tests of the passphrase and of the own keys
+      leave out, since it needs files or an actor
+      ([verification.md](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role (D77): a start of each of the four roots
+      with and without `keys.enc` and a registry, end to end, where a
+      refused one changes nothing in the root; a file that opens without
+      a state key beside a registry, refused the same way; a session
+      stored, refreshed and loaded with each store, with `keys.enc`
+      unchanged byte for byte (D392); and an account whose server is out
+      of reach for both requests for its own keys, and whose device
+      heals once it is back (IR-20 to IR-26, D393 and D396). Done when
+      each exists.
 
 - [ ] Message search, component 103: the proof of `hit_put` takes from 4
       to over 30 million rlimit units, the default's limit, as unrelated
@@ -6681,6 +6656,29 @@ to a verified rule begins with the verus-specifier.
       (`a_file_a_crash_left_is_no_instance`). Left: on Linux, a kyubi
       started from the desktop says why it ends on standard error only,
       until a second start hands over to the open window.
+
+- [x] The passphrase's property test (ST-4, ST-8, ST-9 and ST-18 to
+      ST-22), by neither Verus role (D77). Done 2026-12-23:
+      `kyubi-matrix`'s `tests/passphrase_props.rs`, 19 tests, from D392.
+      It found no start that loses or ignores a key, over every input
+      and over random histories of one data directory.
+
+- [x] The property tests of moderation, of joining and leaving a room,
+      and of the identity reset, by neither Verus role (D77). Done
+      2026-12-23 by three agents that had read the design and not the
+      specification functions: `moderation_props.rs` (MO-1 to MO-23, 22
+      tests, against ruma's power levels and server access lists),
+      `membership_props.rs` (JL-1 to JL-5, JL-7 and RL-24, 8 tests) and
+      `identity_reset_props.rs` (IR-1 to IR-11, IR-13 to IR-26, 16
+      tests, over every reachable stage) in `kyubi-matrix`'s tests. No
+      test shows a function doing other than its record says. They were
+      not run on the frozen specs' stubs: 178 mistakes were planted in
+      the functions' answers instead, always refusing and always
+      allowing among them, and all but two caught; those two concern a
+      space not joined that `m.direct` names, which the design did not
+      settle and now does, with a test. What the actors send is in
+      `moderation.rs` and `membership.rs`, and what the next sync brings
+      after a leave in `kyubi-e2e`'s `membership.rs`.
 
 - [x] Emoji in the composer and the other input fields (2026-12-23,
       [D640](docs/architecture.md#decision-records), B641). They are

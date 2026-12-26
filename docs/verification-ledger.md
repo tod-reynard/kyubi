@@ -68511,3 +68511,59 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   thread was asked from, and that the split it finds keeps its widths;
   tested in `view_tests/room_sidebar.rs`.
 - **Notes**: none.
+
+### 2026-12-23, Moderation, Joining and leaving a room, Identity reset, the independent tests (D77), not verified
+
+- **Component and properties**:
+  [115. Moderation](verification.md#115-moderation), MO-1 to MO-23;
+  [95. Joining and leaving a room](verification.md#95-joining-and-leaving-a-room),
+  JL-1 to JL-5 and JL-7, with RL-24;
+  [106. Identity reset](verification.md#106-identity-reset), IR-1 to
+  IR-11 and IR-13 to IR-26. No specification, proof or body changes.
+
+- **Who wrote them**: three `claude-opus-5-6` agents, one a component,
+  that had the design's records, the exported names, types and doc
+  comments, and neither the specification functions nor verification.md.
+
+- **Result**: 46 tests, all passing on the proved bodies. No body does
+  other than its record says. 178 mistakes were planted in the
+  functions' answers; two were not caught, both on a case the design
+  left open.
+
+- **What the agents found in the texts**: MO-18 said that a fault is an
+  entry "no server's name" can match, where the proof takes names of any
+  length, so that `[1]` is no fault; it says so now. MO-2 did not say
+  which reason refuses the invitation of a creator who is in the room.
+  IR-21's "no other reading begins a wait again" could be read as if a
+  wait that lapsed went on. ui-and-keyboard.md did not say on which tab
+  an invitation to a space stands that `m.direct` names. Each is settled
+  as built.
+
+- **Expectations changed after a first run**: the length of names
+  (MO-18), the reason for a creator who is in the room (MO-2), and the
+  wait that lapsed (IR-21). For these three the test agrees with the
+  body because the body was seen first, so it is no second opinion.
+
+- **Human help**: none.
+
+### 2026-12-23, The passphrase, the independent test (D77), not verified
+
+- **Component and properties**:
+  [20. Storage decisions](verification.md#20-storage-decisions), ST-3,
+  ST-4, ST-8, ST-9 and ST-18 to ST-22. No specification, proof or body
+  changes.
+
+- **Who wrote it**: a `claude-opus-5-6` agent that had D392, the older
+  records and the exported names, types and doc comments, and neither
+  the specification functions nor section 20.
+
+- **Result**: 19 tests, all passing on the proved bodies at the first
+  run. 57 mistakes were planted and 56 caught; the other changes only
+  which of two reasons an entry gets that is both short and unlike.
+
+- **What it noticed**: a data directory whose `harness.json` is taken
+  away has its accounts set aside, as D32 has it, since the keyring that
+  opens then has no key for them; and with both a harness file and a
+  `keys.enc` the harness wins, which D392 does not say.
+
+- **Human help**: none.

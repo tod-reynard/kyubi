@@ -549,23 +549,22 @@ async fn a_question_says_that_the_members_are_unknown() {
 }
 
 /// A joined room is left alone where its creator named another room the
-/// account is in as its predecessor, and where the client holds no create
-/// event that could say.
+/// account is in as its predecessor, or the room itself, and where the client
+/// holds no create event that could say.
 #[tokio::test]
 async fn leaving_follows_no_predecessor() {
-    for names_one in [true, false] {
+    for predecessor in [Some(PRIVATE), Some(ROOM), None] {
         let (server, client) = account().await;
         let keys = Keys::default();
         joined(&server, &client, PRIVATE, |f, room| {
             room.add_state_event(f.create(ada(), RoomVersionId::V10))
         })
         .await;
-        joined(&server, &client, ROOM, |f, room| {
-            if names_one {
-                room.add_state_event(f.create(ada(), RoomVersionId::V10).predecessor(id(PRIVATE)))
-            } else {
-                room
+        joined(&server, &client, ROOM, |f, room| match predecessor {
+            Some(before) => {
+                room.add_state_event(f.create(ada(), RoomVersionId::V10).predecessor(id(before)))
             }
+            None => room,
         })
         .await;
         assert_eq!(
