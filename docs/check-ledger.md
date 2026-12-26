@@ -7088,6 +7088,21 @@ Backfilled on 2026-12-19 (issue 2).
   several seeds before `83d5ffe` would probably have shown both.
 - **Model**: Claude Opus 5.6 as the verus-prover, in Claude Code.
 
+### 2026-12-25, a proof that ends a block and a long type, clippy
+
+- **Check**: `check.yml`'s clippy, on two pushes.
+- **Change under test**: the merge sort of a room's members (bug B1030).
+- **What failed**: `semicolon_if_nothing_returned`: with the proof block
+  after it erased, clippy took `proof` for the last statement of an
+  `if`. The next push failed on `type_complexity`, in a field of the
+  members view, which the first had not reached.
+- **Cause**: a `proof` block as the last thing in a block of an exec
+  function, and a tuple in a tuple in an `Option`.
+- **Bug**: none.
+- **Follow-up**: the proof stands before the statement it is about, and
+  the inner tuple has a name, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `a_list_of_invitations_reads_one_after_another`, slip
 
 - **Check**: `kyubi-ui`'s unit tests in a cloud container.
@@ -7289,6 +7304,36 @@ Backfilled on 2026-12-19 (issue 2).
   one that came through the room list has.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, `mark_read::the_setting_makes_the_receipts_public`, flake
+
+- **Check**: all of `kyubi-matrix`'s `it` tests on a merge of several
+  waiting changes, in the cloud container.
+- **Change under test**: none that reaches it.
+- **What failed**: the test used a whole core without end, once in the
+  whole suite and in 2 of 61 runs by itself.
+- **Cause**: `wiremock` 0.6.5 waiting for a lock in a poll that has used
+  tokio's budget up (2026-12-22, above). The stack shows a `MockGuard`
+  being dropped in the test's own poll; the test makes four servers, one
+  after the other.
+- **Bug**: none in kyubi.
+- **Follow-up**: the test runs unconstrained, as those of pins do. The
+  rest is in `TODO.md`, "Mock servers dropped in a fresh poll".
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `a_random_media_setting_is_read_as_the_specification_says`, flake
+
+- **Check**: `test (ubuntu-26.04)` of a shared landing, and
+  `kyubi-matrix`'s unit tests in the cloud container.
+- **Change under test**: none that reaches it.
+- **What failed**: the test ran into the limit of 20 minutes. Alone, it
+  hung in 2 of 100 runs.
+- **Cause**: that of the entry above, by the same signs: the test syncs
+  50 clients with one mock server in one poll, and drops a `MockGuard`
+  after each. Only the server itself was dropped on another thread.
+- **Bug**: none in kyubi.
+- **Follow-up**: the test runs unconstrained: 300 runs, none hung.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, `check.yml` on the taskbar's badge, slip
 
 - **Check**: the `lint` and `clippy` jobs of `check.yml` (runs
@@ -7381,6 +7426,34 @@ Backfilled on 2026-12-19 (issue 2).
   every contract stay as they were.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, fuzz target `attachment`, bug
+
+- **Check**: the fuzzer `attachment`, the nightly `fuzz` run 51889575749
+  (job 160427598818) on master at `987af2bb8`.
+- **Change under test**: master; the target, `image` 0.25.10 and
+  `image-webp` 0.2.4 had been in it unchanged.
+- **What failed**: "out-of-memory (malloc(3841982632))" on a synthetic
+  WebP of 1,534 bytes, now the seed `exif-past-the-end.webp`, rebuilt
+  from the run's log.
+- **Cause**: the file's EXIF chunk claims 3.8 GB, and the decoder takes
+  that much memory before it reads the chunk.
+- **Bug**: B688.
+- **Follow-up**: a WebP whose colour profile or EXIF block runs past the
+  file's end is refused before the decoder is asked for them.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, Kani on `a_webp_of_20_bytes_holds_what_it_claims`, slip
+
+- **Check**: the Kani harness of `kyubi-media`'s `parts`, run on demand
+  (run 51920788515).
+- **Change under test**: B688's repair, before it landed.
+- **What failed**: "unwinding assertion loop 0" in `memcmp`.
+- **Cause**: an unwind of 4 for a comparison of four bytes, which needs
+  5, as the harness of 32 bytes had.
+- **Bug**: none.
+- **Follow-up**: the unwind is 5.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, `jumps::back_and_forward_follow_the_rooms_looked_at`, wrong check
 
 - **Check**: the property test of `kyubi-ui`'s `layout_props`, in a
@@ -7431,3 +7504,104 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test gives the draw itself. With a draw of 0 it
   fails as CI did.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, a wait after sleep that draws no time, flaky check
+
+- **Check**: `kyubi-ui`'s
+  `stage_tests::apart::a_wait_that_slept_ends_a_random_time_after_waking`
+  in a landing's run on Windows (51905110050).
+- **Change under test**: six features, none of which touches the wait.
+- **What failed**: right after the computer wakes, the profile no longer
+  waited.
+- **Cause**: the wait is drawn from 0 to 5,000 ms, each as likely as the
+  others, and 0 ms is over at once. So one round in 5,001 fails, and a
+  landing runs 150. With the draw fixed at 0,
+  `pausing_tests::after_a_sleep_an_account_waits_a_time_of_its_own`
+  failed too.
+- **Bug**: none. A wait of nothing was one draw of many.
+- **Follow-up**: a draw of 0 waits 1 ms, so that nothing happens in the
+  moment of waking. Both tests pass with the shortest wait.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the packages of the first landing, bug
+
+- **Check**: `packages.yml` run 51817210443, on master.
+- **Change under test**: the packages (D800), after their landing.
+- **What failed**: the fetch of the version tags, without a message.
+- **Cause**: `git fetch --depth 1` with a pattern that matches nothing
+  fails, and without `--depth` it does not. The line was written after
+  the workflow's last trial and not tried again.
+- **Bug**: B815.
+- **Follow-up**: the fetch waits for a tag to exist; the whole workflow
+  was run again on the programs of master before this landed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, clippy on the check of older pictures, slip
+
+- **Check**: clippy over the workspace with warnings denied, in the
+  cloud container.
+- **Change under test**: the check the user starts (D584) and the fixes
+  its review asked for (B900 to B904).
+- **What failed**: two match arms with one body, `assert!` on an empty
+  list, text formatted onto a string, and a reply's type written out.
+- **Cause**: clippy ran only once the tests had passed.
+- **Bug**: none.
+- **Follow-up**: all written as clippy asks; it passes.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-25, the inventory names a function the change took away, slip
+
+- **Check**: `kyubi-e2e`'s
+  `inventory::inventory_rows_name_code_that_exists`, in the cloud
+  container, before the landing.
+- **Change under test**: the check of older pictures (D584).
+- **What failed**: row 3 of the egress inventory still named
+  `file_facts::check`, which had become `file_facts::download`.
+- **Cause**: the function was renamed without a look at the inventory.
+- **Bug**: none.
+- **Follow-up**: the function has its old name back.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-25, two tests press keys that only the Vim presets have, slip
+
+- **Check**: `kyubi-ui`'s unit tests, in the cloud container, before the
+  landing.
+- **Change under test**: the check of older pictures (D584), moved onto
+  a `master` with D560.
+- **What failed**: `older_photos_are_checked_on_request` and
+  `a_file_found_further_back_is_gone_to`: `space n p` did nothing.
+- **Cause**: `space` leads to commands only where Vim's keys are on now.
+- **Bug**: none; everybody else has the command palette.
+- **Follow-up**: the tests run the actions. The keymap's own tests hold
+  that the keys are bound.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, a test takes a count for an answer under load, wrong test
+
+- **Check**: `kyubi-matrix`'s tests, run whole in another thread, on a
+  merge with its change; the landing had begun.
+- **Change under test**: the check of older pictures (D584).
+- **What failed**:
+  `after_a_stop_the_rooms_setting_decides_for_a_drawn_message`, once,
+  and then 7 of 300 times with twelve running at once.
+- **Cause**: the counts of the older pictures come over the same channel
+  as the answers, and one more may come after the stop. The test's
+  helper took whatever came next for the answer.
+- **Bug**: none.
+- **Follow-up**: the helper passes over the counts.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, a test of the older pictures hangs in the mock server, upstream
+
+- **Check**: `kyubi-matrix`'s tests, run whole in another thread, on a
+  merge with its change; it never landed so.
+- **Change under test**: the check of older pictures (D584).
+- **What failed**: `a_picture_deleted_in_one_room_counts_for_the_other`
+  ran for 19 minutes with one core busy.
+- **Cause**: wiremock 0.6.5 waits for a lock while a scoped mock is
+  dropped, inside one poll. Once tokio's budget for that poll is used
+  up, which takes many syncs in one test, the lock is never given.
+- **Bug**: none in kyubi.
+- **Follow-up**: `tests/file_facts.rs` syncs through one helper, which
+  runs unconstrained, as `tests/pins.rs` does.
+- **Model**: Claude Opus 5.6 in Claude Code.
