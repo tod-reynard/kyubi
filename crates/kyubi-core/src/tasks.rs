@@ -33,7 +33,7 @@ verus! {
 /// pause, and images are not cancelled.
 pub closed spec fn spec_can(kind: Kind) -> Can {
     match kind {
-        Kind::People | Kind::Rooms | Kind::Settings | Kind::Broadcast => Can {
+        Kind::People | Kind::Rooms | Kind::Settings | Kind::Messages | Kind::Broadcast => Can {
             hold: true,
             end: true,
         },
@@ -145,7 +145,8 @@ pub closed spec fn spec_phase(work: WorkModel) -> Phase {
 pub closed spec fn spec_asked_again(kind: Kind, item: Item) -> bool {
     match item {
         Item::Failed => !(kind is Save || kind is Images),
-        Item::Unclear | Item::NotSent => kind is People || kind is Rooms || kind is Settings,
+        Item::Unclear | Item::NotSent => kind is People || kind is Rooms || kind is Settings
+            || kind is Messages,
         _ => false,
     }
 }
@@ -455,6 +456,8 @@ pub enum Kind {
     Rooms,
     /// It saves settings of a room.
     Settings,
+    /// It deletes messages.
+    Messages,
     /// It sends a message to several rooms.
     Broadcast,
     /// It fetches a file to be saved.
@@ -1101,7 +1104,7 @@ impl Work {
                     0 <= i < self@.items.len() ==> !(#[trigger] self@.items[i] is Waiting) && !(
                     self@.items[i] is Out)
                 &&& match self@.kind {
-                    Kind::People | Kind::Rooms | Kind::Settings => exists|i: int|
+                    Kind::People | Kind::Rooms | Kind::Settings | Kind::Messages => exists|i: int|
                         0 <= i < self@.items.len() && (#[trigger] self@.items[i] is Failed
                             || self@.items[i] is Unclear || self@.items[i] is NotSent),
                     Kind::Broadcast => exists|i: int|
@@ -1123,8 +1126,8 @@ impl Work {
         }
         let can = can(self.kind);
         let left = match self.kind {
-            Kind::People | Kind::Rooms | Kind::Settings => tally.failed > 0 || tally.unclear > 0
-                || tally.not_sent > 0,
+            Kind::People | Kind::Rooms | Kind::Settings | Kind::Messages => tally.failed > 0
+                || tally.unclear > 0 || tally.not_sent > 0,
             Kind::Broadcast => tally.failed > 0,
             Kind::Save | Kind::Images => false,
         };
@@ -1229,7 +1232,8 @@ impl Work {
                     &&& match self@.kind {
                         Kind::People
                         | Kind::Rooms
-                        | Kind::Settings => self@.items[at as int] is Failed
+                        | Kind::Settings
+                        | Kind::Messages => self@.items[at as int] is Failed
                             || self@.items[at as int] is Unclear
                             || self@.items[at as int] is NotSent,
                         Kind::Broadcast => self@.items[at as int] is Failed,
@@ -1283,7 +1287,8 @@ fn asked_again(kind: Kind, item: Item) -> (again: bool)
     match kind {
         Kind::People
         | Kind::Rooms
-        | Kind::Settings => matches!(
+        | Kind::Settings
+        | Kind::Messages => matches!(
             item,
             Item::Failed | Item::Unclear | Item::NotSent
         ),
@@ -1344,7 +1349,7 @@ pub fn can(kind: Kind) -> (can: Can)
         !can.end <==> kind is Images,
 {
     match kind {
-        Kind::People | Kind::Rooms | Kind::Settings | Kind::Broadcast => Can {
+        Kind::People | Kind::Rooms | Kind::Settings | Kind::Messages | Kind::Broadcast => Can {
             hold: true,
             end: true,
         },
@@ -1364,7 +1369,7 @@ pub fn quiet(kind: Kind, steps: usize) -> (quiet: bool)
         quiet == spec_quiet(kind, steps as nat),
         // Listed at once, by the kinds that are.
         !quiet <==> steps >= 2 && (kind is People || kind is Rooms || kind is Settings
-            || kind is Broadcast),
+            || kind is Messages || kind is Broadcast),
 {
     matches!(kind, Kind::Save | Kind::Images) || steps < 2
 }
@@ -1380,7 +1385,8 @@ pub fn kept(kind: Kind, steps: usize, phase: Phase) -> (kept: bool)
     ensures
         kept == spec_kept(kind, steps as nat, phase),
         // Never, and else by the end alone.
-        kind is Settings || kind is Broadcast || kind is Save || kind is Images ==> !kept,
+        kind is Settings || kind is Messages || kind is Broadcast || kind is Save || kind is Images
+            ==> !kept,
         steps == 0 || steps == 1 ==> !kept,
         steps >= 2 && (kind is People || kind is Rooms) ==> (!kept <==> phase == Phase::Over(
             Over::Done,

@@ -1180,10 +1180,16 @@ pub closed spec fn spec_names_everybody(pattern: Seq<u8>) -> bool {
     forall|id: Seq<u8>| user_id_compliant(id) ==> #[trigger] spec_matches(pattern, id)
 }
 
+/// CL-22. Whether a word is `*` or `**` and so on, and nothing else.
+pub closed spec fn spec_all_stars(word: Seq<u8>) -> bool {
+    word.len() > 0 && forall|i: int| 0 <= i < word.len() ==> #[trigger] word[i] == b'*'
+}
+
 /// CL-22. What a word names. A word that starts with `@` and holds a `*` is a
-/// pattern, though an old user ID may hold a `*` too.
+/// pattern, though an old user ID may hold a `*` too, and so is a word of
+/// nothing but `*`.
 pub closed spec fn spec_target(word: Seq<u8>) -> Target {
-    if word.len() > 0 && word[0] == b'@' && word.contains(b'*') {
+    if word.len() > 0 && word[0] == b'@' && word.contains(b'*') || spec_all_stars(word) {
         Target::Pattern
     } else if user_id_acceptable(word) {
         Target::User
@@ -3535,6 +3541,26 @@ pub fn near(a: &[u8], b: &[u8]) -> (r: bool)
     }
 }
 
+/// Whether a word is nothing but `*`, one or more (CL-22).
+fn all_stars(word: &[u8]) -> (r: bool)
+    ensures
+        r == spec_all_stars(word@),
+{
+    let mut i: usize = 0;
+    while i < word.len()
+        invariant
+            i <= word@.len(),
+            forall|j: int| 0 <= j < i ==> #[trigger] word@[j] == b'*',
+        decreases word@.len() - i,
+    {
+        if word[i] != b'*' {
+            return false;
+        }
+        i += 1;
+    }
+    i > 0
+}
+
 /// Says whether a pattern describes an ID, the whole of it. The body may take
 /// time in the product of the two lengths, and must not try every way to
 /// share the ID out among the `*`s.
@@ -3651,7 +3677,7 @@ pub fn target(word: &str) -> (r: Target)
         r is Bare ==> !user_id_acceptable(encode_utf8(word@)),
 {
     let bytes = word.as_bytes();
-    if !bytes.is_empty() && bytes[0] == b'@' && holds_star(bytes) {
+    if !bytes.is_empty() && bytes[0] == b'@' && holds_star(bytes) || all_stars(bytes) {
         Target::Pattern
     } else if UserId::parse(word).is_ok() {
         Target::User

@@ -368,6 +368,8 @@ pub mod sums;
 
 pub mod switch;
 
+pub mod sweep;
+
 pub mod switcher;
 
 pub mod sync_restart;

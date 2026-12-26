@@ -320,7 +320,7 @@ pub closed spec fn spec_asks_first(act: Act, lasting: Option<Lasting>, asked: As
 pub closed spec fn spec_answered(now: ActQuestion, asked: Asked) -> bool {
     ||| asked.agreed matches Some(agreed) && (now.lasting is None || agreed.lasting == now.lasting)
         && agreed == (ActQuestion { lasting: agreed.lasting, ..now })
-    ||| asked.yes && !asked.pattern && now.lasting is None
+    ||| asked.yes && now.lasting is None
 }
 
 /// MO-9. Whether what the user agreed to is about this act on this person in
@@ -683,7 +683,7 @@ fn answered(now: ActQuestion, asked: Asked) -> (is_answered: bool)
             || same_lasting(agreed.lasting, now.lasting)),
         None => false,
     };
-    agreed || asked.yes && !asked.pattern && now.lasting.is_none()
+    agreed || asked.yes && now.lasting.is_none()
 }
 
 /// Decides what an act on a person in a room leads to. `room` and `user` are
