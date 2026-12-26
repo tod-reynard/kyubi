@@ -10826,7 +10826,11 @@ The owner asked for these on 2026-12-26.
 
 - **`/whois`** takes one person, a mention or a whole user ID, and opens
   the profile view, as a click on their name does. What that view asks a
-  homeserver is its own rule (D440).
+  homeserver is its own rule (D440). For now the person has to be in the
+  room: the view also asks the profile's other accounts which rooms they
+  share with that person, and a stranger's name should not reach their
+  homeservers. When the view asks them only about people whom the
+  panel's own account has met, the limit goes.
 - **`/myroomnick <name>` and `/myroomavatar`** change the name and the
   picture the user is shown with in the room they are typed in. Both
   live in the account's own `m.room.member` event there, which everyone

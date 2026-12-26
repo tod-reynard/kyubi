@@ -8443,6 +8443,22 @@ Backfilled on 2026-12-19 (issue 2).
   poll".
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, two tests of moderation after `--yes` answers for patterns, conflict of two features
+
+- **Check**: `moderation_props::only_what_the_design_names_asks_first`
+  and
+  `moderation_props::an_agreement_covers_what_was_shown_and_nothing_more`,
+  in the cloud container, on this change laid on the features before it.
+- **Change under test**: `/delete`, and `--yes` for patterns (D466).
+- **What failed**: both expected a question for a pattern in spite of
+  `--yes`, which D470 had asked for until D466.
+- **Cause**: the tests were written from D470 while D466 was not on
+  `master` yet, and git saw no conflict.
+- **Bug**: none.
+- **Follow-up**: `waits` in the tests says D466's rule; all 42 tests of
+  moderation pass.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, `person::a_known_device_is_blocked_at_once`, wrong test
 
 - **Check**: the `it` tests of `kyubi-matrix` in a cloud container, with

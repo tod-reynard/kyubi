@@ -1386,6 +1386,16 @@ What M6 built is under Done. What is left of the rules in
       0.21.0 does not, read 2026-12-23), `ThisRoomOnly` is needed only
       where the client holds no create event.
 
+- [ ] `/whois` opens the profile of anybody
+      ([D469](docs/architecture.md#decision-records)). It refuses
+      whoever is not in the room, since the profile view asks the
+      profile's other accounts about the rooms they share with that
+      person too, and would name a stranger to their homeservers. Done
+      when the view asks them only about people whom the panel's own
+      account has met, `in_the_room` in `kyubi-ui`'s
+      `workspace/whois.rs` is gone, and a test opens the profile of
+      somebody who shares no room.
+
 - [ ] A message that is deleted one at a time leaves the text of its
       edits on the homeserver: each edit is an event of its own, and
       only `/delete` takes them along

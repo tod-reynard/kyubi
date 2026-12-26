@@ -700,7 +700,7 @@ The composer has commands of its own, and a feature module adds more
 | `/knock` | ask to join a room that lets people in on request ([D740](architecture.md#decision-records)) | `-r`, `--reason` (or the reason at the end), `--via` (as for `/join`), `-y`, `--yes` |
 | `/leave`, `/part` | leave this room, or the rooms named | `-r`, `--reason`, `-n`, `--dry-run` |
 | `/msg`, `/dm`, `/query` | open the direct chat with a person, with the message in its composer | |
-| `/whois` | open a person's profile | |
+| `/whois` | open the profile of somebody in this room | |
 | `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
 | `/broadcast` (the broadcast module) | send one message to several rooms ([Sending to several rooms](#sending-to-several-rooms)) | `-g`, `--group`, `-s`, `--shown`, `-o`, `--open` |
 | `/invite` | invite people | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
