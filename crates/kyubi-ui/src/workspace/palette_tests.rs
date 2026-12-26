@@ -50,6 +50,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("profile::RenameSelected", &["profile::Rename"]),
     ("profile::DeleteSelected", &["profile::Delete"]),
     ("profile::ConfirmKeyLoss", &["profile::Delete"]),
+    ("profile::ConnectSelectedNow", &["profile::ConnectNow"]),
     ("workspace::RenameLayout", &["workspace::OpenLayout"]),
     ("workspace::DeleteLayout", &["workspace::OpenLayout"]),
     ("layouts::SaveNew", &["workspace::SaveLayout"]),
@@ -77,6 +78,12 @@ const UNLISTED: &[(&str, &[&str])] = &[
     // The window before the first one, which has no palette (D392).
     ("unlock::Submit", &[]),
     ("unlock::Quit", &[]),
+    ("unlock::Back", &[]),
+    ("unlock::AddKeyFile", &[]),
+    ("unlock::ForgetKeyFiles", &[]),
+    ("unlock::AddNewKeyFile", &[]),
+    ("unlock::ForgetNewKeyFiles", &[]),
+    ("unlock::StartOver", &[]),
     ("create_join::NextPage", &[]),
     ("create_join::PrevPage", &[]),
     ("create_join::ToggleEncryption", &[]),
@@ -711,6 +718,14 @@ const REFUSED: &[(&str, &str)] = &[
     (
         "notifications::Levels.0",
         "the fixture has no report of a room's settings; `quiet_tests` has",
+    ),
+    (
+        "account::Pause.0",
+        "the fixture has no account manager; `pausing_tests` has",
+    ),
+    (
+        "account::Pause.1",
+        "the fixture has no account manager; `pausing_tests` has",
     ),
 ];
 

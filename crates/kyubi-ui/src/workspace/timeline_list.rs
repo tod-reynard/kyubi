@@ -82,6 +82,7 @@ use gpui::{
     AnyElement, Bounds, Context, FollowMode, IntoElement as _, ListAlignment, ListOffset,
     ListState, ParentElement as _, Pixels, Styled as _, canvas, div, px,
 };
+use kyubi_core::person::Cause;
 use kyubi_core::timeline_list::{
     ListCall, ListRow, Move, PageMove, PageOutcome, PageSeen, PageWatch, Screen, Selected,
     move_selection, page_selection, selection_after, selection_place,
@@ -91,9 +92,11 @@ use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::page_turns::AskedBy;
+use super::person::Whom;
 use super::row_actions::{Dispatched, modules_or_none, row_kind};
 use super::runs::{LastRuns, Run};
 use super::send_as::PendingSend;
+use super::shared_rooms::Act;
 use super::{PanelId, PanelKind, Workspace};
 use crate::accounts::TimelineBatch;
 
@@ -336,6 +339,14 @@ pub(super) enum Ask {
         focus: u64,
         watch: Weak<RefCell<PageWatch>>,
     },
+    /// An account's, about the person a view of another account shows (D442),
+    /// for the user's act.
+    Person {
+        account: usize,
+        whom: Whom,
+        cause: Cause,
+        act: Weak<Act>,
+    },
     /// The next replied-to message of an account's line, for the messages
     /// that wait in it (`quotes.rs`, D690).
     Quotes {
@@ -351,6 +362,7 @@ impl Ask {
         match self {
             Self::Timeline { account, .. }
             | Self::Event { account, .. }
+            | Self::Person { account, .. }
             | Self::Quotes { account, .. }
             | Self::Pressed { account, .. } => *account,
         }
@@ -361,6 +373,8 @@ impl Ask {
     pub(super) fn is_wanted(&self) -> bool {
         match self {
             Self::Timeline { watch, .. } | Self::Event { watch, .. } => watch.strong_count() > 0,
+            // The view is still there and the user did not ask again since.
+            Self::Person { act, .. } => act.strong_count() > 0,
             Self::Quotes { waiting, .. } => waiting
                 .upgrade()
                 .is_some_and(|waiting| !waiting.borrow().is_empty()),
@@ -376,6 +390,11 @@ impl Ask {
             && let Some(watch) = watch.upgrade()
         {
             let _again = watch.borrow_mut().answered(PageOutcome::Failed);
+        }
+        if let Self::Person { account, act, .. } = self
+            && let Some(act) = act.upgrade()
+        {
+            act.ends(*account, true);
         }
     }
 }

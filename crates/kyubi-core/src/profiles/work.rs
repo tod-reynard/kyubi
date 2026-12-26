@@ -720,7 +720,8 @@ pub enum WorkStep {
     WriteRegistry,
     /// A rename: change what else refers to the old name, which is the record
     /// of the profile shown last, `application.start_profile` and the
-    /// `extends` of other profiles.
+    /// `extends` of other profiles, and take it out of
+    /// `privacy.timing.apart`, where the copy put the new name beside it.
     References,
     /// A rename: delete the old settings folder and the old entry of the
     /// layout.

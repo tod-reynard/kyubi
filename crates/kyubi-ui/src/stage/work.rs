@@ -18,8 +18,8 @@ use std::sync::Arc;
 use gpui::{App, BorrowAppContext as _, Context, SharedString, Window};
 use kyubi_core::layout::ProfileRef;
 use kyubi_core::profiles::{
-    self, AccountFate, DeletionFacts, LeavingAccount, Phase, RenameFacts, RenameStart, StepEnd,
-    Work, WorkEnd, WorkHalt, WorkNext, WorkRefusal, WorkStep, WorkTicket,
+    self, AccountFate, DeletionFacts, LeavingAccount, Phase, RenameFacts, RenameStart, ShowStep,
+    StepEnd, Work, WorkEnd, WorkHalt, WorkNext, WorkRefusal, WorkStep, WorkTicket,
 };
 use kyubi_core::settings::DEFAULT_PROFILE;
 use kyubi_matrix::account::manager::WindowsRead;
@@ -30,7 +30,7 @@ use kyubi_settings::store::AccountInfo;
 use tokio::sync::oneshot;
 
 use super::switcher::{Asking, Leaves};
-use super::{Stage, Stopping, title, title_of, write_label};
+use super::{Stage, Stopping, apart, profile_settings, title, title_of, write_label};
 use crate::accounts::{AccountsGlobal, Text};
 use crate::settings::SettingsGlobal;
 use crate::workspace::{LastShown, keys_at_stake};
@@ -94,6 +94,8 @@ pub(super) struct Renaming {
     unknown: bool,
     /// Why a step failed, where more can be said than which.
     why: Option<String>,
+    /// Why it was not connected again.
+    stays: Option<String>,
 }
 
 /// What becomes of an account of a profile to be deleted.
@@ -209,7 +211,7 @@ fn halted(why: WorkHalt) -> &'static str {
                  remove it without signing out in the account manager"
             }
             WorkStep::EraseLayout => "Its saved layout could not be deleted",
-            WorkStep::ClearStart => "The profile Kyubi starts with could not be changed",
+            WorkStep::ClearStart => "The settings that name it could not be changed",
             WorkStep::EraseSettings => "Its settings folder could not be deleted",
             WorkStep::References
             | WorkStep::DropOld
@@ -295,9 +297,19 @@ impl Stage {
                 cx,
             );
         }
+        // Under a new name it would be in none of its groups.
+        if name_changes && apart::unread(cx) {
+            return self.say(
+                "Refused: the settings that say which profiles never run together could not be \
+                 read, so they could not follow its name. Repair the file first",
+                cx,
+            );
+        }
         // Asked before the work begins, from which there is no way back.
         if name_changes
-            && Work::idle().begin_rename(&self.table, p, facts).is_ok()
+            && Work::idle()
+                .begin_rename(self.connections.table(), p, facts)
+                .is_ok()
             && self.work.may_start_or_stop()
             && !self.may_disconnect(p, Stopping::Renaming(p), cx)
         {
@@ -306,7 +318,7 @@ impl Stage {
                 cx,
             );
         }
-        match self.work.begin_rename(&self.table, p, facts) {
+        match self.work.begin_rename(self.connections.table(), p, facts) {
             Err(WorkRefusal::Busy) => self.say(self.at_work(), cx),
             Err(why) => self.say(refused(why), cx),
             Ok(RenameStart::LabelOnly) => {
@@ -328,6 +340,7 @@ impl Stage {
                     copied: false,
                     unknown: false,
                     why: None,
+                    stays: None,
                 }));
                 self.carry_out(ticket, window, cx);
             }
@@ -338,7 +351,7 @@ impl Stage {
     /// connected, or sends nothing, or was asked for twice.
     fn may_disconnect(&mut self, p: ProfileRef, what: Stopping, cx: &App) -> bool {
         match self.seats.get(&p.raw()).cloned() {
-            Some(workspace) if self.table.phase(p) == Phase::Active => {
+            Some(workspace) if self.table().phase(p) == Phase::Active => {
                 self.may_stop(what, &workspace, cx)
             }
             _ => true,
@@ -392,7 +405,7 @@ impl Stage {
             return Err(self.at_work().to_owned());
         }
         let facts = self.deletion_facts(p, name, cx);
-        if let Err(why) = Work::idle().begin_deletion(&self.table, p, facts, &[]) {
+        if let Err(why) = Work::idle().begin_deletion(self.connections.table(), p, facts, &[]) {
             return Err(refused(why));
         }
         if self.layouts_unread() {
@@ -566,7 +579,7 @@ impl Stage {
         let seat = self
             .seats
             .get(&p.raw())
-            .filter(|_| self.table.phase(p) == Phase::Active);
+            .filter(|_| self.table().phase(p) == Phase::Active);
         seat.and_then(|ws| ws.read(cx).read_key_loss(acct))
     }
 
@@ -585,13 +598,18 @@ impl Stage {
             return;
         };
         self.show(&leaving.name, window, cx);
-        if self.table.phase(leaving.profile) == Phase::Active {
+        if self.table().phase(leaving.profile) == Phase::Active {
             let leaves = Leaves {
                 name: leaving.name.clone(),
                 title: leaving.title.clone(),
             };
             self.leaving = Some(leaving);
             self.ask(Asking::Delete(leaves), window, cx);
+        } else if self.switcher.as_ref().is_none_or(|open| {
+            // It waits, or asks whether others may be disconnected for it.
+            !open.read(cx).asks_to_delete()
+        }) {
+            self.drop_question();
         }
     }
 
@@ -629,7 +647,7 @@ impl Stage {
         // What refuses it whatever is read of the keys.
         let facts = self.deletion_facts(p, &name, cx);
         let accounts = self.fates(&rows, confirmed, cx);
-        match Work::idle().begin_deletion(&self.table, p, facts, &accounts) {
+        match Work::idle().begin_deletion(self.connections.table(), p, facts, &accounts) {
             Ok(_) | Err(WorkRefusal::KeyLossUnconfirmed) => {}
             Err(why) => return self.say(refused(why), cx),
         }
@@ -739,7 +757,7 @@ impl Stage {
         }
         let facts = self.deletion_facts(p, &name, cx);
         let accounts = self.fates(&rows, confirmed, cx);
-        match Work::idle().begin_deletion(&self.table, p, facts, &accounts) {
+        match Work::idle().begin_deletion(self.connections.table(), p, facts, &accounts) {
             Ok(_would_begin) => {}
             Err(WorkRefusal::KeyLossUnconfirmed) => return self.warn_of_loss(cx),
             Err(why) => return self.say(refused(why), cx),
@@ -750,10 +768,15 @@ impl Stage {
                 cx,
             );
         }
-        match self.work.begin_deletion(&self.table, p, facts, &accounts) {
+        match self
+            .work
+            .begin_deletion(self.connections.table(), p, facts, &accounts)
+        {
             Err(why) => self.say(refused(why), cx),
             Ok(ticket) => {
                 self.doing = Some(Doing::Delete(p));
+                // Nor is it connected any more once its time has come.
+                let _waited = self.connections.leave(p);
                 if let Some(leaving) = &mut self.leaving {
                     leaving.running = true;
                 }
@@ -792,7 +815,7 @@ impl Stage {
         let ends = match ticket.step() {
             WorkStep::Disconnect => {
                 let seat = self.seats.get(&p.raw()).cloned();
-                match seat.filter(|_| self.table.phase(p) == Phase::Active) {
+                match seat.filter(|_| self.table().phase(p) == Phase::Active) {
                     // As when the user disconnects it: a login that runs
                     // would outlive the profile.
                     Some(_) if self.accounts_busy(p, cx) => {
@@ -804,14 +827,14 @@ impl Stage {
                     // `rested` hands it back.
                     Some(workspace) => {
                         self.waiting = Some(ticket);
-                        if !self.disconnect(p, &workspace, window, cx)
+                        if !self.stop(p, &workspace, window, cx)
                             && let Some(ticket) = self.waiting.take()
                         {
                             self.reported(ticket, Written::No, window, cx);
                         }
                         return;
                     }
-                    None => now(self.table.phase(p) == Phase::Inactive),
+                    None => now(self.table().phase(p) == Phase::Inactive),
                 }
             }
             WorkStep::Copy => self.copy(cx),
@@ -894,7 +917,7 @@ impl Stage {
             Some(left) => StepEnd::Done { left },
             None => StepEnd::Failed,
         };
-        match self.work.done(&self.table, ticket, end) {
+        match self.work.done(self.connections.table(), ticket, end) {
             WorkNext::Do(next) => self.carry_out(next, window, cx),
             WorkNext::Ended(end) => self.ended(end, window, cx),
             WorkNext::NotRunning => {}
@@ -947,6 +970,17 @@ impl Stage {
             renaming.why = Some(why);
             return now(false);
         }
+        // Beside the old name until everything else has the new one: at no
+        // moment is the profile out of the groups it never runs with.
+        if cx.has_global::<SettingsGlobal>() {
+            let joined = cx.update_global::<SettingsGlobal, _>(|g, _| g.0.join_apart(&from, &to));
+            if let Err(why) = joined {
+                renaming.why = Some(format!(
+                    "which profiles never run together could not follow its name: {why}"
+                ));
+                return now(false);
+            }
+        }
         let layout = self.windows.borrow_mut().copy(&from, &to);
         if layout {
             self.save_layouts(cx)
@@ -974,6 +1008,7 @@ impl Stage {
         let (from, to) = (renaming.from.clone(), renaming.to.clone());
         self.names.change(renaming.profile, Some(to.clone()));
         Self::put_accounts(&|_, info| (info.profile == from).then(|| to.clone()), cx);
+        self.regroup(cx);
     }
 
     /// Records in the settings which profile each account is in now.
@@ -1006,6 +1041,7 @@ impl Stage {
         if cx.has_global::<SettingsGlobal>() {
             cx.update_global::<SettingsGlobal, _>(|g, _| {
                 all &= g.0.change_start(&from, Some(&to)).is_ok();
+                all &= g.0.leave_apart(&from).is_ok();
                 for other in g.0.built_on(&from) {
                     all &= g.0.change_base(&other, &from, &to).is_ok();
                 }
@@ -1068,11 +1104,18 @@ impl Stage {
         // Where the folder or the file is a link, the label was written to
         // the one file that both names lead to.
         let _undone = write_label(&to, label.as_deref(), cx);
-        self.erase(&to, cx)
+        let left = !cx.has_global::<SettingsGlobal>()
+            || cx
+                .update_global::<SettingsGlobal, _>(|g, _| g.0.leave_apart(&to))
+                .is_ok();
+        let erased = self.erase(&to, cx);
+        if left { erased } else { now(false) }
     }
 
-    /// `Reconnect`: the profile, by the name it has now, and in front again
-    /// the one that was shown if it was not.
+    /// `Reconnect`: the profile, by the name it has now, behind the one in
+    /// the window if it was not `shown`. It ran until a moment ago, so it
+    /// waits for no profile that ended before; but it does not come back
+    /// where one that never runs with it runs or waits for its end.
     fn reconnect(
         &mut self,
         p: ProfileRef,
@@ -1080,18 +1123,45 @@ impl Stage {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        let front = self.table.shown();
-        let Some(name) = self.names.name(p).map(str::to_owned) else {
-            return false;
-        };
-        self.bring(p, &name, window, cx);
-        if !shown
-            && let Some(front) = front
-            && let Some(name) = self.names.name(front).map(str::to_owned)
-        {
-            self.bring(front, &name, window, cx);
+        match self.connect_again(p, shown, window, cx) {
+            Ok(()) => true,
+            Err(why) => {
+                if let Some(Doing::Rename(renaming)) = &mut self.doing {
+                    renaming.stays = Some(why);
+                }
+                false
+            }
         }
-        self.table.phase(p) == Phase::Active
+    }
+
+    fn connect_again(
+        &mut self,
+        p: ProfileRef,
+        shown: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), String> {
+        if let Some(waiting) = self.waits_for_end_of(p, cx) {
+            let waiting = self.title_of(waiting, cx);
+            return Err(format!(
+                "{waiting}, which never runs together with it, waits to be connected"
+            ));
+        }
+        let name = self.names.name(p).map(str::to_owned);
+        let name = name.ok_or("there is no such profile")?;
+        let settings = profile_settings(&name, cx)?;
+        let leaving = self.workspace().clone();
+        let front = self.table().shown().filter(|_| !shown);
+        if self.connections.connect_now(p) != ShowStep::Started {
+            return Err("a profile that never runs together with it is connected".to_owned());
+        }
+        if let Some(front) = front {
+            let _in_front_again = self.connections.connect_now(front);
+        }
+        let leaving = front.is_none().then_some(&leaving);
+        self.start(p, &name, settings, leaving, window, cx);
+        self.switches += 1;
+        Ok(())
     }
 
     /// `Remove`: signs the account at place `at` out and removes it.
@@ -1180,14 +1250,19 @@ impl Stage {
         }
     }
 
-    /// `ClearStart`: Kyubi no longer starts with the profile.
-    fn clear_start(&self, cx: &mut Context<'_, Self>) -> bool {
-        let Some(name) = self.leaving.as_ref().map(|l| l.name.clone()) else {
+    /// `ClearStart`: Kyubi no longer starts with the profile, and the groups
+    /// that never run together no longer name it.
+    fn clear_start(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let Some((name, p)) = self.leaving.as_ref().map(|l| (l.name.clone(), l.profile)) else {
             return false;
         };
+        self.part_for_good(p, cx);
         !cx.has_global::<SettingsGlobal>()
             || cx
-                .update_global::<SettingsGlobal, _>(|g, _| g.0.change_start(&name, None))
+                .update_global::<SettingsGlobal, _>(|g, _| {
+                    g.0.change_start(&name, None)?;
+                    g.0.leave_apart(&name)
+                })
                 .is_ok()
     }
 
@@ -1202,6 +1277,7 @@ impl Stage {
                 .is_ok();
         if erased {
             self.names.change(p, None);
+            self.regroup(cx);
         }
         erased
     }
@@ -1212,13 +1288,17 @@ impl Stage {
         let doing = self.doing.take();
         let moves = self.moves();
         let (what, untried) = self.leaving.take().map_or_default(|l| (l.title, l.why));
-        let (renamed, why) = match doing {
-            Some(Doing::Rename(r)) => (title(&r.to, cx), r.why),
-            _ => (String::new(), None),
+        let (renamed, why, stays) = match doing {
+            Some(Doing::Rename(r)) => (title(&r.to, cx), r.why, r.stays),
+            _ => (String::new(), None, None),
         };
+        let again = stays.map_or_else(
+            || "It was not connected again".to_owned(),
+            |why| format!("It was not connected again: {why}"),
+        );
         let mut troubles: Vec<SharedString> = Vec::new();
         let mut moved = false;
-        let mut said = match end {
+        let said = match end {
             WorkEnd::Renamed {
                 references_left,
                 old_left,
@@ -1231,7 +1311,7 @@ impl Stage {
                     troubles.push("Its old settings folder is still there".into());
                 }
                 if not_reconnected {
-                    troubles.push("It was not connected again".into());
+                    troubles.push(again.into());
                 }
                 format!("Renamed to {renamed}")
             }
@@ -1248,7 +1328,7 @@ impl Stage {
                     troubles.push("A copy of its settings is left under the new name".into());
                 }
                 if not_reconnected {
-                    troubles.push("It was not connected again".into());
+                    troubles.push(again.into());
                 }
                 "The profile was not renamed".to_owned()
             }
@@ -1280,12 +1360,19 @@ impl Stage {
         }
         self.read_exits(cx);
         self.settled(window, cx);
+        self.tell_end(said, &troubles, cx);
+        // A profile that fell due meanwhile was held back.
+        self.look_at_wait(window, cx);
+    }
+
+    /// Says how the work ended.
+    fn tell_end(&self, mut said: String, troubles: &[SharedString], cx: &mut Context<'_, Self>) {
         if troubles.is_empty() {
             // Not in the switcher, which says what was refused.
             let workspace = self.workspace().clone();
             return workspace.update(cx, |ws, cx| ws.stage_says(said.into(), false, cx));
         }
-        for trouble in &troubles {
+        for trouble in troubles {
             said = format!("{said}. {trouble}");
         }
         self.tell(said.into(), true, cx);

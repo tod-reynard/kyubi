@@ -178,8 +178,18 @@ async fn start_over(
     options: Options,
     earlier: impl AsyncFnOnce(&Client),
 ) -> (Account, Queue) {
+    start_from(name, first(), options, earlier).await
+}
+
+/// [`start_over`] with the room list's first answer.
+async fn start_from(
+    name: &str,
+    first: Value,
+    options: Options,
+    earlier: impl AsyncFnOnce(&Client),
+) -> (Account, Queue) {
     let queue = Queue::default();
-    queue.push(first());
+    queue.push(first);
     let account = Account::start_over(name, queue.clone(), options, earlier).await;
     account
         .server
@@ -1471,4 +1481,57 @@ async fn a_queue_that_is_off_for_no_known_reason_is_said() {
     assert_eq!(sent[0].1["body"], "waiting");
     until_free(&mut account).await;
     account.stop().await;
+}
+
+/// D594, D320: an account that is asked what waits to be sent says it and
+/// sends nothing for that, also not what an earlier run left in a room while
+/// the room list is not complete. What was refused for good waits for the
+/// user, and what stands behind it too.
+#[tokio::test(flavor = "multi_thread")]
+async fn asking_what_waits_sends_nothing() {
+    for refuse in [false, true] {
+        // So many rooms that the list is not complete before the end.
+        let mut first = first();
+        first["lists"]["all_rooms"]["count"] = json!(1_000_000);
+        let name = if refuse { "count-refused" } else { "count" };
+        let (account, _queue) = start_from(name, first, slow(), async |client| {
+            let one = leave(client, "one").await;
+            leave(client, "two").await;
+            if refuse {
+                let why = QueueWedgeError::GenericApiError {
+                    msg: "no".to_owned(),
+                };
+                client
+                    .state_store()
+                    .update_send_queue_request_status(room_id!("!history:hs.test"), &one, Some(why))
+                    .await
+                    .expect("the store takes it");
+            }
+        })
+        .await;
+        // The room is known, so that the SDK could make its queue.
+        let known = async {
+            while account
+                .client
+                .get_room(room_id!("!history:hs.test"))
+                .is_none()
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(STEP, known).await.expect("the room");
+        for _ in 0..2 {
+            let (done, counted) = oneshot::channel();
+            account
+                .handle
+                .command(Command::CountWaiting { done })
+                .expect("the account runs");
+            let waiting = tokio::time::timeout(STEP, counted).await;
+            let waiting = waiting.expect("in time").expect("an answer");
+            assert_eq!(waiting, if refuse { 0 } else { 2 });
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        assert_eq!(seen(&account, "/send/").await, []);
+        account.stop().await;
+    }
 }

@@ -8,8 +8,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use kyubi_core::network::EnvFindings;
+use kyubi_settings::groups::Timing;
 use kyubi_settings::schema::FileFormat;
-use kyubi_settings::store::{Options, Settings};
+use kyubi_settings::store::{Context, Options, Settings};
 use kyubi_settings::write::WriteError;
 
 fn config(test: &str) -> PathBuf {
@@ -34,9 +35,13 @@ fn text(config: &Path, file: &str) -> String {
 }
 
 fn load(config: &Path) -> Settings {
+    load_with(config, None)
+}
+
+fn load_with(config: &Path, machine_policy: Option<PathBuf>) -> Settings {
     Settings::load(Options {
         config: config.to_owned(),
-        machine_policy: None,
+        machine_policy,
         env: EnvFindings {
             whonix_workstation_file: false,
             whonix_marker_file: false,
@@ -308,4 +313,50 @@ fn the_profile_kyubi_starts_with_follows_the_name_or_is_forgotten() {
     settings.change_start("clients", None).expect("changed");
     assert!(!text(&dir, "settings.toml").contains("clients"));
     assert!(!text(&dir, "policy.jsonc").contains("clients"));
+}
+
+/// In the groups of profiles that never run together a new name is put
+/// beside the old one, and either goes without the other; a group that has
+/// nobody left to keep apart goes too. A policy of the machine that names the
+/// profile refuses a new name, since Kyubi does not write it.
+#[test]
+fn the_groups_that_never_run_together_follow_a_name() {
+    let dir = config("apart");
+    write(
+        &dir,
+        "settings.toml",
+        "# first\n[privacy.timing]\napart = [[\"work\", \"home\"], [\"home\", \"side\"]]\n",
+    );
+    let groups = |settings: &Settings| {
+        let scope = Context::Window { profile: "default" };
+        let stack = settings.stack(&scope).expect("resolves");
+        stack.group::<Timing>().expect("reads").apart
+    };
+    let mut settings = load(&dir);
+    settings.join_apart("late", "x").expect("nothing says late");
+    settings.join_apart("work", "clients").expect("changed");
+    settings.join_apart("work", "clients").expect("is there");
+    assert_eq!(
+        groups(&settings),
+        [vec!["work", "clients", "home"], vec!["home", "side"]]
+    );
+    settings.leave_apart("work").expect("changed");
+    assert_eq!(groups(&settings), [["clients", "home"], ["home", "side"]]);
+    assert!(text(&dir, "settings.toml").starts_with("# first\n"));
+    settings.leave_apart("side").expect("changed");
+    assert_eq!(groups(&load(&dir)), [["clients", "home"]]);
+
+    write(
+        &dir,
+        "machine/policy.toml",
+        "[privacy.timing]\napart = [[\"clients\", \"home\"]]\n",
+    );
+    let mut settings = load_with(&dir, Some(dir.join("machine")));
+    let refused = settings.join_apart("clients", "studio");
+    assert!(matches!(refused, Err(WriteError::NotWritable)));
+    assert!(!text(&dir, "settings.toml").contains("studio"));
+    settings
+        .leave_apart("clients")
+        .expect("the rest is changed");
+    assert!(!text(&dir, "settings.toml").contains("clients"));
 }

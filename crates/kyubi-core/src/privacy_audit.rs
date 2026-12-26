@@ -7,7 +7,7 @@
 //! covers.
 //!
 //! Component 126 of [verification.md](../../../docs/verification.md),
-//! properties PD-1 to PD-14.
+//! properties PD-1 to PD-16.
 //!
 //! No text and no identifier enters [`audit`]. An account, a device and a
 //! setting are their places in the shell's lists, and an address, a display
@@ -22,7 +22,11 @@
 //!
 //! The types, the specification and the smaller decisions are here; `walk`
 //! goes through the lists for [`audit`], `names` holds the words for apps and
-//! systems, and `found`, `order` and `places` hold lemmas alone.
+//! systems, and `found`, `order` and `places` hold lemmas alone. How the
+//! homeserver's list of devices follows the account's own store is
+//! [`devices`]' (PD-15, PD-16).
+pub mod devices;
+
 mod found;
 mod names;
 mod order;
@@ -1260,7 +1264,7 @@ pub closed spec fn spec_covers(dismissed: MarkModel, now: MarkModel) -> bool {
     &&& now.unsigned ==> dismissed.unsigned
 }
 
-/// PD-13. Whether the line at `at` counts in the status bar: it is as serious
+/// PD-13. Whether the line at `at` counts in the window bar: it is as serious
 /// as can be, and is not said to be dismissed.
 pub closed spec fn spec_open_at(listed: Seq<Listed>, dismissed: Seq<bool>, at: int) -> bool {
     listed[at].severity is High && !(at < dismissed.len() && dismissed[at])
@@ -2415,7 +2419,7 @@ pub fn is_dismissed(dismissals: &[Mark], now: Option<&Mark>) -> (dismissed: bool
     false
 }
 
-/// Counts what the status bar says: the findings as serious as can be that
+/// Counts what the window bar says: the findings as serious as can be that
 /// are not dismissed. `dismissed` says of each line of `listed` whether it is
 /// ([`is_dismissed`]).
 ///

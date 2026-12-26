@@ -267,15 +267,38 @@ pub mod profile {
             DeleteSelected,
             /// Delete the profile although accounts to be signed out may lose their encrypted history.
             ConfirmKeyLoss,
+            /// Connect the profile selected in the switcher, which waits, now.
+            ConnectSelectedNow,
         ]
     );
 
-    /// Show a profile, connecting its accounts if it is not connected.
-    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    /// Show a profile, connecting its accounts if it is not connected. Where
+    /// one that never runs together with it is connected, ask first.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = profile)]
     pub struct Switch {
         /// The profile's name, as its settings directory has it.
         pub name: String,
+        /// The names of the profiles that may be disconnected for it, where
+        /// they never run together with it; it then connects after a random
+        /// wait.
+        #[serde(default)]
+        pub disconnect: Vec<String>,
+    }
+
+    /// Connect a profile that waits for its time without the rest of its
+    /// wait. It never connects one while another that is kept apart from it
+    /// runs.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = profile)]
+    pub struct ConnectNow {
+        /// The profile's name; none for the one that waits.
+        #[serde(default)]
+        pub name: Option<String>,
+        /// Whether what this gives away was read; without it, Kyubi says so
+        /// and asks.
+        #[serde(default)]
+        pub agreed: bool,
     }
 
     /// Disconnect a profile: its accounts stop and its stores close. While
@@ -382,6 +405,9 @@ actions!(
     [
         /// Quit kyubi.
         Quit,
+        /// Lock kyubi until the passphrase is entered: it ends and starts
+        /// again.
+        Lock,
         /// Zoom in: draw everything in the window one step larger.
         ZoomIn,
         /// Zoom out: draw everything in the window one step smaller.

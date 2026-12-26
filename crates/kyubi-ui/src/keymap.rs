@@ -405,6 +405,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
     const SWITCH: &str = "ProfileSwitcher > Input";
+    // Its warning that a deletion may lose keys, and all but that.
+    const SWITCH_WARNS: &str = "ProfileSwitcher && warns > Input";
+    const SWITCH_LISTS: &str = "ProfileSwitcher && !warns > Input";
+    // A question of the profile switcher, which has no field.
+    const SWITCH_ASKS: &str = "ProfileSwitcher && asking && !Input";
     const SWITCHER: &str = "Palette && mode == switcher > Input";
     const TICKS: &str = "Palette && ticks > Input";
     const TICKED: &str = "Palette && ticked > Input";
@@ -462,6 +467,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // The interface zoom (D170), in text too. `+` is a key of its own on
         // some layouts and the shifted `=` on others, so both are bound, as
         // browsers do; the last one bound is the one a tooltip shows.
+        // Locking, and the passphrase that makes it possible (D636).
+        all("secondary-shift-k", actions::Lock, "Workspace"),
+        vim("space k l", actions::Lock, WS),
+        vim("space k s", crate::at_rest::actions::Set, WS),
+        vim("space k c", crate::at_rest::actions::Change, WS),
+        vim("space k r", crate::at_rest::actions::UseKeyring, WS),
         all("secondary-=", actions::ZoomIn, "Workspace"),
         all("secondary-+", actions::ZoomIn, "Workspace"),
         all("secondary--", actions::ZoomOut, "Workspace"),
@@ -612,7 +623,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("ctrl-d", actions::profile::UnloadSelected, SWITCH),
         all("f2", actions::profile::RenameSelected, SWITCH),
         all("ctrl-shift-d", actions::profile::DeleteSelected, SWITCH),
-        all("ctrl-enter", actions::profile::ConfirmKeyLoss, SWITCH),
+        all("ctrl-enter", actions::profile::ConfirmKeyLoss, SWITCH_WARNS),
+        all(
+            "ctrl-enter",
+            actions::profile::ConnectSelectedNow,
+            SWITCH_LISTS,
+        ),
+        all("enter", actions::palette::Confirm, SWITCH_ASKS),
+        all("escape", actions::palette::Close, SWITCH_ASKS),
         all("secondary-s", actions::layouts::SaveNew, LAYOUTS),
         all(
             "secondary-enter",
@@ -1058,6 +1076,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-k", person::SelectPreviousRoom, PERSON),
             all("shift-up", person::SelectPreviousRoom, PERSON),
             all("enter", person::OpenRoom::default(), PERSON),
+            bare("a", person::NextAccount, PERSON),
             bare("j", source::ScrollDown, PERSON),
             all("down", source::ScrollDown, PERSON),
             bare("k", source::ScrollUp, PERSON),
@@ -1179,7 +1198,23 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 crate::unlock::actions::Submit,
                 "UnlockPassphrase > Input",
             ),
+            // A form with no field: enter presses its main button.
+            all("enter", crate::unlock::actions::Submit, "Unlock && plain"),
             all("secondary-q", crate::unlock::actions::Quit, "Unlock"),
+            all("escape", crate::unlock::actions::Back, "Unlock"),
+            all("secondary-o", crate::unlock::actions::AddKeyFile, "Unlock"),
+            all("alt-o", crate::unlock::actions::ForgetKeyFiles, "Unlock"),
+            all(
+                "secondary-shift-o",
+                crate::unlock::actions::AddNewKeyFile,
+                "Unlock",
+            ),
+            all(
+                "alt-shift-o",
+                crate::unlock::actions::ForgetNewKeyFiles,
+                "Unlock",
+            ),
+            all("alt-l", crate::unlock::actions::StartOver, "Unlock"),
             vim("space o v", verification::Open::default(), WS),
             bare("j", verification::SelectNext, VERIFY),
             all("down", verification::SelectNext, VERIFY),
@@ -1580,6 +1615,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-f", manager::ForgetAccount, AM),
             bare("c", account::Connection::default(), AM),
             bare("t", account::NewTorCircuit::default(), AM),
+            bare("p", account::Pause::default(), AM),
+            bare("shift-p", account::Resume::default(), AM),
             bare("d", account::Devices::default(), AM),
             all("enter", removal::Confirm, REMOVING),
             all("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),
@@ -1734,6 +1771,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             way: Some(way),
         };
         rows.extend([
+            all("secondary-shift-y", privacy::OpenDashboard, "Workspace"),
             vim("space o y", privacy::OpenDashboard, WS),
             bare("j", privacy::SelectNext, IN),
             all("down", privacy::SelectNext, IN),

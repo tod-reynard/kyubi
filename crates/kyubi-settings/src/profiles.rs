@@ -16,6 +16,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use kyubi_core::settings::DEFAULT_PROFILE;
+use serde::Deserialize as _;
 use serde_json::Value;
 
 use crate::edit::{EditError, EditOp};
@@ -24,6 +25,8 @@ use crate::schema::FileFormat;
 use crate::store::{FileId, Settings, SettingsError, valid_profile_name};
 use crate::write::{Edit, Target, WriteError, hash, read_text, write_atomic};
 
+/// The setting that holds the groups of profiles that never run together.
+const APART: &str = "privacy.timing.apart";
 /// The setting that names the profile Kyubi starts with.
 const START_PROFILE: &str = "application.start_profile";
 
@@ -315,6 +318,90 @@ impl Settings {
                     op: to.map_or(EditOp::Remove, |to| EditOp::Set(to.into())),
                 });
             }
+        }
+        for edit in edits {
+            self.write(&edit)?;
+        }
+        Ok(())
+    }
+
+    /// Puts `to` into every group of `privacy.timing.apart` that holds
+    /// `from`, beside it: for a rename, before anything else has the new
+    /// name, so that the profile is in its groups at every moment of it.
+    ///
+    /// # Errors
+    ///
+    /// A file could not be written, or names `from` and is one that Kyubi
+    /// does not write; those before it are changed.
+    pub fn join_apart(&mut self, from: &str, to: &str) -> Result<(), WriteError> {
+        self.change_apart(false, |group| {
+            let at = group.iter().position(|name| name == from);
+            if let Some(at) = at.filter(|_| !group.iter().any(|name| name == to)) {
+                group.insert(at + 1, to.to_owned());
+            }
+        })
+    }
+
+    /// Takes `name` out of every group of `privacy.timing.apart`, and with it
+    /// a group in which fewer than two are left. The machine's policy, which
+    /// Kyubi does not write, may go on naming it.
+    ///
+    /// # Errors
+    ///
+    /// A file could not be written; those before it are changed.
+    pub fn leave_apart(&mut self, name: &str) -> Result<(), WriteError> {
+        self.change_apart(true, |group| {
+            if group.iter().any(|other| other == name) {
+                group.retain(|other| other != name);
+                if group.len() < 2 {
+                    group.clear();
+                }
+            }
+        })
+    }
+
+    /// Does `change` to every group of `privacy.timing.apart` in every file,
+    /// and drops the ones it empties. A change to a file that Kyubi does not
+    /// write is an error, or is left out with `skip`.
+    fn change_apart(
+        &mut self,
+        skip: bool,
+        change: impl Fn(&mut Vec<String>),
+    ) -> Result<(), WriteError> {
+        let mut edits = Vec::new();
+        for (file, section) in self.occurrences(APART) {
+            let groups = self
+                .file(&file)
+                .and_then(|file| file.read.sections.get(&section)?.get(APART))
+                .and_then(|value| Vec::<Vec<String>>::deserialize(value).ok());
+            let Some(groups) = groups else {
+                continue;
+            };
+            let mut changed = false;
+            let mut now = Vec::with_capacity(groups.len());
+            for group in groups {
+                let mut new = group.clone();
+                change(&mut new);
+                changed |= new != group;
+                if new == group || !new.is_empty() {
+                    now.push(new);
+                }
+            }
+            if !changed {
+                continue;
+            }
+            let target = match &file {
+                FileId::Application => Target::Application,
+                FileId::UserPolicy => Target::UserPolicy,
+                _ if skip => continue,
+                _ => return Err(WriteError::NotWritable),
+            };
+            edits.push(Edit {
+                target,
+                condition: section.condition,
+                key: APART.to_owned(),
+                op: EditOp::Set(now.into()),
+            });
         }
         for edit in edits {
             self.write(&edit)?;

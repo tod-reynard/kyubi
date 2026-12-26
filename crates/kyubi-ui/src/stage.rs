@@ -26,14 +26,16 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     App, AppContext as _, BorrowAppContext as _, Context, Entity, FocusHandle, Global,
-    InteractiveElement as _, IntoElement, MouseDownEvent, ParentElement as _, QuitMode, Render,
-    SharedString, Styled as _, Window, canvas, div,
+    InteractiveElement as _, IntoElement, MouseDownEvent, MouseMoveEvent, ParentElement as _,
+    QuitMode, Render, ScrollEvent, SharedString, Styled as _, Window, canvas, div,
 };
+use kyubi_core::connect_when::apart::{AskStep, Connections};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::ProfileRef;
+use kyubi_core::lock::LockCause;
 use kyubi_core::profiles::{
-    self, Exit, Launch, Phase, ProfileDraw, Profiles, ShowStep, Start, StepEnd, UnloadStep, Wanted,
-    Work, WorkRefusal, WorkTicket,
+    self, Exit, Launch, Phase, ProfileDraw, Profiles, Start, StepEnd, UnloadStep, Wanted, Work,
+    WorkRefusal, WorkTicket,
 };
 use kyubi_core::settings::DEFAULT_PROFILE;
 use kyubi_matrix::account::actor::{AccountHandle, Command};
@@ -49,13 +51,17 @@ use self::switcher::{Asking, Moving, Switcher};
 use self::work::{Doing, Leaving};
 use crate::accounts::AccountsGlobal;
 use crate::actions::{self, profile};
+use crate::at_rest::actions as passphrase;
+use crate::at_rest::{Again, IdleWatch};
 use crate::capture;
 use crate::settings::SettingsGlobal;
 use crate::theme::scaled;
 use crate::workspace::{LastShown, Seat, Windows, Workspace};
 
+mod apart;
 mod switcher;
 mod work;
+pub use apart::Wait;
 pub(crate) use switcher::tag;
 
 /// The setting that says what a profile is called.
@@ -260,6 +266,8 @@ pub enum ProfileState {
     Stopping,
     /// None of its accounts runs.
     Inactive,
+    /// As inactive, but it is to be connected once it has waited (D596).
+    Waiting(Wait),
 }
 
 impl ProfileState {
@@ -270,6 +278,7 @@ impl ProfileState {
             Self::Background => "background",
             Self::Stopping => "stopping",
             Self::Inactive => "inactive",
+            Self::Waiting(_) => "waiting",
         }
     }
 }
@@ -330,7 +339,10 @@ struct Counts {
 /// The window's root below the components' own: the workspaces of the
 /// active profiles, one of them drawn.
 pub struct Stage {
-    table: Profiles,
+    /// The table of profiles, those that may not run together, and the one
+    /// that waits (`apart.rs`).
+    connections: Connections,
+    apart: apart::Apart,
     names: Names,
     /// The workspace of each profile that is active or stopping.
     seats: BTreeMap<u32, Entity<Workspace>>,
@@ -350,6 +362,8 @@ pub struct Stage {
     switcher: Option<Entity<Switcher>>,
     /// What had the focus when the switcher opened, and gets it back.
     back: Option<FocusHandle>,
+    /// Since when nobody has touched the window (D636).
+    pub(crate) idle: IdleWatch,
     /// What was refused because something is still being sent, and is done
     /// when it is asked for again soon.
     asked: Option<Asked>,
@@ -408,9 +422,23 @@ impl Stage {
             ws.come_forward(window, cx);
             ws.apply_capture(window, cx);
         });
+        let names = Names::new(there_are);
+        let stage = cx.entity().downgrade();
+        let own = window.window_handle();
+        cx.intercept_keystrokes(move |_, window, cx| {
+            if window.window_handle() == own {
+                let _gone = stage.update(cx, |stage, _| stage.idle.touch()());
+            }
+        })
+        .detach();
+        cx.observe_global_in::<SettingsGlobal>(window, |this, window, cx| {
+            this.watch_idle(window, cx);
+        })
+        .detach();
         let mut this = Self {
-            table: Profiles::new(),
-            names: Names::new(there_are),
+            connections: Connections::new(apart::groups(&names, cx)),
+            apart: apart::Apart::default(),
+            names,
             seats: BTreeMap::new(),
             resting,
             windows,
@@ -420,6 +448,7 @@ impl Stage {
             switches: 0,
             switcher: None,
             back: None,
+            idle: IdleWatch::default(),
             asked: None,
             hidden_since: None,
             exits: BTreeMap::new(),
@@ -431,7 +460,10 @@ impl Stage {
             leaving: None,
             pressed_shut: false,
         };
+        cx.observe_global_in::<SettingsGlobal>(window, Self::groups_changed)
+            .detach();
         this.ask(Asking::Which, window, cx);
+        this.watch_idle(window, cx);
         this
     }
 
@@ -446,15 +478,20 @@ impl Stage {
             let mut stage = Self::new(None, false, window, cx);
             stage.switcher = None;
             let default = ProfileRef::new(0);
-            let _started = stage.table.show(default);
+            let _started = stage.connections.connect_now(default);
             stage.seats.insert(default.raw(), workspace.clone());
             stage
         })
     }
 
+    /// The table of profiles, which only [`Self::connections`] changes.
+    fn table(&self) -> &Profiles {
+        self.connections.table()
+    }
+
     /// The workspace the window shows.
     pub fn workspace(&self) -> &Entity<Workspace> {
-        self.table
+        self.table()
             .shown()
             .and_then(|p| self.seats.get(&p.raw()))
             .unwrap_or(&self.resting)
@@ -520,7 +557,7 @@ impl Stage {
         let stopping = self
             .seats
             .keys()
-            .filter(|raw| self.table.phase(ProfileRef::new(**raw)) == Phase::Stopping)
+            .filter(|raw| self.table().phase(ProfileRef::new(**raw)) == Phase::Stopping)
             .count();
         let data = self.sum(cx, |ws| ws.busy_and_data_revision().1);
         (
@@ -543,11 +580,11 @@ impl Stage {
 
     /// Whether a profile in the background has unread mentions.
     pub(crate) fn mentions_elsewhere(&self, cx: &App) -> bool {
-        let shown = self.table.shown().map(ProfileRef::raw);
+        let shown = self.table().shown().map(ProfileRef::raw);
         self.seats
             .iter()
             .filter(|(raw, _)| {
-                Some(**raw) != shown && self.table.phase(ProfileRef::new(**raw)) == Phase::Active
+                Some(**raw) != shown && self.table().phase(ProfileRef::new(**raw)) == Phase::Active
             })
             .any(|(_, ws)| ws.read(cx).mentions() > 0)
     }
@@ -556,7 +593,7 @@ impl Stage {
     /// those of `name` would reach them from too.
     fn shares_address(&self, name: &str, cx: &App) -> Option<String> {
         let own = self.exits.get(name)?;
-        self.table
+        self.table()
             .active()
             .into_iter()
             .filter_map(|p| self.names.name(p))
@@ -573,17 +610,22 @@ impl Stage {
     /// workspace that is itself being updated.
     pub(crate) fn list(&self, cx: &App) -> Vec<ProfileRow> {
         let settings = cx.try_global::<SettingsGlobal>().map(|g| &g.0);
-        let shown = self.table.shown();
+        let shown = self.table().shown();
+        let waits = self.waits(cx);
         let mut rows: Vec<ProfileRow> = self
             .names
             .iter()
             .filter_map(|name| {
                 let p = self.names.of(name)?;
-                let state = match self.table.phase(p) {
+                let state = match self.table().phase(p) {
                     Phase::Active if shown == Some(p) => ProfileState::Shown,
                     Phase::Active => ProfileState::Background,
                     Phase::Stopping => ProfileState::Stopping,
-                    Phase::Inactive => ProfileState::Inactive,
+                    Phase::Inactive => waits
+                        .filter(|(waiting, _)| *waiting == p)
+                        .map_or(ProfileState::Inactive, |(_, wait)| {
+                            ProfileState::Waiting(wait)
+                        }),
                 };
                 Some(ProfileRow {
                     number: p.raw(),
@@ -597,9 +639,12 @@ impl Stage {
                             .count()
                     }),
                     mentions: None,
-                    shares_address_with: (state == ProfileState::Inactive)
-                        .then(|| self.shares_address(name, cx))
-                        .flatten(),
+                    shares_address_with: matches!(
+                        state,
+                        ProfileState::Inactive | ProfileState::Waiting(_)
+                    )
+                    .then(|| self.shares_address(name, cx))
+                    .flatten(),
                     work: self.doing.as_ref().and_then(|doing| doing.to(p)),
                 })
             })
@@ -634,7 +679,7 @@ impl Stage {
     /// Opens the switcher to ask for `asking`.
     fn ask(&mut self, asking: Asking, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.read_exits(cx);
-        let resting = self.table.shown().is_none();
+        let resting = self.table().shown().is_none();
         if self.switcher.is_none() {
             self.back = window.focused(cx).filter(|_| !resting);
         }
@@ -663,7 +708,7 @@ impl Stage {
 
     /// Closes the switcher and gives the focus back.
     pub(crate) fn close_switcher(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.table.shown().is_none() || self.switcher.take().is_none() {
+        if self.table().shown().is_none() || self.switcher.take().is_none() {
             return;
         }
         self.switches += 1;
@@ -679,16 +724,18 @@ impl Stage {
 
     /// Says `text`, a refusal, in the switcher while it is open, and in the
     /// status line of what is shown.
-    fn say(&self, text: impl Into<SharedString>, cx: &mut App) {
+    pub(crate) fn say(&self, text: impl Into<SharedString>, cx: &mut App) {
         self.tell(text.into(), false, cx);
     }
 
     /// As [`Stage::say`], with whether the text says that something
     /// `failed`, which stands in the status line until it is dismissed.
-    fn tell(&self, text: SharedString, failed: bool, cx: &mut App) {
+    pub(crate) fn tell(&self, text: SharedString, failed: bool, cx: &mut App) {
         if let Some(switcher) = &self.switcher {
-            let why = sentence(text.trim_start_matches("Refused: "));
-            switcher.update(cx, |switcher, cx| switcher.refuse(why.into(), cx));
+            let why = text.strip_prefix("Refused: ");
+            let bad = failed || why.is_some();
+            let says = sentence(why.unwrap_or(&text));
+            switcher.update(cx, |switcher, cx| switcher.answer(says.into(), bad, cx));
         }
         self.workspace()
             .clone()
@@ -698,6 +745,19 @@ impl Stage {
     /// Shows profile `name`, activating it if it is not active
     /// (`profile::Switch`).
     pub fn show(&mut self, name: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.show_after(name, &[], window, cx);
+    }
+
+    /// Shows profile `name`, activating it if it is not active. The user
+    /// agreed to disconnect those of `agreed` for it, where they are in its
+    /// way (D596); where others are, asks.
+    fn show_after(
+        &mut self,
+        name: &str,
+        agreed: &[String],
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let Some(p) = self.known(name, cx) else {
             self.say("Refused: there is no such profile", cx);
             return;
@@ -705,68 +765,95 @@ impl Stage {
         if self.quitting {
             return;
         }
-        if self.table.phase(p) == Phase::Inactive && !self.work.may_start_or_stop() {
-            return self.say(self.at_work(), cx);
-        }
-        self.bring(p, name, window, cx);
-    }
-
-    /// Shows profile `p`, called `name`, activating it if it is not active,
-    /// whatever work is under way.
-    fn bring(
-        &mut self,
-        p: ProfileRef,
-        name: &str,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        // Whether its accounts may be built at all is settled before the
-        // table changes.
-        let settings = if self.table.phase(p) == Phase::Inactive {
-            match profile_settings(name, cx) {
-                Ok(settings) => settings,
-                Err(why) => {
-                    self.say(format!("Refused: the profile was not connected. {why}"), cx);
-                    return;
-                }
-            }
-        } else {
-            None
+        let settings = match self.settings_to_connect(p, name, cx) {
+            Ok(settings) => settings,
+            Err(why) => return self.say(why, cx),
+        };
+        let Some((agreed, draw)) = self.draws(agreed, cx) else {
+            return self.say("Refused: the system gave no random number", cx);
         };
         self.asked = None;
         let leaving = self.workspace().clone();
-        match self.table.show(p) {
-            ShowStep::Already => self.close_switcher(window, cx),
-            ShowStep::Refused => {
+        let now = self.now_ms(cx);
+        match self.connections.ask(p, &agreed, draw, now) {
+            AskStep::Already => self.close_switcher(window, cx),
+            AskStep::Refused => {
                 self.say("Refused: the profile is still disconnecting", cx);
             }
-            ShowStep::Switched => self.change(&leaving, window, cx),
-            ShowStep::Started => {
-                let seat = Seat {
-                    stage: Some(cx.entity().downgrade()),
-                    profile: (name != DEFAULT_PROFILE).then(|| name.to_owned()),
-                    number: p.raw(),
-                    resting: false,
-                    windows: Rc::clone(&self.windows),
-                };
-                let workspace = cx.new(|cx| Workspace::seated(seat, window, cx));
-                self.seats.insert(p.raw(), workspace.clone());
-                self.change(&leaving, window, cx);
-                let listing = activate(name, settings, cx);
-                self.restore(p, &workspace, listing, cx);
+            AskStep::Switched => self.change(&leaving, window, cx),
+            AskStep::Started { ends } => {
+                self.start(p, name, settings, Some(&leaving), window, cx);
+                self.say_ended(ends, cx);
+            }
+            AskStep::Ask(others) => self.ask_to_part(p, &others, window, cx),
+            AskStep::Waits { disconnect, ends } => {
+                self.close_switcher(window, cx);
+                self.wait_for(p, disconnect, ends, window, cx);
             }
         }
         cx.notify();
+    }
+
+    /// The settings that `p`, called `name`, would be connected with, none
+    /// where it is connected already, or why it cannot be. Whether its accounts may be
+    /// built at all is settled before the table changes.
+    fn settings_to_connect(
+        &self,
+        p: ProfileRef,
+        name: &str,
+        cx: &App,
+    ) -> Result<Option<ProfileSettings>, String> {
+        if self.table().phase(p) != Phase::Inactive {
+            return Ok(None);
+        }
+        if !self.work.may_start_or_stop() {
+            return Err(self.at_work().to_owned());
+        }
+        profile_settings(name, cx)
+            .map_err(|why| format!("Refused: the profile was not connected. {why}"))
+    }
+
+    /// Gives `p`, which was just connected, its workspace and accounts. It is
+    /// in the window now in the place of `leaving`, or behind what is there.
+    fn start(
+        &mut self,
+        p: ProfileRef,
+        name: &str,
+        settings: Option<ProfileSettings>,
+        leaving: Option<&Entity<Workspace>>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let seat = Seat {
+            stage: Some(cx.entity().downgrade()),
+            profile: (name != DEFAULT_PROFILE).then(|| name.to_owned()),
+            number: p.raw(),
+            resting: false,
+            windows: Rc::clone(&self.windows),
+        };
+        let workspace = cx.new(|cx| Workspace::seated(seat, window, cx));
+        self.seats.insert(p.raw(), workspace.clone());
+        if let Some(leaving) = leaving {
+            self.change(leaving, window, cx);
+        }
+        let listing = activate(name, settings, cx);
+        self.restore(p, &workspace, listing, cx);
     }
 
     /// The number of profile `name`, which may have been made since the last
     /// look: by the switcher, or on disk.
     fn known(&mut self, name: &str, cx: &App) -> Option<ProfileRef> {
         self.names.of(name).or_else(|| {
-            cx.try_global::<SettingsGlobal>()
+            let met = cx
+                .try_global::<SettingsGlobal>()
                 .is_some_and(|g| g.0.profiles().iter().any(|p| p == name))
                 .then(|| self.names.meet(name))
-                .flatten()
+                .flatten();
+            // A group may name it already.
+            if met.is_some() {
+                self.regroup(cx);
+            }
+            met
         })
     }
 
@@ -826,7 +913,7 @@ impl Stage {
         let entering = self.workspace().clone();
         self.switches += 1;
         self.windows.borrow_mut().last = self
-            .table
+            .table()
             .shown()
             .and_then(|p| self.names.name(p))
             .map_or(LastShown::Nobody, |name| {
@@ -848,7 +935,7 @@ impl Stage {
         self.switcher = None;
         self.back = None;
         entering.update(cx, |ws, cx| ws.come_forward(window, cx));
-        if self.table.shown().is_none() {
+        if self.table().shown().is_none() {
             self.ask(Asking::Which, window, cx);
         }
         // The entered profile's own answer stands once a frame of it has been
@@ -903,41 +990,51 @@ impl Stage {
     /// those its settings spread after their own delay, and the profile shown
     /// before it is shown if it was the one in the window. Refused while a
     /// login or a removal of it runs, whose account would outlive it, and the
-    /// first time while something is still being sent.
+    /// first time while something is still being sent. One that waits to be
+    /// connected does not wait any more.
     pub fn unload(&mut self, name: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some((p, workspace)) = self
+        if let Some(p) = self.names.of(name)
+            && self.connections.leave(p)
+        {
+            let title = title(name, cx);
+            self.tell(format!("{title} is not connected").into(), false, cx);
+            return cx.notify();
+        }
+        if let Err(why) = self.disconnect(name, window, cx) {
+            self.say(format!("Refused: {why}"), cx);
+        }
+    }
+
+    /// Disconnects profile `name`, or says why not.
+    fn disconnect(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), &'static str> {
+        let (p, workspace) = self
             .names
             .of(name)
             .and_then(|p| Some((p, self.seats.get(&p.raw())?.clone())))
-            .filter(|(p, _)| self.table.phase(*p) == Phase::Active)
-        else {
-            self.say("Refused: the profile is not connected", cx);
-            return;
-        };
+            .filter(|(p, _)| self.table().phase(*p) == Phase::Active)
+            .ok_or("the profile is not connected")?;
         if workspace.read(cx).changes_accounts() {
-            self.say(
-                "Refused: an account of the profile is still being added, read or removed",
-                cx,
-            );
-            return;
+            return Err("an account of the profile is still being added, read or removed");
         }
         if !self.work.may_start_or_stop() {
-            return self.say(self.at_work(), cx);
+            return Err(self.at_work().trim_start_matches("Refused: "));
         }
         if !self.may_stop(Stopping::Profile(p), &workspace, cx) {
-            self.say(
-                "Refused: the profile is still sending something. Disconnect it again to stop it",
-                cx,
-            );
-            return;
+            return Err("the profile is still sending something. Disconnect it again to stop it");
         }
-        let _asked_to = self.disconnect(p, &workspace, window, cx);
+        let _asked_to = self.stop(p, &workspace, window, cx);
+        Ok(())
     }
 
     /// Stops the accounts of profile `p`, whose workspace is `workspace`,
     /// after what may keep it was asked. Its end is reported to the work
     /// that waits for it. Answers whether they were asked to stop.
-    fn disconnect(
+    fn stop(
         &mut self,
         p: ProfileRef,
         workspace: &Entity<Workspace>,
@@ -953,7 +1050,7 @@ impl Stage {
             .flatten()
             .map_or_default(|settings| settings.restore);
         let leaving = self.workspace().clone();
-        let UnloadStep::Stop { shown_changes, .. } = self.table.unload(p) else {
+        let UnloadStep::Stop { shown_changes, .. } = self.connections.unload(p) else {
             return false;
         };
         if shown_changes {
@@ -969,8 +1066,11 @@ impl Stage {
         };
         cx.spawn_in(window, async move |this, cx| {
             let _ended = ended.await;
-            let _gone = this.update(cx, |this, cx| this.stopped(p, cx));
-            let _gone = this.update_in(cx, |this, window, cx| this.rested(p, window, cx));
+            let _gone = this.update_in(cx, |this, window, cx| {
+                this.stopped(p, cx);
+                this.rested(p, window, cx);
+                this.look_at_wait(window, cx);
+            });
         })
         .detach();
         cx.notify();
@@ -980,7 +1080,8 @@ impl Stage {
     /// Takes the report that every account of `p` has ended: its workspace
     /// goes, and it may be activated again.
     fn stopped(&mut self, p: ProfileRef, cx: &mut Context<'_, Self>) {
-        if !self.table.stopped(p) {
+        let now = self.now_ms(cx);
+        if !self.connections.stopped(p, now) {
             return;
         }
         if let Some(workspace) = self.seats.remove(&p.raw()) {
@@ -1001,7 +1102,7 @@ impl Stage {
             .map(|row| ProfileRef::new(row.number))
             .collect();
         let next = self
-            .table
+            .table()
             .neighbour(&order, forward)
             .and_then(|p| self.names.name(p))
             .map(str::to_owned);
@@ -1113,7 +1214,7 @@ impl Stage {
     ) {
         let workspace = self.workspace().clone();
         let Some((from, index)) = self
-            .table
+            .table()
             .shown()
             .zip(workspace.read(cx).account_to_move(ask.account))
         else {
@@ -1156,7 +1257,10 @@ impl Stage {
         let Some(p) = self.known(&to, cx) else {
             return self.say("Refused: there is no such profile", cx);
         };
-        let ticket = match self.work.begin_move(&self.table, from, p, false) {
+        let ticket = match self
+            .work
+            .begin_move(self.connections.table(), from, p, false)
+        {
             Ok(ticket) => ticket,
             Err(WorkRefusal::Busy) => return self.say(self.at_work(), cx),
             Err(_refused) => {
@@ -1172,7 +1276,9 @@ impl Stage {
         let Some((handle, network)) =
             workspace.update(cx, |ws, cx| ws.part_with(index, window, cx))
         else {
-            let _not_moved = self.work.done(&self.table, ticket, StepEnd::Failed);
+            let _not_moved = self
+                .work
+                .done(self.connections.table(), ticket, StepEnd::Failed);
             self.doing = None;
             return self.say("Refused: the account's panels could not be closed", cx);
         };
@@ -1183,10 +1289,12 @@ impl Stage {
         } else {
             stop_apart(vec![handle], true, cx)
         };
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let ok = moved.await.unwrap_or(false);
-            let _gone = this.update(cx, |this, cx| {
+            let _gone = this.update_in(cx, |this, window, cx| {
                 this.moved(acct, network, if ok { p } else { from }, ok, cx);
+                // A profile that fell due meanwhile was held back.
+                this.look_at_wait(window, cx);
             });
         })
         .detach();
@@ -1222,7 +1330,7 @@ impl Stage {
             } else {
                 StepEnd::Failed
             };
-            let _moved_or_not = self.work.done(&self.table, ticket, end);
+            let _moved_or_not = self.work.done(self.connections.table(), ticket, end);
             self.doing = None;
         }
         let Some(name) = self.names.name(home).map(str::to_owned) else {
@@ -1250,7 +1358,7 @@ impl Stage {
                 workspace.update(cx, |ws, cx| ws.drop_layout_account(&acct.to_string(), cx));
             }
         }
-        let connected = self.table.phase(home) == Phase::Active;
+        let connected = self.table().phase(home) == Phase::Active;
         let title = title(&name, cx);
         let mut failed = !ok;
         let mut says = match (ok, connected) {
@@ -1281,7 +1389,7 @@ impl Stage {
         let seat = self.seats.get(&home.raw()).cloned();
         let Some((name, seat)) = name
             .zip(seat)
-            .filter(|_| self.table.phase(home) == Phase::Active)
+            .filter(|_| self.table().phase(home) == Phase::Active)
         else {
             return Ok(());
         };
@@ -1297,7 +1405,7 @@ impl Stage {
     fn named(&self, name: Option<&str>) -> Option<String> {
         match name {
             Some(name) => self.names.of(name).and_then(|p| self.names.name(p)),
-            None => self.table.shown().and_then(|p| self.names.name(p)),
+            None => self.table().shown().and_then(|p| self.names.name(p)),
         }
         .map(str::to_owned)
     }
@@ -1322,6 +1430,8 @@ impl Stage {
             Asking::NewFor(_) => "new_for",
             Asking::Delete(_) => "delete",
             Asking::Fate(..) => "fate",
+            Asking::Part(_) => "disconnect",
+            Asking::Now(_) => "connect_now",
         };
         Some((asking, switcher.selected()))
     }
@@ -1340,6 +1450,11 @@ impl Stage {
             });
         }
         true
+    }
+
+    /// Whether a quit has begun.
+    pub(crate) fn is_quitting(&self) -> bool {
+        self.quitting
     }
 
     /// Quits kyubi (`app::Quit`, or the window's close button). The layouts
@@ -1482,15 +1597,30 @@ fn write_label(name: &str, label: Option<&str>, cx: &mut App) -> Result<(), Stri
 
 impl Render for Stage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let resting = self.table.shown().is_none();
+        let resting = self.table().shown().is_none();
         div()
             .relative()
             .size_full()
+            // Each workspace hears every key that goes down, one that is not
+            // shown too, and must hear it let go, also in the switcher.
+            .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, cx| {
+                for workspace in this.workspaces() {
+                    workspace.read(cx).key_released(&event.keystroke);
+                }
+            }))
+            .on_modifiers_changed(cx.listener(|this, _: &gpui::ModifiersChangedEvent, _, cx| {
+                for workspace in this.workspaces() {
+                    workspace.read(cx).key_modifiers_changed();
+                }
+            }))
             .on_action(cx.listener(|this, _: &profile::OpenSwitcher, w, cx| {
                 this.toggle_switcher(w, cx);
             }))
             .on_action(cx.listener(|this, a: &profile::Switch, w, cx| {
-                this.show(&a.name, w, cx);
+                this.show_after(&a.name, &a.disconnect, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &profile::ConnectNow, w, cx| {
+                this.connect_now(a.name.as_deref(), a.agreed, w, cx);
             }))
             .on_action(cx.listener(|this, _: &profile::Next, w, cx| this.step(true, w, cx)))
             .on_action(cx.listener(|this, _: &profile::Previous, w, cx| {
@@ -1515,13 +1645,31 @@ impl Render for Stage {
                 this.delete(a.name.as_deref(), w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::Quit, w, cx| this.quit(w, cx)))
+            .on_action(cx.listener(|this, _: &actions::Lock, w, cx| {
+                let _said = this.lock_for(LockCause::Asked, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &passphrase::Set, w, cx| {
+                this.move_keys(Again::Set, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &passphrase::Change, w, cx| {
+                this.move_keys(Again::Change, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &passphrase::UseKeyring, w, cx| {
+                this.move_keys(Again::UseKeyring, w, cx);
+            }))
             // First, so that it hears of a press before the switcher does.
             .child(canvas(|_, _, _| (), {
                 let stage = cx.entity().downgrade();
+                let (moved, scrolled) = (self.idle.touch(), self.idle.touch());
                 move |_, (), window, _| {
+                    window.on_mouse_event(move |_: &MouseMoveEvent, _, _, _| moved());
+                    window.on_mouse_event(move |_: &ScrollEvent, _, _, _| scrolled());
                     window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
                         if phase.capture() {
-                            let _gone = stage.update(cx, |stage, _| stage.pressed_shut = false);
+                            let _gone = stage.update(cx, |stage, _| {
+                                stage.pressed_shut = false;
+                                stage.idle.touch()();
+                            });
                         }
                     });
                 }
