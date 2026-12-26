@@ -63160,6 +63160,205 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: until the proof lands no database is moved, no copy
   replaces an original and every new connection is refused.
 
+### 2026-12-23, Attachment decisions (the ways of naming a file), not verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  in `kyubi-core::attachment`, for
+  [D583](architecture.md#decision-records). AT-2, AT-4 and AT-7 are
+  amended, since `keep_name` is replaced by a way of naming, and AT-42
+  to AT-46 are new. New: `NameMode`, `NameSources`, `Naming` and
+  `naming`. Changed: `outbound_name`, `body_and_filename`, `Upload`,
+  `spec_outbound_name` and the lemmas of AT-2 and AT-4. WR-4's lemma
+  ([component 96](verification.md#96-what-a-re-encoded-picture-is-written-with))
+  is restated for the four modes. Specified and frozen in the commit
+  that adds this entry (`7c110b44`), audited, amended and frozen again
+  in the commit that adds the audit to it; not proved. The second freeze
+  changes `NameSources` (both sources are `Option`s and the hash is the
+  whole digest), `naming` (an `Option`, and the truncation is its own),
+  `spec_naming` and the lemmas over it, and adds AT-46,
+  `lemma_at46_no_bytes_no_name` and `spec_name_from`. `outbound_name`,
+  `body_and_filename` and `attachment_permit` are as first frozen. The
+  other properties of the component and `attachment_permit`'s rule
+  (AT-6) are unchanged, and verify.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D583 (Claude
+  Code harness, in a cloud container without Verus), at a
+  reasoning-effort setting of 8; the agent definition names Opus 5.5 at
+  `high`. No switch of model; no subagent was started. The amendment:
+  the same model, role and setting, in another subagent of that session.
+  The audit: `claude-fable-5-2`, as the verus-auditor. The proof: none
+  yet.
+
+- **Size**: by `git diff --numstat` against the commit before, 423 lines
+  added and 92 removed in `attachment.rs`, `attachment/written.rs` and
+  `fmt.rs`. Six new specification functions, five new lemmas, one new
+  exec function, two stubs, at the first freeze. The amendment adds
+  three specification functions and one lemma.
+
+- **Effort**: one session. Verus ran on CI alone. `check-verus` on the
+  whole crate (run 51366913141): well formed, 8,094 verified and 7
+  errors, all of them postconditions: `naming`, `outbound_name`,
+  `lemma_at42_a_name_of_digits`, `lemma_at42_names_in_values`,
+  `lemma_at43_different_bytes_different_names`,
+  `lemma_at45_each_way_reads_its_own` and
+  `lemma_wr4_the_name_sent_says_the_format`. Clippy with warnings denied
+  and rustdoc passed on the crate in the container. Then a probe on the
+  CI machine, never committed: bodies for the two functions and proofs
+  of the five lemmas under these contracts to the letter. The two exec
+  functions, their loop and all lemmas but the one of the four values
+  went through in the first run. That one ran out of its resource limit,
+  and went through once each value had a lemma of its own. In the last
+  of three runs, and in three of the mutants' runs, the probe's proof of
+  AT-43's lemma ran out in its turn, which had passed twice; with three
+  other random seeds the whole module verified (62 verified, 0 errors).
+  So the statements are true and the contracts can be met; the proof is
+  the prover's (Notes). The amended specification had one run of
+  `check-verus` on the whole crate (run 51385066332), at the draft
+  before the freeze, from which one clause's line breaks differ: well
+  formed, 8,095 verified and 7 errors, all of them postconditions, in
+  the same seven functions. `lemma_at46_no_bytes_no_name` and the lemma
+  of AT-2 verify with empty bodies. No probe was made of the amended
+  contracts.
+
+- **Exec bugs a failed proof exposed**: none. The two bodies are not
+  written.
+
+- **Second statements**: AT-2: `lemma_at2_original_name_never_leaks`, a
+  relation over the three modes that do not name the original. AT-4: the
+  clauses of `outbound_name` on `Neutral` and `Original`, and
+  `lemma_at4_body_and_filename`. AT-7: the clauses of
+  `attachment_permit` that name each field beside `spec_permit_ok`.
+  AT-42: `reads_back` in `outbound_name`'s clauses, from the name to the
+  bytes; `lemma_at42_names_in_values`; and
+  `lemma_at42_a_name_of_digits`. AT-43:
+  `lemma_at43_different_bytes_different_names`. AT-44:
+  `lemma_at44_drawn_and_hashed_look_alike`. AT-45: the literal clauses
+  of `naming`, byte by byte for the hash, the two whole digests of
+  `lemma_at42_names_in_values`, and `lemma_at45_each_way_reads_its_own`.
+  AT-46: the clause of `naming` on `None`, and
+  `lemma_at46_no_bytes_no_name`. WR-4: its two clauses of `kept_name`,
+  and the restated lemma.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, for the specification function and the body together: (1)
+  AT-42, each byte's low digit first: `reads_back`, the values; (2)
+  AT-42, the bytes from the last to the first, as a little-endian number
+  prints: the same two; (3) AT-42, capitals: the same two; (4) AT-42,
+  the eight bytes printed as one number without its leading zeros: the
+  same two, the value for the voice message above all; (5) AT-42, no
+  extension for a type without an entry: the same two; (6) AT-42,
+  `file.bin` for such a type, as AT-3 has it for a neutral name: the
+  same two, and the lemmas of AT-43 and AT-45; (7) AT-42, the stem
+  before the digits: the same two; (8) AT-44, a letter before the digits
+  of a hash: `reads_back`, the values and the lemma of AT-44; (9) AT-42,
+  only the first eight digits: `reads_back`, the values and the lemma of
+  AT-45; (10) AT-45, `Random` given the bytes of the hash: the clause on
+  `Random` and the lemma of AT-45; (11) AT-45, drawn bytes and hash
+  mixed into one: the same two; (12) AT-4, an empty original name sent
+  as it is: the clause on `Original`, that a name is never empty, and
+  the lemma of WR-4; (13) AT-45, an empty original name answered with
+  `Random`: the clauses with `<==>`. The specifier tried all of them on
+  a model of the rules outside Verus, thrown away (4,000 random runs and
+  the four values): each breaks what is named, and the rule as meant
+  broke nothing. Then (1), (3), (5), (10) and (12) were applied to the
+  probe under Verus, to the specification function and the body, and
+  each was rejected: (1) and (3) by the value of the first name, whose
+  digits then compute to `false`; (5) by the proof that a name reads
+  back and the value for a type without an entry; (10) by the clause on
+  `Random` and the lemma of AT-45; (12) by the lemma of AT-4, two
+  clauses of `outbound_name` and the lemma of WR-4. Slips, the body
+  alone, not run: (14) `naming` answering `Hash` for `Random`; (15) the
+  loop over the bytes ending one early; (16) the letters off by one (`a`
+  for 11); (17) the full stop left out, or written twice; (18) the
+  neutral name for `Random`, which is the stub; (19) `body_and_filename`
+  giving the neutral name when there is a caption; (20) the original
+  name trimmed of its spaces. Planned with the amendment, none of them
+  run yet. Misreadings: (21) AT-45, the last eight bytes of the digest
+  in place of the first: the clause on `Hash`, the values and the lemma
+  of AT-45; (22) AT-45, the first eight bytes from the eighth to the
+  first: the clause on `Hash` and the values; (23) AT-45, the first four
+  bytes, "the first eight digits", with zeros after them: the clause on
+  `Hash`, the values and the lemma of AT-45; (24) AT-46, the neutral way
+  where the source is absent: the clause on `None`, the clauses with
+  `<==>` and the lemma of AT-46; (25) AT-46, eight zero bytes where
+  nothing was drawn: the clause on `None`, the one on `Random` and the
+  lemma of AT-46; (26) AT-46, the first bytes of the hash where nothing
+  was drawn, or the drawn bytes where there is no hash: the same three;
+  (27) AT-46, no way under any mode when either source is absent: the
+  clause on `None` and the lemma of AT-46. (10) can no longer be made by
+  passing one source for the other, since their lengths differ; it
+  stands for `Random` given the first eight bytes of the digest. Slips:
+  (28) the copy of the eight bytes starting at the second; (29) the copy
+  ending one early, the last byte left zero; (30) `None` for every mode,
+  which is the stub.
+
+- **Second check**: partial. `kyubi-media`'s `tests/attachment.rs`
+  checks AT-1 to AT-4, AT-6 and AT-7 over two ways and does not compile
+  against the new signatures. The test over four, by neither Verus role
+  (D77), is an item in [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D583,
+  privacy-and-security.md's "Names that differ" and the brief of the
+  session that wrote both, whose the enum with its bytes is; and against
+  the callers as they stand (`kyubi-matrix`'s `account/attachments.rs`,
+  `kyubi-ui`'s `attachment_review.rs`), which both hold what
+  `NameSources` asks for once the shell draws the bytes and computes the
+  hash. D583 leaves one case open, a file that is sent unchanged:
+  [Q871](open-questions.md#for-the-user). Audited the same day (D89) by
+  `claude-fable-5-2` as the verus-auditor, which found the contract
+  right about a name's form and had five findings, as the session that
+  wrote D583 passed them on and decided them: (a) both sources were
+  eight bytes, so a caller could swap them or cut the hash wrongly and
+  the contract would hold: changed, `hash` is the whole digest and
+  `naming` takes its first eight bytes; (b) nothing said what happens
+  without random bytes or without a hash: changed, both are `Option`s
+  and AT-46 is new, with D583 saying "no bytes, no name"; (c) the
+  comment of `hash`, "never of the file as the user gave it", is false
+  for a file sent unchanged: corrected, and the specification keeps the
+  hash there, as Q871 recommends, with the dialog comparing and saying
+  so; the owner's answer to Q871 is still open; (d) a send to several
+  rooms was not read: each room's upload draws its own bytes under
+  `random`, and under `hash` the name stays the hash, now a reading of
+  section 17 and in D583; (e) two sentences of section 17 were wrong:
+  AT-45's left out that the original names compared are not empty, and
+  "neither the bytes nor the name reach a log" is not true of matrix-sdk
+  0.20.1's own debug record, which the default filter drops: both
+  reworded. The amended specification has not been audited again. On the
+  high-stakes list: the owner has not read the top-level statements yet.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the two bodies and five lemmas, the
+  verus-prover's; and what section 17 lists under
+  *What the shell must do*, above all that the bytes are random and that
+  the hash is of what is sent.
+
+- **Notes**: for the prover, from the probe. One private lemma over
+  `spec_hex_name`, that it reads back, with its length and alphabet,
+  carries the clauses of `outbound_name` and the lemmas of AT-42 and
+  AT-43, and AT-45 follows from AT-43, with the extensional equality of
+  the two digests' first eight bytes. In the lemma of the four values,
+  prove the digits of each in a lemma of its own by `compute_only`, on
+  the call itself, since a `let` in between is not unfolded; hide
+  `spec_hex_digit` there, and `spec_outbound_name` in the lemma that
+  joins the four. Prove AT-43 from the name's digits pair by pair, and
+  with several seeds: the probe's `choose` of a differing byte ran out.
+  The lemma of WR-4 needs `lemma_neutral` for the digits of both ways
+  and both formats.
+
 ### 2026-12-23, Encrypted databases, verified
 
 - **Component and properties**:
