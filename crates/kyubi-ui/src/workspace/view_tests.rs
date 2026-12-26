@@ -2062,7 +2062,7 @@ mod status_bar;
 mod space_order;
 
 /// The person view (`view_tests/person.rs`, D440).
-mod person;
+pub(super) mod person;
 
 /// What it takes from the profile's other accounts
 /// (`view_tests/shared_rooms.rs`, D442, D443).

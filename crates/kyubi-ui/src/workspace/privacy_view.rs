@@ -14,6 +14,7 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, div,
     transparent_black,
 };
+use kyubi_core::address_facts::NetworkKind;
 use kyubi_core::layout::PanelId;
 use kyubi_core::privacy_audit::{Finding, Section, Severity, section};
 use kyubi_matrix::account::actor::AccountState;
@@ -21,11 +22,12 @@ use kyubi_matrix::account::actor::AccountState;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::privacy::actions::{
-    Check, CheckAll, Dismiss, Fix, OpenDashboard, Select, SetFilter, SeverityArg, ShowAccount,
-    ToggleAddresses, ToggleDismissed, WayArg,
+    Check, CheckAll, Dismiss, Fix, MarkHomeNetwork, OpenDashboard, Select, SetFilter, SeverityArg,
+    ShowAccount, ToggleAddress, ToggleAddresses, ToggleDismissed, WayArg,
 };
 use super::privacy::{Asking, FILTERS, Line, Row, route_name};
-use super::privacy_words::{counted, severity_name};
+use super::privacy_words::{counted, network_name, severity_name};
+use super::timeline_view::click_all;
 use super::{PanelKind, Workspace, labels};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
@@ -114,7 +116,8 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The filters, "Show addresses" and "Check all".
+    /// The filters, and with several accounts "Show all addresses" and
+    /// "Check all".
     fn render_privacy_head(&self, p: u64) -> Div {
         let t = &self.tokens;
         let privacy = &self.privacy;
@@ -139,10 +142,10 @@ impl Workspace {
                     .child(count.to_string()),
             )
         });
-        let addresses = if privacy.shows_addresses {
-            "Hide addresses"
+        let addresses = if privacy.shows_addresses() {
+            "Hide all addresses"
         } else {
-            "Show addresses"
+            "Show all addresses"
         };
         let live = self.live_accounts();
         let accounts = (live.len() > 1).then(|| {
@@ -208,13 +211,15 @@ impl Workspace {
                             .gap(scaled(2.))
                             .children(severities),
                     )
-                    .child(self.text_button(
-                        p,
-                        format!("{base}.addresses"),
-                        addresses,
-                        false,
-                        Box::new(ToggleAddresses),
-                    ))
+                    .children((live.len() > 1).then(|| {
+                        self.text_button(
+                            p,
+                            format!("{base}.addresses"),
+                            addresses,
+                            false,
+                            Box::new(ToggleAddresses),
+                        )
+                    }))
                     .children((live.len() > 1).then(|| {
                         self.text_button(
                             p,
@@ -341,15 +346,14 @@ impl Workspace {
         let known = self.privacy.known(index);
         let route = route_name(model.policy);
         let line = Line::Account(index);
-        let (said, drawn, mono) = match known.and_then(super::privacy::Known::this_device) {
-            None => ("Not checked yet", "Not checked yet".to_owned(), false),
-            Some((_, device)) => match device.and_then(|device| device.address.as_deref()) {
-                None => ("No address given", "No address given".to_owned(), false),
-                Some(address) if self.privacy.shows_addresses => {
-                    ("Address shown", address.to_owned(), true)
-                }
-                Some(_) => ("Address hidden", HIDDEN.to_owned(), true),
-            },
+        let shown = self.privacy.shows_address(index);
+        let device = known.and_then(super::privacy::Known::this_device);
+        let address = device.and_then(|(_, device)| device?.address.as_deref());
+        let said = match (device, address) {
+            (None, _) => "Not checked yet",
+            (Some(_), None) => "No IP address given",
+            (Some(_), Some(_)) if shown => "IP address shown",
+            (Some(_), Some(_)) => "IP address hidden",
         };
         let checked =
             known
@@ -367,7 +371,33 @@ impl Workspace {
             route.to_owned(),
             said.to_owned(),
         ];
+        // The word for the network stays while the address is hidden; what
+        // names the country and the network goes with it (D981).
+        let kind = self.privacy.network_kind(index);
+        let network = kind.map(|kind| {
+            let said = network_name(kind);
+            let said = if self.privacy.seen_over_tor(index) {
+                format!("Tor exit: {said}")
+            } else {
+                said.to_owned()
+            };
+            if self.seen_before_reroute(index) {
+                format!("{said}, before its connection changed")
+            } else {
+                said
+            }
+        });
+        label.extend(network.clone());
         label.extend(checked.clone());
+        let place = known
+            .and_then(|known| known.origin.as_ref())
+            .filter(|_| shown)
+            .map(|origin| {
+                let number = origin.network.map(|number| format!("AS{number}"));
+                let parts = [origin.country(), origin.name.clone(), number];
+                parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+            })
+            .filter(|place| !place.is_empty());
         let muted = |text: String| {
             div()
                 .flex_none()
@@ -375,16 +405,16 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .child(text)
         };
-        let option = self
-            .privacy_option(p, line, label.join(", "))
-            .px(scaled(8.))
-            .py(scaled(6.))
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap_x(scaled(12.))
-            .gap_y(scaled(2.))
+        let row = || {
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_x(scaled(12.))
+                .gap_y(scaled(2.))
+        };
+        let first = row()
             .child(
                 div()
                     .w(scaled(200.))
@@ -403,15 +433,67 @@ impl Workspace {
                     ),
             )
             .child(muted(route.to_owned()).w(scaled(90.)))
-            .child(
-                div()
-                    .min_w(scaled(130.))
-                    .text_size(scaled(12.))
-                    .text_color(if mono { t.text } else { t.text_muted })
-                    .when(mono, |d| d.font_family(MONO))
-                    .child(drawn),
+            .children(address.is_none().then(|| muted(said.to_owned())))
+            .children(network.map(|network| {
+                let home = kind == Some(NetworkKind::Home);
+                muted(network).when(home, |d| {
+                    d.text_color(t.text).font_weight(FontWeight::SEMIBOLD)
+                })
+            }));
+        // Under the name, and the time first, so that nothing moves when the
+        // address is shown.
+        let second = checked.map(|checked| {
+            row()
+                .pl(scaled(25.))
+                .child(muted(checked))
+                .children(place.map(|place| {
+                    div()
+                        .debug_selector(|| {
+                            format!("kyubi.panel.privacy_dashboard.{p}.place.{}", index + 1)
+                        })
+                        .min_w_0()
+                        .text_size(scaled(12.))
+                        .text_color(t.text_muted)
+                        .child(crate::emoji::text(place))
+                }))
+        });
+        let option = self
+            .privacy_option(p, line, label.join(", "))
+            .px(scaled(8.))
+            .py(scaled(6.))
+            .flex()
+            .flex_col()
+            .gap(scaled(2.))
+            .child(first)
+            .children(second);
+        // A network that sells a VPN or hosting is nobody's home, so only
+        // the key and the palette offer the mark there.
+        let home = match kind {
+            Some(NetworkKind::Home) => Some(("Not my home network", false)),
+            Some(NetworkKind::Other) if !self.privacy.seen_over_tor(index) => {
+                Some(("This is my home network", true))
+            }
+            _ => None,
+        };
+        let home = home.map(|(said, home)| {
+            self.text_button_for(
+                p,
+                format!("kyubi.panel.privacy_dashboard.{p}.home.{}", index + 1),
+                said,
+                false,
+                vec![
+                    Box::new(Select {
+                        account: Some(index + 1),
+                        finding: None,
+                    }),
+                    Box::new(MarkHomeNetwork {
+                        home: Some(home),
+                        ..MarkHomeNetwork::default()
+                    }),
+                ],
             )
-            .children(checked.map(muted));
+        });
+        let address = address.map(|address| self.render_address(p, index, address));
         let asking = known.map_or(Asking::No, |known| known.asking);
         let button = match asking {
             Asking::Waits => muted("Waiting…".to_owned()).into_any_element(),
@@ -437,10 +519,64 @@ impl Workspace {
             self.privacy_line(line, transparent_black())
                 .items_center()
                 .pr(scaled(8.))
+                .gap(scaled(6.))
                 .child(option)
+                .children(address)
+                .children(home)
                 .child(button)
                 .into_any_element(),
         )
+    }
+
+    /// The IP address a homeserver saw, as dots until the user shows it: a
+    /// press anywhere on it, or on the eye at its end, does that.
+    fn render_address(&self, p: u64, index: usize, address: &str) -> AnyElement {
+        use crate::assets::icon as drawn;
+
+        let t = &self.tokens;
+        let shown = self.privacy.shows_address(index);
+        let id = format!("kyubi.panel.privacy_dashboard.{p}.address.{}", index + 1);
+        let (label, tip, eye) = if shown {
+            ("Hide the IP address", "Hide the IP address", Icon::EyeOff)
+        } else {
+            (
+                "Show the IP address",
+                "Show the IP address. It is hidden because it can tell where you are.",
+                Icon::Eye,
+            )
+        };
+        let select = Select {
+            account: Some(index + 1),
+            finding: None,
+        };
+        let acts: Vec<Box<dyn Action>> = vec![Box::new(select), Box::new(ToggleAddress::default())];
+        let tip = self.badge_tip(Words::say(tip), Some(p), Box::new(ToggleAddress::default()));
+        div()
+            .id(SharedString::from(id.clone()))
+            .role(Role::Button)
+            .aria_label(label)
+            .debug_selector(|| id.clone())
+            .pressable(id, click_all(p, acts))
+            .tooltip(tip.alone())
+            .cursor_pointer()
+            .flex_none()
+            .h(scaled(24.))
+            .px(scaled(6.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(7.))
+            .rounded(RADIUS_CONTROL)
+            .text_size(scaled(12.))
+            .hover(|d| d.bg(t.selection))
+            .child(div().text_color(t.text_muted).child("IP"))
+            .child(div().font_family(MONO).text_color(t.text).child(if shown {
+                address.to_owned()
+            } else {
+                HIDDEN.to_owned()
+            }))
+            .child(drawn(eye, 14.).text_color(t.text_muted))
+            .into_any_element()
     }
 
     /// The colour of a severity.
@@ -473,9 +609,10 @@ impl Workspace {
         }
         // What the finding only counts, while the user has it shown.
         let bound = match &row.finding {
-            Finding::Bound { .. } if self.privacy.shows_addresses => row
+            Finding::Bound { .. } => row
                 .accounts
                 .first()
+                .filter(|index| self.privacy.shows_address(**index))
                 .and_then(|index| self.privacy.known(*index)?.bound.as_ref())
                 .map(|bound| bound.iter().map(|b| b.address.clone()).collect::<Vec<_>>()),
             _ => None,
@@ -556,6 +693,17 @@ impl Workspace {
                 vec![select(), Box::new(fix)],
             )
         });
+        let reveal = matches!(row.finding, Finding::Bound { .. }).then(|| {
+            let shown = row.accounts.first();
+            let shown = shown.is_some_and(|index| self.privacy.shows_address(*index));
+            self.text_button_for(
+                p,
+                format!("{base}.reveal"),
+                if shown { "Hide them" } else { "Show them" },
+                false,
+                vec![select(), Box::new(ToggleAddress::default())],
+            )
+        });
         let dismiss = row.can_dismiss().then(|| {
             self.text_button_for(
                 p,
@@ -601,6 +749,7 @@ impl Workspace {
                             .flex_wrap()
                             .gap(scaled(6.))
                             .children(buttons)
+                            .children(reveal)
                             .children(dismiss),
                     ),
             )
@@ -656,6 +805,11 @@ impl Workspace {
                     address and the time are the homeserver's word: it may give an old one, or \
                     its own proxy's."
             .to_owned();
+        let tables = format!(
+            "The country and the network of an address come from a table of {} that is part of \
+             Kyubi. It can be out of date, and a small or new VPN may be missing.",
+            kyubi_matrix::networks::day()
+        );
         let unnamed = (privacy.report.unnamed > 0).then(|| {
             let names = counted(
                 privacy.report.unnamed,
@@ -672,7 +826,7 @@ impl Workspace {
             let accounts = counted(privacy.unread_settings(), "account", "accounts");
             format!("The settings of {accounts} could not be read.")
         });
-        let notes = [Some(told), unread, unnamed, unreadable, unset];
+        let notes = [Some(told), Some(tables), unread, unnamed, unreadable, unset];
         let notes = notes.into_iter().flatten().enumerate();
         let dismissals = privacy.dismissals();
         div()
@@ -774,6 +928,7 @@ const fn way_name(way: WayArg) -> &'static str {
         WayArg::TimeZone => "time_zone",
         WayArg::Account => "account",
         WayArg::DirectChats => "direct_chats",
+        WayArg::HomeNetwork => "home_network",
         WayArg::Pause => "pause",
     }
 }

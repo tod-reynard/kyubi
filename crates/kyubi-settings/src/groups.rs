@@ -1239,6 +1239,15 @@ pub struct Privacy {
     /// set in the account manager's rename dialog is not kept here.
     #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
     pub device_name: String,
+
+    /// # Expect a VPN
+    /// This account should only be seen through a VPN on this computer, or
+    /// through a proxy. When its homeserver last saw it from a network that
+    /// is not known to sell a VPN or hosting, the privacy dashboard warns
+    /// you. It means nothing for an account over Tor, and changes how
+    /// nothing connects.
+    #[setting(max_scope = "account", tags = ["privacy", "network"], keywords = ["vpn", "home", "address", "ip", "leak", "provider"])]
+    pub expect_vpn: bool,
 }
 
 /// Where Kyubi keeps the keys of what it stores on this computer.

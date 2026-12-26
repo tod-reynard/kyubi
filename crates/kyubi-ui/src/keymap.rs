@@ -214,6 +214,7 @@ impl Global for DefaultFailures {}
 /// each row that did not load in [`DefaultFailures`].
 pub fn bind_preset(cx: &mut App, keys: impl Into<Keymap>) {
     let keys = keys.into();
+    cx.set_global(crate::features::InForce(keys));
     cx.set_global(crate::workspace::VimModes(keys.modes()));
     cx.set_global(crate::workspace::VimEverywhere(keys.vim_everywhere()));
     let mut bindings = Vec::new();
@@ -1768,6 +1769,17 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 crate::workspace::file_facts_actions::ShowExposed::default(),
                 WS,
             ),
+            // Their older photos (D584).
+            vim(
+                "space n p",
+                crate::workspace::file_facts_actions::CheckOlderPhotos::default(),
+                WS,
+            ),
+            vim(
+                "space n shift-p",
+                crate::workspace::file_facts_actions::StopCheckingPhotos::default(),
+                WS,
+            ),
             bare("j", inbox::SelectNext, IN),
             all("down", inbox::SelectNext, IN),
             bare("k", inbox::SelectPrev, IN),
@@ -1832,7 +1844,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("delete", privacy::Dismiss::default(), IN),
             bare("c", privacy::Check::default(), IN),
             bare("shift-c", privacy::CheckAll, IN),
-            bare("v", privacy::ToggleAddresses, IN),
+            bare("v", privacy::ToggleAddress::default(), IN),
+            bare("shift-v", privacy::ToggleAddresses, IN),
+            bare("h", privacy::MarkHomeNetwork::default(), IN),
             bare("d", privacy::ToggleDismissed, IN),
             bare("]", privacy::NextFilter, IN),
             bare("[", privacy::PrevFilter, IN),

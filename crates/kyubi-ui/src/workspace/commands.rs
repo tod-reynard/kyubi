@@ -313,6 +313,16 @@ impl Workspace {
         );
         needs(self.privacy_account().is_some(), &["privacy::Check"]);
         needs(
+            self.privacy_account()
+                .is_some_and(|index| self.privacy.has_address(index)),
+            &["privacy::ToggleAddress"],
+        );
+        needs(
+            self.privacy_account()
+                .is_some_and(|index| self.privacy.network(index).is_some()),
+            &["privacy::MarkHomeNetwork"],
+        );
+        needs(
             self.manager_selection(panel.raw()).is_some(),
             &[
                 "account_manager::RenameDevice",
@@ -479,6 +489,11 @@ impl Workspace {
         needs(warned, &["media::HideWarning"]);
         needs(tells, &["media::TellSender"]);
         needs(self.has_exposed(), &["media::ShowExposed"]);
+        needs(
+            self.photos_account().is_some(),
+            &["media::CheckOlderPhotos"],
+        );
+        needs(self.checks_photos(), &["media::StopCheckingPhotos"]);
         needs(self.offers_forward(), &["timeline::Forward"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);

@@ -259,6 +259,7 @@ From
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
 - **`MX-`** is the prefix of what a file gives away (component 125).
+- **`AF-`** is the prefix of what an address says (component 167).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
   is among those that need two statements each.
@@ -1788,6 +1789,10 @@ that every other statement named. What that means in kyubi:
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
 it, and MX-9, which kind a tag is.
+
+MX-12 and MX-14 of component 125 are on it as well: what a check that
+the user starts may download, whether a download for a look alone may
+start, and what is kept of one that has ended.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.

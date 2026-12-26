@@ -182,7 +182,7 @@ impl Workspace {
             .children(topic)
             .children(members)
             .children(read.map(|read| self.render_inviter(p, account, room, read)))
-            .children(read.map(|read| self.sender_facts(p, account, read)))
+            .children(read.map(|read| self.sender_facts(p, (account, room), read)))
             .child(
                 div()
                     .flex()

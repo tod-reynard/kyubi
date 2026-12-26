@@ -11,14 +11,16 @@
 use std::time::Duration;
 
 use kyubi_core::membership::{LeaveNotice, Return, Words};
-use kyubi_matrix::account::actor::AccountEvent;
+use kyubi_core::person::Cause;
+use kyubi_matrix::account::SendTo;
+use kyubi_matrix::account::actor::{AccountEvent, Busy};
 use kyubi_matrix::account::crypto::watch_identities;
 use kyubi_matrix::account::members;
 use kyubi_matrix::account::membership::{
     ChangeMembership, InCommon, MembershipAsk, MembershipChange, MembershipError,
     MembershipOutcome, invitation, membership_reply, run, shown, shown_name,
 };
-use kyubi_matrix::account::person::Verified;
+use kyubi_matrix::account::person::{People, PersonCommand, PersonEvent, PersonIn, Verified};
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::reason::Reason;
 use matrix_sdk::ruma::events::AnyStrippedStateEvent;
@@ -300,6 +302,29 @@ async fn an_invitation_says_what_the_device_knows_of_its_sender() {
         .expect("invited");
     let members = members::list(&client, &keys, keys.room(id(ROOM))).await;
     assert_eq!(members.expect("those it names").len(), 2);
+    // The page follows the sender as a view that came back does (D283).
+    let (events, mut received) = mpsc::unbounded_channel();
+    let busy = Busy::default();
+    let mut people = People::new(
+        client.clone(),
+        keys.clone(),
+        events,
+        busy,
+        SendTo::AllDevices,
+    );
+    let person = PersonIn {
+        room: keys.room(id(ROOM)),
+        user: keys.user(ada()),
+    };
+    let cause = Cause::Restored;
+    people.command(PersonCommand::Open { person, cause });
+    let told = tokio::time::timeout(Duration::from_secs(20), received.recv()).await;
+    let Ok(Some(AccountEvent::Person(PersonEvent::Read { details, .. }))) = told else {
+        panic!("the sender is followed");
+    };
+    let shared = details.expect("known").rooms;
+    assert_eq!(shared.iter().filter(|room| room.person).count(), 7);
+    people.stop().await;
     assert_eq!(asked().await, before, "no server is asked for any of it");
 
     assert!(read.encrypted);

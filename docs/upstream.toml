@@ -309,7 +309,6 @@ check = [
 for = "a matrix-sdk whose `Room::leave` is as D281 needs it"
 holds_up = "kyubi leaves rooms with a call of its own (B220)"
 then = "read `Room::leave` in the release; if it is the same, set `after` to it"
-report = "not sent"
 check = [{ crate = "matrix-sdk", after = "0.21.0" }]
 
 [sdk-raw-account-data]
