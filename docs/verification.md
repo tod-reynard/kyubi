@@ -147,6 +147,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [139. The message a reply answers](#139-the-message-a-reply-answers)
   - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
   - [146. When an account is connected](#146-when-an-account-is-connected)
+  - [151. The badge of the log's button](#151-the-badge-of-the-logs-button)
   - [152. The taskbar's icon](#152-the-taskbars-icon)
   - [154. Key badges](#154-key-badges)
 - [Order of work](#order-of-work)
@@ -38573,6 +38574,89 @@ other terms.
   (D596).
 
 **Effort.** The ledger entry gives what the specification took.
+
+### 151. The badge of the log's button
+
+**Purpose.** The log's button in the status bar (component 109) shows
+how many warnings and errors the log took since it was last on screen
+([D814](architecture.md#decision-records)). What counts, what is unseen
+and how loud the badge is are choices over plain data, so under D15 the
+core makes them: `kyubi-core::log_badge`, specified on 2026-12-26.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct LogCounts { pub warnings: u64, pub errors: u64 }
+pub struct LogBadge { pub warnings: u64, pub errors: u64, pub count: u64, pub loud: bool }
+pub fn LogCounts::none() -> (counts: LogCounts);
+pub fn LogCounts::counted(self, level: Level) -> (counts: LogCounts);
+pub fn log_badge(all: LogCounts, seen: LogCounts, on_screen: bool) -> (badge: Option<LogBadge>);
+pub fn seen_after(all: LogCounts, seen: LogCounts, on_screen: bool) -> (now: LogCounts);
+```
+
+**The callers**, planned with D814 in `kyubi-ui`: the log's ring
+(`LogRing::push`) calls `counted` for every record it stores; the status
+bar asks `log_badge` when it draws the button, and takes the numbers of
+its words from `LogBadge`; and `seen_after` gives the one `seen` that
+all windows share.
+
+**What the specification assumes**, and does not check:
+
+- `all` starts at `LogCounts::none` with the ring and is counted once
+  for each record stored, whoever wrote it. `level` is the record's own
+  (`level_of`).
+- `on_screen` is true exactly while some window of Kyubi draws a log
+  panel, of whichever profile.
+- The shell asks `seen_after` again when records came while a log panel
+  is on screen, with the `all` read for that frame, and never gives a
+  `seen` that is ahead of `all`.
+
+**Properties.**
+
+- LU-1. What counts. A record of level `warn` adds one to the warnings,
+  one of level `error` one to the errors, and any other nothing; a count
+  stops at the largest a `u64` has. Second statements: the literal
+  clauses of `counted`, and `lemma_lu4_a_look_clears_the_badge`.
+- LU-2. Whether there is a badge. There is none exactly while a log
+  panel is on screen or nothing is unseen. Second statements: the
+  literal clause of `log_badge`, on the counts themselves, and
+  `lemma_lu3_badges_in_values`.
+- LU-3. What it says: how many warnings and how many errors are unseen,
+  the number of both together, held alike, and that it is loud exactly
+  when an error is among the unseen. Second statements: the literal
+  clauses, and `lemma_lu3_badges_in_values`.
+- LU-4. What counts as seen: everything while a log panel is on screen,
+  and else what did before. After a look there is no badge, and one more
+  error is a loud 1. Second statements: the literal clauses of
+  `seen_after`, and `lemma_lu4_a_look_clears_the_badge`.
+- LU-5. Over any run of records and looks, the badge says exactly how
+  many warnings and errors were stored since the log was last on screen,
+  or since the start. This is D814's sentence as a relation over runs,
+  `lemma_lu5_the_badge_counts_what_came_since`: its `spec_stored_since`
+  reads the run backwards and knows no counts. The clauses of the three
+  functions are its second statement.
+
+All four functions are total: none has a precondition or panics.
+
+**Readings chosen**, where D814 is silent:
+
+1. **A record the full ring dropped still counts.** D814 says "that the
+   log keeps", and the ring keeps 4,096; what went wrong went wrong,
+   also where a flood of other records pushed it out. The badge can then
+   say more than the panel lists.
+2. **What the log filter (`log.filter`) turned away** was never stored,
+   so it does not count.
+3. **An error that was seen** makes no later badge loud.
+4. **On screen is not in front of the user.** A log panel in a window
+   that is not active, or behind another program's, counts as on screen.
+5. **A record stored after the last look** counts as unseen, though the
+   panel closed only a moment later: nobody was shown it.
+
+**Not proved.** What is assumed, above; the colour, the exclamation mark
+and the words, which the shell makes of `LogBadge`; and that the windows
+wake at most four times a second.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
 
 ### 152. The taskbar's icon
 

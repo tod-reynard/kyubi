@@ -75,11 +75,11 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, `taskbar`, plus `trusted`. The names for
-components 8 to 18 are **proposed**. A new decision gets its own module,
-or a fold into an existing one as verification.md proposes, never a
-helper in the shell crate that needed it. Kept sends (component 99) are
-`send_queue`'s. Message edits and forwarding (component 93) are
+`account_edit`, `reactions`, `taskbar`, `log_badge`, plus `trusted`. The
+names for components 8 to 18 are **proposed**. A new decision gets its
+own module, or a fold into an existing one as verification.md proposes,
+never a helper in the shell crate that needed it. Kept sends (component
+99) are `send_queue`'s. Message edits and forwarding (component 93) are
 `message_edit`'s, completion (component 108) is `completion`'s, and a
 broadcast's message in its room's send queue (component 91) is
 `broadcast_queue`'s. What a file gives away (component 125) is
@@ -269,6 +269,8 @@ From
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`KB-`** is the prefix of key badges (component 154).
+- **`LU-`** is the prefix of the badge of the log's button (component
+  151).
 - **`VI-`** is the prefix of Vim keys (component 123).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).

@@ -9109,6 +9109,27 @@ impl fmt::Debug for crate::privacy_audit::devices::Renewed {
     }
 }
 
+// The badge of the log's button (LU-1 to LU-5): counts and a flag.
+impl fmt::Debug for crate::log_badge::LogCounts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LogCounts")
+            .field("warnings", &self.warnings)
+            .field("errors", &self.errors)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::log_badge::LogBadge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LogBadge")
+            .field("warnings", &self.warnings)
+            .field("errors", &self.errors)
+            .field("count", &self.count)
+            .field("loud", &self.loud)
+            .finish()
+    }
+}
+
 // The taskbar's icon (TB-1 to TB-7): interned rooms, counts and flags.
 debug_variants!(crate::taskbar::BadgeStyle { Number, Dot, Off });
 debug_variants!(crate::taskbar::BadgeProfiles { Active, Shown });

@@ -42,7 +42,8 @@
 //! and the edits of the query its quick keys make ([`log_filter`]), and
 //! the order its table shows them in and the sort a press gives
 //! ([`log_order`]), and which rows a click or a key chooses
-//! ([`log_select`]). For
+//! ([`log_select`]). For the log's button: how many warnings and errors
+//! nobody has seen ([`log_badge`]). For
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
 //! For every text the window draws through its own text elements: which
@@ -257,6 +258,8 @@ pub mod lock;
 pub mod log_file;
 
 pub mod levels;
+
+pub mod log_badge;
 
 pub mod log_filter;
 
