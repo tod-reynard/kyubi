@@ -117,7 +117,9 @@
 //! For the text of a message: where the web addresses in it stand, which text
 //! of a formatted body is looked through for them, and whether a text is only
 //! emoji ([`message_text`]); and where the Matrix links and names stand that
-//! somebody typed in it, and where each leads. For completing what is typed in
+//! somebody typed in it, and where each leads. For the links that open a place
+//! in Kyubi: what one names, how one is written, and where they stand in a text
+//! ([`app_link`]). For completing what is typed in
 //! the composer: what a menu offers and which bytes an entry replaces, the
 //! moves in the menu and in the emoji grid, and when a draft is shown, stored
 //! and mirrored ([`completion`]). For slash commands: what the text behind a
@@ -210,6 +212,8 @@ pub mod add_account;
 pub mod address_facts;
 
 pub mod announce;
+
+pub mod app_link;
 
 pub mod appearance;
 

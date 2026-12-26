@@ -68182,3 +68182,298 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   thread was asked from, and that the split it finds keeps its widths;
   tested in `view_tests/room_sidebar.rs`.
 - **Notes**: none.
+
+### 2026-12-23, App links, not verified
+
+- **Component and properties**:
+  [141. App links](verification.md#141-app-links), KL-1 to KL-8, the new
+  module `kyubi-core::app_link`: `parse`, `setting_link`, `app_links`,
+  `SettingKey` and `AppLink`; and HS-2 and HS-3 of
+  [16. Rich-text sanitizer](verification.md#16-rich-text-sanitizer),
+  amended so that the target of an `a` may be an app link
+  (`Kind::AppLink`). Specified from D710 and frozen. Not proved: the
+  three bodies are stubs, `SettingKey::as_str` and its `clone` are
+  written and proved, and `rich_text`'s `link_to` keeps the body it had
+  and fails its new contract, so `sanitize` treats every link as before.
+  Component 4 gained one lemma, `lemma_id12_how_a_link_starts`, which
+  verified with an empty body.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness). The agent definition names Opus 5.5 at `high`;
+  it ran as Opus 5.6 and is not shown its effort setting. No switch of
+  model; no subagent was started.
+
+- **Size**: 925 lines in `app_link.rs`: 38 specification functions, the
+  type invariant and the two views among them, fifteen lemmas with empty
+  bodies, three exec functions with stubs of two lines, and `as_str` and
+  `clone`. `rich_text.rs` has 159 lines more and six less: two
+  specification functions, three lemmas, one clause of `sanitize` and
+  the variant. `ids/uri.rs` has one lemma more, and `ids.rs` names it
+  and four specification functions for the verified crate alone;
+  `fmt.rs` has `Debug` for the new types, which prints a key's length
+  and no text.
+
+- **Effort**: one session, in a cloud container, with Verus run there
+  and not on CI. The gate on the frozen spec
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`):
+  well formed, 8,080 verified and 21 errors in 6 min 58 s with the
+  dependencies: the three stubs; `link_to` and `sanitize`; and the
+  sixteen lemmas that have no proof yet, thirteen of `app_link` and
+  three of `rich_text`. The two other lemmas of `app_link` verified with
+  empty bodies. Plain `cargo check` passed for the core, and so did
+  clippy with warnings denied and rustdoc. The shell crates do not build
+  until their matches on `Kind` name the variant, which is the
+  feature's.
+
+  Before the freeze every lemma was proved on a copy outside the tree,
+  in three runs that reached the solver: the thirteen of `app_link` in
+  35 s against a crate root of its own, the three of `rich_text` in two
+  minutes, and the clause of `sanitize` as a lemma over any tokens that
+  the rules give. So no statement is false or beyond the prover. Two
+  things changed by it: a lemma of KL-2 over eighteen values ran out of
+  its resource limit and was split in two, and a derived `Clone` for
+  `SettingKey`, which failed its type invariant, is written by hand. Six
+  probes showed that each quantified clause of `app_links` follows from
+  itself. The proofs were thrown away: they are the prover's to write.
+
+  A script outside the tree wrote the rule, the clauses and, from D710's
+  words, two regular expressions in Python. The three agree on 175,276
+  texts, and the clauses leave no other answer on 2,800 short ones, with
+  every list of places tried. All 96 values, read from the module's
+  text, are the script's answers. The two writings of each list of
+  characters agree for all 1,114,112 code points.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  KL-1: the clause of `parse` through `spec_reads_as_link`,
+  `lemma_kl1_characters_in_values`, `lemma_kl1_lengths_in_values`,
+  `lemma_kl1_no_links_in_values`, `lemma_kl1_no_link_holds_these` and
+  `lemma_kl1_what_every_link_is`. KL-2: the clause of `parse` through
+  `spec_key_text`, `lemma_kl2_settings_in_values`,
+  `lemma_kl2_other_kinds_in_values` and `lemma_kl2_no_keys_in_values`.
+  KL-3: the clause of `as_str` and the type invariant behind it,
+  `lemma_kl3_a_link_says_only_the_key` and
+  `lemma_kl3_what_no_key_holds`. KL-4: the clause that the link reads
+  back, and `lemma_kl4_every_key_has_its_link`. KL-5: three literal
+  clauses, and `lemma_kl5_beside_addresses_in_values`. KL-6: the clause
+  through `spec_reads_as_typed`, the clause that `parse` accepts each
+  stretch, `lemma_kl6_links_in_values` and
+  `lemma_kl6_no_links_in_values`. KL-7: the clause that none is missed,
+  and `lemma_kl7_the_scan_in_values`. KL-8: the signatures. HS-3: the
+  clause of `sanitize` through `spec_app_links_apart`,
+  `lemma_hs3_app_links_come_from_the_parser`,
+  `lemma_hs3_an_app_link_is_no_other_address` and
+  `lemma_hs3_app_links_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  under Verus but the stubs. The ones marked * were applied to the
+  script's rule, which showed what is named as rejecting them. "The
+  settings", "the kinds", "the keys", "no links", "the characters",
+  "links typed", "none typed", "beside addresses" and "the scan" are the
+  lemmas in values of KL-2 (three), KL-1 (two), KL-6 (two), KL-5 and
+  KL-7, with the number of the value. Misreadings, applied to the
+  specification function and the body together: (1)* the scheme in small
+  letters only: KL-1's and KL-7's clauses, the settings' second and
+  third; (2)* the kind in any case: KL-1's and KL-6's clauses, no links'
+  twelfth; (3)* `_` allowed in a kind: the same, no links' thirteenth;
+  (4)* `-` not allowed there: KL-1's and KL-7's clauses, the kinds'
+  third and fourth; (5)* `:` allowed in a rest: KL-1's clause, the
+  characters' second; (6)* `~` left out of it: KL-1's clause, the keys'
+  thirteenth; (7)* `#` allowed in it: KL-1's clause, the characters'
+  first; (8)* a kind of any length, (9)* a link of any length, or one of
+  at most 1,023 characters, and (10)* a key of any length: the clauses
+  of `parse` and `lemma_kl1_lengths_in_values`; (11)* a dot anywhere in
+  a key: KL-2's and KL-3's clauses, the keys' second to fifth; (12)* `-`
+  in a key: the same, the keys' sixth; (13)* capital letters in a key:
+  the same, the keys' first; (14)* `setting` taken for `settings`:
+  KL-2's clause, the kinds' second; (15)* the key given with its kind:
+  KL-3's clause, all of the settings; (16)* an unknown link taken for
+  none: KL-1's clause, all of the kinds and the keys; (17)* a text
+  trimmed first: KL-1's clause, no links' seventeenth to nineteenth;
+  (18)* `_` and `~` given back to the sentence, as an address does:
+  KL-6's clause, links typed's tenth; (19)* nothing given back: KL-6's
+  clause, links typed's first four; (20)* what stands before a link not
+  read: KL-6's clause, none typed's first three; (21)* a `_` or `/`
+  before one hiding it: KL-7's clause, links typed's tenth and beside
+  addresses, second; (22)* a link starting inside another: KL-5's second
+  clause, the scan's first; (23)* a link going on into an address:
+  KL-5's third clause, beside addresses, third, fourth, seventh and
+  eighth; (24)* only a link's start asked to be outside: the same
+  clause, beside addresses, fifth and sixth; (25)* only the first link:
+  KL-7's clause, links typed's seventh; (26)* only links that open a
+  setting found: KL-7's clause, links typed's twelfth; (27)* a stretch
+  that is no link hiding one inside it: KL-7's clause, the scan's second
+  and third; (28)* a stretch longer than the limit cut to it: KL-6's
+  clause; (29) a link written without its scheme's slashes, or with
+  `setting`: KL-4's clause that it reads back; (30) no link for a key
+  with a dot: KL-4's first clause; (31) in the sanitizer, an unknown
+  link left out: `lemma_hs3_app_links_come_from_the_parser` and the
+  values' third; (32) an app link taken for a `Link`: `sanitize`'s last
+  clause; (33) `kyubi:` added to the schemes of `spec_link_ok`: the same
+  clause and `lemma_hs3_an_app_link_is_no_other_address`; (34) a target
+  trimmed before it is asked: the values' fifth and sixth. Slips, the
+  bodies alone: (35)* what stands before a link not read from the text
+  itself where it is taken: KL-7's clause and beside addresses, ninth,
+  or KL-6's and its tenth; (36) `at + 8` read past the text's end; (37)
+  the last link dropped where the text ends with it: KL-7's clause; (38)
+  the length measured in characters before the text is known to be
+  ASCII, which changes nothing; (39) `parse` giving a key made of the
+  whole text: the type invariant; (40) `link_to` asking for the app link
+  first, which changes nothing, since no target is of two kinds; (41)
+  `link_to` keeping the target in small letters: its contract; (42)
+  `is_inline` without the variant: its contract.
+
+- **Second check**: missing. The test that does not come from the
+  specification is described in the row "App links" of verification.md's
+  *Property tests in the shell*, for neither Verus role (D77), and is an
+  open item of `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a derived `Clone` on a struct with a
+  type invariant ("constructed value may fail to meet its declared type
+  invariant"): written by hand with `use_type_invariant`. The container
+  has no `verusfmt`, and nothing is installed there, so the layout
+  inside `verus!` is by hand and has to pass `just fmt` before it lands.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D710, and against
+  D266 and D269 where a link in a text follows them, sentence by
+  sentence, with each wrong rule of *Mutants* traced to what rejects it.
+  `typed_links.rs`, the caller to be, was read for what it can give, and
+  `matrix_names` for what it asks of its stretches: nothing, so it takes
+  the web addresses and the app links in one list and no function merges
+  them. `parse` gives a `SettingKey` and not a `String`, so that nothing
+  but a parsed text can make a `Setting`. D710 is silent on what may
+  stand before a typed link and on what its end gives back to the
+  sentence; the readings are in verification.md. Not on the high-stakes
+  list: an app link sends nothing, shows the reader's own settings and
+  changes none, and what the browser is given is what it was; the
+  statements that keep it so are KL-3 and the last clause of `sanitize`.
+  Not audited yet (D89). Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: KL-1, KL-2 and KL-4 to KL-7, and HS-3 for app
+  links, until the prover has done its part, and what section 141's
+  *Not proved* says.
+
+- **Notes**: for the prover. `lemma_kl1_what_every_link_is` and two
+  lemmas in values are how `rich_text`, which cannot unfold
+  `spec_parse`, learns what a target is; `spec_opens_setting` and
+  `spec_is_unknown` are open for that. A text's first character and its
+  first byte are one where either is ASCII
+  (`vstd::utf8::encode_utf8_first_scalar`), which gives the last clause
+  of `sanitize` from `spec_token_from`. A lemma for each recursive
+  function (what a kind's end leaves behind it, that a run of link
+  characters ends at the text's end, and `spec_names` against
+  `spec_key_text` from any place) proves the rest. Read a taken
+  character from marks made once (*Cost*).
+
+### 2026-12-23, App links (the guard of an opened setting), not verified
+
+- **Component and properties**:
+  [141. App links](verification.md#141-app-links), KL-9 to KL-12, added
+  to `kyubi-core::app_link`: `LinkGuard` and its `opened`, `LinkInput`,
+  `GuardAnswer` and `guarded`. Specified from D710 ("No key or click
+  meant for something else changes the setting") and frozen. Not proved:
+  the two bodies are stubs. KL-1 to KL-8 are untouched.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness), at a reasoning-effort setting of 8; the agent
+  definition names Opus 5.5 at `high`. No switch of model; no subagent
+  was started.
+
+- **Size**: 280 lines: five specification functions, five lemmas with
+  empty bodies, three types and two exec functions with stubs of two
+  lines.
+
+- **Effort**: one session, in a cloud container, with Verus run there
+  and not on CI. Focused on the module: well formed, 84 verified and 6
+  errors, which are the two stubs and the four lemmas of KL-11; the
+  lemma in values verified with an empty body. Before the freeze the
+  whole was proved on a copy outside the tree, 14 verified, 0 errors at
+  the first run, with one private induction each for the first three
+  lemmas of KL-11. So no statement is false or beyond the prover. The
+  proofs were thrown away.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  KL-9: the first literal clause of `guarded`, and
+  `lemma_kl9_the_guard_in_values`. KL-10: the second clause of `opened`,
+  the two other clauses of `guarded`, and the same values. KL-11: its
+  four lemmas, `lemma_kl11_a_held_key_never_acts`,
+  `lemma_kl11_the_first_key_never_acts`,
+  `lemma_kl11_only_a_choice_acts_within_the_second` and
+  `lemma_kl11_a_second_press_acts`. KL-12: the signatures, and three of
+  the values.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier applied each to the scratch copy, where Verus rejected all
+  of them; what is named is what failed there. "The clauses" are the
+  literal ones of `guarded`, and each misreading but the eleventh also
+  failed the values. Misreadings, applied to the specification function
+  and the body together: (1) a key held back only for the second, as a
+  click is: the clauses, the held key, the first key; (2) a second key
+  acting at once: the clauses, the held key, only a choice within the
+  second; (3) a key that does nothing leaving the time as it was: the
+  clauses, the second press; (4) the same of a click: the same; (5) a
+  click that does nothing forgetting the key before it: the clauses; (6)
+  a click counted as the first key: the clauses; (7) a choice ending the
+  guard at once: the clauses; (8) a choice held back within the second:
+  the clauses; (9) more than a second asked for, not a second: the
+  clauses, the second press; (10) a clock that goes back counted as a
+  long time: the clauses, the held key; (11) a guard that starts with a
+  key remembered: the second clause of `opened`; (12) a choice never
+  ending the guard, and (13) a choice starting the second again: the
+  clauses; (14) a key that acts leaving the guard: the clauses, the
+  second press. Slips, the bodies alone: (15) the time passed taken with
+  `wrapping_sub`: the clauses; (16) `held.since + 1000`, and (17)
+  `now - held.since` without asking which is later: overflow; (18)
+  nothing acting where there is no guard: the clauses.
+
+- **Second check**: missing. A test from D710's words over runs of
+  inputs, by neither Verus role (D77), is not written; it should drive
+  `opened` and `guarded` against a reference that looks back over the
+  run and keeps no guard.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new. The container has no
+  `verusfmt`, so the layout inside `verus!` is by hand and has to pass
+  `just fmt` before it lands.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D710's bullet,
+  sentence by sentence, and against the task's cases. The readings are
+  in verification.md. The caller, the settings editor, is being written
+  at the same time and was not read. Not audited yet (D89). Not reviewed
+  by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: KL-9 to KL-12, until the prover has done its
+  part, and what section 141's *Not proved* says.
+
+- **Notes**: for the prover. The state after `k` keys in a row is
+  `since` at the last one's time and `warned`; before the first key a
+  guard that stands is not `warned`; and on a clock that does not go
+  back a guard that stands within the second has a time no earlier than
+  the first. Each is one induction over `k`, by
+  `inputs.take(k).drop_last() =~= inputs.take(k - 1)`.

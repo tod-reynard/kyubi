@@ -75,20 +75,20 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, `knocking`, `taskbar`, `log_badge`, plus
-`trusted`. The names for components 8 to 18 are **proposed**. A new
-decision gets its own module, or a fold into an existing one as
-verification.md proposes, never a helper in the shell crate that needed
-it. Kept sends (component 99) are `send_queue`'s. Message edits and
-forwarding (component 93) are `message_edit`'s, completion (component
-108) is `completion`'s, and a broadcast's message in its room's send
-queue (component 91) is `broadcast_queue`'s. What a file gives away
-(component 125) is `exposure`'s. Sealed settings (component 129) are
-`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
-`badges` module. The message a reply answers (component 139) is
-`replied`'s. Vim keys (component 123) are `vim`'s. Long messages
-(component 135) are `long_message`'s. The message index (component 157)
-is `message_index`'s. Beyond the two crates,
+`account_edit`, `reactions`, `knocking`, `taskbar`, `log_badge`,
+`app_link`, plus `trusted`. The names for components 8 to 18 are
+**proposed**. A new decision gets its own module, or a fold into an
+existing one as verification.md proposes, never a helper in the shell
+crate that needed it. Kept sends (component 99) are `send_queue`'s.
+Message edits and forwarding (component 93) are `message_edit`'s,
+completion (component 108) is `completion`'s, and a broadcast's message
+in its room's send queue (component 91) is `broadcast_queue`'s. What a
+file gives away (component 125) is `exposure`'s. Sealed settings
+(component 129) are `sealed_settings`'s. Key badges (component 154) are
+in `keys`, in its `badges` module. The message a reply answers
+(component 139) is `replied`'s. Vim keys (component 123) are `vim`'s.
+Long messages (component 135) are `long_message`'s. The message index
+(component 157) is `message_index`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four

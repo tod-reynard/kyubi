@@ -4060,6 +4060,10 @@ impl fmt::Debug for crate::rich_text::Kind {
                 .debug_struct("MatrixLink")
                 .field("href_len", &href.len())
                 .finish(),
+            Self::AppLink { href } => f
+                .debug_struct("AppLink")
+                .field("href_len", &href.len())
+                .finish(),
             Self::Colour { colour } => f.debug_struct("Colour").field("colour", colour).finish(),
             Self::Spoiler { reason } => f
                 .debug_struct("Spoiler")
@@ -8428,6 +8432,25 @@ impl fmt::Debug for crate::message_text::MatrixName {
             .field("to", &self.to)
             .field("kind", &self.kind)
             .finish()
+    }
+}
+
+// App links (KL-1 to KL-8). A link is part of a message, and what its key
+// says a stranger wrote: its length is printed, not its text.
+impl fmt::Debug for crate::app_link::SettingKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SettingKey")
+            .field("len", &self.as_str().len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::app_link::AppLink {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Setting { key } => f.debug_struct("Setting").field("key", key).finish(),
+            Self::Unknown => f.write_str("Unknown"),
+        }
     }
 }
 

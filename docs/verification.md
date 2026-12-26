@@ -147,6 +147,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [136. The lock](#136-the-lock)
   - [137. Log files](#137-log-files)
   - [139. The message a reply answers](#139-the-message-a-reply-answers)
+  - [141. App links](#141-app-links)
   - [144. Asking to join](#144-asking-to-join)
   - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
   - [146. When an account is connected](#146-when-an-account-is-connected)
@@ -280,6 +281,7 @@ attempt, successful or not, is recorded in
 | 136 | The lock | `kyubi-core::lock` | LK-1 to LK-6 | Kyubi locks only where a passphrase opens its keys: always when the user asks, and by itself exactly as each setting says, after so many minutes without input, with the system's own lock, or when the machine goes to sleep; without a passphrase the user is told so, and the wait until the next look ends exactly when the lock is due ([D636](architecture.md#decision-records)); specified, frozen, audited and proved 2026-12-23 |
 | 137 | Log files | `kyubi-core::log_file` | LE-1 to LE-10 | The frames read from a log file are numbered from 0 without a gap, nothing is read after one that did not open or after the last, a file counts as closed only with its last frame, one that was cut is read up to the cut, and anything else that does not fit is refused; a run writes only where the setting wants a file and the key is there, and begins nothing once it is ending, a file ends at 8 MiB, and the newest ten are kept; by its first bytes a file is plain text, a log of this version, or one kyubi does not know ([D635](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 141 | App links | `kyubi-core::app_link` | KL-1 to KL-12 | A text is an app link exactly when it is `kyubi://`, a kind, `/` and a rest of the characters D710 lists, at most 1,024 bytes; it opens a setting exactly when its kind is `settings` and its rest is a key, and that key, small ASCII letters, digits, `_` and single dots, is all that a link can say and is made by nothing but reading one; the link written of a key reads back as that key; and those typed in a text are found outside its web addresses, none missed, each accepted by itself ([D710](architecture.md#decision-records)); specified and proved 2026-12-23. While a guard stands on a setting that a link opened, a key that would change it acts only a second or more after one that did nothing, and a click only a second or more after the opening or the last that did nothing, so a held key never acts (KL-9 to KL-12, specified 2026-12-23, not proved yet) |
 | 144 | Asking to join | `kyubi-core::knocking` | KN-1 to KN-14 | An account asks to join only where it is not in the room, invited, waiting or banned, only once the user agreed or named the room, and only with a permit that names the one room and holds the reason as typed but for the blanks at its ends, at most 500 characters, never cut; a window offers the question where the room takes requests, after a refused join where it also lets in members of other rooms; what a change of membership says of a request tells an answer from a withdrawal, and claims neither where it is not known who made it; a request is listed only for an account that moderation lets answer it, in a room that is not read-only, the newest 500 of a room first, and told of only where the account could also turn it down; the desktop is told at most once a room until the user looks, at most once for each person while no more than 2000 asked, never of what a start finds, and quiet neither tells nor uses that one up; a room's list is read at most once in ten seconds; what is drawn of a stranger's reason is one line of at most 500 characters without controls or characters that reorder text ([D740, D741 and D742](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
@@ -658,6 +660,7 @@ existing one:
 | What a start does with a folder that others can reach; which storage an installation with accounts goes by; whether its keys may move between the keyring and a passphrase, and which are then deleted from the keyring; what becomes of the key file that a move to the keyring leaves; how long the next try of a passphrase waits | [20. Storage decisions](#20-storage-decisions), ST-23 to ST-30 | [D633, D634](architecture.md#decision-records) |
 | Whether kyubi locks, for each thing that can lock it, and how long until a time without input does | [136. The lock](#136-the-lock) | [D636](architecture.md#decision-records) |
 | What a log file is by its first bytes; which frame of an encrypted one is read next, and when the file is over or refused; whether a run writes one, when it is full, and how many are kept | [137. Log files](#137-log-files) | [D635](architecture.md#decision-records) |
+| What an app link opens, how the one of a setting is written, and where they stand that somebody typed in a text | [141. App links](#141-app-links) | [D710](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -7257,7 +7260,10 @@ pub fn parse_user_id(s: &str) -> (r: Result<UserId, IdError>)
   a `MatrixUri` and meets the same invariant as one read from a
   `matrix:` URI. No text is a link of both forms, so
   `MatrixUri::parse_link`, which component 16 asks (HS-3), gives what
-  the one parser that accepts the text reads.
+  the one parser that accepts the text reads. Every link of either form
+  starts with `matrix:` or `https://matrix.to/#/`, in any ASCII case
+  (`lemma_id12_how_a_link_starts`, 2026-12-23), so an app link is none
+  (HS-3).
 - ID-13. `matrix.to` round trip (added 2026-12-05).
   `MatrixUri::format_matrix_to` writes a value as
   `https://matrix.to/#/`, the identifier with its sigil, then `/` and
@@ -13518,6 +13524,12 @@ HS-8), and a `code` whose `class` held a second class lost its language
 proved before, and fail the new contract until the verus-prover changes
 them.
 
+**Amended 2026-12-23, and proved the same day.** The target of an `a`
+may be an app link ([D710](architecture.md#decision-records), HS-2 and
+HS-3; ledger entries "App links"). `link_to` asks component 141's
+`parse` about a target that is neither a Matrix link nor one of HS-2's;
+every other link is what it was.
+
 *Sketch, as the code has it:*
 
 ```rust
@@ -13530,7 +13542,7 @@ pub struct Theme { background: Rgb, high_contrast: bool }
 pub enum Kind { Paragraph, Heading(u8), Quote, BulletList, OrderedList { start: Option<u64> }, Item,
                 CodeBlock, Table, Row, Cell { header: bool }, Caption, Details, Summary,
                 Bold, Italic, Underline, Strike, Code { language: Option<String> }, Superscript,
-                Subscript, Link { href: String }, MatrixLink { href: String },
+                Subscript, Link { href: String }, MatrixLink { href: String }, AppLink { href: String },
                 Colour { colour: Rgb },
                 Spoiler { reason: Option<String> } }
 pub enum RichToken { Open { kind: Kind, source: usize }, Close, Text { source: usize, len: usize },
@@ -13542,7 +13554,8 @@ pub struct RichText { tokens: Vec<RichToken>, shortened: bool, blank: bool }
 pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (r: RichText)
     ensures (r.models(), r.cut_short()) == spec_sanitize(input@, limits, theme),
             spec_sanitized_ok(input@, limits, theme, r.models(), r.cut_short()),
-            r.nothing_to_draw() == spec_nothing_to_draw(input@, r.models());
+            r.nothing_to_draw() == spec_nothing_to_draw(input@, r.models()),
+            spec_app_links_apart(r.models());
 
 impl RichText {
     pub fn is_empty(&self) -> (empty: bool)
@@ -13582,9 +13595,11 @@ function, and `spec_sanitized_ok` gathers them in the function's
   only with an attribute HS-2 keeps, and their content alone otherwise;
   `thead` and `tbody` keep their rows and make no node. Tags are
   compared as the parser gives them, in lower case.
+
 - HS-2. Attributes. Only the listed attributes survive. A link keeps its
   `href` only for the schemes `https`, `http`, `ftp`, `mailto` and
-  `magnet`. An image keeps its source only for `mxc://`, so a remote
+  `magnet`, and where it is a Matrix link or an app link (HS-3). An
+  image keeps its source only for `mxc://`, so a remote
   `<img src="https://…">` produces no image and nothing to fetch.
   Colours survive only as `#RRGGBB`. As built: a scheme and its colon
   stand at the very start of the target, in any ASCII case, and the
@@ -13604,6 +13619,7 @@ function, and `spec_sanitized_ok` gathers them in the function's
   reason when it is not empty, and its colours are then not read.
   `data-mx-maths`, `data-mx-bg-color` and an image's `width`, `height`
   and `title` are not kept.
+
 - HS-3. Matrix links. A `matrix:` or `https://matrix.to/#/` link becomes
   in-app navigation or a mention only when component 4's parser accepts
   it; otherwise it is an ordinary link under HS-2. As built
@@ -13615,6 +13631,17 @@ function, and `spec_sanitized_ok` gathers them in the function's
   is no link at all, and a `matrix.to` target it refuses is an ordinary
   `https` link. A `MatrixLink` is an inline, so it counts as a span
   (HS-5).
+
+  App links (added 2026-12-23, D710): an `a` whose `href` is an app link
+  (KL-1), `Unknown` ones included, becomes an `AppLink` node that keeps
+  the `href` unchanged, and no other element does. It is an inline too.
+  The three are asked for in the order Matrix link, link of HS-2's
+  schemes, app link, and the order does not matter: an app link has none
+  of HS-2's schemes and is no Matrix link, so no target is of two kinds,
+  and nothing that reads an `AppLink` node can hand it to a browser. An
+  `href` is one as a whole or not at all: white space at its ends is not
+  trimmed, and with it the content alone is left.
+
 - HS-4. Nesting. No output path is deeper than 32 levels; content below
   that is flattened into its parent block, in order. The limit is
   `limits.max_depth`, and its last level is kept for a spoiler (amended
@@ -13627,6 +13654,7 @@ function, and `spec_sanitized_ok` gathers them in the function's
   below it, so a spoiler 32 levels deep lost its spoiler. Every node the
   output opens it also closes, at the element's own end or at the end of
   the output.
+
 - HS-5. Size. An event's output holds at most `RICH_TEXT_MAX_SPANS`
   (4,096) spans, counting every inline node of the model, and at most
   `RICH_TEXT_MAX_TEXT` (65,536) UTF-8 bytes of text over all its text
@@ -13649,12 +13677,14 @@ function, and `spec_sanitized_ok` gathers them in the function's
   text (proposed; specified 2026-12-23, its body a stub that gives a
   message's limits). `sanitize`'s contract takes any limits, so HS-1 to
   HS-9 hold under these too.
+
 - HS-6. Text kept in order. The output's text is the input's text in
   order, minus the content of the elements HS-1 drops with their
   content, cut only where HS-5 requires. Stated as one equation: the
   bytes the output's text runs show, joined, are a start of the bytes of
   the input's texts outside the dropped elements, joined, and all of
   them unless the result is marked as shortened.
+
 - HS-7. Colour contrast. A kept colour is adjusted to at least 4.5:1
   contrast against the theme's background, computed in integers, and
   dropped under a high-contrast theme. The rule, written with the code
@@ -13672,6 +13702,7 @@ function, and `spec_sanitized_ok` gathers them in the function's
   background the adjustment did not see, and keeping it needs the
   sanitizer to carry the background down the nesting
   ([Q142](open-questions.md#for-the-user)).
+
 - HS-8. Totality. `sanitize` never panics. An empty result is reported
   as such, so the shell shows `body` as plain text. It takes any list of
   tokens: a `Close` without its `Open` is passed over, and an element
@@ -13685,6 +13716,7 @@ function, and `spec_sanitized_ok` gathers them in the function's
   drawn, or its alternative text or a placeholder is, and a rule is a
   visible line. Since a text run names the input's text without holding
   it, `sanitize` computes the answer and the `RichText` carries it.
+
 - HS-9. Spoilers (added 2026-12-19, audit RT-1). Text inside a spoiler
   is never kept outside one: every token of the output that comes from
   inside a spoiler element of the input (a `span` with a
@@ -13696,6 +13728,21 @@ function, and `spec_sanitized_ok` gathers them in the function's
   cap's "flattened into its parent block" and this rule meet, this rule
   wins. HS-4's last level, kept for a spoiler, is how it holds; under
   limits of no level HS-5's stop is.
+
+*Second statements of HS-3 for app links (2026-12-23).* The last clause
+of `sanitize` (`spec_app_links_apart`), said of the answer alone and in
+literal characters: the target of every `AppLink` node opens with
+`kyubi://` and holds only printable ASCII, and that of every `Link` and
+`MatrixLink` node starts with no `k`.
+`lemma_hs3_an_app_link_is_no_other_address`: an app link has none of
+HS-2's schemes, is no Matrix link, and starts with none of `http`,
+`mailto:`, `magnet:`, `matrix:`, `file:`, `ftp:`, `data:` and
+`javascript:`; it rests on `lemma_kl1_what_every_link_is` and on
+`lemma_id12_how_a_link_starts`, new in component 4, which says how a
+Matrix link starts. `lemma_hs3_app_links_come_from_the_parser`: which
+element becomes one. `lemma_hs3_app_links_in_values`: eight targets,
+D710's example, one of an unknown kind and a web address that holds an
+app link among them.
 
 *Second statements of the rules amended on 2026-12-19.* Each is stated
 apart from `spec_step` and `spec_language`:
@@ -39780,6 +39827,259 @@ inductions over runs, one list. Every lemma and body was tried on a copy
 that was thrown away, and proved anew against the frozen spec; the two
 ledger entries give what was measured.
 
+### 141. App links
+
+**Purpose.** "A link can open a setting"
+([D710](architecture.md#decision-records)): `kyubi://settings/<key>`,
+copied from the settings editor, opens that setting when somebody clicks
+it in a message in Kyubi. A stranger writes the message, so what such an
+address can say is the whole question, and it is decided over plain
+text: under D15 the core's. What it must rule out is an address that
+says more than the name of a setting, one that a browser is given, and a
+link that leads somewhere else than it reads. The component is
+`kyubi-core::app_link`, specified by the verus-specifier and proved by
+the verus-prover on 2026-12-23 (ledger entries "App links"), with the
+amendment of HS-2 and HS-3 that lets the target of an `a` be one
+([16. Rich-text sanitizer](#16-rich-text-sanitizer)).
+
+KL-9 to KL-12 are about what happens after a link has opened a setting:
+the sender chose which one, so a key or a click that was meant for
+something else must not change it. They were specified later on
+2026-12-23 and are **not proved yet** (ledger entry "App links (the
+guard of an opened setting)"); the rest is.
+
+*Sketch (as proved, but for the guard):*
+
+```rust
+pub struct SettingKey { text: String }              // private field, a type invariant
+impl SettingKey { pub fn as_str(&self) -> (key: &str) ensures key@ == self@, spec_key_text(key@); }
+pub enum AppLink { Setting { key: SettingKey }, Unknown }
+pub fn parse(text: &str) -> (link: Option<AppLink>)
+    ensures link is Some <==> spec_parse(text@) is Some,
+            link matches Some(opened) ==> spec_parse(text@) == Some(opened@), /* and the clauses below */;
+pub fn setting_link(key: &str) -> (link: Option<String>)
+    ensures link is Some <==> spec_key_text(key@),
+            link matches Some(written) ==> written@ == "kyubi://settings/"@ + key@, /* and one below */;
+pub fn app_links(text: &[u32], taken: &[Address]) -> (found: Vec<Address>)
+    ensures spec_places(found@) == spec_links(text@, taken@), /* and the clauses below */;
+
+pub struct LinkGuard { pub since: u64, pub warned: bool }
+pub enum LinkInput { Choose, Click, Key }
+pub struct GuardAnswer { pub acts: bool, pub guard: Option<LinkGuard> }
+impl LinkGuard { pub fn opened(now: u64) -> (guard: LinkGuard) ensures guard.since == now && !guard.warned; }
+pub fn guarded(guard: Option<LinkGuard>, input: LinkInput, now: u64) -> (answer: GuardAnswer)
+    ensures answer == spec_guarded(guard, input, now), /* and the clauses below */;
+```
+
+**What the shell supplies**, and what it does with the answer. The
+callers are planned for the same feature:
+
+- `parse` takes a link's target as it stands: the sanitizer an `href`
+  (HS-3), and the shell the target of an app link that was clicked or
+  that a tooltip is about. The shell looks the key up among its
+  settings; a key it lacks and an `Unknown` link are answered with a
+  sentence, and nothing else happens.
+- `setting_link` takes the key of the setting whose link is copied.
+- `app_links` takes what `message_text::matrix_names` takes: the code
+  points of the text, and the web addresses that `addresses` found in
+  it. The caller is `typed_links` of `kyubi-matrix`. The contract holds
+  for any stretches and any numbers, so nothing is assumed of them. The
+  shell cuts the link's target and its text from the same slice, and
+  gives `matrix_names` the web addresses and these stretches as what is
+  taken, one list after the other. That function has no precondition,
+  reads of its stretches only which places they hold (MT-9), and MT-9
+  holds whatever they are, so their order does not matter and no
+  function that merges them is needed.
+- `LinkGuard::opened` and `guarded` take milliseconds of one monotonic
+  clock. The settings editor keeps an `Option<LinkGuard>`: it replaces
+  it by `opened` whenever a link opens a setting, and by the answer's
+  guard after each input it asks about. An input that does not act is
+  dropped, not kept for later.
+
+**Properties.**
+
+- KL-1. The form. A text is an app link exactly when it is `kyubi://` in
+  any ASCII case, a kind of one to 32 small ASCII letters, digits and
+  `-`, a `/`, and a rest of one or more ASCII letters, digits and `.`,
+  `_`, `~`, `%`, `/`, `?`, `=`, `&`, `+` and `-`, at most 1,024 bytes in
+  all. Nothing is trimmed, decoded or folded. Second statements: the
+  clause of `parse` over `spec_reads_as_link`, which spells the scheme
+  out in both cases and says what stands at each place of the finished
+  text, by lists in the order of the codes, where the rule
+  (`spec_app_link`) folds the case and goes over the text once by D710's
+  lists; `lemma_kl1_characters_in_values`, that the two writings of each
+  list are one for every code, and their edges;
+  `lemma_kl1_lengths_in_values`, the limits of a kind, a key and a link
+  for every length; `lemma_kl1_no_links_in_values` and
+  `lemma_kl1_no_link_holds_these`, 32 texts that are none, one with
+  `U+202E` and two whose first letter only looks like a `k`; and
+  `lemma_kl1_what_every_link_is`, the form in literal characters
+  (`spec_opens_kyubi`), on which HS-3 rests.
+- KL-2. What it opens. A setting exactly when its kind is `settings` and
+  its rest is a key: one to 128 small ASCII letters, digits, `_` and
+  dots, where no dot stands first, last or beside another. That rest,
+  unchanged, is the key. Any other app link is `Unknown`. Second
+  statements: the clause of `parse` that says in characters when it
+  opens a setting (`"settings/"` and `spec_key_text`, which says what
+  stands beside each dot, where the rule, `spec_names`, reads the names
+  one after the other); `lemma_kl2_settings_in_values`, five links;
+  `lemma_kl2_other_kinds_in_values`, four; and
+  `lemma_kl2_no_keys_in_values`, fourteen.
+- KL-3. What a key can say. A `SettingKey` holds the characters of KL-2
+  and nothing else, so no value, path, account, room, white space,
+  percent sign or character that turns a text around; and only `parse`
+  gives one, since its field is private and its type has an invariant (a
+  copy has the same key). Second statements: the clause of `as_str`, for
+  whoever holds one; `lemma_kl3_a_link_says_only_the_key`, that a link
+  that opens a setting is its scheme, `settings/` and the key, so that
+  two links to one setting differ in the case of the scheme at most; and
+  `lemma_kl3_what_no_key_holds`, which names the characters.
+- KL-4. Writing one. The link of a key is `kyubi://settings/` and the
+  key, and exists exactly when the key is one. Second statements: the
+  clause that `parse`'s rule reads exactly that key back; and
+  `lemma_kl4_every_key_has_its_link`.
+- KL-5. Places. The app links of a text stand in its order, inside it,
+  apart from each other and from every stretch in `taken`, whatever
+  `taken` holds. Stated as three literal clauses of `app_links`, apart
+  from the rule (`spec_links`); and
+  `lemma_kl5_beside_addresses_in_values`, eleven values, two with a link
+  inside a web address, two with one that an address or a stretch cuts
+  short, and seven with stretches no address could be.
+- KL-6. Where one starts and ends. It starts at `kyubi://`, in any ASCII
+  case, outside what is taken, where no ASCII letter or digit stands
+  right before it. It goes on over the characters that a rest may hold
+  up to the first other one, or the first that is taken; then every last
+  `.` and `?` goes back to the sentence, one by one; and it is a link
+  exactly when what is left is an app link by itself. Second statements:
+  the clause that each stretch reads as one (`spec_reads_as_typed`),
+  which says of the finished stretch that nothing of it is taken, that
+  its last character is no such mark, and that only such marks stand
+  between it and a place where it had to stop; the clause that `parse`
+  accepts the characters of each stretch, cut out by themselves; and
+  `lemma_kl6_links_in_values`, twelve texts, and
+  `lemma_kl6_no_links_in_values`, fourteen.
+- KL-7. The scan. Every place where an app link starts is in one of the
+  stretches: it starts one, or it lies inside one that started before
+  it. Second statements: that clause, which asks `spec_reads_as_typed`
+  and the answer alone, where the rule (`spec_links_before`) goes over
+  the text from the left; and `lemma_kl7_the_scan_in_values`, four
+  texts.
+- KL-8. Totality. The functions have no precondition and never panic,
+  whatever the text, the key, the codes and the stretches, which may
+  overlap, end before they start or lie outside the text.
+- KL-9. What is held back. Without a guard every input acts. With one, a
+  choice (of a row, a section, a tab or a search) always acts; a click
+  acts exactly when a second or more has passed since the opening or the
+  last key or click that did nothing; and a key exactly when that second
+  has passed and a key has done nothing since the opening. Second
+  statements: the clause of `guarded` that says when an input does *not*
+  act, in literal terms, where the rule (`spec_guarded`) goes by the
+  input; and `lemma_kl9_the_guard_in_values`, thirteen values, with 999
+  and 1,000 milliseconds.
+- KL-10. The guard. A new one starts at the opening, with no key
+  remembered. An input that does nothing starts the second again; a key
+  is remembered from then on, and a click changes nothing about that.
+  One that acts ends the guard, but for a choice within the second,
+  which leaves it as it was. Second statements: the second clause of
+  `LinkGuard::opened`; the two clauses of `guarded` that give the guard
+  by whether the input acted; and the same values.
+- KL-11. What it is for, over a run of inputs of any length. Second
+  statements of KL-9 and KL-10, none of which says how the rule works:
+  - `lemma_kl11_a_held_key_never_acts`: of keys that follow each other
+    in less than a second none acts, whenever the first one comes after
+    the opening, or where it comes less than a second after an input
+    that did nothing;
+  - `lemma_kl11_the_first_key_never_acts`: the first key after the
+    opening does not act, whatever the time, unless a choice or a click
+    has ended the guard;
+  - `lemma_kl11_only_a_choice_acts_within_the_second`: nothing but a
+    choice acts within a second of the opening, or of an input that did
+    nothing, whatever came in between;
+  - `lemma_kl11_a_second_press_acts`: of two keys, or two clicks, the
+    second a second or more after the first, the second acts and leaves
+    no guard. So the guard is no lock.
+- KL-12. Totality of the guard. `opened` and `guarded` have no
+  precondition and never panic or overflow. Where the clock reads
+  earlier than the guard's time, no time has passed. Second statements:
+  three of the values, at both ends of the clock and in between.
+
+*Determinacy.* The clauses of `guarded` fix both fields of its answer
+without the rule. A stub that never acts and keeps the guard fails them.
+For KL-1 to KL-7, too, the clauses leave one answer without the rule. A
+script outside the tree wrote the rule, the clauses and, from D710's
+words, two regular expressions: they agree on 175,276 texts of up to
+nine of 29 pieces, half of the longer ones with up to three random
+stretches taken, and of 2,800 short texts every list of places was tried
+and the rule's alone meets the clauses. The frozen spec's stubs, which
+named nothing, wrote nothing and found nothing, failed KL-1, KL-2, KL-4,
+KL-6 and KL-7.
+
+**Readings chosen**, where D710 is silent:
+
+- **A capital letter in the kind makes a text no app link**, not an
+  unknown one: D710 gives the scheme any case and the kind small
+  letters. So `KYUBI://settings/a` opens a setting and
+  `kyubi://Settings/a` is text.
+- **An app link in a text starts and ends by the rule of KL-6.** D710
+  says only that one typed as text is a link. As for an address (D266),
+  a letter or digit right before it keeps it from being one. A sentence
+  gets `.` and `?` back; the other marks that end a sentence are not in
+  a rest, so they end the link by themselves. `_`, `~`, `-` and `/` stay
+  with the link, though an address gives `_` and `~` back: a key may end
+  with `_`. So of `~~kyubi://settings/a~~`, Markdown that a client sent
+  as plain text, the link is `kyubi://settings/a~~`, which is unknown.
+- **The limit is asked of the whole stretch.** One that is longer than
+  1,024 bytes is text, and is not cut to a link.
+- **A link inside another is none**, as MT-5 has it: of
+  `kyubi://settings/kyubi://settings/a` the link is the first 22
+  characters, which name the setting `kyubi`. A stretch that is no link
+  hides none.
+- **A web address comes first, a Matrix link last.** An app link in the
+  query of a `matrix:` URI is found, and the URI ends before it.
+- **What stands right before a link is asked of the text itself**, also
+  where it is taken (as for MT-9).
+- **A click that does nothing counts as a press.** D710 measures a
+  click's second from "the last press that did nothing". That is the
+  last click or key, so a third click in quick succession does nothing
+  either, and a click that did nothing holds back a key that follows it
+  within a second. It does not stand for the first key: a key after it
+  still has to come twice.
+- **A second is 1,000 milliseconds, and that one acts.** D710 says "a
+  second or more" of the key and "within a second" of the click; both
+  end at the same place.
+- **A choice within the second keeps the guard**, also for the setting
+  that is chosen then: the guard is the editor's, not the setting's.
+- **A clock that goes back** counts as no time, and an input that does
+  nothing then takes the earlier time, so that the wait stays a second.
+  With a monotonic clock neither happens.
+- **`parse` says nothing of whether a setting exists.** Keys are looked
+  up by the shell, in the registry of this version.
+
+**Cost.** No property. A text can have 64 KiB, and a stranger writes it,
+so `app_links` has to take one pass. A second scheme can begin inside
+the stretch of the first only at its last five characters, since no
+stretch holds a `:` after its scheme, so no character is read more than
+a few times. Whether a character is taken is read from marks made once,
+by going over the stretches, and not by going over all of them for each
+character. Texts of 64 KiB made of one piece over and over (`kyubi://`,
+`kyubi:///`, short links, links near the limit, links inside web
+addresses, one stretch of letters) took under 0.4 ms each in a release
+build on the container that proved it (2026-12-23).
+
+**Not proved.** That the shell gives the text it draws and cuts target
+and text from one slice; that it asks `app_links` of the texts that
+`looked_through` names; that opening a link does nothing but show the
+setting, whose key it looks up; and that nothing of the sender's reaches
+it; and that the copied text is what `setting_link` wrote. KL-9 to KL-12
+have no proof yet. Of the guard it is not proved either that the editor
+makes one whenever a link opens a setting; that it asks `guarded` before
+everything that changes, resets or edits the setting, keeps the guard it
+answers and does nothing where the input does not act; that it names an
+input rightly, a key as a key; that it says why a key did nothing; and
+that its times are one monotonic clock's.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 144. Asking to join
 
 **Purpose.** A request to join shows strangers who the user is, and a
@@ -41569,6 +41869,7 @@ island lands.
 | The badge of the log's button | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the log button's badge"), by neither Verus role ([D77](architecture.md#decision-records)), from D814 without reading the specification functions: random runs of records of every level and of looks at the log against a list the test keeps of what came since the last look, and the largest numbers |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
+| App links | `kyubi-matrix`, and `kyubi-ui` for the keys | Built 2026-12-23 by the shell's implementer, neither Verus role ([D77](architecture.md#decision-records)), from D710 and the readings of section 141, without reading the specification functions. `tests/app_links.rs`: random texts put together from schemes in mixed case and in lookalike letters, kinds, keys, the characters D710 lists, others of ASCII, Japanese text, `U+202E`, web addresses and `matrix:` URIs, against a reference written with the standard library's text functions, for what a text opens and for where the links stand between the addresses that `addresses` finds, 4,000 cases each; the shell's list of typed links, which holds each and no two that overlap; `a` elements with such targets through the real parser, where a target is an `AppLink` exactly when the reference accepts it and no other link's is one; the link of a key; and the three lengths at their ends. All six fail on the frozen spec's stubs and pass on the proved bodies. `a_link_to_each_setting_can_be_copied` in `kyubi-ui` writes and reads back the link of every setting in the registry |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Long messages | `kyubi-matrix`; `kyubi-ui` (the question and `/paste`) | Not built: owed by neither Verus role and by somebody who has not read `kyubi-core::long_message`'s specification functions ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md). From D670's words: `step` for every setting, a setting that cannot be read, every answer, `fits` and `loses`, each list built through a `match` with no wildcard, with counts one below, at and one above each limit and with limits of 0; `event_fits` at 65,536 bytes for a room that is encrypted, one that is not and one of which that is not known, and against the size of an event that matrix-sdk really encrypts, with the longest room ID and a reply in a thread; `keep_in` against the layer order of configuration.md, with the settings resolver: written there, the value is the one that holds, and where it names no place, written in none of the three would it hold; `kept`, `file_kind`, `kind_of` and `extension_ok` over every small input; captions of at most 100 characters of random lines with white space of several kinds against a reference of its own, and none where the text hides something, on its first line or a later one; that *Cancel* sends nothing though the setting has become `automatic` or `off`; and that a file whose own event is too large, by a long `--caption` or by many mentions, is refused with the text kept |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |

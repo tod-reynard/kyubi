@@ -37,9 +37,10 @@ pub use percent::{pct_decode, to_encode};
 pub use uri::{MatrixUri, QueryModel, UriAction, UriError, UriKind, UriModel};
 #[cfg(verus_only)]
 pub use uri::{
-    action_fits, deprecated_form, event_ok, lemma_id12_the_two_forms_are_apart,
-    lemma_id13_matrix_to_round_trip, spec_format, spec_format_matrix_to, spec_parse_link,
-    spec_parse_matrix, spec_parse_matrix_to, target_ok, uri_model_ok,
+    action_fits, deprecated_form, event_ok, lemma_id12_how_a_link_starts,
+    lemma_id12_the_two_forms_are_apart, lemma_id13_matrix_to_round_trip, lower, matrix_scheme,
+    matrix_to_prefix, spec_format, spec_format_matrix_to, spec_parse_link, spec_parse_matrix,
+    spec_parse_matrix_to, starts_folded, target_ok, uri_model_ok,
 };
 
 verus! {
