@@ -67697,9 +67697,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   of 601 is whole; (49) what is cut keeps its full size; (50) or half of
   it; (51) the rows are those of 400 at full size; (52) all rows are
   named where it is cut; (53) a drawing shrunk to a height of 400 keeps
-  its width; (54) one shrunk to a width of 640 keeps its height; (55)
+  its width; (54) one shrunk to a width of 600 keeps its height; (55)
   `own` is the width; (56) `own` is the shorter side; (57) a small
-  drawing is widened to 640; (58) what is said counts beyond 3840.
+  drawing is widened to 600; (58) what is said counts beyond 3840.
   Slips, the body alone: (59) width and height are exchanged where it is
   shrunk to 400; (60) the rows can be 0; (61) a width of 0 is divided
   by; (62) the height is shrunk from the rounded one; (63) one of just
@@ -67736,10 +67736,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   stub fails its contract. The rule was also run over three million
   random sizes in Python, which found that a drawing of one pixel row
   can't be cut, and that the width of one row alone can be far from its
-  shape; both are said in the section. A square drawing over 600 loses a
-  little of its lower edge by the rule as it was given; that is said
-  among the readings. Not audited yet (D89). The owner has not read it.
-  None of it is on the high-stakes list.
+  shape; both are said in the section. By the rule as it was given, with
+  a width of 640, a square drawing over 600 lost a little of its lower
+  edge. The author of the feature then made the greatest width 600, so
+  that no square is cut, with `lemma_ds13_no_square_is_cut`. Not audited
+  yet (D89). The owner has not read it. None of it is on the high-stakes
+  list.
 
 - **Upgrade breakage**: none yet.
 

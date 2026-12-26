@@ -40206,7 +40206,7 @@ impl DrawingRequest {
 
 ```rust
 pub const MOST_DRAWN_BLOCKS: u32 = 8;
-pub const MOST_DRAWING_WIDTH: u32 = 640;
+pub const MOST_DRAWING_WIDTH: u32 = 600;
 pub const MOST_DRAWING_HEIGHT: u32 = 400;
 pub const MOST_WHOLE_HEIGHT: u32 = 600;
 pub const MOST_OWN_SIDE: u32 = 3_840;
@@ -40421,15 +40421,15 @@ DS-6 lets a homeserver have its own drawing read.
   shown, from its shape and the longer side it gives itself or its event
   declares, in logical pixels. Of that side at most 3840 count, a side
   of 0 is 1, and the other side is in proportion. A drawing wider than
-  640 is shrunk to that width. If it is then at most 400 high, it stands
+  600 is shrunk to that width. If it is then at most 400 high, it stands
   so; if at most 600, it is shrunk whole to a height of 400; and if
   higher, its upper part stands there at two thirds of that size, 400
   high. That is the upper 600 of its height, and the same share of its
   pixel rows. All numbers are rounded down and are at least 1. So for
-  any numbers at all a place is 1 to 640 wide and 1 to 400 high, neither
+  any numbers at all a place is 1 to 600 wide and 1 to 400 high, neither
   side is longer than the drawing says its longer side is, and it has
   all rows exactly when it is at most 600 high at a width of at most
-  640, or has a single row. The shape: of a whole drawing one side is
+  600, or has a single row. The shape: of a whole drawing one side is
   less than a pixel from what the other asks for. Of a cut one the width
   is less than a pixel over what the shown rows ask for, but where only
   one row is shown, and less than two under what one row more would.
@@ -40438,9 +40438,11 @@ DS-6 lets a homeserver have its own drawing read.
   in it, which says by products alone when a drawing is cut, how large
   it is and that it keeps its shape, and which
   `lemma_ds13_every_drawing` shows to hold of the steps;
-  `lemma_ds13_drawings_in_values`, 18 drawings; and
-  `lemma_ds13_the_shape_alone`, a relation: drawings of one shape and
-  one size of their own get one place, however many pixels they have.
+  `lemma_ds13_drawings_in_values`, 18 drawings;
+  `lemma_ds13_no_square_is_cut`, for all that is no higher than wide;
+  and `lemma_ds13_the_shape_alone`, a relation: drawings of one shape
+  and one size of their own get one place, however many pixels they
+  have.
 
 **Readings chosen**, where D930 and D931 are silent or leave room:
 
@@ -40514,9 +40516,10 @@ leave room:
 - **A fence that nothing closes takes the rest of the message**, as in
   CommonMark.
 - **The height decides after the width.** A drawing is first shrunk to a
-  width of 640, in whole pixels, and its height is then held against 400
-  and 600. So a square one that says it is over 600 is cut, though by
-  little: of 1024 by 1024 the upper 15 of 16 parts are shown.
+  width of 600, in whole pixels, and its height is then held against 400
+  and 600. The greatest width is the greatest height that is shrunk
+  whole, so a square, as many icons are, is never cut
+  (`lemma_ds13_no_square_is_cut`).
 - **From 600 to 601 a drawing gets no smaller.** Up to there it shrinks
   to 400 high, which at 600 is two thirds, and from there it is cut at
   two thirds.
@@ -40544,7 +40547,7 @@ leave room:
   may be missing (D932, D933). The process reads the file, so these are
   three statements of a process that is not trusted. They harm nothing
   if they are lies: the ground is the wrong one, the place another
-  within 640 by 400, the words are missing or say too much.
+  within 600 by 400, the words are missing or say too much.
 - That the colours the process was given are the theme's.
 - That the shell gives `drawing_place` the numbers said above, and draws
   the rows and the size it answers. How large a tile is before anything

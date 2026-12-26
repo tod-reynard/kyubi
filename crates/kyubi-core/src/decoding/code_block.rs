@@ -48,8 +48,8 @@ verus! {
 /// DS-8. The most code blocks of one message that are drawn: eight.
 pub const MOST_DRAWN_BLOCKS: u32 = 8;
 
-/// DS-13. The most logical pixels a drawing is wide in the timeline: 640.
-pub const MOST_DRAWING_WIDTH: u32 = 640;
+/// DS-13. The most logical pixels a drawing is wide in the timeline: 600.
+pub const MOST_DRAWING_WIDTH: u32 = 600;
 
 /// DS-13. The most logical pixels a drawing is high in the timeline: 400.
 pub const MOST_DRAWING_HEIGHT: u32 = 400;
@@ -280,7 +280,7 @@ pub closed spec fn spec_own_size(w: int, h: int, own: int) -> (int, int) {
     }
 }
 
-/// DS-13. That size, shrunk to a width of 640 where it is wider.
+/// DS-13. That size, shrunk to a width of 600 where it is wider.
 pub closed spec fn spec_narrowed(w: int, h: int, own: int) -> (int, int) {
     let size = spec_own_size(w, h, own);
     if size.0 <= MOST_DRAWING_WIDTH {
@@ -338,8 +338,9 @@ pub closed spec fn spec_well_placed(pixels: (u32, u32), own: u32, r: DrawingPlac
     } else {
         own as int
     };
-    // Over 600 high, as large as it says, and at a width of 640 too.
-    let cut = longer > 600 && longer * h >= 601 * w && 640 * h >= 601 * w;
+    // Higher than wide, over 600 by what it says, and where it is wider than 600
+    // then, still over 600 high at that width.
+    let cut = longer > 600 && w < h && (longer * w >= 601 * h ==> 600 * h >= 601 * w);
     let whole = r.rows == h;
     // All rows exactly where it is not cut. A single row can't be.
     &&& whole <==> h == 1
@@ -349,7 +350,7 @@ pub closed spec fn spec_well_placed(pixels: (u32, u32), own: u32, r: DrawingPlac
     &&& !cut ==> {
         ||| r.width == longer
         ||| r.height == longer
-        ||| r.width == 640
+        ||| r.width == 600
         ||| r.height == 400
     }
     // Whole, it has its shape: one side is less than a pixel from what the other
@@ -363,7 +364,7 @@ pub closed spec fn spec_well_placed(pixels: (u32, u32), own: u32, r: DrawingPlac
     // what they ask for, and less than two under what one row more would.
     &&& cut ==> {
         &&& r.height == 400
-        &&& 3 * r.width <= 2 * longer && 3 * r.width <= 1280
+        &&& 3 * r.width <= 2 * longer && 3 * r.width <= 1200
         &&& r.rows > 1 ==> (r.width - 1) * r.rows < 400 * w
         &&& 400 * w < (r.width + 2) * (r.rows + 1)
     }
@@ -732,7 +733,7 @@ pub fn on_white(follows_theme: bool, dark: bool) -> (r: bool)
 /// Neither is trusted: any numbers will do, and 0 counts as 1.
 ///
 /// - DS-13: a drawing is as large as it says, up to 3840 pixels, and shrunk to a
-///   width of 640 where it is wider. One that is then at most 400 high stands as
+///   width of 600 where it is wider. One that is then at most 400 high stands as
 ///   it is, and one of at most 600 whole, shrunk to a height of 400. Of a higher
 ///   one the upper 400 stand there, at two thirds of that size. Sides and rows
 ///   are rounded down, and are at least 1. What is shown keeps its shape to
@@ -743,7 +744,7 @@ pub fn drawing_place(pixels: (u32, u32), own: u32) -> (r: DrawingPlace)
     ensures
         r == spec_drawing_place(pixels, own),
         // DS-13. Within its bounds, whatever is said.
-        1 <= r.width <= 640 && 1 <= r.height <= 400,
+        1 <= r.width <= 600 && 1 <= r.height <= 400,
         1 <= r.rows && (r.rows <= pixels.1 || r.rows == 1),
         // DS-13. The size and what is cut in proportions, with no division.
         spec_well_placed(pixels, own, r),
@@ -1026,21 +1027,21 @@ pub proof fn lemma_ds13_drawings_in_values()
             &&& place(24, 24, 24) == at(24, 24, 24)
             &&& place(2560, 2560, 24) == at(24, 24, 2560)
             &&& place(5, 3, 5) == at(5, 3, 3)
-            &&& place(640, 400, 640) == at(640, 400, 400)
-            &&& place(1920, 1080, 1920) == at(640, 360, 1080)
-            &&& place(4000, 500, 4000) == at(640, 80, 500)
-            &&& place(2560, 1, 3840) == at(640, 1, 1)
+            &&& place(600, 400, 600) == at(600, 400, 400)
+            &&& place(1920, 1080, 1920) == at(600, 337, 1080)
+            &&& place(4000, 500, 4000) == at(600, 75, 500)
+            &&& place(2560, 1, 3840) == at(600, 1, 1)
             &&& place(300, 450, 450) == at(266, 400, 450)
             &&& place(300, 600, 600) == at(200, 400, 600)
             &&& place(300, 601, 601) == at(200, 400, 600)
             &&& place(600, 600, 600) == at(400, 400, 600)
-            &&& place(1024, 1024, 1024) == at(426, 400, 960)
+            &&& place(1024, 1024, 1024) == at(400, 400, 1024)
             &&& place(266, 848, 848) == at(177, 400, 600)
             &&& place(1600, 1200, 1600) == at(533, 400, 1200)
             &&& place(1, 3840, 3840) == at(1, 400, 600)
             &&& place(1, 10_000, 10_000) == at(1, 400, 1562)
             &&& place(0, 0, 0) == at(1, 1, 1)
-            &&& place(1, 1, u32::MAX) == at(426, 400, 1)
+            &&& place(1, 1, u32::MAX) == at(400, 400, 1)
         }),
 {
     assert(({
@@ -1049,22 +1050,34 @@ pub proof fn lemma_ds13_drawings_in_values()
         &&& place(24, 24, 24) == at(24, 24, 24)
         &&& place(2560, 2560, 24) == at(24, 24, 2560)
         &&& place(5, 3, 5) == at(5, 3, 3)
-        &&& place(640, 400, 640) == at(640, 400, 400)
-        &&& place(1920, 1080, 1920) == at(640, 360, 1080)
-        &&& place(4000, 500, 4000) == at(640, 80, 500)
-        &&& place(2560, 1, 3840) == at(640, 1, 1)
+        &&& place(600, 400, 600) == at(600, 400, 400)
+        &&& place(1920, 1080, 1920) == at(600, 337, 1080)
+        &&& place(4000, 500, 4000) == at(600, 75, 500)
+        &&& place(2560, 1, 3840) == at(600, 1, 1)
         &&& place(300, 450, 450) == at(266, 400, 450)
         &&& place(300, 600, 600) == at(200, 400, 600)
         &&& place(300, 601, 601) == at(200, 400, 600)
         &&& place(600, 600, 600) == at(400, 400, 600)
-        &&& place(1024, 1024, 1024) == at(426, 400, 960)
+        &&& place(1024, 1024, 1024) == at(400, 400, 1024)
         &&& place(266, 848, 848) == at(177, 400, 600)
         &&& place(1600, 1200, 1600) == at(533, 400, 1200)
         &&& place(1, 3840, 3840) == at(1, 400, 600)
         &&& place(1, 10_000, 10_000) == at(1, 400, 1562)
         &&& place(0, 0, 0) == at(1, 1, 1)
-        &&& place(1, 1, u32::MAX) == at(426, 400, 1)
+        &&& place(1, 1, u32::MAX) == at(400, 400, 1)
     })) by (compute_only);
+}
+
+/// DS-13. A square is always whole, whatever it says of its size, and so is
+/// what is wider than it is high: the greatest width is the greatest height
+/// that is shrunk whole.
+pub proof fn lemma_ds13_no_square_is_cut(pixels: (u32, u32), own: u32)
+    requires
+        pixels.0 >= pixels.1,
+    ensures
+        spec_drawing_place(pixels, own).rows == spec_at_least_one(pixels.1 as int),
+{
+    lemma_ds13_every_drawing(pixels, own);
 }
 
 /// DS-13. Only the shape counts for the place: as many pixels as a drawing may
@@ -1108,7 +1121,7 @@ pub proof fn lemma_ds13_the_shape_alone(a: (u32, u32), b: (u32, u32), own: u32)
     ;
     lemma_same_share(own, w, h, w2, h2);
     lemma_same_share(own, h, w, h2, w2);
-    lemma_same_share(640, h, w, h2, w2);
+    lemma_same_share(600, h, w, h2, w2);
     lemma_same_share(400, w, h, w2, h2);
 }
 
@@ -1184,7 +1197,7 @@ pub proof fn lemma_ds13_every_drawing(pixels: (u32, u32), own: u32)
     ensures
         ({
             let place = spec_drawing_place(pixels, own);
-            &&& 1 <= place.width <= 640
+            &&& 1 <= place.width <= 600
             &&& 1 <= place.height <= 400
             &&& 1 <= place.rows && (place.rows <= pixels.1 || place.rows == 1)
             &&& spec_well_placed(pixels, own, place)
@@ -1214,7 +1227,7 @@ pub proof fn lemma_ds13_every_drawing(pixels: (u32, u32), own: u32)
     }
 }
 
-/// DS-13. What is known of a size that is no wider than 640: its bounds, when it
+/// DS-13. What is known of a size that is no wider than 600: its bounds, when it
 /// is over 600 high, and its shape.
 proof fn lemma_narrowed(w: int, h: int, own: int)
     requires
@@ -1223,10 +1236,10 @@ proof fn lemma_narrowed(w: int, h: int, own: int)
     ensures
         ({
             let (width, height) = spec_narrowed(w, h, own);
-            &&& 1 <= width <= 640 && width <= own
+            &&& 1 <= width <= 600 && width <= own
             &&& 1 <= height <= own
-            &&& width == own || height == own || width == 640
-            &&& height > 600 <==> own > 600 && own * h >= 601 * w && 640 * h >= 601 * w
+            &&& width == own || height == own || width == 600
+            &&& height > 600 <==> own > 600 && w < h && (own * w >= 601 * h ==> 600 * h >= 601 * w)
             &&& (height - 1) * w < width * h < (height + 1) * w || (width - 1) * h < height * w < (
             width + 1) * h
             &&& height > 1 ==> height * w < (width + 1) * h
@@ -1236,23 +1249,21 @@ proof fn lemma_narrowed(w: int, h: int, own: int)
     let (width, height) = spec_narrowed(w, h, own);
     lemma_side(own, h, w);
     lemma_side(own, w, h);
-    lemma_side(640, h, w);
-    if w < h {
-        assert(own * h >= own * w && (own > 600 ==> own * h >= 601 * w) && 640 * h >= 601 * w)
-            by (nonlinear_arith)
+    lemma_side(600, h, w);
+    if w >= h {
+        assert(600 * h < 601 * w && (own <= 600 ==> own * h < 601 * w)) by (nonlinear_arith)
             requires
-                1 <= w < h,
-                own >= 1,
+                w >= h >= 1,
         ;
     }
-    if w < h && spec_own_size(w, h, own).0 <= 640 {
+    if w < h && spec_own_size(w, h, own).0 <= 600 {
         assert(width > 1 ==> 2 * (width * h) < 2 * (height * w) + 3 * h);
     } else {
         // The height follows the width.
-        assert(width * h == if w >= h && own <= 640 {
+        assert(width * h == if w >= h && own <= 600 {
             own * h
         } else {
-            640 * h
+            600 * h
         });
         assert(height > 1 ==> height * w < (width + 1) * h) by (nonlinear_arith)
             requires
@@ -1263,22 +1274,22 @@ proof fn lemma_narrowed(w: int, h: int, own: int)
             requires
                 width * h < (height + 1) * w,
                 height > 600 ==> width * h >= 601 * w,
-                width <= 640,
+                width <= 600,
                 w >= 1 && h >= 1,
         ;
-        assert(own * h >= width * h && 640 * h >= width * h) by (nonlinear_arith)
+        assert(own * h >= width * h && 600 * h >= width * h) by (nonlinear_arith)
             requires
                 own >= width,
-                640 >= width,
+                600 >= width,
                 h >= 1,
         ;
         if w < h {
             let side = spec_own_size(w, h, own).0;
             assert(height <= own) by (nonlinear_arith)
                 requires
-                    side > 640,
+                    side > 600,
                     side * h <= own * w,
-                    height > 1 ==> height * w <= 640 * h,
+                    height > 1 ==> height * w <= 600 * h,
                     w >= 1 && h >= 1 && own >= 1,
             ;
         }
@@ -1289,7 +1300,7 @@ proof fn lemma_narrowed(w: int, h: int, own: int)
 proof fn lemma_cut(w: int, h: int, width: int, height: int)
     requires
         w >= 1 && h >= 1,
-        1 <= width <= 640,
+        1 <= width <= 600,
         height > 600,
         height * w < (width + 1) * h,
         width > 1 ==> 2 * (width * h) < 2 * (height * w) + 3 * h,

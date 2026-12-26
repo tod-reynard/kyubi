@@ -14550,7 +14550,7 @@ readable, such as the Mermaid source, in `body`.
   `timeline::ToggleDrawing` does the same from the keyboard (`g k`), the
   palette and `kyubi-ctl`. A press on the drawing, or `o`, opens it
   large in the viewer.
-- **At most 640 by 400 pixels in the timeline** (the limit is the
+- **At most 600 by 400 pixels in the timeline** (the limit is the
   owner's wish of 2026-12-26, the numbers are **proposed**), never wider
   than the message, and never larger than it says it is, so that an icon
   stays an icon. A drawing that is up to half as tall again is shrunk to
