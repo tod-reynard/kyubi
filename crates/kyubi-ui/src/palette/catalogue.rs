@@ -468,8 +468,8 @@ pub(crate) const ROWS: &[Row] = &[
         APP,
         ANYWHERE,
         "features::Open",
-        "Open Labs",
-        "features experiments experimental see which are on server supports",
+        "See the experiments in Labs",
+        "features open experimental which are on server supports",
     ),
     one(
         APP,

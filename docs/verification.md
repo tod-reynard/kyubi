@@ -8579,8 +8579,8 @@ For GT-15 (2026-12-15) the rule is the design's:
 [features-and-mscs.md](features-and-mscs.md#background-services) has
 that a service's status word is one "which the Labs view shows until the
 services stop", and that the services follow the account-level
-resolution; [ui-and-keyboard.md](ui-and-keyboard.md#labs-view) has
-"a module's are dropped when its services stop". It differs from
+resolution; [ui-and-keyboard.md](ui-and-keyboard.md#labs-view) has "a
+module's are dropped when its services stop". It differs from
 `kyubi-ui`'s `FeatureState::before_event` as it stood on 2026-12-14,
 read after the property was written: that code keeps every word it is
 given, so a word that arrives after the stop is shown until the next
