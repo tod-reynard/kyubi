@@ -27,7 +27,9 @@ use kyubi_feature_api::widgets::{ButtonAction, Choice, WidgetKit};
 use crate::a11y::Pressable as _;
 use crate::assets::MONO;
 use crate::picture::{self, Shown};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, scaled, shape::Depth as _, spaced};
+use crate::theme::{
+    OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, Tokens, scaled, shape::Depth as _, spaced,
+};
 
 /// The kit for one row: what its elements are named under.
 pub struct RowKit {
@@ -131,7 +133,7 @@ impl WidgetKit for RowKit {
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
                     .px_1()
-                    .rounded_sm()
+                    .rounded(RADIUS_SMALL)
                     .border(OUTLINE)
                     .border_color(self.tokens.divider)
                     .text_sm()

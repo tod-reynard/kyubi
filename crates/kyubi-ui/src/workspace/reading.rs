@@ -48,6 +48,7 @@ use super::timeline_list::{Ask, OnScreen, reveal_row, screen_of};
 use super::{PanelId, PanelKind, Workspace};
 use crate::accounts;
 use crate::assets::Icon;
+use crate::theme::shape::Depth as _;
 use crate::theme::{OUTLINE, PILL, scaled, spaced};
 
 /// What the line over the first new message says.
@@ -962,7 +963,7 @@ impl Workspace {
             .border_color(t.divider)
             .bg(t.overlay)
             .shows(kyubi_settings::theme::Token::Overlay)
-            .shadow_sm()
+            .floats()
             .child(crate::paint::overlay_mark())
     }
 

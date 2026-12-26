@@ -32,9 +32,9 @@ use super::timeline_view::click_all;
 use super::{PanelKind, Workspace, labels};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, MONO};
 use crate::scroll::scrolled;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, mark_icon, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The widest the dashboard's lines are drawn, in design pixels.
@@ -909,7 +909,13 @@ impl Workspace {
                     .text_size(scaled(12.))
                     .text_color(t.text)
                     .group_hover("kyubi.bar.privacy", |d| d.bg(t.hover))
-                    .child(icon(Icon::ShieldWarning, 15.).text_color(t.warning))
+                    .child(mark_icon(
+                        t,
+                        Icon::ShieldWarning,
+                        15.,
+                        Mark::Careful,
+                        &[t.background, t.hover],
+                    ))
                     .child(high.to_string()),
             )
     }

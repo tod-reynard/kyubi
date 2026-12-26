@@ -59,7 +59,8 @@ use crate::accounts;
 use crate::assets::{Icon, icon};
 use crate::picture::{Picture, paint_standing, paint_viewed, viewed_size};
 use crate::snapshot::ViewerSnap;
-use crate::theme::{OUTLINE, PILL, RADIUS_SMALL, Tokens, scaled, spaced};
+use crate::theme::shape::Depth as _;
+use crate::theme::{OUTLINE, PILL, RADIUS_CONTROL, RADIUS_SMALL, Tokens, scaled, spaced};
 
 /// How far a press may move and still be a click, in pixels.
 const CLICK: f32 = 4.;
@@ -1497,8 +1498,8 @@ impl MediaViewer {
             .items_center()
             .gap(scaled(6.))
             .pl(scaled(12.))
-            .py(scaled(5.))
-            .border_b_1()
+            .py(spaced(5.))
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .bg(t.overlay)
             .children(of_message)
@@ -1526,7 +1527,7 @@ impl MediaViewer {
                     .child(
                         div()
                             .p(scaled(6.))
-                            .rounded(scaled(3.))
+                            .rounded(RADIUS_SMALL)
                             .group_hover("media-viewer-close", |d| d.bg(t.hover))
                             .child(icon(Icon::Close, 16.).text_color(t.text_muted)),
                     ),
@@ -1629,11 +1630,11 @@ impl Render for MediaViewer {
                         .min_w_0()
                         .occlude()
                         .p(scaled(4.))
-                        .rounded(scaled(6.))
-                        .border_1()
+                        .rounded(RADIUS_CONTROL)
+                        .border(OUTLINE)
                         .border_color(t.divider)
                         .bg(t.overlay)
-                        .shadow_lg()
+                        .floats()
                         .text_size(scaled(12.))
                         .child(message),
                 )

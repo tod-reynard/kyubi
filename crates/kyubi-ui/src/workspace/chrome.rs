@@ -416,7 +416,7 @@ impl Workspace {
                             .w_full()
                             .h(scaled(BAR_FIELD_HIGH))
                             .rounded(RADIUS_CONTROL)
-                            .border_1()
+                            .border(OUTLINE)
                             .border_color(t.divider)
                             .bg(t.surface),
                     ),
@@ -566,7 +566,7 @@ impl Workspace {
         let ground = mark
             .gap(scaled(6.))
             .px(scaled(4.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .rounded(RADIUS_CONTROL)
             .group_hover(APP_MENU, |d| d.bg(t.hover))
             .when(named, |d| {

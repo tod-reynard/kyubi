@@ -110,7 +110,7 @@ use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::palette::fold;
 use crate::snapshot::{ChatAskSnap, MemberSnap, ModelSnap};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, row_height, scaled, spaced};
 
 /// The view name in accessibility IDs, and its key context.
 pub(super) const MEMBERS_VIEW: &str = "members";
@@ -488,7 +488,9 @@ const fn role_heading(role: MemberRole) -> &'static str {
 }
 
 /// How high one line of a members list is, in design pixels.
-const MEMBER_LINE: f32 = 38.;
+fn member_line() -> f32 {
+    row_height(38., 30.)
+}
 /// How much higher a line is that has somebody's reason to ask.
 const REASON_LINE: f32 = 16.;
 
@@ -496,8 +498,8 @@ const REASON_LINE: f32 = 16.;
 /// needs them.
 fn line_height(list: Membership) -> f32 {
     match list {
-        Membership::Asking => MEMBER_LINE + REASON_LINE,
-        _ => MEMBER_LINE,
+        Membership::Asking => member_line() + REASON_LINE,
+        _ => member_line(),
     }
 }
 

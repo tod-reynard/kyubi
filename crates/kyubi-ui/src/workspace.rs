@@ -68,7 +68,7 @@ use crate::snapshot::{
 };
 use crate::theme::live::ThemesRead;
 use crate::theme::shape::{self, Depth as _};
-use crate::theme::{OUTLINE, RADIUS_OVERLAY, Tokens, Wanted, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_OVERLAY, RADIUS_SMALL, Tokens, Wanted, scaled, spaced};
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 use chrome::TAB_BAR;
@@ -3772,14 +3772,14 @@ impl Workspace {
             .gap_1()
             .px_1()
             .border(OUTLINE)
-            .rounded_sm()
+            .rounded(RADIUS_SMALL)
             .border_color(if strong { colour } else { t.divider })
             .text_color(if strong { t.text } else { t.text_muted })
             .child(
                 div()
                     .flex_none()
                     .size_2()
-                    .rounded_sm()
+                    .rounded(RADIUS_SMALL)
                     .bg(colour)
                     .debug_selector(|| format!("marker-{account}-swatch")),
             )

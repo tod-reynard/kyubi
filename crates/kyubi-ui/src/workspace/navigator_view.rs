@@ -193,7 +193,7 @@ pub(super) fn pill(words: String, back: Hsla, ink: Hsla) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(scaled(4.))
+        .rounded(crate::theme::shape::Corner::Small(4.))
         .bg(back)
         .text_color(ink)
         .font_family(MONO)
