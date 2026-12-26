@@ -706,11 +706,11 @@ Each sanctioned function carries
   `kyubi_matrix::account::streams::asked`, for a file that plays while
   it is fetched, since the SDK gives an answer only whole. The client is
   the account's own, which `kyubi-net` made, and the request is the one
-  the SDK sends, which a test compares.
-  kyubi wrote itself (`kyubi-ui`'s `avatars.rs`). The font files of a
-  theme are cleaned in the same process, by `kyubi_decoder::clean_font`
-  (D1005). One reads received files: `file_facts.rs`, until its TODO.md
-  item is done. `kyubi-e2e`'s inventory test lists every site.
+  the SDK sends, which a test compares. kyubi wrote itself (`kyubi-ui`'s
+  `avatars.rs`). The font files of a theme are cleaned in the same
+  process, by `kyubi_decoder::clean_font` (D1005). One reads received
+  files: `file_facts.rs`, until its TODO.md item is done. `kyubi-e2e`'s
+  inventory test lists every site.
 - **Sockets that must fail** (since 2026-12-25, D850):
   `kyubi_platform::reach` tries to bind and connect one in the confined
   process.
