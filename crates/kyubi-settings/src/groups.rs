@@ -413,6 +413,12 @@ pub struct AppearanceFrom {
     /// chosen theme's.
     #[setting(max_scope = "profile", keywords = ["theme", "mix", "font", "typeface"])]
     pub fonts: PartFrom,
+
+    /// # Window from
+    /// The theme whose window effect, grain and use of the system's accent
+    /// colour are used where you set none. Empty for the chosen theme's.
+    #[setting(max_scope = "profile", keywords = ["theme", "mix", "window", "transparency", "mica", "blur", "grain"])]
+    pub window: PartFrom,
 }
 
 /// The name of a font family: one visible line of up to 64 characters.
@@ -532,6 +538,74 @@ pub struct AppearanceShape {
     /// stood out.
     #[setting(max_scope = "profile", keywords = ["theme", "bevel", "3d", "retro", "classic"])]
     pub raised: bool,
+}
+
+/// What is seen through the window bar, the navigator and the status bar
+/// (D884).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WindowEffect {
+    /// Nothing.
+    #[default]
+    Solid,
+    /// The colours of your wallpaper: Mica on Windows 11, and the blur where
+    /// the system has none.
+    Wallpaper,
+    /// What is behind the window, blurred, where the system can do it.
+    Blur,
+    /// The system's own glass, which is the blur until Kyubi can draw it.
+    Glass,
+}
+
+/// # Window
+/// What the window is made of. What you don't set comes from the theme
+/// (D884, D1000 to D1002).
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.window", order = 102)]
+pub struct AppearanceWindow {
+    /// # See-through window
+    /// What shows through the window bar, the navigator and the status bar.
+    /// Messages stay solid, and so does the whole window in high contrast or
+    /// where the system's own transparency is off.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "mica", "acrylic", "blur", "glass", "vibrancy"])]
+    pub effect: WindowEffect,
+
+    /// # Opacity
+    /// How much of the theme's colour covers what shows through, in percent,
+    /// from 30 to 100.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "transparent", "opacity", "alpha"])]
+    pub opacity: Within<30, 100, 80>,
+
+    /// # Keep text readable
+    /// Covers more than the opacity says where text could be lost on what is
+    /// behind the window, and draws less grain. Security marks stay readable
+    /// either way.
+    #[setting(max_scope = "profile", keywords = ["theme", "transparency", "contrast", "legible", "opacity"])]
+    pub keep_readable: bool,
+
+    /// # Use the system's accent colour
+    /// Whether the accent, links and the focus ring take the colour you chose
+    /// in the system's settings, made readable.
+    #[setting(max_scope = "profile", keywords = ["theme", "accent", "colour", "system", "windows", "macos"])]
+    pub system_accent: bool,
+
+    /// # Grain
+    /// How strong a fine grain, like that of paper, lies on the panels, from
+    /// 0 for none to 20.
+    #[setting(max_scope = "profile", keywords = ["theme", "grain", "noise", "paper", "texture"])]
+    pub grain: Within<0, 20, 0>,
+}
+
+impl Default for AppearanceWindow {
+    fn default() -> Self {
+        Self {
+            effect: WindowEffect::default(),
+            opacity: Within::default(),
+            keep_readable: true,
+            system_accent: false,
+            grain: Within::default(),
+        }
+    }
 }
 
 /// # Your own colours

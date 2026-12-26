@@ -371,7 +371,7 @@ impl Workspace {
             // On macOS the bar keeps room for the system's own buttons.
             .when(cfg!(not(target_os = "macos")), |bar| bar.pl(scaled(12.)))
             .children(own_left)
-            .bg(t.background)
+            .bg(t.through(t.background))
             .text_color(t.text)
             .child(
                 div()

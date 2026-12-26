@@ -217,14 +217,14 @@ impl Workspace {
             .flex_col()
             .size_full()
             .min_h_0()
-            .child(self.render_accounts(p))
+            .child(self.render_accounts(panel))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .flex_1()
                     .min_h_0()
-                    .child(self.render_space_rail(p, &label))
+                    .child(self.render_space_rail(panel, &label))
                     .child(
                         div()
                             .flex()
@@ -232,7 +232,9 @@ impl Workspace {
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
-                            .bg(t.surface)
+                            .relative()
+                            .bg(self.navigator_ground(panel, t.surface))
+                            .when(!self.shows_through(panel), |d| d.children(t.grain()))
                             .map(|d| match self.render_create_join(p, cx) {
                                 Some(dialog) => d.child(dialog),
                                 None => d
@@ -255,11 +257,22 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// `ground` as a navigator is painted in it, which something may show
+    /// through (D884).
+    fn navigator_ground(&self, panel: PanelId, ground: Hsla) -> Hsla {
+        if self.shows_through(panel) {
+            self.tokens.through(ground)
+        } else {
+            ground
+        }
+    }
+
     /// The accounts along the top, each its avatar: the browsed one framed
     /// and underlined in its marker's colour, one that does not sync framed
     /// with dashes, a dot on one with an open panel, a count on one with
     /// mentions, a shield on one whose encryption needs care.
-    fn render_accounts(&self, p: u64) -> AnyElement {
+    fn render_accounts(&self, panel: PanelId) -> AnyElement {
+        let p = panel.raw();
         let t = &self.tokens;
         let panels = self.account_panels();
         let live = self.live_accounts();
@@ -278,7 +291,7 @@ impl Workspace {
             .px(scaled(7.))
             .pt(spaced(6.))
             .pb(spaced(7.))
-            .bg(t.background)
+            .bg(self.navigator_ground(panel, t.background))
             .border_b(OUTLINE)
             .border_color(t.divider)
             .child(
@@ -547,7 +560,8 @@ impl Workspace {
     /// The browsed account's spaces down the side: first the rooms outside
     /// any space, then the direct messages, then each top-level space's avatar. A dot says a room in
     /// the space is unread, in the accent where one mentions the account.
-    fn render_space_rail(&self, p: u64, label: &str) -> AnyElement {
+    fn render_space_rail(&self, panel: PanelId, label: &str) -> AnyElement {
+        let p = panel.raw();
         let t = &self.tokens;
         let account = self.nav.account;
         let marked = self.marked_rooms(account);
@@ -596,7 +610,7 @@ impl Workspace {
             .flex_none()
             .w(scaled(RAIL))
             .h_full()
-            .bg(t.background)
+            .bg(self.navigator_ground(panel, t.background))
             .border_r(OUTLINE)
             .border_color(t.divider);
         let tabs = div()

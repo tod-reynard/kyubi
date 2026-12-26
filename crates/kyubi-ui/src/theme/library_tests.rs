@@ -75,15 +75,34 @@ fn colour(library: &Library, wish: &Wish<'_>, look: Look, token: Token) -> u32 {
 }
 
 /// Every bundled theme is read without a remark, has a name of its own and
-/// all four schemes, and extends nothing (D885). Kyubi's sets every value,
-/// so that a look is always whole (TK-5).
+/// whole schemes, both ordinary ones among them, and extends nothing (D885).
+/// Kyubi's sets every value, so that a look is always whole (TK-5).
 #[test]
 fn the_bundled_themes_are_whole() {
     let library = bundled();
     let names: Vec<&str> = library.listed().iter().map(|t| t.name.as_str()).collect();
     assert_eq!(
         names,
-        ["Kyubi", "Catppuccin", "Gruvbox", "Nord", "Solarized"]
+        [
+            "Kyubi",
+            "Aizome",
+            "Catppuccin",
+            "Clear Sight",
+            "Dracula",
+            "Dusk",
+            "Gruvbox",
+            "Iron 98",
+            "Nord",
+            "Rosé Pine",
+            "Solarized",
+            "Sumi",
+            "System",
+            "Terminal",
+            "Tideline",
+            "Tokyo Night",
+            "Trine",
+            "Washi",
+        ]
     );
     for theme in library.listed() {
         assert!(!theme.own);
@@ -92,7 +111,15 @@ fn the_bundled_themes_are_whole() {
         let read = theme.theme();
         assert_eq!(read.extends, None, "{}", theme.id);
         for kind in SchemeKind::ALL {
-            let scheme = read.schemes.get(&kind).expect("the scheme is there");
+            let scheme = read.schemes.get(&kind);
+            let strong = matches!(
+                kind,
+                SchemeKind::LightHighContrast | SchemeKind::DarkHighContrast
+            );
+            if strong && scheme.is_none() && theme.id != KYUBI {
+                continue;
+            }
+            let scheme = scheme.expect("the scheme is there");
             assert_eq!(scheme.colours.len(), Token::ALL.len(), "{}", theme.id);
             assert_eq!(scheme.identity.as_ref().map(|i| i.len() >= 7), Some(true));
         }
@@ -147,6 +174,60 @@ fn a_value_comes_from_the_first_that_has_it() {
     assert_eq!(dark(&mixed, Token::Accent), 0x01_0101);
     // The dark colours of another theme leave the light ones alone.
     assert_eq!(colour(&library, &mixed, LIGHT, Token::Link), 0x02_0203);
+}
+
+/// A high-contrast scheme that no theme gives is made from the ordinary one
+/// (D1003): what a theme does give of it counts, each brightness is by
+/// itself, and Kyubi's own scheme is used where there is nothing to make one
+/// from.
+#[test]
+fn a_missing_high_contrast_scheme_is_made() {
+    const STRONG: Look = Look {
+        high_contrast: true,
+        ..DARK
+    };
+    const STRONG_LIGHT: Look = Look {
+        high_contrast: true,
+        ..LIGHT
+    };
+    let config = Config::with(
+        "made",
+        &[
+            (
+                "half",
+                "name = \"Half\"\n[dark]\nsurface = \"#303060\"\n[dark_high_contrast]\nlink = \"#00ffff\"\n",
+            ),
+            (
+                "child",
+                "name = \"Child\"\nextends = \"half\"\n[dark]\naccent = \"#ff0000\"\n",
+            ),
+        ],
+    );
+    let library = Library::read(&config.0, None);
+    let half = Wish::only("half");
+    let kyubi = Wish::only(KYUBI);
+    // A third of the surface is left on the way to black.
+    assert_eq!(colour(&library, &half, STRONG, Token::Surface), 0x10_1020);
+    assert_eq!(colour(&library, &half, STRONG, Token::Link), 0x00_ffff);
+    // The user's own theme and the one it extends make one scheme.
+    let child = Wish::only("child");
+    assert_eq!(colour(&library, &child, STRONG, Token::Surface), 0x10_1020);
+    assert_ne!(
+        colour(&library, &child, STRONG, Token::Accent),
+        colour(&library, &half, STRONG, Token::Accent)
+    );
+    // There is nothing to make a light one from.
+    for token in [Token::Surface, Token::Accent, Token::Text] {
+        assert_eq!(
+            colour(&library, &half, STRONG_LIGHT, token),
+            colour(&library, &kyubi, STRONG_LIGHT, token)
+        );
+    }
+    // Names are made with the rest, and none are grown from them.
+    let (colours, _) = library.colours(&child, STRONG);
+    assert!(!colours.grow && colours.identity.len() >= 7);
+    let (colours, _) = library.colours(&kyubi, STRONG);
+    assert!(colours.grow);
 }
 
 /// What cannot be followed is told in words, and the look is whole all the

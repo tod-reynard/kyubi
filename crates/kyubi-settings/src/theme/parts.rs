@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The settings a theme can give (D886): its `[shape]`, `[fonts]` and `[icons]` tables.
+//! The settings a theme can give (D886): its `[shape]`, `[fonts]`, `[icons]` and
+//! `[window]` tables.
 //! Each value there is one of an ordinary setting, with that setting's type
 //! and bounds, and takes the place of the setting's default. What the user
 //! sets wins, as over any default. A theme can give no other setting.
 
 use crate::SettingMeta;
-use crate::groups::{Appearance, AppearanceFonts, AppearanceShape};
+use crate::groups::{Appearance, AppearanceFonts, AppearanceShape, AppearanceWindow};
 use crate::registry::Setting as _;
 
 /// A table of a theme file that gives settings.
@@ -19,6 +20,8 @@ pub enum Part {
     Fonts,
     /// `[icons]`.
     Icons,
+    /// `[window]`.
+    Window,
 }
 
 /// A setting a theme can give.
@@ -38,7 +41,7 @@ const fn given(part: Part, name: &'static str, key: &'static str) -> Given {
 
 impl Part {
     /// The parts, in the order a file has them.
-    pub const ALL: [Self; 3] = [Self::Shape, Self::Fonts, Self::Icons];
+    pub const ALL: [Self; 4] = [Self::Shape, Self::Fonts, Self::Icons, Self::Window];
 
     /// Its table in a theme file.
     #[must_use]
@@ -47,6 +50,7 @@ impl Part {
             Self::Shape => "shape",
             Self::Fonts => "fonts",
             Self::Icons => "icons",
+            Self::Window => "window",
         }
     }
 
@@ -58,6 +62,9 @@ impl Part {
                 "Fonts by the names the system lists them under, where the user sets none."
             }
             Self::Icons => "How icons and emoji are drawn, where the user does not say.",
+            Self::Window => {
+                "What shows through the window, its grain and the system's accent colour, where the user does not say."
+            }
         }
     }
 }
@@ -76,6 +83,14 @@ impl Given {
         given(Part::Fonts, "code", "appearance.fonts.code"),
         given(Part::Icons, "lines", "appearance.icon_stroke"),
         given(Part::Icons, "emoji", "appearance.emoji"),
+        given(Part::Window, "effect", "appearance.window.effect"),
+        given(Part::Window, "opacity", "appearance.window.opacity"),
+        given(
+            Part::Window,
+            "system_accent",
+            "appearance.window.system_accent",
+        ),
+        given(Part::Window, "grain", "appearance.window.grain"),
     ];
 
     /// The settings of one part.
@@ -90,6 +105,7 @@ impl Given {
             Appearance::GROUP,
             AppearanceShape::GROUP,
             AppearanceFonts::GROUP,
+            AppearanceWindow::GROUP,
         ]
         .into_iter()
         .flat_map(|group| group.metas)

@@ -291,6 +291,70 @@ pub fn high_contrast() -> Option<bool> {
     }
 }
 
+/// What the operating system says of a window's looks (D884, D1001).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WindowLooks {
+    /// Whether the user allows see-through windows, or `None` where the
+    /// system has no such setting. Where it has one that cannot be read,
+    /// `false`.
+    pub transparency: Option<bool>,
+    /// Whether a window can show the colours of the wallpaper: Mica, from
+    /// Windows build 22621.
+    pub wallpaper: bool,
+    /// Whether a window can show what is behind it blurred: from Windows
+    /// build 17763, and on macOS.
+    pub blur: bool,
+    /// The accent colour the user chose, in red, green and blue.
+    pub accent: Option<[u8; 3]>,
+}
+
+/// What the operating system says of a window's looks. Where a desktop is
+/// asked over its own protocols, which is no call of this crate's, nothing.
+#[must_use]
+pub fn window_looks() -> WindowLooks {
+    #[cfg(windows)]
+    {
+        windows::window_looks()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+        WindowLooks {
+            transparency: Some(!workspace.accessibilityDisplayShouldReduceTransparency()),
+            wallpaper: false,
+            blur: true,
+            accent: mac_accent(),
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        WindowLooks::default()
+    }
+}
+
+/// The accent colour of macOS, in sRGB.
+#[cfg(target_os = "macos")]
+fn mac_accent() -> Option<[u8; 3]> {
+    use objc2_app_kit::{NSColor, NSColorSpace};
+
+    let colour =
+        NSColor::controlAccentColor().colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())?;
+    let byte = |share: f64| {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "clamped to 0..=255 first"
+        )]
+        let byte = (share * 255.).round().clamp(0., 255.) as u8;
+        byte
+    };
+    Some([
+        byte(colour.redComponent()),
+        byte(colour.greenComponent()),
+        byte(colour.blueComponent()),
+    ])
+}
+
 /// Shows `text` in an error dialog titled `title` and returns when the
 /// user closes it: for a start refused where nobody reads stderr. Windows
 /// only; elsewhere it goes to stderr.

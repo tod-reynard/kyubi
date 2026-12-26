@@ -617,8 +617,9 @@ fn mix_channel(channel: u8, pole: Pole, steps: u32) -> (r: u8)
     (((255 - steps) * channel + steps * target + 127) / 255) as u8
 }
 
-/// A colour mixed with a pole (TK-6).
-fn mix(colour: Rgb, pole: Pole, steps: u32) -> (r: Rgb)
+/// A colour mixed with a pole (TK-6). See-through surfaces mix with it too
+/// (SU-7).
+pub(crate) fn mix(colour: Rgb, pole: Pole, steps: u32) -> (r: Rgb)
     requires
         steps <= 255,
     ensures
@@ -631,8 +632,9 @@ fn mix(colour: Rgb, pole: Pole, steps: u32) -> (r: Rgb)
     }
 }
 
-/// Whether two colours have the contrast asked for (TK-7).
-fn contrasts(fore: Rgb, back: Rgb, need: Contrast) -> (r: bool)
+/// Whether two colours have the contrast asked for (TK-7). See-through
+/// surfaces ask it too (SU-4).
+pub(crate) fn contrasts(fore: Rgb, back: Rgb, need: Contrast) -> (r: bool)
     ensures
         r == spec_contrasts(fore, back, need),
 {
@@ -1373,7 +1375,7 @@ proof fn lemma_mixes(channel: int)
 }
 
 /// TK-6. No step is the colour itself, and 255 steps are white or black.
-proof fn lemma_no_step_is_the_colour(colour: Rgb)
+pub(crate) proof fn lemma_no_step_is_the_colour(colour: Rgb)
     ensures
         forall|pole: Pole| #[trigger] spec_mix(colour, pole, 0) == colour,
         spec_mix(colour, Pole::White, 255) == (Rgb { red: 255, green: 255, blue: 255 }),
@@ -1385,7 +1387,7 @@ proof fn lemma_no_step_is_the_colour(colour: Rgb)
 }
 
 /// TK-7. The three contrasts with their ratios written out.
-proof fn lemma_contrasts_are(fore: Rgb, back: Rgb, need: Contrast)
+pub(crate) proof fn lemma_contrasts_are(fore: Rgb, back: Rgb, need: Contrast)
     ensures
         spec_contrasts(fore, back, need) <==> ({
             let one = spec_luminance(fore) + 5_000_000;
@@ -1511,7 +1513,14 @@ proof fn lemma_one_surface(colour: Rgb, back: Rgb, need: Contrast)
 }
 
 /// TK-8. Steps at which neither mix can be read are passed over.
-proof fn lemma_steps_passed(colour: Rgb, backs: Seq<Rgb>, need: Contrast, from: int, to: int)
+/// Strengthened colour schemes use it too (HC-5).
+pub(crate) proof fn lemma_steps_passed(
+    colour: Rgb,
+    backs: Seq<Rgb>,
+    need: Contrast,
+    from: int,
+    to: int,
+)
     requires
         0 <= from <= to <= 256,
         forall|steps: int, pole: Pole|
@@ -1534,13 +1543,77 @@ proof fn lemma_steps_passed(colour: Rgb, backs: Seq<Rgb>, need: Contrast, from: 
     }
 }
 
+/// TK-8. What the search for a readable colour is made of, for the one that
+/// asks the same of see-through surfaces (SU-7).
+pub(crate) proof fn lemma_tk8_a_step_of_the_search(
+    colour: Rgb,
+    backs: Seq<Rgb>,
+    need: Contrast,
+    steps: int,
+)
+    ensures
+        spec_readable(colour, backs, need) == spec_readable_from(colour, backs, need, 0),
+        spec_readable_from(colour, backs, need, steps) == if steps < 0 || steps > 255 {
+            None
+        } else if spec_reads_on(spec_mix(colour, Pole::White, steps), backs, need) {
+            Some(spec_mix(colour, Pole::White, steps))
+        } else if spec_reads_on(spec_mix(colour, Pole::Black, steps), backs, need) {
+            Some(spec_mix(colour, Pole::Black, steps))
+        } else {
+            spec_readable_from(colour, backs, need, steps + 1)
+        },
+        forall|fore: Rgb| #[trigger]
+            spec_reads_on(fore, backs, need) <==> forall|i: int|
+                0 <= i < backs.len() ==> spec_contrasts(fore, #[trigger] backs[i], need),
+{
+}
+
+/// TK-6. A colour is mixed channel by channel, for the modules that mix
+/// colours other than greys (HC-1).
+pub(crate) proof fn lemma_tk6_a_mix_by_channels(colour: Rgb, pole: Pole, steps: int)
+    requires
+        0 <= steps <= 255,
+    ensures
+        spec_mix(colour, pole, steps).red == spec_mix_channel(colour.red as int, pole, steps),
+        spec_mix(colour, pole, steps).green == spec_mix_channel(colour.green as int, pole, steps),
+        spec_mix(colour, pole, steps).blue == spec_mix_channel(colour.blue as int, pole, steps),
+{
+    lemma_tk6_a_mix_is_the_nearest(colour.red as int, steps);
+    lemma_tk6_a_mix_is_the_nearest(colour.green as int, steps);
+    lemma_tk6_a_mix_is_the_nearest(colour.blue as int, steps);
+}
+
 /// The grey with one value in all three channels.
-spec fn spec_grey(value: int) -> Rgb {
+pub(crate) open spec fn spec_grey(value: int) -> Rgb {
     Rgb { red: value as u8, green: value as u8, blue: value as u8 }
 }
 
+/// TK-6. A grey mixed with white or black is a grey, no darker or no lighter
+/// than it was, and which one.
+pub(crate) proof fn lemma_tk6_a_grey_stays_a_grey(value: int, pole: Pole, steps: int)
+    requires
+        0 <= value <= 255,
+        0 <= steps <= 255,
+    ensures
+        spec_mix(spec_grey(value), pole, steps) == spec_grey(spec_mix_channel(value, pole, steps)),
+        pole is White ==> value <= spec_mix_channel(value, pole, steps) <= 255,
+        pole is Black ==> 0 <= spec_mix_channel(value, pole, steps) <= value,
+        spec_mix_channel(value, pole, steps) == ((255 - steps) * value + (if pole is White {
+            255 * steps
+        } else {
+            0
+        }) + 127) / 255,
+{
+    lemma_tk6_a_mix_is_the_nearest(value, steps);
+    assert(0 <= (255 - value) * steps && 0 <= value * steps) by (nonlinear_arith)
+        requires
+            0 <= value <= 255,
+            0 <= steps,
+    ;
+}
+
 /// TK-7. What the contrast of two greys is, over HS-7's linear values.
-proof fn lemma_greys_contrast(fore: int, back: int, need: Contrast)
+pub(crate) proof fn lemma_greys_contrast(fore: int, back: int, need: Contrast)
     requires
         0 <= fore <= 255,
         0 <= back <= 255,
@@ -1562,7 +1635,13 @@ proof fn lemma_greys_contrast(fore: int, back: int, need: Contrast)
 
 /// TK-7. A grey between two greys that lack a contrast on a third lacks it
 /// too.
-proof fn lemma_grey_between(darkest: int, grey: int, lightest: int, back: int, need: Contrast)
+pub(crate) proof fn lemma_grey_between(
+    darkest: int,
+    grey: int,
+    lightest: int,
+    back: int,
+    need: Contrast,
+)
     requires
         0 <= darkest <= grey <= lightest <= 255,
         0 <= back <= 255,

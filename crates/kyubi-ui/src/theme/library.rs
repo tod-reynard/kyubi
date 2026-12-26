@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use kyubi_core::appearance::ThemeMode;
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::theme::{Need, Token as Checked, contrast_findings};
 use kyubi_core::theme_lookup::{
@@ -29,28 +30,40 @@ use kyubi_settings::theme::{
 use serde_json::Value;
 
 use super::draft::Draft;
+use super::stronger::stronger;
 use super::{Look, Tokens};
 use crate::assets::Icon;
 
 /// The id of Kyubi's own theme, which has every value (D885).
 pub const KYUBI: &str = "kyubi";
 
-/// The bundled themes, by id, in the order they are listed in.
-const BUNDLED: &[(&str, &str)] = &[
-    (KYUBI, include_str!("../../assets/themes/kyubi/theme.toml")),
-    (
-        "catppuccin",
-        include_str!("../../assets/themes/catppuccin/theme.toml"),
-    ),
-    (
-        "gruvbox",
-        include_str!("../../assets/themes/gruvbox/theme.toml"),
-    ),
-    ("nord", include_str!("../../assets/themes/nord/theme.toml")),
-    (
-        "solarized",
-        include_str!("../../assets/themes/solarized/theme.toml"),
-    ),
+/// Themes by the names of their directories, with their files.
+macro_rules! bundled {
+    ($($id:literal),* $(,)?) => {
+        &[$(($id, include_str!(concat!("../../assets/themes/", $id, "/theme.toml")))),*]
+    };
+}
+
+/// The bundled themes, by id. Kyubi's is first.
+const BUNDLED: &[(&str, &str)] = bundled![
+    "kyubi",
+    "aizome",
+    "catppuccin",
+    "clear-sight",
+    "dracula",
+    "dusk",
+    "gruvbox",
+    "iron-98",
+    "nord",
+    "rose-pine",
+    "solarized",
+    "sumi",
+    "system",
+    "terminal",
+    "tideline",
+    "tokyo-night",
+    "trine",
+    "washi",
 ];
 
 /// How many tokens a scheme has.
@@ -150,6 +163,14 @@ impl<'a> Wish<'a> {
         }
     }
 
+    /// Whether the user chose the colour of `token` in a scheme themselves,
+    /// in their settings or in the theme editor.
+    pub fn sets(&self, kind: SchemeKind, token: Token) -> bool {
+        let sets = |scheme: &Scheme| scheme.colours.contains_key(&token);
+        self.custom.is_some_and(|c| sets(custom_scheme(c, kind)))
+            || self.draft.and_then(|d| d.scheme(kind)).is_some_and(sets)
+    }
+
     /// The theme `id` by itself.
     pub const fn only(id: &'a str) -> Self {
         Self {
@@ -161,9 +182,28 @@ impl<'a> Wish<'a> {
     }
 }
 
+/// The user's own colours of a scheme.
+const fn custom_scheme(custom: &AppearanceCustom, kind: SchemeKind) -> &Scheme {
+    match kind {
+        SchemeKind::Light => &custom.light,
+        SchemeKind::Dark => &custom.dark,
+        SchemeKind::LightHighContrast => &custom.light_high_contrast,
+        SchemeKind::DarkHighContrast => &custom.dark_high_contrast,
+    }
+}
+
+/// The ordinary scheme beside a high-contrast one.
+const fn ordinary(kind: SchemeKind) -> Option<SchemeKind> {
+    match kind {
+        SchemeKind::Light | SchemeKind::Dark => None,
+        SchemeKind::LightHighContrast => Some(SchemeKind::Light),
+        SchemeKind::DarkHighContrast => Some(SchemeKind::Dark),
+    }
+}
+
 /// The scheme of a look.
 pub const fn scheme_of(look: Look) -> SchemeKind {
-    use kyubi_core::appearance::ThemeMode::{Dark, Light};
+    use ThemeMode::{Dark, Light};
     match (look.mode, look.high_contrast) {
         (Light, false) => SchemeKind::Light,
         (Dark, false) => SchemeKind::Dark,
@@ -190,6 +230,12 @@ fn row<'a>(scheme: Option<&'a Scheme>, theme: Option<&'a Theme>) -> Vec<Option<P
         [growth.lightness_band, growth.chroma_band, growth.gap].map(|n| n.map(Paint::Millionths)),
     );
     row
+}
+
+/// The first that is given of each value.
+fn merged<'a>(rows: &[Vec<Option<Paint<'a>>>]) -> Vec<Option<Paint<'a>>> {
+    let rows: Vec<&[Option<Paint<'a>>]> = rows.iter().map(Vec::as_slice).collect();
+    merge_layers(&rows, KEYS)
 }
 
 impl Library {
@@ -262,35 +308,52 @@ impl Library {
 
     /// Kyubi's own theme.
     fn kyubi(&self) -> Option<&Kept> {
-        self.themes.iter().find(|t| !t.own && t.id == KYUBI)
+        self.themes.iter().find(|t| t.is_kyubis())
     }
 
     /// The colours of `look` as `wish` has them, and what is wrong with the
     /// themes it names.
     pub fn colours(&self, wish: &Wish<'_>, look: Look) -> (Colours, Vec<Fault>) {
-        use kyubi_core::appearance::ThemeMode;
         let kind = scheme_of(look);
         let from = match look.mode {
             ThemeMode::Light => wish.from[0],
             ThemeMode::Dark => wish.from[1],
         };
         let order = part_order(&self.entries, from, wish.theme, KYUBI);
-        let custom = wish.custom.map(|c| match kind {
-            SchemeKind::Light => &c.light,
-            SchemeKind::Dark => &c.dark,
-            SchemeKind::LightHighContrast => &c.light_high_contrast,
-            SchemeKind::DarkHighContrast => &c.dark_high_contrast,
-        });
+        let custom = wish.custom.map(|c| custom_scheme(c, kind));
         let themes = order.places.iter().filter_map(|at| self.themes.get(*at));
+        let themes: Vec<&Kept> = themes.collect();
         let draft = wish.draft.and_then(|draft| draft.scheme(kind));
-        let rows: Vec<Vec<Option<Paint<'_>>>> = [row(draft, None), row(custom, None)]
-            .into_iter()
-            .chain(themes.map(|t| row(t.theme.schemes.get(&kind), Some(&t.theme))))
-            .collect();
-        let rows: Vec<&[Option<Paint<'_>>]> = rows.iter().map(Vec::as_slice).collect();
-        let values = merge_layers(&rows, KEYS);
-        let faults = self.faults(wish.theme, from, &order);
-        (self.whole(&values, kind), faults)
+        let made = self.made(&themes, kind, look.mode);
+        // The made scheme lies over Kyubi's own theme and under all others.
+        let (kyubis, others): (Vec<&Kept>, Vec<&Kept>) =
+            themes.into_iter().partition(|t| t.is_kyubis());
+        let mut rows = vec![row(draft, None), row(custom, None)];
+        rows.extend(others.iter().map(|t| t.row(kind)));
+        // Names that have no more than their contrast leave no room to grow
+        // others from them that have it on every ground.
+        let names = |row: &Vec<Option<Paint<'_>>>| matches!(row.get(TOKENS), Some(Some(_)));
+        let grow = made.is_none() || rows.iter().any(names);
+        rows.extend(made.as_ref().map(|scheme| row(Some(scheme), None)));
+        rows.extend(kyubis.iter().map(|t| t.row(kind)));
+        let mut colours = self.whole(&merged(&rows), kind);
+        colours.grow &= grow;
+        (colours, self.faults(wish.theme, from, &order))
+    }
+
+    /// The high-contrast scheme `kind`, made from the whole ordinary one of
+    /// `themes` where one of them other than Kyubi's sets that (D1003).
+    fn made(&self, themes: &[&Kept], kind: SchemeKind, mode: ThemeMode) -> Option<Scheme> {
+        let from = ordinary(kind)?;
+        let sets = |theme: &Kept| {
+            let scheme = theme.theme.schemes.get(&from);
+            scheme.is_some_and(|s| !s.colours.is_empty() || s.identity.is_some())
+        };
+        if !themes.iter().any(|t| !t.is_kyubis() && sets(t)) {
+            return None;
+        }
+        let rows: Vec<_> = themes.iter().map(|t| t.row(from)).collect();
+        Some(stronger(&self.whole(&merged(&rows), from), mode))
     }
 
     /// The settings the themes give (D886), by their keys, each part from
@@ -307,6 +370,7 @@ impl Library {
                 Part::Shape => from.shape.theme(),
                 Part::Fonts => from.fonts.theme(),
                 Part::Icons => from.icons.theme(),
+                Part::Window => from.window.theme(),
             };
             let order = part_order(&self.entries, from, theme, KYUBI);
             let given: Vec<&Given> = Given::of(part).collect();
@@ -466,7 +530,7 @@ impl Library {
 
 /// The look a scheme is for.
 const fn look_of(kind: SchemeKind) -> Look {
-    use kyubi_core::appearance::ThemeMode::{Dark, Light};
+    use ThemeMode::{Dark, Light};
     let (mode, high_contrast) = match kind {
         SchemeKind::Light => (Light, false),
         SchemeKind::Dark => (Dark, false),
@@ -494,6 +558,17 @@ impl Kept {
             mistakes,
             icon_mistakes: Vec::new(),
         }
+    }
+
+    /// A scheme of it as a row of the merge.
+    fn row(&self, kind: SchemeKind) -> Vec<Option<Paint<'_>>> {
+        row(self.theme.schemes.get(&kind), Some(&self.theme))
+    }
+
+    /// Whether it is Kyubi's own theme, and not one of the user's that is
+    /// called so.
+    fn is_kyubis(&self) -> bool {
+        !self.own && self.id == KYUBI
     }
 
     /// The theme with the icons beside its file, those Kyubi has a use for.

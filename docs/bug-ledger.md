@@ -10467,3 +10467,21 @@ found is answered under I or V, which would have come before it.
   `AppearanceFrom::GROUP.metas` now, so a new key is cleared with the
   others.
 - **Fixed by**: this entry's commit.
+
+### B911. 2026-12-26, a hovered arrow stands on the colour of a line
+
+- **Found by**: the audit of component 172, which went through what the
+  views draw on what (its verification-ledger entry).
+- **Where**: `kyubi-ui`'s `workspace/broadcast_view.rs`, the arrow that
+  folds a row, unverified shell.
+- **What goes wrong**: under the pointer the arrow's ground is
+  `divider`, the colour of thin lines, which no rule keeps readable
+  under text. A theme with strong lines hides the arrow.
+- **Since**: the tree of rooms to send to (D132); harmless with the four
+  schemes there were.
+- **Would have caught it first**: a test that draws every view in a
+  theme whose tokens all differ and holds each text to the contrast of
+  the ground it is really drawn on. It does not exist: GPUI's test
+  platform gives quads but no glyphs.
+- **Regression test**: none.
+- **Fixed by**: this entry's commit: the ground is `selection`.

@@ -876,6 +876,17 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.from.window": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+      "title": "Window from",
+      "description": "The theme whose window effect, grain and use of the system's accent\ncolour are used where you set none. Empty for the chosen theme's.",
+      "markdownDescription": "The theme whose window effect, grain and use of the system's accent\ncolour are used where you set none. Empty for the chosen theme's.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.icon_stroke": {
       "type": "integer",
       "minimum": 50,
@@ -1380,6 +1391,78 @@ expression: s
       "description": "The theme Kyubi is drawn in: one that comes with Kyubi, or one of\nyour own, by the name of its folder under themes.",
       "markdownDescription": "The theme Kyubi is drawn in: one that comes with Kyubi, or one of\nyour own, by the name of its folder under `themes`.",
       "default": "kyubi",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.effect": {
+      "description": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+      "type": "string",
+      "enum": [
+        "solid",
+        "wallpaper",
+        "blur",
+        "glass"
+      ],
+      "enumDescriptions": [
+        "Nothing.",
+        "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
+        "What is behind the window, blurred, where the system can do it.",
+        "The system's own glass, which is the blur until Kyubi can draw it."
+      ],
+      "markdownEnumDescriptions": [
+        "Nothing.",
+        "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
+        "What is behind the window, blurred, where the system can do it.",
+        "The system's own glass, which is the blur until Kyubi can draw it."
+      ],
+      "title": "See-through window",
+      "markdownDescription": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+      "default": "solid",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.grain": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20,
+      "title": "Grain",
+      "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+      "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+      "default": 0,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.keep_readable": {
+      "type": "boolean",
+      "title": "Keep text readable",
+      "description": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+      "markdownDescription": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.opacity": {
+      "type": "integer",
+      "minimum": 30,
+      "maximum": 100,
+      "title": "Opacity",
+      "description": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+      "markdownDescription": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+      "default": 80,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.system_accent": {
+      "type": "boolean",
+      "title": "Use the system's accent colour",
+      "description": "Whether the accent, links and the focus ring take the colour you chose\nin the system's settings, made readable.",
+      "markdownDescription": "Whether the accent, links and the focus ring take the colour you chose\nin the system's settings, made readable.",
+      "default": false,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -3609,6 +3692,17 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "from.window": {
+          "type": "string",
+          "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+          "title": "Window from",
+          "description": "The theme whose window effect, grain and use of the system's accent\ncolour are used where you set none. Empty for the chosen theme's.",
+          "markdownDescription": "The theme whose window effect, grain and use of the system's accent\ncolour are used where you set none. Empty for the chosen theme's.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "icon_stroke": {
           "type": "integer",
           "minimum": 50,
@@ -4113,6 +4207,78 @@ expression: s
           "description": "The theme Kyubi is drawn in: one that comes with Kyubi, or one of\nyour own, by the name of its folder under themes.",
           "markdownDescription": "The theme Kyubi is drawn in: one that comes with Kyubi, or one of\nyour own, by the name of its folder under `themes`.",
           "default": "kyubi",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.effect": {
+          "description": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+          "type": "string",
+          "enum": [
+            "solid",
+            "wallpaper",
+            "blur",
+            "glass"
+          ],
+          "enumDescriptions": [
+            "Nothing.",
+            "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
+            "What is behind the window, blurred, where the system can do it.",
+            "The system's own glass, which is the blur until Kyubi can draw it."
+          ],
+          "markdownEnumDescriptions": [
+            "Nothing.",
+            "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
+            "What is behind the window, blurred, where the system can do it.",
+            "The system's own glass, which is the blur until Kyubi can draw it."
+          ],
+          "title": "See-through window",
+          "markdownDescription": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+          "default": "solid",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.grain": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20,
+          "title": "Grain",
+          "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+          "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+          "default": 0,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.keep_readable": {
+          "type": "boolean",
+          "title": "Keep text readable",
+          "description": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+          "markdownDescription": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.opacity": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 100,
+          "title": "Opacity",
+          "description": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+          "markdownDescription": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+          "default": 80,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.system_accent": {
+          "type": "boolean",
+          "title": "Use the system's accent colour",
+          "description": "Whether the accent, links and the focus ring take the colour you chose\nin the system's settings, made readable.",
+          "markdownDescription": "Whether the accent, links and the focus ring take the colour you chose\nin the system's settings, made readable.",
+          "default": false,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -4834,6 +5000,17 @@ expression: s
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
+            },
+            "window": {
+              "type": "string",
+              "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+              "title": "Window from",
+              "description": "The theme whose window effect, grain and use of the system's accent\ncolour are used where you set none. Empty for the chosen theme's.",
+              "markdownDescription": "The theme whose window effect, grain and use of the system's accent\ncolour are used where you set none. Empty for the chosen theme's.",
+              "default": "",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
             }
           },
           "additionalProperties": false
@@ -5309,6 +5486,84 @@ expression: s
               "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
               "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
               "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        },
+        "window": {
+          "type": "object",
+          "properties": {
+            "effect": {
+              "description": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+              "type": "string",
+              "enum": [
+                "solid",
+                "wallpaper",
+                "blur",
+                "glass"
+              ],
+              "enumDescriptions": [
+                "Nothing.",
+                "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
+                "What is behind the window, blurred, where the system can do it.",
+                "The system's own glass, which is the blur until Kyubi can draw it."
+              ],
+              "markdownEnumDescriptions": [
+                "Nothing.",
+                "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
+                "What is behind the window, blurred, where the system can do it.",
+                "The system's own glass, which is the blur until Kyubi can draw it."
+              ],
+              "title": "See-through window",
+              "markdownDescription": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+              "default": "solid",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "grain": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20,
+              "title": "Grain",
+              "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+              "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+              "default": 0,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "keep_readable": {
+              "type": "boolean",
+              "title": "Keep text readable",
+              "description": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+              "markdownDescription": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "opacity": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 100,
+              "title": "Opacity",
+              "description": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+              "markdownDescription": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+              "default": 80,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "system_accent": {
+              "type": "boolean",
+              "title": "Use the system's accent colour",
+              "description": "Whether the accent, links and the focus ring take the colour you chose\nin the system's settings, made readable.",
+              "markdownDescription": "Whether the accent, links and the focus ring take the colour you chose\nin the system's settings, made readable.",
+              "default": false,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
