@@ -2623,19 +2623,15 @@ expression: schema
             ]
           },
           {
-            "description": "The inbox (D430, D433): the unread messages of every account of the\nwindow that would have notified, under their rooms, and the\ninvitations.",
+            "description": "The inbox (D430): the unread rooms of every account of\nthe window, each with the messages that notified, and the\ninvitations.",
             "type": "object",
             "properties": {
               "kind": {
                 "type": "string",
                 "const": "inbox"
               },
-              "tab": {
-                "description": "The tab shown (D437): `notifications` or `invites`.",
-                "type": "string"
-              },
               "filter": {
-                "description": "Which messages the first tab lists: `all`, `mentions`, `direct`\nor `threads`.",
+                "description": "`all`, `mentions`, `direct`, `threads` or `invites`.",
                 "type": "string"
               },
               "show_read": {
@@ -2643,19 +2639,7 @@ expression: schema
                 "type": "boolean"
               },
               "waiting": {
-                "description": "How many messages and invitations wait, whatever the tab and the\nfilter.",
-                "type": "integer",
-                "format": "uint",
-                "minimum": 0
-              },
-              "invites": {
-                "description": "How many of them are invitations.",
-                "type": "integer",
-                "format": "uint",
-                "minimum": 0
-              },
-              "to_look": {
-                "description": "How many rooms are still to be looked through for older unread\nmessages (D434).",
+                "description": "How many rooms and invitations wait, whatever the filter.",
                 "type": "integer",
                 "format": "uint",
                 "minimum": 0
@@ -2684,27 +2668,13 @@ expression: schema
                 ],
                 "format": "uint",
                 "minimum": 0
-              },
-              "leaving": {
-                "description": "The question about an invitation, where one is open.",
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/LeavingSnapshot"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
               }
             },
             "required": [
               "kind",
-              "tab",
               "filter",
               "show_read",
               "waiting",
-              "invites",
-              "to_look",
               "rows"
             ]
           },
@@ -5448,7 +5418,7 @@ expression: schema
         "type": "object",
         "properties": {
           "kind": {
-            "description": "`room`, `invitation`, `message`, `more` or `older`.",
+            "description": "`room`, `invitation` or `message`.",
             "type": "string"
           },
           "account": {
@@ -5480,7 +5450,7 @@ expression: schema
             ]
           },
           "unread": {
-            "description": "A room's unread messages, or how many more a row would show.",
+            "description": "A room's unread messages.",
             "type": "integer",
             "format": "uint64",
             "minimum": 0

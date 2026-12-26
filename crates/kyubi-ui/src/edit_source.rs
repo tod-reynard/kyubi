@@ -496,9 +496,7 @@ impl Shape {
             Kind::Code { .. } => Self::Code,
             Kind::Superscript => Self::Other(false, "sup".to_owned()),
             Kind::Subscript => Self::Small,
-            Kind::Link { href } | Kind::MatrixLink { href } | Kind::AppLink { href } => {
-                Self::Link(href.clone())
-            }
+            Kind::Link { href } | Kind::MatrixLink { href } => Self::Link(href.clone()),
             Kind::Colour { colour } => Self::Other(
                 false,
                 format!("colour {} {} {}", colour.red, colour.green, colour.blue),

@@ -17,8 +17,6 @@ mod account_state;
 mod actor_timelines;
 #[path = "../adding.rs"]
 mod adding;
-#[path = "../app_links.rs"]
-mod app_links;
 #[path = "../attachments.rs"]
 mod attachments;
 #[path = "../avatars.rs"]
@@ -69,8 +67,6 @@ mod links;
 mod log_events;
 #[path = "../long_messages.rs"]
 mod long_messages;
-#[path = "../looks.rs"]
-mod looks;
 #[path = "../mark_read.rs"]
 mod mark_read;
 #[path = "../matrix_to.rs"]

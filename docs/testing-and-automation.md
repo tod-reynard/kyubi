@@ -3928,8 +3928,8 @@ frozen spec aside.
    of its branch that still waits keeps that one's place in the line.
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist, with a commit on top for each other
-   request that waits and merges, the oldest first, twelve at most
-   ([D335](architecture.md#decision-records)). The branch is the lock:
+   request that waits and merges, the oldest first, six features at most
+   ([D220](architecture.md#decision-records)). The branch is the lock:
    while a run without this feature holds it, the script waits, then
    starts again at 1 from the new master. Meanwhile it already merges
    what would follow that run, since a dozen requests take minutes to

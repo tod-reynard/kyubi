@@ -1065,9 +1065,7 @@ impl Flat {
     }
 }
 
-/// Whether the sanitizer keeps a link to `url`, and other clients do. They
-/// may drop the target of an app link (D710), whose scheme the specification
-/// does not list, so one is sent as the text it was typed as.
+/// Whether the sanitizer keeps a link to `url`.
 fn target_kept(url: &str) -> bool {
     let tokens = [
         HtmlToken::Open {
@@ -1076,10 +1074,7 @@ fn target_kept(url: &str) -> bool {
         },
         HtmlToken::Close,
     ];
-    matches!(
-        kept(&tokens).tokens().first(),
-        Some(RichToken::Open { kind, .. }) if !matches!(kind, Kind::AppLink { .. })
-    )
+    matches!(kept(&tokens).tokens().first(), Some(RichToken::Open { .. }))
 }
 
 /// Whether a link or an image goes out as a link. `<http::Error>` is a path
@@ -1225,7 +1220,7 @@ fn tag(kind: &Kind) -> &'static str {
         Kind::Code { .. } => "code",
         Kind::Superscript => "sup",
         Kind::Subscript => "sub",
-        Kind::Link { .. } | Kind::MatrixLink { .. } | Kind::AppLink { .. } => "a",
+        Kind::Link { .. } | Kind::MatrixLink { .. } => "a",
         Kind::Colour { .. } | Kind::Spoiler { .. } => "span",
     }
 }
@@ -1253,7 +1248,7 @@ fn html(input: &[HtmlToken], rich: &RichText) -> String {
                         escape(&mut out, language);
                         out.push('"');
                     }
-                    Kind::Link { href } | Kind::MatrixLink { href } | Kind::AppLink { href } => {
+                    Kind::Link { href } | Kind::MatrixLink { href } => {
                         out.push_str(" href=\"");
                         escape(&mut out, href);
                         out.push('"');
@@ -1382,11 +1377,7 @@ fn plain_text(input: &[HtmlToken], rich: &RichText, mentions: &BTreeSet<usize>) 
                     lists.pop();
                     out.block();
                 }
-                Some((
-                    Kind::Link { href } | Kind::MatrixLink { href } | Kind::AppLink { href },
-                    start,
-                    false,
-                )) => {
+                Some((Kind::Link { href } | Kind::MatrixLink { href }, start, false)) => {
                     let named = out.text.get(start..).unwrap_or_default().trim();
                     if !href.ends_with(named) || named.is_empty() {
                         out.text(&format!(" ({href})"));

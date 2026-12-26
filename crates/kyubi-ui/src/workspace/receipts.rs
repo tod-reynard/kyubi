@@ -47,7 +47,7 @@ use kyubi_core::layout::AcctRef;
 use kyubi_core::send::{FocusFacts, PanelContext, ReceiptPermit, ReceiptWatch, TypingStop};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::receipts::ReceiptCommand;
-use kyubi_matrix::account::rows::{RoomKey, RowKey};
+use kyubi_matrix::account::rows::RowKey;
 
 use super::{PanelKind, Workspace};
 
@@ -62,9 +62,6 @@ pub(super) struct ReceiptsUi {
     watch: ReceiptWatch,
     /// The panel whose draft changed since the last evaluation.
     typed: Option<u64>,
-    /// The (account, room)s that send no automatic receipt now, once for
-    /// each reason: the user is on the way to a message further back (D435).
-    held: Vec<(usize, RoomKey)>,
 }
 
 impl ReceiptsUi {
@@ -84,7 +81,6 @@ impl Default for ReceiptsUi {
             activation: None,
             watch: ReceiptWatch::idle(),
             typed: None,
-            held: Vec::new(),
         }
     }
 }
@@ -127,20 +123,6 @@ fn account_of(permit: &ReceiptPermit) -> Option<usize> {
 }
 
 impl Workspace {
-    /// Sends no automatic read receipt in (`account`, `room`) until each
-    /// hold is released.
-    pub(super) fn hold_receipt(&mut self, account: usize, room: RoomKey) {
-        self.receipts.held.push((account, room));
-    }
-
-    /// Releases one hold. The next frame asks the core again.
-    pub(super) fn release_receipt(&mut self, account: usize, room: RoomKey) {
-        let mut held = self.receipts.held.iter();
-        if let Some(at) = held.position(|held| *held == (account, room)) {
-            self.receipts.held.swap_remove(at);
-        }
-    }
-
     /// The focused panel's context, if it shows one room through one
     /// account: a timeline (the main timeline) or a thread panel.
     pub(super) fn focused_context(&self) -> Option<Focused> {
@@ -181,9 +163,7 @@ impl Workspace {
             context,
             composer,
             newest,
-            // The newest row is no news while the user is on the way to
-            // another.
-            at_tail: at_tail && !self.receipts.held.contains(&(account, room)),
+            at_tail,
         })
     }
 

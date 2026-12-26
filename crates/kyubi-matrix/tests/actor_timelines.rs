@@ -29,7 +29,7 @@ use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::image_packs::ImagePack;
 use kyubi_matrix::account::levels::Levels;
-use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkedEvent, Reach};
+use kyubi_matrix::account::links::{LinkCommand, LinkError};
 use kyubi_matrix::account::mentions::{DraftText, ReadAs};
 use kyubi_matrix::account::notify::{ProfileIds, ThreadsActive};
 use kyubi_matrix::account::quiet::{Parts, Quiet};
@@ -47,7 +47,7 @@ use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
 use kyubi_media::Prepared;
 use matrix_sdk::authentication::matrix::MatrixSession;
-use matrix_sdk::ruma::{EventId, RoomId, event_id, mxc_uri, owned_device_id, room_id, user_id};
+use matrix_sdk::ruma::{event_id, mxc_uri, owned_device_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
 use matrix_sdk::test_utils::wiremock::matchers::path_regex;
 use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
@@ -417,8 +417,7 @@ impl Account {
             return;
         }
         if resets_list(&diffs) {
-            // Changes to the rows before may come ahead of the reset.
-            let mut fresh = self.rows.clone();
+            let mut fresh = Vector::new();
             for diff in diffs.iter().cloned() {
                 diff.apply(&mut fresh);
             }
@@ -757,63 +756,6 @@ async fn a_rebuilt_timeline_reads_the_store_and_asks_the_homeserver_nothing() {
     account.stop().await;
 }
 
-/// Bug B377: a live timeline can hold more rows than it has handed to the
-/// UI, as after a sync of many messages. A message among those is no row the
-/// UI could go to, so it is not said to be there until the pages before it
-/// have come, from the store.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_message_is_reached_only_once_its_row_is_here() {
-    const HISTORY: u64 = 200;
-    const SYNCED: u64 = 150;
-    const WANTED: u64 = 80;
-    let ids = ProfileIds::default();
-    let options = Options {
-        notify: Some(ids.clone()),
-        ..Options::default()
-    };
-    let mut account = Account::start_with("reach", HISTORY, SYNCED, options).await;
-    account.open(TimelineClaims::none()).await;
-    account.settle().await;
-    // Another claim set builds the timeline anew, over what the event cache
-    // has read by now: all of it, of which the UI is given the newest.
-    account.open(TimelineClaims::none()).await;
-    account.settle().await;
-    assert!(!account.shown().contains(&WANTED), "it is not here yet");
-    let asked = account.messages_requests().await;
-
-    let name = |n: u64| EventId::parse(format!("$m{n}:hs.test")).expect("an event ID");
-    let room = RoomId::parse(ROOM).expect("a room ID");
-    let event = ids.event(&room, &name(WANTED));
-    let (done, answer) = oneshot::channel();
-    account.command(Command::Links(LinkCommand::Locate {
-        room: account.room,
-        event,
-        done,
-    }));
-    let found = account.answer(answer).await;
-    assert!(
-        matches!(found, Some(LinkedEvent::NotLoaded(_))),
-        "{found:?}"
-    );
-
-    let (done, answer) = oneshot::channel();
-    account.command(Command::Reach(Reach {
-        room: account.room,
-        thread: None,
-        event,
-        done,
-    }));
-    let found = account.answer(answer).await;
-    let Some(LinkedEvent::Row(row)) = found else {
-        panic!("the message is reached: {found:?}");
-    };
-    account.settle().await;
-    let here = account.rows.iter().find(|held| held.key == row);
-    assert_eq!(here.and_then(number), Some(WANTED));
-    assert_eq!(account.messages_requests().await, asked, "from the store");
-    account.stop().await;
-}
-
 /// D136: `Command::FetchSentEvent` asks the account's homeserver for the
 /// event of the row it names, in the open timeline's room, and answers
 /// with the server's JSON; a room whose timeline is not open, or a row the
@@ -1047,6 +989,9 @@ async fn every_send_goes_out_as_markdown() {
 /// thread whose panel is closed is refused and gets nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
+    use kyubi_matrix::account::mentions::{DraftMention, MentionTo};
+    use kyubi_matrix::account::rows::UserKey;
+
     let mut account = Account::start("broadcast", 3, 3).await;
     account
         .server
@@ -1126,7 +1071,38 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
     let (done, sent) = oneshot::channel();
     account.command(send_text(None, typed, done));
     account.answer(sent).await.expect("the server has it");
-    let sent: Vec<Value> = account
+    // Whom a message mentions by this account's keys becomes links, which
+    // any account can send (D236); a custom emoji becomes its name (D512).
+    let sender = account.rows.iter().find_map(|r| r.sender).expect("a key");
+    let mention = |range, to| DraftMention { range, to };
+    let draft = DraftText {
+        mentions: vec![
+            mention(4..10, MentionTo::User(sender)),
+            mention(11..18, MentionTo::Room(room)),
+            mention(19..24, MentionTo::Everyone),
+            mention(25..31, MentionTo::Emoji("mxc://hs.test/wave".to_owned())),
+            mention(32..36, MentionTo::User(UserKey(u64::MAX))),
+        ],
+        ..DraftText::from("ask @Carol #garden @room :wave: @Bob")
+    };
+    assert!(draft.has_keys() && draft.calls_room());
+    assert_eq!(draft.people(), 2);
+    let (done, carried) = oneshot::channel();
+    let asked = BroadcastCommand::Carry { draft, done };
+    account.command(Command::Broadcast(asked));
+    let carried = account.answer(carried).await;
+    assert!(!carried.has_keys() && carried.calls_room());
+    assert_eq!(carried.people(), 1);
+    // Neither the emoji nor a key the account does not know.
+    assert!(
+        carried.mentions[3..]
+            .iter()
+            .all(|m| m.to == MentionTo::Nobody)
+    );
+    let (done, sent) = oneshot::channel();
+    account.command(send_text(None, carried, done));
+    account.answer(sent).await.expect("the server has it");
+    let mut sent: Vec<Value> = account
         .server
         .server()
         .received_requests()
@@ -1136,7 +1112,22 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
         .filter(|r| r.url.path().contains("/send/m.room.message/"))
         .filter_map(|r| serde_json::from_slice(&r.body).ok())
         .collect();
-    assert_eq!(sent.len(), 3, "{sent:?}");
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    let calls = sent.pop().expect("the last");
+    assert_eq!(calls["body"], "ask @Carol #garden @room :wave: @Bob");
+    assert_eq!(calls["m.mentions"]["room"], true);
+    let people = calls["m.mentions"]["user_ids"].as_array().expect("people");
+    assert_eq!(people.len(), 1, "{calls}");
+    let person = people[0].as_str().expect("a user ID");
+    let html = calls["formatted_body"].as_str().expect("HTML");
+    assert!(
+        html.contains(&format!(
+            "<a href=\"https://matrix.to/#/{person}\">@Carol</a>"
+        )),
+        "{html}"
+    );
+    assert!(html.contains(">#garden</a>"), "{html}");
+    assert!(html.contains(":wave:") && !html.contains("mxc:"), "{html}");
     assert!(sent.iter().all(|c| c["body"] == "**hello**"), "{sent:?}");
     let formatted = |at: usize| sent[at].get("formatted_body").is_some();
     assert_eq!([0, 1, 2].map(formatted), [true, true, false]);

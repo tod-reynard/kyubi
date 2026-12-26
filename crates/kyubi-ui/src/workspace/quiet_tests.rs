@@ -293,11 +293,9 @@ fn arrives_for(
         event: named(event),
         at: 0,
         root: None,
-        read: false,
         sender: 500,
         encrypted: false,
         push_notify: true,
-        loud: false,
         push_highlight: false,
         thread: None,
         sender_name: "a sender".to_owned(),
@@ -1040,7 +1038,7 @@ fn a_level_is_set_at_once(cx: &mut TestAppContext) {
     run(cx, actions::SetLevel { level, space: true });
     assert_eq!(levels_told(&told), [(SPACE, Some(json!("all")))]);
     // The room selected in the inbox, whose menu offers the same.
-    arrives(&workspace, 40, NO_HOURS, cx);
+    workspace.update(cx, |ws, _| ws.inbox_is_stale());
     run(cx, crate::notify::actions::OpenInbox);
     let level = actions::LevelArg::Quiet;
     let space = false;

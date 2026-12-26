@@ -298,14 +298,6 @@ impl Workspace {
             line.is_some_and(|line| self.inbox_marks(line)),
             &["notifications::MarkRead"],
         );
-        needs(
-            line.is_some_and(|line| self.inbox_has_more(line)),
-            &["notifications::ShowMore"],
-        );
-        needs(
-            line.is_some_and(|line| self.inbox_has_older(line)),
-            &["notifications::LookFurther"],
-        );
         needs(self.inbox.can_mark(), &["notifications::MarkAllRead"]);
         needs(
             self.privacy_can_act(),
@@ -474,6 +466,11 @@ impl Workspace {
         needs(warned, &["media::HideWarning"]);
         needs(tells, &["media::TellSender"]);
         needs(self.has_exposed(), &["media::ShowExposed"]);
+        needs(
+            self.photos_account().is_some(),
+            &["media::CheckOlderPhotos"],
+        );
+        needs(self.checks_photos(), &["media::StopCheckingPhotos"]);
         needs(self.offers_forward(), &["timeline::Forward"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);

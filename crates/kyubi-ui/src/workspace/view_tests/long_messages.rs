@@ -18,7 +18,7 @@ use gpui::{
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::{OpenKind, PanelId};
 use kyubi_core::long_message::Choice;
-use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph};
+use kyubi_core::settings::SpaceGraph;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
 use kyubi_matrix::account::long_messages::{AsFile, Goes, LongMessage, Loses, SEND_AS_FILE};
 use kyubi_matrix::account::mentions::DraftText;
@@ -30,7 +30,7 @@ use kyubi_settings::edit::EditOp;
 use kyubi_settings::read::Section;
 use kyubi_settings::rooms::RoomsText;
 use kyubi_settings::schema::FileFormat;
-use kyubi_settings::store::{AccountInfo, FileId, Options, Place, Settings};
+use kyubi_settings::store::{AccountInfo, FileId, Options, Place, Settings, no_room_facts};
 use kyubi_settings::write::{Edit, Target};
 use serde_json::{Value, json};
 
@@ -276,15 +276,8 @@ impl<'a> Home<'a> {
         let acct = self.acct.to_string();
         self.cx.update(|_, cx| match command {
             Command::ReportRoomSettings { room, done } => {
-                let facts = Facts {
-                    direct: false,
-                    encrypted: true,
-                    join_rule: JoinRule::Invite,
-                    membership: Membership::Join,
-                    low_priority: false,
-                    favourite: false,
-                    thread: false,
-                };
+                let mut facts = no_room_facts();
+                facts.encrypted = true;
                 let graph = &SpaceGraph { rooms: Vec::new() };
                 let place = Place::Room {
                     id: ROOM,

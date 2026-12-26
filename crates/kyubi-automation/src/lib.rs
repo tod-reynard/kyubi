@@ -2385,12 +2385,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             selected: *selected,
         },
         ModelSnap::Inbox(inbox) => PanelModel::Inbox {
-            tab: inbox.tab.to_owned(),
             filter: inbox.filter.to_owned(),
             show_read: inbox.show_read,
             waiting: inbox.waiting,
-            invites: inbox.invites,
-            to_look: inbox.to_look,
             rows: inbox
                 .rows
                 .iter()
@@ -2409,10 +2406,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .collect(),
             selected: inbox.selected,
             asking: inbox.asking,
-            leaving: inbox
-                .leaving
-                .as_deref()
-                .map(|q| Box::new(leaving_snapshot(q))),
         },
         ModelSnap::Privacy(privacy) => PanelModel::Privacy {
             severity: privacy.severity.to_owned(),

@@ -1282,21 +1282,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::room_commands_actions as rooms;
         const ASKING: &str = "LeavingRoom && !Input";
         const ROOMS: &str = "RoomsQuestion && !Input";
-        // The inbox's tab of invitations (D437).
-        const INVITES: &str = "Invites && !Input";
-        rows.extend([
-            bare("a", room::AcceptInvitation, INVITES),
-            all("secondary-enter", room::AcceptInvitation, INVITES),
-            bare("d", room::DeclineInvitation, INVITES),
-            all("secondary-backspace", room::DeclineInvitation, INVITES),
-            bare("shift-d", room::DeclineWithReason, INVITES),
-            all(
-                "secondary-shift-backspace",
-                room::DeclineWithReason,
-                INVITES,
-            ),
-        ]);
-        rows.extend([NAV, PAGE, INVITES].into_iter().flat_map(|at| {
+        rows.extend([NAV, PAGE].into_iter().flat_map(|at| {
             [
                 vim("space i a", room::AcceptInvitation, at),
                 vim("space i d", room::DeclineInvitation, at),
@@ -1722,8 +1708,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("e", settings_editor::Edit, SET_ROWS),
         bare("x", settings_editor::Reset, SET_ROWS),
         all("delete", settings_editor::Reset, SET_ROWS),
-        bare("shift-y", settings_editor::CopyLink, SET_ROWS),
-        all("secondary-c", settings_editor::CopyLink, SET_ROWS),
         bare("/", settings_editor::FocusSearch, SET_ROWS),
         all("secondary-f", settings_editor::FocusSearch, SET_ROWS),
         all("escape", settings_editor::ClearSearch, SET_ROWS),
@@ -1749,6 +1733,17 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             vim(
                 "space n f",
                 crate::workspace::file_facts_actions::ShowExposed::default(),
+                WS,
+            ),
+            // Their older photos (D584).
+            vim(
+                "space n p",
+                crate::workspace::file_facts_actions::CheckOlderPhotos::default(),
+                WS,
+            ),
+            vim(
+                "space n shift-p",
+                crate::workspace::file_facts_actions::StopCheckingPhotos::default(),
                 WS,
             ),
             bare("j", inbox::SelectNext, IN),
@@ -1778,13 +1773,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             ),
             bare("shift-r", inbox::MarkRead::default(), IN),
             bare("shift-a", inbox::MarkAllRead, IN),
-            bare("]", inbox::NextTab, IN),
-            bare("[", inbox::PrevTab, IN),
-            bare("}", inbox::NextFilter, IN),
-            bare("{", inbox::PrevFilter, IN),
+            bare("]", inbox::NextFilter, IN),
+            bare("[", inbox::PrevFilter, IN),
             bare("r", inbox::ToggleRead, IN),
-            bare("e", inbox::ShowMore::default(), IN),
-            bare("o", inbox::LookFurther::default(), IN),
             all("enter", inbox::ConfirmMarkAll, ASKING),
             all("escape", inbox::CancelMarkAll, ASKING),
         ]);

@@ -75,11 +75,11 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, `taskbar`, `app_link`, plus `trusted`. The
-names for components 8 to 18 are **proposed**. A new decision gets its
-own module, or a fold into an existing one as verification.md proposes,
-never a helper in the shell crate that needed it. Kept sends (component
-99) are `send_queue`'s. Message edits and forwarding (component 93) are
+`account_edit`, `reactions`, `taskbar`, plus `trusted`. The names for
+components 8 to 18 are **proposed**. A new decision gets its own module,
+or a fold into an existing one as verification.md proposes, never a
+helper in the shell crate that needed it. Kept sends (component 99) are
+`send_queue`'s. Message edits and forwarding (component 93) are
 `message_edit`'s, completion (component 108) is `completion`'s, and a
 broadcast's message in its room's send queue (component 91) is
 `broadcast_queue`'s. What a file gives away (component 125) is
@@ -271,7 +271,6 @@ From
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`KB-`** is the prefix of key badges (component 154).
 - **`VI-`** is the prefix of Vim keys (component 123).
-- **`KL-`** is the prefix of app links, in `app_link` (component 141).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **`TF-`** is the prefix of text files (component 124).
@@ -1790,6 +1789,10 @@ that every other statement named. What that means in kyubi:
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
 it, and MX-9, which kind a tag is.
+
+MX-12 and MX-14 of component 125 are on it as well: what a check that
+the user starts may download, whether a download for a look alone may
+start, and what is kept of one that has ended.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.

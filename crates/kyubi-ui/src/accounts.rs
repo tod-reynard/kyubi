@@ -658,8 +658,6 @@ pub struct AccountModel {
     /// How much each joined room notifies (D500), as the account reported it
     /// last.
     pub levels: HashMap<RoomKey, RoomLevel>,
-    /// Whether the account is muted by its own level (D504).
-    pub muted_by_level: bool,
     /// The homeserver it was added on, for the automation endpoint's
     /// fixture-session check.
     pub homeserver: String,
@@ -769,7 +767,6 @@ impl AccountModel {
                     .collect();
             }
             AccountEvent::Levels(levels) => self.levels = levels.into_iter().collect(),
-            AccountEvent::AccountMuted(muted) => self.muted_by_level = muted,
             AccountEvent::Profile(profile) => self.own_profile = Some(profile),
             AccountEvent::TabRooms { tab, diffs } => {
                 // Every batch applies, so the mirror stays in step with the
@@ -851,6 +848,7 @@ impl AccountModel {
             | AccountEvent::TextPreview { .. }
             // What a file holds too (`workspace/file_facts.rs`).
             | AccountEvent::FileFacts { .. }
+            | AccountEvent::OlderPhotos(_)
             // And a room's image packs too (`workspace/custom_emoji.rs`).
             | AccountEvent::ImagePacks { .. }
             // And why an account was not started to the status line.
@@ -862,9 +860,6 @@ impl AccountModel {
             | AccountEvent::ReadUpTo { .. }
             | AccountEvent::Deleted(_)
             | AccountEvent::Activity(_)
-            // And what waited there before the start.
-            | AccountEvent::Unread(_)
-            | AccountEvent::Looks(_)
             // And the account's timed mutes too (`workspace/quiet.rs`).
             | AccountEvent::Mutes(_)
             | AccountEvent::ServiceStatus { .. } => {}

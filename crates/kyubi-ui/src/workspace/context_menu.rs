@@ -513,12 +513,10 @@ impl Workspace {
     /// The inbox's selected row.
     fn selected_in_inbox(&self) -> Option<Subject> {
         Some(match self.inbox_line()? {
-            Line::Room { at, .. } | Line::More { at, .. } | Line::Older { at, .. } => {
-                Subject::Inbox {
-                    room: self.interned_context(at.0, at.1),
-                    message: None,
-                }
-            }
+            Line::Room { at, .. } => Subject::Inbox {
+                room: self.interned_context(at.0, at.1),
+                message: None,
+            },
             Line::Note { event, .. } => Subject::Inbox {
                 room: None,
                 message: Some(event),
@@ -599,7 +597,7 @@ impl Workspace {
             Subject::Inbox { room, message } => {
                 self.focus_view(ViewKind::Notifications, window, cx);
                 if self.status.is_none() {
-                    self.select_inbox_row(*room, *message, None, cx);
+                    self.select_inbox_row(*room, *message, cx);
                 }
             }
             Subject::Composer { panel } => {
@@ -1094,7 +1092,7 @@ impl Workspace {
     fn inbox_items(&self, items: &mut Items, room: Option<u64>, message: Option<u64>) {
         use crate::notify::actions::{MarkRead, SplitArg, SplitSelected, WriteSelected};
         let Some(line) = self
-            .inbox_place(room, message, None)
+            .inbox_place(room, message)
             .and_then(|at| self.inbox.lines.get(at).copied())
         else {
             return;
@@ -1107,11 +1105,9 @@ impl Workspace {
             items.line();
             items.on_chosen("mark_read", "Mark the room read", MarkRead::default());
         }
-        items.line();
-        let (account, room) = line.place();
-        if line.is_invitation() {
-            self.membership_items(items, account, room);
-        } else {
+        if !line.is_invitation() {
+            items.line();
+            let (account, room) = line.place();
             self.quiet_items(items, account, room);
         }
     }

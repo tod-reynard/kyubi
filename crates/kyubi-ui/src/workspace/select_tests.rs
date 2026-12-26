@@ -72,7 +72,6 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             navigator: kyubi_settings::groups::Navigator::default(),
             space_orders: std::collections::HashMap::new(),
             levels: std::collections::HashMap::new(),
-            muted_by_level: false,
             homeserver: "https://hs.invalid".to_owned(),
             state: kyubi_matrix::account::actor::AccountState::Syncing,
             rooms: eyeball_im::Vector::new(),

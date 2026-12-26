@@ -159,7 +159,6 @@ pub(crate) mod key_tip;
 pub(crate) use key_tip::plain_tip;
 mod keys_mark;
 pub(crate) mod labels;
-mod landing;
 mod layout_list;
 #[cfg(test)]
 mod layout_swap_tests;
@@ -513,8 +512,6 @@ pub struct Workspace {
     list_keys: Option<u64>,
     /// How many frames `render` has drawn (`frames`).
     frames: u64,
-    /// What the pointer is over in a message's text.
-    named_under: Option<rich_rows::NamedUnder>,
     /// How far each text of a row's head is moved down to share one
     /// baseline, measured in `render` (D125).
     head_baseline: head_line::HeadBaseline,
@@ -753,7 +750,6 @@ pub struct Workspace {
     notifier: notifier::Notifier,
     /// The inbox (`inbox.rs`, D430).
     inbox: inbox::InboxUi,
-    landing: landing::LandingUi,
     /// The privacy dashboard (`privacy.rs`, D590).
     privacy: privacy::PrivacyUi,
     /// The window, which a notification's tag names.
@@ -870,7 +866,6 @@ impl Workspace {
             focus_handles: HashMap::new(),
             list_keys: None,
             frames: 0,
-            named_under: None,
             head_baseline: head_line::HeadBaseline::default(),
             mode: ThemeMode::Light,
             tokens: Tokens::for_look(ThemeMode::Light),
@@ -981,7 +976,6 @@ impl Workspace {
             readers: reading::ReadersUi::default(),
             notifier: notifier::Notifier::default(),
             inbox: inbox::InboxUi::default(),
-            landing: landing::LandingUi::default(),
             privacy: privacy::PrivacyUi::new(cx),
             window: window.window_handle().window_id(),
             session,
@@ -1530,7 +1524,6 @@ impl Workspace {
             navigator: kyubi_settings::groups::Navigator::default(),
             space_orders: HashMap::new(),
             levels: HashMap::new(),
-            muted_by_level: false,
             homeserver: start.homeserver,
             state: start.state,
             rooms: eyeball_im::Vector::new(),
@@ -3042,9 +3035,7 @@ impl Workspace {
                     .collect(),
             }),
             PanelKind::View(ViewKind::Log) => self.log_model(panel.raw(), cx),
-            PanelKind::View(ViewKind::Notifications) => {
-                Some(ModelSnap::Inbox(self.inbox_snap(panel.raw(), cx)))
-            }
+            PanelKind::View(ViewKind::Notifications) => Some(ModelSnap::Inbox(self.inbox_snap())),
             PanelKind::View(ViewKind::PrivacyDashboard) => {
                 Some(ModelSnap::Privacy(self.privacy_snap()))
             }
@@ -3278,11 +3269,6 @@ impl Workspace {
                 // Its question alone takes keys.
                 PanelKind::View(ViewKind::Notifications) if self.inbox.asking.is_some() => {
                     "MarkingAllRead"
-                }
-                PanelKind::View(ViewKind::Notifications)
-                    if self.inbox.tab() == kyubi_core::inbox::Tab::Invites =>
-                {
-                    "Notifications Invites"
                 }
                 PanelKind::View(kind) => kind.key_context(),
                 PanelKind::Timeline(..) if self.edits.is_asking(panel.raw()) => "Timeline deleting",
@@ -3975,8 +3961,6 @@ impl Render for Workspace {
         self.reconcile_source();
         self.reconcile_log(window, cx);
         self.refresh_inbox();
-        self.read_inbox_invitations(cx);
-        self.settle_landing(cx);
         self.update_receipts(window, cx);
         self.hints.begin_frame(window, cx);
         self.badges.begin_frame(window, cx);
@@ -4438,9 +4422,6 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &settings_editor::Reset, w, cx| {
                 this.editor_action(EditorAction::Reset, w, cx);
-            }))
-            .on_action(cx.listener(|this, _: &settings_editor::CopyLink, _, cx| {
-                this.copy_setting_link(cx);
             }))
             .on_action(
                 cx.listener(|this, _: &settings_editor::FocusSearch, w, cx| {
@@ -5025,6 +5006,16 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &quotes::actions::LoadReplied, _, cx| {
                     this.load_replied(a, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &file_facts::actions::CheckOlderPhotos, _, cx| {
+                    this.check_older_photos(a, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &file_facts::actions::StopCheckingPhotos, _, cx| {
+                    this.stop_checking_photos(a, cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &forward::actions::Forward, w, cx| {
@@ -5989,6 +5980,10 @@ impl Workspace {
                 this.file_looked_at(index, room, file, answer);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::OlderPhotos(older) => {
+                this.older_photos_counted(index, older, cx);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
                 this.packs_loaded(index, room, packs, cx);
                 None
@@ -6033,14 +6028,6 @@ impl Workspace {
                 this.space_orders_reported(index, &key, &values, cx);
                 None
             }
-            kyubi_matrix::account::actor::AccountEvent::Unread(facts) => {
-                this.note_arrived(index, &facts);
-                None
-            }
-            kyubi_matrix::account::actor::AccountEvent::Looks(event) => {
-                this.inbox.looks(index, event);
-                None
-            }
             kyubi_matrix::account::actor::AccountEvent::ReadUpTo { room, part, at } => {
                 this.inbox.read_up_to(index, room, part, at);
                 None
@@ -6066,7 +6053,7 @@ impl Workspace {
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Identities => {
-                this.identities_changed(index, cx);
+                this.read_invitations_again(index, cx);
                 None
             }
             // A failed invite waits for the user's choice in its
@@ -6128,11 +6115,7 @@ impl Workspace {
                 event,
                 kyubi_matrix::account::actor::AccountEvent::Profile(_)
             );
-            let levels = matches!(
-                event,
-                kyubi_matrix::account::actor::AccountEvent::Levels(_)
-                    | kyubi_matrix::account::actor::AccountEvent::AccountMuted(_)
-            );
+            let levels = matches!(event, kyubi_matrix::account::actor::AccountEvent::Levels(_));
             // What a gate reads changed, so what the rows show
             // may have too.
             let gates = matches!(

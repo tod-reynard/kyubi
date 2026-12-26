@@ -31,13 +31,12 @@ use gpui::{
     list, px, uniform_list,
 };
 use gpui_base::TextSelection;
-use kyubi_core::app_link::{self, AppLink};
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::rich_text::Theme;
 use kyubi_core::text_file::{MarkdownView, text_rows};
 
 use super::Workspace;
-use super::link_opener::{LinkAsk, UNKNOWN_LINK, facts};
+use super::link_opener::{LinkAsk, facts};
 use super::media_viewer::{MediaViewer, SIDE, actions};
 use super::rich_rows::document::{self, Document};
 use super::status::StatusLine;
@@ -608,12 +607,11 @@ impl MediaViewer {
                     return div().into_any_element();
                 };
                 ws.read(cx).render_document_item(
-                    (&document, ix),
+                    &document,
+                    ix,
                     (panel, kyubi_matrix::account::rows::RowKey(row)),
                     &picked,
                     Rc::new(|link| Box::new(actions::OpenLink { link })),
-                    &workspace,
-                    cx,
                 )
             });
             (
@@ -694,8 +692,7 @@ impl MediaViewer {
 
 impl Workspace {
     /// Opens `href`, a link of a file of message `row` in `panel`, which the
-    /// viewer shows. One that opens in the app, or shows a setting (D710),
-    /// closes the viewer first; the
+    /// viewer shows. One that opens in the app closes the viewer first; the
     /// question about another is drawn over it.
     fn open_file_link(
         &mut self,
@@ -714,19 +711,6 @@ impl Workspace {
         if pooled {
             self.say(super::rich_rows::POOLED_LINK, cx);
             return;
-        }
-        match app_link::parse(&href) {
-            // The settings would open behind the viewer (D710).
-            Some(link @ AppLink::Setting { .. }) => {
-                self.close_viewer(window, cx);
-                self.open_app_link(&link, window, cx);
-                return;
-            }
-            Some(AppLink::Unknown) => {
-                self.say(UNKNOWN_LINK, cx);
-                return;
-            }
-            None => {}
         }
         let policy = self.panel_policy(account, cx);
         let panel = panel.raw();

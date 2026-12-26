@@ -11,7 +11,6 @@ use gpui::{
     Bounds, Entity, Modifiers, MouseButton, Pixels, Point, ScrollDelta, ScrollEvent,
     TestAppContext, VisualTestContext, point, px, size,
 };
-use kyubi_core::app_link::{AppLink, parse, setting_link};
 use kyubi_core::layout::PanelId;
 use kyubi_settings::groups::{Keymap, KeymapPreset};
 use kyubi_settings::schema::FileFormat;
@@ -658,53 +657,4 @@ fn do_not_disturb_is_switched_by_mouse(cx: &mut TestAppContext) {
         choose(cx, "quiet");
         assert_eq!(cx.update(|_, cx| do_not_disturb(cx)), on);
     }
-}
-
-/// D710: `shift-y` and the button beside a setting's title copy a link that
-/// names the setting alone, whatever its value; the button's own setting is
-/// the one copied. Every setting has such a link.
-#[gpui::test]
-fn a_link_to_each_setting_can_be_copied(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::VimLike);
-    let copied = |cx: &mut VisualTestContext| {
-        cx.read_from_clipboard()
-            .and_then(|item| item.text())
-            .unwrap_or_default()
-    };
-    select(cx, "composer.send_key");
-    keys(cx, "shift-y");
-    assert_eq!(copied(cx), "kyubi://settings/composer.send_key");
-    let said = cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string));
-    assert_eq!(said.as_deref(), Some("Link copied"));
-    // The setting below the selected one, which is drawn with it.
-    let now = shown(&workspace, cx);
-    let at = now.rows.iter().position(|r| r.selected).expect("a row");
-    let other = now.rows[at + 1].key;
-    click(cx, &format!(".setting.{other}.link"));
-    assert_eq!(copied(cx), format!("kyubi://settings/{other}"));
-    assert_eq!(shown(&workspace, cx).selected(), other);
-    for row in shown(&workspace, cx).rows {
-        let link = setting_link(row.key).unwrap_or_else(|| panic!("{} has no link", row.key));
-        let read = match parse(&link) {
-            Some(AppLink::Setting { key }) => key.as_str().to_owned(),
-            _ => String::new(),
-        };
-        assert_eq!(read, row.key);
-    }
-    let _removed = std::fs::remove_dir_all(&dir);
-}
-
-/// Without a setting to name, nothing is copied and the reason is said.
-#[gpui::test]
-fn no_link_is_copied_where_no_setting_is_listed(cx: &mut TestAppContext) {
-    let (workspace, dir, cx) = editor(cx, KeymapPreset::Standard);
-    cx.dispatch_action(crate::settings_editor::FocusSearch);
-    cx.simulate_input("no such setting");
-    cx.run_until_parked();
-    cx.dispatch_action(crate::settings_editor::CopyLink);
-    cx.run_until_parked();
-    assert!(cx.read_from_clipboard().is_none());
-    let said = cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string));
-    assert_eq!(said.as_deref(), Some("Refused: select a setting first"));
-    let _removed = std::fs::remove_dir_all(&dir);
 }

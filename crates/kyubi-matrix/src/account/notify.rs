@@ -59,7 +59,7 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::stream::BoxStream;
 use futures_util::{Stream, StreamExt as _};
-use kyubi_core::levels::{Level, Matched, lets_through};
+use kyubi_core::levels::{Matched, lets_through};
 use kyubi_core::notify::{
     AsRead, ContentLevel, FlaggedAs, ListState, NotifyReads, NotifySession, NotifySettings, Passed,
     Read as SettingRead, RoomEncryption, SharedEvent, ThreadReply, counts_as_encrypted,
@@ -86,10 +86,9 @@ use tokio::sync::{broadcast, mpsc};
 use super::actor::AccountEvent;
 use super::late_keys::{LateKeys, id_of, in_clear, is_encrypted};
 use super::levels::{self, Levels};
-use super::look::{LookAsk, Looks, is_read, read_by_sending};
 use super::missed::{self, Flagged, Found, Gaps, Known, Part};
 use super::own_users::ProfileUsers;
-use super::quiet::{self, Quiet};
+use super::quiet;
 use super::room_settings::{self, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use super::{Threading, threads};
@@ -254,9 +253,6 @@ pub struct NotifyFacts {
     /// client counts threads apart from their room (`Threading::On`):
     /// where it does not, the room's counts hold the reply.
     pub root: Option<SharedEvent>,
-    /// Whether the account had read the event before this was sent, on
-    /// another device most likely (D433).
-    pub read: bool,
     /// The sender, in the profile's interner.
     pub sender: u64,
     /// Whether the event counts as encrypted: it came encrypted, or its room
@@ -265,9 +261,6 @@ pub struct NotifyFacts {
     /// Whether the push rules and the room's level let the event through
     /// (NL-3). An event they hold back is not reported.
     pub push_notify: bool,
-    /// Whether the event would be let through in a room set to mentions and
-    /// keywords too.
-    pub loud: bool,
     /// Whether the push rules highlight the event.
     pub push_highlight: bool,
     /// For a reply in a thread, where the threads module is active in the
@@ -408,12 +401,6 @@ pub struct Watch {
     pub threads: ThreadsActive,
     /// The threading support the account's client was built with.
     pub threading: Threading,
-    /// The account's timed mutes: a muted room is not looked through for
-    /// what waits (D434). `None` has none.
-    pub quiet: Option<Quiet>,
-    /// The rooms the user wants older unread messages of
-    /// (`Command::LookFurther`).
-    pub further: mpsc::UnboundedReceiver<RoomKey>,
     /// Where the facts go.
     pub events: mpsc::UnboundedSender<AccountEvent>,
 }
@@ -576,7 +563,7 @@ pub fn watch(
 /// older (NT-16, D69). [`watch`] reads the clock; a test gives the start
 /// itself.
 pub fn watch_from(
-    mut watch: Watch,
+    watch: Watch,
     states: impl Stream<Item = ListState> + Send + 'static,
     started: Option<u64>,
 ) -> impl Future<Output = ()> + Send + 'static {
@@ -608,55 +595,25 @@ pub fn watch_from(
     let (gaps_tx, gaps_rx) = mpsc::unbounded_channel();
     let (found_tx, mut found_rx) = mpsc::unbounded_channel::<Found>();
     let mut gaps = Gaps::default();
-    let (never, none) = mpsc::unbounded_channel();
-    drop(never);
-    let mut further = std::mem::replace(&mut watch.further, none);
-    let watch = Arc::new(watch);
-    let own = watch.client.user_id().map(ToOwned::to_owned);
-    let (looks_tx, looks_rx) = mpsc::unbounded_channel();
-    let (waits_tx, mut waits_rx) = mpsc::unbounded_channel();
-    let looks = Looks::new(Arc::clone(&watch), waits_tx);
-    let ask = missed::ask(
-        watch.client.clone(),
-        gaps.clone(),
-        gaps_rx,
-        found_tx,
-        looks,
-        looks_rx,
-    );
+    let ask = missed::ask(watch.client.clone(), gaps.clone(), gaps_rx, found_tx);
     let report = async move {
         let mut hearing = Hearing::start(&watch, started);
         let mut decrypted = decryptions(&watch.client);
-        // The newest event of each room until the looks start with them.
-        let mut newest = Some(HashMap::new());
         while !watch.events.is_closed() {
             let heard = tokio::select! {
                 heard = rx.recv() => heard,
-                Some(room) = further.recv() => {
-                    let _asked = looks_tx.send(LookAsk::Further(room));
-                    continue;
-                }
                 Some(found) = found_rx.recv() => {
                     for event in &found.deleted {
                         let event = watch.ids.event(found.room.room_id(), event);
                         let _sent = watch.events.send(AccountEvent::Deleted(event));
                     }
                     let room = &found.room;
-                    for event in found.own {
-                        if let Some(read) = read_by_sending(&watch, room, event).await {
-                            let _sent = watch.events.send(read);
-                        }
-                    }
                     for event in found.flagged {
                         hearing.hear(&event, room).await;
                     }
                     for held in gaps.release(room.room_id()) {
                         hearing.hear(&held.0, room).await;
                     }
-                    continue;
-                }
-                Some(waits) = waits_rx.recv() => {
-                    hearing.await_key(&waits.room, &waits.event, true).await;
                     continue;
                 }
                 Some(report) = decrypted.next() => {
@@ -679,14 +636,6 @@ pub fn watch_from(
                 }
                 Heard::State(state) => {
                     hearing.session = hearing.session.step(Passed::State(state), None).session;
-                    // The list's second answer has come, which holds the
-                    // latest 120 rooms: matrix-sdk-ui 0.20.1 asks for 20
-                    // first (`room_list_service::state`).
-                    if matches!(state, ListState::Running)
-                        && let Some(newest) = newest.take()
-                    {
-                        let _asked = looks_tx.send(LookAsk::Start(newest));
-                    }
                 }
                 Heard::Receipts(room, receipts) => {
                     for (event, thread) in &receipts {
@@ -706,18 +655,8 @@ pub fn watch_from(
                     let _sent = watch.events.send(AccountEvent::Deleted(event));
                 }
                 Heard::Parts(parts) => {
-                    for mut part in parts {
+                    for part in parts {
                         let room = watch.client.get_room(&part.room);
-                        if let (Some(newest), Some(event)) = (&mut newest, part.newest()) {
-                            newest.insert(part.room.clone(), event.clone());
-                        }
-                        if let Some(room) = &room {
-                            for event in std::mem::take(&mut part.own) {
-                                if let Some(read) = read_by_sending(&watch, room, event).await {
-                                    let _sent = watch.events.send(read);
-                                }
-                            }
-                        }
                         let level = watch.levels.known(&part.room).map(|room| room.level);
                         if let Some(gap) = gaps.hear(&part, room, level, hearing.session) {
                             let _asked = gaps_tx.send(gap);
@@ -727,7 +666,7 @@ pub fn watch_from(
             }
         }
     };
-    let order = in_order(own, updates, heard, ordered);
+    let order = in_order(updates, heard, ordered);
     async move {
         futures_util::future::join4(forward, order, ask, report).await;
     }
@@ -781,29 +720,18 @@ impl<'a> Hearing<'a> {
         }
         let stepped = (self.session).step(Passed::Flagged(FlaggedAs::Sync), sent_at(event));
         self.session = stepped.session;
-        if !stepped.reports {
-            return;
-        }
-        match self.tell(arrived, room, false).await {
-            Told::Done => {}
-            Told::Sealed => self.await_key(room, event, true).await,
-            Told::NotYet => self.await_key(room, event, false).await,
-        }
-    }
-
-    /// Reports a message anew once its key is here, `quietly` to the inbox
-    /// alone.
-    async fn await_key(&mut self, room: &Room, event: &Raw<AnySyncTimelineEvent>, quietly: bool) {
-        // The key may have come since the sync that brought the event.
-        let clear = match id_of(event) {
-            Some(id) => in_clear(room, &id).await,
-            None => None,
-        };
-        match clear {
-            Some(clear) => {
-                self.tell(&clear, room, quietly).await;
+        if stepped.reports && self.tell(arrived, room).await == Told::NotYet {
+            // The key may have come since the sync that brought the event.
+            let clear = match id_of(event) {
+                Some(id) => in_clear(room, &id).await,
+                None => None,
+            };
+            match clear {
+                Some(clear) => {
+                    self.tell(&clear, room).await;
+                }
+                None => self.late.hold(room, event),
             }
-            None => self.late.hold(room, event, quietly),
         }
     }
 
@@ -819,31 +747,20 @@ impl<'a> Hearing<'a> {
         for late in late {
             match in_clear(&late.room, &late.event).await {
                 Some(clear) => {
-                    self.tell(&clear, &late.room, late.quietly).await;
+                    self.tell(&clear, &late.room).await;
                 }
                 None => self.late.put_back(late),
             }
         }
     }
 
-    /// Reports an event's facts, if it notifies; `quietly` to the inbox alone.
-    async fn tell(&self, arrived: &Arrived, room: &Room, quietly: bool) -> Told {
+    /// Reports an event's facts, if it notifies.
+    async fn tell(&self, arrived: &Arrived, room: &Room) -> Told {
         match facts(self.watch, arrived, room, sent_at(&arrived.event)).await {
-            Ok(mut facts) => {
-                if let Some(id) = id_of(&arrived.event) {
-                    facts.read = is_read(self.watch, room, &id).await;
-                }
-                let facts = Box::new(facts);
-                let _sent = self.watch.events.send(if quietly {
-                    AccountEvent::Unread(facts)
-                } else {
-                    AccountEvent::Notification(facts)
-                });
-                if is_encrypted(&arrived.event) {
-                    Told::Sealed
-                } else {
-                    Told::Done
-                }
+            Ok(facts) => {
+                let told = AccountEvent::Notification(Box::new(facts));
+                let _sent = self.watch.events.send(told);
+                Told::Done
             }
             Err(told) => told,
         }
@@ -871,11 +788,9 @@ impl Arrived {
 
 /// What became of asking about an event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Told {
+enum Told {
     /// It was reported, or does not notify.
     Done,
-    /// It was reported without its text, for want of its key.
-    Sealed,
     /// It is encrypted still, and only what is in it can say.
     NotYet,
 }
@@ -886,7 +801,6 @@ pub(super) enum Told {
 /// (`Client::call_sync_response_handlers`), so what a handler heard has its answer's parts
 /// waiting already. Ends when nobody hears it any more.
 async fn in_order(
-    own: Option<OwnedUserId>,
     mut updates: broadcast::Receiver<RoomUpdates>,
     mut heard: mpsc::UnboundedReceiver<Heard>,
     ordered: mpsc::UnboundedSender<Heard>,
@@ -896,7 +810,7 @@ async fn in_order(
         let next = tokio::select! {
             biased;
             update = updates.recv() => match update {
-                Ok(update) => Heard::Parts(missed::parts(update, own.as_deref())),
+                Ok(update) => Heard::Parts(missed::parts(update)),
                 // Parts that were dropped are not asked about.
                 Err(RecvError::Lagged(_)) => continue,
                 Err(RecvError::Closed) => break,
@@ -906,8 +820,7 @@ async fn in_order(
                 loop {
                     match updates.try_recv() {
                         Ok(update) => {
-                            let parts = missed::parts(update, own.as_deref());
-                            let _passed = ordered.send(Heard::Parts(parts));
+                            let _passed = ordered.send(Heard::Parts(missed::parts(update)));
                         }
                         Err(TryRecvError::Lagged(_)) => {}
                         Err(TryRecvError::Empty | TryRecvError::Closed) => break,
@@ -1120,7 +1033,7 @@ pub(super) async fn settings_of(
 /// the push rules or the room's level leave out (NL-3) or that does not
 /// parse, or settings the core gives none for. One that is still encrypted
 /// is not left out for good where the level would let a mention through.
-pub(super) async fn facts(
+async fn facts(
     watch: &Watch,
     arrived: &Arrived,
     room: &Room,
@@ -1195,11 +1108,9 @@ pub(super) async fn facts(
             (Threading::On { .. }, Some(root)) => Some(watch.ids.event(room.room_id(), root)),
             _ => None,
         },
-        read: false,
         sender: watch.ids.user(&read.sender),
         encrypted,
         push_notify,
-        loud: lets_through(Level::Mentions, matches.matched(), applies),
         push_highlight: matches.highlight,
         thread,
         sender_name,

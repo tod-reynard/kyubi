@@ -6041,7 +6041,7 @@ Reason: the owner's choice, made from pictures at the sizes kyubi draws.
 COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
 neither on Windows.
 
-### D220. Features that wait land in one CI run (accepted; its last day amended by D229 on 2026-12-23, and its six features a run by D335 on 2026-12-25)
+### D220. Features that wait land in one CI run (accepted; its last day amended by D229 on 2026-12-23)
 
 On 2026-12-22 about ten finished branches waited, landings went one at a
 time, and one took 25 to 43 minutes. The owner asked for as much work as
@@ -6492,15 +6492,14 @@ as not built; what D252 says of one room stands.
   "Send". No composer and no draft is touched.
 - **What is sent** follows D252: nothing names the room or the sender it
   came from, nobody is mentioned, and an emote becomes a text. A person
-  the message links to is only a name, as in any message to several
-  rooms (D410); a link to a room stays, since it is often what the
-  message is about. The row is read when the message is sent, and once
-  more after a question: a message deleted or edited meanwhile is
-  refused. A text without formatting goes as it is. One with formatting
-  is written as Markdown and read as such in every room, whatever
-  `composer.markdown` says there: the setting is about what is typed,
-  and no room is opened to read it. A message that no Markdown hides
-  again is refused.
+  the message links to is only a name (D410); a link to a room stays,
+  since it is often what the message is about. The row is read when the
+  message is sent, and once more after a question: a message deleted or
+  edited meanwhile is refused. A text without formatting goes as it is.
+  One with formatting is written as Markdown and read as such in every
+  room, whatever `composer.markdown` says there: the setting is about
+  what is typed, and no room is opened to read it. A message that no
+  Markdown hides again is refused.
 - **A file is reviewed once,** in the first ticked room that can receive
   it, which opens for it as in D252. The review names all the rooms and
   the accounts, and its button sends to them by D232: each account
@@ -6516,6 +6515,53 @@ newcomer finds it, and every rule that keeps a broadcast from linking
 accounts or reaching a room twice already exists. Opening the
 broadcast's own picker instead would have replaced the list, and its
 order, at the first tick.
+
+### D236. A mention stays one in a message to several rooms (accepted; the choices listed as proposed are proposed)
+
+Built on 2026-12-23. It carries out what the owner answered to
+[Q407](open-questions.md#for-the-user) and D132 records, and supersedes
+D410's line that a message to several rooms calls nobody.
+
+- **People and rooms are links** in every target, and a person is in the
+  message's `m.mentions` too. The homeserver notifies only members, so
+  elsewhere a person is a link and no more. That a link tells a room of
+  somebody it may not know was weighed in Q407.
+- **`@room` is `@room`** in every target. Where the account may not
+  notify the room, the message goes without that effect, and the
+  picker's row says so. The word typed out, without taking it from the
+  menu, is text, as in any message.
+- **The composer's account makes the links.** A mention in a draft holds
+  a key that only this account can read; to another one it is somebody
+  else. So the account's actor turns the keys into links before the
+  rooms are offered (`BroadcastCommand::Carry`), and no key is in what
+  is handed to the accounts. If the account does not answer, nothing is
+  sent, since names would notify nobody (**proposed**).
+- **What notifies is said before it goes** (**proposed**). A message
+  notifies people in a target when it mentions a person, and everyone
+  there when it holds `@room` and the account may notify that room. The
+  picker and the question say in how many rooms `@room` may notify
+  everyone, and how many people are mentioned. A send goes on without a
+  question only when nothing it notifies now, in any target, is missing
+  from what was last shown for that target. So a flag and a second try,
+  which show no list, ask first when the message notifies somebody, also
+  through one account; and when a room's level changes after the picker
+  or the question was drawn, so that `@room` would now notify a room
+  that was said to stay quiet, the question is asked with the new
+  counts. Fewer notifications than shown ask nothing.
+  `broadcast.confirm_accounts` does not silence it, as it does not
+  silence a room's own `composer.confirm_send`. The rule is BR-15 of
+  [component 49](verification.md#49-sending-to-several-rooms).
+- **The links are the account's** (**proposed**). They hold user and
+  room IDs, so for a message to several rooms the interface holds what
+  D410 says it does not; it never prints them. When the account the
+  message was written in is removed, a message that waits to be sent
+  again keeps the names alone, which notify nobody.
+- **What stays.** A custom emoji goes out as its name (D512), a file's
+  caption mentions nobody, and a forwarded message calls nobody (D410,
+  D235).
+
+Reason: the owner chose it. The rest keeps a message that is written
+once from notifying more people than its writer saw.
 
 ### D240. Each active profile has its own workspace, and a switch changes which one a window shows (proposed)
 
@@ -7735,38 +7781,6 @@ making one fan-out, which leaves blank rows for as long as the user
 drags and needs a rule for when a gesture ends; and a timer for each
 account alone, which spreads the requests and rules nothing out.
 
-### D335. A landing run takes twelve features at most (proposed)
-
-It amends [D220](#decision-records), which said six and called that a
-guess. On 2026-12-25 more than 40 requests waited, a run that passes
-took about an hour whatever it held, and the owner asked whether to
-raise the limit. Twelve is Claude's choice.
-
-- **What it gains depends on how often a feature is broken.** 400
-  simulated queues of 44 features under D220's rules, with 65 minutes
-  for a run that passes and 25 for one that fails (a mean of what the
-  runs of 2026-12-23 and 2026-12-25 took, estimated), were done after 9
-  hours with six and 4 with twelve if none is broken, 11 and 9 if one in
-  fifty is, and 14 with either if one in twenty is. At one in twelve,
-  twelve was no slower than six. 16 and 24 gained little over twelve
-  where any was broken.
-- **What a failure costs.** A culprit in a full batch is alone after at
-  most four runs that failed, of 12, 6, 3 and 2 features, and fails
-  alone in the fifth. With six it was one run fewer.
-- **A long queue is merged in time.** Going through the 42 requests that
-  waited on 2026-12-26, to fill a batch of twelve, took five minutes. 28
-  of the 40 it tried did not merge, with the run ahead or with the batch
-  before them. A script tries them while the run ahead is checked, but
-  whenever a request came or went it tried the rest again, and one that
-  was still merging when the lock came free lost it to another. Now a
-  request that conflicts with the run ahead by itself is not tried again
-  on it (85 seconds after such a change), and once the lock is free a
-  script merges for a minute and starts with what it has.
-
-A script takes the number from its own checkout. One that waited before
-this landed starts runs of six until its branch has merged master and it
-is started again; the request keeps its place.
-
 ### D350. A room, an account or a profile can be read-only (proposed)
 
 Built on 2026-12-22 as one of the ideas of that day's list; the owner
@@ -8554,7 +8568,7 @@ SL-9). Built on 2026-12-22 as follows.
 - **A message to several rooms calls nobody.** Its mentions go out as
   their names (D132, **proposed**): whom a pill names is a person of one
   account's room, who may not be in the others, and a link would tell
-  those rooms of the first.
+  those rooms of the first. *Superseded by D236 on 2026-12-23.*
 
 Reason: a mention that is a range the user can edit into would name one
 person and link another. The text field already keeps atomic tokens with
@@ -9460,195 +9474,6 @@ notification and were not in the inbox (B376).
   leaves that off (D175), since it asks in rooms that missed nothing
   too.
 
-### D433. The inbox lists messages, by what would have notified (accepted; the choices listed as proposed are proposed)
-
-The owner asked on 2026-12-23 for three changes to the inbox of
-[D430](#decision-records): it lists the single messages that would have
-notified, and not just rooms; opening one goes to that message; and
-"All" follows what each room is set to notify of. This record replaces
-D430's rules on what a group is and when a room has one. The rest of
-D430 and all of D431 stay.
-
-- **A row is a message.** A room's own line is the heading of its
-  messages. A room has one only where it has a message to list, an
-  invitation, or messages not looked through yet
-  ([D434](#decision-records)). A room that is unread only by messages
-  that would not have notified is not in the inbox: the navigator marks
-  it.
-- **"All" is everything that would have notified**, in whatever room. It
-  is the notification decision's own answer, without what only holds a
-  desktop notification back ("do not disturb", quiet hours,
-  `notifications.enabled`). So a room that notifies of mentions alone
-  lists its mentions, and one that notifies of every message lists every
-  message. The inbox has no setting of its own for this. When the room
-  is set to notify of less, what no longer notifies leaves the inbox. Of
-  a room set to mentions alone, what stays is a mention, a message that
-  a push rule of the user's own on its words lets through, and a reply
-  that `threads.notify` lets through, as decided when the message was
-  heard (**proposed**).
-- **Five messages, then the rest on demand** (**proposed**). Under a
-  heading stand the newest five messages the filter wants, and where
-  there are more, a row that says how many and shows them.
-- **Newest first by the messages' own times**, since messages found
-  after a start arrive later than newer ones. A room stands by its
-  newest listed message, and by its own latest activity only where it
-  lists none (**proposed**): other activity in it is no news here.
-- **Of the 500 kept, the read ones go first** (**proposed**). When one
-  more arrives, the oldest read message goes, and an unread one only
-  where none is read.
-- **What reads a message** is a read receipt of the account's that
-  covers it, or something later that it sent in the same place, from any
-  device: a message, a sticker, a poll, a reaction. Joining the room
-  reads what was said before, the invitation with it. Another state
-  event of its own, such as the change of its profile that a client
-  sends to every room, reads nothing, and neither does a message or a
-  reaction that the account has deleted: which thread it stood in is
-  gone with its content (**proposed**). The SDK's counts have no say.
-  D430 compared a message with the number of notifying ones, which holds
-  only where the inbox and the SDK agree on what notifies, and only for
-  what the SDK has in memory.
-- **"Mark all read"** covers the rooms the inbox shows, as in D431, and
-  so no longer a room that is unread by other messages alone.
-- **The number on the button** is that of the unread messages held, with
-  the invitations. A room of which nothing is known but that older
-  messages may wait counts nothing, since nobody knows how many
-  (**proposed**). For the same reason "next unread" does not go to such
-  a room for that alone.
-- **A heading opens a message too**: the newest unread mention under it,
-  or else its newest message. Only where no message is held does it open
-  the room alone.
-
-Reason: "you were mentioned in this room" leaves the user to look for
-the mention by hand, which is the work an inbox should save.
-
-### D434. After a start the account looks for the messages that wait (accepted; the numbers are proposed)
-
-2026-12-23. The first sync of a session brings each room's newest event
-and its counts. So after a start the inbox knew that a room had a
-mention and not which message it was, and listed the room alone. This
-answers [Q730](open-questions.md#for-the-user): what waits is looked up
-again, and nothing new is written to disk.
-
-- **When.** Once, after the first completed sync of an account's
-  session: when the room list has gone on from the first few rooms to
-  the long list, and before it waits for news. That list holds the
-  latest 120 rooms then, and the rooms further down are taken as the
-  last session left them (**proposed**). What arrives later is heard as
-  before, a cut sync included ([D432](#decision-records)).
-- **Which rooms.** The joined rooms, not muted, that may hold a message
-  that notifies and is unread. For a room that is not encrypted the
-  homeserver's counts say so, as far as they are counts of what notifies
-  at the room's level ([D500](#decision-records)). What it counts goes
-  by its own push rules, which by default count every message, while
-  most rooms notify of mentions alone. At `all`, where the homeserver
-  lets every message through too, its count of what notifies is right;
-  one too high only makes the look longer. At `mentions` and `quiet` its
-  count of the mentions is right, where nothing else that notifies can
-  be among what it counts. Something else can be where a rule notifies
-  without a highlight, as the keywords do that Element Web makes unless
-  it is told otherwise
-  ([source](https://github.com/element-hq/element-web/blob/develop/apps/web/src/notifications/PushRuleVectorState.ts),
-  read 2026-12-23), where `threads.notify` lets replies through that
-  mention nobody, and where the homeserver counts no ordinary message.
-  There the counts say nothing once more is counted than are mentions
-  (**proposed**). They say nothing either where another client set the
-  room to less on the homeserver than its level here, where it is not
-  known what the homeserver counts there, where something that notifies
-  here is not counted at all, and in an encrypted room, where the
-  homeserver cannot see a mention. Where the counts say nothing, the
-  room is looked at unless its newest event says that nothing waits: it
-  bears the account's receipt, or is the account's own (D433), and the
-  same event would end the look. The account's own reply in a thread
-  does not say so, nor does a receipt for a thread alone. A room whose
-  newest event is not known is looked at. So it is, too, for every room
-  where the homeserver counts nothing in any room of the account:
-  Synapse sends 0 for every room under simplified sliding sync
-  ([source](https://github.com/element-hq/synapse/blob/develop/synapse/handlers/sliding_sync/__init__.py),
-  read 2026-12-23). Whether it counts at all is judged by its counts in
-  every room, also of messages that do not notify here. So in an account
-  with a keyword that does not highlight the busy unread rooms at
-  `mentions` are looked through, within the limits below; in one without
-  they are passed over while no mention is counted. Rooms for which the
-  homeserver counts a mention come first, then the others, the latest
-  first in each, and at most 50. A muted room, for a while (D340) or by
-  its level, is not looked at, but remembered as one of which older
-  messages may wait (**proposed**): it is not in the inbox while it is
-  muted, and says so there once it no longer is. A room muted by its
-  level is remembered by its newest event alone, whatever is counted
-  there. So taking many rooms off `mute` at once can list many of them
-  so, though nothing in them would notify at their new level; one press
-  or one receipt each takes the line away (**proposed**).
-- **How.** From the newest event back through the account's event cache:
-  first what is on disk, then `GET /rooms/{roomId}/messages`, the
-  request that scrolling up makes. One request at a time in each
-  account, after those of D432, 30 events each, and 3 for one room. A
-  page that the cache reads from the disk instead counts as one, since
-  the SDK does not tell the two apart before it answers.
-- **Where it ends.** At the account's receipt, at the latest event that
-  it sent (D433), at the room's start, or once as many messages are
-  found as the homeserver counted when the room was chosen, those that
-  came since left out: messages that notify against a count of those,
-  and mentions against a count of the mentions, so that no other message
-  that is found ends the look before the mention. A reply in a thread is
-  read by a receipt for its thread or for the whole room, not by one for
-  the main timeline. Where the counts say nothing, for whichever of the
-  reasons above, the look ends at the receipt for the main timeline, so
-  an older unread reply in a thread is not found there: to look for it
-  would take every request in every such room. That holds for a mention
-  in a thread too, also where the homeserver counted it: a count that
-  says nothing is not used at all, but for the order of the rooms
-  (**proposed**). So a mention in a thread can be passed over in a room
-  whose main timeline is read, and nothing says so. For an account whose
-  client does not keep threads apart, the receipt for the main timeline
-  is one for the whole room. A request that fails ends the look at its
-  room as if none were left (**proposed**). So does a count that is
-  never reached, which happens where the homeserver counts what kyubi
-  does not report, a reply in a thread that the user does not follow for
-  one; the user is then offered a look that may find nothing.
-- **What is found** is decided like any other message (D433) and goes to
-  the inbox alone. No desktop notification is posted of it: what was
-  sent before the start is reported to nobody (NT-16). One whose key is
-  not here waits for it as a new message does
-  ([D500](#decision-records)), and so does a listed message without its
-  text; the inbox alone hears of either once it is decrypted.
-- **Where it ends early**, after the 3 requests or for a room past the
-  50, the inbox says under the room's heading that there are older
-  unread messages, with a button that looks further back, 10 requests at
-  a time (**proposed**). It is the user's act, and says so nowhere else.
-  A receipt for the whole room or its main timeline that comes later
-  takes the line away, where it names a message no older than the look
-  went back (**proposed**). A reply in a thread that was never looked
-  for is then not offered any more.
-- **While rooms are still to be looked at**, the inbox says that, and
-  not that nothing is unread (**proposed**).
-- **What it shows the server.** That the client asked for older messages
-  of its unread rooms after a start. matrix-sdk does the same by itself
-  where automatic back-pagination is on. `GET /notifications` would take
-  one request, but it does not know mentions in encrypted rooms, and it
-  would be the only request of its kind that kyubi makes (D23).
-
-### D435. A message is opened where it stands (accepted; the choices listed as proposed are proposed)
-
-2026-12-23. One path, for a message of the inbox, a room's heading and a
-desktop notification.
-
-- **In the room's timeline.** The room opens and the message is
-  selected. Where the timeline has not loaded it, older rows are loaded
-  until it has, at most 10 pages (**proposed**), and then an event panel
-  opens on it (D68), as for a link.
-- **In its thread.** A reply that the room's timeline does not show
-  opens its thread, and is selected there, by the same rule.
-- **From a preview** nothing but the preview opens. A reply in a thread
-  selects its thread's first message.
-- **The receipt waits.** A room opens at its newest message, and the
-  receipt follows what is drawn. So that opening one of three mentions
-  does not mark all three read, the room sends no receipt while the way
-  to the message is under way. After that the usual rule holds: the
-  receipt goes out once the newest message is drawn.
-- **If the user goes elsewhere meanwhile**, nothing is opened or
-  selected, nothing more is loaded, and the room sends receipts as usual
-  again.
-
 ### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed)
 
 The owner asked for both on 2026-12-23: a click on the inbox in the
@@ -9680,47 +9505,6 @@ gets a button that does the same.
 - **The core decides** what a press does
   (`kyubi_core::status_bar::view_press`,
   [verification.md §109](verification.md#109-the-status-bar)).
-
-### D437. The inbox has tabs: notifications and invitations, and later requests to join (accepted; the choices listed as proposed are proposed)
-
-The owner asked on 2026-12-23 for the inbox to be split into the tabs
-"Notifications", "Invites" and "Requests", as another client has them,
-with requests to join answered in the last one. This record replaces the
-place that [D430](#decision-records) and [D433](#decision-records) give
-to invitations.
-
-- **A tab for each kind of thing that waits.** Messages want to be read,
-  invitations and requests want an answer. In one list the few that want
-  an answer drown in the many that do not, or push them down.
-- **Notifications** holds what D433 lists, with its filters, "Show read"
-  and "Mark all read", which are drawn on this tab alone. Invitations
-  are no longer under "All", and the filter "Invites" is gone: it is the
-  tab.
-- **Invites** lists the invitations of the profile's accounts, the
-  latest first. Two accounts invited to one room have a row each, since
-  each answers for itself. Those of a muted account, and to a room that
-  is muted itself, are listed too, but not counted: the tab would
-  otherwise say that there is none (**proposed**). "Latest" is by when
-  this device first heard of an invitation, since most homeservers give
-  it no time of its own.
-- **Requests** comes with the list of people who ask to join a room the
-  user can let them into. Until then the tab is not drawn: an empty one
-  would say that nobody asks.
-- **Each tab says how many wait on it**, and says nothing where none do.
-  The button in the status bar has their sum, and is marked as a mention
-  only for one.
-- **The tab stays** where the user left it, for as long as the window is
-  open, and so do the filter and each tab's selected row (**proposed**).
-  A tab is not changed on its own when something arrives: the number
-  says so.
-- **Keys** (**proposed**): `]` and `[` step through the tabs, the keys
-  the navigator has for its own, and `}` and `{` through the filters,
-  which had `]` and `[` until now. Both go round, unlike the
-  navigator's: they are few, and one key then reaches each. Each tab has
-  an entry in the palette. Choosing a filter by name shows the
-  Notifications tab with it; a step through the filters, or "Show read",
-  does nothing on another tab, which has neither. The core decides it
-  all in one step over the tab, the filter and "Show read".
 
 ### D440. The person panel (accepted; the choices listed as proposed are proposed; the name and the role in the room superseded by D443 on 2026-12-23)
 
@@ -11619,6 +11403,54 @@ Reason: a room that cares about this needs to find such messages without
 opening each one. Without the power to delete them, a mark would only
 point at people.
 
+### D584. The user can have older pictures downloaded and checked (accepted; the choices listed as proposed are proposed)
+
+D581 looks only at what is on this computer, so most photos sent from
+other clients are not checked. The owner chose that on 2026-12-23
+([Q870](open-questions.md#for-the-user)) and asked for the download as
+something the user starts, with a button in the privacy dashboard.
+
+- **What it covers.** One account's own pictures, by D581's meaning of
+  the word, in the messages kyubi has stored for the account's rooms: it
+  asks the server for no older message. Newest first in each room. These
+  are the pictures it found there when it was started: one that is sent
+  or drawn later is not covered, also while the check runs. A picture
+  that is on this computer is read at once and downloaded by nobody; one
+  that is not is downloaded, read, and kept in the account's media
+  cache, as under `fetch`.
+- **What stays as it is.** A room whose `privacy.media.check_own` is
+  `never` is left out: the user said so there. One whose setting cannot
+  be read is left out of the downloads, since kyubi cannot tell. At most
+  8 MiB for a picture, each asked for once in a check, one at a time,
+  and nothing for a message that was deleted. A picture whose download
+  failed is asked for again only when the user starts another check
+  after that: with no connection the whole check fails, and only the
+  user knows when it is worth another try. One that is too large is the
+  same at every try, so no check asks for it again. The setting, the
+  room and the message are looked at again before each download.
+- **What the user's press changes.** While the check runs, `downloaded`
+  counts as `fetch` for the pictures it covers, and for no other. The
+  press is also the click that a room asks for where media loads only on
+  one. Both hold for the check's own downloads: a message that is drawn
+  downloads only what it would without a check.
+- **It is quicker than `fetch`.** The waits of D581 hide a habit the
+  user did not ask for. Here the button has said that the server sees
+  the downloads, and a hundred pictures would take about four and a half
+  hours on average. So each download waits two to ten seconds, drawn at
+  random (**proposed**): enough not to be a burst.
+- **The user sees how far it is and can stop it.** The dashboard says
+  how many pictures a check would download, and never that the rest are
+  clean. While the check runs, it says how many are left. A stop starts
+  no further download; one that is under way ends. The check also ends
+  when the account stops, and is not taken up again by itself.
+- **Actions.** `media::CheckOlderPhotos` and
+  `media::StopCheckingPhotos`, each for one account, so the palette and
+  `kyubi-ctl` have them too (D25). What was found counts in D581's tally
+  and in the line under each message.
+
+Reason: only the user can weigh what the server learns against what a
+check would find, and the button is where they can be told both.
+
 ### D590. The privacy dashboard: one view of what the profile's accounts give away (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for the privacy dashboard to be built, by
@@ -13064,101 +12896,6 @@ of D412 stands.
 
 Reason: the draft was written as an answer, and its author should not
 have to go and find the message again to send it.
-
-### D710. A link can open a setting: `kyubi://settings/<key>` (accepted; the choices listed as proposed are proposed)
-
-The owner asked on 2026-12-23 for a copy button on every setting, which
-gives an address that opens the setting when it is clicked in a message
-in Kyubi, in a form that can later name more than settings, and that
-nobody can misuse.
-
-- **The form.** `kyubi://`, in any ASCII case, then a *kind*, `/` and a
-  rest. A kind is one to 32 of the small ASCII letters, digits and `-`.
-  A rest is one or more ASCII letters, digits and `. _ ~ % / ? = & + -`.
-  The whole is at most 1,024 bytes. It is an *app link*.
-
-- **One kind exists: `settings`.** Its rest is a setting's key as the
-  settings files spell it: one to 128 small ASCII letters, digits, `_`
-  and dots, where no dot stands first, last or next to another. So
-  `kyubi://settings/appearance.theme` names one setting. An app link of
-  another kind, or with a rest that is no key, is *unknown*: Kyubi says
-  that this version does not know what it opens, and does nothing. There
-  is no version number (**proposed**): what a kind means never changes,
-  and another meaning gets another kind.
-
-- **An app link only shows something.** It holds no value, no scope, no
-  account, profile or room, and no action's name. Opening one changes no
-  setting, sends nothing, contacts nothing and answers no question. A
-  new kind needs a decision record and must keep to this; one whose
-  target would do more asks first, as a Matrix link does before a join
-  (LA-10).
-
-- **The reader's own setting.** The settings open on the reader's own
-  values: on the tab they already show, else on the profile's, since
-  every tab lists every setting. The link says nothing of what the
-  sender has set, nor of any account of theirs. A key that this version
-  lacks is answered with a plain sentence that does not repeat it.
-
-- **No key or click meant for something else changes the setting.** A
-  link to a web page asks first, and `enter` answers it, so somebody who
-  takes a link to a setting for one presses `enter` at once; and the
-  second click of a double click lands on what the first one opened. The
-  sender chose the setting, so either would change what the sender
-  wants. An editor that a link opened is therefore *guarded*:
-  - a key that would change, reset or edit the setting does nothing the
-    first time but say that a link opened it, and acts when it is
-    pressed again a second or more later. A press before that does
-    nothing either and starts the second again. A key that is held never
-    acts, since the window also drops its repeats until it is released
-    ([Held keys](ui-and-keyboard.md#held-keys)), however slowly a system
-    repeats;
-  - a click does nothing within a second of the opening, or of the last
-    key or click that did nothing, and acts after it. That is so for a
-    click on a control, on another setting, a section or a tab, which
-    would lead away from what the link named, and on a copy button;
-  - moving to another setting, section or tab by key, or to the search,
-    is never held back, and ends the guard once that second is over.
-
-  The second is **proposed**. A link does not open the settings either
-  in the place of a panel that waits for the answer to a question.
-
-- **In messages.** An app link typed as text is a link, found outside
-  the web addresses of D266 and before the names of D269, and the target
-  of an `a` in a `formatted_body` may be one. A link is drawn with the
-  words it has, and its tooltip names the setting by its title in the
-  reader's Kyubi, or says that this version does not know it. Every
-  other scheme that HS-2 does not list is still dropped. A Markdown file
-  in the media viewer (D571) holds such links as a message does, and one
-  that names a setting closes the viewer as it opens.
-
-- **What Kyubi sends** is the address as text, in Markdown too: the
-  specification lets a client drop a link of a scheme it does not list,
-  and then the address would be lost with it.
-
-- **Copying one** is the action `settings_editor::CopyLink`, on a button
-  beside the setting's title, on keys and in the command palette. It
-  copies the address alone (**proposed**), without the setting's title:
-  the key reads as one, and a text with more in it could not be handed
-  to a program as an address.
-
-- **What it tells others.** Who posts an app link tells the room that
-  they use Kyubi. D23 is about what Kyubi adds by itself, and this is
-  the person's own text; the settings editor adds none anywhere by
-  itself. A click on one tells nobody anything.
-
-What a link is, and what it opens, is decided by the core (component
-141, KL-1 onwards; HS-3 for the target of an `a`). The shell looks the
-key up among the settings and shows it.
-
-What remains is persuasion: a message can lead somebody to a setting and
-ask them to change it. The setting then stands before them with its own
-title and description, and the change is theirs to make, as if they had
-been told its name.
-
-Reason: the owner's request. `vscode://settings/<key>` is
-[the same form](https://code.visualstudio.com/docs/configure/settings)
-for the same purpose. A web address, as Sable has, needs a site that
-answers it, which would learn of every click made outside Kyubi.
 
 ### D720. Connections offer post-quantum key exchange first, by a setting (accepted; the choices listed as proposed are proposed)
 

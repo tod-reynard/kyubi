@@ -39,14 +39,12 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::Instant;
 
 use gpui::{
     Action, App, BorrowAppContext as _, Entity, EntityId, FocusHandle, Focusable as _,
     ListAlignment, ListState, ScrollHandle, Subscription, Window, px,
 };
 use gpui_base::input::InputState;
-use kyubi_core::app_link::{LinkGuard, LinkInput, guarded};
 use kyubi_core::members::selection_after;
 use kyubi_core::navigator::Step;
 use kyubi_core::settings_search::{SettingEntry, nearest_scope, settings_listed};
@@ -107,9 +105,6 @@ gpui::actions!(
         /// Remove the selected setting from the edited scope's file, so
         /// broader scopes show through.
         Reset,
-        /// Copy a link to the selected setting, which opens it in Kyubi for
-        /// whoever clicks it. It names the setting and never its value.
-        CopyLink,
         /// Type in the search field.
         FocusSearch,
         /// Go from the search field to the settings it lists.
@@ -859,14 +854,6 @@ fn group_of(settings: &Settings, key: &str) -> Option<&'static SettingGroup> {
         .find(|g| g.metas.iter().any(|m| m.key == key))
 }
 
-/// The heading and the title of the setting `key` names, or nothing where
-/// this Kyubi has no such setting.
-pub fn called(settings: &Settings, key: &str) -> Option<(&'static str, &'static str)> {
-    let group = group_of(settings, key)?;
-    let meta = group.metas.iter().find(|m| m.key == key)?;
-    Some((section_of(Some(group), false).1, meta.title))
-}
-
 /// The prefix of every module's `features.<id>` flag, which are groups of
 /// one setting each.
 const FEATURES: &str = "features";
@@ -1288,11 +1275,6 @@ pub struct EditorState {
     /// Whether it asks before a room loses its own settings
     /// (`room::ResetSettings`).
     pub resetting: bool,
-    /// Set while a link's opening of a setting may still catch a key or a
-    /// click meant for something else (D710), with the time `made` counts.
-    guard: Option<LinkGuard>,
-    /// What the guard's times count from.
-    made: Instant,
     _searching: Subscription,
 }
 
@@ -1321,7 +1303,6 @@ impl EditorState {
         input: Entity<InputState>,
         search: Entity<InputState>,
         searching: Subscription,
-        made: Instant,
     ) -> Self {
         let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
         let scrolled = Rc::new(Cell::new(false));
@@ -1337,8 +1318,6 @@ impl EditorState {
             list,
             items: RefCell::default(),
             reveal: Cell::default(),
-            guard: None,
-            made,
             sections: ScrollHandle::new(),
             scrolled,
             marked: Cell::default(),
@@ -1431,30 +1410,6 @@ impl EditorState {
         self.message = None;
     }
 
-    /// The time `cx` has, as the guard counts it.
-    fn clock(&self, cx: &App) -> u64 {
-        let now = cx.background_executor().now();
-        u64::try_from(now.saturating_duration_since(self.made).as_millis()).unwrap_or(u64::MAX)
-    }
-
-    /// Whether `input` acts, by the core's rule for a setting that a link
-    /// opened (KL-9 to KL-12).
-    pub fn admits(&mut self, input: LinkInput, cx: &App) -> bool {
-        let answer = guarded(self.guard, input, self.clock(cx));
-        self.guard = answer.guard;
-        answer.acts
-    }
-
-    /// Says why a key or a press that would have changed the setting did
-    /// nothing.
-    pub fn say_held_back(&mut self) {
-        self.message = Some(Message {
-            error: false,
-            text: FROM_A_LINK.to_owned(),
-            key: self.selected,
-        });
-    }
-
     /// Selects `key`'s row and closes what was open on another, so that the
     /// text typed for one setting is never applied to another.
     fn select(&mut self, key: Option<&'static str>) {
@@ -1473,10 +1428,6 @@ impl EditorState {
         });
     }
 }
-
-/// Said where a key or a click might have been meant for something else than
-/// the setting that a link opened.
-const FROM_A_LINK: &str = "A link opened this setting. Press again to change it";
 
 /// Said about a second change to a room's settings while the first is out.
 pub const STILL_SAVING: &str = "The last change is still being saved";
@@ -1517,9 +1468,6 @@ pub enum EditorAction {
     Step(Step),
     /// Select the row of a key.
     Select(String),
-    /// Select the row of a key for a link that names it (D710), and end a
-    /// search that hides it.
-    Show(String),
     /// Move to another section's first row.
     Section(Step),
     /// Select the first row of this section.
@@ -1545,26 +1493,6 @@ pub enum EditorAction {
     LeaveSearch,
     /// Empty the search field and give the rows the keys.
     ClearSearch,
-}
-
-impl EditorAction {
-    /// What the action is to the guard of a setting that a link opened, or
-    /// nothing for the link itself.
-    fn input(&self) -> Option<LinkInput> {
-        match self {
-            Self::Show(_) => None,
-            Self::Step(_)
-            | Self::Section(_)
-            | Self::Cancel
-            | Self::FocusSearch
-            | Self::LeaveSearch
-            | Self::ClearSearch => Some(LinkInput::Choose),
-            // A press names what it is on: a setting, a section, or a
-            // setting's control and value.
-            Self::Select(_) | Self::SelectSection(_) | Self::Set { .. } => Some(LinkInput::Click),
-            Self::Edit | Self::Apply | Self::Reset => Some(LinkInput::Key),
-        }
-    }
 }
 
 /// A change to a room's or a space's own settings, for its account to make
@@ -1628,16 +1556,6 @@ pub fn act(
     window: &mut Window,
     cx: &mut App,
 ) -> Outcome {
-    if !action.input().is_none_or(|input| state.admits(input, cx)) {
-        // The second click of a double click on a row says nothing.
-        if !matches!(
-            action,
-            EditorAction::Select(_) | EditorAction::SelectSection(_)
-        ) {
-            state.say_held_back();
-        }
-        return Outcome::default();
-    }
     let query = state.query(cx);
     let Some(settings) = cx.try_global::<SettingsGlobal>().map(|g| &g.0) else {
         state.fail(None, "No settings store in this window");
@@ -1671,18 +1589,6 @@ pub fn act(
         },
         EditorAction::Select(key) => match view.order.iter().find(|k| **k == key) {
             Some(key) => state.select(Some(key)),
-            None => state.fail(None, "No setting has this key"),
-        },
-        EditorAction::Show(key) => match view.order.iter().find(|k| **k == key) {
-            Some(key) => {
-                if view.rows.iter().all(|row| row.key != *key) {
-                    state
-                        .search
-                        .update(cx, |search, cx| search.set_value("", window, cx));
-                }
-                state.select(Some(key));
-                state.guard = Some(LinkGuard::opened(state.clock(cx)));
-            }
             None => state.fail(None, "No setting has this key"),
         },
         EditorAction::Section(step) => {

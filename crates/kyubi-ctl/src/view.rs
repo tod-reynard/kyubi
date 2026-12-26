@@ -1234,16 +1234,12 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             .attr("shield", shield.clone())
             .attr_opt("shield_code", shield_code.clone()),
         PanelModel::Inbox {
-            tab,
             filter,
             show_read,
             waiting,
-            invites,
-            to_look,
             rows,
             selected,
             asking,
-            leaving,
         } => {
             let mut list = Node::new("listbox", "inbox rows");
             for (at, row) in rows.iter().enumerate() {
@@ -1262,19 +1258,13 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 );
             }
             let mut panel = panel
-                .attr("tab", tab.clone())
                 .attr("filter", filter.clone())
                 .flag("show_read", *show_read)
                 .attr("waiting", waiting.to_string())
-                .attr("invites", invites.to_string())
-                .attr_opt("to_look", (*to_look > 0).then(|| to_look.to_string()))
                 .child(list);
             if let Some(rooms) = asking {
                 panel = panel
                     .child(Node::new("dialog", "mark all read").attr("rooms", rooms.to_string()));
-            }
-            if let Some(question) = leaving {
-                panel = panel.child(leaving_node(question));
             }
             panel
         }

@@ -351,14 +351,6 @@ pub const ACCOUNT_NOTIFICATION_SKIPPED: &str = "account.notification_skipped";
 /// (D432): `flagged` is how many of the missed events the push rules flag,
 /// `failed` whether a request failed or took too long.
 pub const ACCOUNT_MISSED_ASKED: &str = "account.missed_asked";
-/// A room was looked through for messages that waited before the session
-/// started (D434): `found` is how many wait, `requests` how many were made,
-/// `failed` whether the last one did, `further` whether older messages may
-/// wait still.
-pub const ACCOUNT_LOOKED: &str = "account.looked";
-/// An open timeline was loaded back to an event the UI goes to (D435);
-/// `found` is whether it holds the event now.
-pub const ACCOUNT_EVENT_REACHED: &str = "account.event_reached";
 /// Kyubi's toast history was cleared on Windows (D62), on exit or because
 /// notifications were turned off; `ok` says whether Windows took it.
 pub const NOTIFICATIONS_HISTORY_CLEARED: &str = "notifications.history_cleared";
@@ -428,6 +420,9 @@ pub const ACCOUNT_FILE_LOOKED_AT: &str = "account.file_looked_at";
 /// An own picture was downloaded to be looked at; `outcome` is `fetched`,
 /// `too_large` or `failed`.
 pub const ACCOUNT_OWN_PICTURE_FETCHED: &str = "account.own_picture_fetched";
+/// A check of the account's older pictures that the user started has ended
+/// (D584): how many it had left, and whether the user stopped it.
+pub const ACCOUNT_OLDER_PICTURES_CHECKED: &str = "account.older_pictures_checked";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -1096,21 +1091,6 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("flagged", "number"), ("failed", "boolean")],
     },
     EventDecl {
-        name: ACCOUNT_LOOKED,
-        level: "debug",
-        fields: &[
-            ("found", "number"),
-            ("requests", "number"),
-            ("failed", "boolean"),
-            ("further", "boolean"),
-        ],
-    },
-    EventDecl {
-        name: ACCOUNT_EVENT_REACHED,
-        level: "info",
-        fields: &[("found", "boolean")],
-    },
-    EventDecl {
         name: NOTIFICATIONS_HISTORY_CLEARED,
         level: "info",
         fields: &[("ok", "boolean")],
@@ -1158,6 +1138,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_OLDER_PICTURES_CHECKED,
+        level: "info",
+        fields: &[("left", "number"), ("stopped", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_TEXT_PREVIEW,

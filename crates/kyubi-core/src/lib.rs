@@ -112,9 +112,7 @@
 //! For the text of a message: where the web addresses in it stand, which text
 //! of a formatted body is looked through for them, and whether a text is only
 //! emoji ([`message_text`]); and where the Matrix links and names stand that
-//! somebody typed in it, and where each leads. For the links that open a place
-//! in Kyubi: what one names, how one is written, and where they stand in a text
-//! ([`app_link`]). For completing what is typed in
+//! somebody typed in it, and where each leads. For completing what is typed in
 //! the composer: what a menu offers and which bytes an entry replaces, the
 //! moves in the menu and in the emoji grid, and when a draft is shown, stored
 //! and mirrored ([`completion`]). For slash commands: what the text behind a
@@ -152,6 +150,10 @@
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
+//! For a long message: whether it goes as a message or as a file or is asked
+//! about first, what of the answer is remembered and where, and the file's
+//! kind and caption ([`long_message`]).
+//!
 //! For received pictures and video, which a confined process of its own
 //! decodes: when it may be given a file, which of its answers are believed,
 //! and when it is asked or started again ([`decoding`]). For one that plays:
@@ -161,10 +163,6 @@
 //! For when an account is connected: how it starts with its profile, what
 //! connects one that rests, when one pauses by itself, and which profiles never
 //! run at the same time ([`connect_when`]).
-//!
-//! For a long message: whether it goes as a message or as a file or is asked
-//! about first, what of the answer is remembered and where, and the file's
-//! kind and caption ([`long_message`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -203,8 +201,6 @@ pub mod action_answer;
 pub mod add_account;
 
 pub mod announce;
-
-pub mod app_link;
 
 pub mod appearance;
 

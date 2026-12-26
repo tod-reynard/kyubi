@@ -338,7 +338,7 @@ check = [
 
 [sdk-sync-stop]
 for = "matrix-sdk-ui's `SyncService::stop` always returning"
-holds_up = "kyubi asks again every 100 ms, and a test still hung on it twice"
+holds_up = "kyubi asks again every 100 ms and ends a slow account with its runtime"
 then = "read the stop in the release; if it is the same, set `after` to it"
 report = "not sent"
 check = [{ crate = "matrix-sdk-ui", after = "0.21.0" }]

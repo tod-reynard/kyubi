@@ -94,7 +94,7 @@ pub(super) fn settings(
 }
 
 /// A message whose HTML body holds one link to `href`.
-pub(super) fn linked_row(key: u64, href: &str) -> TimelineRow {
+fn linked_row(key: u64, href: &str) -> TimelineRow {
     let body = format!("see <a href=\"{href}\">the page</a>");
     TimelineRow {
         time: None,
@@ -175,7 +175,7 @@ pub(super) fn shown<'a>(
 
 /// The focused timeline panel's question in the snapshot: what is asked
 /// and whether it warns of the proxy.
-pub(super) fn asked(
+fn asked(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
 ) -> Option<(&'static str, bool)> {
@@ -188,7 +188,7 @@ pub(super) fn asked(
     })
 }
 
-pub(super) fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
+fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string))
 }
 
@@ -576,58 +576,4 @@ fn a_links_question_is_answered_by_clicks(cx: &mut TestAppContext) {
     click(cx, ".link.yes");
     assert_eq!(cx.opened_url().as_deref(), Some(href));
     assert_eq!(asked(&workspace, cx), None);
-}
-
-/// A link's tooltip is gone as soon as the pointer is on another link of the
-/// same text, and that one's comes up where the pointer is: the address of
-/// the first is never read as the second's (B722).
-#[gpui::test]
-fn a_tooltip_stays_with_its_link(cx: &mut TestAppContext) {
-    let (workspace, cx, panel) = shown(cx, "tooltips", None, "");
-    let mut row = linked_row(5, "");
-    if let Some(source) = row.source.as_mut().and_then(Arc::get_mut) {
-        source.html = Some(Arc::from(
-            "<a href=\"https://example.org/one\">the first link</a> and \
-             <a href=\"https://example.org/two\">the second link</a>",
-        ));
-    }
-    feed(
-        &workspace,
-        cx,
-        vec![VectorDiff::Reset {
-            values: [row].into_iter().collect(),
-        }],
-    );
-    cx.run_until_parked();
-    let middle = |cx: &mut VisualTestContext, link: usize| {
-        let id = format!("kyubi.panel.timeline.{panel}.row.5.link.{link}");
-        cx.update(|window, cx| {
-            let drawn = crate::a11y::Pressables::drawn(window, cx);
-            let found = drawn.into_iter().find(|p| p.id == id);
-            found.expect("the link is drawn").bounds.center()
-        })
-    };
-    let (first, second) = (middle(cx, 0), middle(cx, 1));
-    let point_at = |cx: &mut VisualTestContext, at| {
-        // A real pointer moves more than once over what it stops at.
-        for _ in 0..2 {
-            cx.simulate_mouse_move(at, None, gpui::Modifiers::default());
-            cx.run_until_parked();
-        }
-    };
-    let rest = |cx: &mut VisualTestContext| {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_secs(1));
-        cx.run_until_parked();
-        cx.debug_bounds("tip").map(|tip| tip.left())
-    };
-    point_at(cx, first);
-    let of_first = rest(cx).expect("the first link's tooltip");
-    point_at(cx, second);
-    assert!(cx.debug_bounds("tip").is_none(), "the first's is gone");
-    let of_second = rest(cx).expect("the second link's tooltip");
-    assert!(of_first < first.x + gpui::px(40.) && of_second > first.x);
-    // Between the two there is none.
-    point_at(cx, gpui::point((first.x + second.x) / 2., first.y));
-    assert_eq!(rest(cx), None);
 }

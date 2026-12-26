@@ -85,7 +85,7 @@ const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
 const IN_MANAGE: &str = "Manage";
 /// Where a room the account is not in is shown or selected.
-const NOT_JOINED: &str = "Invitation || Navigator || Invites";
+const NOT_JOINED: &str = "Invitation || Navigator";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
 const IN_DEVICES: &str = "AccountManager && devices";
@@ -333,13 +333,13 @@ pub(crate) const ROWS: &[Row] = &[
         INBOX,
         IN_INBOX,
         "notifications::WriteSelected",
-        "Open the selected message or room and write there",
+        "Open the selected room and write in it",
     ),
     one(
         INBOX,
         IN_INBOX,
         "notifications::PreviewSelected",
-        "Show the selected message or room and stay in the inbox",
+        "Show the selected room and stay in the inbox",
     ),
     each(
         INBOX,
@@ -365,19 +365,6 @@ pub(crate) const ROWS: &[Row] = &[
         "notifications::ToggleRead",
         "Show or hide the messages already read",
     ),
-    one(
-        INBOX,
-        IN_INBOX,
-        "notifications::ShowMore",
-        "Show all messages of the selected room, or fewer",
-    ),
-    one(
-        INBOX,
-        IN_INBOX,
-        "notifications::LookFurther",
-        "Look for older unread messages of the selected room",
-    ),
-    each(GO, ANYWHERE, "notifications::SetTab", inbox_tabs),
     each(INBOX, IN_INBOX, "notifications::SetFilter", inbox_filters),
     found_by(
         GO,
@@ -667,6 +654,20 @@ pub(crate) const ROWS: &[Row] = &[
         "media::ShowExposed",
         "Go to your newest file that gives something away",
         "metadata exif location own privacy",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "media::CheckOlderPhotos",
+        "Download and check your older photos for what they give away",
+        "metadata exif location own privacy pictures scan",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "media::StopCheckingPhotos",
+        "Stop checking your older photos",
+        "metadata exif cancel download pictures scan",
     ),
     one(
         MESSAGE,
@@ -1394,12 +1395,6 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         SETTINGS,
         IN_SETTINGS,
-        "settings_editor::CopyLink",
-        "Copy a link to the selected setting",
-    ),
-    one(
-        SETTINGS,
-        IN_SETTINGS,
         "settings_editor::NextTarget",
         "Edit the next, narrower scope",
     ),
@@ -1904,24 +1899,14 @@ fn split_from_inbox(_: &Offer) -> Vec<Filled> {
     .collect()
 }
 
-fn inbox_tabs(_: &Offer) -> Vec<Filled> {
-    use crate::notify::actions::{SetTab, TabArg};
-    [
-        (TabArg::Notifications, "Show the inbox's notifications"),
-        (TabArg::Invites, "Show the invitations in the inbox"),
-    ]
-    .into_iter()
-    .map(|(tab, title)| filled(SetTab { tab }, title))
-    .collect()
-}
-
 fn inbox_filters(_: &Offer) -> Vec<Filled> {
     use crate::notify::actions::{FilterArg, SetFilter};
     [
-        (FilterArg::All, "List every message in the inbox"),
+        (FilterArg::All, "List everything in the inbox"),
         (FilterArg::Mentions, "List only mentions in the inbox"),
         (FilterArg::Direct, "List only direct messages in the inbox"),
         (FilterArg::Threads, "List only thread replies in the inbox"),
+        (FilterArg::Invites, "List only invitations in the inbox"),
     ]
     .into_iter()
     .map(|(filter, title)| filled(SetFilter { filter }, title))

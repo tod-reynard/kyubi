@@ -605,7 +605,6 @@ impl Workspace {
         self.forwards.forget_account(index);
         self.forget_review_account(index);
         self.membership.forget_account(index);
-        self.forget_landing_of(index, cx);
         self.inbox.forget_account(index);
         self.privacy.forget_account(index);
         self.privacy_changed(cx);

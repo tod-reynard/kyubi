@@ -84,7 +84,7 @@ use super::drafts::{Answers, Draft, DraftCommand, DraftStore, FoundReply};
 use super::edits::{self, Change, ChangeMessage, RedactRights, RightsWatch};
 use super::exposure::{self, ExposureCommand};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
-use super::file_facts::{FileAnswer, FileLooks, FileWant};
+use super::file_facts::{FileAnswer, FileLooks, FileWant, OlderPhotos, OlderPhotosAsk};
 use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::heard::Heard;
@@ -94,12 +94,12 @@ use super::image_packs::{ImagePack, PackImage, Packs};
 use super::late;
 use super::levels::Levels;
 use super::linked::Linked;
-use super::links::{self, LinkCommand};
+use super::links::{self, LinkCommand, LinkedEvent};
 use super::long_messages::{self, Composed, LongMessage, TextFile, TooLarge};
 use super::mark_read::{MarkRead, MarkReader};
 use super::members::{Members, MembersCommand, MembersEvent};
 use super::membership::{self as room_membership, ChangeMembership, Invitation};
-use super::mentions::DraftText;
+use super::mentions::{self, DraftText};
 use super::moderation::{Moderation, ModerationCommand, ModerationEvent};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
@@ -311,6 +311,20 @@ pub enum Command {
     /// Ask the account's homeserver for a message that a reply answers and
     /// this device does not hold (`super::quotes`, D690).
     Quotes(QuoteCommand),
+    /// Count, check or stop checking the account's own older pictures
+    /// (D584). Answered with [`AccountEvent::OlderPhotos`].
+    OlderPhotos(OlderPhotosAsk),
+    /// Say where the newest message of a room is that holds a file which was
+    /// looked at, for the UI to go to it.
+    LocateFile {
+        /// The file.
+        file: FileKey,
+        /// The room.
+        room: RoomKey,
+        /// Answered with the room and the message's place, or `None` where
+        /// the account has no such message any more.
+        done: oneshot::Sender<Option<(RoomKey, LinkedEvent)>>,
+    },
     /// Read the image packs a room's custom emoji and stickers come from
     /// (`super::image_packs`, D511). Answered with
     /// [`AccountEvent::ImagePacks`] at once, and again when asking the
@@ -842,9 +856,6 @@ pub enum Command {
     Unread(UnreadCommand),
     /// Find what a Matrix link in a message names (`super::links`).
     Links(LinkCommand),
-    /// Load an open timeline back to an event the UI goes to
-    /// (`super::links`, D435).
-    Reach(links::Reach),
     /// Mute a room or the account for a while, or ask what notifies
     /// (`super::quiet`, D340, D342).
     Quiet(QuietCommand),
@@ -855,9 +866,6 @@ pub enum Command {
     ChangeMembership(ChangeMembership),
     /// Mark rooms read without opening them (D431).
     MarkRead(MarkRead),
-    /// Look further back for unread messages of a room, for the inbox
-    /// (`super::look`, D434).
-    LookFurther(RoomKey),
     /// Read a room's invitation from the account's store
     /// (`super::membership::Invitation`).
     ReadInvitation {
@@ -1163,6 +1171,9 @@ pub enum AccountEvent {
         /// What it gives away, or why that is not known.
         answer: FileAnswer,
     },
+    /// What a check of the account's older pictures would do, or does, after
+    /// [`Command::OlderPhotos`] and whenever a number changes.
+    OlderPhotos(OlderPhotos),
     /// A verification flow moved on.
     Verification {
         /// The flow.
@@ -1226,10 +1237,6 @@ pub enum AccountEvent {
     /// comes before the change's answer. An account started without a lookup
     /// route reports none.
     Levels(Vec<(RoomKey, RoomLevel)>),
-    /// Whether the account's own level is `mute` (D504), when that changed;
-    /// it is not until this says so. [`Self::Levels`] has what it does to
-    /// the joined rooms; this is for what has no level, an invitation.
-    AccountMuted(bool),
     /// What the setting of [`Command::WatchSpaceSetting`] is in each space
     /// the account has joined; a space not named here is no longer one. After
     /// a change of a space's settings it comes before the change's answer.
@@ -1264,11 +1271,6 @@ pub enum AccountEvent {
     },
     /// An event was deleted (`super::notify`, D430).
     Deleted(SharedEvent),
-    /// A message that waited before the session started, for the inbox
-    /// alone: no desktop notification is posted of it (`super::look`, D434).
-    Unread(Box<NotifyFacts>),
-    /// How the looks for such messages stand (`super::look`, D434).
-    Looks(super::look::LookEvent),
     /// What the inbox knows of rooms beside their entries, for each room
     /// the next [`AccountEvent::Rooms`] adds or changes (D430).
     Activity(Vec<(RoomKey, RoomActivity)>),
@@ -2208,7 +2210,6 @@ pub async fn start_prepared(
     // Desktop notifications: the handler is registered before sync starts,
     // so every flagged event reaches the core's session, which reports none
     // that arrives before the session's first completed sync (NT-10).
-    let (look_further, further) = mpsc::unbounded_channel();
     if let Some(ids) = options.notify.clone() {
         // The room list's states tell the core's session when a sync of
         // the session has completed (NT-10).
@@ -2227,8 +2228,6 @@ pub async fn start_prepared(
                 levels: levels.clone(),
                 threads: threads_active.clone(),
                 threading: options.threading,
-                quiet: Some(quiet.clone()),
-                further,
                 events: events.clone(),
             },
             list_states,
@@ -2449,7 +2448,6 @@ pub async fn start_prepared(
             receipts,
             heard,
             marks,
-            look_further,
             quiet,
             send_checks,
             held,
@@ -2594,8 +2592,6 @@ struct Actor {
     heard: Heard,
     /// What a room is marked read with (D431).
     marks: MarkReader,
-    /// Where the rooms to look further back through go (D434).
-    look_further: mpsc::UnboundedSender<RoomKey>,
     /// The mutes, and what "Does this notify?" is answered from.
     quiet: Quiet,
     /// The send-as check's state.
@@ -2934,6 +2930,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             {
                 Box::pin(actor.send_held(command)).await;
             }
+            Command::OlderPhotos(ask) => actor.file_looks.older(ask),
             Command::LoadImagePacks { room, drawn } => {
                 let online = matches!(actor.sync.state().get(), SyncState::Running);
                 actor.packs.load(room, drawn, online);
@@ -3491,6 +3488,24 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::Moderation(command) => actor.moderation.command(command),
             Command::RoomInfo(command) => actor.room_infos.command(command),
             Command::Person(command) => actor.people.command(command),
+            Command::LocateFile { file, room, done } => {
+                let _busy = actor.busy.raise();
+                let timelines = &actor.timelines;
+                let answer = match actor.file_looks.message(file, room).await {
+                    Some(event) => {
+                        let live = |room| {
+                            timelines.get(&room).map(|open: &OpenTimeline| {
+                                (Arc::clone(&open.timeline), open.generation)
+                            })
+                        };
+                        let links = &mut actor.links;
+                        let place = links::locate(&actor.keys, links, &live, room, event).await;
+                        Some((room, place))
+                    }
+                    None => None,
+                };
+                let _gone = done.send(answer);
+            }
             Command::Search(command) => match command {
                 SearchCommand::Open { search, scope } => actor.searches.open(search, scope),
                 SearchCommand::Query {
@@ -3520,10 +3535,6 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     let _gone = done.send(answer);
                 }
             },
-            Command::LookFurther(room) => {
-                // Where nothing notifies, nothing is looked for.
-                let _asked = actor.look_further.send(room);
-            }
             Command::Exposure(command) => actor.exposure(command),
             Command::RenameDevice(command) => {
                 let _busy = actor.busy.raise();
@@ -3607,7 +3618,6 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 )
                 .await;
             }
-            Command::Reach(command) => actor.reach(command),
             Command::CreateRoom(command) => {
                 let _busy = actor.busy.raise();
                 new_room::create(&actor.client, &actor.keys, command).await;
@@ -4783,56 +4793,6 @@ impl Actor {
         ));
     }
 
-    /// [`Command::Reach`], on a task of its own that the actor keeps, so a
-    /// `Stop` ends it.
-    fn reach(&mut self, command: links::Reach) {
-        use links::LinkedEvent as Answer;
-
-        let links::Reach {
-            room,
-            thread,
-            event,
-            done,
-        } = command;
-        let named = self
-            .marks
-            .ids
-            .as_ref()
-            .and_then(|ids| ids.event_id(event))
-            .filter(|(id, _)| self.keys.room_id(room).as_ref() == Some(id));
-        let Some((_, event)) = named else {
-            let _answered = done.send(None);
-            return;
-        };
-        let number = self.links.number(room, event.clone());
-        let open = match thread {
-            Some(thread) => self.threads.open_timeline(room, thread),
-            None => self
-                .timelines
-                .get(&room)
-                .map(|open| (Arc::clone(&open.timeline), open.generation)),
-        };
-        let Some((timeline, generation)) = open else {
-            let _answered = done.send(Some(Answer::NotLoaded(number)));
-            return;
-        };
-        let keys = self.keys.clone();
-        let busy = self.busy.raise();
-        self.tasks.retain(|task| !task.is_finished());
-        self.tasks.push(tokio::spawn(
-            async move {
-                let item = links::reach(&timeline, &event, PAGE, &done).await;
-                tracing::info!(name: log_events::ACCOUNT_EVENT_REACHED, found = item.is_some());
-                let answer = item.map_or(Answer::NotLoaded(number), |item| {
-                    Answer::Row(keys.row(room, generation, &item))
-                });
-                drop(busy);
-                let _answered = done.send(Some(answer));
-            }
-            .in_current_span(),
-        ));
-    }
-
     /// [`Command::FetchSentEvent`]: finds the row's event in the room's open
     /// timeline and asks the homeserver for it, on a task of its own that
     /// the actor keeps, so a `Stop` ends it before it is answered. The
@@ -5108,6 +5068,17 @@ impl Actor {
                     }
                 }
                 let _answered = done.send(quiet);
+            }
+            BroadcastCommand::Carry { draft, done } => {
+                let client = self.client.clone();
+                let keys = self.keys.clone();
+                self.tasks.push(tokio::spawn(
+                    async move {
+                        let _answered = done.send(mentions::carried(&client, &keys, draft).await);
+                        drop(busy);
+                    }
+                    .in_current_span(),
+                ));
             }
             BroadcastCommand::Send(send) => {
                 let BroadcastSend {

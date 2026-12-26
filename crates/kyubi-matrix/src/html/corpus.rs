@@ -463,13 +463,6 @@ fn run(name: &str, html: &str, theme: Theme) -> Seen {
                         );
                         seen.links.push(href.clone());
                     }
-                    Kind::AppLink { href } => {
-                        assert!(
-                            href.to_ascii_lowercase().starts_with("kyubi://"),
-                            "{name}: an app link of another scheme"
-                        );
-                        seen.links.push(href.clone());
-                    }
                     Kind::Colour { .. } => {
                         assert!(
                             !theme.high_contrast,

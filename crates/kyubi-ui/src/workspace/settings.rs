@@ -13,7 +13,6 @@ use gpui::{
     ParentElement as _, Role, Styled as _, Window, div,
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
-use kyubi_core::app_link::{LinkInput, setting_link};
 use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::navigator::Step;
 use kyubi_settings::schema::FileFormat;
@@ -22,10 +21,8 @@ use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::id_text;
 use super::session::in_window;
-use super::status::StatusLine;
 use super::{PanelKind, SettingsOf, Workspace, move_in};
 use crate::accounts::Text;
-use crate::clipboard;
 use crate::settings::{RoomReports, SettingsGlobal};
 use crate::settings_editor::{
     self, Asked, EditorAction, EditorState, EditorView, Mode, ModuleNotes, SetTarget, Subject, Tab,
@@ -63,17 +60,6 @@ pub mod actions {
 /// Said in place of the settings where the account whose tab was shown has
 /// left the window.
 const TAB_GONE: &str = "That account is leaving this profile, or has left it. Choose another tab";
-
-/// Said of a link to a setting that this version lacks. It does not repeat
-/// the key, which is the sender's text.
-const NO_SETTING: &str = "Refused: this version of Kyubi has no such setting";
-
-/// Said where the copy button is pressed, or its key, right after a link
-/// opened the settings, as by the second click of a double click.
-const JUST_OPENED: &str = "Refused: a link just opened this setting. Press again to copy";
-
-/// Said of a link that would open the settings over a question.
-const QUESTION_WAITS: &str = "Refused: a question waits for an answer";
 
 /// Said where a scope is asked for that the editor has no tab for.
 const NO_TAB: &str = "This editor has no such tab";
@@ -259,67 +245,6 @@ impl Workspace {
         true
     }
 
-    /// Opens the window's settings at the setting `key` names, for a link to
-    /// it (D710). Every tab lists every setting, so the one they show stays.
-    /// It only shows the setting: nothing here can change one, and the
-    /// editor holds back what may have been meant for something else
-    /// (`EditorState::admits`). A question in the panel that the settings
-    /// would take the place of stays (D205).
-    pub(super) fn show_setting(
-        &mut self,
-        key: &str,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let known = cx
-            .try_global::<SettingsGlobal>()
-            .is_some_and(|settings| settings_editor::called(&settings.0, key).is_some());
-        if !known {
-            self.refuse(NO_SETTING, cx);
-            return;
-        }
-        let panels = self.layout.panels().into_iter();
-        let mut at_stake = panels.filter(|p| self.layout.is_preview(*p));
-        if at_stake.any(|p| self.question_waits(p.raw()) || self.asks_room_reset(p.raw())) {
-            self.refuse(QUESTION_WAITS, cx);
-            return;
-        }
-        self.open_settings(window, cx);
-        if self.panel_kind(self.layout.focused_panel()) != PanelKind::Settings(SettingsOf::Window) {
-            return;
-        }
-        self.status = None;
-        self.editor_action(EditorAction::Show(key.to_owned()), window, cx);
-    }
-
-    /// `settings_editor::CopyLink`: copies a link to the selected setting
-    /// (D710). It holds the setting's key alone, which is the same for
-    /// everybody.
-    pub(super) fn copy_setting_link(&mut self, cx: &mut Context<'_, Self>) {
-        let panel = self.layout.focused_panel();
-        let PanelKind::Settings(of) = self.panel_kind(panel) else {
-            return;
-        };
-        if let Some(editor) = self.editors.get_mut(&panel.raw())
-            && !editor.admits(LinkInput::Click, cx)
-        {
-            self.refuse(JUST_OPENED, cx);
-            return;
-        }
-        let link = match self.editor_view(panel.raw(), of, cx) {
-            Ok((state, Some(_), view)) => view
-                .place(state.selected)
-                .and_then(|i| view.rows.get(i))
-                .and_then(|row| setting_link(row.key)),
-            _ => None,
-        };
-        self.status = Some(match link {
-            Some(link) => StatusLine::copied("Link", clipboard::copy(&link, None, cx)),
-            None => "Refused: select a setting first".into(),
-        });
-        cx.notify();
-    }
-
     /// `settings_editor::NextTarget` and `PrevTarget`: shows the next tab of
     /// the focused editor, or the one before.
     pub(super) fn step_scope(
@@ -328,7 +253,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        self.change_scope(LinkInput::Choose, window, cx, |tabs, now| {
+        self.change_scope(window, cx, |tabs, now| {
             let Some(now) = now else {
                 return Ok(Tab::Profile);
             };
@@ -352,17 +277,15 @@ impl Workspace {
             (TargetArg::Account, None, [only]) => Ok(Tab::Account(*only)),
             (TargetArg::Account, None, _) => Err(WHICH),
         };
-        self.change_scope(LinkInput::Click, window, cx, |tabs, _| {
+        self.change_scope(window, cx, |tabs, _| {
             tab.and_then(|tab| tab.place(tabs).map(|_| tab).ok_or(NO_TAB))
         });
     }
 
     /// Shows in the focused editor the tab `to` answers for its tabs and the
-    /// one shown, or says why not. `input` is what asked for it, to the
-    /// guard of a setting that a link opened.
+    /// one shown, or says why not.
     fn change_scope(
         &mut self,
-        input: LinkInput,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
         to: impl FnOnce(&[Tab], Option<Tab>) -> Result<Tab, &'static str>,
@@ -378,11 +301,7 @@ impl Workspace {
         let to = to(&self.tabs(of), now);
         if let Some(editor) = self.editors.get_mut(&panel.raw()) {
             match to {
-                Ok(tab) => {
-                    if editor.admits(input, cx) {
-                        editor.show(tab);
-                    }
-                }
+                Ok(tab) => editor.show(tab),
                 Err(why) => editor.fail(None, why),
             }
         }
@@ -491,7 +410,6 @@ impl Workspace {
                 input,
                 search,
                 searching,
-                cx.background_executor().now(),
             ),
         );
         self.report_room(panel, of, cx);
@@ -666,7 +584,6 @@ impl Workspace {
         let body = match self.editor_view(p, of, cx) {
             Ok((state, tab, view)) => {
                 let reset = Box::new(settings_editor::Reset);
-                let link = Box::new(settings_editor::CopyLink);
                 let asked = Asked {
                     clear: Cell::new(self.clear_button(
                         p,
@@ -688,7 +605,6 @@ impl Workspace {
                     search_key: self.frame_keys.settings_search(p),
                     searching: self.frame_keys.settings_searching(p),
                     reset_tip: Rc::new(self.key_tip(Words::say("Reset"), Some(p), reset)),
-                    link_tip: Rc::new(self.key_tip(Words::say("Copy link"), Some(p), link)),
                     tabs: self.tab_views(of, tab, cx),
                     gone: tab.is_none().then_some(TAB_GONE),
                     names: self.account_names(),

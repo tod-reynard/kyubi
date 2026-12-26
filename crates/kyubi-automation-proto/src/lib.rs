@@ -1306,34 +1306,22 @@ pub enum PanelModel {
         /// The selected entry's position in `entries`; none when it is empty.
         selected: Option<usize>,
     },
-    /// The inbox (D430, D433): the unread messages of every account of the
-    /// window that would have notified, under their rooms, and the
+    /// The inbox (D430): the unread rooms of every account of
+    /// the window, each with the messages that notified, and the
     /// invitations.
     Inbox {
-        /// The tab shown (D437): `notifications` or `invites`.
-        tab: String,
-        /// Which messages the first tab lists: `all`, `mentions`, `direct`
-        /// or `threads`.
+        /// `all`, `mentions`, `direct`, `threads` or `invites`.
         filter: String,
         /// Whether the messages already read are listed.
         show_read: bool,
-        /// How many messages and invitations wait, whatever the tab and the
-        /// filter.
+        /// How many rooms and invitations wait, whatever the filter.
         waiting: usize,
-        /// How many of them are invitations.
-        invites: usize,
-        /// How many rooms are still to be looked through for older unread
-        /// messages (D434).
-        to_look: usize,
         /// The rows, in order.
         rows: Vec<InboxRowSnapshot>,
         /// The selected row's position in `rows`.
         selected: Option<usize>,
         /// How many rooms the open question would mark read.
         asking: Option<usize>,
-        /// The question about an invitation, where one is open.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        leaving: Option<Box<LeavingSnapshot>>,
     },
     /// The privacy dashboard (D590): what it counts and offers. No name,
     /// address or identifier is in it.
@@ -1520,7 +1508,7 @@ pub struct PrivacyFindingSnapshot {
 /// One row of the inbox.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct InboxRowSnapshot {
-    /// `room`, `invitation`, `message`, `more` or `older`.
+    /// `room`, `invitation` or `message`.
     pub kind: String,
     /// `acct:<n>`.
     pub account: String,
@@ -1534,7 +1522,7 @@ pub struct InboxRowSnapshot {
     /// The message's text, or the room's latest message where its line
     /// shows it, or a length marker.
     pub text: Option<String>,
-    /// A room's unread messages, or how many more a row would show.
+    /// A room's unread messages.
     pub unread: u64,
     /// Whether it mentions the account, or a room's unread messages do.
     pub mention: bool,

@@ -315,7 +315,6 @@ impl Workspace {
         self.acting.keep(&none);
         self.file_facts.keep(&none);
         self.end_searches(|_| false);
-        self.end_landing(cx);
         self.receipts.forget_panels();
         self.keep_pinned(&none);
         self.keep_reports(&none);

@@ -93,8 +93,6 @@ account.poll_return_waiting debug secs:number
 account.poll_backfill_unseeded warn failure:number
 account.notification_skipped warn reason:string
 account.missed_asked debug flagged:number,failed:boolean
-account.looked debug found:number,requests:number,failed:boolean,further:boolean
-account.event_reached info found:boolean
 notifications.history_cleared info ok:boolean
 account.act_held_back info act:string,reason:string
 account.receipt_sent debug kind:string,thread:boolean,public:boolean
@@ -104,6 +102,7 @@ account.room_mark_failed warn reason:string
 ui.fonts_not_loaded warn count:number
 account.avatar debug outcome:string
 account.preview debug outcome:string
+account.older_pictures_checked info left:number,stopped:boolean
 account.text_preview debug outcome:string
 account.image_packs debug packs:number
 account.image_packs_asked debug rooms:number,ok:boolean

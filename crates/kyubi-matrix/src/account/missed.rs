@@ -34,12 +34,10 @@ use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, RoomId};
 use matrix_sdk::sync::RoomUpdates;
 use matrix_sdk::{Client, Room};
 use tokio::sync::mpsc;
-use tokio::sync::mpsc::error::TryRecvError;
 use tokio::time::Instant;
 
 use super::late_keys::id_of;
 use super::levels;
-use super::look::{LookAsk, Looks, said_by};
 use super::mark_read::thread_root;
 use super::notify::Arrived;
 use crate::log_events;
@@ -61,26 +59,15 @@ pub(super) struct Part {
     events: Vec<OwnedEventId>,
     /// The `origin_server_ts` of the newest.
     newest_sent: Option<u64>,
-    /// Those that the account sent and that say what it had read.
-    pub(super) own: Vec<TimelineEvent>,
 }
 
-impl Part {
-    /// The newest of the events.
-    pub(super) fn newest(&self) -> Option<&OwnedEventId> {
-        self.events.last()
-    }
-}
-
-/// The parts of a sync answer that hold events. `own` is the account's user.
-pub(super) fn parts(updates: RoomUpdates, own: Option<&ruma::UserId>) -> Vec<Part> {
+/// The parts of a sync answer that hold events.
+pub(super) fn parts(updates: RoomUpdates) -> Vec<Part> {
     let joined = updates.joined.into_iter();
     joined
         .filter_map(|(room, update)| {
             let timeline = update.timeline;
             let newest_sent = sent(timeline.events.last()?);
-            let said = |event: &&TimelineEvent| own.is_some_and(|own| said_by(event, own));
-            let own = timeline.events.iter().filter(said).cloned().collect();
             Some(Part {
                 room,
                 cut: timeline.limited,
@@ -91,7 +78,6 @@ pub(super) fn parts(updates: RoomUpdates, own: Option<&ruma::UserId>) -> Vec<Par
                     .map(ToOwned::to_owned)
                     .collect(),
                 newest_sent,
-                own,
             })
         })
         .collect()
@@ -198,9 +184,6 @@ pub(super) struct Found {
     pub(super) flagged: Vec<Arrived>,
     /// The events whose deletion was missed.
     pub(super) deleted: Vec<OwnedEventId>,
-    /// The missed events that the account sent itself and that say what it
-    /// had read, oldest first.
-    pub(super) own: Vec<TimelineEvent>,
 }
 
 /// What the report loop keeps of the gaps it asked about.
@@ -304,8 +287,7 @@ fn lock(known: &Mutex<Known>) -> MutexGuard<'_, Known> {
 }
 
 /// Asks about the gaps, one after another in the order heard, and answers
-/// each. While none waits it looks through rooms for what waited before the
-/// session started, one request at a time (D434). A request that fails gives up its gap and those that waited then
+/// each. A request that fails gives up its gap and those that waited then
 /// (NT-27). There is no limit of time here: matrix-sdk 0.20.1 goes on with
 /// a request that nobody waits for any more, and a second one beside it
 /// would only add to it.
@@ -314,34 +296,9 @@ pub(super) async fn ask(
     gaps: Gaps,
     mut asked: mpsc::UnboundedReceiver<Gap>,
     found: mpsc::UnboundedSender<Found>,
-    mut looks: Looks,
-    mut to_look: mpsc::UnboundedReceiver<LookAsk>,
 ) {
     let mut failed_at: Option<Instant> = None;
-    loop {
-        while let Ok(ask) = to_look.try_recv() {
-            looks.hear(ask).await;
-        }
-        let gap = if looks.idle() {
-            tokio::select! {
-                biased;
-                gap = asked.recv() => gap,
-                Some(ask) = to_look.recv() => {
-                    looks.hear(ask).await;
-                    continue;
-                }
-            }
-        } else {
-            match asked.try_recv() {
-                Ok(gap) => Some(gap),
-                Err(TryRecvError::Empty) => {
-                    looks.step().await;
-                    continue;
-                }
-                Err(TryRecvError::Disconnected) => None,
-            }
-        };
-        let Some(gap) = gap else { break };
+    while let Some(gap) = asked.recv().await {
         let facts = GapFacts {
             failed_since: failed_at.is_some_and(|at| at >= gap.heard),
             ..gap.facts
@@ -350,7 +307,6 @@ pub(super) async fn ask(
             room: gap.room,
             flagged: Vec::new(),
             deleted: Vec::new(),
-            own: Vec::new(),
         };
         if gap.session.asks_for_missed(facts) {
             let ended = search(&client, &gap.session, &gaps.known, &gap.newest, &mut answer).await;
@@ -417,9 +373,6 @@ async fn search(
         if let Some(gone) = deletes(&answer.room, event) {
             answer.deleted.push(gone);
         }
-        if said_by(event, answer.room.own_user_id()) {
-            answer.own.push(event.clone());
-        }
         answer.flagged.extend(flagged(&answer.room, event).await);
     }
     ended
@@ -442,7 +395,7 @@ fn deletes(room: &Room, event: &TimelineEvent) -> Option<OwnedEventId> {
 /// A fetched event, if the push rules do not leave it out. matrix-sdk 0.20.1
 /// does not run them on a fetched event that it could not decrypt, as it does
 /// in a sync; [`levels::matches`] does.
-pub(super) async fn flagged(room: &Room, event: &TimelineEvent) -> Option<Arrived> {
+async fn flagged(room: &Room, event: &TimelineEvent) -> Option<Arrived> {
     let raw = event.raw();
     let matches = levels::matches(room, raw).await?;
     let decrypted = event.encryption_info().is_some();

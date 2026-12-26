@@ -127,8 +127,6 @@ impl<'a> Two<'a> {
             encrypted: false,
             push_notify: true,
             push_highlight: false,
-            loud: true,
-            read: false,
             thread: None,
             sender_name: "a sender".to_owned(),
             sender_named: true,

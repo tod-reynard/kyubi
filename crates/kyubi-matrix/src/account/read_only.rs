@@ -188,9 +188,6 @@ fn asks(command: &Command) -> Asks<'_> {
         )
         | Command::Receipts(_)
         | Command::MarkRead(_)
-        // Reads older events and sends nothing.
-        | Command::LookFurther(_)
-        | Command::Reach(_)
         // The account's own data, keys and session: nothing in a room.
         // Others can look up a device's name and keys, and D350 leaves
         // both to the user.
@@ -216,6 +213,8 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ViewText { .. }
         | Command::LookAtFiles { .. }
         | Command::Quotes(_)
+        | Command::OlderPhotos(_)
+        | Command::LocateFile { .. }
         | Command::LoadImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }
@@ -296,8 +295,13 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::Quiet(
             QuietCommand::Mute { .. } | QuietCommand::Message { .. } | QuietCommand::Room { .. },
         )
-        // The rooms a message could go to, and which of them ask first.
-        | Command::Broadcast(BroadcastCommand::Rooms { .. } | BroadcastCommand::Quiet { .. })
+        // The rooms a message could go to, which of them ask first, and
+        // whom it mentions.
+        | Command::Broadcast(
+            BroadcastCommand::Rooms { .. }
+            | BroadcastCommand::Quiet { .. }
+            | BroadcastCommand::Carry { .. },
+        )
         | Command::Focus(_)
         | Command::Members(
             MembersCommand::Open { .. }

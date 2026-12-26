@@ -845,23 +845,3 @@ fn a_hidden_message_tells_its_reason_alone() {
         assert_eq!(hidden_with(&text, &[], ""), Err(SpoilerTooLong));
     }
 }
-
-/// A link to something in Kyubi goes out as the text it was typed as (D710):
-/// another client may drop a target of a scheme it does not know, and with
-/// it the address.
-#[test]
-fn a_link_into_kyubi_keeps_its_address() {
-    for draft in [
-        "try kyubi://settings/appearance.theme",
-        "try <kyubi://settings/appearance.theme>",
-        "try [this](kyubi://settings/appearance.theme)",
-        "**try** [this](kyubi://settings/appearance.theme)",
-    ] {
-        let message = sent(draft);
-        assert!(message.body.contains("kyubi://settings/appearance.theme"));
-        if let Some(html) = &message.html {
-            assert!(!html.contains("<a"), "{html}");
-            assert!(html.contains("kyubi://settings/appearance.theme"), "{html}");
-        }
-    }
-}

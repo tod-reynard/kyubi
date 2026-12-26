@@ -1966,21 +1966,14 @@ again, since the keys move while no account runs.
 ### The inbox
 
 The view `Notifications`, titled "Inbox"
-([D430 to D437](architecture.md#decision-records)). It answers "what did
-I miss" over every account of the window's profile: it lists the
-messages that would have notified, and each opens where it stands.
-`space o n`, `secondary-shift-m` and the palette open it as a tab of the
-bottom dock, and the button in the [status bar](#the-status-bar) shows
-it there and puts it away again.
+([D430, D431](architecture.md#decision-records)). It answers "what did I
+miss" over every account of the window's profile. `space o n`,
+`secondary-shift-m` and the palette open it as a tab of the bottom dock,
+and the button in the [status bar](#the-status-bar) shows it there and
+puts it away again.
 
-- **The tabs** are Notifications and Invites (D437), each with the
-  number that waits on it where any does. Each comes back as it was
-  left, with its filter and its selected row. Requests, for people who
-  ask to join, comes with knocking.
-- **The head** of Notifications also holds the filters (All, Mentions,
-  Direct, Threads), "Show read" and "Mark all read", on a line of their
-  own where the panel is narrow. "All" is every message that would have
-  notified, by what its room is set to notify of.
+- **The head** holds the filters (All, Mentions, Direct, Threads,
+  Invites), "Show read" and "Mark all read".
 - **A group** is one (account, room). Its line shows the account's
   marker, the room's avatar and name, `@` with the number of unread
   mentions, the number of unread messages, and a button that marks it
@@ -1992,57 +1985,30 @@ it there and puts it away again.
   has the mention's colour at its edge. A message with a spoiler shows
   no text, as in a notification, and one whose key had not come says
   that it is encrypted.
-- **"Show 12 more"** stands under the fifth message of a room that has
-  more, and shows them all. Used again, it shows five. `e` does the same
-  for the selected row's room.
-- **"There may be older unread messages"** stands last under a room that
-  was not looked through back to where the user stopped reading (D434),
-  and looks further back when used; `o` does so for the selected row's
-  room. It goes once the room was read past that point. It also stands
-  under a room whose mute has just ended, if messages may have waited
-  there since before kyubi started.
-- **An invitation** is a line on the Invites tab, the latest first. It
-  opens its page (D280), and has buttons to accept and to decline; `a`
-  and `d` do so for the selected one, and `shift-d` declines it with a
-  reason (D463). Its second line says who sent it, by name and user ID,
-  what this device knows of them in short (D282), and the start of the
-  reason they gave. The app reads that from the account's own store
-  while the tab is on screen, one invitation after another in each
-  account. Where several accounts are live, the row says in bold which
-  one is invited. If the list has moved under the selection since it was
-  drawn, the answer is refused. Invitations of a muted account, and to a
-  muted room, are listed and not counted.
-- **Order.** Rooms with an unread mention, then the other rooms with
-  unread messages, then those listed only for read messages; the latest
-  first in each, by the newest message listed, and in a room the newest
-  message first.
-- **A click** on a message opens it: in its room's timeline, or in its
-  thread for a reply that stands there alone, selected and in view, and
-  ready to type in, as a click in the navigator does (D435). A click on
-  a heading opens the newest mention under it, or else its newest
-  message. A right click opens a menu with open, open in a split, mark
-  read, mute and "Does this room notify?".
+- **An invitation** is a line of its own that opens its page (D280).
+- **Order.** Invitations, then rooms with an unread mention, then the
+  other unread rooms, then those listed only for read messages; the
+  latest first in each.
+- **A click** opens the room, at the message when a message was clicked,
+  and leaves it ready to type in, as a click in the navigator does. A
+  right click opens a menu with open, open in a split, mark read, mute
+  and "Does this room notify?".
 - **Muting** (`space q m`) and "Why?" (`space q w`) are about the
-  selected row's room. The room of an invitation cannot be muted: it is
-  not joined yet, and the status line says so.
+  selected row's room. An invitation's room cannot be muted: it is not
+  joined yet, and the status line says so.
 - **When a row leaves**, because its room was read here or elsewhere,
   the selection goes to the row that takes its place, so `shift-r` again
   and again goes through the list.
-- **Nothing unread** says "You're all caught up", or "No unread
-  messages" where an invitation waits. While an account is still looking
-  for what waited before the start (D434), it says "Looking for older
-  unread messages" in its place (**proposed**).
-- **The button in the status line** has the sum of the tabs' numbers.
+- **Nothing unread** says "You're all caught up".
 
-*Built (2026-12-22, by single messages 2026-12-23)* in
-`workspace/inbox.rs` and `workspace/inbox_view.rs`; what each account
-reports is in
+*Built (2026-12-22)* in `workspace/inbox.rs` and
+`workspace/inbox_view.rs`; what each account reports is in
 [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts).
-The way to a message is `workspace/landing.rs`, for the inbox and for a
-desktop notification: the timeline is loaded back to it, at most 10
-pages, then an event panel opens on it (D68). A preview opens nothing
-beside the room, and says so where the message is too far back. What is
-left is in [TODO.md](../TODO.md) ("The inbox: what is left").
+A message is selected in its room's timeline once the timeline's rows
+are there; a reply that stands in its thread alone opens the thread, and
+one older than what the timeline holds an event panel (D68), but neither
+from a preview. What is left is in [TODO.md](../TODO.md) ("The inbox:
+what is left").
 
 ### The privacy dashboard
 
@@ -2339,6 +2305,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space n n` | open the next unread room of any account, mentions first (`notifications::OpenNextUnread`, D430) | yes |
 | none; the palette | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | |
 | `space n f` | go to the user's newest message whose file gives something away, and show what (`media::ShowExposed`, D581; [Metadata of files](#metadata-of-files)) | yes |
+| `space n p` / `n shift-p` | check the user's own older photos for what they give away, downloading those that are not here (`media::CheckOlderPhotos`, D584) / start no further download (`media::StopCheckingPhotos`) | yes |
 | `space n d` | turn "do not disturb" on until kyubi exits, or off again (`notifications::DoNotDisturb`, built 2026-12-05: the session toggle of `notifications.enabled`; the timed form `{ "minutes": n }`, through the palette or `kyubi-ctl do`, built 2026-12-07, ends by itself when the core's `dnd_holds` says it no longer holds, and since 2026-12-13 says so in the status line) | yes |
 | `space q m` / `q u` | `notifications::Mute` / `notifications::Unmute`: mute the room for a while, or take the mute off ([Quiet](#quiet), built 2026-12-22); `standard` and `kyubi` reach them through menus and the palette | yes |
 | `space q n` | `notifications::Levels`: choose how much the room notifies ([Quiet](#quiet), D500, built 2026-12-23); `standard` and `kyubi` reach it through menus and the palette | yes |
@@ -2689,9 +2656,9 @@ when a space is left goes to each room left with it.
 
 | Keys | Where | Action | Not in text |
 |---|---|---|---|
-| `a`, `secondary-enter` | the invitation's page, the inbox | accept (`room::AcceptInvitation`) | yes |
-| `d`, `secondary-backspace` | the invitation's page, the inbox | decline (`room::DeclineInvitation`) | yes |
-| `shift-d`, `secondary-shift-backspace` | the invitation's page, the inbox | decline with a reason (`room::DeclineWithReason`) | yes |
+| `a`, `secondary-enter` | the invitation's page | accept (`room::AcceptInvitation`) | yes |
+| `d`, `secondary-backspace` | the invitation's page | decline (`room::DeclineInvitation`) | yes |
+| `shift-d`, `secondary-shift-backspace` | the invitation's page | decline with a reason (`room::DeclineWithReason`) | yes |
 | `space i shift-d` | the page, the navigator | the same | yes |
 | `u`, `shift-u` | the invitation's page | show the sender's [profile](#profile) as a tab / in a split of its own | yes |
 | `j`, `k`, `g g`, `shift-g`; `down`, `up`, `home`, `end` | the invitation's page | scroll it | yes |
@@ -2816,7 +2783,6 @@ for the account marks its settings "inactive here"
 | `]` / `right`, `[` / `left` | the next / previous scope tab (`settings_editor::NextTarget`, `PrevTarget`; the arrow keys since 2026-12-23, B661); `settings_editor::SetTarget {scope, account}` picks `application`, `profile`, or `account` with the account's place on the rail, which may be left out where there is only one | brackets only |
 | `enter`, `e` | change the selected setting (`settings_editor::Edit`): turn a checkbox over, open a list of choices, or open the value field; `settings_editor::Set {key, value}` gives a setting a value by its text | `e` only |
 | `x` / `delete` | remove the setting from the edited file, so that broader scopes show through (`settings_editor::Reset`) | `x` only |
-| `shift-y` / `secondary-c` | copy a link to the setting, `kyubi://settings/<key>`, which opens it for whoever clicks it in a message (`settings_editor::CopyLink`, [D710](architecture.md#decision-records)); the button beside each setting's title does the same | `shift-y` only |
 | `/` / `secondary-f` | search (`settings_editor::FocusSearch`) | `/` only |
 | `escape` | empty the search (`settings_editor::ClearSearch`) | |
 | `enter` / `escape` in a list of choices or the value field | write it (`settings_editor::Apply`) / close it (`settings_editor::Cancel`) | |
@@ -2989,13 +2955,8 @@ The inbox ([The inbox](#the-inbox), D430), beside the keys of
 | `v` / `s` | open it in a split to the right or below (`notifications::SplitSelected {direction}`) |
 | `shift-r` | mark the row's room read, through its own account (`notifications::MarkRead`, D431) |
 | `shift-a` | mark every unread room the filter shows as read, after a question (`notifications::MarkAllRead`, D431) |
-| `e` | list all messages of the row's room, or the newest five again (`notifications::ShowMore`) |
-| `o` | look further back for older unread messages of the row's room (`notifications::LookFurther`, D434) |
-| `]` / `[` | the next or previous tab, and round (`notifications::NextTab`, `PrevTab`; `notifications::SetTab {tab}`, which also opens the inbox; D437) |
-| `}` / `{` | on the Notifications tab, the next or previous filter, and round (`notifications::NextFilter`, `PrevFilter`; `notifications::SetFilter {filter}`, which also shows that tab) |
-| `a`, `secondary-enter` / `d`, `secondary-backspace` | on the Invites tab, accept or decline the selected invitation (`room::AcceptInvitation`, `DeclineInvitation`, D280) |
-| `shift-d`, `secondary-shift-backspace` | on the Invites tab, decline the selected invitation with a reason, after a question under the tabs (`room::DeclineWithReason`, D463) |
-| `r` | on the Notifications tab, show or hide the messages already read (`notifications::ToggleRead`) |
+| `]` / `[` | the next or previous filter (`notifications::NextFilter`, `PrevFilter`; `notifications::SetFilter {filter}`) |
+| `r` | show or hide the messages already read (`notifications::ToggleRead`) |
 
 #### PrivacyDashboard
 
@@ -3154,15 +3115,8 @@ never shows the link. `link::OpenUri` (an argument, no binding;
 `kyubi-ctl do`) opens a `matrix:` URI given as text in the focused
 timeline's account, read with the core's `MatrixUri::parse` and sent as
 a link in a message is, never confirmed, so a join or a new chat asks
-first; it opens a `kyubi://settings/<key>` link from any panel (since
-2026-12-23, [D710](architecture.md#decision-records)), as a click on one
-in a message does, which shows the setting and changes nothing. A key or
-a click that was meant for something else does not change it either: the
-first key only says that a link opened the setting, and acts when it is
-pressed again a second later. The link does nothing while a question
-waits in the panel whose place the settings would take. The operating
-system's hand-over of a URI is not built ([TODO.md](../TODO.md), Matrix
-links in the shell).
+first; the operating system's hand-over of a URI is not built
+([TODO.md](../TODO.md), Matrix links in the shell).
 
 *Built (2026-12-22):* the paging keys and `g u`, on the readings that
 [Q272](open-questions.md#for-the-user) and
@@ -4203,11 +4157,10 @@ selected one and `escape` closes it.
 
 A key held down repeats. That moves a selection on, and runs an action
 that sends, answers a question or starts a reply only once: its repeats
-do nothing until the key is released (built 2026-12-17; opening a link,
-and changing a setting in the editor, since 2026-12-23, D710). So
-holding `l` reacts once, and holding `enter` starts a reply, from a menu
-too, without sending the draft. Since 2026-12-22 (D370) a named key such
-as `enter` that ran such an action does nothing at all until it is
+do nothing until the key is released (built 2026-12-17). So holding `l`
+reacts once, and holding `enter` starts a reply, from a menu too,
+without sending the draft. Since 2026-12-22 (D370) a named key such as
+`enter` that ran such an action does nothing at all until it is
 released, though its modifiers are let go first: holding
 `secondary-enter` in the quick switcher does not send the draft of the
 room it goes to. Keystrokes from `kyubi-ctl` have no release and always
@@ -5348,7 +5301,20 @@ only the key pool could decrypt.
   *Delete message* and *Hide* (`media::HideWarning`, `g shift-m`), which
   hides it until kyubi quits. `privacy.media.check_own` says which files
   are looked at. `media::ShowExposed` (`space n f`) goes to the newest
-  such message, of any account in the window or of the one it names.
+  such message, of any account in the window or of the one it names. One
+  that no timeline has loaded opens with its context.
+- **The user's older photos** (D584). `media::CheckOlderPhotos`
+  (`space n p`) checks one account's own pictures in the messages kyubi
+  has: those that are here at once, the others by downloading them, one
+  every two to ten seconds, which the status line says the homeserver
+  sees. `media::StopCheckingPhotos` (`space n shift-p`) starts no
+  further download. The status line says when a check has ended, how
+  many files give something away, and how many pictures were not
+  downloaded and so not checked; it never says that the rest are clean.
+  The privacy dashboard ([D590](architecture.md#decision-records), not
+  built yet) is to have both as buttons, with how many pictures a check
+  would download and how many are left. A download that failed is tried
+  again by the next check alone.
 - **Telling the sender.** *Tell the sender* (`media::TellSender`, `g w`)
   is there while the details of somebody else's file are open. It opens
   the direct chat and puts a draft behind what stood there: when the
@@ -5365,7 +5331,8 @@ only the key pool could decrypt.
   included; the status line and the snapshot name kinds alone. The
   snapshot's row says `rich.metadata` (automation protocol 62). The log
   has `account.file_looked_at` and `account.own_picture_fetched` with
-  the outcome alone.
+  the outcome alone, and `account.older_pictures_checked` with how many
+  were left.
 
 Not built: audio, documents and archives, and what XMP and IPTC blocks
 say.
@@ -5813,12 +5780,10 @@ handling, and stable accessibility IDs.
   `summary`. Attributes are limited to the spec's list: `span` with
   `data-mx-bg-color`, `data-mx-color`, `data-mx-spoiler` and
   `data-mx-maths`; `a` with `href` only for the schemes `https`, `http`,
-  `ftp`, `mailto` and `magnet`, and for a link to something in Kyubi
-  ([D710](architecture.md#decision-records)); `img` with `src` only for
-  `mxc://`; `ol` with `start`; `code` with `language-*` classes; `div`
-  with `data-mx-maths`. `mx-reply` is stripped together with its
-  content, as are `script` and `style`. Any other tag is dropped and its
-  text kept
+  `ftp`, `mailto` and `magnet`; `img` with `src` only for `mxc://`; `ol`
+  with `start`; `code` with `language-*` classes; `div` with
+  `data-mx-maths`. `mx-reply` is stripped together with its content, as
+  are `script` and `style`. Any other tag is dropped and its text kept
   ([spec v1.19, m.room.message msgtypes](https://spec.matrix.org/v1.19/client-server-api/#mroommessage-msgtypes)).
 
 - **Model.** Blocks: paragraph, heading (1–6), quote, list (ordered with
@@ -6331,9 +6296,9 @@ question is the `AlertDialog` `kyubi.panel.<view>.<p>.send_confirm`.
 ### Sending to several rooms
 
 **Decided**
-([D132, D230, D231, D232](architecture.md#decision-records)), built on
-2026-12-22 (`kyubi-ui` `workspace/broadcast.rs`, `broadcast_tree.rs` and
-`broadcast_view.rs`).
+([D132, D230, D231, D232, D236](architecture.md#decision-records)),
+built on 2026-12-22 (`kyubi-ui` `workspace/broadcast.rs`,
+`broadcast_tree.rs` and `broadcast_view.rs`).
 
 One message can go to several rooms at once. `secondary-shift-enter` in
 a composer, *Send to several rooms…* in the composer's right-click menu
@@ -6363,6 +6328,13 @@ checkbox, and ticking it under a second account moves it there.
 A press on a row ticks it, and a press on its triangle folds it. The
 summary names each account that would send, with its number of rooms.
 
+**Mentions** stay mentions in every room
+([D236](architecture.md#decision-records)): a person is notified in the
+rooms they are in and is a link in the others. The picker and the
+question say how many people the message mentions and in how many rooms
+`@room` may notify everyone, and the row of a room where it will not
+says that.
+
 | Keys, in the filter field | Action |
 |---|---|
 | `up` / `down` | previous / next row (`broadcast::SelectPrev`, `SelectNext`) |
@@ -6378,12 +6350,15 @@ Plain `enter` does nothing, so the key that sends one message never
 sends many.
 
 **The question** comes when more than one account would send, when a
-flag picks a room of another account than the composer's, or when a
-room's `composer.confirm_send` asks. It shows the text, or the file with
-its name, type, size and small picture, names every account with its
-number of rooms and their names, and says what gives the accounts away
-as one person's. `ctrl-enter` sends (`broadcast::Confirm`) and `escape`
-goes back (`broadcast::Decline`), to the picker with its ticks or to the
+flag picks a room of another account than the composer's, when the
+message notifies somebody the picker did not say, or when a room's
+`composer.confirm_send` asks. The third is so after a flag and when
+trying again, which show no picker, and when `@room` notifies more rooms
+by now than was said. It shows the text, or the file with its name,
+type, size and small picture, names every account with its number of
+rooms and their names, and says what gives the accounts away as one
+person's. `ctrl-enter` sends (`broadcast::Confirm`) and `escape` goes
+back (`broadcast::Decline`), to the picker with its ticks or to the
 composer.
 
 **While it sends**, the [status bar](#the-status-bar) counts
