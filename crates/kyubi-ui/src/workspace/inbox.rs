@@ -918,7 +918,7 @@ impl Workspace {
             done,
         };
         if handle.command(Command::Links(command)).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             return;
         }
         cx.spawn_in(window, async move |this, cx| {
@@ -1117,7 +1117,7 @@ impl Workspace {
             done,
         };
         if model.handle.command(Command::MarkRead(command)).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return None;
         }

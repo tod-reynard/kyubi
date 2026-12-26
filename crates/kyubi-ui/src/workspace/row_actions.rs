@@ -40,6 +40,9 @@ use crate::clipboard;
 pub(super) struct TimelineUi {
     /// The selected row.
     pub(super) selected: Option<RowKey>,
+    /// The row that was selected before `escape` in the composer or a jump
+    /// to an end chose another, for `timeline::ReturnToRow` (D863).
+    pub(super) earlier: Option<RowKey>,
     /// Where the pointer is among the rows.
     pub(super) pointed: Pointed,
     /// The row the composer's next message replies to, whether the user
@@ -611,7 +614,7 @@ impl Workspace {
                         )
                         .is_err()
                 {
-                    self.status = Some("Refused: the account has stopped".into());
+                    self.status = Some("Refused: the account is not connected".into());
                 }
             }
         }

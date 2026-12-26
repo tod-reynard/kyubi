@@ -244,9 +244,17 @@ L2670–2676). So:
   not add a second TLS backend (`native-tls`); Cargo would unify both
   in. matrix-sdk 0.20.0 has no rustls dependency of its own, and reqwest
   and its TLS dependencies use rustls with `default-features = false`,
-  so a plain graph lacks rustls's `prefer-post-quantum` feature; any
-  crate that depends on rustls with default features turns it on
-  silently (checked 2026-11-29).
+  so a plain graph lacks rustls's `prefer-post-quantum` feature. Up to
+  rustls 0.23.47 that put X25519MLKEM768 last; since 0.23.48 it comes
+  first whatever the features, and 0.23.49 also sends a P-384 key share
+  (checked 2026-12-23). So the lockfile's rustls version decides what
+  the ClientHello offers.
+- reqwest 0.13.5 has no option for the key exchange order. To set it,
+  build a `rustls::ClientConfig` and pass it to
+  `ClientBuilder::tls_backend_preconfigured`. reqwest then ignores its
+  own TLS options (`tls_version_min`, `tls_certs_only`), so the
+  configuration must hold the verifier, the versions and ALPN itself,
+  and its rustls must be the version reqwest resolves to.
 - `Accept-Encoding` follows reqwest's decompression features: matrix-sdk
   0.20 enables `gzip`, and a crate that turns on `brotli`, `deflate` or
   `zstd` changes the header for every request. Assert the feature sets

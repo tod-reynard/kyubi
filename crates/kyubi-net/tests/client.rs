@@ -11,7 +11,7 @@ use std::time::Duration;
 use kyubi_core::egress::{
     Destination, EgressPermit, EgressSettings, NetworkPolicy, OsFetch, Route, Stage, Transport,
 };
-use kyubi_net::{ClientInputs, HopRefused, SDK_DEFAULT_USER_AGENT, make_http_client};
+use kyubi_net::{ClientInputs, HopRefused, KeyExchange, SDK_DEFAULT_USER_AGENT, make_http_client};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -51,6 +51,7 @@ fn direct_inputs() -> ClientInputs<'static> {
         os_revocation: Some(revocation),
         gate: None,
         proxy: None,
+        key_exchange: KeyExchange::default(),
     }
 }
 

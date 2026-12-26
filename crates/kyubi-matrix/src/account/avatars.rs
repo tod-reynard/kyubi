@@ -42,7 +42,9 @@ use tokio::task::JoinSet;
 use tracing::Instrument as _;
 
 use super::actor::AccountEvent;
+use super::linked::Linked;
 use super::media_rules::{MediaGate, Rules};
+use super::received::{Body, is_place, keep, kept};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey};
 use crate::log_events;
@@ -185,6 +187,10 @@ enum NotFetched {
     TooLarge,
     #[error("the encrypted file took too long")]
     TimedOut,
+    #[error("the file is not the one that was sent")]
+    Altered,
+    #[error("no server has the name in the file's address")]
+    NoServer,
 }
 
 impl From<NotFetched> for matrix_sdk::Error {
@@ -200,6 +206,15 @@ pub(super) fn over_limit(error: &matrix_sdk::Error) -> bool {
         return false;
     };
     matches!(why.downcast_ref(), Some(NotFetched::TooLarge))
+}
+
+/// Whether [`AuthenticatedMedia`] gave no media because an encrypted file did
+/// not have the hash its event gives.
+pub(super) fn altered(error: &matrix_sdk::Error) -> bool {
+    let matrix_sdk::Error::UnknownError(why) = error else {
+        return false;
+    };
+    matches!(why.downcast_ref(), Some(NotFetched::Altered))
 }
 
 impl MediaFetcher for AuthenticatedMedia {
@@ -222,6 +237,11 @@ impl MediaFetcher for AuthenticatedMedia {
         config: RequestConfig,
     ) -> BoxFuture<'a, matrix_sdk::Result<Vec<u8>>> {
         Box::pin(async move {
+            // Kyubi's own name for a place in the store, which no event has a
+            // reason to give (B889).
+            if is_place(request) {
+                return Err(NotFetched::NoServer.into());
+            }
             let versions = client.supported_versions().await?;
             if !get_content::v1::Request::PATH_BUILDER.is_supported(&versions) {
                 return Err(NotFetched::Unauthenticated.into());
@@ -263,7 +283,10 @@ impl MediaFetcher for AuthenticatedMedia {
 fn decrypted(content: Vec<u8>, file: &EncryptedFile) -> matrix_sdk::Result<Vec<u8>> {
     let mut plain = Vec::with_capacity(content.len());
     let mut content = Cursor::new(content);
-    AttachmentDecryptor::new(&mut content, file.clone().into())?.read_to_end(&mut plain)?;
+    // Bytes in memory are always read, so an error is the wrong hash.
+    AttachmentDecryptor::new(&mut content, file.clone().into())?
+        .read_to_end(&mut plain)
+        .map_err(|_wrong_hash| NotFetched::Altered)?;
     Ok(plain)
 }
 
@@ -322,6 +345,8 @@ impl Avatars {
         Self {
             loader: Loader {
                 gate: MediaGate::new(client.clone(), acct, keys.clone(), settings),
+                acct,
+                linked: None,
                 client,
                 keys,
                 events,
@@ -330,6 +355,14 @@ impl Avatars {
             },
             tasks: JoinSet::new(),
         }
+    }
+
+    /// Records the account's own display name in `linked`, once it is known
+    /// (D590).
+    #[must_use]
+    pub fn recording(mut self, linked: Option<Linked>) -> Self {
+        self.loader.linked = linked;
+        self
     }
 
     /// Starts loading `wants`. The rules are read once for each room, and
@@ -373,6 +406,9 @@ struct Loader {
     /// The account's own avatar, the one that may be asked for without a
     /// room.
     own: Arc<Mutex<Option<AvatarKey>>>,
+    acct: AcctId,
+    /// Where the account's own display name is recorded.
+    linked: Option<Linked>,
 }
 
 impl Loader {
@@ -408,7 +444,7 @@ impl Loader {
             source: MediaSource::Plain(uri.clone()),
             format: MediaFormat::Thumbnail(MediaThumbnailSettings::new(uint!(96), uint!(96))),
         };
-        if let Some(bytes) = self.cached(&request).await {
+        if let Some(bytes) = kept(&self.client, &request).await {
             return self.show(avatar, bytes).await;
         }
         let wait = random_seed().map_or(SPREAD_MS, |seed| delay_in(seed, 0, SPREAD_MS));
@@ -423,17 +459,14 @@ impl Loader {
             return Outcome::Held;
         }
         let media = self.client.media();
-        let fetched = tokio::time::timeout(TIMEOUT, media.get_media_content(&request, true));
+        // Not kept by the SDK: `keep` asks the core first (D841).
+        let fetched = tokio::time::timeout(TIMEOUT, media.get_media_content(&request, false));
         let Ok(Ok(bytes)) = fetched.await else {
             return Outcome::Failed;
         };
-        self.show(avatar, bytes).await
-    }
-
-    /// The thumbnail in the account's own media cache, if it is there.
-    async fn cached(&self, request: &MediaRequestParameters) -> Option<Vec<u8>> {
-        let store = self.client.media_store().lock().await.ok()?;
-        store.get_media_content(request).await.ok().flatten()
+        let body = Body::fetched(self.acct, &request, Arc::new(bytes));
+        keep(&self.client, &body).await;
+        self.show(avatar, body.bytes().to_vec()).await
     }
 
     /// Makes the interface's PNG of `bytes` and sends it.
@@ -488,7 +521,11 @@ impl Loader {
         let Ok(avatar) = account.get_avatar_url().await else {
             return;
         };
-        let name = account.get_display_name().await.ok().flatten();
+        let name = account.get_display_name().await;
+        if let (Some(linked), Ok(name)) = (&self.linked, &name) {
+            linked.record_name(self.acct, name.as_deref());
+        }
+        let name = name.ok().flatten();
         tell(name, avatar.as_deref());
     }
 }

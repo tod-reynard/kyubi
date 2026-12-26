@@ -55,8 +55,9 @@
 //! does to a text, its caret and the registers, and the counts outside text
 //! ([`vim`]).
 //! For the panel of one person: what it asks the homeserver, which rooms are
-//! mutual, whether a device reads what the account sends, and where a long
-//! text is cut ([`person`]).
+//! mutual, whether a device reads what the account sends, where a long text is
+//! cut, and which rooms and names it takes from the profile's other accounts
+//! ([`person`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
 //! identity reset: which call comes next, and that the old key backup is
@@ -116,13 +117,19 @@
 //! and whom a word or a pattern names ([`command`]). For the feature modules'
 //! switches: whether a module without one or with one runs, whether what it
 //! shows in a room is offered there, and that an event of a module that is not
-//! active leaves a trace ([`switch`]). For the sidebar of a timeline panel:
-//! whether its room's members or threads are drawn, beside the messages or over
-//! them, and what the lists' buttons and keys leave of it ([`room_sidebar`]).
-//! For image packs: which are listed and in which order, what an image of one
-//! is for, what a custom emoji is called, and when a room's packs are asked for
-//! again ([`image_packs`]). For the command palette: which commands it lists
-//! for what is typed, and in which order ([`command_search`]). For the
+//! active leaves a trace ([`switch`]). For the privacy dashboard: what the
+//! accounts of a profile expose and how serious that is, what a device's name
+//! gives away, how a setting's default is restored, and what a dismissal covers
+//! ([`privacy_audit`]). For the sidebar of a timeline panel: whether its room's
+//! members or threads are drawn, beside the messages or over them, and what the
+//! lists' buttons and keys leave of it ([`room_sidebar`]). For image packs:
+//! which are listed and in which order, what an image of one is for, what a
+//! custom emoji is called, and when a room's packs are asked for again
+//! ([`image_packs`]). For the command palette: which commands it lists for what
+//! is typed, and in which order ([`command_search`]). For what lies on the
+//! disk: what locks kyubi, and how long until a time without input does
+//! ([`lock`]); and what a log file is by its first bytes, which of its frames
+//! is read next, and what a run does with its own ([`log_file`]). For the
 //! reactions to a message: which keys are shown as one, who is counted for it,
 //! and what a press on one does ([`reactions`]).
 //!
@@ -136,6 +143,10 @@
 //!
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
+//!
+//! For when an account is connected: how it starts with its profile, what
+//! connects one that rests, when one pauses by itself, and which profiles never
+//! run at the same time ([`connect_when`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -193,6 +204,8 @@ pub mod completion;
 
 pub mod composer;
 
+pub mod connect_when;
+
 pub mod copied;
 
 pub mod ctl;
@@ -233,6 +246,10 @@ pub mod key_verification;
 
 pub mod keys;
 
+pub mod lock;
+
+pub mod log_file;
+
 pub mod levels;
 
 pub mod log_filter;
@@ -270,6 +287,8 @@ pub mod person;
 pub mod pins;
 
 pub mod poll;
+
+pub mod privacy_audit;
 
 pub mod profiles;
 
