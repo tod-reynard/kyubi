@@ -14313,9 +14313,9 @@ mentioned them.
   answer ([D694](#decision-records)). A bell means that the person is
   notified, a bell struck through and drawn fainter that they are not.
   Its tooltip says so in words, with their name and the key. In the
-  dialog, where every choice is a box to tick, it is one. `alt-b` turns
-  it, as do the palette, the composer's menu and `kyubi-ctl do`
-  (`composer::ToggleReplyBell`).
+  dialog, where every choice is a box to tick, it is one. `alt-p`
+  (`ctrl-alt-p` on macOS) turns it, as do the palette, the composer's
+  menu and `kyubi-ctl do` (`composer::ToggleReplyBell`).
 - **It is the reply's, and starts as `composer.notify_on_reply` says**:
   on, as before, and settable down to one room. A setting that is not
   read yet counts as on, and so does a draft stored before there was a

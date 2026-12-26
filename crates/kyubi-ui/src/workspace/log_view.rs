@@ -88,7 +88,7 @@ const POLL: Duration = Duration::from_millis(250);
 /// How long the log's button waits before it draws what the log counted
 /// (D814). A window that shows the log draws at once, so its look reaches
 /// the others within this time and none of them shows a badge for it.
-const WAKE: Duration = Duration::from_millis(250);
+pub(super) const WAKE: Duration = Duration::from_millis(250);
 
 /// What the table says when its filter leaves no record.
 const NO_RECORD: &str = "No record matches the filter";
@@ -779,7 +779,7 @@ impl Workspace {
     }
 
     /// Whether a log panel is on screen in this window.
-    fn log_on_screen(&self) -> bool {
+    pub(super) fn log_on_screen(&self) -> bool {
         self.layout
             .panels()
             .into_iter()

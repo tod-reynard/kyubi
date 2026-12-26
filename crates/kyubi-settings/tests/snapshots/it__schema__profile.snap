@@ -1686,6 +1686,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "composer.notify_on_reply": {
+      "type": "boolean",
+      "title": "Notify the person you reply to",
+      "description": "How the bell of a new reply stands: whether the reply mentions the\nperson it answers, so that they are notified. You can turn the bell\non each reply. Somebody you name in the text is notified all the\nsame.",
+      "markdownDescription": "How the bell of a new reply stands: whether the reply mentions the\nperson it answers, so that they are notified. You can turn the bell\non each reply. Somebody you name in the text is notified all the\nsame.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "composer.paste_check": {
       "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
       "type": "string",
@@ -6066,6 +6076,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "notify_on_reply": {
+          "type": "boolean",
+          "title": "Notify the person you reply to",
+          "description": "How the bell of a new reply stands: whether the reply mentions the\nperson it answers, so that they are notified. You can turn the bell\non each reply. Somebody you name in the text is notified all the\nsame.",
+          "markdownDescription": "How the bell of a new reply stands: whether the reply mentions the\nperson it answers, so that they are notified. You can turn the bell\non each reply. Somebody you name in the text is notified all the\nsame.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "paste_check": {
           "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
           "type": "string",
@@ -8257,6 +8277,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "composer.notify_on_reply": {
+          "type": "boolean",
+          "title": "Notify the person you reply to",
+          "description": "How the bell of a new reply stands: whether the reply mentions the\nperson it answers, so that they are notified. You can turn the bell\non each reply. Somebody you name in the text is notified all the\nsame.",
+          "markdownDescription": "How the bell of a new reply stands: whether the reply mentions the\nperson it answers, so that they are notified. You can turn the bell\non each reply. Somebody you name in the text is notified all the\nsame.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "composer.paste_check": {
           "description": "Ask first when text copied as one of your accounts is pasted into a\nmessage of another. Only copies made in Kyubi are known.",
           "type": "string",
@@ -9218,6 +9248,16 @@ expression: s
               "title": "Markdown",
               "description": "Read what you write as Markdown: bold, ||spoiler||, -# small\nand the rest is coloured as you type and sent as formatting. When off,\nmessages go out exactly as typed.",
               "markdownDescription": "Read what you write as Markdown: `**bold**`, `||spoiler||`, `-# small`\nand the rest is coloured as you type and sent as formatting. When off,\nmessages go out exactly as typed.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "notify_on_reply": {
+              "type": "boolean",
+              "title": "Notify the person you reply to",
+              "description": "How the bell of a new reply stands: whether the reply mentions the\nperson it answers, so that they are notified. You can turn the bell\non each reply. Somebody you name in the text is notified all the\nsame.",
+              "markdownDescription": "How the bell of a new reply stands: whether the reply mentions the\nperson it answers, so that they are notified. You can turn the bell\non each reply. Somebody you name in the text is notified all the\nsame.",
               "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",

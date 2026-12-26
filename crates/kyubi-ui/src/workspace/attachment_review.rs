@@ -69,6 +69,7 @@ use image::RgbaImage;
 use kyubi_core::attachment::{FindingKind, Unstrippable, neutral_name, outbound_name};
 use kyubi_core::layout::PanelId;
 use kyubi_core::navigator::Step;
+use kyubi_core::replied::ReplyBell;
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::attachments::{
     Attachment, AttachmentSend, Done, PrepareError, Review, ReviewedFile,
@@ -123,6 +124,8 @@ pub mod actions {
             /// Confirm every kind of thing found in the attachment, or take
             /// the confirmation back.
             ConfirmFindings,
+            /// Have the file notify the person it answers, or not.
+            ToggleReplyBell,
             /// Give the keys to the dialog's next button or box.
             NextControl,
             /// Give the keys to the dialog's button or box before.
@@ -142,6 +145,7 @@ pub(super) enum ReviewStep {
     ToggleKeepName,
     ToggleOriginalQuality,
     ConfirmFindings,
+    ToggleReplyBell,
     /// Gives the keys to the control after or before the one that has them.
     Move(Step),
     /// Presses the control that has the keys.
@@ -154,6 +158,7 @@ pub(super) enum Control {
     OriginalQuality,
     KeepName,
     Confirm,
+    Bell,
     Caption,
     Send,
     SendToRooms,
@@ -162,10 +167,11 @@ pub(super) enum Control {
 
 impl Control {
     /// Those that are pressed.
-    const PRESSED: [Self; 6] = [
+    const PRESSED: [Self; 7] = [
         Self::OriginalQuality,
         Self::KeepName,
         Self::Confirm,
+        Self::Bell,
         Self::Send,
         Self::SendToRooms,
         Self::Cancel,
@@ -177,6 +183,7 @@ impl Control {
             Self::OriginalQuality => ReviewStep::ToggleOriginalQuality,
             Self::KeepName => ReviewStep::ToggleKeepName,
             Self::Confirm => ReviewStep::ConfirmFindings,
+            Self::Bell => ReviewStep::ToggleReplyBell,
             Self::Caption => return None,
             Self::Send => ReviewStep::Send,
             Self::SendToRooms => ReviewStep::SendToRooms,
@@ -734,6 +741,12 @@ impl Workspace {
             window.focus(&caption, cx);
         }
         match step {
+            ReviewStep::ToggleReplyBell => {
+                if self.review_bell(raw).is_some() {
+                    self.toggle_reply_bell(panel, cx);
+                }
+                return;
+            }
             // Answered above.
             ReviewStep::Move(_) | ReviewStep::Press => return,
             ReviewStep::ToggleKeepName => {
@@ -785,7 +798,22 @@ impl Workspace {
             Some(Control::Cancel),
         ];
         let buttons = buttons.into_iter().flatten();
-        draft.boxes().chain(buttons).collect()
+        let bell = self.review_bell(panel).map(|_| Control::Bell);
+        draft.boxes().chain(bell).chain(buttons).collect()
+    }
+
+    /// Whether the file of `panel`'s dialog notifies the person it answers,
+    /// where the reply it goes as has a bell (D695).
+    fn review_bell(&self, panel: u64) -> Option<bool> {
+        let draft = self.review_dialogs.dialogs.get(&panel)?;
+        if !self.review_answers(panel, draft) {
+            return None;
+        }
+        match self.bell_at(self.messages_in(panel)?) {
+            ReplyBell::Hidden => None,
+            ReplyBell::Notifies => Some(true),
+            ReplyBell::Silent => Some(false),
+        }
     }
 
     /// `attachment_review::NextControl` and `PrevControl`: gives the keys to
@@ -1316,7 +1344,9 @@ impl Workspace {
         cx: &gpui::App,
     ) -> Vec<AnyElement> {
         let caption = draft.handle_of(Control::Caption, cx);
-        let toggles = draft.boxes().filter_map(|control| {
+        let bell = self.review_bell(p);
+        let boxes = draft.boxes().chain(bell.map(|_| Control::Bell));
+        let toggles = boxes.filter_map(|control| {
             let (id, label, on, action): (_, _, _, Box<dyn Action>) = match control {
                 Control::OriginalQuality => (
                     "original_quality",
@@ -1335,6 +1365,12 @@ impl Workspace {
                     "Send it with what was found",
                     draft.confirmed,
                     Box::new(actions::ConfirmFindings),
+                ),
+                Control::Bell => (
+                    "bell",
+                    "Notify the person it replies to",
+                    bell == Some(true),
+                    Box::new(actions::ToggleReplyBell),
                 ),
                 _ => return None,
             };

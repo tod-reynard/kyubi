@@ -62398,6 +62398,34 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: all of RP-13 and RP-14, until Verus has run; and
   what section 139 lists under *Not proved*.
 
+### 2026-12-26, The message a reply answers (whom a reply notifies), verified
+
+- **Component and properties**:
+  [139. The message a reply answers](verification.md#139-the-message-a-reply-answers),
+  RP-13 and RP-14 ([D695](architecture.md#decision-records)), after the
+  entry above. RP-1 to RP-12 are unchanged and were proved again with
+  it.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, the session that writes D695,
+  which only ran it: body and lemma are the specifier's.
+- **Size**: as in the entry above.
+- **Effort**: one run, the first, of `check-verus` on GitHub's Linux
+  runner with `--no-cheating`: all of `kyubi-core`, 9942 verified, 0
+  errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**, **mutants** and **second check**: as in the
+  entry above. The mutation pass and the property test are open in
+  `TODO.md`.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the audit in the entry above.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 139 lists under *Not proved*. The
+  shell's part has tests in `kyubi-matrix` and `kyubi-ui`.
+
 ### 2026-12-23, Timing schedule (the queue of turns), verified
 
 - **Component and properties**:

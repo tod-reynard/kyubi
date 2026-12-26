@@ -40,19 +40,18 @@ use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
 use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest};
 use matrix_sdk::event_handler::EventHandlerHandle;
-use matrix_sdk::room::reply::{EnforceThread, Reply, ReplyError};
+use matrix_sdk::room::reply::{Reply, ReplyError};
 use matrix_sdk::ruma::api::client::room::get_room_event;
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::receipt::ReceiptThread;
 use matrix_sdk::ruma::events::room::message::{
-    AddMentions, MessageType, OriginalSyncRoomMessageEvent, Relation,
-    RoomMessageEventContentWithoutRelation,
+    MessageType, OriginalSyncRoomMessageEvent, RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::events::space::child::SyncSpaceChildEvent;
-use matrix_sdk::ruma::events::sticker::{StickerEventContent, StickerEventContentWithoutRelation};
+use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::presence::PresenceState;
-use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
+use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::{Client, Room, RoomState};
 use matrix_sdk_ui::room_list_service::filters::{BoxedFilterFn, new_filter_non_left};
 use matrix_sdk_ui::room_list_service::{RoomListItem, RoomListLoadingState};
@@ -84,7 +83,7 @@ use super::deed::{self, DeedCommand};
 use super::device::{self, RemoveNameCommand, RenameCommand};
 use super::devices::{self, DevicesCommand};
 use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
-use super::drafts::{Answers, Draft, DraftCommand, DraftStore, FoundReply};
+use super::drafts::{Answers, DraftCommand, DraftStore, FoundReply, GivenDraft};
 use super::edits::{self, Change, ChangeMessage, RedactRights, RightsWatch};
 use super::exposure::{self, ExposureCommand};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
@@ -118,7 +117,7 @@ use super::polls::{PollCommand, PollWatch, Polls};
 use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
 use super::put_out::{self, OutOf, PutOut};
 use super::quiet::{self, Mutes, Quiet, QuietCommand, Shown};
-use super::quotes::QuoteCommand;
+use super::quotes::{QuoteCommand, answer_mentions};
 use super::reaction_uses::{self, ReactionUses};
 use super::reactions::{self, Reacted};
 use super::read_only::{self, ReadOnly};
@@ -288,6 +287,9 @@ pub enum Command {
         answers: Option<RowKey>,
         /// What the user chose in the review panel.
         send: AttachmentSend,
+        /// Whether it notifies the person it answers: the bell's choice for
+        /// such a reply (D695).
+        notify: bool,
         /// Whether the user confirmed answering a pooled row.
         confirmed: bool,
         /// Answered when queued.
@@ -554,6 +556,9 @@ pub enum Command {
         target: Target,
         /// The text, and whom it mentions.
         body: DraftText,
+        /// Whether it notifies the person it answers: the bell's choice for
+        /// this reply (D695).
+        notify: bool,
         /// Whether the user confirmed acting on a pooled row.
         confirmed: bool,
         /// Answered when queued.
@@ -1090,6 +1095,9 @@ pub struct StickerSend {
     pub answers: Option<RowKey>,
     /// The picture.
     pub image: Box<PackImage>,
+    /// Whether it notifies the person it answers: the bell's choice for such
+    /// a reply (D695).
+    pub notify: bool,
     /// Whether the user confirmed answering a pooled row.
     pub confirmed: bool,
     /// Answered when queued.
@@ -3087,6 +3095,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 thread,
                 answers,
                 send,
+                notify,
                 confirmed,
                 done,
             } => {
@@ -3099,7 +3108,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                             .await
                     }
                     (None, Some(row)) => {
-                        let action = RowAction::File(send);
+                        let action = RowAction::File { send, notify };
                         actor
                             .check_and_act(send_as, in_room(room, row), target, action, confirmed)
                             .await
@@ -3117,6 +3126,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     thread,
                     answers,
                     image,
+                    notify,
                     confirmed,
                     done,
                 } = send;
@@ -3129,7 +3139,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                             .await
                     }
                     (None, Some(row)) => {
-                        let action = RowAction::Sticker(sticker);
+                        let action = RowAction::Sticker { sticker, notify };
                         actor
                             .check_and_act(send_as, in_room(room, row), target, action, confirmed)
                             .await
@@ -3297,11 +3307,12 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 row,
                 target,
                 body,
+                notify,
                 confirmed,
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let action = RowAction::Reply(body);
+                let action = RowAction::Reply { body, notify };
                 let result = actor
                     .check_and_act(send_as, in_room(room, row), target, action, confirmed)
                     .await;
@@ -4107,16 +4118,20 @@ const fn in_room(room: RoomKey, row: RowKey) -> edits::Place {
     }
 }
 
-/// What the user does with a row, as the actor carries it out.
+/// What the user does with a row, as the actor carries it out. `notify` is
+/// the bell's choice for a reply (D695).
 enum RowAction {
     /// Reply with this text.
-    Reply(DraftText),
+    Reply { body: DraftText, notify: bool },
     /// Toggle this reaction.
     React(Press),
     /// Reply with this sticker.
-    Sticker(Box<StickerEventContent>),
+    Sticker {
+        sticker: Box<StickerEventContent>,
+        notify: bool,
+    },
     /// Reply with this prepared file.
-    File(AttachmentSend),
+    File { send: AttachmentSend, notify: bool },
 }
 
 /// What is sent in a thread beside the text of its composer.
@@ -5394,13 +5409,13 @@ impl Actor {
         permit: SendPermit,
         room: RoomKey,
         file: TextFile,
-        answers: Option<&EventId>,
+        answers: Option<Reply>,
     ) -> Result<(), SendError> {
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
         let sdk_room = open.timeline.room();
         let answer = match answers {
-            Some(event) => {
-                let made = FileRelation::to(sdk_room, quoted::answer_to(event.to_owned())).await;
+            Some(reply) => {
+                let made = FileRelation::to(sdk_room, reply).await;
                 Some(made.map_err(|e| SendError::Queue(Box::new(e.into())))?)
             }
             None => None,
@@ -5745,7 +5760,7 @@ impl Actor {
             item.content().is_unable_to_decrypt(),
         );
         let action = match action {
-            RowAction::Reply(_) | RowAction::Sticker(_) | RowAction::File(_) => {
+            RowAction::Reply { .. } | RowAction::Sticker { .. } | RowAction::File { .. } => {
                 kyubi_core::key_pool::RowAction::Reply
             }
             RowAction::React(_) => kyubi_core::key_pool::RowAction::React,
@@ -5776,11 +5791,11 @@ impl Actor {
         }
         // Next the message's length, as in `Self::check_and_send`.
         let composed = match &action {
-            RowAction::Reply(body) => {
+            RowAction::Reply { body, .. } => {
                 let composed = self.compose(place.room, LookupFor::Room, body).await;
                 Some(asked_first(composed)?)
             }
-            RowAction::Sticker(_) | RowAction::File(_) | RowAction::React(_) => None,
+            RowAction::Sticker { .. } | RowAction::File { .. } | RowAction::React(_) => None,
         };
         let permit = self
             .send_checks
@@ -5817,35 +5832,41 @@ impl Actor {
         if self.pool_asks(&item, &action) && !confirmed {
             return Err(SendError::NeedsConfirmation);
         }
+        let answer_to = |notify| {
+            let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
+            let mentions = answer_mentions(Some(item.is_own()), notify);
+            Ok::<_, SendError>(quoted::answer_to(event, mentions))
+        };
+        let queue = |e: ReplyError| SendError::Queue(Box::new(e.into()));
         match action {
-            RowAction::Reply(_) => {
-                let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
+            RowAction::Reply { notify, .. } => {
+                let reply = answer_to(notify)?;
                 match composed.ok_or(SendError::NoSuchRow)? {
-                    Composed::Message(message) => timeline
-                        .send_reply(*message, event)
-                        .await
-                        .map(|_handle| ())
-                        .map_err(|e| SendError::Queue(Box::new(e))),
+                    // What `Timeline::send_reply` does, which mentions the
+                    // sender always.
+                    Composed::Message(message) => {
+                        let made =
+                            Box::pin(attachments::make_reply(timeline.room(), *message, reply));
+                        timeline
+                            .send(made.await.map_err(queue)?.into())
+                            .await
+                            .map(|_handle| ())
+                            .map_err(|e| SendError::Queue(Box::new(e)))
+                    }
                     Composed::File(file) => {
-                        self.send_text_file(permit, room, file, Some(&event)).await
+                        self.send_text_file(permit, room, file, Some(reply)).await
                     }
                 }
             }
-            RowAction::Sticker(mut sticker) => {
-                let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
-                let relation = answering(timeline.room(), event).await;
-                sticker.relates_to = relation.map_err(|e| SendError::Queue(Box::new(e.into())))?;
-                timeline
-                    .send((*sticker).into())
-                    .await
-                    .map(|_handle| ())
-                    .map_err(|e| SendError::Queue(Box::new(e)))
+            RowAction::Sticker { sticker, notify } => {
+                let reply = answer_to(notify)?;
+                let empty = RoomMessageEventContentWithoutRelation::text_plain("");
+                let made = Box::pin(attachments::make_reply(timeline.room(), empty, reply));
+                quoted::send_sticker(&timeline, *sticker, made.await.map_err(queue)?).await
             }
-            RowAction::File(send) => {
-                let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
-                let answer = FileRelation::to(timeline.room(), quoted::answer_to(event)).await;
-                let answer = answer.map_err(|e| SendError::Queue(Box::new(e.into())))?;
-                Box::pin(self.send_attachment(permit, Some(answer), &send)).await
+            RowAction::File { send, notify } => {
+                let answer = FileRelation::to(timeline.room(), answer_to(notify)?).await;
+                Box::pin(self.send_attachment(permit, Some(answer.map_err(queue)?), &send)).await
             }
             RowAction::React(press) => self.press_reaction(&timeline, &item, press).await,
         }
@@ -5959,23 +5980,6 @@ fn asked_first(
     }
 }
 
-/// The relation of a message that answers `event`: the one the SDK gives a
-/// text, a thread's where the event is in one.
-async fn answering(
-    room: &Room,
-    event: OwnedEventId,
-) -> Result<Option<Relation<StickerEventContentWithoutRelation>>, ReplyError> {
-    let reply = Reply {
-        event_id: event,
-        enforce_thread: EnforceThread::MaybeThreaded,
-        // A sticker has no field that could name whom it mentions.
-        add_mentions: AddMentions::No,
-    };
-    let empty = RoomMessageEventContentWithoutRelation::text_plain("");
-    let message = Box::pin(room.make_reply_event(empty, reply)).await?;
-    Ok(quoted::sticker_relation(message))
-}
-
 impl Actor {
     /// Checks and sends a sticker that answers nothing.
     async fn sticker(
@@ -6079,8 +6083,8 @@ impl Actor {
                 // A row the homeserver does not have yet is not one a later
                 // process could find.
                 let mut whole = true;
-                let draft = draft.map(|Draft { text, answers }| {
-                    let event = answers.and_then(|answers| match answers {
+                let draft = draft.map(|draft| {
+                    let event = draft.answers.and_then(|answers| match answers {
                         Answers::Stored(reply) => Some(reply.event().to_owned()),
                         Answers::Row(row) => {
                             let event = self.keys.event_of(place.room, row);
@@ -6088,7 +6092,11 @@ impl Actor {
                             event
                         }
                     });
-                    (text, event)
+                    GivenDraft {
+                        text: draft.text,
+                        answers: event,
+                        notify: draft.notify,
+                    }
                 });
                 self.drafts.give(place, draft, whole, done);
                 self.drafts.write_given().await;

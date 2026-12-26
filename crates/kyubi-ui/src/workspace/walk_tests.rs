@@ -77,7 +77,7 @@ use super::drag_tests::entry;
 use super::session_file::WindowsFile;
 use super::session_plan::Saving;
 use super::view_tests::{message_row, model};
-use super::{PanelKind, Workspace, contract_tests, node_name, region_name};
+use super::{PanelKind, Workspace, contract_tests, log_view, node_name, region_name};
 use crate::clipboard::{Clipboard, ClipboardError, ClipboardGlobal, Copied};
 use crate::logs::{FieldValue, FilterReload, FilterReloadGlobal, LogRing, LogRingGlobal, Record};
 use crate::paint;
@@ -849,8 +849,26 @@ impl Running {
             }
         }
         self.cx.run_until_parked();
+        self.log_rests();
         if !matches!(step, Step::Move(..)) {
             self.pointer_rests();
+        }
+    }
+
+    /// Lets the pause between two draws for the log's news end, where the log
+    /// is on screen and counted something that no frame shows yet. A flood of
+    /// errors draws the window at most once in that time (D814), so until
+    /// then the frame may lag behind the log. News still missing after the
+    /// pause is a stale frame.
+    fn log_rests(&mut self) {
+        let tally = self.ring.tally();
+        if tally.all != tally.seen
+            && self
+                .workspace
+                .read_with(&self.cx, |ws, _| ws.log_on_screen())
+        {
+            self.cx.background_executor.advance_clock(log_view::WAKE);
+            self.cx.run_until_parked();
         }
     }
 

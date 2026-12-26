@@ -111,6 +111,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(review::ToggleKeepName),
         Box::new(review::ToggleOriginalQuality),
         Box::new(review::ConfirmFindings),
+        Box::new(review::ToggleReplyBell),
         Box::new(review::Send),
         Box::new(review::Cancel),
         Box::new(removal::SetUpRecoveryFirst),

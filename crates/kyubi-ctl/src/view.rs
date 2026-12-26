@@ -390,6 +390,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             pinned,
             report,
             reply_to,
+            reply_bell,
             confirm,
             editing,
             deletion,
@@ -424,7 +425,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("editing", editing.clone())
                 .attr_opt("selected", selected.clone())
                 .flag("selection-shown", *selection_shown)
-                .attr_opt("reply-to", reply_to.clone());
+                .attr_opt("reply-to", reply_to.clone())
+                .attr_opt("reply-bell", reply_bell.clone());
             for row in rows {
                 let mut article = Node::new("article", row.reference.clone())
                     .with_ref(row.reference.clone())

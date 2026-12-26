@@ -1298,6 +1298,7 @@ security-ordered, with the safe end first.
 | `composer.send_key` | **`enter`**, `ctrl-enter` | room | replace | |
 | `composer.silly_commands` | `true`, **`false`** | account | replace | offers `/shrug`, `/tableflip`, `/unflip` and `/lenny` ([D469](architecture.md#decision-records)); built 2026-12-26 |
 | `composer.markdown` | **`true`**, `false` | room | replace | |
+| `composer.notify_on_reply` | **`true`**, `false` | room | replace | whether the bell of a new reply is on, so that the reply mentions the person it answers ([D695](architecture.md#decision-records)); built 2026-12-26 |
 | `composer.confirm_send` | **`never`**, `first-in-session`, `always` | room | replace | |
 | `composer.read_only` | `true`, **`false`** | room | replace | ordered `true` ⊑ `false`; nothing others would see is done there as this account ([D350](architecture.md#decision-records)) |
 | `composer.paste_check` | `other-account`, **`other-profile`**, `never` | room | replace | ordered `other-account` ⊑ `other-profile` ⊑ `never`; which pastes of text copied as another account ask first ([D351](architecture.md#decision-records)) |

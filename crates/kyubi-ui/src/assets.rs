@@ -127,6 +127,8 @@ icons! {
     /// The kamon mark: the nine-tails monochrome mark
     /// (`docs/design/brand/kyubi-icon-mono.svg`).
     Kamon => "kamon",
+    /// A bell: a reply notifies the person it answers.
+    Bell => "lucide/bell",
     /// A bell struck through: notifications are held back.
     BellOff => "lucide/bell-off",
     /// A magnifier.

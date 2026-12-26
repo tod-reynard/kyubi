@@ -178,7 +178,7 @@ fn pointing_at_a_message_shows_its_buttons(cx: &mut TestAppContext) {
     });
     cx.simulate_click(reply, NONE);
     settle(cx);
-    let to = cx.update(|_, cx| ws.read(cx).timeline_ui[&p].reply_to.as_ref().map(|r| r.0));
+    let to = cx.update(|_, cx| ws.read(cx).timeline_ui[&p].reply_to.as_ref().map(|r| r.row));
     assert_eq!(to, Some(RowKey(6)));
     // Away from the messages, only a selected one keeps its buttons.
     point_at(cx, point(px(1.), px(1.)));

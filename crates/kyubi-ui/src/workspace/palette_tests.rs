@@ -331,6 +331,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("attachment_review::ToggleKeepName", &[]),
     ("attachment_review::ToggleOriginalQuality", &[]),
     ("attachment_review::ConfirmFindings", &[]),
+    ("attachment_review::ToggleReplyBell", &[]),
     ("attachment_review::NextControl", &[]),
     ("attachment_review::PrevControl", &[]),
     ("attachment_review::PressControl", &[]),

@@ -39,6 +39,7 @@ use kyubi_matrix::account::threads::{ThreadCommand, ThreadError};
 use kyubi_matrix::storage::AcctId;
 
 use super::account_manager::RenameSnap;
+use super::drafts::ReplyTo;
 use super::page_turns::AskedBy;
 use super::send_as::{PendingSend, SEND_WAITS};
 use super::space_browser::BrowserUi;
@@ -1626,7 +1627,7 @@ fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppCon
     };
     let reply = |body: &str, row: u64| PendingSend::Text {
         body: body.into(),
-        reply: Some((RowKey(row), false, target)),
+        reply: Some(ReplyTo::of(row, target)),
     };
     let send = |cx: &mut VisualTestContext, pending: PendingSend| {
         workspace.update_in(cx, |ws, window, cx| {
@@ -1642,7 +1643,7 @@ fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppCon
     // As the composer sends it: its target stays there meanwhile.
     workspace.update(cx, |ws, _| {
         let ui = ws.timeline_ui.entry(panel).or_default();
-        ui.reply_to = Some((RowKey(6), false, target));
+        ui.reply_to = Some(ReplyTo::of(6, target));
     });
     send(cx, reply("second", 6));
     let (status, waits, reply_to) = cx.update(|_, cx| {
@@ -1651,11 +1652,11 @@ fn a_send_while_a_reply_waits_is_refused_and_the_reply_stays(cx: &mut TestAppCon
         let waits = match ui.and_then(|u| u.send_confirm.as_ref()) {
             Some(PendingSend::Text {
                 body,
-                reply: Some((row, ..)),
-            }) => Some((body.clone(), *row)),
+                reply: Some(reply),
+            }) => Some((body.clone(), reply.row)),
             _ => None,
         };
-        let reply_to = ui.and_then(|u| u.reply_to.as_ref()).map(|(row, ..)| *row);
+        let reply_to = ui.and_then(|u| u.reply_to.as_ref()).map(|reply| reply.row);
         (ws.status.clone(), waits, reply_to)
     });
     assert_eq!(status.as_deref(), Some(SEND_WAITS), "the reason");
@@ -2126,6 +2127,9 @@ mod message_edit;
 /// One draft per room or thread, in every panel and across restarts (D412)
 /// (`view_tests/drafts.rs`).
 mod drafts;
+
+/// The bell on a reply (`reply_bell.rs`, D695).
+mod reply_bell;
 
 /// The slash commands (`slash.rs`, `room_commands.rs`, `command_line.rs`).
 pub(super) mod commands;
@@ -2793,12 +2797,11 @@ fn the_send_as_dialog_keeps_the_draft_and_the_reply_target(cx: &mut TestAppConte
                 .timeline_ui
                 .get(&timeline.raw())
                 .and_then(|u| u.reply_to.as_ref())
-                .map(|(row, ..)| *row)
+                .map(|reply| reply.row)
         })
     };
     workspace.update(cx, |ws, _| {
-        ws.timeline_ui.entry(timeline.raw()).or_default().reply_to =
-            Some((RowKey(5), false, target));
+        ws.timeline_ui.entry(timeline.raw()).or_default().reply_to = Some(ReplyTo::of(5, target));
     });
 
     type_and_send(&workspace, cx, timeline, false, "hello");

@@ -485,6 +485,7 @@ async fn sticker(
     image: &PackImage,
     answers: Option<RowKey>,
     send_as: SendAs,
+    notify: bool,
 ) -> Result<(), SendError> {
     let (done, answer) = oneshot::channel();
     let target = Target {
@@ -498,6 +499,7 @@ async fn sticker(
         thread: None,
         answers,
         image: Box::new(image.clone()),
+        notify,
         confirmed: false,
         done,
     }));
@@ -506,8 +508,8 @@ async fn sticker(
 
 /// A sticker goes out with the picture's address, its description and its
 /// stated size, and nothing else of what the pack says; answering a message
-/// it says so, and in a thread that it is in it. Through another account's
-/// panel it does not go out at all.
+/// it says so and whom that notifies, and in a thread that it is in it.
+/// Through another account's panel it does not go out at all.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sticker_goes_out_with_what_it_needs_alone() {
     let mut account = start("sticker-sent").await;
@@ -519,18 +521,25 @@ async fn a_sticker_goes_out_with_what_it_needs_alone() {
         "info": { "w": 64, "h": 48, "size": 900, "mimetype": "image/png" },
         "url": WAVE,
     });
-    sticker(&mut account, &wave, None, me)
+    sticker(&mut account, &wave, None, me, true)
         .await
         .expect("queued");
     let message = row(&account, ":wave: hi").key;
-    sticker(&mut account, &wave, Some(message), me)
-        .await
-        .expect("queued");
-    let went = sent(&account, "m.sticker", 2).await;
+    // The bell of the answer decides whether it mentions who wrote the
+    // message (D695).
+    for notify in [true, false] {
+        sticker(&mut account, &wave, Some(message), me, notify)
+            .await
+            .expect("queued");
+    }
+    let went = sent(&account, "m.sticker", 3).await;
     assert_eq!(went[0], content);
     let mut answer = content.clone();
     answer["m.relates_to"] = json!({ "m.in_reply_to": { "event_id": "$emoji:hs.test" } });
+    answer["m.mentions"] = json!({ "user_ids": [OTHER] });
     assert_eq!(went[1], answer);
+    answer["m.mentions"] = json!({});
+    assert_eq!(went[2], answer);
 
     let (done, thread) = oneshot::channel();
     account.command(Command::Threads(ThreadCommand::Resolve {
@@ -556,20 +565,21 @@ async fn a_sticker_goes_out_with_what_it_needs_alone() {
         thread: Some(thread),
         answers: None,
         image: Box::new(wave.clone()),
+        notify: true,
         confirmed: false,
         done,
     }));
     account.answer(queued).await.expect("queued");
-    let went = sent(&account, "m.sticker", 3).await;
-    let relation = &went[2]["m.relates_to"];
+    let went = sent(&account, "m.sticker", 4).await;
+    let relation = &went[3]["m.relates_to"];
     assert_eq!(relation["rel_type"], "m.thread");
     assert_eq!(relation["event_id"], "$emoji:hs.test");
 
     let stranger = SendAs::new(kyubi_matrix::storage::AcctId::new_random());
-    let refused = sticker(&mut account, &wave, None, stranger).await;
+    let refused = sticker(&mut account, &wave, None, stranger, true).await;
     assert!(matches!(refused, Err(SendError::Refused(_))), "{refused:?}");
     account.settle().await;
-    assert_eq!(sent(&account, "m.sticker", 3).await.len(), 3);
+    assert_eq!(sent(&account, "m.sticker", 4).await.len(), 4);
     account.stop().await;
 }
 

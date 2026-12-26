@@ -95,6 +95,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
 
 use super::device_blocks::{Part, Parts, Why};
+use super::drafts::ReplyTo;
 use super::page_turns::AskedBy;
 use super::person::Whom;
 use super::row_actions::{Dispatched, modules_or_none, row_kind};
@@ -921,19 +922,19 @@ impl Workspace {
             for key in [&mut ui.selected, &mut ui.earlier].into_iter().flatten() {
                 moved(key);
             }
-            if let Some((key, ..)) = ui.reply_to.as_mut() {
-                moved(key);
+            if let Some(reply) = ui.reply_to.as_mut() {
+                moved(&mut reply.row);
             }
             if let Some(pending) = ui.confirm.as_mut() {
                 moved(&mut pending.row);
             }
             if let Some(
                 PendingSend::Text {
-                    reply: Some((key, ..)),
+                    reply: Some(ReplyTo { row: key, .. }),
                     ..
                 }
                 | PendingSend::Long {
-                    reply: Some((key, ..)),
+                    reply: Some(ReplyTo { row: key, .. }),
                     ..
                 }
                 | PendingSend::React { row: key, .. }

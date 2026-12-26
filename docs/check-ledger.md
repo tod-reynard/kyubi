@@ -6687,6 +6687,21 @@ Backfilled on 2026-12-19 (issue 2).
   this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, the bell on a reply in the palette's and keymap's tests, bug
+
+- **Check**: all tests of `kyubi-ui`, in a cloud container.
+- **Change under test**: the bell and the cross on a reply (D695).
+- **What failed**: `every_entry_does_something_from_the_composer`,
+  `every_workspace_chord_of_the_kyubi_preset_holds_in_the_composer` and
+  the pinned snapshot of a timeline panel.
+- **Cause**: the palette offered both actions while no message was
+  answered; the bell's first key, `alt-b`, already showed the bottom
+  dock; and the snapshot has a new field.
+- **Bug**: none that landed; the tests found both first.
+- **Follow-up**: the palette asks for a reply, the key is `alt-p`, and
+  the snapshot is written again, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-25, a sum halved by hand in the quote's curve, lint
 
 - **Check**: `cargo clippy --workspace --all-targets`, in a cloud
@@ -8530,6 +8545,25 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the line is as the test writes it, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the random walk and the log's pause of a quarter second, wrong check
+
+- **Check**: `the_workspace_holds_under_a_random_walk`, in a cloud
+  container.
+- **Change under test**: the bell on replies (D695). Its new action
+  moves every number by which the walk picks an action, so the same seed
+  took walks nobody had taken.
+- **What failed**: "stale frame" after a warning, the action that opens
+  the log, and an error: the last frame marked the row above the newest.
+  Every run repeats it.
+- **Cause**: D814 lets the log's news draw the window at most once in
+  250 ms, so that a flood of errors costs little. The walk judged the
+  frame inside that pause.
+- **Bug**: none.
+- **Follow-up**: where the log is on screen and counted something no
+  frame shows, the walk lets the pause end before it judges. News that
+  is still missing then fails it.
+- **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-25, `a_message_moves_nothing_in_the_viewer`, wrong check
 

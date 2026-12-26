@@ -231,6 +231,7 @@ fn sticker(
             sticker: true,
             stated: Stated::default(),
         }),
+        notify: true,
         confirmed: true,
         done,
     })
@@ -269,6 +270,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                     keep_name: false,
                     confirmed: Vec::new(),
                 },
+                notify: true,
                 confirmed: false,
                 done
             }),
@@ -281,6 +283,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                 row,
                 target,
                 body: body(),
+                notify: true,
                 confirmed: true,
                 done
             }),

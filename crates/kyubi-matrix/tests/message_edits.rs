@@ -732,6 +732,16 @@ async fn a_thread_opened_again_keeps_its_rows() {
 /// Sends `body` as the account and waits until it is queued; a reply to
 /// `reply`, if given.
 async fn send(account: &mut Account, body: impl Into<DraftText>, reply: Option<RowKey>) {
+    send_as_bell(account, body, reply, true).await;
+}
+
+/// The same, with a reply's bell as `notify` says.
+async fn send_as_bell(
+    account: &mut Account,
+    body: impl Into<DraftText>,
+    reply: Option<RowKey>,
+    notify: bool,
+) {
     let acct = account.handle.acct();
     let room = account.room;
     let send_as = SendAs::new(acct);
@@ -750,6 +760,7 @@ async fn send(account: &mut Account, body: impl Into<DraftText>, reply: Option<R
             row,
             target: Target { acct, room },
             body,
+            notify,
             confirmed: false,
             done,
         },
@@ -837,8 +848,51 @@ async fn a_message_says_whom_it_mentions() {
     account.stop().await;
 }
 
-/// A draft is stored with the message it answers and comes back; the row it
-/// answers is found while the room's timeline holds it.
+/// A reply mentions who wrote the message it answers exactly when its bell is
+/// on (D695). With it off, whom its text names is mentioned all the same, and
+/// an edit doesn't bring the other back. One's own message mentions nobody.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_mentions_whom_its_bell_says() {
+    let (mut account, _queue) = start("reply-bell").await;
+    let others = Some(row(&account, "another's"));
+    let own = Some(row(&account, "a text"));
+    let named = DraftText {
+        text: "@Carol too".to_owned(),
+        mentions: vec![DraftMention {
+            range: 0..6,
+            to: MentionTo::Link(format!("https://matrix.to/#/{OTHER}")),
+        }],
+        ..DraftText::default()
+    };
+    let hers = json!({ "user_ids": [OTHER] });
+    let nobody = json!({});
+    let path = "/send/m.room.message/";
+    let replies = [
+        (DraftText::from("loud"), others, true, &hers),
+        (named, others, false, &hers),
+        ("to myself".into(), own, true, &nobody),
+        ("quiet".into(), others, false, &nobody),
+    ];
+    for (n, (body, answers, notify, mentions)) in replies.into_iter().enumerate() {
+        send_as_bell(&mut account, body, answers, notify).await;
+        let sent = &requests(&account, path, n + 1).await[n].1;
+        assert_eq!(&sent["m.mentions"], mentions, "message {n}");
+        assert!(sent["m.relates_to"]["m.in_reply_to"].is_object());
+    }
+
+    let quiet = place(&account, "quiet");
+    change(&mut account, quiet, edit("still quiet"))
+        .await
+        .expect("the edit is queued");
+    let edited = &requests(&account, path, 5).await[4].1;
+    assert_eq!(edited["m.new_content"]["body"], "still quiet");
+    assert_eq!(edited["m.new_content"]["m.mentions"], nobody);
+    assert_eq!(edited["m.mentions"], nobody);
+    account.stop().await;
+}
+
+/// A draft is stored with the message it answers and its bell, and comes back;
+/// the row it answers is found while the room's timeline holds it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_draft_is_stored_and_read_again() {
     let (mut account, _queue) = start("drafts").await;
@@ -857,6 +911,7 @@ async fn a_draft_is_stored_and_read_again() {
     let draft = Draft {
         text: "half a tho".into(),
         answers: Some(Answers::Row(answered)),
+        notify: false,
     };
     let store = |account: &mut Account, draft| {
         let (done, written) = oneshot::channel();
@@ -871,6 +926,7 @@ async fn a_draft_is_stored_and_read_again() {
         panic!("one draft is stored");
     };
     assert_eq!((*at, &back.text), (place, &"half a tho".into()));
+    assert!(!back.notify, "the bell stays off");
     let Some(Answers::Stored(reply)) = back.answers.clone() else {
         panic!("the draft answers a message");
     };
@@ -906,7 +962,7 @@ async fn drafts_given_before_a_stop_are_written() {
     let written = ["half a", "half a tho"].map(|text| {
         let draft = Some(Draft {
             text: text.into(),
-            answers: None,
+            ..Draft::default()
         });
         let (done, written) = oneshot::channel();
         account.command(Command::Drafts(DraftCommand::Store { place, draft, done }));
@@ -1363,6 +1419,7 @@ async fn a_file_that_failed_is_not_taken_for_the_text_after_it() {
             keep_name: false,
             confirmed,
         },
+        notify: true,
         confirmed: false,
         done,
     });

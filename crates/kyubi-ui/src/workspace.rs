@@ -268,6 +268,8 @@ mod quiet;
 mod reading;
 #[cfg(test)]
 mod removal_tests;
+mod reply_bell;
+pub(crate) use reply_bell::NOTIFY_ON_REPLY;
 mod reporting;
 mod requests;
 mod require_tor;
@@ -2072,13 +2074,11 @@ impl Workspace {
     /// answers it from what is open there (SL-10): close the completion
     /// menu, cancel the edit, clear the reply target, or leave the composer.
     fn escape_from(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<'_, Self>) {
+        // A reply that is on its way goes, so it is not said to be cancelled
+        // (B1067).
         let replying = self
-            .timeline_ui
-            .get(&panel.raw())
-            .is_some_and(|u| u.reply_to.is_some())
-            || self
-                .messages_at(panel)
-                .is_some_and(|at| self.drafts.reply_waits(at));
+            .messages_at(panel)
+            .is_some_and(|at| self.replies_at(at) && !self.reply_is_out(at));
         let state = ComposerState {
             completing: self.completion.open_in(panel.raw()).is_some(),
             editing: self.is_editing(panel.raw()),
@@ -2086,14 +2086,7 @@ impl Workspace {
         };
         match escape_step(state) {
             EscapeStep::CancelReply => {
-                if let Some(ui) = self.timeline_ui.get_mut(&panel.raw()) {
-                    ui.reply_to = None;
-                }
-                if let Some(at) = self.messages_at(panel) {
-                    self.drop_waiting_reply(at, cx);
-                }
-                self.data_revision += 1;
-                cx.notify();
+                self.cancel_reply(panel, cx);
             }
             EscapeStep::Leave => {
                 self.sync_focus(window, cx);
@@ -3133,7 +3126,10 @@ impl Workspace {
                     selected: ui.and_then(|u| u.selected).map(|k| k.0),
                     selection_shown: self.selection_shown(panel.raw())
                         || self.readers.points_out(panel.raw()),
-                    reply_to: ui.and_then(|u| u.reply_to).map(|(k, _, _)| k.0),
+                    reply_to: ui.and_then(|u| u.reply_to).map(|reply| reply.row.0),
+                    reply_bell: self
+                        .messages_at(panel)
+                        .and_then(|at| reply_bell::bell_name(self.bell_at(at))),
                     pinned: self.pinned_snap(panel.raw()),
                     report: self.report_snap(panel.raw(), cx),
                     editing: self.edits.editing(panel.raw()).map(|k| k.0),
@@ -3685,6 +3681,14 @@ impl Workspace {
                 }))
                 .on_action(cx.listener(|this, _: &composer::PickEmoji, w, cx| {
                     this.pick_emoji(w, cx);
+                }))
+                .on_action(
+                    cx.listener(move |this, _: &composer::ToggleReplyBell, _, cx| {
+                        this.toggle_reply_bell(panel, cx);
+                    }),
+                )
+                .on_action(cx.listener(move |this, _: &composer::CancelReply, w, cx| {
+                    this.end_reply(panel, w, cx);
                 }))
                 .on_action(cx.listener(|this, _: &composer::PickSticker, w, cx| {
                     this.pick_sticker(w, cx);
@@ -6241,6 +6245,11 @@ impl Render for Workspace {
             .on_action(cx.listener(
                 |this, _: &attachment_review::actions::ToggleKeepName, w, cx| {
                     this.review_step(attachment_review::ReviewStep::ToggleKeepName, w, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &attachment_review::actions::ToggleReplyBell, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::ToggleReplyBell, w, cx);
                 },
             ))
             .on_action(cx.listener(

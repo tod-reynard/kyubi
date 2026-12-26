@@ -216,7 +216,7 @@ impl Shown<'_> {
             let ui = ws.timeline_ui.get(&self.panel);
             (
                 ui.and_then(|ui| ui.selected).map(|row| row.0),
-                ui.and_then(|ui| ui.reply_to.as_ref()).map(|to| to.0.0),
+                ui.and_then(|ui| ui.reply_to.as_ref()).map(|to| to.row.0),
             )
         })
     }

@@ -25,6 +25,7 @@ use kyubi_matrix::account::unread::{ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
+use super::super::drafts::ReplyTo;
 use super::rich::{draw, html_row, status};
 use super::{draft, feed, message_row, thread_waiting, waiting, workspace};
 use crate::accounts::{self, composer};
@@ -59,6 +60,8 @@ struct Sent {
     name: String,
     answers: Option<RowKey>,
     thread: Option<ThreadKey>,
+    /// Whether it notifies the person it answers (D695).
+    notify: bool,
     send_confirmed: bool,
     row_confirmed: bool,
 }
@@ -105,6 +108,7 @@ impl AccountHandle for Account {
                 thread,
                 answers,
                 image,
+                notify,
                 confirmed,
                 done,
                 ..
@@ -114,6 +118,7 @@ impl AccountHandle for Account {
                     name: image.shortcode.to_string(),
                     answers,
                     thread,
+                    notify,
                     send_confirmed: send_as.confirmed_for == Some(self.acct),
                     row_confirmed: confirmed,
                 });
@@ -314,7 +319,7 @@ impl<'a> Window<'a> {
             room: RoomKey(1),
         };
         self.workspace.update(self.cx, |ws, _| {
-            ws.timeline_ui.entry(panel).or_default().reply_to = Some((RowKey(5), false, target));
+            ws.timeline_ui.entry(panel).or_default().reply_to = Some(ReplyTo::of(5, target));
         });
     }
 
@@ -323,7 +328,7 @@ impl<'a> Window<'a> {
         let workspace = &self.workspace;
         self.cx.update(|_, cx| {
             let ui = workspace.read(cx).timeline_ui.get(&panel)?;
-            ui.reply_to.map(|(row, ..)| row)
+            ui.reply_to.map(|reply| reply.row)
         })
     }
 
@@ -363,6 +368,7 @@ fn sent(name: &str) -> Sent {
         name: name.to_owned(),
         answers: None,
         thread: None,
+        notify: true,
         send_confirmed: false,
         row_confirmed: false,
     }
@@ -631,13 +637,15 @@ fn a_sticker_is_sent_as_it_is_taken(cx: &mut TestAppContext) {
     w.write();
     w.typed("later");
     w.reply_to_5();
-    w.keys("secondary-e secondary-e");
+    // The reply's bell holds for it as for a text (D695).
+    w.keys("alt-p secondary-e secondary-e");
     let own = Some("Your pack".to_owned());
     assert_eq!(w.picked(), ("stickers", own, Some(":nap:".to_owned())));
     w.keys("enter");
     assert_eq!(w.picker(), None);
     let mut answer = sent("nap");
     answer.answers = Some(RowKey(5));
+    answer.notify = false;
     assert_eq!(w.asked().stickers, [answer]);
     assert_eq!((w.text().as_str(), w.reply_to()), ("later", None));
 
