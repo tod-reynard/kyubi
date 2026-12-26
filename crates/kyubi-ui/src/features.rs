@@ -689,6 +689,10 @@ impl FeatureState {
             } => {
                 let gate = self.gate(index);
                 if gate.keeps_answer(*room) {
+                    debug_assert!(
+                        only_asked_for(values, cx) && only_asked_for(in_thread, cx),
+                        "a room's answer holds a setting that no watch asks for",
+                    );
                     gate.room_settings.insert(*room, values.clone());
                     gate.thread_settings.insert(*room, in_thread.clone());
                     self.resolve_room(index, handle, *room, cx);
@@ -1069,6 +1073,9 @@ const BY_TYPE: &str = "timeline.event_visibility";
 /// The room-scope setting that says which deleted messages leave a line.
 const DELETED: &str = "timeline.deleted_messages";
 
+/// The settings [`Looks`] reads.
+const ROW_LOOKS: [&str; 3] = [MEMBERSHIP, BY_TYPE, DELETED];
+
 /// How a room's timeline shows changes of the room and deleted messages, as
 /// the settings say for the room and for the account.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1179,18 +1186,19 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
         .modules()
         .iter()
         .filter_map(|m| m.flag_key.clone())
-        .chain(
-            [
-                UNSUPPORTED_EVENTS,
-                MEMBERSHIP,
-                BY_TYPE,
-                MARKDOWN,
-                READ_ONLY,
-                PASTE_CHECK,
-            ]
-            .map(str::to_owned),
-        )
+        .chain(ROW_LOOKS.map(str::to_owned))
+        .chain([UNSUPPORTED_EVENTS, MARKDOWN, READ_ONLY, PASTE_CHECK].map(str::to_owned))
         .collect()
+}
+
+/// Whether `values` holds only settings that a room watch asks for. An
+/// actor answers with nothing else, so a test that hands the workspace
+/// another one shows what never happens in the app (B1186).
+fn only_asked_for(values: &RoomSettingValues, cx: &App) -> bool {
+    cx.try_global::<ModulesGlobal>().is_none_or(|modules| {
+        let asked = room_setting_keys(&modules.0);
+        values.0.iter().all(|(key, _)| asked.contains(key))
+    })
 }
 
 /// Each module's flag in a room, from the room's resolved values. Whether

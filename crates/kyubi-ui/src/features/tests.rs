@@ -2202,6 +2202,13 @@ fn a_rooms_own_flag_value_takes_effect(cx: &mut TestAppContext) {
     });
     assert!(keys.contains(&"features.kyubi_test".to_owned()));
     assert!(keys.contains(&"timeline.unsupported_events".to_owned()));
+    for looks in [
+        "timeline.show_membership_events",
+        "timeline.event_visibility",
+        "timeline.deleted_messages",
+    ] {
+        assert!(keys.contains(&looks.to_owned()), "{looks}");
+    }
     assert!(keys.contains(&"composer.markdown".to_owned()));
     assert!(keys.contains(&"composer.read_only".to_owned()));
     assert!(keys.contains(&"composer.paste_check".to_owned()));

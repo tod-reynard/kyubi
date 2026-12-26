@@ -287,17 +287,6 @@ impl Workspace {
             .collect()
     }
 
-    /// How (`account`, `room`) shows an event that nothing draws.
-    fn unsupported_in(&self, account: usize, room: RoomKey, cx: &App) -> UnsupportedEvents {
-        self.accounts
-            .get(account)
-            .map_or(UnsupportedEvents::Show, |model| {
-                let acct = model.acct.to_string();
-                self.features
-                    .unsupported_events(account, room, LookupFor::Room, &acct, cx)
-            })
-    }
-
     /// The look the settings give the changes and the deleted messages of
     /// (`account`, `room`), in its timeline or in its threads.
     pub(super) fn looks(
@@ -486,7 +475,7 @@ impl Workspace {
             return None;
         };
         match place {
-            Place::Closed { last, .. } => Some(Self::run_of(rows, at, last)),
+            Place::Closed { last, .. } => Some(Self::said_of_run(rows, at, last)),
             Place::Absent | Place::Within { .. } => None,
             Place::Apart => Some(change_words::line(row, change)),
             Place::Opened { .. } | Place::Below { .. } => {
@@ -496,7 +485,7 @@ impl Workspace {
     }
 
     /// The line of the run from place `at` to place `last` of `rows`.
-    fn run_of(rows: &eyeball_im::Vector<TimelineRow>, at: usize, last: usize) -> Said {
+    fn said_of_run(rows: &eyeball_im::Vector<TimelineRow>, at: usize, last: usize) -> Said {
         change_words::run_line(rows.iter().take(last + 1).skip(at).filter_map(|row| {
             match &row.content {
                 RowContent::Change(change) => Some((row, &**change)),
@@ -574,7 +563,7 @@ impl Workspace {
                 lines.push(self.fold_line((view, p, key), &line, false, &group, marked));
             }
             Place::Opened { last, .. } => {
-                let run = Self::run_of(rows, ix, last);
+                let run = Self::said_of_run(rows, ix, last);
                 lines.push(self.fold_line((view, p, key), &run, true, &group, marked));
                 if deleted {
                     lines.push(Self::still_line(&line));

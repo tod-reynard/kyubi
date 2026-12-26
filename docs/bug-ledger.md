@@ -86,7 +86,7 @@ found is answered under I or V, which would have come before it.
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 7: B178, B340, B341, B342, B343, B348, B1183 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
 | H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 1: B1030 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
-| J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 3: B98, B651, B1180 | no; `TODO.md`, "A lint for settings read in too broad a place" |
+| J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 4: B98, B651, B1180, B1186 | in part, since 2026-12-26: a view test that hands the workspace a room's setting which no watch asks for stops (`only_asked_for`); the rest: `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
 
@@ -11531,4 +11531,22 @@ found is answered under I or V, which would have come before it.
   ([N](#checks-the-entries-call-for)) that refuses requests for good,
   judged by "a request refused is named where what it was about stands".
 - **Regression test**: `a_deletion_that_failed_keeps_its_line`.
+- **Fixed by**: this entry's commit.
+
+### B1186. 2026-12-26, a room's choice for deleted messages has no effect
+
+- **Found by**: merging with work on the same list of settings.
+- **Where**: `kyubi-ui`'s `features.rs`, unverified shell.
+- **What goes wrong**: a room's own values are read by the account's
+  actor, for the settings a list names. `timeline.deleted_messages` was
+  not in it, so a value set for one room or space changed nothing there
+  and the account's held. The view tests hand the workspace the room's
+  values themselves and passed.
+- **Since**: the setting itself (D1033); it never landed.
+- **Would have caught it first**: read scopes
+  ([J](#checks-the-entries-call-for)). In a development build and in
+  tests the workspace now stops when a room's answer holds a setting
+  that no watch asks for.
+- **Regression test**: `a_rooms_own_flag_value_takes_effect`, over the
+  list.
 - **Fixed by**: this entry's commit.

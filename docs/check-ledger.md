@@ -7937,6 +7937,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both set up what they need; both pass.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, a room's answer in an older view test, wrong check
+
+- **Check**: `a_room_s_answers_count_while_a_panel_shows_it` in
+  `kyubi-ui`.
+- **Change under test**: the workspace stops when a room's answer holds
+  a setting that no watch asks for (B1186).
+- **What failed**: the test handed over a switch of its test module,
+  which has none, so no watch asks for it.
+- **Cause**: the test's answer was one that no actor gives.
+- **Bug**: none; the same rule over the deleted messages' setting is
+  B1186.
+- **Follow-up**: the test hands over no value and passes. All other view
+  tests hold to the rule.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, clippy on deleted messages, slip
 
 - **Check**: clippy over the workspace with all targets, before the

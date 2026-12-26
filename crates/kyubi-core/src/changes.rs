@@ -948,9 +948,9 @@ pub fn look(member: bool, room: LookRead, account: LookRead) -> (look: Look)
 ///
 /// - RC-15: the room's read decides where there is one, the account's
 ///   otherwise, and else `own` holds. A message whose thread's line stands
-///   under it, and one whose deletion failed, are always shown. One of the user's own that somebody else
-///   deleted, or that nobody says who deleted, is shown by itself unless the
-///   setting is `none`. Any other folds together with its neighbours with
+///   under it, and one whose deletion failed, are always shown. One of the
+///   user's own that somebody else deleted, or that nobody says who deleted,
+///   is shown by itself unless the setting is `none`. Any other folds together with its neighbours with
 ///   `all`, and is hidden without.
 /// - RC-14: the function has no precondition and never panics.
 pub fn deleted_look(

@@ -84,15 +84,16 @@ use gpui::{
 };
 use kyubi_core::key_pool::RowKind;
 use kyubi_core::person::Cause;
+use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::timeline_list::{
     ListCall, ListRow, Move, PageMove, PageOutcome, PageSeen, PageWatch, Screen, Selected,
     move_selection, page_selection, selection_after, selection_place,
 };
 use kyubi_matrix::account::actor::{Command, PageAnswer, page_reply};
+use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
 
-use super::changes::{LastPlaces, Stood};
 use super::page_turns::AskedBy;
 use super::person::Whom;
 use super::runs::{LastRuns, Run};
@@ -317,7 +318,7 @@ pub(super) struct PanelList {
     /// drawn (D264).
     runs: LastRuns,
     /// How the changes of its rows stood when they were last drawn.
-    places: LastPlaces,
+    places: super::changes::LastPlaces,
 }
 
 impl PanelList {
@@ -462,7 +463,7 @@ impl TimelineLists {
         panel: u64,
         rows: &eyeball_im::Vector<TimelineRow>,
         runs: &[Run],
-        stood: &[Stood],
+        stood: &[super::changes::Stood],
     ) {
         if let Some(shown) = self.panels.get(&panel) {
             shown.runs.settle(&shown.list, rows, runs);
@@ -650,6 +651,22 @@ impl Workspace {
         })
     }
 
+    /// How (`account`, `room`) shows an event that nothing draws.
+    pub(super) fn unsupported_in(
+        &self,
+        account: usize,
+        room: RoomKey,
+        cx: &gpui::App,
+    ) -> UnsupportedEvents {
+        self.accounts
+            .get(account)
+            .map_or(UnsupportedEvents::Show, |model| {
+                let acct = model.acct.to_string();
+                self.features
+                    .unsupported_events(account, room, LookupFor::Room, &acct, cx)
+            })
+    }
+
     /// The selected key of timeline panel `panel`.
     fn selected_key(&self, panel: u64) -> Option<u64> {
         self.timeline_ui
@@ -706,7 +723,7 @@ impl Workspace {
                     stepped: None,
                     waiting: VecDeque::new(),
                     runs: LastRuns::default(),
-                    places: LastPlaces::default(),
+                    places: super::changes::LastPlaces::default(),
                 },
             );
         }
