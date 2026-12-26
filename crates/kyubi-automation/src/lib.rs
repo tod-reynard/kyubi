@@ -1321,7 +1321,10 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             posted: snap.notifications.posted,
             withheld: snap.notifications.withheld,
             do_not_disturb: snap.notifications.do_not_disturb,
-            badge: snap.notifications.badge,
+            badge: snap.notifications.icon.total,
+            icon_badge: snap.notifications.icon.badge.to_owned(),
+            icon_flashing: snap.notifications.icon.flashing,
+            icon_flashes: snap.notifications.icon.flashes,
             latest_title: snap
                 .notifications
                 .latest

@@ -64,7 +64,7 @@ found is answered under I or V, which would have come before it.
 | W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 173: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B541, B542, B544, B545, B560, B561, B563, B584, B587, B590, B591, B593, B594, B596, B598, B599, B610, B615, B650, B652, B654, B801, B820, B930, B931, B934, B935, B936, B1010, B1016, B1018, B1019, B1020, B1021, B1100 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 52: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430, B502, B512, B1011, B1017 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 17: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 4: B1, B91, B251, B457 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 5: B1, B91, B251, B457, B1000 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 17: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B459, B490, B501, B510, B543, B595, B612 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 13: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B1012 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 3: B11, B1013, B1014 | no; `TODO.md`, "An idle soak with rate budgets" |
@@ -8250,6 +8250,187 @@ found is answered under I or V, which would have come before it.
   `kyubi-matrix`.
 - **Fixed by**: this entry's commit: all forms go together.
 
+### B520. 2026-12-23, a jump over messages that were never drawn does not show the message
+
+- **Found by**: a view test written with D520 (a jump up to a reply's
+  original).
+- **Where**: `kyubi-ui`'s scrolling to a selected row, unverified shell,
+  over GPUI's `ListState::scroll_to_reveal_item`.
+- **What goes wrong**: the list counts a row it has not measured as
+  having no height. A jump down over such rows therefore stops short,
+  and the message gone to stays below the view.
+- **Since**: the first jumps to a loaded message (M2).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "after a selection
+  moves, the selected row is on screen".
+- **Regression test**: `kyubi-ui`'s `view_tests::reading`, whose jumps
+  each ask which messages are on screen.
+- **Fixed by**: this entry's commit: a row that is not measured is
+  placed in the view, not revealed.
+
+### B521. 2026-12-23, an event panel loads a room back to its first message
+
+- **Found by**: an agent looking at the running app, after a click on
+  the quote of a message that was not loaded.
+- **Where**: `kyubi-ui`'s `FocusedPanel`, unverified shell.
+- **What goes wrong**: where the panel's messages fit its view, the list
+  held the day divider at the top in its place when older messages came
+  in below it. The view therefore stayed at the start, which asks for
+  older messages, page after page, until the room had no more. The
+  message the panel was opened for was far below by then.
+- **Since**: event panels (D68).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) over a room of many pages, judged
+  by "an app nobody touches stops asking the homeserver".
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::focused::older_rows_do_not_move_a_panel_its_rows_fit`.
+- **Fixed by**: this entry's commit: the panel keeps the first message
+  in its place, not the divider.
+
+### B522. 2026-12-23, `g u` overlooks what another client marked as read
+
+- **Found by**: an agent looking at the running app: a room read in
+  another client opened at its end, as if it had no receipt.
+- **Where**: `kyubi-matrix`'s `account/unread.rs`, unverified shell, as
+  it used matrix-sdk-ui 0.20.1.
+- **What goes wrong**: a timeline that leaves out thread replies looks
+  for the account's receipt among those of the main timeline alone.
+  Clients also send receipts for all threads at once. One of those on a
+  message that is not loaded was not found, and the account seemed to
+  have read nothing.
+- **Since**: `g u` (2026-12-22).
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)): random receipts of the account,
+  public and private, for the main timeline and for all threads, on
+  loaded messages and others, judged by "the later one counts".
+- **Regression test**: `kyubi-matrix`'s
+  `account::unread::tests::a_receipt_for_all_threads_counts_for_the_room`.
+- **Fixed by**: this entry's commit, which reads the store's receipts of
+  both kinds.
+
+### B523. 2026-12-23, an open room outside the list's first twenty takes the night's messages for new arrivals
+
+- **Found by**: the `shell-reviewer`; it never reached `master`.
+- **Where**: `kyubi-matrix`'s `account/heard.rs`, unverified shell.
+- **What goes wrong**: a room that is open when Kyubi starts was to wait
+  for the account's first sync answer before it asks where its receipt
+  stands. That answer is about the first twenty rooms of the list, and
+  the open rooms come with the next one. A room further down was let go
+  too early, followed the messages of the night and marked them read.
+- **Since**: the wait itself, in the same landing.
+- **Would have caught it first**: randomised peers
+  ([P](#checks-the-entries-call-for)) over a restart: an account of many
+  rooms, messages in random ones while Kyubi is closed, judged by "no
+  receipt goes out for a message that was not on screen".
+- **Regression test**: `kyubi-matrix`'s
+  `unread::a_room_from_the_last_run_is_answered_for_as_it_is_now`, and
+  `account::heard::tests`.
+- **Fixed by**: this entry's commit.
+
+### B524. 2026-12-23, a reply counts as having read all above it
+
+- **Found by**: the `shell-reviewer`, in matrix-sdk-ui's source.
+- **Where**: `kyubi-matrix`'s `account/unread.rs`, unverified shell.
+- **What goes wrong**: matrix-sdk-ui counts the account's own message as
+  a receipt. Who answered the tenth of a hundred new messages and came
+  back later was led to the end of the room by `g u`. With D520 the room
+  would have opened there, and the automatic receipt marked the other
+  ninety read.
+- **Since**: `g u` (2026-12-22).
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)), as for B522, with messages of the
+  account's own among the random ones.
+- **Regression test**: `kyubi-matrix`'s
+  `account::unread::tests::an_own_message_is_no_receipt`.
+- **Fixed by**: this entry's commit, which goes by the receipts that
+  clients sent, in the order of the loaded events.
+
+### B525. 2026-12-23, a room opened from the inbox for a deleted message sends no receipts
+
+- **Found by**: the `shell-reviewer`; it never reached `master`.
+- **Where**: `kyubi-ui`'s `workspace/inbox.rs`, unverified shell.
+- **What goes wrong**: the room waits for the message before it sends a
+  receipt. The row of a deleted one cannot be selected, so the wait did
+  not end until the user scrolled or selected something. Opening another
+  message meanwhile left the first room waiting too.
+- **Since**: the wait itself, in the same landing.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with deletions among its
+  background events, judged by "a room whose newest message is on screen
+  in the focused panel gets its receipt".
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::inbox::a_room_stops_waiting_for_a_message_that_cannot_be_gone_to`
+  and one in `view_tests::reading`.
+- **Fixed by**: this entry's commit.
+
+### B526. 2026-12-23, a sticker does not bring the view to the end
+
+- **Found by**: the `shell-reviewer`.
+- **Where**: `kyubi-ui`'s `workspace/stickers.rs`, unverified shell.
+- **What goes wrong**: a message sent from further up goes to the end,
+  where it appears; a sticker did not. One sent while the first new
+  message was looked for did not end the search either, which then moved
+  the view away.
+- **Since**: stickers (D510).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "whatever is sent from
+  a composer has the same effect on the view".
+- **Regression test**: `kyubi-ui`'s
+  `view_tests::custom_emoji::a_sticker_brings_the_view_to_the_end`.
+- **Fixed by**: this entry's commit.
+
+### B527. 2026-12-23, the line is lost where the receipt's row comes after the room was opened
+
+- **Found by**: the independent property test of component 119 (check
+  ledger, 2026-12-23, `reading_tests`); it never reached `master`.
+- **Where**: `kyubi_core::reading`, verified: the specification said it.
+- **What goes wrong**: a receipt named at a row that has not come yet
+  was held as if that row were loaded. Once the reader had scrolled and
+  the row came, there was neither a line nor a button to the first new
+  message.
+- **Since**: the first freeze of the component, in the same landing.
+- **Would have caught it first**: this test
+  ([I](#checks-the-entries-call-for)), which did.
+- **Regression test**: `kyubi-ui`'s `reading_tests`, a case of its own
+  and the random runs.
+- **Fixed by**: this entry's commit.
+
+### B528. 2026-12-23, `reason::Leave` takes the keys from a new tab's filter
+
+- **Found by**: the workspace walk, on the merge of two landings.
+- **Where**: `kyubi-ui`'s `workspace/reason_field.rs`, unverified shell.
+- **What goes wrong**: the action that leaves a question's field for a
+  reason gave the keys to the focused panel wherever they were. Run by
+  name in a new tab, it took them from the filter, and what was typed
+  next went nowhere.
+- **Since**: reasons for leaving and joining, earlier the same day.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), which did, once another feature's
+  actions had changed which ones its fixed seed picks.
+- **Regression test**: `kyubi-ui`'s
+  `workspace::walk_tests::leaving_a_reason_that_is_not_there_moves_no_keys`.
+- **Fixed by**: this entry's commit: it moves the keys only out of the
+  field.
+
+### B529. 2026-12-23, a room opened soon after a start shows its end for ten seconds
+
+- **Found by**: a look at the running app; it never reached `master`.
+- **Where**: `kyubi-matrix`'s `account/heard.rs`, unverified shell.
+- **What goes wrong**: a room opened in the first seconds after a start
+  waits until sync has spoken of it (B523). Opened after the first two
+  answers, it waited for a third, on the ground that the homeserver is
+  asked again when a room is opened. A homeserver without news keeps
+  that answer back, so the room stood at its newest message until the
+  limit of ten seconds, and only then went to the unread line.
+- **Since**: the wait itself, in the same landing.
+- **Would have caught it first**: randomised peers
+  ([P](#checks-the-entries-call-for)) over a restart, as for B523, also
+  judged by where a room stands a second after it was opened. The
+  harness's homeserver long-polls; the mock server answers at once.
+- **Regression test**: `account::heard::tests`,
+  `a_room_two_answers_do_not_speak_of_has_nothing_new`.
+- **Fixed by**: this entry's commit.
+
 ### B540. 2026-12-23, an account that connects directly is said to use new Tor circuits
 
 - **Found by**: the `shell-reviewer`, before the landing of D540 to
@@ -9767,6 +9948,58 @@ found is answered under I or V, which would have come before it.
   filter, by the same target.
 - **Fixed by**: this entry's commit.
 
+### B840. 2026-12-23, the taskbar badge outlives the window
+
+- **Found by**: the `shell-reviewer`, before the badge landed.
+- **Where**: `kyubi-ui`'s `taskbar.rs` and `stage.rs`, unverified shell.
+- **What goes wrong**: only the window's stage counts, and GPUI calls no
+  observer of a window that is gone. On macOS, where the process goes on
+  without a window, the Dock would have shown the last number until the
+  process ended. While several profiles stop one after the other, a
+  message could still have flashed an icon without a window.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with closing the window among its
+  steps, and the rule that no state names a window that is gone.
+- **Regression test**: `the_icon_is_bare_once_the_window_is_gone` in
+  `kyubi-ui`'s `workspace/taskbar_tests.rs`.
+- **Fixed by**: this entry's commit.
+
+### B841. 2026-12-23, a signed-out account's messages stay on the badge
+
+- **Found by**: the `shell-reviewer`, before the badge landed.
+- **Where**: `kyubi-ui`'s `workspace/quiet.rs`, unverified shell.
+- **What goes wrong**: an account whose session the server has ended
+  keeps its rooms and their counts, so its unread messages stayed in the
+  total for good, whatever was read elsewhere. The window's title had
+  the same fault before.
+- **Since**: this entry's commit for the icon, which never landed.
+- **Would have caught it first**: random runs of sync answers, sign-outs
+  and reads on another device ([N](#checks-the-entries-call-for)), and
+  the rule that a total falls to 0 once everything has been read on the
+  server.
+- **Regression test**: `a_signed_out_account_counts_nothing` in
+  `kyubi-ui`'s `workspace/taskbar_tests.rs`.
+- **Fixed by**: this entry's commit.
+
+### B842. 2026-12-23, the taskbar button stays lit after a flash is ended
+
+- **Found by**: an agent looking at pictures of a real Windows taskbar
+  on a CI machine, before the flash landed.
+- **Where**: `kyubi-platform`'s `taskbar.rs`, unverified shell.
+- **What goes wrong**: `FlashWindowEx` with `FLASHW_STOP` leaves the
+  button as it is at that moment, though its documentation says it
+  restores the window. So once the messages had been read on another
+  device, the button stayed red until Kyubi was opened.
+- **Since**: this entry's commit; it never landed.
+- **Would have caught it first**: the same tests on every OS
+  ([O](#checks-the-entries-call-for)), with a picture of the real
+  taskbar compared with what the snapshot says the icon does.
+- **Regression test**: none: the test machines' picture is not judged by
+  a test yet. The calls now made were tried in five phases of a flash
+  and after it had ended.
+- **Fixed by**: this entry's commit.
+
 ### B880. 2026-12-23, a key file with a passphrase given up stays for good
 
 - **Found by**: the shell-reviewer (Claude Opus 5.6), reading the
@@ -9935,6 +10168,32 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: such an address is refused by the
   fetcher and by the store's one reader, which compares every encrypted
   file with its hash.
+
+### B1000. 2026-12-25, whoever reacts to a message vanishes from its readers
+
+- **Found by**: the owner using the app: read receipts disappeared after
+  a second message was sent.
+- **Where**: `kyubi-matrix`'s `account/filter.rs`, unverified shell,
+  with matrix-sdk-ui 0.20.1.
+- **What goes wrong**: the timeline's filter answered yes for reactions,
+  edits, deletions, poll votes, the ends of polls and shared locations,
+  and declined calls, through the fallback that admits any type nobody
+  claims. The SDK joins these onto another message and gives them no
+  row, but takes the yes to mean that they have one. A person whose
+  receipt stood on one, or who had sent one, was drawn at no message
+  until they read the next.
+- **Since**: the filter's third term (2026-12-03), with the readers'
+  avatars (D185).
+- **Would have caught it first**: randomised peers
+  ([P](#checks-the-entries-call-for)) that read, react, edit and vote,
+  with the rule that every peer stands at the last message they read.
+- **Regression test**: `kyubi-matrix`'s
+  `readers::who_has_read_everything_stands_at_the_last_message`, with 17
+  kinds of events, and
+  `a_second_message_leaves_the_readers_of_the_first`.
+- **Fixed by**: this entry's commit. Tried against tuwunel with two
+  people reading, reacting, editing, deleting and replying at random, 69
+  steps, a restart among them.
 
 ### B1010. 2026-12-25, the profile switcher's question hears no key
 

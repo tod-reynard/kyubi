@@ -73,21 +73,21 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `switch`, `levels`, `database`,
+`message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, `link_browser`, plus `trusted`. The names
-for components 8 to 18 are **proposed**. A new decision gets its own
-module, or a fold into an existing one as verification.md proposes,
-never a helper in the shell crate that needed it. Kept sends (component
-99) are `send_queue`'s. Message edits and forwarding (component 93) are
-`message_edit`'s, completion (component 108) is `completion`'s, and a
-broadcast's message in its room's send queue (component 91) is
-`broadcast_queue`'s. What a file gives away (component 125) is
-`exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
-Key badges (component 154) are in `keys`, in its `badges` module. The
-message a reply answers (component 139) is `replied`'s. Vim keys
-(component 123) are `vim`'s. Beyond the two crates,
-[D18](../architecture.md#decision-records) has agents also try
+`account_edit`, `reactions`, `link_browser`, `taskbar`, plus `trusted`.
+The names for components 8 to 18 are **proposed**. A new decision gets
+its own module, or a fold into an existing one as verification.md
+proposes, never a helper in the shell crate that needed it. Kept sends
+(component 99) are `send_queue`'s. Message edits and forwarding
+(component 93) are `message_edit`'s, completion (component 108) is
+`completion`'s, and a broadcast's message in its room's send queue
+(component 91) is `broadcast_queue`'s. What a file gives away (component
+125) is `exposure`'s. Sealed settings (component 129) are
+`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
+`badges` module. The message a reply answers (component 139) is
+`replied`'s. Vim keys (component 123) are `vim`'s. Beyond the two
+crates, [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
 candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
@@ -240,12 +240,13 @@ From
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
-  `CL-` (the command language), `SW-` (feature switches), `NL-`
-  (notification levels), `DB-` (encrypted databases), `RB-` (the room's
-  sidebar), `LK-` (the lock), `LE-` (log files), `IP-` (image packs),
-  `PA-` (the palette's order), `AE-` (editing an account), `RX-`
-  (reactions of one meaning; `RG-` is the registry's). The ranges are in
-  the [summary table](../verification.md#summary).
+  `CL-` (the command language), `RR-` (reading a room), `SW-` (feature
+  switches), `NL-` (notification levels), `DB-` (encrypted databases),
+  `RB-` (the room's sidebar), `LK-` (the lock), `LE-` (log files), `IP-`
+  (image packs), `PA-` (the palette's order), `AE-` (editing an
+  account), `RX-` (reactions of one meaning; `RG-` is the registry's),
+  `TB-` (the taskbar's icon). The ranges are in the
+  [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a

@@ -381,7 +381,8 @@ impl Workspace {
                 if self.viewer.is_some() {
                     self.close_viewer(window, cx);
                 }
-                self.send_link(from.panel, from.account, href, false, window, cx);
+                let at = (from.panel, from.row);
+                self.send_link_from(at, from.account, href, false, window, cx);
             }
             (Decision::Refuse, _) if click.pooled => self.say(rich_rows::POOLED_LINK, cx),
             (Decision::Refuse, _) => self.say(NEVER_OPENED, cx),

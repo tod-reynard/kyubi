@@ -5699,7 +5699,24 @@ expression: schema
             "default": false
           },
           "badge": {
-            "description": "The highlight total the window title shows.",
+            "description": "How many unread messages notify, over the profiles that\n`notifications.badge_profiles` counts: what the window title shows\n(since protocol 66; the shown profile's mentions before, D830).",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "default": 0
+          },
+          "icon_badge": {
+            "description": "What the taskbar's icon shows of them, or would where the session\nwithholds it: `none`, `dot` or `number` (protocol 66, D830).",
+            "type": "string",
+            "default": ""
+          },
+          "icon_flashing": {
+            "description": "Whether the icon asks for attention, or would (protocol 66, D831).",
+            "type": "boolean",
+            "default": false
+          },
+          "icon_flashes": {
+            "description": "How many times it has started to (protocol 66, D831).",
             "type": "integer",
             "format": "uint64",
             "minimum": 0,
@@ -6298,6 +6315,9 @@ expression: schema
               "withheld": 0,
               "do_not_disturb": false,
               "badge": 0,
+              "icon_badge": "",
+              "icon_flashing": false,
+              "icon_flashes": 0,
               "latest_title": null,
               "latest_body": null,
               "muted_accounts": 0,

@@ -22,11 +22,15 @@ use std::io;
 use std::path::Path;
 
 mod browsers;
+#[cfg(target_os = "macos")]
+pub mod dock;
 mod harden;
 mod instance;
 mod received;
 pub mod secret_mem;
 mod session;
+#[cfg(windows)]
+pub mod taskbar;
 #[cfg(unix)]
 mod unix;
 mod wake;

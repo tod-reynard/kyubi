@@ -433,6 +433,10 @@ impl Workspace {
                 .is_some_and(|row| matches!(row.thread, Some(RowThread::Reply { .. }))),
             &["timeline::SelectThreadRoot"],
         );
+        needs(
+            self.selected_row().is_some_and(|row| row.reply.is_some()),
+            &["timeline::GoToReplied"],
+        );
         let (edit, delete) = self.message_changes_offered();
         needs(self.focused_message().is_some(), &["timeline::CopyText"]);
         needs(

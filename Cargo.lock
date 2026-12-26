@@ -5277,6 +5277,7 @@ dependencies = [
  "smallvec",
  "syntect",
  "thiserror 2.0.21",
+ "tiny-skia",
  "tokio",
  "tracing",
  "two-face",
