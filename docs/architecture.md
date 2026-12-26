@@ -252,8 +252,9 @@ MXID, a room ID or a homeserver name.
   keys.enc.old                   the same after a move to the keyring, for a week (D634)
   keys.enc.old.rejected-N        an earlier one that may have the only copy of a key (D634)
   keyring-id                     random id of this installation's keyring entry (D634)
-  session/windows.enc            per profile, the layout restored at start and the
-                                 layouts saved under a name (D480); sealed (D32)
+  session/windows.enc            per profile, the layout restored at start, the
+                                 layouts saved under a name (D480) and the commands
+                                 that had not ended (D682); sealed (D32)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
   kyubi.lock                     empty; the running kyubi holds its lock (D790)
   tor/state/                     arti state (guard selection)
@@ -13212,6 +13213,131 @@ Reason: the owner's request. A long log or listing pushes everything
 else out of a room's timeline, and one past the hard limit could not be
 sent at all. The question by default keeps a change of form from
 happening unseen.
+
+### D680. Work that goes on by itself is listed in one view (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the
+[background tasks view](plans/background-tasks-view.md) in the bottom
+dock, with a button in the status bar: first for the commands that act
+on many people or rooms, with pause, resume and cancel, then for images
+that load slowly, and later for large downloads. This record, D681 and
+D682 replace the plan where they differ from it.
+
+- **One list for each profile.** The view `Tasks`, titled "Background
+  tasks", belongs to the profile's workspace (D240), so it can hold
+  nothing of another profile. It is a tab of the bottom dock.
+- **What is listed at once**: work on more than one person, room or
+  setting. That is inviting, removing, banning and changing roles,
+  joining, leaving, renaming, a message to several rooms, and saving
+  several settings of a room.
+- **What is listed only once it is slow** (**proposed**): work the user
+  waits for anyway, such as an image that loads, a file that is fetched
+  to be saved, or an act on one person. It stands in the list after five
+  seconds and goes when it ends, but never sooner than two seconds after
+  it came, so that nothing flashes past. The images that load in one
+  room are one line.
+- **What a line says**: the account, what is done, how many are done,
+  not done and left, and why it waits. A line of several people or rooms
+  unfolds into one line for each, with what came of it.
+- **What has ended stays** until the user clears it, fifty at most, the
+  oldest going first (**proposed**). It is in memory only. A task that
+  was cut off (D682) is not among the fifty: it stays until it is gone
+  on with or cleared.
+- **The button** is a toggle, as the inbox's and the log's are (D436).
+  It counts what goes on, and says when something ended with a part not
+  done or that it was cut off, until the view has been on screen. A task
+  the user cancelled is not counted: they were there.
+- **Nothing is said of progress to a screen reader.** The end of a
+  listed task is said once, politely, except that something the user
+  only waited for, such as an image, says nothing when all is well
+  (**proposed**, [Q970](open-questions.md#for-the-user)). The number
+  done is in the line for whoever goes there.
+- **What the server or the SDK does not tell is not made up.** An image
+  or a download has no percentage, since matrix-sdk 0.20.1 gives the
+  bytes of a download only when all are there. Such a line shows how
+  long it has gone on.
+- **In logs and snapshots** a task is its number, its kind and its
+  counts, never whom or what it is about (D22, D54).
+
+Reason: the owner's request. Bulk commands showed how far they were only
+in the panel they were typed in, which had to stay open.
+
+### D681. A bulk command can be paused and cancelled between two requests (accepted; the choices listed as proposed are proposed)
+
+- **Between two requests.** Each person, room or setting is one step,
+  sent once and answered before the next. Pausing and cancelling take
+  effect there. The request on its way is not taken back, since the
+  server may have done it: until its answer is in, the view says that
+  the task pauses, and only then that it is paused.
+- **What is done stays done.** Cancelling undoes nothing. The view says
+  so where it offers it, and shows how many were done, not done and not
+  begun, and whose outcome is not known. An invitation that shares a
+  room's history is several requests that the SDK sends by itself; three
+  seconds after a cancel it is given up, and its outcome is then not
+  known.
+- **What a person agreed to is judged again after a pause**, like after
+  a pause of the server's (D470): the room may have changed meanwhile.
+  The list never grows. A leave is judged by whether the account is
+  still in the room; what its question warned of is not compared again
+  (**proposed**). A file that is fetched to be saved can be cancelled
+  but not paused, and images that load can be neither.
+- **When the homeserver asks for a pause**, the task waits as long as it
+  asks, and the view counts down. Where the server names no time it is
+  five seconds. A step that was put off again after five such pauses, or
+  for longer than an hour, counts as not done, and the next one still
+  waits, an hour at most (**proposed**; until now a pause of more than a
+  minute gave the step up and the next was sent at once). The pause
+  holds for all bulk work of that account, and resuming a paused task
+  does not cut it short.
+- **One bulk request at a time for an account.** Two bulk commands of
+  one account take turns, step by step: what a step reads and what it
+  then sends share one turn, so neither command writes over what the
+  other wrote in between. Two accounts do not wait for each other. A
+  paused task holds up nothing, except that a paused message to several
+  rooms is still the profile's one (D132).
+- **The question goes, the work stays.** The question that was agreed to
+  shows the progress as before. It can be sent to the background, and
+  closing its panel or starting another command does that by itself.
+  Until now closing the panel stopped a command on rooms and not one on
+  people.
+- **A message to several rooms** keeps its own queue (D132, component
+  49) and its rules for a room's queue (D231, D234). It is paused there:
+  accounts finish the sends on their way and begin no other. A pause
+  does not stop the send queues, so ordinary messages go on. Only
+  what failed is offered to be sent again there, never a message
+  that may still go out by itself (D231).
+- **Trying again** asks again about those that were not done, in the
+  same question the command first had. What the rules refused is left
+  out. A step that turns out to need a question of its own, because the
+  room changed meanwhile, is not done, and trying again asks that
+  question.
+
+Reason: honest controls. A cancel that claimed to stop what the server
+has already been asked for would be believed.
+
+### D682. A bulk command that was cut off is offered again, never continued by itself (accepted; the choices listed as proposed are proposed)
+
+- **Cut off at once.** An account that stops, for "Require Tor", a
+  pause, a sign-out or its removal, ends its tasks there and then
+  (D233). What was not begun is not done, what was on its way is not
+  known, and the task says that it was cut off. Nothing of it is sent
+  when the account starts again. A message to several rooms goes on for
+  its other accounts.
+- **After a restart** (**proposed**) the view lists the commands on more
+  than one person or room that had not ended, paused ones too, as cut
+  off. "Go on" asks about those left in the command's own question,
+  which reads their rooms afresh. Only the answer to that question sends
+  anything.
+- **Where it is kept.** In the profile's entry of the sealed session
+  file (D110), with the rooms, the people and the reason, until it is
+  gone on with or cleared. A removed account's are deleted with it. What
+  has ended is not kept.
+- **A message to several rooms is not kept** (D132): which rooms it was
+  for would link the accounts it goes through.
+
+Reason: hours may lie between the two, in which a room, the user's role
+or their mind has changed. A ban that goes out at a start, unasked, is
+worse than one that has to be asked for again.
 
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
