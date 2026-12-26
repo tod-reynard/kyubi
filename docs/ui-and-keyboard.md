@@ -2594,7 +2594,19 @@ rooms are a tree.
   focused panel's, or from the navigator the one last looked at. It
   browses that account, keeps the browsed space if the room is in it and
   takes the first that holds it otherwise, unfolds what is above it and
-  selects it. Focus does not move.
+  selects it. Focus does not move. Of several rows of the room it
+  selects the one nearest to the selection.
+- **Always show the open room** (`navigator.follow_open_room`, off by
+  default; D453, built 2026-12-25) does the same by itself, once, when
+  the focus goes to a panel of another room. It keeps the tree it shows
+  where that has the room, waits while there is text in the filter or
+  the form that creates or joins is open, and scrolls after the room
+  when new messages move its row. A right click on the button that shows
+  the open room turns it on and off, and the button looks pressed while
+  it is on.
+- **The selection stays on its room** when the list changes, and goes to
+  the row that takes its place when the room leaves the list (D824,
+  built 2026-12-25).
 - **On screen** lists the panels that are shown below the tree, one for
   each tab group, from left to right and from top to bottom, once there
   are two.
@@ -2629,15 +2641,17 @@ and `space n r` reveals the room in view in it, from any panel
 direct messages (`navigator::ShowDirect`), `space n s` lists the rooms
 in the next order (`navigator::NextSort`), `space n u` takes the shown
 space's own order away (`navigator::UseUsualOrder`), `space n v` changes
-the rows (`navigator::ToggleRows`) and `space n c` creates or joins
-(`navigator::OpenCreateJoin`). `navigator::SetSort {sort}` and
-`navigator::SetRows {rows}` name an order and the rows for a keymap.
-`navigator::Select {entry, under}` selects a row by its room's key, and
-by the subspace it stands under where it has several rows. Every
-selection move, on the rail, the space tabs and the room tree, is the
-core's `kyubi_core::navigator::move_selection` (NV-1 to NV-5,
-2026-12-01): it stops at the ends without wrapping. The rail shows each
-account's avatar, the browsed one underlined and with no ring (D127;
+the rows (`navigator::ToggleRows`), `space n a` has the navigator always
+show the open room or stops that (`navigator::ToggleFollow`), and
+`space n c` creates or joins (`navigator::OpenCreateJoin`).
+`navigator::SetSort {sort}` and `navigator::SetRows {rows}` name an
+order and the rows for a keymap. `navigator::Select {entry, under}`
+selects a row by its room's key, and by the subspace it stands under
+where it has several rows. Every selection move, on the rail, the space
+tabs and the room tree, is the core's
+`kyubi_core::navigator::move_selection` (NV-1 to NV-5, 2026-12-01): it
+stops at the ends without wrapping. The rail shows each account's
+avatar, the browsed one underlined and with no ring (D127;
 [Account identity markers](#account-identity-markers)); the tree's
 heading names the browsed account, so its entries carry no marker.
 

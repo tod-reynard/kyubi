@@ -46,7 +46,9 @@ use self::context_menu::HasMenu as _;
 use self::context_menu::actions::Subject;
 use crate::a11y::Pressable as _;
 use crate::accounts::navigator as nav_actions;
-use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, Reader, composer, pooled_row};
+use crate::accounts::{
+    self, AccountModel, AccountsGlobal, Marker, Reader, Told, composer, pooled_row,
+};
 use crate::actions::{self, RegionArg};
 use crate::capture::{self, Capture, FirstHiddenShown};
 use crate::emoji::faces::EmojiFaces as _;
@@ -1543,6 +1545,7 @@ impl Workspace {
             held: HashMap::new(),
             spaces: eyeball_im::Vector::new(),
             space_children: Vec::new(),
+            told: Told::default(),
             own_profile: None,
             strip: eyeball_im::Vector::new(),
             tab_rooms: eyeball_im::Vector::new(),
@@ -3956,6 +3959,7 @@ impl Render for Workspace {
         self.settle_drag(cx);
         self.reconcile_viewer(window, cx);
         self.reconcile_navigator(window, cx);
+        self.follow_open_room(None, cx);
         self.reconcile_composers(window, cx);
         self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
@@ -4717,6 +4721,10 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &nav_actions::ToggleRows, w, cx| {
                 this.show_navigator(w, cx);
                 this.toggle_nav_rows(cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::ToggleFollow, w, cx| {
+                this.show_navigator(w, cx);
+                this.toggle_follow(cx);
             }))
             .on_action(cx.listener(|this, a: &nav_actions::SetRows, w, cx| {
                 this.show_navigator(w, cx);
@@ -6127,6 +6135,7 @@ impl Workspace {
             event => Some(event),
         };
         let place = this.nav_place();
+        let before = this.open_row_before(index);
         if let (Some(event), Some(account)) = (event, this.accounts.get_mut(index)) {
             let acct = account.acct.to_string();
             this.features
@@ -6209,11 +6218,12 @@ impl Workspace {
                 this.reader_page_lost(account, room, cx);
             }
             if index == this.nav.account {
-                this.note_strayed(place);
+                this.keep_selected(place);
             }
             this.settle_reveal(cx);
             this.settle_arrival(cx);
             this.settle_joined(index, cx);
+            this.follow_open_room(before, cx);
             if levels {
                 this.inbox_is_stale();
             }

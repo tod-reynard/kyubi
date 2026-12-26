@@ -740,8 +740,8 @@ impl Workspace {
         );
         if selected && ask != MembershipAsk::Leave && std::mem::take(&mut self.navigator.strayed) {
             self.status = Some(StatusLine::refused(
-                "Refused: the list has moved under the selection. Check which room is selected, \
-                 and ask again",
+                "Refused: the room you selected has left the list. Check which one is selected \
+                 now, and ask again",
             ));
             cx.notify();
             return;
