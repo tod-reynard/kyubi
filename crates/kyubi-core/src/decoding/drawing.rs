@@ -1,18 +1,25 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Received drawings, that is SVG pictures: when one may be handed to a
-//! decoding process, which answer is believed, and how long it may take.
+//! Received drawings, that is SVG pictures: which message declares one, which
+//! file is drawn as one, when it may be handed to a decoding process, which
+//! answer is believed, and how long it may take.
 //!
 //! Component 161 of [verification.md](../../../../docs/verification.md),
-//! "Received drawings", properties DS-1 to DS-5, for D930 and D931 of
+//! "Received drawings", properties DS-1 to DS-7, for D930 and D931 of
 //! [architecture.md](../../../../docs/architecture.md#decision-records). A
 //! drawing goes to a process of its own like every received file
 //! ([`super`], component 153). It differs from a picture in three things: it
 //! is small, it gets little time, and it is asked for once, since tiny files
 //! that never finish are easy to make. The shell asks:
 //!
-//! - [`request_drawing`] for the [`DrawingRequest`] of a file whose bytes say
-//!   that it is one, which spends the [`DecodePermit`].
+//! - [`declares_drawing`] of the type a message declares, before anything is
+//!   fetched: [`crate::egress::preview_fetch`] has a rule of its own for a
+//!   drawing.
+//! - [`is_drawing`] of every file that a picture is to be made from, once it is
+//!   there. Whatever was declared, this says whether it is asked for here or as
+//!   a picture ([`super::request`]).
+//! - [`request_drawing`] for the [`DrawingRequest`] of a file that is one,
+//!   which spends the [`DecodePermit`].
 //! - [`DrawingRequest::limit_ms`] for how long the process may take, from
 //!   being handed the file to the last byte of its answer.
 //! - [`DrawingRequest::answer_bytes`] with the size an answer names, before a
@@ -26,7 +33,15 @@ use vstd::prelude::*;
 
 use super::DecodePermit;
 #[cfg(verus_only)]
-use super::{Bound, PROTOCOL, spec_answer_bytes, spec_askable};
+use super::{Bound, PROTOCOL, spec_answer_bytes, spec_askable, spec_pixel_bytes, spec_side};
+use crate::egress::PreviewFetch;
+#[cfg(verus_only)]
+use crate::egress::PreviewFile;
+#[cfg(verus_only)]
+use crate::text_file::{
+    lemma_type_parts, spec_before_parameters, spec_folded, spec_without_first_spaces,
+    spec_without_last_spaces,
+};
 
 verus! {
 
@@ -41,6 +56,127 @@ pub const DRAWING_LIMIT_MS: u64 = 2_000;
 /// side over `side` pixels: where a picture might be, and the drawing is small.
 pub closed spec fn spec_drawable(side: u32, bytes: u64) -> bool {
     spec_askable(Bound::Longer(side), bytes) && bytes <= MOST_DRAWING_BYTES
+}
+
+/// DS-2. How many bytes of pixels follow an answer to a drawing, or none when it
+/// does not fit what was asked: its longer side has to be just the side that was
+/// asked for, where 0 counts as 1, and the shorter one at least a pixel.
+pub closed spec fn spec_drawn_bytes(side: u32, width: int, height: int) -> Option<int> {
+    let shorter = if width <= height {
+        width
+    } else {
+        height
+    };
+    let longer = if width <= height {
+        height
+    } else {
+        width
+    };
+    if longer == spec_side(side) && shorter >= 1 {
+        Some(spec_pixel_bytes(width, height))
+    } else {
+        None
+    }
+}
+
+/// DS-6. XML's white space: space, tab, line feed and carriage return.
+pub closed spec fn spec_white(byte: u8) -> bool {
+    byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D
+}
+
+/// DS-6. A file without the UTF-8 byte order mark it begins with, if it does.
+pub closed spec fn spec_without_mark(file: Seq<u8>) -> Seq<u8> {
+    if file.len() >= 3 && file[0] == 0xEF && file[1] == 0xBB && file[2] == 0xBF {
+        file.skip(3)
+    } else {
+        file
+    }
+}
+
+/// DS-6. Bytes without the white space they begin with.
+pub closed spec fn spec_without_white(bytes: Seq<u8>) -> Seq<u8>
+    decreases bytes.len(),
+{
+    if bytes.len() > 0 && spec_white(bytes[0]) {
+        spec_without_white(bytes.drop_first())
+    } else {
+        bytes
+    }
+}
+
+/// DS-6. Whether a file is drawn: it is no homeserver's thumbnail, and what is
+/// left of it after a byte order mark and white space begins with `<`.
+pub closed spec fn spec_is_drawing(fetch: PreviewFetch, file: Seq<u8>) -> bool {
+    match fetch {
+        PreviewFetch::Fetch(PreviewFile::ServerThumbnail)
+        | PreviewFetch::NeedsClick
+        | PreviewFetch::TooLarge => false,
+        PreviewFetch::Fetch(
+            PreviewFile::SenderThumbnail
+            | PreviewFile::Image
+            | PreviewFile::Drawing,
+        )
+        | PreviewFetch::Stored => {
+            let text = spec_without_white(spec_without_mark(file));
+            text.len() > 0 && text[0] == 0x3C
+        },
+    }
+}
+
+/// DS-6, by places and in literal terms: at `at` stands `<`, and ahead of it
+/// nothing but space, tab, line feed and carriage return, or first the three
+/// bytes of a byte order mark and then nothing but those.
+pub closed spec fn spec_opens_at(file: Seq<u8>, at: int) -> bool {
+    &&& 0 <= at < file.len()
+    &&& file[at] == 0x3C
+    &&& {
+        ||| forall|k: int|
+            0 <= k < at ==> {
+                ||| #[trigger] file[k] == 0x20
+                ||| file[k] == 0x09
+                ||| file[k] == 0x0A
+                ||| file[k] == 0x0D
+            }
+        ||| {
+            &&& at >= 3
+            &&& file[0] == 0xEF
+            &&& file[1] == 0xBB
+            &&& file[2] == 0xBF
+            &&& forall|k: int|
+                3 <= k < at ==> {
+                    ||| #[trigger] file[k] == 0x20
+                    ||| file[k] == 0x09
+                    ||| file[k] == 0x0A
+                    ||| file[k] == 0x0D
+                }
+        }
+    }
+}
+
+/// DS-7. Whether a declared type is a drawing's: as TF-3 of component 124 reads
+/// one, without its parameters and the spaces about it, each ASCII capital as
+/// its small letter.
+pub closed spec fn spec_declares_drawing(declared: Seq<char>) -> bool {
+    spec_folded(
+        spec_without_last_spaces(spec_without_first_spaces(spec_before_parameters(declared))),
+    ) == "image/svg+xml"@
+}
+
+/// DS-7, by places and with none of component 124's functions: from `at` on
+/// stand the 13 characters of the type, each as it is or as its capital, and
+/// between them and `end`, as before them, spaces alone; and `end` is a
+/// semicolon or the end.
+pub closed spec fn spec_svg_at(declared: Seq<char>, at: int, end: int) -> bool {
+    let named = "image/svg+xml"@;
+    &&& 0 <= at && at + 13 <= end <= declared.len()
+    &&& end < declared.len() ==> declared[end] == ';'
+    &&& forall|k: int| 0 <= k < at || at + 13 <= k < end ==> #[trigger] declared[k] == ' '
+    &&& forall|k: int|
+        0 <= k < 13 ==> {
+            let c = declared[at + k];
+            ||| c == #[trigger] named[k]
+            ||| 'a' <= named[k] <= 'z' && c as int + 32 == named[k] as int
+        }
 }
 
 /// One drawing to be made pixels, and how large it may become. Only
@@ -211,25 +347,18 @@ impl DrawingRequest {
     /// Decides whether an answer of `width` by `height` pixels fits what was
     /// asked, and how many bytes of pixels then follow it.
     ///
-    /// - DS-2: it fits exactly when both sides are at least 1 and neither is
-    ///   over the side of this request, where a side of 0 counts as 1; and
-    ///   there follow four bytes for each pixel. It is the answer that
-    ///   [`super::Request::answer_bytes`] gives for a picture asked for under
-    ///   [`super::Bound::Longer`] of that side.
+    /// - DS-2: it fits exactly when its longer side is the side of this request,
+    ///   where a side of 0 counts as 1, and its shorter side is at least 1; and
+    ///   there follow four bytes for each pixel. A picture may be smaller than
+    ///   what was asked ([`super::Request::answer_bytes`]); a drawing has no
+    ///   size of its own, so a smaller one is not what was asked for.
     /// - DS-5: no precondition, never panics, never overflows.
     pub fn answer_bytes(&self, width: u32, height: u32) -> (r: Option<u64>)
         ensures
             match r {
-                Some(bytes) => spec_answer_bytes(
-                    Bound::Longer(self.spec_side()),
-                    width as int,
-                    height as int,
-                ) == Some(bytes as int),
-                None => spec_answer_bytes(
-                    Bound::Longer(self.spec_side()),
-                    width as int,
-                    height as int,
-                ) is None,
+                Some(bytes) => spec_drawn_bytes(self.spec_side(), width as int, height as int)
+                    == Some(bytes as int),
+                None => spec_drawn_bytes(self.spec_side(), width as int, height as int) is None,
             },
             // DS-2. Each side by itself, and nothing about the pixels.
             r is Some <==> {
@@ -238,7 +367,8 @@ impl DrawingRequest {
                 &&& if self.spec_side() == 0 {
                     width == 1 && height == 1
                 } else {
-                    width <= self.spec_side() && height <= self.spec_side()
+                    ||| width == self.spec_side() && height <= self.spec_side()
+                    ||| height == self.spec_side() && width <= self.spec_side()
                 }
             },
             // DS-2. The number itself, and the most of it.
@@ -249,6 +379,58 @@ impl DrawingRequest {
         let _ = (self, width, height);
         None
     }
+}
+
+/// Whether a message declares a drawing, by `declared`, the type it names for
+/// its image or sticker (`info.mimetype`), or the empty text where it names
+/// none. This is asked before anything is fetched, and answers
+/// [`crate::egress::PreviewImage::drawing`]. What the bytes are, [`is_drawing`]
+/// says.
+///
+/// - DS-7: true exactly for `image/svg+xml`, without its parameters and the
+///   spaces about it, in any ASCII case: the same reading of a declared type as
+///   [`crate::text_file::text_claim`]'s (TF-3).
+/// - DS-5: no precondition, never panics.
+pub fn declares_drawing(declared: &str) -> (r: bool)
+    ensures
+        r == spec_declares_drawing(declared@),
+        // DS-7. By places, and nothing of component 124.
+        r <==> exists|at: int, end: int| #[trigger] spec_svg_at(declared@, at, end),
+{
+    // A stub until the verus-prover writes the body: nothing is a drawing.
+    let _ = declared;
+    false
+}
+
+/// Decides whether a received file is drawn, that is asked for by
+/// [`request_drawing`], or goes the way of pictures ([`super::request`]).
+/// `fetch` is where its bytes came from: the answer of
+/// [`crate::egress::preview_fetch`] that they were fetched, or read from a
+/// store, for. The media viewer, which fetches the image itself, passes
+/// `Fetch(Image)`; and whoever has a homeserver's thumbnail passes
+/// `Fetch(ServerThumbnail)`, whatever it is of.
+///
+/// - DS-6: a homeserver's thumbnail never is. Any other file is exactly when
+///   its first byte is `<`, after a UTF-8 byte order mark and XML's white space
+///   (space, tab, line feed, carriage return) if there are any. Nothing else is
+///   looked at, so not what the message declared, nor how long the file is. An
+///   answer for which nothing is fetched has no bytes, and none is drawn.
+/// - DS-5: no precondition, never panics.
+pub fn is_drawing(fetch: PreviewFetch, file: &[u8]) -> (r: bool)
+    ensures
+        r == spec_is_drawing(fetch, file@),
+        // DS-6. In literal terms and by places.
+        r <==> {
+            &&& fetch is Stored || {
+                &&& fetch is Fetch
+                &&& fetch != PreviewFetch::Fetch(PreviewFile::ServerThumbnail)
+            }
+            &&& exists|at: int| #[trigger] spec_opens_at(file@, at)
+        },
+{
+    // A stub until the verus-prover writes the body: nothing is a drawing.
+    let _ = (fetch, file);
+    false
 }
 
 /// Decides whether a drawing of `bytes` bytes may be asked for at all, from the
@@ -327,29 +509,225 @@ pub proof fn lemma_ds1_a_drawing_is_a_small_picture(side: u32, bytes: u64, small
 }
 
 /// DS-2. Answers to a drawing, in values: a square and two shapes at 640 pixels,
-/// as in a message, at 2560, as in the viewer, and at the largest side; one
-/// pixel more; an empty one; and a side of 0, which counts as 1.
+/// as in a message, at 2560, as in the viewer, and at the largest side; the same
+/// shapes a pixel smaller and a pixel larger; an empty one; and a side of 0,
+/// which counts as 1.
 pub proof fn lemma_ds2_answers_in_values()
     ensures
         ({
-            let to = |side: u32, width: int, height: int|
-                spec_answer_bytes(Bound::Longer(side), width, height);
+            let to = |side: u32, width: int, height: int| spec_drawn_bytes(side, width, height);
             &&& to(640, 640, 640) == Some(1_638_400int)
             &&& to(640, 640, 480) == Some(1_228_800int)
+            &&& to(640, 480, 640) == Some(1_228_800int)
+            &&& to(640, 640, 1) == Some(2_560int)
             &&& to(640, 1, 640) == Some(2_560int)
-            &&& to(640, 24, 24) == Some(2_304int)
-            &&& to(640, 641, 1) is None
-            &&& to(640, 1, 641) is None
+            &&& to(640, 639, 639) is None
+            &&& to(640, 639, 480) is None
+            &&& to(640, 24, 24) is None
+            &&& to(640, 641, 480) is None
+            &&& to(640, 640, 641) is None
             &&& to(640, 640, 0) is None
             &&& to(640, 0, 640) is None
             &&& to(2_560, 2_560, 2_560) == Some(26_214_400int)
+            &&& to(2_560, 640, 480) is None
             &&& to(2_560, 2_561, 2_560) is None
             &&& to(8_192, 8_192, 8_192) == Some(268_435_456int)
             &&& to(8_192, 8_193, 1) is None
             &&& to(0, 1, 1) == Some(4int)
+            &&& to(0, 0, 0) is None
             &&& to(0, 1, 2) is None
         }),
 {
+}
+
+/// DS-2. A drawing's answers against a picture's under the same bound: just
+/// those of them that reach the bound on one side fit, and as many bytes follow.
+/// So what component 153 refuses is refused here too, and the most is the same.
+pub proof fn lemma_ds2_a_drawing_reaches_its_bound(side: u32, width: int, height: int)
+    requires
+        side <= 8_192,
+    ensures
+        ({
+            let picture = spec_answer_bytes(Bound::Longer(side), width, height);
+            let most = if side == 0 {
+                1
+            } else {
+                side as int
+            };
+            &&& spec_drawn_bytes(side, width, height) is Some <==> {
+                &&& picture is Some
+                &&& width == most || height == most
+            }
+            &&& spec_drawn_bytes(side, width, height) is Some ==> spec_drawn_bytes(
+                side,
+                width,
+                height,
+            ) == picture
+        }),
+{
+    if width >= 1 && height >= 1 && width <= 8_192 && height <= 8_192 {
+        assert(4 * width * height <= 268_435_456) by (nonlinear_arith)
+            requires
+                1 <= width <= 8_192,
+                1 <= height <= 8_192,
+        ;
+    }
+}
+
+/// DS-6, in values. First where bytes may come from, with the shortest drawing
+/// there is; then how a file may begin, read from the message's own file: with
+/// `<svg`, `<?xml`, a byte order mark, white space of each kind and both; and
+/// what is none: nothing, white space or the mark alone, half a mark, a mark that
+/// is not first or comes twice, the other bytes that some count as white space,
+/// letters, two marks of UTF-16, and the first bytes of PNG, JPEG, GIF, WebP,
+/// BMP, gzip and AVIF.
+pub proof fn lemma_ds6_files_in_values()
+    ensures
+        ({
+            let from = |file: PreviewFile| spec_is_drawing(PreviewFetch::Fetch(file), seq![0x3Cu8]);
+            &&& from(PreviewFile::Drawing)
+            &&& from(PreviewFile::Image)
+            &&& from(PreviewFile::SenderThumbnail)
+            &&& !from(PreviewFile::ServerThumbnail)
+            &&& spec_is_drawing(PreviewFetch::Stored, seq![0x3Cu8])
+            &&& !spec_is_drawing(PreviewFetch::NeedsClick, seq![0x3Cu8])
+            &&& !spec_is_drawing(PreviewFetch::TooLarge, seq![0x3Cu8])
+        }),
+        ({
+            let drawn = |file: Seq<u8>|
+                spec_is_drawing(PreviewFetch::Fetch(PreviewFile::Image), file);
+            &&& drawn(seq![0x3Cu8, 0x73, 0x76, 0x67])
+            &&& drawn(seq![0x3Cu8, 0x3F, 0x78, 0x6D, 0x6C])
+            &&& drawn(seq![0xEFu8, 0xBB, 0xBF, 0x3C])
+            &&& drawn(seq![0x20u8, 0x09, 0x0A, 0x0D, 0x3C])
+            &&& drawn(seq![0xEFu8, 0xBB, 0xBF, 0x0D, 0x0A, 0x3C, 0x00])
+            &&& !drawn(seq![])
+            &&& !drawn(seq![0x20u8, 0x0A])
+            &&& !drawn(seq![0xEFu8, 0xBB, 0xBF])
+            &&& !drawn(seq![0xEFu8, 0xBB, 0x3C])
+            &&& !drawn(seq![0x20u8, 0xEF, 0xBB, 0xBF, 0x3C])
+            &&& !drawn(seq![0xEFu8, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF, 0x3C])
+            &&& !drawn(seq![0x0Bu8, 0x3C])
+            &&& !drawn(seq![0x0Cu8, 0x3C])
+            &&& !drawn(seq![0x00u8, 0x3C])
+            &&& !drawn(seq![0xC2u8, 0xA0, 0x3C])
+            &&& !drawn(seq![0x73u8, 0x76, 0x67, 0x3C])
+            &&& !drawn(seq![0xFFu8, 0xFE, 0x3C, 0x00])
+            &&& !drawn(seq![0xFEu8, 0xFF, 0x00, 0x3C])
+            &&& !drawn(seq![0x89u8, 0x50, 0x4E, 0x47])
+            &&& !drawn(seq![0xFFu8, 0xD8, 0xFF, 0xE0])
+            &&& !drawn(seq![0x47u8, 0x49, 0x46, 0x38])
+            &&& !drawn(seq![0x52u8, 0x49, 0x46, 0x46])
+            &&& !drawn(seq![0x42u8, 0x4D, 0x3C, 0x3C])
+            &&& !drawn(seq![0x1Fu8, 0x8B, 0x08, 0x3C])
+            &&& !drawn(seq![0x00u8, 0x00, 0x00, 0x3C])
+        }),
+{
+    reveal_with_fuel(spec_without_white, 6);
+    assert(seq![0x20u8, 0x0A].drop_first().drop_first().len() == 0);
+}
+
+/// DS-7. The type that a text declares, by the places of its parts.
+proof fn lemma_declared_so(declared: Seq<char>, from: int, to: int, end: int)
+    requires
+        0 <= from <= to <= end <= declared.len(),
+        forall|k: int| 0 <= k < end ==> #[trigger] declared[k] != ';',
+        end < declared.len() ==> declared[end] == ';',
+        forall|k: int| 0 <= k < from || to <= k < end ==> #[trigger] declared[k] == ' ',
+        from < to ==> declared[from] != ' ' && declared[to - 1] != ' ',
+    ensures
+        spec_declares_drawing(declared) == (spec_folded(declared.subrange(from, to))
+            == "image/svg+xml"@),
+{
+    lemma_type_parts(declared, from, to, end);
+}
+
+/// DS-7, in values: the type as it is and in capitals, with parameters and with
+/// spaces about it; and what is none: no type, others that are near it, a type
+/// after a semicolon or with another before or behind it, a tab for a space, a
+/// space within, and a letter that only Unicode counts as an S.
+pub proof fn lemma_ds7_types_in_values()
+    ensures
+        ({
+            let drawing = |declared: &str| spec_declares_drawing(declared@);
+            &&& drawing("image/svg+xml")
+            &&& drawing("IMAGE/SVG+XML")
+            &&& drawing("Image/svg+XML; charset=utf-8")
+            &&& drawing("  image/svg+xml ;a=b;c")
+            &&& drawing("image/svg+xml;")
+            &&& !drawing("")
+            &&& !drawing(" ")
+            &&& !drawing("image/svg")
+            &&& !drawing("image/svg+xm")
+            &&& !drawing("image/svg+xml2")
+            &&& !drawing("image/svg-xml")
+            &&& !drawing("image/png")
+            &&& !drawing("text/xml")
+            &&& !drawing("text/html;image/svg+xml")
+            &&& !drawing(";image/svg+xml")
+            &&& !drawing("image/svg+xml,image/png")
+            &&& !drawing("\timage/svg+xml")
+            &&& !drawing("image /svg+xml")
+            &&& !drawing("image/\u{17f}vg+xml")
+        }),
+{
+    reveal_strlit("image/svg+xml");
+    lemma_declared_so("image/svg+xml"@, 0, 13, 13);
+    assert(spec_folded("image/svg+xml"@.subrange(0, 13)) =~= "image/svg+xml"@);
+    reveal_strlit("IMAGE/SVG+XML");
+    lemma_declared_so("IMAGE/SVG+XML"@, 0, 13, 13);
+    assert(spec_folded("IMAGE/SVG+XML"@.subrange(0, 13)) =~= "image/svg+xml"@);
+    reveal_strlit("Image/svg+XML; charset=utf-8");
+    lemma_declared_so("Image/svg+XML; charset=utf-8"@, 0, 13, 13);
+    assert(spec_folded("Image/svg+XML; charset=utf-8"@.subrange(0, 13)) =~= "image/svg+xml"@);
+    reveal_strlit("  image/svg+xml ;a=b;c");
+    lemma_declared_so("  image/svg+xml ;a=b;c"@, 2, 15, 16);
+    assert(spec_folded("  image/svg+xml ;a=b;c"@.subrange(2, 15)) =~= "image/svg+xml"@);
+    reveal_strlit("image/svg+xml;");
+    lemma_declared_so("image/svg+xml;"@, 0, 13, 13);
+    assert(spec_folded("image/svg+xml;"@.subrange(0, 13)) =~= "image/svg+xml"@);
+    reveal_strlit("");
+    lemma_declared_so(""@, 0, 0, 0);
+    assert(spec_folded(""@.subrange(0, 0)).len() != 13);
+    reveal_strlit(" ");
+    lemma_declared_so(" "@, 0, 0, 1);
+    assert(spec_folded(" "@.subrange(0, 0)).len() != 13);
+    reveal_strlit("image/svg");
+    lemma_declared_so("image/svg"@, 0, 9, 9);
+    assert(spec_folded("image/svg"@.subrange(0, 9)).len() != 13);
+    reveal_strlit("image/svg+xm");
+    lemma_declared_so("image/svg+xm"@, 0, 12, 12);
+    assert(spec_folded("image/svg+xm"@.subrange(0, 12)).len() != 13);
+    reveal_strlit("image/svg+xml2");
+    lemma_declared_so("image/svg+xml2"@, 0, 14, 14);
+    assert(spec_folded("image/svg+xml2"@.subrange(0, 14)).len() != 13);
+    reveal_strlit("image/svg-xml");
+    lemma_declared_so("image/svg-xml"@, 0, 13, 13);
+    assert(spec_folded("image/svg-xml"@.subrange(0, 13))[9] != "image/svg+xml"@[9]);
+    reveal_strlit("image/png");
+    lemma_declared_so("image/png"@, 0, 9, 9);
+    assert(spec_folded("image/png"@.subrange(0, 9)).len() != 13);
+    reveal_strlit("text/xml");
+    lemma_declared_so("text/xml"@, 0, 8, 8);
+    assert(spec_folded("text/xml"@.subrange(0, 8)).len() != 13);
+    reveal_strlit("text/html;image/svg+xml");
+    lemma_declared_so("text/html;image/svg+xml"@, 0, 9, 9);
+    assert(spec_folded("text/html;image/svg+xml"@.subrange(0, 9)).len() != 13);
+    reveal_strlit(";image/svg+xml");
+    lemma_declared_so(";image/svg+xml"@, 0, 0, 0);
+    assert(spec_folded(";image/svg+xml"@.subrange(0, 0)).len() != 13);
+    reveal_strlit("image/svg+xml,image/png");
+    lemma_declared_so("image/svg+xml,image/png"@, 0, 23, 23);
+    assert(spec_folded("image/svg+xml,image/png"@.subrange(0, 23)).len() != 13);
+    reveal_strlit("\timage/svg+xml");
+    lemma_declared_so("\timage/svg+xml"@, 0, 14, 14);
+    assert(spec_folded("\timage/svg+xml"@.subrange(0, 14)).len() != 13);
+    reveal_strlit("image /svg+xml");
+    lemma_declared_so("image /svg+xml"@, 0, 14, 14);
+    assert(spec_folded("image /svg+xml"@.subrange(0, 14)).len() != 13);
+    reveal_strlit("image/\u{17f}vg+xml");
+    lemma_declared_so("image/\u{17f}vg+xml"@, 0, 13, 13);
+    assert(spec_folded("image/\u{17f}vg+xml"@.subrange(0, 13))[6] != "image/svg+xml"@[6]);
 }
 
 } // verus!

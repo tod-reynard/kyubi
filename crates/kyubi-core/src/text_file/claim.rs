@@ -23,7 +23,7 @@ pub enum TextClaim {
 }
 
 /// An ASCII capital as its small letter, and any other character as it is.
-pub closed spec fn spec_small(c: char) -> char {
+pub open spec fn spec_small(c: char) -> char {
     if 'A' <= c && c <= 'Z' {
         ((c as u8) + 0x20) as char
     } else {
@@ -32,7 +32,7 @@ pub closed spec fn spec_small(c: char) -> char {
 }
 
 /// A text with each ASCII capital as its small letter.
-pub closed spec fn spec_folded(text: Seq<char>) -> Seq<char> {
+pub open spec fn spec_folded(text: Seq<char>) -> Seq<char> {
     Seq::new(text.len(), |i: int| spec_small(text[i]))
 }
 
@@ -187,7 +187,7 @@ pub closed spec fn spec_name_claim(name: Seq<char>) -> TextClaim {
 
 /// TF-3. What stands before the first semicolon of a declared type, or all of
 /// it: the type without its parameters.
-pub closed spec fn spec_before_parameters(declared: Seq<char>) -> Seq<char>
+pub open spec fn spec_before_parameters(declared: Seq<char>) -> Seq<char>
     decreases declared.len(),
 {
     if declared.len() == 0 || declared[0] == ';' {
@@ -198,7 +198,7 @@ pub closed spec fn spec_before_parameters(declared: Seq<char>) -> Seq<char>
 }
 
 /// TF-3. A text without the spaces (U+0020) it begins with.
-pub closed spec fn spec_without_first_spaces(text: Seq<char>) -> Seq<char>
+pub open spec fn spec_without_first_spaces(text: Seq<char>) -> Seq<char>
     decreases text.len(),
 {
     if text.len() > 0 && text[0] == ' ' {
@@ -209,7 +209,7 @@ pub closed spec fn spec_without_first_spaces(text: Seq<char>) -> Seq<char>
 }
 
 /// TF-3. A text without the spaces (U+0020) it ends in.
-pub closed spec fn spec_without_last_spaces(text: Seq<char>) -> Seq<char>
+pub open spec fn spec_without_last_spaces(text: Seq<char>) -> Seq<char>
     decreases text.len(),
 {
     if text.len() > 0 && text.last() == ' ' {
@@ -884,7 +884,7 @@ proof fn lemma_spaces_after_trimmed(text: Seq<char>, spaces: Seq<char>)
 
 /// What a declared type names, by the places of its parts: spaces up to `from`
 /// and from `to` on up to `end`, where its parameters begin.
-proof fn lemma_type_parts(declared: Seq<char>, from: int, to: int, end: int)
+pub(crate) proof fn lemma_type_parts(declared: Seq<char>, from: int, to: int, end: int)
     requires
         0 <= from <= to <= end <= declared.len(),
         forall|k: int| 0 <= k < end ==> #[trigger] declared[k] != ';',

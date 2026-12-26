@@ -116,21 +116,15 @@ pub closed spec fn spec_picture_fetch(image: PreviewImage) -> PreviewFetch {
 }
 
 /// PI-10. What the preview of a drawing that is no pending upload is made
-/// from: the sender's thumbnail of an encrypted one, where it is used for any
-/// image, clicked or not; and otherwise the drawing itself, unless it is
-/// declared larger than one may be.
+/// from: the drawing itself, unless it is declared larger than one may be.
 pub closed spec fn spec_drawing_fetch(image: PreviewImage) -> PreviewFetch {
-    if spec_sender_thumbnail_used(image) {
-        PreviewFetch::Fetch(PreviewFile::SenderThumbnail)
-    } else {
-        match image.size {
-            Some(bytes) => if bytes <= MOST_DRAWING_BYTES {
-                PreviewFetch::Fetch(PreviewFile::Drawing)
-            } else {
-                PreviewFetch::TooLarge
-            },
-            None => PreviewFetch::Fetch(PreviewFile::Drawing),
-        }
+    match image.size {
+        Some(bytes) => if bytes <= MOST_DRAWING_BYTES {
+            PreviewFetch::Fetch(PreviewFile::Drawing)
+        } else {
+            PreviewFetch::TooLarge
+        },
+        None => PreviewFetch::Fetch(PreviewFile::Drawing),
     }
 }
 
@@ -207,10 +201,12 @@ pub struct PreviewImage {
     /// `file` and not by `url`. It is a fact about the file, not about the
     /// room or the event.
     pub encrypted: bool,
-    /// Whether the image is a drawing: the image message or sticker declares
-    /// the type `image/svg+xml` (`info.mimetype`). It is the sender's
-    /// statement, not what the bytes are. The shell sets it for nothing else,
-    /// so never for an avatar, a custom emoji or a pack's picture.
+    /// Whether the image is a drawing: what
+    /// [`declares_drawing`](crate::decoding::drawing::declares_drawing) says of
+    /// the type the image message or sticker declares (`info.mimetype`). It is
+    /// the sender's statement, not what the bytes are. The shell sets it for
+    /// nothing else, so never for an avatar, a custom emoji or a pack's
+    /// picture.
     pub drawing: bool,
     /// The thumbnail the sender attached.
     pub thumbnail: SenderThumbnail,
@@ -249,8 +245,8 @@ pub enum PreviewFetch {
     /// Fetch nothing until the user clicks.
     NeedsClick,
     /// Fetch nothing, clicked or not: the image is declared larger than any
-    /// preview may be, or than a drawing may be, and has no encrypted thumbnail
-    /// that may be fetched.
+    /// preview may be, and has no encrypted thumbnail that may be fetched; or
+    /// it is a drawing, and declared larger than one may be.
     TooLarge,
 }
 
@@ -269,13 +265,10 @@ pub enum PreviewOver {
 /// - PI-8: the preview of a pending upload is read from the account's own
 ///   store, whatever else the event says and clicked or not, and only a
 ///   pending upload's is. The other properties are about every other image.
-/// - PI-10: the preview of a drawing is the sender's thumbnail exactly when
-///   the drawing and the thumbnail are both encrypted and the thumbnail's
-///   declared size is absent or at most [`PREVIEW_AUTO_BYTES`]; else the
-///   drawing itself, when its size is not known or at most
-///   [`MOST_DRAWING_BYTES`]; and else it is `TooLarge`. A click changes nothing
-///   and is never waited for. PI-1 to PI-4 are about images that are no
-///   drawings.
+/// - PI-10: the preview of a drawing is the drawing itself, encrypted or not,
+///   exactly when its size is not known or at most [`MOST_DRAWING_BYTES`], and
+///   else it is `TooLarge`. Neither a thumbnail nor a click changes anything.
+///   PI-1 to PI-4 are about images that are no drawings.
 /// - PI-1: the preview of an image that is not encrypted is the homeserver's
 ///   thumbnail of it, whatever thumbnail the sender attached and whatever
 ///   size the event declares, and only such an image's is.
@@ -304,23 +297,20 @@ pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
         answer == PreviewFetch::Fetch(PreviewFile::ServerThumbnail) <==> !image.pending
             && !image.encrypted && !image.drawing,
         // PI-10. The drawing itself, exactly when it is not known to have more
-        // than 1 MiB and no encrypted thumbnail of an encrypted one comes
-        // before it. The click is not in it.
+        // than 1 MiB. Neither the encryption, a thumbnail nor the click is in
+        // it.
         answer == PreviewFetch::Fetch(PreviewFile::Drawing) <==> {
             &&& image.drawing
             &&& !image.pending
             &&& image.size is None || image.size->0 <= 1_048_576
-            &&& image.encrypted && image.thumbnail is Encrypted ==> {
-                &&& image.thumbnail->size is Some
-                &&& image.thumbnail->size->0 > 8_388_608
-            }
         },
-        // PI-2, PI-10. The sender's thumbnail, exactly when both are encrypted
-        // and the thumbnail is not declared too large: for a preview without a
-        // click, or for a clicked one of an image that is no drawing and not
-        // known to be small.
+        // PI-2. The sender's thumbnail, exactly when both are encrypted and
+        // the thumbnail is not declared too large: for a preview without a
+        // click, or for a clicked one of an image not known to be small. Never
+        // for a drawing (PI-10).
         answer == PreviewFetch::Fetch(PreviewFile::SenderThumbnail) <==> {
             &&& !image.pending
+            &&& !image.drawing
             &&& image.encrypted
             &&& image.thumbnail is Encrypted
             &&& {
@@ -328,7 +318,6 @@ pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
                 ||| image.thumbnail->size->0 <= PREVIEW_AUTO_BYTES
                 ||| {
                     &&& image.clicked
-                    &&& !image.drawing
                     &&& image.thumbnail->size->0 <= PREVIEW_CLICK_BYTES
                     &&& (image.size is None || image.size->0 > PREVIEW_AUTO_BYTES)
                 }
@@ -396,16 +385,11 @@ pub fn preview_fetch(image: &PreviewImage) -> (answer: PreviewFetch)
                 &&& image.thumbnail->size->0 > PREVIEW_CLICK_BYTES
             }
         }),
-        // PI-10. A drawing is too large above 1 MiB, clicked or not, where its
-        // thumbnail is not used.
+        // PI-10. A drawing is too large above 1 MiB, clicked or not.
         image.drawing ==> (answer == PreviewFetch::TooLarge <==> {
             &&& !image.pending
             &&& image.size is Some
             &&& image.size->0 > 1_048_576
-            &&& image.encrypted && image.thumbnail is Encrypted ==> {
-                &&& image.thumbnail->size is Some
-                &&& image.thumbnail->size->0 > 8_388_608
-            }
         }),
 {
     // Until the verus-prover writes it, a drawing is answered as any other
@@ -918,51 +902,29 @@ pub proof fn lemma_pi6_limits_in_values()
 {
 }
 
-/// PI-10. A click changes nothing about a drawing: what it is made from is the
-/// same with one, and it never waits for one. It is never the homeserver's
-/// thumbnail, nor fetched under the limits of another image. And it is the
-/// sender's thumbnail exactly where the same message would be that says it is
-/// some other image, without a click.
-pub proof fn lemma_pi10_a_click_changes_nothing_about_a_drawing(image: PreviewImage)
+/// PI-10. Nothing but its size matters to a drawing that is no pending upload:
+/// two of one size, encrypted or not, with any thumbnails and clicks, have one
+/// answer. That is the drawing itself or `TooLarge`, so none waits for a click,
+/// and a thumbnail is never fetched for one.
+pub proof fn lemma_pi10_only_the_size_of_a_drawing_counts(a: PreviewImage, b: PreviewImage)
     ensures
-        image.drawing ==> {
-            let answer = spec_preview_fetch(image);
-            &&& answer == spec_preview_fetch(PreviewImage { clicked: !image.clicked, ..image })
-            &&& !(answer is NeedsClick)
-            &&& answer != PreviewFetch::Fetch(PreviewFile::ServerThumbnail)
-            &&& answer != PreviewFetch::Fetch(PreviewFile::Image)
-            &&& answer == PreviewFetch::Fetch(PreviewFile::SenderThumbnail) <==> spec_preview_fetch(
-                PreviewImage { drawing: false, clicked: false, ..image },
-            ) == PreviewFetch::Fetch(PreviewFile::SenderThumbnail)
+        a.drawing && b.drawing && !a.pending && !b.pending && a.size == b.size ==> {
+            &&& spec_preview_fetch(a) == spec_preview_fetch(b)
+            &&& spec_preview_fetch(a) == PreviewFetch::Fetch(PreviewFile::Drawing)
+                || spec_preview_fetch(a) is TooLarge
         },
 {
 }
 
 /// PI-10. A refused body of a drawing is answered as if its length had been
-/// declared: too large, clicked or not. And where the body of its sender's
-/// thumbnail was over the limit without a click, the drawing with that length as
-/// its thumbnail's size is made from the drawing itself or is too large, as if
-/// there were no thumbnail.
+/// declared: too large, clicked or not. So the shell may give the length it
+/// measured as the drawing's size the next time, and nothing is fetched again.
 pub proof fn lemma_pi10_a_refused_body_is_answered_as_if_declared(image: PreviewImage, body: u64)
     ensures
         spec_preview_fetch(image) == PreviewFetch::Fetch(PreviewFile::Drawing) && body
             > spec_preview_limit(spec_preview_fetch(image), image.clicked) ==> {
             &&& spec_preview_over(spec_preview_fetch(image), image.clicked, body) is TooLarge
             &&& spec_preview_fetch(PreviewImage { size: Some(body), ..image }) is TooLarge
-        },
-        image.drawing && spec_preview_fetch(image) == PreviewFetch::Fetch(
-            PreviewFile::SenderThumbnail,
-        ) && body > spec_preview_limit(spec_preview_fetch(image), image.clicked) ==> {
-            let next = spec_preview_fetch(
-                PreviewImage {
-                    thumbnail: SenderThumbnail::Encrypted { size: Some(body) },
-                    ..image
-                },
-            );
-            &&& next == spec_preview_fetch(
-                PreviewImage { thumbnail: SenderThumbnail::Absent, ..image },
-            )
-            &&& next == PreviewFetch::Fetch(PreviewFile::Drawing) || next is TooLarge
         },
 {
 }
@@ -1000,9 +962,8 @@ pub proof fn lemma_pi10_drawings_in_values(clicked: bool)
             let plain = SenderThumbnail::Plain;
             let thumb = |size: Option<u64>| SenderThumbnail::Encrypted { size };
             let drawn = PreviewFetch::Fetch(PreviewFile::Drawing);
-            let sent = PreviewFetch::Fetch(PreviewFile::SenderThumbnail);
             let refused = PreviewFetch::TooLarge;
-            // Not encrypted: its size alone.
+            // Not encrypted.
             &&& open(none, Some(452_000u64)) == drawn
             &&& open(none, None) == drawn
             &&& open(none, Some(1_048_576u64)) == drawn
@@ -1013,23 +974,18 @@ pub proof fn lemma_pi10_drawings_in_values(clicked: bool)
             &&& open(thumb(Some(1_000u64)), Some(452_000u64)) == drawn
             &&& open(thumb(None), Some(5_242_880u64))
                 == refused
-            // Encrypted, with no thumbnail that is.
+            // Encrypted: the same.
             &&& sealed(none, Some(452_000u64)) == drawn
             &&& sealed(none, None) == drawn
             &&& sealed(none, Some(1_048_576u64)) == drawn
             &&& sealed(none, Some(1_048_577u64)) == refused
             &&& sealed(plain, Some(452_000u64)) == drawn
-            &&& sealed(plain, Some(5_242_880u64))
-                == refused
-            // Encrypted, with one: up to 8 MiB it comes first, also before a
-            // small drawing and in place of a large one.
-            &&& sealed(thumb(Some(1_000u64)), Some(452_000u64)) == sent
-            &&& sealed(thumb(None), None) == sent
-            &&& sealed(thumb(Some(8_388_608u64)), Some(5_242_880u64)) == sent
-            &&& sealed(thumb(Some(8_388_609u64)), Some(452_000u64)) == drawn
-            &&& sealed(thumb(Some(8_388_609u64)), None) == drawn
-            &&& sealed(thumb(Some(8_388_609u64)), Some(5_242_880u64))
-                == refused
+            &&& sealed(plain, Some(5_242_880u64)) == refused
+            &&& sealed(thumb(Some(1_000u64)), Some(452_000u64)) == drawn
+            &&& sealed(thumb(None), None) == drawn
+            &&& sealed(thumb(Some(1_000u64)), Some(5_242_880u64)) == refused
+            &&& sealed(thumb(Some(8_388_609u64)), None)
+                == drawn
             // Still being sent.
             &&& spec_preview_fetch(
                 PreviewImage {

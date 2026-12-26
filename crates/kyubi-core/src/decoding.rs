@@ -37,7 +37,7 @@ verus! {
 
 /// DC-1. The version of the messages between kyubi and the decoding process.
 /// Both programs read it here, and a change of the messages raises it.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// DC-3. The most bytes of a file that are handed over: 512 MiB.
 pub const MOST_FILE_BYTES: u64 = 512 * 1024 * 1024;

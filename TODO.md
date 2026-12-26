@@ -3332,7 +3332,7 @@ What M6 built is under Done. What is left of the rules in
       core accepts. Done when they fail on bodies that refuse everything
       and pass on the proved ones.
 
-- [ ] The tests of received drawings (DS-1 to DS-5, component 161, and
+- [ ] The tests of received drawings (DS-1 to DS-7, component 161, and
       PI-10 of component 82;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by somebody who has not read the specification functions of

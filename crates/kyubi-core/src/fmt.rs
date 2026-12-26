@@ -10171,7 +10171,7 @@ impl fmt::Debug for crate::decoding::Request {
     }
 }
 
-// A received drawing (DS-1 to DS-5): a size and a length.
+// A received drawing (DS-1 to DS-7): a size and a length.
 impl fmt::Debug for crate::decoding::drawing::DrawingRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("DrawingRequest")

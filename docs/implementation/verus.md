@@ -1845,7 +1845,7 @@ and DC-5, which of its answers are believed.
 
 Component 161 (received drawings) is on it too: DS-1 to DS-3, what may
 be asked of such a process for an SVG picture, which answer is believed,
-and for how long it is let work.
+and for how long it is let work, and DS-6, which file is drawn.
 
 ### Checking a spec by mutating it
 
