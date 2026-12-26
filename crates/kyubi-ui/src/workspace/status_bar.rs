@@ -831,6 +831,11 @@ impl Workspace {
         }))
     }
 
+    /// Whether a press on `view`'s button would put the view away.
+    pub(super) fn goes_away(&self, view: ViewKind) -> bool {
+        self.press_on(view) != ViewPress::Open
+    }
+
     /// `notifications::ToggleInbox`, `workspace::ToggleLog` and
     /// `tasks::Toggle`: shows `view`, or puts its dock away while it is on screen there.
     pub(super) fn toggle_view(

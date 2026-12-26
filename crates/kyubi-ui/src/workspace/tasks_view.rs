@@ -17,6 +17,7 @@ use kyubi_core::appearance::RowMark;
 use kyubi_core::layout::PanelId;
 use kyubi_core::tasks::{Item, Over, Phase, Summary};
 
+use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::identity::Element;
@@ -25,12 +26,12 @@ use super::keys_mark::wedge;
 use super::navigator_view::id_text;
 use super::questions::Answer;
 use super::tasks::actions::{
-    Cancel, Clear, ClearFinished, Fold, Select, ToBackground, Toggle, TogglePause, TogglePauseAll,
-    TryAgain, Unfold,
+    Cancel, Clear, ClearFinished, Fold, Open, Select, ToBackground, Toggle, TogglePause,
+    TogglePauseAll, TryAgain, Unfold,
 };
 use super::tasks::{Row, StepName, Task};
 use super::{PanelKind, Workspace};
-use crate::a11y::Pressable as _;
+use crate::a11y::{Pressable as _, click_handler};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::scroll::scroll_bar;
@@ -533,21 +534,26 @@ impl Workspace {
         } else {
             t.text_muted
         };
-        self.status_view_button(
-            "tasks",
-            button_label(summary),
-            tip,
-            ViewKind::Tasks,
-            Box::new(Toggle),
-        )
-        .child(icon(Icon::Tasks, 13.).text_color(ink))
-        .when(summary.active > 0, |d| {
-            d.child(self.count_pill(summary.active as u64, false))
-        })
-        .when(summary.missed > 0, |d| {
-            d.child(icon(Icon::Warning, 12.).text_color(t.warning))
-        })
-        .into_any_element()
+        let shown = self.goes_away(ViewKind::Tasks);
+        // The key that opens the view too, while a press does the same.
+        let tip = self.badge_tip_for(Words::say(tip), None, move |_| {
+            let open: Option<Box<dyn Action>> = (!shown).then(|| Box::new(Open) as _);
+            let toggle: Box<dyn Action> = Box::new(Toggle);
+            [toggle].into_iter().chain(open).collect()
+        });
+        let press = click_handler(None, Box::new(Toggle));
+        self.status_button("tasks", button_label(summary), press)
+            .aria_toggled(shown.into())
+            .when(shown, |d| d.bg(t.selection))
+            .key_tipped(tip)
+            .child(icon(Icon::Tasks, 13.).text_color(ink))
+            .when(summary.active > 0, |d| {
+                d.child(self.count_pill(summary.active as u64, false))
+            })
+            .when(summary.missed > 0, |d| {
+                d.child(icon(Icon::Warning, 12.).text_color(t.warning))
+            })
+            .into_any_element()
     }
 
     /// The button that pauses background task `task` or goes on with it, for
