@@ -13042,13 +13042,19 @@ either, since only Vim's keys reached the log.
 The owner asked on 2026-12-26 for a badge on the log's button, "for
 warnings and above". It supersedes D436's "It carries no count".
 
-- **What counts**: every record of level `warn` or `error` that the log
-  keeps, Kyubi's own and the libraries', of every profile, since the log
-  was last on screen. The count goes on from the start of the run, so
-  what went wrong before the window opened is in it.
-- **What clears it**: a log panel on screen, in any window. While one
-  is, there is no badge. What the panel's filter leaves out counts as
-  seen too (**proposed**).
+- **What counts**: every record of level `warn` or `error` that was
+  stored in the log, Kyubi's own and the libraries', of every profile,
+  since the log was last on screen. The count goes on from the start of
+  the run, so what went wrong before the window opened is in it.
+- **A record the full log has dropped still counts** (**proposed**). The
+  log holds the newest 4,096 records, so the badge can say more than the
+  panel lists. The other choice lets an error nobody saw leave the count
+  by itself.
+- **What clears it**: a log panel on screen, in any window. The window
+  that shows one has no badge, and what its panel has read counts as
+  seen in every other window. What the panel's filter leaves out counts
+  as seen too (**proposed**). A window that is not drawn, as a minimized
+  one may be, shows nobody the log, so it clears nothing.
 - **An error is louder than a warning.** With warnings alone the badge
   is as quiet as the inbox's. With an error among them it is in the
   danger colour and has an exclamation mark before the number, so that
@@ -13056,9 +13062,10 @@ warnings and above". It supersedes D436's "It carries no count".
   both together.
 - **The button says it in words** to a screen reader and in its tooltip:
   how many errors, and how many warnings.
-- **It costs nothing at rest.** The log wakes the windows when it stores
-  a warning or an error, at most four times a second, and nothing asks
-  it in between.
+- **It costs nothing at rest.** The windows wake when a warning or an
+  error is stored and when the log was seen, at most four times a
+  second, and nothing asks in between. A wake that comes too early is
+  put off, never dropped.
 - **The core decides** what counts, what is unseen and how loud the
   badge is (`kyubi_core::log_badge`,
   [verification.md §151](verification.md#151-the-badge-of-the-logs-button)).
