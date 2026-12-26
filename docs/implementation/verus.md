@@ -73,12 +73,12 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `switch`, `levels`, `database`,
+`message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, plus `trusted`. The names for components 8
-to 18 are **proposed**. A new decision gets its own module, or a fold
-into an existing one as verification.md proposes, never a helper in the
-shell crate that needed it. Kept sends (component 99) are
+`account_edit`, `reactions`, `taskbar`, plus `trusted`. The names for
+components 8 to 18 are **proposed**. A new decision gets its own module,
+or a fold into an existing one as verification.md proposes, never a
+helper in the shell crate that needed it. Kept sends (component 99) are
 `send_queue`'s. Message edits and forwarding (component 93) are
 `message_edit`'s, completion (component 108) is `completion`'s, and a
 broadcast's message in its room's send queue (component 91) is
@@ -86,7 +86,8 @@ broadcast's message in its room's send queue (component 91) is
 `exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
 Key badges (component 154) are in `keys`, in its `badges` module. The
 message a reply answers (component 139) is `replied`'s. Vim keys
-(component 123) are `vim`'s. Beyond the two crates,
+(component 123) are `vim`'s. Long messages (component 135) are
+`long_message`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -240,12 +241,13 @@ From
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
-  `CL-` (the command language), `SW-` (feature switches), `NL-`
-  (notification levels), `DB-` (encrypted databases), `RB-` (the room's
-  sidebar), `LK-` (the lock), `LE-` (log files), `IP-` (image packs),
-  `PA-` (the palette's order), `AE-` (editing an account), `RX-`
-  (reactions of one meaning; `RG-` is the registry's). The ranges are in
-  the [summary table](../verification.md#summary).
+  `CL-` (the command language), `RR-` (reading a room), `SW-` (feature
+  switches), `NL-` (notification levels), `DB-` (encrypted databases),
+  `RB-` (the room's sidebar), `LK-` (the lock), `LE-` (log files), `IP-`
+  (image packs), `PA-` (the palette's order), `AE-` (editing an
+  account), `RX-` (reactions of one meaning; `RG-` is the registry's),
+  `TB-` (the taskbar's icon). The ranges are in the
+  [summary table](../verification.md#summary). `LM-` is long messages.
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -1791,7 +1793,10 @@ Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
 when the homeserver is asked for it, and RP-9, what a quote may show.
 Component 124 (text files) is on it too: TF-5 to TF-9, what is fetched
 without a click, and TF-12, which characters cannot hide. So is
-component 123 (Vim keys): VI-17, what reaches the clipboard.
+component 123 (Vim keys): VI-17, what reaches the clipboard. Component
+135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
+text goes, and that a file which would show what a spoiler hides is
+never sent unasked; and of LM-12 that such a text gives no caption.
 
 ### Checking a spec by mutating it
 

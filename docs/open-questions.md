@@ -5439,8 +5439,11 @@ document in brackets at the end of an entry is the one that raised it.
   the room was opened, and send nothing? Recommended: the second, which
   adds nothing to the wire. *Built in part, 2026-12-22:* `g u` jumps to
   the first message after where the receipt stood when the room last
-  came into focus, and sends nothing. The line itself is still for the
-  owner. [ui-and-keyboard.md, The timeline]
+  came into focus, and sends nothing. *Answered 2026-12-23* by the
+  owner's request that rooms open at the unread mark, read as the
+  recommendation: a line of kyubi's own, from where its receipt stood,
+  and nothing sent ([D520](architecture.md#decision-records)).
+  [ui-and-keyboard.md, The timeline]
 
 - **Q740. Blocking one device of a person.** Other clients can keep a
   single device of a person from reading what one sends. matrix-sdk
@@ -5501,7 +5504,12 @@ document in brackets at the end of an entry is the one that raised it.
   Keeping them would mean one more sealed value in each account's store,
   holding message text or the event's place. Recommended: leave it in
   memory, and look for the mentions of an unread room in the event cache
-  instead, which already holds them. [ui-and-keyboard.md]
+  instead, which already holds them. [ui-and-keyboard.md] *Answered
+  2026-12-23 by [D433 and D434](architecture.md#decision-records), for
+  the owner's wish that the inbox lists the messages and not just the
+  rooms:* nothing is kept, and after a start the messages that wait are
+  looked up in the event cache, and where it does not reach back to the
+  account's receipt, on the homeserver.
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): in memory only, as
@@ -5810,6 +5818,25 @@ document in brackets at the end of an entry is the one that raised it.
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): neither, for now.
+
+- **Q960. Remembering a choice about long messages where something wins
+  over the room.** (Raised 2026-12-23 by the specification of component
+  135.) A choice remembered from the question of
+  [D670](architecture.md#decision-records) is written where the value
+  that holds now comes from, and at the narrowest into the room's plain
+  value. In the [layer order](configuration.md#layer-order) three things
+  still win over that: a condition block of the room's own table, the
+  session, and a policy file. Written there, the choice would change
+  nothing and the next long message would ask again. And where the
+  setting could not be read, nobody knows which scope decides. Built so,
+  as D670 proposes, and changed if answered otherwise: (a) the question
+  has no *Remember my choice* in these cases; the core's `keep_in` says
+  so (`Decides::Stronger`). Or: (b) it is offered, and written into the
+  room all the same. Recommended: (a), since a promise that does nothing
+  is worse than none. [verification.md §135]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a), as built.
 
 - **Q880. When has an `on-demand` account been left?** (Raised
   2026-12-23 with component 146.) D595 pauses it so many minutes after

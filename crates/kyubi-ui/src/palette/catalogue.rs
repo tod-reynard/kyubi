@@ -76,6 +76,8 @@ pub(super) const LAYOUT: &str = "Layout";
 
 const ANYWHERE: &str = "";
 const IN_TIMELINE: &str = "Timeline";
+/// A room's timeline, also while one writes in it.
+const IN_ROOM: &str = "Timeline || (Timeline > Composer > Input)";
 /// The panels whose messages take a reaction (D614).
 const REACTABLE: &str = "Timeline || ThreadPanel";
 /// Every panel that shows messages.
@@ -83,7 +85,9 @@ const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
 const IN_MANAGE: &str = "Manage";
 /// Where a room the account is not in is shown or selected.
-const NOT_JOINED: &str = "Invitation || Navigator";
+const NOT_JOINED: &str = "Invitation || Navigator || Invites";
+/// Where a room the account was put out of is shown or selected (D438).
+const WAS_PUT_OUT: &str = "Timeline || ThreadPanel || Notifications";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
 const IN_DEVICES: &str = "AccountManager && devices";
@@ -332,13 +336,13 @@ pub(crate) const ROWS: &[Row] = &[
         INBOX,
         IN_INBOX,
         "notifications::WriteSelected",
-        "Open the selected room and write in it",
+        "Open the selected message or room and write there",
     ),
     one(
         INBOX,
         IN_INBOX,
         "notifications::PreviewSelected",
-        "Show the selected room and stay in the inbox",
+        "Show the selected message or room and stay in the inbox",
     ),
     each(
         INBOX,
@@ -364,6 +368,19 @@ pub(crate) const ROWS: &[Row] = &[
         "notifications::ToggleRead",
         "Show or hide the messages already read",
     ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::ShowMore",
+        "Show all messages of the selected room, or fewer",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::LookFurther",
+        "Look for older unread messages of the selected room",
+    ),
+    each(GO, ANYWHERE, "notifications::SetTab", inbox_tabs),
     each(INBOX, IN_INBOX, "notifications::SetFilter", inbox_filters),
     found_by(
         GO,
@@ -683,6 +700,10 @@ pub(crate) const ROWS: &[Row] = &[
         "Go to the start of the selected message's thread",
     ),
     on_message(
+        "timeline::GoToReplied",
+        "Go to the message the selected one replies to",
+    ),
+    on_message(
         "timeline::ShowRowNotes",
         "Say what the selected message's icons mean",
     ),
@@ -706,7 +727,7 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         ROOM,
-        IN_TIMELINE,
+        IN_ROOM,
         "timeline::SelectNewestRow",
         "Go to the newest message",
     ),
@@ -727,6 +748,12 @@ pub(crate) const ROWS: &[Row] = &[
         "Timeline || ThreadPanel",
         "timeline::ReturnToRow",
         "Go back to the message selected before",
+    ),
+    one(
+        ROOM,
+        IN_ROOM,
+        "timeline::GoToNextMention",
+        "Go to the next mention",
     ),
     one(
         ROOM,
@@ -758,6 +785,13 @@ pub(crate) const ROWS: &[Row] = &[
         "room::AcceptInvitation",
         "Accept the invitation",
         "join room",
+    ),
+    found_by(
+        ROOM,
+        WAS_PUT_OUT,
+        "room::JoinAgain",
+        "Join the room again",
+        "rejoin removed kicked",
     ),
     found_by(
         ROOM,
@@ -1870,14 +1904,24 @@ fn split_from_inbox(_: &Offer) -> Vec<Filled> {
     .collect()
 }
 
+fn inbox_tabs(_: &Offer) -> Vec<Filled> {
+    use crate::notify::actions::{SetTab, TabArg};
+    [
+        (TabArg::Notifications, "Show the inbox's notifications"),
+        (TabArg::Invites, "Show the invitations in the inbox"),
+    ]
+    .into_iter()
+    .map(|(tab, title)| filled(SetTab { tab }, title))
+    .collect()
+}
+
 fn inbox_filters(_: &Offer) -> Vec<Filled> {
     use crate::notify::actions::{FilterArg, SetFilter};
     [
-        (FilterArg::All, "List everything in the inbox"),
+        (FilterArg::All, "List every message in the inbox"),
         (FilterArg::Mentions, "List only mentions in the inbox"),
         (FilterArg::Direct, "List only direct messages in the inbox"),
         (FilterArg::Threads, "List only thread replies in the inbox"),
-        (FilterArg::Invites, "List only invitations in the inbox"),
     ]
     .into_iter()
     .map(|(filter, title)| filled(SetFilter { filter }, title))

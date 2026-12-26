@@ -79,6 +79,10 @@ impl Workspace {
             cx.notify();
             return;
         }
+        // First back to the message a jump in this room was made from (D521).
+        if back && self.back_to_message(cx) {
+            return;
+        }
         let typing = self.composer_has_keys(self.layout.focused_panel(), window, cx);
         if self.go(back, window, cx) && typing {
             self.focus_composer_as_left(window, cx);
@@ -98,7 +102,10 @@ impl Workspace {
     /// at is ready to type in, as after a click on it; a jump that leads
     /// nowhere leaves the keys where they are.
     fn jump_by_mouse(&mut self, back: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if !self.holds_the_keys() && self.go(back, window, cx) {
+        if self.holds_the_keys() || (back && self.back_to_message(cx)) {
+            return;
+        }
+        if self.go(back, window, cx) {
             self.focus_composer_as_left(window, cx);
         }
     }

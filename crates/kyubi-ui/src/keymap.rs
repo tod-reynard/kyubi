@@ -431,8 +431,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The panels that show messages, whose rich text acts in each (D136).
     const MESSAGES: &str = "(Timeline || ThreadPanel || EventPanel) && !Input";
     const CONFIRM: &str = "Timeline && confirming && !Input";
-    const SEND_AS: &str = "Timeline && send_confirming && !Input";
-    const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !Input";
+    const SEND_AS: &str = "Timeline && send_confirming && !long_asking && !Input";
+    const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !long_asking && !Input";
+    // It is asked in the place of the send-as confirmation.
+    const LONG: &str = "(Timeline || ThreadPanel) && long_asking && !Input";
     const PASTE: &str = "(Timeline || ThreadPanel) && paste_asking && !Input";
     const SOURCE: &str = "EventSource && !Input";
     let mut rows = Vec::new();
@@ -815,6 +817,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", accounts::send_as::Cancel, SEND_AS),
         all("enter", accounts::send_as::Confirm, SEND_AS_THREAD),
         all("escape", accounts::send_as::Cancel, SEND_AS_THREAD),
+        all("enter", accounts::long_message::SendAsFile, LONG),
+        all("alt-m", accounts::long_message::SendAsMessage, LONG),
+        all("alt-r", accounts::long_message::ToggleRemember, LONG),
+        all("escape", accounts::send_as::Cancel, LONG),
         all("enter", accounts::paste::Confirm, PASTE),
         all("escape", accounts::paste::Cancel, PASTE),
     ]);
@@ -971,6 +977,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("g u", accounts::GoToUnread, TL),
             bare("g b", accounts::ReturnToRow, TL),
             bare("g b", accounts::ReturnToRow, THREAD_ROW),
+            bare("g @", accounts::GoToNextMention, TL),
+            bare("g o", accounts::GoToReplied::default(), TL),
             all("enter", report::Send, REPORT),
             all("escape", report::Cancel, REPORT),
         ]);
@@ -1268,7 +1276,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::room_commands_actions as rooms;
         const ASKING: &str = "LeavingRoom && !Input";
         const ROOMS: &str = "RoomsQuestion && !Input";
-        rows.extend([NAV, PAGE].into_iter().flat_map(|at| {
+        // The inbox's tab of invitations (D437).
+        const INVITES: &str = "Invites && !Input";
+        rows.extend([
+            bare("a", room::AcceptInvitation, INVITES),
+            all("secondary-enter", room::AcceptInvitation, INVITES),
+            bare("d", room::DeclineInvitation, INVITES),
+            all("secondary-backspace", room::DeclineInvitation, INVITES),
+            bare("shift-d", room::DeclineWithReason, INVITES),
+            all(
+                "secondary-shift-backspace",
+                room::DeclineWithReason,
+                INVITES,
+            ),
+        ]);
+        rows.extend([NAV, PAGE, INVITES].into_iter().flat_map(|at| {
             [
                 vim("space i a", room::AcceptInvitation, at),
                 vim("space i d", room::DeclineInvitation, at),
@@ -1293,6 +1315,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("end", source::ScrollToBottom, PAGE),
             vim("space i l", room::Leave, NAV),
             vim("space i l", room::Leave, TL),
+            vim("space i j", room::JoinAgain, TL),
+            vim("space i j", room::JoinAgain, "Notifications && !Input"),
             vim("space i s", room::LeaveSpace, NAV),
             bare("y", room::leave_question::Confirm, ASKING),
             all("secondary-enter", room::leave_question::Confirm, ASKING),
@@ -1748,9 +1772,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             ),
             bare("shift-r", inbox::MarkRead::default(), IN),
             bare("shift-a", inbox::MarkAllRead, IN),
-            bare("]", inbox::NextFilter, IN),
-            bare("[", inbox::PrevFilter, IN),
+            bare("]", inbox::NextTab, IN),
+            bare("[", inbox::PrevTab, IN),
+            bare("}", inbox::NextFilter, IN),
+            bare("{", inbox::PrevFilter, IN),
             bare("r", inbox::ToggleRead, IN),
+            bare("e", inbox::ShowMore::default(), IN),
+            bare("o", inbox::LookFurther::default(), IN),
             all("enter", inbox::ConfirmMarkAll, ASKING),
             all("escape", inbox::CancelMarkAll, ASKING),
         ]);
@@ -1812,6 +1840,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     }
     rows.extend(jump_rows(os));
     rows.extend(message_rows(os));
+    rows.extend(reading_rows(os));
     rows.extend(kyubi_rows(os));
     // The later binding wins: in Insert `ctrl-w` deletes a word, where the
     // `kyubi` preset has it close the tab.
@@ -1966,6 +1995,26 @@ fn message_rows(os: OperatingSystem) -> Vec<Row> {
         all(up, accounts::composer::LeaveUp, "Composer > Input"),
         all(down, accounts::composer::LeaveDown, "Composer > Input"),
     ]
+}
+
+/// Ways through a room's messages that work while one writes, in every
+/// preset (D521): to the newest message and to the next mention, by the
+/// panel modifier, which types nothing on `os` (D119).
+fn reading_rows(os: OperatingSystem) -> Vec<Row> {
+    let (newest, mention) = if matches!(os, OperatingSystem::Mac) {
+        ("ctrl-alt-end", "ctrl-alt-a")
+    } else {
+        ("alt-end", "alt-a")
+    };
+    ["Timeline && !Input", "Timeline > Composer > Input"]
+        .into_iter()
+        .flat_map(|context| {
+            [
+                all(newest, accounts::SelectNewestRow, context),
+                all(mention, accounts::GoToNextMention, context),
+            ]
+        })
+        .collect()
 }
 
 /// The rows of the `kyubi` preset on `os` (D101, D119): bare keys

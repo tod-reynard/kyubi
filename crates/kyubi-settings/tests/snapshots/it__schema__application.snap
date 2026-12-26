@@ -722,6 +722,77 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "composer.long_messages.characters": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Characters before a message is long",
+      "description": "A message with more characters than this is long. 0 for no limit.",
+      "markdownDescription": "A message with more characters than this is long. 0 for no limit.",
+      "default": 4000,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "composer.long_messages.file_type": {
+      "description": "The kind of file a long message is sent as.",
+      "type": "string",
+      "enum": [
+        "markdown",
+        "text"
+      ],
+      "enumDescriptions": [
+        "Markdown, message.md. A message that is not read as Markdown is\nplain text all the same.",
+        "Plain text, message.txt."
+      ],
+      "markdownEnumDescriptions": [
+        "Markdown, `message.md`. A message that is not read as Markdown is\nplain text all the same.",
+        "Plain text, `message.txt`."
+      ],
+      "title": "File type",
+      "markdownDescription": "The kind of file a long message is sent as.",
+      "default": "markdown",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "composer.long_messages.lines": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "title": "Lines before a message is long",
+      "description": "A message with more lines than this is long. 0 for no limit.",
+      "markdownDescription": "A message with more lines than this is long. 0 for no limit.",
+      "default": 100,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "composer.long_messages.send_as_file": {
+      "description": "What happens to a message that is longer than the limits below. The\n/paste command sends a file whatever this says.",
+      "type": "string",
+      "enum": [
+        "automatic",
+        "ask",
+        "off"
+      ],
+      "enumDescriptions": [
+        "Send it as a file without asking. One that hides text, and one sent\nwith /me or /notice, still asks, since a file cannot do that.",
+        "Ask each time.",
+        "Send it as a message. One too long for Matrix still asks."
+      ],
+      "markdownEnumDescriptions": [
+        "Send it as a file without asking. One that hides text, and one sent\nwith `/me` or `/notice`, still asks, since a file cannot do that.",
+        "Ask each time.",
+        "Send it as a message. One too long for Matrix still asks."
+      ],
+      "title": "Send long messages as a file",
+      "markdownDescription": "What happens to a message that is longer than the limits below. The\n`/paste` command sends a file whatever this says.",
+      "default": "ask",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "composer.markdown": {
       "type": "boolean",
       "title": "Markdown",
@@ -1311,6 +1382,53 @@ expression: s
         "network"
       ]
     },
+    "notifications.badge": {
+      "description": "What Kyubi's icon in the taskbar or the dock shows while unread\nmessages that notify wait: their number, a dot, or nothing. Quiet\nhours and \"Do not disturb\" leave it as it is. Not every desktop can\nshow one; the window's title always has the number.",
+      "type": "string",
+      "enum": [
+        "number",
+        "dot",
+        "off"
+      ],
+      "enumDescriptions": [
+        "How many there are.",
+        "A dot while there are any.",
+        "Nothing."
+      ],
+      "markdownEnumDescriptions": [
+        "How many there are.",
+        "A dot while there are any.",
+        "Nothing."
+      ],
+      "title": "Badge on the taskbar icon",
+      "markdownDescription": "What Kyubi's icon in the taskbar or the dock shows while unread\nmessages that notify wait: their `number`, a `dot`, or nothing. Quiet\nhours and \"Do not disturb\" leave it as it is. Not every desktop can\nshow one; the window's title always has the number.",
+      "default": "number",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "notifications.badge_profiles": {
+      "description": "Which profiles the badge and the window's title count: every\nconnected one (active), or only the one the window shows\n(shown).",
+      "type": "string",
+      "enum": [
+        "active",
+        "shown"
+      ],
+      "enumDescriptions": [
+        "Every connected profile, also in the background.",
+        "The profile the window shows."
+      ],
+      "markdownEnumDescriptions": [
+        "Every connected profile, also in the background.",
+        "The profile the window shows."
+      ],
+      "title": "Profiles the badge counts",
+      "markdownDescription": "Which profiles the badge and the window's title count: every\nconnected one (`active`), or only the one the window shows\n(`shown`).",
+      "default": "active",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "notifications.content": {
       "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "type": "string",
@@ -1387,6 +1505,31 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never",
       "x-kyubi-session": true
+    },
+    "notifications.flash": {
+      "description": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
+      "type": "string",
+      "enum": [
+        "brief",
+        "until-opened",
+        "off"
+      ],
+      "enumDescriptions": [
+        "A few flashes.",
+        "Until you open Kyubi.",
+        "Not at all."
+      ],
+      "markdownEnumDescriptions": [
+        "A few flashes.",
+        "Until you open Kyubi.",
+        "Not at all."
+      ],
+      "title": "Flash the taskbar icon",
+      "markdownDescription": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
+      "default": "brief",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
     },
     "notifications.from_own_accounts": {
       "type": "boolean",
@@ -3442,6 +3585,77 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "long_messages.characters": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Characters before a message is long",
+          "description": "A message with more characters than this is long. 0 for no limit.",
+          "markdownDescription": "A message with more characters than this is long. 0 for no limit.",
+          "default": 4000,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "long_messages.file_type": {
+          "description": "The kind of file a long message is sent as.",
+          "type": "string",
+          "enum": [
+            "markdown",
+            "text"
+          ],
+          "enumDescriptions": [
+            "Markdown, message.md. A message that is not read as Markdown is\nplain text all the same.",
+            "Plain text, message.txt."
+          ],
+          "markdownEnumDescriptions": [
+            "Markdown, `message.md`. A message that is not read as Markdown is\nplain text all the same.",
+            "Plain text, `message.txt`."
+          ],
+          "title": "File type",
+          "markdownDescription": "The kind of file a long message is sent as.",
+          "default": "markdown",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "long_messages.lines": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Lines before a message is long",
+          "description": "A message with more lines than this is long. 0 for no limit.",
+          "markdownDescription": "A message with more lines than this is long. 0 for no limit.",
+          "default": 100,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "long_messages.send_as_file": {
+          "description": "What happens to a message that is longer than the limits below. The\n/paste command sends a file whatever this says.",
+          "type": "string",
+          "enum": [
+            "automatic",
+            "ask",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Send it as a file without asking. One that hides text, and one sent\nwith /me or /notice, still asks, since a file cannot do that.",
+            "Ask each time.",
+            "Send it as a message. One too long for Matrix still asks."
+          ],
+          "markdownEnumDescriptions": [
+            "Send it as a file without asking. One that hides text, and one sent\nwith `/me` or `/notice`, still asks, since a file cannot do that.",
+            "Ask each time.",
+            "Send it as a message. One too long for Matrix still asks."
+          ],
+          "title": "Send long messages as a file",
+          "markdownDescription": "What happens to a message that is longer than the limits below. The\n`/paste` command sends a file whatever this says.",
+          "default": "ask",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "markdown": {
           "type": "boolean",
           "title": "Markdown",
@@ -3538,6 +3752,83 @@ expression: s
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
           "x-kyubi-sync": "never"
+        },
+        "long_messages": {
+          "type": "object",
+          "properties": {
+            "characters": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Characters before a message is long",
+              "description": "A message with more characters than this is long. 0 for no limit.",
+              "markdownDescription": "A message with more characters than this is long. 0 for no limit.",
+              "default": 4000,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "file_type": {
+              "description": "The kind of file a long message is sent as.",
+              "type": "string",
+              "enum": [
+                "markdown",
+                "text"
+              ],
+              "enumDescriptions": [
+                "Markdown, message.md. A message that is not read as Markdown is\nplain text all the same.",
+                "Plain text, message.txt."
+              ],
+              "markdownEnumDescriptions": [
+                "Markdown, `message.md`. A message that is not read as Markdown is\nplain text all the same.",
+                "Plain text, `message.txt`."
+              ],
+              "title": "File type",
+              "markdownDescription": "The kind of file a long message is sent as.",
+              "default": "markdown",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "lines": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Lines before a message is long",
+              "description": "A message with more lines than this is long. 0 for no limit.",
+              "markdownDescription": "A message with more lines than this is long. 0 for no limit.",
+              "default": 100,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "send_as_file": {
+              "description": "What happens to a message that is longer than the limits below. The\n/paste command sends a file whatever this says.",
+              "type": "string",
+              "enum": [
+                "automatic",
+                "ask",
+                "off"
+              ],
+              "enumDescriptions": [
+                "Send it as a file without asking. One that hides text, and one sent\nwith /me or /notice, still asks, since a file cannot do that.",
+                "Ask each time.",
+                "Send it as a message. One too long for Matrix still asks."
+              ],
+              "markdownEnumDescriptions": [
+                "Send it as a file without asking. One that hides text, and one sent\nwith `/me` or `/notice`, still asks, since a file cannot do that.",
+                "Ask each time.",
+                "Send it as a message. One too long for Matrix still asks."
+              ],
+              "title": "Send long messages as a file",
+              "markdownDescription": "What happens to a message that is longer than the limits below. The\n`/paste` command sends a file whatever this says.",
+              "default": "ask",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
         },
         "spellcheck": {
           "type": "object",
@@ -4217,6 +4508,53 @@ expression: s
     "notifications": {
       "type": "object",
       "properties": {
+        "badge": {
+          "description": "What Kyubi's icon in the taskbar or the dock shows while unread\nmessages that notify wait: their number, a dot, or nothing. Quiet\nhours and \"Do not disturb\" leave it as it is. Not every desktop can\nshow one; the window's title always has the number.",
+          "type": "string",
+          "enum": [
+            "number",
+            "dot",
+            "off"
+          ],
+          "enumDescriptions": [
+            "How many there are.",
+            "A dot while there are any.",
+            "Nothing."
+          ],
+          "markdownEnumDescriptions": [
+            "How many there are.",
+            "A dot while there are any.",
+            "Nothing."
+          ],
+          "title": "Badge on the taskbar icon",
+          "markdownDescription": "What Kyubi's icon in the taskbar or the dock shows while unread\nmessages that notify wait: their `number`, a `dot`, or nothing. Quiet\nhours and \"Do not disturb\" leave it as it is. Not every desktop can\nshow one; the window's title always has the number.",
+          "default": "number",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "badge_profiles": {
+          "description": "Which profiles the badge and the window's title count: every\nconnected one (active), or only the one the window shows\n(shown).",
+          "type": "string",
+          "enum": [
+            "active",
+            "shown"
+          ],
+          "enumDescriptions": [
+            "Every connected profile, also in the background.",
+            "The profile the window shows."
+          ],
+          "markdownEnumDescriptions": [
+            "Every connected profile, also in the background.",
+            "The profile the window shows."
+          ],
+          "title": "Profiles the badge counts",
+          "markdownDescription": "Which profiles the badge and the window's title count: every\nconnected one (`active`), or only the one the window shows\n(`shown`).",
+          "default": "active",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "content": {
           "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
           "type": "string",
@@ -4293,6 +4631,31 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never",
           "x-kyubi-session": true
+        },
+        "flash": {
+          "description": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
+          "type": "string",
+          "enum": [
+            "brief",
+            "until-opened",
+            "off"
+          ],
+          "enumDescriptions": [
+            "A few flashes.",
+            "Until you open Kyubi.",
+            "Not at all."
+          ],
+          "markdownEnumDescriptions": [
+            "A few flashes.",
+            "Until you open Kyubi.",
+            "Not at all."
+          ],
+          "title": "Flash the taskbar icon",
+          "markdownDescription": "Flash Kyubi's icon when a notification is shown while you are in\nanother program: a few times, or until you open Kyubi. Linux desktops\nmark the icon in their own way, the same for both.",
+          "default": "brief",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         },
         "from_own_accounts": {
           "type": "boolean",
@@ -5839,6 +6202,77 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "composer.long_messages.characters": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Characters before a message is long",
+          "description": "A message with more characters than this is long. 0 for no limit.",
+          "markdownDescription": "A message with more characters than this is long. 0 for no limit.",
+          "default": 4000,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "composer.long_messages.file_type": {
+          "description": "The kind of file a long message is sent as.",
+          "type": "string",
+          "enum": [
+            "markdown",
+            "text"
+          ],
+          "enumDescriptions": [
+            "Markdown, message.md. A message that is not read as Markdown is\nplain text all the same.",
+            "Plain text, message.txt."
+          ],
+          "markdownEnumDescriptions": [
+            "Markdown, `message.md`. A message that is not read as Markdown is\nplain text all the same.",
+            "Plain text, `message.txt`."
+          ],
+          "title": "File type",
+          "markdownDescription": "The kind of file a long message is sent as.",
+          "default": "markdown",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "composer.long_messages.lines": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "title": "Lines before a message is long",
+          "description": "A message with more lines than this is long. 0 for no limit.",
+          "markdownDescription": "A message with more lines than this is long. 0 for no limit.",
+          "default": 100,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "composer.long_messages.send_as_file": {
+          "description": "What happens to a message that is longer than the limits below. The\n/paste command sends a file whatever this says.",
+          "type": "string",
+          "enum": [
+            "automatic",
+            "ask",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Send it as a file without asking. One that hides text, and one sent\nwith /me or /notice, still asks, since a file cannot do that.",
+            "Ask each time.",
+            "Send it as a message. One too long for Matrix still asks."
+          ],
+          "markdownEnumDescriptions": [
+            "Send it as a file without asking. One that hides text, and one sent\nwith `/me` or `/notice`, still asks, since a file cannot do that.",
+            "Ask each time.",
+            "Send it as a message. One too long for Matrix still asks."
+          ],
+          "title": "Send long messages as a file",
+          "markdownDescription": "What happens to a message that is longer than the limits below. The\n`/paste` command sends a file whatever this says.",
+          "default": "ask",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "composer.markdown": {
           "type": "boolean",
           "title": "Markdown",
@@ -6647,6 +7081,77 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "long_messages.characters": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Characters before a message is long",
+              "description": "A message with more characters than this is long. 0 for no limit.",
+              "markdownDescription": "A message with more characters than this is long. 0 for no limit.",
+              "default": 4000,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "long_messages.file_type": {
+              "description": "The kind of file a long message is sent as.",
+              "type": "string",
+              "enum": [
+                "markdown",
+                "text"
+              ],
+              "enumDescriptions": [
+                "Markdown, message.md. A message that is not read as Markdown is\nplain text all the same.",
+                "Plain text, message.txt."
+              ],
+              "markdownEnumDescriptions": [
+                "Markdown, `message.md`. A message that is not read as Markdown is\nplain text all the same.",
+                "Plain text, `message.txt`."
+              ],
+              "title": "File type",
+              "markdownDescription": "The kind of file a long message is sent as.",
+              "default": "markdown",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "long_messages.lines": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0,
+              "title": "Lines before a message is long",
+              "description": "A message with more lines than this is long. 0 for no limit.",
+              "markdownDescription": "A message with more lines than this is long. 0 for no limit.",
+              "default": 100,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "long_messages.send_as_file": {
+              "description": "What happens to a message that is longer than the limits below. The\n/paste command sends a file whatever this says.",
+              "type": "string",
+              "enum": [
+                "automatic",
+                "ask",
+                "off"
+              ],
+              "enumDescriptions": [
+                "Send it as a file without asking. One that hides text, and one sent\nwith /me or /notice, still asks, since a file cannot do that.",
+                "Ask each time.",
+                "Send it as a message. One too long for Matrix still asks."
+              ],
+              "markdownEnumDescriptions": [
+                "Send it as a file without asking. One that hides text, and one sent\nwith `/me` or `/notice`, still asks, since a file cannot do that.",
+                "Ask each time.",
+                "Send it as a message. One too long for Matrix still asks."
+              ],
+              "title": "Send long messages as a file",
+              "markdownDescription": "What happens to a message that is longer than the limits below. The\n`/paste` command sends a file whatever this says.",
+              "default": "ask",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "markdown": {
               "type": "boolean",
               "title": "Markdown",
@@ -6743,6 +7248,83 @@ expression: s
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
               "x-kyubi-sync": "never"
+            },
+            "long_messages": {
+              "type": "object",
+              "properties": {
+                "characters": {
+                  "type": "integer",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "title": "Characters before a message is long",
+                  "description": "A message with more characters than this is long. 0 for no limit.",
+                  "markdownDescription": "A message with more characters than this is long. 0 for no limit.",
+                  "default": 4000,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "file_type": {
+                  "description": "The kind of file a long message is sent as.",
+                  "type": "string",
+                  "enum": [
+                    "markdown",
+                    "text"
+                  ],
+                  "enumDescriptions": [
+                    "Markdown, message.md. A message that is not read as Markdown is\nplain text all the same.",
+                    "Plain text, message.txt."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Markdown, `message.md`. A message that is not read as Markdown is\nplain text all the same.",
+                    "Plain text, `message.txt`."
+                  ],
+                  "title": "File type",
+                  "markdownDescription": "The kind of file a long message is sent as.",
+                  "default": "markdown",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "lines": {
+                  "type": "integer",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "title": "Lines before a message is long",
+                  "description": "A message with more lines than this is long. 0 for no limit.",
+                  "markdownDescription": "A message with more lines than this is long. 0 for no limit.",
+                  "default": 100,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
+                "send_as_file": {
+                  "description": "What happens to a message that is longer than the limits below. The\n/paste command sends a file whatever this says.",
+                  "type": "string",
+                  "enum": [
+                    "automatic",
+                    "ask",
+                    "off"
+                  ],
+                  "enumDescriptions": [
+                    "Send it as a file without asking. One that hides text, and one sent\nwith /me or /notice, still asks, since a file cannot do that.",
+                    "Ask each time.",
+                    "Send it as a message. One too long for Matrix still asks."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Send it as a file without asking. One that hides text, and one sent\nwith `/me` or `/notice`, still asks, since a file cannot do that.",
+                    "Ask each time.",
+                    "Send it as a message. One too long for Matrix still asks."
+                  ],
+                  "title": "Send long messages as a file",
+                  "markdownDescription": "What happens to a message that is longer than the limits below. The\n`/paste` command sends a file whatever this says.",
+                  "default": "ask",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                }
+              },
+              "additionalProperties": false
             },
             "spellcheck": {
               "type": "object",

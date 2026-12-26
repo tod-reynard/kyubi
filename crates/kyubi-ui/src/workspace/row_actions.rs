@@ -81,7 +81,10 @@ impl TimelineUi {
 
     /// Whether it asks about sending the draft.
     pub(super) const fn asks_to_send(&self) -> bool {
-        matches!(self.send_confirm, Some(PendingSend::Text { .. }))
+        matches!(
+            self.send_confirm,
+            Some(PendingSend::Text { .. } | PendingSend::Long { .. })
+        )
     }
 }
 

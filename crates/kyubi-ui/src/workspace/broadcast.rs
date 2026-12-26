@@ -60,6 +60,7 @@ use kyubi_matrix::account::attachments::ReviewedFile;
 use kyubi_matrix::account::broadcast::{
     BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend, reply,
 };
+use kyubi_matrix::account::long_messages::fits_every;
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::RoomKey;
@@ -196,6 +197,7 @@ struct Known {
     space: bool,
     upgraded: bool,
     encrypted: bool,
+    clear: bool,
     may_send_message: bool,
     may_send_encrypted: bool,
     may_notify: bool,
@@ -798,6 +800,13 @@ fn barred_name(why: Barred) -> &'static str {
     }
 }
 
+/// Why a text that does not fit into one message goes to no room.
+const TOO_LONG: &str = "the text is too long for one message. Attach it as a file, which can \
+                        go to several rooms too";
+
+/// The same of what is written beside a file.
+const CAPTION_TOO_LONG: &str = "the text beside the file is too long for one message";
+
 fn refusal_text(why: Refusal) -> &'static str {
     match why {
         Refusal::Running => "another message is still being sent to several rooms",
@@ -1210,6 +1219,7 @@ impl Workspace {
                     space: r.space,
                     upgraded: r.upgraded,
                     encrypted: r.encrypted,
+                    clear: r.clear,
                     may_send_message: r.may_send_message,
                     may_send_encrypted: r.may_send_encrypted,
                     may_notify: r.may_notify,
@@ -1733,6 +1743,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        // Before the first room, so that none gets what another cannot
+        // (D670).
+        let clear = |target: &Target| flow.known(*target).is_some_and(|room| room.clear);
+        let file = flow.file.as_ref().map(|file| file.name.as_str());
+        if !fits_every(&flow.text, file, flow.targets().iter().all(clear)) {
+            let why = file.map_or(TOO_LONG, |_| CAPTION_TOO_LONG);
+            return self.refuse_plan(flow, why, window, cx);
+        }
         // An unread setting asks.
         let confirm = self
             .broadcast_settings(cx)
@@ -1769,19 +1787,29 @@ impl Workspace {
                 self.data_revision += 1;
                 cx.notify();
             }
-            Planned::Refused(why) if matches!(flow.origin, Origin::Picker) => {
-                flow.stage = Stage::Picking;
-                flow.note = Some(format!("Not sent: {}", refusal_text(why)));
-                self.broadcasts.flow = Some(flow);
-                self.focus_broadcast(window, cx);
-                self.data_revision += 1;
-                cx.notify();
-            }
-            Planned::Refused(why) => {
-                self.close_broadcast(*flow, window, cx);
-                self.broadcast_says(format!("Refused: {}", refusal_text(why)), cx);
-            }
+            Planned::Refused(why) => self.refuse_plan(flow, refusal_text(why), window, cx),
         }
+    }
+
+    /// Says why the ticked rooms are not sent to: in the picker, which stays
+    /// open, or in the status line.
+    fn refuse_plan(
+        &mut self,
+        mut flow: Box<Flow>,
+        why: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !matches!(flow.origin, Origin::Picker) {
+            self.close_broadcast(*flow, window, cx);
+            return self.broadcast_says(format!("Refused: {why}"), cx);
+        }
+        flow.stage = Stage::Picking;
+        flow.note = Some(format!("Not sent: {why}"));
+        self.broadcasts.flow = Some(flow);
+        self.focus_broadcast(window, cx);
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// The file of `flow` did not go: its review, if it is still open, can be
@@ -2324,11 +2352,12 @@ impl Workspace {
         let ended = (cx.entity_id(), running.id);
         cx.default_global::<Sending>().end(&running.profile, ended);
         let tally = running.run.tally();
-        tracing::info!(
+        log_events::ended!(
+            tally.failed == 0, info | warn,
             name: log_events::BROADCAST_DONE,
             sent = tally.sent,
             failed = tally.failed,
-            not_reached = tally.waiting,
+            not_reached = tally.waiting
         );
         let said = if tally.waiting > 0 {
             format!("Stopped: sent to {} of {}", tally.sent, running.total)
@@ -2689,8 +2718,9 @@ fn is_running(profile: &str, cx: &gpui::App) -> bool {
 /// Logs the end of one send. It names neither the room nor the account: two
 /// accounts named by one broadcast's lines would be linked.
 fn step_logged(sent: bool) {
-    tracing::info!(
+    log_events::ended!(
+        sent, debug | warn,
         name: log_events::BROADCAST_STEP,
-        outcome = if sent { "sent" } else { "failed" },
+        outcome = if sent { "sent" } else { "failed" }
     );
 }

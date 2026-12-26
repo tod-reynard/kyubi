@@ -133,7 +133,7 @@ impl super::Actor {
     fn ask_own_keys(&mut self, may_sign: bool) {
         self.asking.last += 1;
         let number = self.asking.last;
-        tracing::info!(name: log_events::ACCOUNT_OWN_KEYS_ASKED, number);
+        tracing::debug!(name: log_events::ACCOUNT_OWN_KEYS_ASKED, number);
         let client = self.client.clone();
         let incoming = self.incoming.clone();
         let busy = self.busy.raise();

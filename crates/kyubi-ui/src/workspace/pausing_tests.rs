@@ -234,9 +234,9 @@ fn an_unused_account_pauses_by_itself(cx: &mut TestAppContext) {
 }
 
 /// Lets the time pass until account `sent` is asked what waits, for at most
-/// so many minutes.
+/// so many minutes, their last second included.
 fn wait_for_count(sent: &Sent, minutes: u64, cx: &mut VisualTestContext) {
-    for _ in 0..minutes * 60 {
+    for _ in 0..=minutes * 60 {
         if sent.lock().unwrap().iter().any(is_count) {
             return;
         }
