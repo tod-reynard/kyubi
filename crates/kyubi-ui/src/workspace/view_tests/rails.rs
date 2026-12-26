@@ -72,6 +72,10 @@ impl Account {
         self.asked.lock().expect("not poisoned").remove(0)
     }
 
+    fn note(&self, asked: Asked) {
+        self.asked.lock().expect("not poisoned").push(asked);
+    }
+
     fn quiet(&self) -> bool {
         self.asked.lock().expect("not poisoned").is_empty()
     }
@@ -92,7 +96,7 @@ impl AccountHandle for Account {
             } => Asked::Pin(space.0, pinned, done),
             _ => return Ok(()),
         };
-        self.asked.lock().expect("not poisoned").push(asked);
+        self.note(asked);
         Ok(())
     }
 
@@ -504,7 +508,7 @@ fn the_account_rail_goes_to_the_bottom(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(status(&ws, cx), "");
     assert_eq!(places(cx), (true, true));
-    let written = std::fs::read_dir(dir.join("profiles/default")).map(|files| files.count());
+    let written = std::fs::read_dir(dir.join("profiles/default")).map(Iterator::count);
     assert!(
         written.is_ok_and(|n| n > 0),
         "the profile's file is written"

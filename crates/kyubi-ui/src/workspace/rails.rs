@@ -207,17 +207,23 @@ impl Workspace {
                 .bg(self.tokens.accent)
                 .debug_selector(|| "rail-drop".to_owned());
             match what {
-                OnRail::Account(_) => line.top_0().bottom_0().w(scaled(2.5)).map(|d| match after {
-                    true => d.right(scaled(-4.)),
-                    false => d.left(scaled(-4.)),
+                OnRail::Account(_) => line.top_0().bottom_0().w(scaled(2.5)).map(|d| {
+                    if after {
+                        d.right(scaled(-4.))
+                    } else {
+                        d.left(scaled(-4.))
+                    }
                 }),
                 OnRail::Space(_) => {
                     line.left(scaled(6.))
                         .right(scaled(6.))
                         .h(scaled(2.5))
-                        .map(|d| match after {
-                            true => d.bottom(scaled(-2.)),
-                            false => d.top(scaled(-2.)),
+                        .map(|d| {
+                            if after {
+                                d.bottom(scaled(-2.))
+                            } else {
+                                d.top(scaled(-2.))
+                            }
                         })
                 }
             }

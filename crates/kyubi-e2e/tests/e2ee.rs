@@ -290,6 +290,8 @@ impl Account {
             }
             AccountEvent::State(_)
             | AccountEvent::Spaces(_)
+            | AccountEvent::OutsideSpaces(_)
+            | AccountEvent::SpaceOrderNotShared
             | AccountEvent::TabRooms { .. }
             | AccountEvent::TorRequired
             | AccountEvent::DatabaseShut

@@ -6688,3 +6688,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: none; run these tests one to a process.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the rails miss an event, four lints and an inventory name, slip
+
+- **Check**: `check.yml` (clippy with pedantic lints, and the lint job
+  with the egress inventory's tests) and the first run of the whole
+  workspace's tests.
+- **Change under test**: the rails (D940, D941).
+- **What failed**: two test files of `kyubi-e2e` match every
+  `AccountEvent` and lacked the two new ones; four clippy hints; and row
+  61 of the inventory named a module where a function belongs.
+- **Cause**: until then the branch had only been checked crate by crate,
+  without `kyubi-e2e`, and without clippy.
+- **Bug**: none.
+- **Follow-up**: none; the checks did what they are for.

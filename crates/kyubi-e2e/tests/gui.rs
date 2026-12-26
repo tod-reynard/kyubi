@@ -383,7 +383,7 @@ fn accessibility_contract(ctl: &Ctl, what: &str) {
             problems.push(format!("{named} says a Matrix identifier"));
         }
     }
-    // The rail markers are bound to `1` to `9` (`navigator::BrowseAccount`)
+    // The rail markers are bound to `1` to `9` (`navigator::BrowseNthAccount`)
     // and carry that binding.
     let navigator = model_panel(&ctl.snapshot(), "navigator").expect("the navigator panel");
     for n in 1..=2 {
