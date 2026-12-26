@@ -21,7 +21,8 @@
 //! - asks [`moderation`](crate::moderation) for its permit, as for one room,
 //!   and puts the two together with [`edit_write`] or [`levels_write`]. A
 //!   setting of kyubi's own needs no permit: [`own_write`]. The call that
-//!   makes the change takes what these give by value;
+//!   makes the change takes what these give by value. Where they do not fit,
+//!   the room's [`RoomChanges`] come back, to be checked again or told;
 //! - says what came of it, `over` or `again`, which gives the room's
 //!   [`RoomChanges`] back for the next check.
 //!
@@ -116,8 +117,9 @@ pub struct RoomFacts {
     /// Whether it is a space.
     pub space: bool,
     /// The shell's number for the set of rooms whose members the rule "members
-    /// of its spaces" would let in: those its rule names already, else the
-    /// spaces it is in. `None` where that is none that the account knows.
+    /// of its spaces" lets in: where the room has such a rule, those it names,
+    /// and else the spaces it is in. `None` where the rule names none, or the
+    /// account knows no such space.
     pub let_in: Option<u64>,
     /// Its settings. One that is not named here counts as not read.
     pub fields: Vec<Field>,
@@ -785,14 +787,16 @@ pub open spec fn spec_now(room: u64, setting: Setting, now: RoomModel) -> Held {
 }
 
 /// MR-9 and MR-14. What has become of a line's value by the time of a request.
+/// A rule that lets in the members of other spaces than the list named is
+/// neither done nor as it was shown.
 pub closed spec fn spec_standing(line: Line, now: RoomModel) -> Standing {
     match spec_now(line.room, line.setting, now) {
-        Held::Is(value) => if value == line.new {
-            Standing::Done
-        } else if value != line.old {
+        Held::Is(value) => if value != line.new && value != line.old {
             Standing::Stopped(Stop::Another)
         } else if spec_names_rooms(line.new) && now.let_in != line.let_in {
             Standing::Stopped(Stop::Spaces)
+        } else if value == line.new {
+            Standing::Done
         } else {
             Standing::AsShown
         },
@@ -845,13 +849,19 @@ pub closed spec fn spec_check(group: RoomLines, now: RoomModel) -> CheckedModel 
     }
 }
 
+/// MR-14, in the terms of the reading: the line names no spaces, or the room's
+/// are still those it names.
+pub open spec fn spec_same_spaces(line: Line, now: RoomModel) -> bool {
+    line.let_in is None || now.let_in == line.let_in
+}
+
 /// MR-9, in the terms of the reading: a line that stops its room. The room has
 /// neither the value that was shown nor the new one, or it could not be read;
-/// or the line lets in the members of other spaces than were shown.
+/// or the line names other spaces than the room's, whichever of the two values
+/// the room has.
 pub open spec fn spec_in_the_way(line: Line, now: RoomModel) -> bool {
     match spec_now(line.room, line.setting, now) {
-        Held::Is(value) => value != line.new && (value != line.old || line.let_in is Some
-            && now.let_in != line.let_in),
+        Held::Is(value) => value != line.new && value != line.old || !spec_same_spaces(line, now),
         Held::Without => true,
         Held::Unread => true,
     }
@@ -862,8 +872,9 @@ pub open spec fn spec_in_the_way(line: Line, now: RoomModel) -> bool {
 pub open spec fn spec_stopped_for(line: Line, now: RoomModel, why: Stop) -> bool {
     let held = spec_now(line.room, line.setting, now);
     &&& why is Unread <==> held is Unread
-    &&& why is Spaces <==> held == Held::Is(line.old)
-    &&& why is Another <==> held is Without || held is Is && held != Held::Is(line.old)
+    &&& why is Spaces <==> held == Held::Is(line.old) || held == Held::Is(line.new)
+    &&& why is Another <==> held is Without || held is Is && held != Held::Is(line.old) && held
+        != Held::Is(line.new)
 }
 
 /// MR-9, in the terms of the reading: the line at `at` stops its room, and
@@ -1201,14 +1212,15 @@ impl RoomChanges {
     /// [`moderation`](crate::moderation)'s to say.
     ///
     /// - MR-9: a line whose value is the new one already is done and stops
-    ///   nothing. If of any other one the value is not the one the list showed,
-    ///   nothing more goes to this room, and the first such line is named.
-    ///   Facts of another room say nothing of this one.
+    ///   nothing (but see MR-14). If of any other one the value is not the one
+    ///   the list showed, nothing more goes to this room, and the first such
+    ///   line is named. Facts of another room say nothing of this one.
     /// - MR-13: else the next request may go. It is for one setting, or, once
     ///   nothing else is left, for all of the room's power levels.
     /// - MR-14: a rule that lets in the members of its spaces was agreed to for
     ///   those that were shown. If they are others by now, the room is left
-    ///   alone too.
+    ///   alone too, also where it has the new rule already: that one lets in
+    ///   others than the list named, so it is not done.
     /// - MR-12: the function has no precondition and never panics.
     pub fn check(self, now: &RoomFacts) -> (checked: Checked)
         ensures
@@ -1219,14 +1231,14 @@ impl RoomChanges {
                     self@.room,
                     line.setting,
                     now@,
-                ) == Held::Is(line.new),
+                ) == Held::Is(line.new) && spec_same_spaces(line, now@),
             // Each answer exactly where it is due.
             checked.next is Over <==> forall|k: int|
                 0 <= k < self@.lines.len() ==> spec_now(
                     self@.room,
                     (#[trigger] self@.lines[k]).setting,
                     now@,
-                ) == Held::Is(self@.lines[k].new),
+                ) == Held::Is(self@.lines[k].new) && spec_same_spaces(self@.lines[k], now@),
             checked.next is Stop <==> exists|k: int|
                 0 <= k < self@.lines.len() && spec_in_the_way(#[trigger] self@.lines[k], now@),
             // The first line in the way, and all that is not done with it.
@@ -1280,13 +1292,15 @@ pub enum Stop {
     Another,
     /// What the room has now could not be read.
     Unread,
-    /// The rule would let in the members of other spaces than were shown.
+    /// The rule would let in the members of other spaces than were shown, or
+    /// is the new one already and does.
     Spaces,
 }
 
 /// What a line's value has become, as the specification reads it.
 pub ghost enum Standing {
-    /// It is the new one: there is nothing to do.
+    /// It is the new one, for the spaces that were shown: there is nothing to
+    /// do.
     Done,
     /// It is the one that was shown.
     AsShown,
@@ -1297,8 +1311,8 @@ pub ghost enum Standing {
 /// What all that was left to do in a room leads to just before its next
 /// request. It is not `Copy` and not `Clone`, since it may carry a [`Clear`].
 pub struct Checked {
-    /// The changes whose value is the new one already, in their order. They
-    /// are told as done and are not looked at again.
+    /// The changes whose value is the new one already, for the spaces that were
+    /// shown, in their order. They are told as done and are not looked at again.
     pub done: Vec<Line>,
     /// What comes next.
     pub next: Next,
@@ -1383,7 +1397,8 @@ impl View for Checked {
 /// [`RoomChanges::check`]. It holds what is left as well, so that there is no
 /// later request to the room before this one has had its answer:
 /// [`Clear::over`] and [`Clear::again`], here and on what is made with it, are
-/// the only ways on.
+/// the only ways on, and a write that cannot be made with it gives back what
+/// [`Clear::again`] does.
 pub struct Clear {
     /// The room.
     room: u64,
@@ -1408,6 +1423,18 @@ pub open spec fn spec_is_clear(clear: Clear) -> bool {
         clear.rest(),
         clear.default_level(),
     )
+}
+
+/// MR-10 and MR-11, line by line: what is given back for a [`Clear`] that no
+/// write was made with is all that was left to do in the room, the lines of the
+/// request among it, and no line more.
+pub open spec fn spec_all_given_back(clear: Clear, changes: RoomLines) -> bool {
+    &&& changes.room == clear@.room
+    &&& changes.lines.len() == clear@.lines.len() + clear.rest().len()
+    &&& forall|k: int|
+        0 <= k < clear@.lines.len() ==> changes.lines.contains(#[trigger] clear@.lines[k])
+    &&& forall|k: int|
+        0 <= k < clear.rest().len() ==> changes.lines.contains(#[trigger] clear.rest()[k])
 }
 
 impl View for Clear {
@@ -2043,52 +2070,67 @@ pub fn plan(rooms: &[RoomFacts], rows: &[Row]) -> (plan: Plan)
 /// Puts together a change that is still as it was shown and moderation's
 /// permit for it.
 ///
-/// - MR-10: there is an answer exactly where the permit is for this room and
+/// - MR-10: there is a write exactly where the permit is for this room and
 ///   for the edit that sets this setting to the value agreed to. For power
 ///   levels and for a setting of kyubi's own there is none.
 /// - MR-12: the function has no precondition and never panics.
-#[expect(let_underscore_drop, reason = "a stub, until the body is written")]
-pub fn edit_write(clear: Clear, permit: EditPermit) -> (write: Option<EditWrite>)
+///
+/// # Errors
+///
+/// MR-10: where there is no write, all that is left to do in the room, this
+/// change first, as [`Clear::again`] gives it. The permit is used up.
+pub fn edit_write(clear: Clear, permit: EditPermit) -> (write: Result<EditWrite, RoomChanges>)
     ensures
-        write is Some <==> spec_edit_fits(clear@, permit@),
+        write is Ok <==> spec_edit_fits(clear@, permit@),
         // MR-10, edit by edit.
-        write is Some <==> permit@.room == clear@.room && spec_says(
+        write is Ok <==> permit@.room == clear@.room && spec_says(
             permit@.edit,
             clear@.lines[0].setting,
             clear@.lines[0].new,
         ),
-        write matches Some(write) ==> {
+        write matches Ok(write) ==> {
             &&& write.cleared() == clear
             &&& write.permission() == permit
         },
+        // Nothing is lost where there is none.
+        write matches Err(changes) ==> {
+            &&& changes@ == (RoomLines { room: clear@.room, lines: clear@.lines + clear.rest() })
+            &&& changes.listed_from() == clear.listed_from()
+            &&& spec_all_given_back(clear, changes@)
+        },
 {
     // A stub until the verus-prover writes the body: nothing may be sent.
-    let _ = (clear, permit);
-    None
+    let (changes, _permit) = (clear.again(), permit);
+    Err(changes)
 }
 
 /// Lets one of kyubi's own settings be written. The user may always change
 /// them, so there is no permit.
 ///
-/// - MR-10: there is an answer exactly where the change is of such a setting:
+/// - MR-10: there is a write exactly where the change is of such a setting:
 ///   what everyone in the room sees is never written on this way.
 /// - MR-12: the function has no precondition and never panics.
-#[expect(
-    clippy::needless_pass_by_value,
-    let_underscore_drop,
-    reason = "a stub, until the body is written"
-)]
-pub fn own_write(clear: Clear) -> (write: Option<OwnWrite>)
+///
+/// # Errors
+///
+/// MR-10: where there is no write, all that is left to do in the room, the
+/// lines of this request first, as [`Clear::again`] gives it.
+pub fn own_write(clear: Clear) -> (write: Result<OwnWrite, RoomChanges>)
     ensures
-        write is Some <==> clear@.lines[0].setting is Own,
+        write is Ok <==> clear@.lines[0].setting is Own,
         // MR-10, by the others: neither moderation's edits nor power levels.
-        write is Some <==> !spec_is_level(clear@.lines[0].setting) && forall|edit: Edit|
+        write is Ok <==> !spec_is_level(clear@.lines[0].setting) && forall|edit: Edit|
             !#[trigger] spec_says(edit, clear@.lines[0].setting, clear@.lines[0].new),
-        write matches Some(write) ==> write.cleared() == clear,
+        write matches Ok(write) ==> write.cleared() == clear,
+        // Nothing is lost where there is none.
+        write matches Err(changes) ==> {
+            &&& changes@ == (RoomLines { room: clear@.room, lines: clear@.lines + clear.rest() })
+            &&& changes.listed_from() == clear.listed_from()
+            &&& spec_all_given_back(clear, changes@)
+        },
 {
     // A stub until the verus-prover writes the body: nothing may be written.
-    let _ = clear;
-    None
+    Err(clear.again())
 }
 
 /// Puts together the changes of a room's power levels that are still as they
@@ -2096,33 +2138,50 @@ pub fn own_write(clear: Clear) -> (write: Option<OwnWrite>)
 /// with the entry of [`Setting::DefaultLevel`] as `users_default` and the
 /// others in the order of [`Clear::lines`].
 ///
-/// - MR-11: there is an answer exactly where the permit is for this room, sets
+/// - MR-11: there is a write exactly where the permit is for this room, sets
 ///   the default level and each other to what was agreed to, at its place, and
-///   changes nothing that no change is given for; and where it was judged for
-///   the levels that were shown: the default level is the one that was just
-///   read, no entry counting as 0, and an entry the room has is at the old
-///   level of its change.
+///   changes nothing that no change is given for; and where the entries it was
+///   judged with had the levels that were shown: the default level is the one
+///   that was just read, no entry counting as 0, and an entry the room has is
+///   at the old level of its change.
+/// - What else moderation judged from is not compared, since the permit does
+///   not hold it: the level that each permission takes before and after the
+///   edit, on which the warnings rest, the level the edit itself takes, and
+///   the account's own. That these come from the same reading of the room as
+///   the entries is the shell's duty.
 /// - MR-12: the function has no precondition and never panics.
-#[expect(let_underscore_drop, reason = "a stub, until the body is written")]
-pub fn levels_write(clear: Clear, permit: LevelsPermit) -> (write: Option<LevelsWrite>)
+///
+/// # Errors
+///
+/// MR-11: where there is no write, all that is left to do in the room, the
+/// lines of this request first, as [`Clear::again`] gives it. The permit is
+/// used up.
+pub fn levels_write(clear: Clear, permit: LevelsPermit) -> (write: Result<LevelsWrite, RoomChanges>)
     ensures
-        write is Some <==> spec_levels_fit(clear@, clear.default_level(), permit@),
-        // MR-11, by the entries: every level is judged from what was shown.
-        write is Some ==> {
+        write is Ok <==> spec_levels_fit(clear@, clear.default_level(), permit@),
+        // MR-11, by the entries: all are power levels, and the default level
+        // that the permit holds is the one just read.
+        write is Ok ==> {
             &&& forall|k: int|
                 0 <= k < clear@.lines.len() ==> spec_is_level((#[trigger] clear@.lines[k]).setting)
             &&& spec_now(clear@.room, Setting::DefaultLevel, clear.read_again()) == Held::Is(
                 Value::Level(spec_default_level(permit@.default.old)),
             )
         },
-        write matches Some(write) ==> {
+        write matches Ok(write) ==> {
             &&& write.cleared() == clear
             &&& write.permission() == permit
         },
+        // Nothing is lost where there is none.
+        write matches Err(changes) ==> {
+            &&& changes@ == (RoomLines { room: clear@.room, lines: clear@.lines + clear.rest() })
+            &&& changes.listed_from() == clear.listed_from()
+            &&& spec_all_given_back(clear, changes@)
+        },
 {
     // A stub until the verus-prover writes the body: nothing may be sent.
-    let _ = (clear, permit);
-    None
+    let (changes, _permit) = (clear.again(), permit);
+    Err(changes)
 }
 
 /// A line of the page of a setting that rooms and spaces have.
@@ -2775,11 +2834,14 @@ pub proof fn lemma_mr11_no_level_changes_without_a_line(
 {
 }
 
-/// MR-11. What a permit was judged from is what was shown: each change of a
-/// level has an entry in it that was judged from the level the list showed,
-/// where the room has that entry; and the default level, on which the
-/// warnings about everyone and about the account's own level rest, is the one
+/// MR-11. The old levels that a permit holds are those that were shown: each
+/// change of a level has an entry in it whose old level is the one the list
+/// showed, where the room has that entry; and its old default level is the one
 /// that was just read, whether or not it changes.
+///
+/// It says no more than that. The permit does not hold what every permission
+/// takes before and after the edit, on which moderation's warnings rest as
+/// well: that this comes from the same reading of the room is the shell's duty.
 pub proof fn lemma_mr11_what_was_judged_is_what_was_shown(
     request: RoomLines,
     default: Held,
@@ -2883,10 +2945,13 @@ pub proof fn lemma_mr13_in_values()
 
 /// MR-14, by example. A room in no space the account knows cannot be opened to
 /// the members of its spaces, by either rule, and is told so before what the
-/// user may not; one that has such a rule has it, whatever spaces there are.
-/// The list has the number of the spaces, and the room is left alone, with its
-/// other changes, where that number is another one or none by now. Where the
-/// new rule lets in nobody's members the spaces do not count.
+/// user may not; one that has such a rule when the list is made is so already,
+/// whatever spaces there are. The list has the number of the spaces, and the
+/// room is left alone, with its other changes, where that number is another one
+/// or none by now, also where somebody else gave it the new rule meanwhile:
+/// that is done only for the spaces that were shown. A rule that is neither the
+/// old nor the new one is told as that, whatever the spaces. Where the new rule
+/// lets in nobody's members the spaces do not count.
 pub proof fn lemma_mr14_in_values()
     ensures
         ({
@@ -2926,8 +2991,58 @@ pub proof fn lemma_mr14_in_values()
             &&& spec_standing(line(knock, Some(9)), room(invite, None)) == Standing::Stopped(
                 Stop::Spaces,
             )
-            &&& spec_standing(line(members, Some(9)), room(members, Some(8))) is Done
+            &&& spec_standing(line(members, Some(9)), room(members, Some(9))) is Done
+            &&& spec_standing(line(members, Some(9)), room(members, Some(8)))
+                == Standing::Stopped(Stop::Spaces)
+            &&& spec_standing(line(knock, Some(9)), room(knock, None)) == Standing::Stopped(
+                Stop::Spaces,
+            )
+            &&& spec_standing(line(members, Some(9)), room(knock, Some(8))) == Standing::Stopped(
+                Stop::Another,
+            )
             &&& spec_standing(line(JoinRule::Public, None), room(invite, Some(8))) is AsShown
+            &&& spec_standing(line(JoinRule::Public, None), room(JoinRule::Public, Some(8))) is Done
+        }),
+        ({
+            let join = Line {
+                room: 1,
+                setting: Setting::Join,
+                old: Value::Join(JoinRule::Invite),
+                new: Value::Join(JoinRule::Restricted),
+                let_in: Some(9),
+            };
+            let listed = Line {
+                room: 1,
+                setting: Setting::Listed,
+                old: Value::On(true),
+                new: Value::On(false),
+                let_in: None,
+            };
+            let check = |let_in: Option<u64>|
+                spec_check(
+                    RoomLines { room: 1, lines: seq![join, listed] },
+                    RoomModel {
+                        room: 1,
+                        space: false,
+                        let_in,
+                        fields: seq![
+                            Field { setting: Setting::Join, held: Held::Is(join.new) },
+                            Field { setting: Setting::Listed, held: Held::Is(listed.old) },
+                        ],
+                    },
+                );
+            &&& check(Some(9)) =~~= (CheckedModel {
+                done: seq![join],
+                next: NextModel::Go { lines: seq![listed], rest: seq![] },
+            })
+            &&& check(Some(8)) =~~= (CheckedModel {
+                done: seq![],
+                next: NextModel::Stop {
+                    line: join,
+                    why: Stop::Spaces,
+                    left: seq![join, listed],
+                },
+            })
         }),
 {
 }

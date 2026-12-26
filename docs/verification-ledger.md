@@ -66556,7 +66556,20 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (51) MR-9, the last line in the way named instead of the first; (52)
   MR-13, `again` gives back the rest without the request; (53) MR-14,
   the number of the new reading put into the line; (54) MR-8, the rooms
-  in the order of their first change and not of the page.
+  in the order of their first change and not of the page. Added with the
+  second audit's answers (see *Spec review*), misreadings, applied to
+  both: (55) MR-14, a room that has the new rule already is done,
+  whichever spaces it names: the clauses of `check` on `done`, `Over`
+  and `Stop`, and `lemma_mr14_in_values`; (56) MR-14, such a room is as
+  it was shown, so that the rule is written again: the clauses on `Stop`
+  and `Go`, and the example; (57) MR-14, it is stopped, but for
+  `Another`: `spec_stopped_for`, and the example; (58) MR-10 and MR-11,
+  where there is no write only what comes after the request is given
+  back, as after `over`: `spec_all_given_back`. Slips, the body alone:
+  (59) MR-10, no changes at all given back by `own_write`; (60) MR-11,
+  the lines of the request put after the rest: the first clause of
+  `levels_write` on what is given back. For (43) the example is now of a
+  room with either rule.
 
 - **Second check**: missing. The test owed is described in the
   component's row in verification.md's *Property tests in the shell*,
@@ -66596,8 +66609,28 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   changes to their end against a room that changed at random between the
   requests; and it held the examples of MR-7 and MR-11. It found no
   difference. It is the specifier's own and no second check. The
-  revision has not been audited. On the high-stakes list: the owner has
-  not read the top-level statements.
+  revision, `3aa8cfc5`, was audited the same day by the verus-auditor
+  (`claude-fable-5-2`), which again did not run Verus. The specifier has
+  what it left open as D1021 settles it, not its report. The answers, in
+  the commit after `f961a4de` that revises the frozen spec, by
+  `claude-opus-5-6` as the verus-specifier at effort 8, another subagent
+  of the same session: (1) MR-11 claimed that a permit was judged from
+  what was shown, and the `needs` on which the warnings rest are not in
+  it: the text claims the permit's own old levels alone, and the rest is
+  the shell's duty in section 175; (2) `edit_write`, `own_write` and
+  `levels_write` lost the `Clear` where they made no write: they return
+  a `Result` whose error is the room's `RoomChanges`, MR-10 and MR-11;
+  (3) two permissions can open together what neither opens alone:
+  section 175 says that the list asks about all of a room's ticked ones
+  at once and again when a tick changes; (4) a room that had the new
+  rule by the time of the request was done, whichever spaces it named:
+  it is left alone for `Spaces`, MR-9 and MR-14, in `spec_standing`,
+  `spec_in_the_way`, `spec_stopped_for`, the clauses of `check` on
+  `done` and `Over`, and `lemma_mr14_in_values`. A script outside the
+  tree held `spec_standing` against these clauses for every join rule,
+  set and reading, and found no difference. Verus has not run on this
+  text, and it has not been audited. On the high-stakes list: the owner
+  has not read the top-level statements.
 
 - **Upgrade breakage**: none yet.
 
