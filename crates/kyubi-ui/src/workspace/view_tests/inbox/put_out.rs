@@ -21,6 +21,8 @@ use crate::workspace::membership_actions::JoinAgain;
 use crate::workspace::people::UNNAMED_PERSON;
 use crate::workspace::people::tests::person;
 
+mod other_bans;
+
 /// What the account was asked for: the rooms seen, the ways back, and how
 /// many receipts and messages.
 #[derive(Default)]
@@ -99,6 +101,8 @@ pub(in crate::workspace::view_tests) fn out(
             text: text.to_owned(),
             cut: false,
         }),
+        named: true,
+        quiet: false,
     }
 }
 

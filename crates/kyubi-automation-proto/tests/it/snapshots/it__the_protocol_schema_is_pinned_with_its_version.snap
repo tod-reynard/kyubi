@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 76,
+  "protocol_version": 77,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -5533,15 +5533,15 @@ expression: schema
         "type": "object",
         "properties": {
           "kind": {
-            "description": "`room`, `invitation`, `message`, `put_out` for having been removed or\nbanned (protocol 75), `more` or `older`.",
+            "description": "`room`, `invitation`, `message`, `put_out` for having been removed or\nbanned (protocol 75), `more`, `older`, `bans` for the folded line of\nbans from rooms one was never in, or `ban` for one of these\n(protocol 77).",
             "type": "string"
           },
           "account": {
-            "description": "`acct:<n>`.",
+            "description": "`acct:<n>`, with 0 for the line of bans, which is of all.",
             "type": "string"
           },
           "room": {
-            "description": "`room:<k>`.",
+            "description": "`room:<k>`, with 0 for the line of bans.",
             "type": "string"
           },
           "message": {
@@ -5565,7 +5565,7 @@ expression: schema
             ]
           },
           "unread": {
-            "description": "A room's unread messages, or how many more a row would show.",
+            "description": "A room's unread messages, how many more a row would show, or how\nmany of the bans were not seen.",
             "type": "integer",
             "format": "uint64",
             "minimum": 0

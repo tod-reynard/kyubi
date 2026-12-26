@@ -29,7 +29,9 @@
 //!   rests on changed ([`Workspace::refresh_inbox`]).
 //! - **Being put out of a room** is a message of its own (D438), which
 //!   comes with the account's list ([`Workspace::inbox_put_out`]). The room
-//!   is in no room list any more, so its entry comes from there, too.
+//!   is in no room list any more, so its entry comes from there, too. The
+//!   bans from rooms the account was never in are listed at the end, on a
+//!   folded line of their own (D439, `other_bans.rs`).
 //! - **Marking rooms read** is asked of each room's own account, and several
 //!   accounts take turns by the core's `fan_out_schedule` (D11).
 //!
@@ -64,6 +66,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::nav_style::LatestLine;
 use super::navigator::OpenRoom;
+use super::other_bans::{BansUi, ban_words, bans_words, room_label};
 use super::people::{UNNAMED_PERSON, plain_name};
 use super::status::StatusLine;
 use super::{Workspace, landing, put_out};
@@ -71,7 +74,7 @@ use crate::notify::actions::{self, FilterArg, RowArg, SplitArg, TabArg};
 use crate::views::ViewKind;
 
 /// An (account, room), the account by its index.
-type Place = (usize, RoomKey);
+pub(super) type Place = (usize, RoomKey);
 
 /// One account's turn in "Mark all read": how long it waits once the one
 /// before is done, in milliseconds, what tells it to start where it waits
@@ -190,16 +193,35 @@ pub(super) enum Line {
         /// Whether the account is looking.
         looking: bool,
     },
+    /// The folded line of the bans from rooms the accounts were never in.
+    Bans {
+        /// How many it lists.
+        count: usize,
+        /// How many of them the user has not seen.
+        unseen: usize,
+        /// Whether they stand under it.
+        open: bool,
+    },
+    /// One of these bans.
+    Ban {
+        at: Place,
+        /// Whether the user has seen it.
+        read: bool,
+        /// Its time, in milliseconds since the Unix epoch.
+        time: u64,
+    },
 }
 
 impl Line {
-    /// The room the row is of.
-    pub(super) const fn place(self) -> Place {
+    /// The room the row is of, but for the line of bans, which is of many.
+    pub(super) const fn place(self) -> Option<Place> {
         match self {
             Self::Room { at, .. }
             | Self::Note { at, .. }
             | Self::More { at, .. }
-            | Self::Older { at, .. } => at,
+            | Self::Older { at, .. }
+            | Self::Ban { at, .. } => Some(at),
+            Self::Bans { .. } => None,
         }
     }
 
@@ -210,23 +232,25 @@ impl Line {
 
     /// What the row is of: its room, the message for a message's row, and
     /// which row of the room it is besides.
-    const fn subject(self) -> (Place, Option<u64>, Option<RowArg>) {
+    const fn subject(self) -> (Option<Place>, Option<u64>, Option<RowArg>) {
         match self {
-            Self::Room { at, .. } => (at, None, None),
-            Self::Note { at, event, .. } => (at, Some(event), None),
-            Self::More { at, .. } => (at, None, Some(RowArg::More)),
-            Self::Older { at, .. } => (at, None, Some(RowArg::Older)),
+            Self::Room { at, .. } | Self::Ban { at, .. } => (Some(at), None, None),
+            Self::Note { at, event, .. } => (Some(at), Some(event), None),
+            Self::More { at, .. } => (Some(at), None, Some(RowArg::More)),
+            Self::Older { at, .. } => (Some(at), None, Some(RowArg::Older)),
+            Self::Bans { .. } => (None, None, Some(RowArg::Bans)),
         }
     }
 
     /// The row as the core follows the selection by.
     fn row(self) -> Option<Row> {
         Some(match self {
-            Self::Room { at, .. } => Row::Room {
+            Self::Room { at, .. } | Self::Ban { at, .. } => Row::Room {
                 account: acct_ref(at.0)?,
                 room: at.1.0,
             },
             Self::Note { event, .. } => Row::Note { event },
+            Self::Bans { .. } => Row::Bans,
             Self::More { at, .. } => Row::More {
                 account: acct_ref(at.0)?,
                 room: at.1.0,
@@ -283,6 +307,8 @@ pub(super) struct InboxUi {
     /// Whether the rows are out of date.
     stale: bool,
     seen: Seen,
+    /// The folded line of bans (D439).
+    pub(super) bans: BansUi,
     /// The rooms the open question before "Mark all read" names.
     pub(super) asking: Option<Vec<Place>>,
     /// The rooms whose receipts are on their way, or wait for their
@@ -323,6 +349,7 @@ impl Default for InboxUi {
             looking: HashSet::new(),
             stale: true,
             seen: Vec::new(),
+            bans: BansUi::default(),
             asking: None,
             marking: HashSet::new(),
             taking_turns: false,
@@ -358,6 +385,7 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
         .on_action(cx.listener(|this, a: &actions::ShowMore, _, cx| {
             this.show_more_in_inbox(a.room, cx);
         }))
+        .on_action(cx.listener(|this, _: &actions::ToggleBans, _, cx| this.toggle_bans(cx)))
         .on_action(cx.listener(|this, a: &actions::LookFurther, _, cx| {
             this.look_further(a.room, cx);
         }))
@@ -508,11 +536,13 @@ pub struct InboxSnap {
 #[derive(Debug)]
 pub struct InboxRowSnap {
     /// `room`, `invitation`, `message`, `put_out` for having been removed or
-    /// banned, `more` or `older`.
+    /// banned, `more`, `older`, `bans` for the folded line of bans from
+    /// rooms one was never in, or `ban` for one of these.
     pub kind: &'static str,
-    /// The account's position, from 1.
+    /// The account's position, from 1; 0 for the line of bans, which is of
+    /// all.
     pub account: usize,
-    /// The room's interned key.
+    /// The room's interned key; 0 for the line of bans.
     pub room: u64,
     /// The message's number, for a message.
     pub message: Option<u64>,
@@ -521,7 +551,8 @@ pub struct InboxRowSnap {
     /// The message's text, the room's latest message where its line shows
     /// it, or who invited and what is known of them.
     pub text: Option<String>,
-    /// A room's unread messages, or how many a row would show more.
+    /// A room's unread messages, how many a row would show more, or how
+    /// many of the bans were not seen.
     pub unread: u64,
     /// Whether it mentions the account, or a room's unread messages do.
     pub mention: bool,
@@ -588,8 +619,8 @@ impl InboxUi {
     }
 
     /// Whether "Mark all read" would cover a room now.
-    pub(super) const fn can_mark(&self) -> bool {
-        !self.markable.is_empty()
+    pub(super) fn can_mark(&self) -> bool {
+        !self.markable.is_empty() || !self.bans.unseen().is_empty()
     }
 
     /// Whether the receipts of a room are on their way.
@@ -782,8 +813,8 @@ impl Workspace {
         let (Some(acct), Some(model)) = (acct_ref(account), self.accounts.get(account)) else {
             return;
         };
-        let list = model.out.clone();
-        for out in before {
+        let list: Vec<OutOf> = model.out.iter().filter(|out| !out.quiet).cloned().collect();
+        for out in before.iter().filter(|out| !out.quiet) {
             let number = self.inbox.numbers.number(out.event);
             self.inbox
                 .change(|notes| inbox::note_removed(notes, number));
@@ -895,7 +926,7 @@ impl Workspace {
             }));
             // A room the account is out of has what its list says, and no
             // level of its own (IB-27).
-            let out = model.out.iter().filter(|out| {
+            let out = model.out.iter().filter(|out| !out.quiet).filter(|out| {
                 self.put_out_of(index, out.room.room)
                     .is_some_and(|shown| shown.event == out.event)
             });
@@ -933,6 +964,7 @@ impl Workspace {
             return;
         }
         let rooms = self.inbox_rooms();
+        let bans = self.ban_lines(self.inbox.view);
         let inbox = &mut self.inbox;
         inbox.stale = false;
         inbox.seen = seen;
@@ -1007,6 +1039,7 @@ impl Workspace {
                 });
             }
         }
+        lines.extend(bans);
         let rows =
             |lines: &[Line]| -> Vec<Row> { lines.iter().filter_map(|line| line.row()).collect() };
         let before = rows(&inbox.lines);
@@ -1026,7 +1059,7 @@ impl Workspace {
     }
 
     /// Says that the inbox changed by an action.
-    fn inbox_acted(&mut self, cx: &mut Context<'_, Self>) {
+    pub(super) fn inbox_acted(&mut self, cx: &mut Context<'_, Self>) {
         self.refresh_inbox();
         self.data_revision += 1;
         cx.notify();
@@ -1073,10 +1106,8 @@ impl Workspace {
             if message.is_some() {
                 return event == message;
             }
-            event.is_none()
-                && which == row
-                && room.is_some()
-                && self.interned_context(at.0, at.1) == room
+            let key = at.and_then(|at| self.interned_context(at.0, at.1));
+            event.is_none() && which == row && key == room && at.is_some() == room.is_some()
         })
     }
 
@@ -1138,7 +1169,10 @@ impl Workspace {
                 return;
             }
         };
-        let (account, room) = line.place();
+        let Some((account, room)) = line.place() else {
+            self.toggle_bans(cx);
+            return;
+        };
         self.status = None;
         // What it says stands in the room's panel, not at a message; a
         // space has no such panel.
@@ -1152,12 +1186,13 @@ impl Workspace {
         let event = match line {
             Line::Note { event, .. } => Some(event),
             Line::Room { opens, .. } => opens,
-            Line::More { .. } => {
-                self.toggle_whole(line.place(), cx);
+            Line::Ban { .. } | Line::Bans { .. } => None,
+            Line::More { at, .. } => {
+                self.toggle_whole(at, cx);
                 return;
             }
-            Line::Older { .. } => {
-                self.look_further_in(line.place(), cx);
+            Line::Older { at, .. } => {
+                self.look_further_in(at, cx);
                 return;
             }
         };
@@ -1207,17 +1242,18 @@ impl Workspace {
     /// The room of a row that an action names, or of the selected row.
     fn inbox_room(&mut self, named: Option<u64>) -> Result<Place, &'static str> {
         let Some(key) = named else {
-            return self.chosen_line().map(Line::place);
+            let of_no_room = "Refused: that line is of no single room";
+            return self.chosen_line()?.place().ok_or(of_no_room);
         };
         self.refresh_inbox();
         self.inbox_place(Some(key), None, None)
             .and_then(|at| self.inbox.lines.get(at))
-            .map(|line| line.place())
+            .and_then(|line| line.place())
             .ok_or(LEFT)
     }
 
     /// Refuses an action of the inbox, and says why.
-    fn refuse_in_inbox(&mut self, why: &'static str, cx: &mut Context<'_, Self>) {
+    pub(super) fn refuse_in_inbox(&mut self, why: &'static str, cx: &mut Context<'_, Self>) {
         self.status = Some(why.into());
         cx.notify();
     }
@@ -1226,13 +1262,15 @@ impl Workspace {
     /// more than it does by itself.
     pub(super) fn inbox_has_more(&self, line: Line) -> bool {
         let mut lines = self.inbox.lines.iter();
-        lines.any(|row| matches!(row, Line::More { at, .. } if *at == line.place()))
+        lines.any(|row| matches!(row, Line::More { at, .. } if Some(*at) == line.place()))
     }
 
     /// Whether older messages of the room of a row can be looked for.
     pub(super) fn inbox_has_older(&self, line: Line) -> bool {
         let mut lines = self.inbox.lines.iter();
-        lines.any(|row| matches!(row, Line::Older { at, looking: false } if *at == line.place()))
+        lines.any(
+            |row| matches!(row, Line::Older { at, looking: false } if Some(*at) == line.place()),
+        )
     }
 
     /// `notifications::ShowMore`: lists all messages of the room of `named`,
@@ -1354,9 +1392,14 @@ impl Workspace {
 
     /// Whether the room of a row can be marked read.
     pub(super) fn inbox_marks(&self, line: Line) -> bool {
+        match line {
+            Line::Bans { unseen, .. } => return unseen > 0,
+            Line::Ban { read, .. } => return !read,
+            _ => {}
+        }
         self.inbox.lines.iter().any(|room| {
             matches!(room, Line::Room { at, invited: false, unread: true, .. }
-                if *at == line.place())
+                if Some(*at) == line.place())
         })
     }
 
@@ -1372,8 +1415,19 @@ impl Workspace {
             }
             None => self.chosen_line(),
         };
+        let bans = match chosen {
+            Ok(Line::Bans { .. }) => Some(self.inbox.bans.unseen().to_vec()),
+            Ok(Line::Ban { at, read, .. }) => Some(if read { Vec::new() } else { vec![at] }),
+            _ => None,
+        };
+        if let Some(bans) = bans {
+            self.status = bans.is_empty().then(|| "Refused: that is read".into());
+            self.see_bans(&bans, cx);
+            cx.notify();
+            return;
+        }
         let place = match chosen {
-            Ok(line) => Some(line.place()),
+            Ok(line) => line.place(),
             Err(refused) => {
                 self.status = Some(refused.into());
                 cx.notify();
@@ -1493,7 +1547,7 @@ impl Workspace {
         self.refresh_inbox();
         let refused = if self.inbox.taking_turns {
             Some("Refused: the rooms are being marked read")
-        } else if self.inbox.markable.is_empty() {
+        } else if !self.inbox.can_mark() {
             Some("Refused: the inbox shows no unread room")
         } else {
             None
@@ -1503,9 +1557,16 @@ impl Workspace {
             cx.notify();
             return;
         }
+        let bans = self.inbox.bans.unseen().to_vec();
+        // Bans are marked read here alone, which needs no question.
+        if self.inbox.markable.is_empty() {
+            self.status = None;
+            self.see_bans(&bans, cx);
+            return;
+        }
         // The question is drawn in the inbox.
         self.open_inbox(window, cx);
-        self.inbox.asking = Some(self.inbox.markable.clone());
+        self.inbox.asking = Some([self.inbox.markable.clone(), bans].concat());
         self.data_revision += 1;
         cx.notify();
     }
@@ -1532,6 +1593,9 @@ impl Workspace {
             return;
         };
         self.status = None;
+        let (bans, places): (Vec<Place>, Vec<Place>) =
+            places.into_iter().partition(|at| self.is_other_ban(*at));
+        self.see_bans(&bans, cx);
         let mut accounts: Vec<(usize, Vec<RoomKey>)> = Vec::new();
         for (account, room) in places {
             match accounts.iter_mut().find(|(of, _)| *of == account) {
@@ -1635,12 +1699,12 @@ impl Workspace {
     /// The inbox's view model.
     pub(super) fn inbox_snap(&self, panel: u64, cx: &App) -> InboxSnap {
         let rows = self.inbox.lines.iter().map(|line| {
-            let (account, room) = line.place();
-            let entry = self.inbox_entry(line.place());
+            let place = line.place();
+            let entry = place.and_then(|at| self.inbox_entry(at));
             let row = InboxRowSnap {
                 kind: "room",
-                account: account + 1,
-                room: room.0,
+                account: place.map_or(0, |(account, _)| account + 1),
+                room: place.map_or(0, |(_, room)| room.0),
                 message: None,
                 name: entry.map_or_else(String::new, |entry| entry.name.clone()),
                 text: self.inbox_latest(*line).map(|line| line.said()),
@@ -1659,7 +1723,8 @@ impl Workspace {
                 } => InboxRowSnap {
                     kind: if invited { "invitation" } else { "room" },
                     text: if invited {
-                        self.invitation_words(account, room)
+                        place
+                            .and_then(|(account, room)| self.invitation_words(account, room))
                             .map(|words| words.said())
                     } else {
                         row.text
@@ -1699,6 +1764,24 @@ impl Workspace {
                     unread: more as u64,
                     ..row
                 },
+                Line::Bans { count, unseen, .. } => InboxRowSnap {
+                    kind: "bans",
+                    text: Some(bans_words(count)),
+                    unread: unseen as u64,
+                    read: unseen == 0,
+                    ..row
+                },
+                Line::Ban { at, read, .. } => {
+                    let out = self.put_out_of(at.0, at.1);
+                    InboxRowSnap {
+                        kind: "ban",
+                        name: out.map_or_else(String::new, room_label),
+                        text: out.map(ban_words),
+                        unread: 0,
+                        read,
+                        ..row
+                    }
+                }
                 Line::Older { looking, .. } => InboxRowSnap {
                     kind: "older",
                     text: Some(older_words(looking).to_owned()),

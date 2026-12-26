@@ -550,7 +550,7 @@ impl Workspace {
             | PanelKind::RoomInfo(account, room) => (account, room),
             PanelKind::View(ViewKind::Notifications) => {
                 let line = self.inbox_line().filter(|line| !line.is_invitation())?;
-                line.place()
+                line.place().filter(|at| !self.is_other_ban(*at))?
             }
             PanelKind::View(ViewKind::Navigator) => {
                 let row = self.nav_selected().filter(|row| !row.space)?;

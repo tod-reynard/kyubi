@@ -22,7 +22,7 @@ use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::identity::Element;
-use super::inbox::{InboxUi, Line, filter_name, more_words, older_words, tab_name};
+use super::inbox::{InboxUi, Line, Place, filter_name, more_words, older_words, tab_name};
 use super::key_tip::Words;
 use super::keys_mark::wedge;
 use super::membership::InvitationWords;
@@ -339,8 +339,12 @@ impl Workspace {
 
     /// The question before every room the inbox shows is marked read.
     fn render_mark_all_question(&self, p: u64) -> Option<AnyElement> {
-        let rooms = self.inbox.asking.as_ref()?;
+        let asking = self.inbox.asking.as_ref()?;
         let t = &self.tokens;
+        let (bans, rooms): (Vec<Place>, Vec<Place>) = asking
+            .iter()
+            .copied()
+            .partition(|at| self.is_other_ban(*at));
         let mut accounts: Vec<usize> = rooms.iter().map(|(account, _)| *account).collect();
         accounts.sort_unstable();
         accounts.dedup();
@@ -350,7 +354,12 @@ impl Workspace {
             0 | 1 => String::new(),
             n => format!("They are in {n} of your accounts, which take turns. "),
         };
-        let line = format!("{across}This can't be undone.");
+        let bans = match bans.len() {
+            0 => "",
+            1 => "The ban from another room is marked read, too. ",
+            _ => "The bans from other rooms are marked read, too. ",
+        };
+        let line = format!("{across}{bans}This can't be undone.");
         let base = format!("kyubi.panel.notifications.{p}.mark_all_question");
         Some(
             div()
@@ -405,15 +414,24 @@ impl Workspace {
     fn render_inbox_row(&mut self, p: u64, i: usize) -> Option<AnyElement> {
         let line = self.inbox.lines.get(i).copied()?;
         let count = self.inbox.lines.len();
-        let (account, room) = line.place();
-        let key = self.timeline_context(account, room).raw();
+        let key = line.place().map_or(0, |(account, room)| {
+            self.timeline_context(account, room).raw()
+        });
         let of_room = |row| Select {
             room: Some(key),
             message: None,
             row,
         };
         let (select, id) = match line {
-            Line::Room { .. } => (of_room(None), format!("room.{key}")),
+            Line::Room { .. } | Line::Ban { .. } => (of_room(None), format!("room.{key}")),
+            Line::Bans { .. } => (
+                Select {
+                    room: None,
+                    message: None,
+                    row: Some(RowArg::Bans),
+                },
+                "bans".to_owned(),
+            ),
             Line::Note { event, .. } => (
                 Select {
                     room: None,
@@ -441,6 +459,8 @@ impl Workspace {
             Line::More { at, more } => {
                 self.inbox_act_row(at, more_words(more), Icon::ChevronDown)?
             }
+            Line::Bans { .. } => self.bans_row(p, line)?,
+            Line::Ban { .. } => self.ban_row(p, key, line)?,
             Line::Older { at, looking } => {
                 self.inbox_act_row(at, older_words(looking).to_owned(), Icon::Clock)?
             }
@@ -463,6 +483,10 @@ impl Workspace {
             .aria_selected(selected)
             .aria_position_in_set(i + 1)
             .aria_size_of_set(count)
+            .map(|d| match line {
+                Line::Bans { open, .. } => d.aria_expanded(open),
+                _ => d,
+            })
             .on_a11y_action(
                 gpui::AccessibleAction::Click,
                 a11y::select_handler(Some(p), Box::new(select)),
@@ -518,9 +542,10 @@ impl Workspace {
                 .px(scaled(5.))
                 .flex()
                 .flex_row()
-                .when(!matches!(line, Line::Room { .. }), |d| {
-                    d.pl(scaled(5. + INDENT))
-                })
+                .when(
+                    !matches!(line, Line::Room { .. } | Line::Bans { .. }),
+                    |d| d.pl(scaled(5. + INDENT)),
+                )
                 .child(entry)
                 .into_any_element(),
         )
@@ -654,7 +679,7 @@ impl Workspace {
 
     /// The avatar of an invitation's account, where several accounts are
     /// live.
-    fn inbox_account(&self, p: u64, key: u64, account: usize) -> Option<AnyElement> {
+    pub(super) fn inbox_account(&self, p: u64, key: u64, account: usize) -> Option<AnyElement> {
         let model = self.accounts.get(account)?;
         if self.live_accounts().len() < 2 {
             return None;

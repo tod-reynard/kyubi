@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 76;
+pub const PROTOCOL_VERSION: u32 = 77;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1516,11 +1516,13 @@ pub struct PrivacyFindingSnapshot {
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct InboxRowSnapshot {
     /// `room`, `invitation`, `message`, `put_out` for having been removed or
-    /// banned (protocol 75), `more` or `older`.
+    /// banned (protocol 75), `more`, `older`, `bans` for the folded line of
+    /// bans from rooms one was never in, or `ban` for one of these
+    /// (protocol 77).
     pub kind: String,
-    /// `acct:<n>`.
+    /// `acct:<n>`, with 0 for the line of bans, which is of all.
     pub account: String,
-    /// `room:<k>`.
+    /// `room:<k>`, with 0 for the line of bans.
     pub room: String,
     /// The message's number, for a message: what `notifications::Select`
     /// takes.
@@ -1530,7 +1532,8 @@ pub struct InboxRowSnapshot {
     /// The message's text, or the room's latest message where its line
     /// shows it, or a length marker.
     pub text: Option<String>,
-    /// A room's unread messages, or how many more a row would show.
+    /// A room's unread messages, how many more a row would show, or how
+    /// many of the bans were not seen.
     pub unread: u64,
     /// Whether it mentions the account, or a room's unread messages do.
     pub mention: bool,

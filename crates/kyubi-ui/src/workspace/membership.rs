@@ -690,7 +690,7 @@ impl Workspace {
             }
             PanelKind::View(ViewKind::Notifications) => {
                 let line = self.inbox_line().filter(|line| line.is_invitation())?;
-                let (account, room) = line.place();
+                let (account, room) = line.place()?;
                 Some((account, room, false))
             }
             _ => None,

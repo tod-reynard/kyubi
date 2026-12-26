@@ -45,6 +45,7 @@ use super::membership::actions as membership;
 use super::message_edit::actions as edits;
 use super::navigator::tab_key;
 use super::pointed::pointed;
+use super::put_out::join_words;
 use super::quiet::actions as quiet_actions;
 use super::status_bar::actions::Part;
 use super::threads::wants_reading;
@@ -56,6 +57,7 @@ use crate::accounts::{self, navigator};
 use crate::actions::{self as workspace_actions, RegionArg, Side, panel};
 use crate::assets::MONO;
 use crate::features::{self, PaletteOffer};
+use crate::notify::actions::RowArg;
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 use crate::views::ViewKind;
 
@@ -377,6 +379,12 @@ pub(super) struct ContextMenu {
     _blur: Subscription,
 }
 
+/// The row a menu of the inbox is of where it names no room and no message:
+/// the folded line of bans.
+fn bans_line(room: Option<u64>, message: Option<u64>) -> Option<RowArg> {
+    (room.is_none() && message.is_none()).then_some(RowArg::Bans)
+}
+
 impl Workspace {
     /// `context_menu::Open`: opens the menu of `on`, or of what is selected,
     /// at `at`, or at its subject. What the menu is of is selected first, as
@@ -514,15 +522,20 @@ impl Workspace {
     /// The inbox's selected row.
     fn selected_in_inbox(&self) -> Option<Subject> {
         Some(match self.inbox_line()? {
-            Line::Room { at, .. } | Line::More { at, .. } | Line::Older { at, .. } => {
-                Subject::Inbox {
-                    room: self.interned_context(at.0, at.1),
-                    message: None,
-                }
-            }
+            Line::Room { at, .. }
+            | Line::More { at, .. }
+            | Line::Older { at, .. }
+            | Line::Ban { at, .. } => Subject::Inbox {
+                room: self.interned_context(at.0, at.1),
+                message: None,
+            },
             Line::Note { event, .. } => Subject::Inbox {
                 room: None,
                 message: Some(event),
+            },
+            Line::Bans { .. } => Subject::Inbox {
+                room: None,
+                message: None,
             },
         })
     }
@@ -600,7 +613,7 @@ impl Workspace {
             Subject::Inbox { room, message } => {
                 self.focus_view(ViewKind::Notifications, window, cx);
                 if self.status.is_none() {
-                    self.select_inbox_row(*room, *message, None, cx);
+                    self.select_inbox_row(*room, *message, bans_line(*room, *message), cx);
                 }
             }
             Subject::Composer { panel } => {
@@ -750,7 +763,11 @@ impl Workspace {
             }
             Subject::Inbox { room, message } => {
                 self.inbox_items(&mut items, *room, *message);
-                if message.is_some() { "Message" } else { "Room" }
+                match (room, message) {
+                    (_, Some(_)) => "Message",
+                    (Some(_), None) => "Room",
+                    (None, None) => "Bans",
+                }
             }
             Subject::Composer { panel } => {
                 let emoji = accounts::composer::PickEmoji;
@@ -1093,11 +1110,26 @@ impl Workspace {
 
     /// The entries of a row of the inbox.
     fn inbox_items(&self, items: &mut Items, room: Option<u64>, message: Option<u64>) {
-        use crate::notify::actions::{MarkRead, SplitArg, SplitSelected, WriteSelected};
+        use crate::notify::actions::{
+            MarkRead, SplitArg, SplitSelected, ToggleBans, WriteSelected,
+        };
         let Some(line) = self
-            .inbox_place(room, message, None)
+            .inbox_place(room, message, bans_line(room, message))
             .and_then(|at| self.inbox.lines.get(at).copied())
         else {
+            return;
+        };
+        let Some((account, room)) = line.place() else {
+            let open = matches!(line, Line::Bans { open: true, .. });
+            let label = if open {
+                "Hide the bans"
+            } else {
+                "Show the bans"
+            };
+            items.on_chosen("bans", label, ToggleBans);
+            if self.inbox_marks(line) {
+                items.on_chosen("mark_read", "Mark read", MarkRead::default());
+            }
             return;
         };
         items.on_chosen("open", "Open", WriteSelected);
@@ -1106,15 +1138,18 @@ impl Workspace {
         items.on_chosen("open_below", "Open below", split(SplitArg::Down));
         if self.inbox_marks(line) {
             items.line();
-            items.on_chosen("mark_read", "Mark the room read", MarkRead::default());
+            let label = match line {
+                Line::Ban { .. } => "Mark read",
+                _ => "Mark the room read",
+            };
+            items.on_chosen("mark_read", label, MarkRead::default());
         }
         items.line();
-        let (account, room) = line.place();
         if line.is_invitation() {
             self.membership_items(items, account, room);
         } else if let Some(out) = self.put_out_of(account, room) {
             if rejoins(&out.removal) {
-                items.on_chosen("join_again", "Join again", membership::JoinAgain);
+                items.on_chosen("join_again", join_words(out), membership::JoinAgain);
             }
         } else {
             self.quiet_items(items, account, room);
@@ -1581,7 +1616,7 @@ impl Workspace {
                 let end = match (room, message) {
                     (_, Some(message)) => format!(".message.{message}"),
                     (Some(room), None) => format!(".room.{room}"),
-                    (None, None) => String::new(),
+                    (None, None) => ".bans".to_owned(),
                 };
                 ("kyubi.panel.notifications.", end)
             }

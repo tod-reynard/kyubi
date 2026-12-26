@@ -3,15 +3,21 @@
 
 //! The rooms somebody removed the account from or banned it from, for the
 //! inbox and the room's panel
-//! ([D438](../../../../docs/architecture.md#decision-records);
+//! ([D438, D439](../../../../docs/architecture.md#decision-records);
 //! [verification.md §110](../../../../docs/verification.md#110-the-inbox),
-//! IB-26 to IB-29; inventory row 61).
+//! IB-26 to IB-30; inventory row 61).
 //!
 //! `PutOut` follows the account's own membership in every room, each
 //! change with what the client's store had before. What a change is, what
-//! the list holds after it and whether it notifies is
-//! `kyubi_core::inbox::removal`'s; this file reads the membership event,
-//! keeps who, why and when beside the core's entry, and tells the UI.
+//! the lists hold after it and whether it notifies is
+//! `kyubi_core::inbox::other_bans`'s and `kyubi_core::inbox::removal`'s;
+//! this file reads the membership event, keeps who, why and when beside the
+//! core's entry, and tells the UI.
+//!
+//! There are two lists: the rooms the account was put out of, and the bans
+//! from rooms its client had never heard of, which are quiet (D439). Of
+//! these the homeserver is asked nothing: Synapse sends them by itself, and
+//! tuwunel does not.
 //!
 //! A homeserver need not say what happened while nobody was connected:
 //! tuwunel does not. So once a connection's first sync is through, the
@@ -22,9 +28,9 @@
 //! the client's store, so that the room leaves the navigator, and in the list
 //! before that: a session that ends in between asks again.
 //!
-//! The list is a sealed custom value in the account's SDK state store
-//! (`Purpose::PutOut`), as the timed mutes are. No room, user or reason is
-//! logged.
+//! Each list is a sealed custom value in the account's SDK state store
+//! (`Purpose::PutOut`, `Purpose::OtherBans`), as the timed mutes are. No
+//! room, user or reason is logged.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -32,8 +38,9 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use futures_util::{FutureExt as _, Stream, StreamExt as _};
+use kyubi_core::inbox::other_bans::hear;
 use kyubi_core::inbox::removal::{
-    self, Hand, Heard, How, MAX_ASKED, Removal, check_due, notice, step, to_ask,
+    self, Hand, Heard, How, MAX_ASKED, Removal, check_due, notice, to_ask,
 };
 use kyubi_core::levels::Level;
 use kyubi_core::membership::Words;
@@ -48,7 +55,7 @@ use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::member::{MembershipState, RoomMemberEventContent};
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::sync::RoomUpdates;
-use matrix_sdk::{Client, Room, RoomState};
+use matrix_sdk::{Client, Room, RoomDisplayName, RoomState};
 use matrix_sdk_base::RoomInfoNotableUpdateReasons;
 use matrix_sdk_base::deserialized_responses::RawSyncOrStrippedState;
 use serde::de::DeserializeOwned;
@@ -74,6 +81,10 @@ use crate::storage::{AcctId, StoreKey};
 /// the client.
 const LIST_KEY: &[u8] = b"rooms.put_out.v1";
 
+/// The same of the quiet list. A store without it is one that no version
+/// with that list has followed yet.
+const QUIET_KEY: &[u8] = b"rooms.other_bans.v1";
+
 /// How long the homeserver has for each of the questions after a connection.
 const ASK_WAITS: Duration = Duration::from_secs(30);
 
@@ -85,8 +96,15 @@ pub struct OutOf {
     pub removal: Removal,
     /// The membership event that ended it.
     pub event: SharedEvent,
-    /// The room, as the navigator had it.
+    /// The room, as the navigator had it. One of a quiet ban has no avatar:
+    /// nothing is fetched for a room the account has nothing to do with.
     pub room: RoomEntry,
+    /// Whether the client knows a name of the room. Where it does not, the
+    /// entry's address is there to draw (D92).
+    pub named: bool,
+    /// Whether it is a ban from a room the client had never heard of, which
+    /// asks for nothing (D439).
+    pub quiet: bool,
     /// Who did it, where somebody is named.
     pub by: Option<Person>,
     /// The reason they gave, cut where the core cuts one. Text somebody else
@@ -100,6 +118,7 @@ impl std::fmt::Debug for OutOf {
             .field("room", &self.room.room)
             .field("how", &self.removal.how)
             .field("seen", &self.removal.seen)
+            .field("quiet", &self.quiet)
             .finish_non_exhaustive()
     }
 }
@@ -207,15 +226,25 @@ struct Change {
     said: Option<Said>,
     /// Whether it happened, as far as is known, while the session ran.
     live: bool,
-    /// What the client's store is to have, where it does not know yet.
-    note: Option<RoomState>,
 }
 
-/// The account's list, and what is told with it.
+/// The account's lists, as the sealed values hold them.
+#[derive(Clone, Default, PartialEq, Eq)]
+struct Lists {
+    /// The rooms it was put out of.
+    told: Vec<Stored>,
+    /// The bans from rooms its client had never heard of (D439).
+    quiet: Vec<Stored>,
+}
+
+/// The account's lists, and what is told with them.
 #[derive(Clone)]
 pub struct PutOut {
     parts: Arc<Parts>,
-    stored: Arc<Mutex<Vec<Stored>>>,
+    stored: Arc<Mutex<Lists>>,
+    /// Whether the client's store had no quiet list yet, so that the bans it
+    /// knows of are taken into one.
+    first: bool,
 }
 
 /// What a [`PutOut`] is made with.
@@ -303,28 +332,23 @@ impl Session {
 }
 
 impl PutOut {
-    /// Opens the account's list and tells the UI of it, if it holds any.
+    /// Opens the account's lists and tells the UI of them, if they hold any.
     pub async fn start(parts: Parts) -> Self {
-        let bytes = parts.client.state_store().get_custom_value(LIST_KEY).await;
-        let unreadable = |reason| {
-            tracing::warn!(name: log_events::ACCOUNT_PUT_OUT_UNREADABLE, reason);
-            Vec::new()
+        let told = read(&parts, LIST_KEY, Purpose::PutOut).await;
+        let quiet = read(&parts, QUIET_KEY, Purpose::OtherBans).await;
+        let first = quiet.is_none();
+        let stored = Lists {
+            told: told.unwrap_or_default(),
+            quiet: quiet.unwrap_or_default(),
         };
-        let stored: Vec<Stored> = match bytes {
-            Ok(None) => Vec::new(),
-            Ok(Some(bytes)) => open(parts.key.as_bytes(), Purpose::PutOut, &bytes)
-                .ok()
-                .and_then(|json| serde_json::from_slice(&json).ok())
-                .unwrap_or_else(|| unreadable("not_opened")),
-            Err(_) => unreadable("not_read"),
-        };
-        let any = !stored.is_empty();
+        let any = stored != Lists::default();
         let this = Self {
             parts: Arc::new(parts),
             stored: Arc::new(Mutex::new(stored)),
+            first,
         };
         if any {
-            this.tell(&this.stored.lock().await).await;
+            this.tell(&*this.stored.lock().await).await;
         }
         this
     }
@@ -358,6 +382,9 @@ impl PutOut {
             let mut states = std::pin::pin!(states);
             let (bring, mut found) = mpsc::unbounded_channel();
             let mut asking = None;
+            if self.first {
+                self.take_in(&mut session).await;
+            }
             loop {
                 tokio::select! {
                     // What a sync brought is gone through before the state
@@ -391,9 +418,46 @@ impl PutOut {
         }
     }
 
+    /// Takes the bans the client's store has from before there was a quiet
+    /// list into it, once: a ban of a room that is in no list counts as one
+    /// from a room never heard of (D439).
+    async fn take_in(&self, session: &mut Session) {
+        let mut stored = self.stored.lock().await;
+        let mut bans = Vec::new();
+        for room in self.parts.client.rooms() {
+            let id = room.room_id();
+            // What changed since, the sync tells.
+            let banned = session.known.get(id) == Some(&Membership::Banned)
+                && room.state() == RoomState::Banned;
+            if banned && !stored.told.iter().any(|entry| entry.room == *id) {
+                let said = own_event(&room).await;
+                bans.push((room, said));
+            }
+        }
+        // The latest is heard last, to stand first.
+        bans.sort_by_key(|(_, said)| said.as_ref().and_then(|said| said.origin_server_ts));
+        let before = stored.clone();
+        for (room, said) in bans {
+            let change = Change {
+                before: None,
+                now: Membership::Banned,
+                said,
+                live: false,
+            };
+            self.heard(session, &mut stored, &room, change).await;
+        }
+        // An empty list says that this was done.
+        self.write(QUIET_KEY, Purpose::OtherBans, &stored.quiet)
+            .await;
+        self.told(&before, &stored).await;
+    }
+
     /// Hears of the rooms a sync brought, where the account's own membership
     /// is another than it was.
     async fn changed(&self, session: &mut Session, rooms: Vec<OwnedRoomId>) {
+        let mut stored = self.stored.lock().await;
+        let before = stored.clone();
+        let mut notifies = Vec::new();
         for id in rooms {
             let Some(room) = self.parts.client.get_room(&id) else {
                 continue;
@@ -404,18 +468,27 @@ impl PutOut {
                 Membership::Joined | Membership::Invited | Membership::Knocked => None,
             };
             session.touched.insert(id.clone());
-            let before = session.before(&id, said.as_ref());
-            if before == Some(now) {
+            let was = session.before(&id, said.as_ref());
+            if was == Some(now) {
                 continue;
             }
             let change = Change {
-                before,
+                before: was,
                 now,
                 said,
                 live: session.settled,
-                note: None,
             };
-            self.heard(session, &room, change).await;
+            if self.heard(session, &mut stored, &room, change).await {
+                notifies.push(room);
+            }
+        }
+        // A sync can bring many rooms, whose lists are kept and told once.
+        self.keep(&before, &stored).await;
+        self.told(&before, &stored).await;
+        let list = self.entries(&stored.told);
+        drop(stored);
+        for room in notifies {
+            self.notify(&room, &list).await;
         }
     }
 
@@ -491,9 +564,26 @@ impl PutOut {
             now: actor::membership(state),
             said,
             live: session.answered,
-            note: Some(state),
         };
-        self.heard(session, &room, change).await;
+        let mut stored = self.stored.lock().await;
+        let before = stored.clone();
+        let notifies = self.heard(session, &mut stored, &room, change).await;
+        self.keep(&before, &stored).await;
+        let noted = room.update_and_save_room_info(|mut info| {
+            info.set_state(state);
+            info.mark_state_partially_synced();
+            info.mark_members_missing();
+            (info, RoomInfoNotableUpdateReasons::MEMBERSHIP)
+        });
+        // Where the store does not take it the next question finds the room
+        // again, and by its event the core knows it was told.
+        let _unsaved = noted.await;
+        self.told(&before, &stored).await;
+        let list = self.entries(&stored.told);
+        drop(stored);
+        if notifies {
+            self.notify(&room, &list).await;
+        }
     }
 
     /// The account's own membership event in `room`, as its homeserver has
@@ -534,8 +624,15 @@ impl PutOut {
         }
     }
 
-    /// Puts one change to the core, and keeps and tells what follows.
-    async fn heard(&self, session: &mut Session, room: &Room, change: Change) {
+    /// Puts one change to the core, and has `stored` hold what follows.
+    /// Whether a desktop notification is asked for.
+    async fn heard(
+        &self,
+        session: &mut Session,
+        stored: &mut Lists,
+        room: &Room,
+        change: Change,
+    ) -> bool {
         let parts = &*self.parts;
         let id = room.room_id();
         let Change {
@@ -543,7 +640,6 @@ impl PutOut {
             now,
             said,
             live,
-            note,
         } = change;
         session.known.insert(id.to_owned(), now);
         if let Some(event) = said.as_ref().and_then(|said| said.event_id.clone()) {
@@ -565,10 +661,10 @@ impl PutOut {
             .as_ref()
             .and_then(|said| said.event_id.clone())
             .or_else(|| made_up(at));
-        let Some(event) = event else { return };
-        let mut stored = self.stored.lock().await;
-        let answer = step(
-            stored.iter().map(|entry| self.entry(entry)).collect(),
+        let Some(event) = event else { return false };
+        let answer = hear(
+            self.entries(&stored.told),
+            self.entries(&stored.quiet),
             Heard {
                 room: parts.keys.room(id).0,
                 event: self.number(id, &event),
@@ -599,49 +695,33 @@ impl PutOut {
                 .and_then(|said| said.content.reason)
                 .filter(|reason| named && !reason.trim().is_empty()),
         };
-        let mut held = std::mem::take(&mut *stored);
-        held.push(new);
-        *stored = self.records(&answer.list, &held);
-        let same = held.len() == stored.len() + 1 && held.iter().zip(&*stored).all(|(a, b)| a == b);
-        if !same {
-            self.keep(&stored).await;
-        }
-        if let Some(state) = note {
-            let noted = room.update_and_save_room_info(|mut info| {
-                info.set_state(state);
-                info.mark_state_partially_synced();
-                info.mark_members_missing();
-                (info, RoomInfoNotableUpdateReasons::MEMBERSHIP)
-            });
-            // Where the store does not take it the next question finds the
-            // room again, and by its event the core knows it was told.
-            let _unsaved = noted.await;
-        }
-        if same {
-            return;
-        }
-        tracing::info!(name: log_events::ACCOUNT_PUT_OUT, told = answer.told);
-        self.tell(&stored).await;
-        drop(stored);
-        if answer.notifies {
-            self.notify(room, &answer.list).await;
-        }
+        let Lists { mut told, quiet } = std::mem::take(stored);
+        told.extend(quiet);
+        told.push(new);
+        *stored = Lists {
+            told: self.records(&answer.told, &told),
+            quiet: self.records(&answer.quiet, &told),
+        };
+        answer.notifies
     }
 
     /// The user has seen the entries of `rooms` (IB-27).
     pub async fn seen(&self, rooms: &[RoomKey]) {
         let mut stored = self.stored.lock().await;
-        let before: Vec<Removal> = stored.iter().map(|entry| self.entry(entry)).collect();
-        let mut after = before.clone();
-        for room in rooms {
-            after = removal::seen(after, room.0);
+        let before = stored.clone();
+        let after = |list: &[Stored]| {
+            let seen = |list, room: &RoomKey| removal::seen(list, room.0);
+            let after = rooms.iter().fold(self.entries(list), seen);
+            self.records(&after, list)
+        };
+        *stored = Lists {
+            told: after(&before.told),
+            quiet: after(&before.quiet),
+        };
+        self.keep(&before, &stored).await;
+        if *stored != before {
+            self.tell(&stored).await;
         }
-        if after == before {
-            return;
-        }
-        *stored = self.records(&after, &stored);
-        self.keep(&stored).await;
-        self.tell(&stored).await;
     }
 
     /// Whether `user` is another account of the profile.
@@ -673,6 +753,11 @@ impl PutOut {
         }
     }
 
+    /// The core's form of a list.
+    fn entries(&self, list: &[Stored]) -> Vec<Removal> {
+        list.iter().map(|entry| self.entry(entry)).collect()
+    }
+
     /// The core's list with what `held` has beside each entry.
     fn records(&self, list: &[Removal], held: &[Stored]) -> Vec<Stored> {
         let of = |entry: &Removal| {
@@ -695,16 +780,27 @@ impl PutOut {
         list.iter().filter_map(of).collect()
     }
 
-    /// Writes the list. One the store does not take is lost with the
+    /// Writes the lists that are not as they were `before`.
+    async fn keep(&self, before: &Lists, stored: &Lists) {
+        if stored.told != before.told {
+            self.write(LIST_KEY, Purpose::PutOut, &stored.told).await;
+        }
+        if stored.quiet != before.quiet {
+            self.write(QUIET_KEY, Purpose::OtherBans, &stored.quiet)
+                .await;
+        }
+    }
+
+    /// Writes one list. One the store does not take is lost with the
     /// session.
-    async fn keep(&self, stored: &[Stored]) {
-        let sealed = serde_json::to_vec(stored)
+    async fn write(&self, key: &[u8], purpose: Purpose, list: &[Stored]) {
+        let sealed = serde_json::to_vec(list)
             .ok()
-            .and_then(|json| seal(self.parts.key.as_bytes(), Purpose::PutOut, &json).ok());
+            .and_then(|json| seal(self.parts.key.as_bytes(), purpose, &json).ok());
         let written = match sealed {
             Some(bytes) => {
                 let store = self.parts.client.state_store();
-                store.set_custom_value(LIST_KEY, bytes).await.is_ok()
+                store.set_custom_value(key, bytes).await.is_ok()
             }
             None => false,
         };
@@ -713,12 +809,28 @@ impl PutOut {
         }
     }
 
-    /// Tells the UI the list. A room the client's store does not know has no
-    /// name to show and is left out.
-    async fn tell(&self, stored: &[Stored]) {
+    /// Tells the UI the lists where changes made them others than `before`.
+    async fn told(&self, before: &Lists, stored: &Lists) {
+        if stored == before {
+            return;
+        }
+        let known = |new: &Stored| {
+            let mut held = before.told.iter();
+            held.any(|old| old.room == new.room && old.event == new.event)
+        };
+        let told = !stored.told.iter().all(known);
+        tracing::info!(name: log_events::ACCOUNT_PUT_OUT, told);
+        self.tell(stored).await;
+    }
+
+    /// Tells the UI the lists, the quiet one last. A room the client's store
+    /// does not know has no name to show and is left out.
+    async fn tell(&self, stored: &Lists) {
         let parts = &*self.parts;
-        let mut list = Vec::with_capacity(stored.len());
-        for entry in stored {
+        let told = stored.told.iter().map(|entry| (entry, false));
+        let quiet = stored.quiet.iter().map(|entry| (entry, true));
+        let mut list = Vec::with_capacity(stored.told.len() + stored.quiet.len());
+        for (entry, quiet) in told.chain(quiet) {
             let Some(room) = parts.client.get_room(&entry.room) else {
                 continue;
             };
@@ -735,10 +847,20 @@ impl PutOut {
                 }
                 None => None,
             };
+            let named = !matches!(
+                room.cached_display_name(),
+                None | Some(RoomDisplayName::Empty | RoomDisplayName::EmptyWas(_))
+            );
+            let mut shown_as = out_entry(&parts.keys, room);
+            if quiet {
+                shown_as.face = parts.keys.room_face(&entry.room, None);
+            }
             list.push(OutOf {
                 removal: self.entry(entry),
                 event: parts.ids.event(&entry.room, &entry.event),
-                room: out_entry(&parts.keys, room),
+                room: shown_as,
+                named,
+                quiet,
                 by,
                 reason: entry.reason.as_deref().map(|r| shown(r, Words::Reason)),
             });
@@ -779,7 +901,7 @@ impl PutOut {
             return;
         };
         let stored = self.stored.lock().await;
-        let Some(who) = stored.iter().find(|stored| stored.room == *id) else {
+        let Some(who) = stored.told.iter().find(|stored| stored.room == *id) else {
             return;
         };
         let facts = NotifyFacts {
@@ -814,6 +936,25 @@ impl PutOut {
         let _sent = parts
             .events
             .send(AccountEvent::PutOutNotifies(Box::new(facts)));
+    }
+}
+
+/// A sealed list of the account's store: `None` where it has none, and an
+/// empty one where it can't be read.
+async fn read(parts: &Parts, key: &[u8], purpose: Purpose) -> Option<Vec<Stored>> {
+    let unreadable = |reason| {
+        tracing::warn!(name: log_events::ACCOUNT_PUT_OUT_UNREADABLE, reason);
+        Vec::new()
+    };
+    match parts.client.state_store().get_custom_value(key).await {
+        Ok(None) => None,
+        Ok(Some(bytes)) => Some(
+            open(parts.key.as_bytes(), purpose, &bytes)
+                .ok()
+                .and_then(|json| serde_json::from_slice(&json).ok())
+                .unwrap_or_else(|| unreadable("not_opened")),
+        ),
+        Err(_) => Some(unreadable("not_read")),
     }
 }
 

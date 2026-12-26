@@ -3584,6 +3584,7 @@ is proposed:*
 - **Associated data.** It is the file's purpose label
   (`kyubi accounts.enc v1`, `kyubi session/windows.enc v1`,
   `kyubi session.enc v1`, `kyubi thread memory v1`, `kyubi drafts v1`,
+  `kyubi mutes v1`, `kyubi put out v1`, `kyubi other bans v1`,
   `kyubi rooms.enc v1`), so a sealed file put in another one's place
   does not open.
 - **Writing.** The file is written to a temporary name beside the
@@ -3606,6 +3607,13 @@ is proposed:*
   until the next start once the account has left the room. A value that
   does not open is read as no drafts, and the next write replaces it. It
   goes with the store when the account is removed.
+- **The rooms an account was put out of** (2026-12-26,
+  [D438, D439](architecture.md#decision-records),
+  `kyubi_matrix::account::put_out`): the room and event IDs, who did it
+  with the name they had, the reason, when, and whether it was seen, for
+  at most 100 rooms the account was in and 100 it was never in, are two
+  more sealed values of that kind. A value that does not open is read as
+  an empty list. They go with the store when the account is removed.
 - **The registry.** `Registry::load` reports a file that does not open
   or parse as `Unreadable`, never as empty, so the caller can keep it
   aside.

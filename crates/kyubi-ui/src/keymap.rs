@@ -1787,6 +1787,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("}", inbox::NextFilter, IN),
             bare("{", inbox::PrevFilter, IN),
             bare("r", inbox::ToggleRead, IN),
+            bare("b", inbox::ToggleBans, IN),
             bare("e", inbox::ShowMore::default(), IN),
             bare("o", inbox::LookFurther::default(), IN),
             all("enter", inbox::ConfirmMarkAll, ASKING),

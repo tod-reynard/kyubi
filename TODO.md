@@ -808,7 +808,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `declining_twice_does_not_break_the_sync` still passes.
 
 - [ ] The inbox: what is left
-  ([D430 to D438](docs/architecture.md#decision-records), built
+  ([D430 to D439](docs/architecture.md#decision-records), built
   2026-12-22 and 2026-12-23). Each of these is missing, not broken; done
   when each is built or refused with its reason in the design documents.
   - An unread reply in a thread from before the start, a mention too, in
@@ -832,6 +832,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     the entry still says banned, and "Join again" stays away. An
     invitation, or a join by address, gets the user back in
     ([D438](docs/architecture.md#decision-records)).
+  - A ban from a room one was never in is not listed on Tuwunel, which
+    says nothing of it in the sync kyubi has (2.1.0, tried 2026-12-26;
+    [D439](docs/architecture.md#decision-records)).
   - Being removed or banned is told in whichever words the homeserver
     gives. Rooms left from another device while kyubi was closed are
     told as "no longer in this room" by a homeserver that does not know

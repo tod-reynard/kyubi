@@ -2018,6 +2018,16 @@ it there and puts it away again.
   stays after the room has left the navigator and after a restart. Where
   the homeserver does not say who or why, the line says that. In a muted
   room it is listed and raises no desktop notification.
+- **Bans from rooms one was never in** (D439) ask for nothing: they are
+  in no number, raise no notification and are no mention. One folded
+  line at the end of "All" says "Banned from 12 other rooms". A click,
+  `enter`, `b` or the palette opens it in place, and it lists each room,
+  who, the reason and when, the latest first. A room without a known
+  name is drawn by its ID. The button on the line, or `shift-r`, marks
+  them read, and the line is gone until another such ban comes; "Show
+  read" lists them all. "Mark all read" covers them, and asks nothing
+  first where nothing else is unread. An entry opens the room's panel,
+  which has the bar below, with "Join" once the ban was lifted.
 - **Order.** Rooms with an unread mention, then the other rooms with
   unread messages, then those listed only for read messages; the latest
   first in each, by the newest message listed, and in a room the newest
@@ -2049,7 +2059,8 @@ it there and puts it away again.
 
 *Built (2026-12-22, by single messages 2026-12-23)* in
 `workspace/inbox.rs` and `workspace/inbox_view.rs`, with being put out
-of a room (2026-12-26) in `workspace/put_out.rs`; what each account
+of a room (2026-12-26) in `workspace/put_out.rs` and the folded line of
+other bans (2026-12-26) in `workspace/other_bans.rs`; what each account
 reports is in
 [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts).
 The way to a message is `workspace/landing.rs`, for the inbox and for a
@@ -3027,6 +3038,7 @@ The inbox ([The inbox](#the-inbox), D430), beside the keys of
 | `shift-r` | mark the row's room read, through its own account (`notifications::MarkRead`, D431) |
 | `shift-a` | mark every unread room the filter shows as read, after a question (`notifications::MarkAllRead`, D431) |
 | `e` | list all messages of the row's room, or the newest five again (`notifications::ShowMore`) |
+| `b` | show or hide the bans from rooms one was never in (`notifications::ToggleBans`, D439) |
 | `o` | look further back for older unread messages of the row's room (`notifications::LookFurther`, D434) |
 | `]` / `[` | the next or previous tab, and round (`notifications::NextTab`, `PrevTab`; `notifications::SetTab {tab}`, which also opens the inbox; D437) |
 | `}` / `{` | on the Notifications tab, the next or previous filter, and round (`notifications::NextFilter`, `PrevFilter`; `notifications::SetFilter {filter}`, which also shows that tab) |

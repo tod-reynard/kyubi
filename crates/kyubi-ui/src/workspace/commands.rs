@@ -306,6 +306,7 @@ impl Workspace {
             line.is_some_and(|line| self.inbox_has_older(line)),
             &["notifications::LookFurther"],
         );
+        needs(self.lists_bans(), &["notifications::ToggleBans"]);
         needs(self.inbox.can_mark(), &["notifications::MarkAllRead"]);
         needs(
             self.privacy_can_act(),

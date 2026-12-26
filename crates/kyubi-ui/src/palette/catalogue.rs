@@ -370,6 +370,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         INBOX,
         IN_INBOX,
+        "notifications::ToggleBans",
+        "Show or hide bans from rooms you were never in",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
         "notifications::ShowMore",
         "Show all messages of the selected room, or fewer",
     ),

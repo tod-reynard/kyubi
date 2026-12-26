@@ -22,12 +22,14 @@ use kyubi_matrix::account::quiet::{self, Quiet};
 use kyubi_matrix::account::room_settings::{RoomRequest, RoomSettingsLookups, RoomsOwn};
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::storage::{AcctId, StoreKey};
+use matrix_sdk::ruma::api::client::sync::sync_events::msc4186 as sliding;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, room_id};
 use matrix_sdk::test_utils::wiremock::matchers::{method, path, path_regex, query_param};
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use matrix_sdk::{Client, RoomState};
+use matrix_sdk_base::RequestedRequiredStates;
 use matrix_sdk_test::{JoinedRoomBuilder, LeftRoomBuilder};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -558,4 +560,145 @@ async fn no_answer_is_no_removal() {
     let state = |room| client.get_room(room).map(|room| room.state());
     assert_eq!(state(garden()), Some(RoomState::Left));
     assert_eq!(state(kitchen()), Some(RoomState::Joined));
+}
+
+/// A sliding sync that brings `state` of a room, as Synapse sends one that
+/// the account was banned from (tried with 1.167.1 on 2026-12-26).
+async fn slides(client: &Client, room: &RoomId, state: Vec<Value>) {
+    let mut brought = sliding::response::Room::new();
+    brought.initial = Some(true);
+    brought.required_state = state
+        .into_iter()
+        .map(|event| serde_json::from_value(event).expect("raw"))
+        .collect();
+    let mut answer = sliding::Response::new("1".to_owned());
+    answer.rooms.insert(room.to_owned(), brought);
+    let asked = RequestedRequiredStates::default();
+    let taken = client.process_sliding_sync_test_helper(&answer, &asked);
+    taken.await.expect("the sync is taken in");
+}
+
+fn name(name: &str) -> Value {
+    json!({
+        "type": "m.room.name",
+        "state_key": "",
+        "event_id": "$name:hs.test",
+        "sender": WARDEN,
+        "origin_server_ts": 0,
+        "content": { "name": name },
+    })
+}
+
+/// A ban from a room the client had never heard of is listed as quiet, with
+/// who and why, and asks for no notification. A room without a name is
+/// marked as such. That the ban was lifted is said, and a new ban of the
+/// room is as quiet; all of it is kept for the next session.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ban_from_a_room_never_heard_of_is_quiet() {
+    let server = Server::new().await;
+    let client = server.client_builder().build().await;
+    let key = key();
+    let mut session = Session::start(&client, &key).await;
+    session.running();
+    session.silent().await;
+
+    let ban = member("ban", WARDEN, "ban", Some("Spam"), now());
+    slides(&client, garden(), vec![ban, name("Garden club")]).await;
+    let list = session.list().await;
+    let [out] = list.as_slice() else {
+        panic!("{list:?}");
+    };
+    assert!(out.quiet && out.named && !out.removal.seen);
+    assert_eq!(out.removal.how, How::Banned);
+    assert_eq!(out.room.name, "Garden club");
+    // Nobody sent a name of theirs along.
+    let by = out.by.as_ref().map(|by| by.name.as_str());
+    assert_eq!(by, Some(WARDEN));
+    let reason = out.reason.as_ref().map(|r| r.text.as_str());
+    assert_eq!(reason, Some("Spam"));
+    session.silent().await;
+
+    let ban = member("other", WARDEN, "ban", None, now());
+    slides(&client, kitchen(), vec![ban]).await;
+    let list = session.list().await;
+    assert_eq!(list.len(), 2);
+    assert!(list[0].quiet && !list[0].named);
+    assert_eq!(list[0].room.address, kitchen().as_str());
+
+    session.out.seen(&[list[1].room.room]).await;
+    assert!(session.list().await[1].removal.seen);
+    let mut lifted = member("unban", WARDEN, "leave", None, now());
+    lifted["unsigned"] = json!({ "prev_content": { "membership": "ban" } });
+    slides(&client, garden(), vec![lifted]).await;
+    let list = session.list().await;
+    assert!(list[1].removal.lifted && list[1].removal.seen, "{list:?}");
+    let again = member("again", WARDEN, "ban", None, now());
+    slides(&client, garden(), vec![again]).await;
+    let list = session.list().await;
+    assert_eq!(list.len(), 2);
+    let first = &list[0];
+    assert!(first.named && first.quiet && !first.removal.lifted && !first.removal.seen);
+    session.silent().await;
+
+    let kept = Session::start(&client, &key).await.list().await;
+    let of = |list: &[OutOf]| -> Vec<_> {
+        list.iter()
+            .map(|out| (out.room.address.clone(), out.removal.at, out.removal.seen))
+            .collect()
+    };
+    assert_eq!(of(&kept), of(&list));
+    assert!(kept.iter().all(|out| out.quiet));
+}
+
+/// A ban from a room the account is in is told as before, beside the quiet
+/// ones, and those give way to it in nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ban_from_ones_own_room_is_not_quiet() {
+    let server = Server::new().await;
+    let client = server.client_builder().build().await;
+    server.sync_room(&client, joined(garden())).await;
+    names(&server, &[garden()]).await;
+    let mut session = Session::start(&client, &key()).await;
+    session.running();
+    session.silent().await;
+    let ban = member("other", WARDEN, "ban", None, now());
+    slides(&client, kitchen(), vec![ban]).await;
+    assert!(session.list().await[0].quiet);
+    let ban = member("ban", WARDEN, "ban", None, now());
+    slides(&client, garden(), vec![ban]).await;
+    let list = session.list().await;
+    let quiet: Vec<bool> = list.iter().map(|out| out.quiet).collect();
+    assert_eq!(quiet, [false, true], "{list:?}");
+    assert_eq!(session.notified().await.event, list[0].event);
+    session.silent().await;
+}
+
+/// The bans the client's store has from before there was a quiet list are
+/// taken in at the first start, once, the latest first.
+#[tokio::test(flavor = "multi_thread")]
+async fn older_bans_are_taken_in_once() {
+    let server = Server::new().await;
+    let client = server.client_builder().build().await;
+    let ban = member("late", WARDEN, "ban", None, 9_000);
+    slides(&client, garden(), vec![ban]).await;
+    let ban = member("early", WARDEN, "ban", None, 5_000);
+    slides(&client, kitchen(), vec![ban]).await;
+    let own = member("own", OWN, "ban", None, 6_000);
+    slides(&client, room_id!("!attic:hs.test"), vec![own]).await;
+    let key = key();
+    let mut session = Session::start(&client, &key).await;
+    let list = session.list().await;
+    let times: Vec<u64> = list.iter().map(|out| out.removal.at).collect();
+    assert_eq!(times, [9_000, 5_000]);
+    assert!(list.iter().all(|out| out.quiet && !out.removal.seen));
+    session.out.seen(&[list[0].room.room]).await;
+    session.list().await;
+    session.running();
+    session.silent().await;
+
+    let mut next = Session::start(&client, &key).await;
+    let kept = next.list().await;
+    assert_eq!(kept.len(), 2);
+    assert!(kept[0].removal.seen && !kept[1].removal.seen);
+    next.silent().await;
 }

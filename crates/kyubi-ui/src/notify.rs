@@ -123,7 +123,7 @@ pub mod actions {
         pub row: Option<RowArg>,
     }
 
-    /// A row under a room of the inbox that is no message.
+    /// A row of the inbox that is no message and no room's own.
     #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
     #[serde(rename_all = "snake_case")]
     pub enum RowArg {
@@ -131,6 +131,9 @@ pub mod actions {
         More,
         /// The one that looks for its older messages.
         Older,
+        /// The folded line of the bans from other rooms, which goes without
+        /// a room.
+        Bans,
     }
 
     /// List all messages the inbox holds of a room, or only the newest five
@@ -221,6 +224,8 @@ pub mod actions {
             PrevFilter,
             /// Show or hide the messages already read.
             ToggleRead,
+            /// Show or hide the bans from rooms you were never in (D439).
+            ToggleBans,
         ]
     );
 }
