@@ -3,11 +3,13 @@
 //! Background tasks: what each kind of one can do, how far one is, what the
 //! user may do to it, when its next request may begin and how long a pause the
 //! homeserver gets, what of it is left when it ended or was cut off, and which
-//! tasks the view lists, in which order and for how long (D680 to D682).
+//! tasks the view lists, in which order and for how long (D680 to D682). The
+//! deletion of many messages is one of them (D468).
 //!
 //! Component 138 of [verification.md](../../../docs/verification.md),
 //! properties BT-1 to BT-18. A task is a [`Work`]: its [`Kind`], one step for
-//! each person, room or setting, and what the user wants of it. The shell
+//! each person, room, setting or message, and what the user wants of it. The
+//! shell
 //!
 //! - makes one with [`Work::begin`] and tells it of each step with
 //!   [`Work::hear`];
@@ -33,7 +35,7 @@ verus! {
 /// pause, and images are not cancelled.
 pub closed spec fn spec_can(kind: Kind) -> Can {
     match kind {
-        Kind::People | Kind::Rooms | Kind::Settings | Kind::Broadcast => Can {
+        Kind::People | Kind::Rooms | Kind::Settings | Kind::Messages | Kind::Broadcast => Can {
             hold: true,
             end: true,
         },
@@ -49,7 +51,8 @@ pub closed spec fn spec_quiet(kind: Kind, steps: nat) -> bool {
 }
 
 /// BT-17. Whether a task is written to the session file: one on more than one
-/// person or room that has not ended, or was cut off.
+/// person or room that has not ended, or was cut off. The messages that a
+/// deletion leaves can be found again, so that is not kept (D468).
 pub closed spec fn spec_kept(kind: Kind, steps: nat, phase: Phase) -> bool {
     &&& kind is People || kind is Rooms
     &&& !spec_quiet(kind, steps)
@@ -141,11 +144,13 @@ pub closed spec fn spec_phase(work: WorkModel) -> Phase {
 
 /// BT-7. Whether a step that ended so may be asked about again. Of a broadcast
 /// only what failed: a message whose outcome is not known may still go out by
-/// itself. Nothing of what was fetched.
+/// itself. Of a deletion all three: a message that is deleted twice is deleted.
+/// Nothing of what was fetched.
 pub closed spec fn spec_asked_again(kind: Kind, item: Item) -> bool {
     match item {
         Item::Failed => !(kind is Save || kind is Images),
-        Item::Unclear | Item::NotSent => kind is People || kind is Rooms || kind is Settings,
+        Item::Unclear | Item::NotSent => kind is People || kind is Rooms || kind is Settings
+            || kind is Messages,
         _ => false,
     }
 }
@@ -455,6 +460,8 @@ pub enum Kind {
     Rooms,
     /// It saves settings of a room.
     Settings,
+    /// It deletes messages.
+    Messages,
     /// It sends a message to several rooms.
     Broadcast,
     /// It fetches a file to be saved.
@@ -463,7 +470,8 @@ pub enum Kind {
     Images,
 }
 
-/// How one step of a task stands: a person in a room, a room, or a setting.
+/// How one step of a task stands: a person in a room, a room, a setting, or a
+/// message that is deleted.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Item {
     /// The request that acts is not on its way: the step has not begun, only
@@ -1101,7 +1109,7 @@ impl Work {
                     0 <= i < self@.items.len() ==> !(#[trigger] self@.items[i] is Waiting) && !(
                     self@.items[i] is Out)
                 &&& match self@.kind {
-                    Kind::People | Kind::Rooms | Kind::Settings => exists|i: int|
+                    Kind::People | Kind::Rooms | Kind::Settings | Kind::Messages => exists|i: int|
                         0 <= i < self@.items.len() && (#[trigger] self@.items[i] is Failed
                             || self@.items[i] is Unclear || self@.items[i] is NotSent),
                     Kind::Broadcast => exists|i: int|
@@ -1123,8 +1131,8 @@ impl Work {
         }
         let can = can(self.kind);
         let left = match self.kind {
-            Kind::People | Kind::Rooms | Kind::Settings => tally.failed > 0 || tally.unclear > 0
-                || tally.not_sent > 0,
+            Kind::People | Kind::Rooms | Kind::Settings | Kind::Messages => tally.failed > 0
+                || tally.unclear > 0 || tally.not_sent > 0,
             Kind::Broadcast => tally.failed > 0,
             Kind::Save | Kind::Images => false,
         };
@@ -1212,7 +1220,8 @@ impl Work {
     /// The places that "Go on" and "Try again" ask about, rising.
     ///
     /// - BT-7: once the task is over, every step that failed, is unclear or was
-    ///   never sent, and no other; none that was refused. Of a broadcast only
+    ///   never sent, and no other, of a deletion of messages too; none that was
+    ///   refused. Of a broadcast only
     ///   what failed, since what is unclear may still go out by itself, and none
     ///   of what was fetched. While the task goes on, none.
     /// - BT-15: the function has no precondition and never panics.
@@ -1229,7 +1238,8 @@ impl Work {
                     &&& match self@.kind {
                         Kind::People
                         | Kind::Rooms
-                        | Kind::Settings => self@.items[at as int] is Failed
+                        | Kind::Settings
+                        | Kind::Messages => self@.items[at as int] is Failed
                             || self@.items[at as int] is Unclear
                             || self@.items[at as int] is NotSent,
                         Kind::Broadcast => self@.items[at as int] is Failed,
@@ -1283,7 +1293,8 @@ fn asked_again(kind: Kind, item: Item) -> (again: bool)
     match kind {
         Kind::People
         | Kind::Rooms
-        | Kind::Settings => matches!(
+        | Kind::Settings
+        | Kind::Messages => matches!(
             item,
             Item::Failed | Item::Unclear | Item::NotSent
         ),
@@ -1344,7 +1355,7 @@ pub fn can(kind: Kind) -> (can: Can)
         !can.end <==> kind is Images,
 {
     match kind {
-        Kind::People | Kind::Rooms | Kind::Settings | Kind::Broadcast => Can {
+        Kind::People | Kind::Rooms | Kind::Settings | Kind::Messages | Kind::Broadcast => Can {
             hold: true,
             end: true,
         },
@@ -1364,7 +1375,7 @@ pub fn quiet(kind: Kind, steps: usize) -> (quiet: bool)
         quiet == spec_quiet(kind, steps as nat),
         // Listed at once, by the kinds that are.
         !quiet <==> steps >= 2 && (kind is People || kind is Rooms || kind is Settings
-            || kind is Broadcast),
+            || kind is Messages || kind is Broadcast),
 {
     matches!(kind, Kind::Save | Kind::Images) || steps < 2
 }
@@ -1373,14 +1384,16 @@ pub fn quiet(kind: Kind, steps: usize) -> (quiet: bool)
 /// steps it has and how it stands.
 ///
 /// - BT-17: one on two people or rooms or more, while it is not over and when
-///   it was cut off. No other ever: an act on one is quiet, and a broadcast's
-///   rooms would link the accounts it goes through.
+///   it was cut off. No other ever: an act on one is quiet, a broadcast's rooms
+///   would link the accounts it goes through, and the messages a deletion left
+///   can be found again.
 /// - BT-15: the function has no precondition and never panics.
 pub fn kept(kind: Kind, steps: usize, phase: Phase) -> (kept: bool)
     ensures
         kept == spec_kept(kind, steps as nat, phase),
         // Never, and else by the end alone.
-        kind is Settings || kind is Broadcast || kind is Save || kind is Images ==> !kept,
+        kind is Settings || kind is Messages || kind is Broadcast || kind is Save || kind is Images
+            ==> !kept,
         steps == 0 || steps == 1 ==> !kept,
         steps >= 2 && (kind is People || kind is Rooms) ==> (!kept <==> phase == Phase::Over(
             Over::Done,
@@ -2196,8 +2209,8 @@ pub proof fn lemma_bt4_a_pause_leaves_no_trace(work: WorkModel, act: Act)
 
 /// BT-3 and BT-7, in values: what is offered again of each kind. A broadcast
 /// with one message that may still go out offers nothing, stopped or not; one
-/// with one that failed offers that one alone. A command offers all three, and
-/// what is fetched nothing.
+/// with one that failed offers that one alone. A command offers all three, one
+/// that deletes messages too, and what is fetched nothing.
 pub proof fn lemma_bt7_what_is_offered_again_by_kind()
     ensures
         ({
@@ -2218,6 +2231,8 @@ pub proof fn lemma_bt7_what_is_offered_again_by_kind()
             &&& spec_left(ended(Kind::People, some, Wish::End)) == seq![0usize, 2usize, 3usize]
             &&& spec_left(ended(Kind::Rooms, some, Wish::End)) == seq![0usize, 2usize, 3usize]
             &&& spec_left(ended(Kind::Settings, some, Wish::End)) == seq![0usize, 2usize, 3usize]
+            &&& spec_left(ended(Kind::Messages, some, Wish::End)) == seq![0usize, 2usize, 3usize]
+            &&& spec_offers(ended(Kind::Messages, some, Wish::End)).again
             &&& spec_left(ended(Kind::Save, some, Wish::End)) == none
             &&& !spec_offers(ended(Kind::Save, some, Wish::End)).again
             &&& spec_left(ended(Kind::Images, some, Wish::Go)) == none
@@ -2231,6 +2246,7 @@ pub proof fn lemma_bt7_what_is_offered_again_by_kind()
     assert(spec_left_first(Kind::People, some, 4) =~= seq![0usize, 2usize, 3usize]);
     assert(spec_left_first(Kind::Rooms, some, 4) =~= seq![0usize, 2usize, 3usize]);
     assert(spec_left_first(Kind::Settings, some, 4) =~= seq![0usize, 2usize, 3usize]);
+    assert(spec_left_first(Kind::Messages, some, 4) =~= seq![0usize, 2usize, 3usize]);
 }
 
 /// BT-5. What is kept of a task says the same after a restart whenever it was
@@ -2250,9 +2266,8 @@ pub proof fn lemma_bt5_a_restart_is_a_cut(work: WorkModel)
             &&& after == before
             &&& spec_phase(before) == Phase::Over(Over::Cut)
             &&& spec_left(before) == spec_left(cut)
-            &&& work.kind is People || work.kind is Rooms || work.kind is Settings ==> spec_offers(
-                before,
-            ).again
+            &&& work.kind is People || work.kind is Rooms || work.kind is Settings
+                || work.kind is Messages ==> spec_offers(before).again
         }),
 {
     let cut = spec_after(work, Act::Cut);
@@ -2268,7 +2283,7 @@ pub proof fn lemma_bt5_a_restart_is_a_cut(work: WorkModel)
         choose|i: int| 0 <= i < work.items.len() && !spec_ended(#[trigger] work.items[i])
     };
     assert(cut.items[i] is Unclear || cut.items[i] is NotSent);
-    if work.kind is People || work.kind is Rooms || work.kind is Settings {
+    if work.kind is People || work.kind is Rooms || work.kind is Settings || work.kind is Messages {
         lemma_left_some(work.kind, before.items, i, before.items.len() as int);
     }
 }
@@ -2688,6 +2703,7 @@ pub proof fn lemma_bt16_kinds_in_values()
         spec_can(Kind::People) == (Can { hold: true, end: true }),
         spec_can(Kind::Rooms) == (Can { hold: true, end: true }),
         spec_can(Kind::Settings) == (Can { hold: true, end: true }),
+        spec_can(Kind::Messages) == (Can { hold: true, end: true }),
         spec_can(Kind::Broadcast) == (Can { hold: true, end: true }),
         spec_can(Kind::Save) == (Can { hold: false, end: true }),
         spec_can(Kind::Images) == (Can { hold: false, end: false }),
@@ -2697,6 +2713,8 @@ pub proof fn lemma_bt16_kinds_in_values()
         !spec_quiet(Kind::People, 2),
         !spec_quiet(Kind::Rooms, 2),
         !spec_quiet(Kind::Settings, 2),
+        !spec_quiet(Kind::Messages, 2),
+        spec_quiet(Kind::Messages, 1),
         !spec_quiet(Kind::Broadcast, 2),
         spec_quiet(Kind::Broadcast, 1),
         spec_quiet(Kind::Save, 1),
@@ -2745,7 +2763,8 @@ pub proof fn lemma_bt17_what_is_kept_can_be_gone_on_with(work: WorkModel)
 
 /// BT-17, in values: commands on people and rooms with one step done and one
 /// that waits, is on its way or has ended, whatever the user wants of them; the
-/// same of settings and of a broadcast, which are never kept; and an act on one
+/// same of settings, of messages that are deleted and of a broadcast, which are
+/// never kept, cut off or not; and an act on one
 /// person or room, which is not either, however it stands.
 pub proof fn lemma_bt17_kept_in_values(wish: Wish)
     ensures
@@ -2759,6 +2778,8 @@ pub proof fn lemma_bt17_kept_in_values(wish: Wish)
             &&& !kept(Kind::Rooms, seq![Item::Done, Item::Failed], false)
             &&& !kept(Kind::Rooms, seq![Item::Done, Item::NotSent], false)
             &&& !kept(Kind::Settings, seq![Item::Done, Item::Waiting], false)
+            &&& !kept(Kind::Messages, seq![Item::Done, Item::Waiting], false)
+            &&& !kept(Kind::Messages, seq![Item::Done, Item::NotSent], true)
             &&& !kept(Kind::Broadcast, seq![Item::Done, Item::Waiting], false)
             &&& !kept(Kind::Broadcast, seq![Item::Done, Item::NotSent], true)
             &&& !kept(Kind::People, seq![Item::Waiting], false)

@@ -3596,6 +3596,16 @@ What M6 built is under Done. What is left of the rules in
       on the proved body, and each surviving mutant is fixed or
       explained.
 
+- [ ] The property test of how a sum is spelled, component 164 (SU-1 to
+      SU-7;
+      [verification.md §164](docs/verification.md#164-how-a-sum-is-spelled),
+      [D464, D465](docs/architecture.md#decision-records)), by neither
+      Verus role and by an agent that has not read the specification
+      functions of `kyubi-core::sums` (D77). What it covers is in the
+      row "How a sum is spelled" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell).
+      Done when it stands in `kyubi-ui` and passes on the proved bodies.
+
 - [ ] One layout edit for a panel that goes back to its dock
       ([D780](docs/architecture.md#decision-records)). The shell moves
       it with several of the layout's edits, so the undo stack gets
