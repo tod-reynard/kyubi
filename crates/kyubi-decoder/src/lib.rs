@@ -18,6 +18,7 @@
 
 mod client;
 pub mod log_events;
+pub mod process;
 pub mod wire;
 
 use image::RgbaImage;

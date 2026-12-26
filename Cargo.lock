@@ -5211,6 +5211,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kyubi-player"
+version = "0.0.0"
+dependencies = [
+ "cc",
+ "kyubi-core",
+ "kyubi-decoder",
+ "kyubi-platform",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "kyubi-settings"
 version = "0.0.0"
 dependencies = [

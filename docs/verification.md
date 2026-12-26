@@ -148,6 +148,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [146. When an account is connected](#146-when-an-account-is-connected)
   - [153. The decoding process](#153-the-decoding-process)
   - [154. Key badges](#154-key-badges)
+  - [168. The playing process](#168-the-playing-process)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -274,6 +275,7 @@ attempt, successful or not, is recorded in
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-10 | A request to decode a received file is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
+| 168 | The playing process | `kyubi-core::playing` | PL-1 to PL-8 | A process that plays a received video or sound is asked something only under a permit of DC-1, first to open its file and then one question at a time; only an answer that fits the open question is believed, with a picture no larger than asked for and at most 256 MiB, or at most ten seconds of sound; it gets only bytes of its file that have arrived, from where it asked, at most 1 MiB at once, and is told of the end only where that is known; anything else ends it for good ([D841, D851](architecture.md#decision-records)); specified 2026-12-26, not audited yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -38554,6 +38556,149 @@ timer) fail both contracts.
   badge takes a key, a click or the focus.
 
 **Effort.** The ledger entry gives it.
+
+### 168. The playing process
+
+**Purpose.** A received video or sound is as hostile as a picture, and
+is played in a confined process of its own
+([D841, D851](architecture.md#decision-records)). Unlike the
+[decoding process](#153-the-decoding-process), it lives as long as its
+file plays, asks for the bytes it wants, and answers many questions.
+What it may be asked and when, which answers are believed, how many
+bytes follow each, and which bytes of the file it gets are choices over
+plain data, so under D15 the core makes them: `kyubi-core::playing`,
+specified on 2026-12-26. Which picture is shown when, and what is
+fetched of the file and in what order, get properties of their own.
+
+*Sketch (as specified):*
+
+```rust
+pub const MOST_SIDE: u32 = 8_192;
+pub const MOST_SOUND_FRAMES: u32 = 480_000;
+pub const MOST_SHARE: u32 = 1_048_576;
+pub enum Asked { Open, Next { width: u32, height: u32 }, Seek }
+pub enum Heard { Need { len: u32 }, Opened, Refused, Picture { width: u32, height: u32 },
+    Sound { frames: u32 }, End, There, Interrupted }
+pub enum Step { Give { most: u32 }, Done { follows: u64 }, Wrong }
+pub struct Playing { /* private */ }
+impl Playing {
+    pub fn new(permit: DecodePermit) -> (r: Playing);
+    pub fn ask(&mut self, asked: Asked) -> (r: bool);
+    pub fn heard(&mut self, heard: Heard) -> (r: Step);
+    pub fn interrupt(&mut self) -> (r: bool);
+}
+pub enum Share { Bytes { len: u32 }, NoMore, Wait }
+pub fn share(arrived: u64, whole: bool, at: u64, most: u32) -> (r: Share);
+```
+
+`Playing` is a token: its field is private and it has no `Clone`.
+
+**The caller** is `kyubi_player::client`, in the same feature. The
+process writes messages of 32 bytes, each with a kind and numbers, and
+the client turns one into a `Heard` before it calls the core; a kind it
+doesn't know ends the process. What the shell is to do beside that:
+
+- **The permit is the one that `started` gave for this process**, and
+  the `Playing` made of it stays in the same value as the process's
+  pipes. A process plays one file, and is ended with it.
+- **A question is sent exactly when `ask` says so**, and one message is
+  read at a time, each judged by `heard` before anything after it is
+  read or room is made for it.
+- **On `Give` the shell looks up what has arrived and asks `share`.**
+  `Bytes` are sent from exactly where the process asked. On `Wait` it
+  waits until more has arrived, or nobody wants the answer any more. It
+  then calls `interrupt` and says so in place of the bytes. Where
+  `interrupt` says no, it ends the process.
+- **On `Wrong` the process is ended**, and so it is when it closes its
+  pipe, or takes longer over an answer than the client lets it. Time in
+  which the shell itself waits for bytes doesn't count.
+- **Numbers that only describe the file are not judged here**: its
+  length, the size of its pictures, the time of each. The shell treats
+  them as claims and computes with them without overflow.
+
+**Properties.** PL-1, PL-3 and PL-4 are the ones for the owner to read:
+a wrong PL-1 hands a hostile file to a player that can reach the user's
+data, and a wrong PL-3 or PL-4 believes one that was taken over.
+
+- PL-1. Which process is asked anything. Only one for which DC-1 gave a
+  permit, so which reported that it could do none of the six things it
+  tried; and a permit makes one talk. Second statement: the literal
+  clause of `Playing::new`.
+
+- PL-2. What is asked, and when. First to open the file, and that once;
+  after that, once the file is open, one question at a time, for the
+  next picture or sound or to go on from another moment; nothing while a
+  question is open, and nothing after the end. A picture is asked for
+  with 1 to 8192 pixels each way. Second statements: the literal clause
+  of `ask`, `lemma_pl2_opened_before_it_plays` over every run of
+  messages, and `lemma_pl2_questions_in_values`.
+
+- PL-3. Which answers are believed. Only an answer to the question that
+  is open, and of a kind that fits it: to opening, that it is open or
+  can't be; to a jump, that it is there or can't go there; to the next,
+  a picture, a sound, the end, or that the file can't be read on.
+  Anything else ends the talk, and so does a file that can't be opened
+  or read on; one that can't go to a moment can still go on from where
+  it was. What is over stays over. Second statements: the literal clause
+  of `heard` on `Done`, `lemma_pl3_over_is_over` and
+  `lemma_pl_answers_in_values`.
+
+- PL-4. Pictures. One is believed when it has at least one pixel each
+  way, is no wider than was asked for and no higher; four bytes for each
+  pixel follow, without overflow, and never more than 256 MiB
+  (268,435,456). Second statements: the clauses of `heard` on what
+  follows and `lemma_pl_answers_in_values`.
+
+- PL-5. Sound. One is believed with 1 to 480,000 moments, ten seconds at
+  48,000 a second, and eight bytes for each follow. Nothing follows any
+  other answer. Second statements: as for PL-4.
+
+- PL-6. Which bytes of the file it gets. No more at once than it asked
+  for, nor than 1 MiB, and asking for none ends it. Of what it may have,
+  exactly the bytes that have arrived from where it asked, as many as
+  there are; it is told that the file ends there exactly when the whole
+  file is known and ends there or before; and else it waits. Second
+  statements: `lemma_pl_answers_in_values` for the first half, and for
+  the second the literal clauses of `share` and
+  `lemma_pl6_shares_in_values`.
+
+- PL-7. Calling off. A process that waits for bytes can be told that
+  nobody waits any more, once for a question, and never while it opens
+  the file. After that it can say only that it stopped, and it can say
+  so only then; the file then goes on from where it was. Second
+  statements: `lemma_pl7_opening_is_not_called_off` and
+  `lemma_pl_answers_in_values`.
+
+- PL-8. Totality. None of the functions has a precondition, panics or
+  overflows.
+
+**Readings chosen**, where D851 is silent or leaves room:
+
+- **Both sides have the same limit**, 8192. A video is asked for with
+  the size it is shown with, so a limit on the shorter side, as DC-3
+  has, would only refuse a tall panel on a large screen.
+- **A refusal on the way ends the talk.** The process skips what it
+  can't decode by itself, and says "refused" only when it can't go on.
+- **Sound comes without being asked for**, in answer to the question for
+  the next picture. The file decides which of the two comes next.
+- **A process that was called off must say so**, and nothing else. It
+  waits for bytes when it is told, so no older answer can be under way.
+- **Asking for no bytes is wrong**, not answered with none, since an
+  honest process never does and the answer "none" means the file's end.
+
+**Not proved.**
+
+- That the process's report is true, and what it can reach: see
+  [the decoding process](#153-the-decoding-process).
+- That `arrived` and `whole` are true, that the bytes sent are those of
+  this file, and that they are what the sender encrypted. That is the
+  loading's part, with properties of its own.
+- How long an answer takes, how often the process asks for bytes, and
+  that it ever answers. The shell's clock ends one that takes too long.
+- That a picture or a sound is what the file holds, and that the times
+  that come with them rise.
+- That a `Playing` is used with the pipes of the process that its permit
+  was issued for. Both are fields of one value.
 
 ## Order of work
 

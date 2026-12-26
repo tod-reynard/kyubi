@@ -59,6 +59,7 @@ open to revision before code depends on it) or **open**.
   - [kyubi-settings and kyubi-settings-macros](#kyubi-settings-and-kyubi-settings-macros)
   - [kyubi-feature-api](#kyubi-feature-api)
   - [kyubi-decoder: received media](#kyubi-decoder-received-media)
+  - [kyubi-player: FFmpeg, dav1d and zlib](#kyubi-player-ffmpeg-dav1d-and-zlib)
   - [kyubi-media: attachments](#kyubi-media-attachments)
   - [kyubi-core](#kyubi-core)
   - [Shared crates without an owner in the crate map](#shared-crates-without-an-owner-in-the-crate-map)
@@ -742,6 +743,24 @@ package of its own (2026-12-25). It takes `image`, `thiserror` and
 has. `fuzz/` depends on it and on `kyubi-platform` since the same day,
 for the `decoder_answer` target, which adds `windows` and the `objc2`
 crates to `fuzz/Cargo.lock` at the root's versions.
+
+### kyubi-player: FFmpeg, dav1d and zlib
+
+`kyubi-player` ([D851](architecture.md#decision-records)) links three C
+libraries that no package manager brings. `scripts/ffmpeg.py` holds
+their addresses and the SHA-256 of each archive, and builds them from
+source, static and without anything of the system's. FFmpeg's signature
+was checked with the project's key on 2026-12-25. A new version is one
+commit that changes the script and this table.
+
+| Library | Version | Licence as built | Used for | Evidence |
+|---|---|---|---|---|
+| [FFmpeg](https://ffmpeg.org/download.html) | 9.1 | LGPL-2.1-or-later (no `--enable-gpl`, no `--enable-nonfree`) | `libavformat`, `libavcodec`, `libswscale`, `libswresample` and `libavutil`: demuxers, decoders, scaling and resampling. No encoder, muxer, protocol, device or filter | its release archive and `LICENSE.md`, read 2026-12-25 |
+| [dav1d](https://code.videolan.org/videolan/dav1d) | 1.5.5 | BSD-2-Clause | AV1, which FFmpeg has no software decoder of its own for | its release archive, 2026-12-25 |
+| [zlib](https://zlib.net) | 1.4 | Zlib | compressed headers in MP4 and Matroska, and a few old screen codecs | its release archive, 2026-12-25 |
+
+Of crates it adds none: `cc`, which compiles the C file, is the
+workspace's.
 
 ### kyubi-media: attachments
 

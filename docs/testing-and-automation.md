@@ -100,6 +100,7 @@ inference or a search snippet say so.
   - [CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)
   - [The installed app](#the-installed-app)
   - [The packages](#the-packages)
+  - [The player's FFmpeg](#the-players-ffmpeg)
   - [What an agent runs before committing](#what-an-agent-runs-before-committing)
   - [One target directory per worktree](#one-target-directory-per-worktree)
 - [Open items](#open-items)
@@ -4266,6 +4267,30 @@ What they cannot show: how Windows warns about an unsigned installer (a
 runner's download carries no mark of the web), a Wayland session, a real
 graphics driver, and a kyubi that runs from a mounted AppImage: a
 container unpacks it instead, and the mount is tried by itself.
+
+### The player's FFmpeg
+
+`kyubi-player` ([D851](architecture.md#decision-records)) plays with
+FFmpeg's libraries, which `scripts/ffmpeg.py DIR` builds from pinned
+source, with dav1d and zlib, in about three minutes on four cores. A
+build of kyubi links them when `KYUBI_FFMPEG` names that directory:
+
+```sh
+python3 scripts/ffmpeg.py /tmp/ffmpeg
+KYUBI_FFMPEG=/tmp/ffmpeg cargo nextest run -p kyubi-player
+```
+
+Without the variable everything still builds, and the program then says
+of every file that it can't be played. So type checks, lints and the
+tests of other crates need no C library. `kyubi-player`'s tests with
+real files (`tests/it/files.rs`) are then not built, and its tests of a
+process that lies still are.
+
+On Linux and macOS the script needs a C compiler, make, nasm, meson and
+ninja. On Windows it runs in a shell of MSYS2, for its `make` and
+`diffutils`, started from one with the compiler's environment
+(`vcvars64.bat`), so that both find each other; MSYS2's own `link.exe`
+hides the linker of the same name, so it has to be moved away first.
 
 ### What an agent runs before committing
 

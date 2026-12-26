@@ -64020,3 +64020,60 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: as in the entry of the spec.
 
 - **Notes**: none.
+
+### 2026-12-26, The playing process, specified
+
+- **Component and properties**:
+  [168. The playing process](verification.md#168-the-playing-process),
+  PL-1 to PL-8, in the new module `kyubi-core::playing`, for
+  [D841 and D851](architecture.md#decision-records), and
+  `DecodePermit::lemma_fit` in `kyubi-core::decoding`, which gives
+  another module what DC-1 says of a permit. The commit that added this
+  entry freezes the spec for its audit. The bodies and proofs are in it
+  too and verify; they count as a draft until the audit is answered.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, the session that builds the
+  shell (Claude Code harness, cloud container), at a reasoning-effort
+  setting of 8, for the specification, the bodies and the proofs; no
+  specifier or prover of its own. The audit is the check by another
+  model (D89).
+
+- **Size**: `playing.rs` has seven types, one of them a token with a
+  type invariant and one for the specification only; three constants;
+  four methods, `share` and one private helper; seven open rules as
+  specification functions; and seven lemmas, of which three are proved
+  by induction over a run of messages and four hold by evaluation.
+
+- **Effort**: one session. Focused runs of the module, about 100 seconds
+  each: the first failed on two of Verus's own lints and on the bound of
+  a picture's bytes, which needed the type invariant; the next gave 15
+  verified, 0 errors; with the model of a whole talk and its lemmas, 22
+  verified, 0 errors at the first try.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: none tried yet; they follow the audit.
+
+- **Second check**: `kyubi-player`'s tests with a process that lies
+  (`tests/it/hostile.rs`): their expected results come from D851.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none yet; the audit follows.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: what section 168 lists under *Not proved*.
+
+- **Notes**: none.

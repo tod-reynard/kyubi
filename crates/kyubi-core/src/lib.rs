@@ -146,7 +146,9 @@
 //!
 //! For received pictures and video, which a confined process of its own
 //! decodes: when it may be given a file, which of its answers are believed,
-//! and when it is asked or started again ([`decoding`]).
+//! and when it is asked or started again ([`decoding`]). For one that plays:
+//! what it is asked, what it may answer, and which bytes of its file it gets
+//! ([`playing`]).
 //!
 //! For when an account is connected: how it starts with its profile, what
 //! connects one that rests, when one pauses by itself, and which profiles never
@@ -291,6 +293,7 @@ pub mod palette;
 pub mod person;
 
 pub mod pins;
+pub mod playing;
 
 pub mod poll;
 

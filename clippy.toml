@@ -15,7 +15,7 @@ allow-indexing-slicing-in-tests = true
 allow-dbg-in-tests = false
 allow-unwrap-types = ["std::sync::LockResult"]   # lock().unwrap() propagates a panic
 
-doc-valid-idents = ["MXID", "MXIDs", "JSONC", "GPUI", "Megolm", "Verus", "SOCKS5", "OpenMoji", "COLRv0", ".."]   # ".." keeps clippy's defaults
+doc-valid-idents = ["MXID", "MXIDs", "JSONC", "GPUI", "Megolm", "Verus", "SOCKS5", "OpenMoji", "COLRv0", "FFmpeg", ".."]   # ".." keeps clippy's defaults
 
 disallowed-methods = [
   # Blocking an executor thread.
