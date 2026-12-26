@@ -67342,3 +67342,159 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   two numbers.
 
 - **Left unverified**: what section 103 names under "Not proved".
+
+### 2026-12-26, Key-pool policy (the hour's rest and the request by hand), not verified
+
+- **Component and properties**:
+  [3. Key-pool policy](verification.md#3-key-pool-policy), in
+  `kyubi-core::key_pool`, KS-25 and KS-42 specified again for
+  [D773](architecture.md#decision-records): once the backup answered
+  that it holds no key for a session, its rows ask nothing for an hour
+  and after it at any sight; and the user may ask by hand. Frozen with
+  stubs, amended after its audit; not proved. The entries this amends
+  are "Key-pool policy (the backup re-fetch)" of 2026-12-13, not
+  verified and verified, whose proof of KS-42 this replaces. No other
+  property changes; the body of `backup_fetch_allowed` loses its proof
+  for the new cause alone.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D773 and writes
+  the shell (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: by `git diff` against the commit before, over `key_pool.rs`
+  and `fmt.rs`: 411 lines added and 150 removed that are neither blank
+  nor comments, most of them specification functions, contracts and
+  lemma statements. Exec: one constant, one enum, three changed ones,
+  their `Debug` and three stubs.
+
+- **Effort**: one session, the wall-clock time not measured. Runs of the
+  module (`cargo verus focus`, `--verify-module key_pool`), two to five
+  minutes each: the tree before the change, which passed; the new
+  specification with trial bodies and trial proofs, which are not in the
+  commit, 189 verified and 1 error, in KS-30's `lemma_ks30_cases`
+  (Notes); the frozen specification with its stubs, 183 verified and 5
+  errors, each expected (Notes); two more of the trial, for that lemma;
+  and the frozen one again once formatted, with the same result.
+
+- **Exec bugs a failed proof exposed**: none. No body is in the commit.
+
+- **Second statements**: KS-25, the three clauses of
+  `backup_fetch_allowed` by cause, and
+  `lemma_ks25_no_pooled_attempt_fetches_from_a_backup`, by setting.
+  KS-42, the literal clauses of `row_seen` (the rule by the record's
+  cases, the hour as 3,600,000; the pooled attempt; the plan without the
+  fetch; the request by hand; a fetch out; a key returned; a later
+  sight; what the record keeps) and of `answered` (each outcome by what
+  was kept), and six lemmas: `lemma_ks42_cases` in values;
+  `lemma_ks42_one_fetch_at_a_time_and_what_its_end_leaves` and
+  `lemma_ks42_a_request_by_hand_takes_no_rest_away`, relational;
+  `lemma_ks42_a_later_sight_fetches_only_from_a_rested_record`, over
+  KS-30; and `lemma_ks42_own_rows_rest_an_hour_after_not_in_backup` and
+  `lemma_ks42_no_own_row_asks_after_a_key_came`, over runs of any
+  length, which say two of D773's sentences as they stand there.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. They replace the plan of 2026-12-13 for KS-42. Misreadings, each
+  applied to the specification functions and the body together, with
+  what must reject it: (1) the rest ends only after more than an hour
+  (`<` for `<=` in `spec_rested`): the rule in literal terms and the
+  value at 3,605,000 ms; (2) the constant is a minute, or an hour in
+  seconds: the same clause, `lemma_ks42_cases` and the lemma over runs;
+  (3) after the hour only a first sight asks: the rule, the value of a
+  later sight,
+  `lemma_ks42_a_later_sight_fetches_only_from_a_rested_record`; (4) a
+  first sight asks within the hour, as before D773: the rule, the value
+  at 3,604,999 ms, the lemma over runs; (5) the rest holds for `Failed`
+  or `NoBackup` too: the rule and the values; (6) a later sight asks
+  after `Failed` or `NoBackup`: the clause on later sights; (7) a time
+  before the answer's ends the rest (a difference taken without its
+  sign): the rule, "never at or before the answer", the value at 4,999
+  ms; (8) the request by hand waits for the hour, or goes out only under
+  a plan with the own-row fetch: the clause on it, the values, KS-25's;
+  (9) it does not go out after a key: the same; (10) it goes out while a
+  fetch is out: "one fetch at a time"; (11) it goes out for a row
+  refused for sender trust: the clause on reasons and the value; (12) a
+  pooled attempt counts as a request: KS-25's clauses and the values;
+  (13) a request by hand that fails is recorded as `Failed` whatever was
+  kept, so that a new row asks within the hour: the clause of `answered`
+  on what was kept, `lemma_ks42_a_request_by_hand_takes_no_rest_away`,
+  the lemma over runs; (14) a "no key" by hand after a key had come
+  starts an hour: the clause on a kept key and
+  `lemma_ks42_no_own_row_asks_after_a_key_came`; (15) an answer kept is
+  given the time of the failure: the clause that names `at_ms`, the
+  value; (16) an own row's fetch does not keep the "no key", so that a
+  failure after the hour ends the asking for every row seen: the clause
+  on what the record keeps, the values after the failure and "as before
+  it"; (17) the hour counts from when the request went out: the clause
+  on `NotInBackup` of `answered` (no time of the request is in the
+  record). Slips, the body alone: (18) `now_ms - at_ms` without the
+  comparison before it: an underflow; (19) `at_ms + BACKUP_REST_MS`: an
+  overflow; (20) `answered` records the outcome whatever the record:
+  `!(self is InFlight) ==> after == self`; (21) `row_seen` returns
+  `fetch` and leaves the record; (22) it drops `kept` for a request by
+  hand; (23) `Failed` and `NoBackup` exchanged in `answered`; (24) the
+  first sight is asked for a request by hand; (25)
+  `backup_fetch_allowed` false for `ByHand`, its stub.
+
+- **Second check**: partial. `kyubi-matrix`'s `tests/backup_refetch.rs`,
+  by neither Verus role, states the rule from before D773 and does not
+  build against the new signatures; the row "Key-pool policy" of
+  verification.md's *Property tests in the shell* says so, and a
+  `TODO.md` item holds its rewrite, for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D773, D391, D46, D11
+  and Q308, against the asker, `Fetches`, `sight`, `held_answer` and
+  `send_opened` in `kyubi-matrix/src/key_pool.rs` and against
+  `Forward::run`, which says what a report is. Two sentences of D773
+  need more of the record than the time of the "no key" its task named:
+  that no row asks within the hour, and none after a key, also when the
+  user asks in between and that request fails. So `InFlight` keeps the
+  earlier answer (reading 14). The stubs, which refuse, change nothing
+  or leave the record, fail the contracts of all three functions. The
+  verus-auditor audited it on the same day (D89), before the proof:
+  nothing in it broke D773, and its findings were settled before the
+  prover began. An own row's fetch now keeps the "no key" too, so that
+  one failed request after the hour does not end the asking for every
+  message seen (reading 13, which first said the opposite); the shell
+  gives a request by hand a reason where the own client's answer is not
+  known; D773 and Q308 name the re-report as a sight; and a walk no
+  longer says that scrolling reports a message. The component is on the
+  high-stakes list; the owner has not read the clauses, which the
+  specifier's report quotes.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the three bodies and the proofs of the two lemmas
+  over runs, the prover's; the shell's part, which section 3 lists; and
+  that a report is a message shown (reading 17).
+
+- **Notes**: the frozen spec fails the gate on purpose, with five
+  errors: `backup_fetch_allowed`, `row_seen`, `answered` and the two
+  lemmas over runs. The other four KS-42 lemmas and KS-25's are proved
+  as they stand. The specification is known to be provable: with trial
+  bodies every contract passed, and the lemmas over runs went through at
+  the first attempt with one private recursive lemma each, over
+  `spec_session_after(steps.take(n))` for `i < n`. For the rest, that
+  the record is `KeyReturned`, `NotInBackup` with a time not before step
+  `i`'s, or `InFlight` keeping one of the two, or that step `n - 1` is
+  an hour after step `i`; for the key, that it is `KeyReturned` or
+  `InFlight` keeping `KeyReturned`. Each unfolds with
+  `steps.take(n).drop_last() =~= steps.take(n - 1)`. With the trial
+  helpers in the module `lemma_ks30_cases`, which is unchanged, was no
+  longer proved: it leans on the solver to unfold `seen_after` twice.
+  `reveal_with_fuel(seen_after, 3);` in its body settles it, and the
+  module then gave 190 verified and 0 errors. The frozen tree proves it
+  without.

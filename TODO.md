@@ -1790,6 +1790,33 @@ What M6 built is under Done. What is left of the rules in
       2026-12-19), and it steps as reading 41 says, but not after an
       answer. No caller is planned in this milestone.
 
+- [ ] **Ask the backup again after an hour, or when the user asks**
+  ([D773](docs/architecture.md#decision-records); KS-25 and KS-42 in
+  [verification.md](docs/verification.md#3-key-pool-policy)). Problem:
+  under `encryption.backup_download = once-and-per-message` each new
+  message of a session the backup lacks asks the homeserver again, and a
+  message has one turn a run. The specification is frozen (2026-12-26,
+  ledger entry "Key-pool policy (the hour's rest and the request by
+  hand), not verified"). Left:
+  - the bodies and the proofs;
+  - the shell, `Fetches` and `sight` in `kyubi-matrix/src/key_pool.rs`:
+    the steady clock, a later sight of a row held asked with the reason
+    the client already holds, and the named action for the request by
+    hand with its four answers and "no key would help" (D25), as "For
+    KS-42" in section 3 says;
+  - the independent test, `kyubi-matrix`'s `tests/backup_refetch.rs`,
+    written anew from D773 and the prose of section 3 by neither Verus
+    role and by an agent that has not read the specification functions
+    (D77): runs of sights, requests by hand and ends at times around the
+    hour, under both settings, against a reference that looks back over
+    what happened; and `key_pool/fetch_tests.rs`, which calls the old
+    signatures;
+  - the documents that say what the shell does: accounts-and-crypto.md
+    ("Backups and their download") and privacy-and-security.md (row 1 of
+    the egress inventory, and "one fetch for each undecryptable row").
+
+  Done when each is built and the documents say so.
+
 - [ ] The key pool passes the account's own answer (K-2, K-3; KS-30, KS-32,
   KS-33, KS-37 and KS-43 to KS-45). Proved, wired and reviewed on
   2026-12-19. Left, in `kyubi-matrix`:

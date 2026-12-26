@@ -2717,6 +2717,19 @@ document in brackets at the end of an entry is the one that raised it.
   ([D391](architecture.md#decision-records)). There is no delay before
   the first fetch.
 
+  *Amended by recommendation, 2026-12-26, open to change*
+  ([D773](architecture.md#decision-records)): (3) once the backup has
+  answered that it has no key, the session is not asked for again for an
+  hour, and then at the next sight of any of its rows; (6) a named
+  action asks for a message's key by hand, under either value of the
+  setting. The rest stands. KS-42 is specified again for it, with
+  readings 13 to 18 of its section; the ones to look at: (13) when the
+  one request after the hour fails, the next report of a message tries
+  again, and (17) "shown" is what an open timeline reports, so after the
+  hour a change of a message's row, such as another member's read
+  receipt, can ask too, and so can another account of the profile that
+  starts, which has the open timelines report their messages again.
+
 - **Q310. An onion homeserver written with a trailing dot: refuse it,
   strip the dot, or refuse it under `tor-external` alone?** NP-1 and the
   hop rules EG-16 and EG-25 read `http://name.onion.` as an onion host,
