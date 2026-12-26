@@ -686,6 +686,7 @@ The composer has commands of its own, and a feature module adds more
 | `/me`, `/notice` | send the message as an emote or a notice | |
 | `/plain`, `/markdown` | send it as typed or as Markdown, whatever `composer.markdown` says | |
 | `/spoiler` | hide the message until it is clicked | `-r`, `--reason` |
+| `/paste` | send the text behind it as a file, or the clipboard's once it was looked at ([Long messages](ui-and-keyboard.md#long-messages)) | `-a`, `--as` (`md`, `txt` or another extension), `-c`, `--caption` |
 | `/shrug`, `/tableflip`, `/unflip`, `/lenny` | put the face behind the message, or send it alone | |
 | `/join` | join rooms by address, and open the room where there is one | `-r`, `--reason`, `--via` (a server that knows the room, for a room ID), `-n`, `--dry-run`, `-y`, `--yes` |
 | `/leave`, `/part` | leave this room, or the rooms named | `-r`, `--reason`, `-n`, `--dry-run` |

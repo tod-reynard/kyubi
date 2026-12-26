@@ -340,6 +340,43 @@ pub enum FileKind {
     Text,
 }
 
+/// LM-7. The greatest content of an encrypted event: 65,536 bytes less 4,096
+/// for the server's part and 1,024 for the envelope hold the base64 of 45,312
+/// bytes, of which 512 are not the content's.
+const ENCRYPTED_CONTENT: usize = 44_800;
+
+/// LM-7. The greatest content of an event in clear: 65,536 bytes less 4,096 for
+/// the server's part.
+const CLEAR_CONTENT: usize = 61_440;
+
+/// LM-1. Whether a count is past a limit, 0 being none.
+fn over(count: u64, limit: u64) -> (r: bool)
+    ensures
+        r == spec_over(count, limit),
+{
+    limit != 0 && count > limit
+}
+
+/// LM-1. Whether a draft is past the comfort limit.
+fn past(draft: Draft, limits: Limits) -> (r: bool)
+    ensures
+        r == spec_past(draft, limits),
+{
+    over(draft.chars, limits.chars) || over(draft.lines, limits.lines)
+}
+
+/// LM-2 and LM-5. What becomes of a draft that is to go as a message.
+fn as_message(draft: Draft) -> (r: Step)
+    ensures
+        r == spec_as_message(draft),
+{
+    if draft.fits {
+        Step::Message
+    } else {
+        Step::Ask { message: false }
+    }
+}
+
 /// Says what becomes of a message that is about to be sent. After a question it
 /// is asked again only for an answer that sends, [`Choice::File`] or
 /// [`Choice::Message`].
@@ -373,8 +410,25 @@ pub fn step(draft: Draft, limits: Limits, read: ModeRead, choice: Choice) -> (r:
         // LM-6. A question offers the message exactly where it can be sent.
         r matches Step::Ask { message } ==> message == draft.fits,
 {
-    let _ = (draft, limits, read, choice);
-    Step::Ask { message: false }
+    match choice {
+        Choice::File => Step::File,
+        Choice::Message => as_message(draft),
+        Choice::Unsaid => if draft.fits && !past(draft, limits) {
+            Step::Message
+        } else {
+            match read {
+                ModeRead::Value(LongMode::Automatic) => if draft.loses {
+                    Step::Ask { message: draft.fits }
+                } else {
+                    Step::File
+                },
+                ModeRead::Value(LongMode::Off) => as_message(draft),
+                ModeRead::Value(LongMode::Ask) | ModeRead::Failed => Step::Ask {
+                    message: draft.fits,
+                },
+            }
+        },
+    }
 }
 
 /// Says whether an event with a content of `content` bytes, as JSON, stays
@@ -394,8 +448,10 @@ pub fn event_fits(content: usize, encryption: Encryption) -> (r: bool)
         // LM-7. Not known is no less than encrypted.
         encryption is Unknown ==> r == (content <= 44800),
 {
-    let _ = (content, encryption);
-    false
+    match encryption {
+        Encryption::Encrypted | Encryption::Unknown => content <= ENCRYPTED_CONTENT,
+        Encryption::Clear => content <= CLEAR_CONTENT,
+    }
 }
 
 /// Says where a remembered choice is written, by where the value in force comes
@@ -417,8 +473,12 @@ pub fn keep_in(decides: Decides) -> (r: Option<KeepIn>)
         r == Some(KeepIn::Room) <==> decides is Narrower,
         r is None <==> decides is Stronger,
 {
-    let _ = decides;
-    None
+    match decides {
+        Decides::Default | Decides::Application | Decides::Profile => Some(KeepIn::Profile),
+        Decides::Account => Some(KeepIn::Account),
+        Decides::Narrower => Some(KeepIn::Room),
+        Decides::Stronger => None,
+    }
 }
 
 /// Says what "Remember my choice" writes for an answer of the question, or
@@ -435,8 +495,11 @@ pub fn kept(answer: Choice, message_possible: bool) -> (r: Option<Kept>)
         r == Some(Kept::Automatic) <==> answer is File,
         r == Some(Kept::Off) <==> answer is Message && message_possible,
 {
-    let _ = (answer, message_possible);
-    None
+    match answer {
+        Choice::File => Some(Kept::Automatic),
+        Choice::Message if message_possible => Some(Kept::Off),
+        Choice::Message | Choice::Unsaid => None,
+    }
 }
 
 /// Says which kind of file a long message goes as. `read_as_markdown` says
@@ -452,8 +515,11 @@ pub fn file_kind(read_as_markdown: bool, setting: FileKind) -> (r: FileKind)
         // LM-10. The same from the answer's side.
         r is Markdown <==> read_as_markdown && setting is Markdown,
 {
-    let _ = (read_as_markdown, setting);
-    FileKind::Text
+    if read_as_markdown {
+        setting
+    } else {
+        FileKind::Text
+    }
 }
 
 /// Says which kind of file `/paste --as` makes, by the extension it was given,
@@ -467,8 +533,11 @@ pub fn kind_of(ext: &[char]) -> (r: FileKind)
         // LM-10. The two letters, by their codes.
         r is Markdown <==> ext@.len() == 2 && ext@[0] as u32 == 0x6D && ext@[1] as u32 == 0x64,
 {
-    let _ = ext;
-    FileKind::Text
+    if ext.len() == 2 && ext[0] == 'm' && ext[1] == 'd' {
+        FileKind::Markdown
+    } else {
+        FileKind::Text
+    }
 }
 
 /// Says whether `/paste --as` takes this extension, given without its dot.
@@ -485,8 +554,22 @@ pub fn extension_ok(ext: &[char]) -> (r: bool)
                 c < 0x30 || 0x39 < c < 0x61 || 0x7A < c
             },
 {
-    let _ = ext;
-    false
+    if ext.is_empty() || ext.len() > 8 {
+        return false;
+    }
+    let mut i = 0;
+    while i < ext.len()
+        invariant
+            i <= ext@.len(),
+            forall|j: int| 0 <= j < i ==> spec_ext_char(#[trigger] ext@[j]),
+        decreases ext@.len() - i,
+    {
+        if !matches!(ext[i], 'a'..='z' | '0'..='9') {
+            return false;
+        }
+        i += 1;
+    }
+    true
 }
 
 /// Says how many characters of `line`, the first line of a text, its caption
@@ -526,8 +609,61 @@ pub fn caption_end(line: &[char], most: usize, hides: bool) -> (end: usize)
                 &&& !vstd::std_specs::char::is_white_space(line@[end - 1])
             },
 {
-    let _ = (line, most, hides);
-    0
+    if hides {
+        return 0;
+    }
+    if line.len() <= most {
+        return line.len();
+    }
+    proof {
+        lemma_the_cut_is_the_last_end(line@, most as int, most as int);
+    }
+    let mut at = most;
+    while at > 0 && at >= most - at
+        invariant
+            !hides,
+            at <= most < line@.len(),
+            spec_cut_back(line@, most as int, at as int) == spec_cut_back(
+                line@,
+                most as int,
+                most as int,
+            ),
+        decreases at,
+    {
+        if line[at].is_whitespace() && !line[at - 1].is_whitespace() {
+            proof {
+                lemma_the_cut_is_the_last_end(line@, most as int, most as int);
+            }
+            return at;
+        }
+        at -= 1;
+    }
+    most
+}
+
+/// LM-12. What [`spec_cut_back`] finds from `at`: a cut that leaves at least
+/// half of `most`, the end of a word where it is before `most`, and the last
+/// one of those up to `at`.
+proof fn lemma_the_cut_is_the_last_end(line: Seq<char>, most: int, at: int)
+    requires
+        0 <= at <= most < line.len(),
+    ensures
+        ({
+            let end = spec_cut_back(line, most, at);
+            &&& 0 <= end <= most
+            &&& most <= 2 * end
+            &&& end < most ==> spec_word_end(line, end)
+            &&& forall|k: int|
+                0 < k <= at && most <= 2 * k && vstd::std_specs::char::is_white_space(
+                    #[trigger] line[k],
+                ) && !vstd::std_specs::char::is_white_space(line[k - 1]) ==> k <= end
+                    && spec_word_end(line, end)
+        }),
+    decreases at,
+{
+    if at > 0 && 2 * at >= most && !spec_word_end(line, at) {
+        lemma_the_cut_is_the_last_end(line, most, at - 1);
+    }
 }
 
 /// LM-1 to LM-5, in values, with D670's limits of 4,000 characters and 100

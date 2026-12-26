@@ -5808,6 +5808,25 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): neither, for now.
 
+- **Q960. Remembering a choice about long messages where something wins
+  over the room.** (Raised 2026-12-23 by the specification of component
+  135.) A choice remembered from the question of
+  [D670](architecture.md#decision-records) is written where the value
+  that holds now comes from, and at the narrowest into the room's plain
+  value. In the [layer order](configuration.md#layer-order) three things
+  still win over that: a condition block of the room's own table, the
+  session, and a policy file. Written there, the choice would change
+  nothing and the next long message would ask again. And where the
+  setting could not be read, nobody knows which scope decides. Built so,
+  as D670 proposes, and changed if answered otherwise: (a) the question
+  has no *Remember my choice* in these cases; the core's `keep_in` says
+  so (`Decides::Stronger`). Or: (b) it is offered, and written into the
+  room all the same. Recommended: (a), since a promise that does nothing
+  is worse than none. [verification.md §135]
+
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a), as built.
+
 - **Q880. When has an `on-demand` account been left?** (Raised
   2026-12-23 with component 146.) D595 pauses it so many minutes after
   the user last turned to it, and not while one of its panels has the
@@ -5829,22 +5848,6 @@ document in brackets at the end of an entry is the one that raised it.
   out as always. Recommended: as specified. [verification.md, 146]
   *Answered 2026-12-23 as recommended (proposed), in
   [D596](architecture.md#decision-records).*
-
-- **Q960. Remembering a choice about long messages where something wins
-  over the room.** (Raised 2026-12-23 by the specification of component
-  135.) A choice remembered from the question of
-  [D670](architecture.md#decision-records) is written where the value
-  that holds now comes from, and at the narrowest into the room's plain
-  value. In the [layer order](configuration.md#layer-order) three things
-  still win over that: a condition block of the room's own table, the
-  session, and a policy file. Written there, the choice would change
-  nothing and the next long message would ask again. And where the
-  setting could not be read, nobody knows which scope decides. Built so,
-  as D670 proposes, and changed if answered otherwise: (a) the question
-  has no *Remember my choice* in these cases; the core's `keep_in` says
-  so (`Decides::Stronger`). Or: (b) it is offered, and written into the
-  room all the same. Recommended: (a), since a promise that does nothing
-  is worse than none. [verification.md §135]
 
 ## Settled by a test or prototype
 

@@ -66,6 +66,7 @@ impl Account {
                     space: false,
                     upgraded: false,
                     encrypted: true,
+                    clear: false,
                     may_send_message: true,
                     may_send_encrypted: true,
                     may_notify: true,
@@ -422,6 +423,25 @@ fn a_message_goes_to_the_ticked_rooms_of_two_accounts(cx: &mut TestAppContext) {
     home.two.end(home.cx, true);
     assert_eq!(home.snap(), None);
     assert_eq!(home.status().as_deref(), Some("Sent to 3 rooms"));
+}
+
+/// A text that does not fit into one message goes to no room, and the
+/// picker says what does: a file.
+#[gpui::test]
+fn a_text_too_long_for_one_message_goes_nowhere(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    // Each quote takes two bytes in an event.
+    let text = "\"".repeat(25_000);
+    home.begin(&text, None);
+    home.keys("secondary-enter");
+    assert_eq!(home.stage(), Some("picking"));
+    let note = home.note().expect("it says why");
+    assert!(
+        note.contains("too long") && note.contains("as a file"),
+        "{note}"
+    );
+    assert_eq!(home.one.out(), Vec::<String>::new());
+    assert_eq!(home.draft(), text);
 }
 
 /// A message with a mention and a custom emoji, broadcast from the composer:

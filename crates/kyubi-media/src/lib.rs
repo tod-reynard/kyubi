@@ -81,7 +81,7 @@ pub use avatar::avatar_png;
 pub use decode::{EncodeTarget, ImageFormat, OutputFormat, dimensions, encode, prepare};
 pub use ffmpeg::Ffmpeg;
 pub use inventory::inventory;
-pub use item::{Done, Prepared};
+pub use item::{Done, Prepared, TextType};
 pub use process::{Examined, Outcome, Settings, examine, process};
 pub use sniff::{mime_type, sniff};
 pub use traces::{Trace, Traces, traces};

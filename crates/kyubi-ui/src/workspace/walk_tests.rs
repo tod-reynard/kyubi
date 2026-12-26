@@ -74,6 +74,7 @@ use proptest::prelude::*;
 use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state_machine};
 
 use super::drag_tests::entry;
+use super::session_file::WindowsFile;
 use super::session_plan::Saving;
 use super::view_tests::{message_row, model};
 use super::{PanelKind, Workspace, contract_tests, node_name, region_name};
@@ -1218,7 +1219,35 @@ impl Running {
 
     /// Saves the workspace, restores the save and saves again: the two
     /// saves are the same.
+    ///
+    /// A message's own panel and its source name a row, which only this run
+    /// knows, and a restore leaves them out (D268). With one of them open,
+    /// what the restore gave is compared.
     fn round_trip(&mut self) {
+        let left_out = self.workspace.clone().update(&mut self.cx, |ws, _| {
+            ws.layout.panels().into_iter().any(|p| {
+                matches!(
+                    ws.panel_kind(p),
+                    PanelKind::Event(..) | PanelKind::Source(..)
+                )
+            })
+        });
+        if left_out {
+            let _without_them = self.save_and_restore();
+        }
+        let Some((first, second)) = self.save_and_restore() else {
+            return;
+        };
+        if first != second {
+            self.fail(&format!(
+                "save, restore, save gives another file:\nfirst:  {first:?}\nsecond: {second:?}"
+            ));
+        }
+    }
+
+    /// What the workspace saves, and what it saves once that is restored.
+    /// `None` where it saves nothing.
+    fn save_and_restore(&mut self) -> Option<(WindowsFile, WindowsFile)> {
         let workspace = self.workspace.clone();
         let first = workspace.update(&mut self.cx, |ws, _| {
             for a in 0..ws.accounts.len() {
@@ -1247,12 +1276,8 @@ impl Running {
             }
             ws.session_file()
         });
-        let Some((first, _, _)) = first else {
-            return;
-        };
-        let Some(window) = first.windows.first().cloned() else {
-            return;
-        };
+        let (first, _, _) = first?;
+        let window = first.windows.first().cloned()?;
         workspace.update_in(&mut self.cx, |ws, window_, cx| {
             let _restored = ws.restore_window(&window, window_, cx);
             for ask in ws.find_asks() {
@@ -1290,11 +1315,7 @@ impl Running {
         let Some((second, _, _)) = second else {
             self.fail("the restored workspace does not save");
         };
-        if first != second {
-            self.fail(&format!(
-                "save, restore, save gives another file:\nfirst:  {first:?}\nsecond: {second:?}"
-            ));
-        }
+        Some((first, second))
     }
 }
 

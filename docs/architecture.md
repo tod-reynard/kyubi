@@ -12673,16 +12673,18 @@ in the queue all the same, and the server refused it there.
   it keeps every message.
 - **Nothing gets lost around it.** The file answers the message the text
   would have answered and goes into the same thread. Its caption is the
-  beginning of the first line, at most 100 characters, and the people
-  mentioned after that; `m.mentions` names everyone the text mentions,
-  so they are notified as by a message. The caption of a text that hides
-  something is left out.
+  beginning of the first line, without the marks of a heading, at most
+  100 characters, and the people mentioned after that; `m.mentions`
+  names everyone the text mentions, so they are notified as by a
+  message. The caption of a text that hides something is left out, but
+  for the reason a `/spoiler` gives, which is there to be read first.
 - **`/paste [--as <extension>] [--caption <text>] [text]`** sends a file
   whatever the setting and the length. `--as` takes `md`, `txt` or any
   other extension of up to 8 letters and digits, such as `rs` or `log`;
   anything but `md` is declared `text/plain`. Without text it puts the
   clipboard's behind the command, through the same check as every paste
-  (D351), so that it is seen before it is sent (**proposed**).
+  (D351), so that it is seen before it is sent (**proposed**). Where the
+  composer holds a draft or an edit, it is refused.
 - **Editing.** An edit stays a message, whatever its length, since an
   edit cannot turn a message into a file. An edit carries its content
   twice; one past the hard limit is refused with that reason, and the

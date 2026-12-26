@@ -29,6 +29,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::actor::{AccountEvent, SendError};
 use super::held::drop_edits;
+use super::long_messages::{self, TooLarge};
 use super::mentions::{self, DraftText, SentAs};
 use super::rows::{RoomKey, RowKey, SendFailure};
 use super::send_as::{Message, SendAs, Target, content};
@@ -351,6 +352,10 @@ pub(crate) async fn edit(
             formatted(before.msgtype()),
             &message.text.body,
         );
+    }
+    // The server refuses an event past Matrix's limit (D670).
+    if !long_messages::edit_fits(timeline.room(), &message) {
+        return Err(SendError::TooLarge(TooLarge::Edit));
     }
     let content = replaces
         .content(message)
