@@ -3634,6 +3634,14 @@ expression: schema
             },
             "default": []
           },
+          "drawings": {
+            "description": "How each drawing in the body's text is shown, in document order (D932,\nprotocol 80): `loading`, `shown`, `code` where the reader asked for\nit, `held` until `timeline::ToggleDrawing` asks for it, `failed`, or\n`masked` in a masked spoiler. One in a closed `details` is left out.\nIt is `kyubi.panel.<view>.<p>.row.<k>.drawing.<n>`, and the control\nunder it `….drawing.<n>.code`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
           "quote": {
             "description": "What the quote over a reply shows of the message it answers (D691):\n`loading`, `own`, `pooled`, `undecryptable`, `deleted`, `ignored`,\n`refused`, or `failed` until `timeline::LoadReplied` asks again; none\nfor a row that is no reply.",
             "type": [

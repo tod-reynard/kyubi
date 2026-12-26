@@ -77,6 +77,13 @@ impl MediaGate {
         self.acct
     }
 
+    /// Whether a drawing in a message's own text is drawn under `rules`: the
+    /// core's answer for a file of the account's own server, since no server
+    /// is asked for it (D932). `clicked` says that the user asked for it.
+    pub(super) fn allows_drawing(rules: &Rules, clicked: bool) -> bool {
+        media_loads(&item(rules, MediaKind::Media, true, clicked))
+    }
+
     /// Whether the `kind` of item at `uri` loads under `rules`: the core's
     /// answer. `clicked` says that the user asked for this item.
     pub(super) fn allows(
@@ -90,17 +97,8 @@ impl MediaGate {
             .client
             .user_id()
             .map_or_default(|user| user.server_name().as_bytes().to_vec());
-        media_loads(&MediaItem {
-            autoload: copied(&rules.autoload),
-            previews: rules.previews,
-            invite_avatars: rules.invite_avatars,
-            join_rule: rules.join_rule,
-            membership: rules.membership,
-            kind,
-            own_server: own_media_server(item_server(uri), &own_server),
-            other_servers: copied(&rules.other_servers),
-            clicked,
-        })
+        let own_server = own_media_server(item_server(uri), &own_server);
+        media_loads(&item(rules, kind, own_server, clicked))
     }
 
     /// The rules of `room`, or of the account's own avatar; `None` for a
@@ -193,6 +191,21 @@ impl MediaGate {
         };
         let [name, unstable] = PREVIEW_CONFIG;
         (read(name).await, read(unstable).await)
+    }
+}
+
+/// The core's form of an item under `rules`.
+fn item(rules: &Rules, kind: MediaKind, own_server: bool, clicked: bool) -> MediaItem {
+    MediaItem {
+        autoload: copied(&rules.autoload),
+        previews: rules.previews,
+        invite_avatars: rules.invite_avatars,
+        join_rule: rules.join_rule,
+        membership: rules.membership,
+        kind,
+        own_server,
+        other_servers: copied(&rules.other_servers),
+        clicked,
     }
 }
 

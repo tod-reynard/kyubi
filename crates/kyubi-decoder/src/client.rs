@@ -23,12 +23,19 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak, mpsc};
 use std::time::{Duration, Instant};
 
 use image::RgbaImage;
+#[cfg(feature = "in-process")]
+use kyubi_core::decoding::drawing::MOST_DRAWING_BYTES;
+use kyubi_core::decoding::drawing::request_drawing;
 use kyubi_core::decoding::{
-    Again, DecodePermit, MOST_IN_HAND, NextStep, ProcessReport, Request, Starts, Unanswered, Unfit,
+    DecodePermit, MOST_IN_HAND, NextStep, ProcessReport, Request, Starts, Unanswered, Unfit,
     after_unanswered, request, request_again, started, wait_ms,
 };
 use kyubi_platform::{Confined, spawn_confined};
 
+use crate::drawing::Drawing;
+use crate::theme::Palette;
+#[cfg(feature = "in-process")]
+use crate::wire::Says;
 use crate::wire::{Head, Hello, Kind, Question, Wanted, read_file, read_pixels};
 use crate::{MEMORY, log_events};
 
@@ -42,8 +49,8 @@ const READY_FOR: Duration = Duration::from_secs(20);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum NotDecoded {
     /// The file is no picture kyubi shows, or no font it can clean: it was
-    /// refused, or ended its
-    /// process or kept it too long twice. Asking again gives the same.
+    /// refused, or ended its process or kept it too long, a drawing once and
+    /// any other twice. Asking again gives the same.
     #[error("the file is not one kyubi can show or use")]
     Refused,
     /// No decoding process starts now. Asking later may work.
@@ -56,7 +63,7 @@ pub enum NotDecoded {
 pub struct Program {
     path: PathBuf,
     args: Vec<OsString>,
-    /// Instead of [`Kind::limit`].
+    /// Instead of [`Kind::limit`] and a drawing's own.
     limit: Option<Duration>,
 }
 
@@ -166,7 +173,31 @@ impl Decoder {
             Way::Absent => Err(NotDecoded::Unavailable),
             Way::Processes(shared) => shared.answer(Wanted::Picture(kind, side), bytes, picture),
             #[cfg(feature = "in-process")]
-            Way::InProcess => crate::decode(kind, side, bytes).ok_or(NotDecoded::Refused),
+            Way::InProcess => {
+                in_this_process(Wanted::Picture(kind, side), bytes).map(|drawn| drawn.image)
+            }
+        }
+    }
+
+    /// The SVG in `bytes`, drawn with `side` pixels on its longer side (D931),
+    /// and in the colours of `palette` where it asks for the reader's (D933).
+    /// Blocks until it is there. A file that ends its process, or takes
+    /// longer than the core gives it, is not tried again.
+    ///
+    /// # Errors
+    ///
+    /// [`NotDecoded`].
+    pub fn drawing(
+        &self,
+        side: u32,
+        palette: Palette,
+        bytes: &[u8],
+    ) -> Result<Drawing, NotDecoded> {
+        match &self.way {
+            Way::Absent => Err(NotDecoded::Unavailable),
+            Way::Processes(shared) => shared.drawing(side, palette, bytes),
+            #[cfg(feature = "in-process")]
+            Way::InProcess => in_this_process(Wanted::Drawing(side, palette), bytes),
         }
     }
 
@@ -202,9 +233,12 @@ fn picture(
     head: Head,
 ) -> io::Result<Option<RgbaImage>> {
     match head {
-        Head::Picture(width, height) => read_pixels(output, request, width, height).map(Some),
+        Head::Picture(width, height) => {
+            let fits = request.answer_bytes(width, height);
+            read_pixels(output, fits, width, height).map(Some)
+        }
         Head::Refused => Ok(None),
-        Head::File(_) => Err(io::ErrorKind::InvalidData.into()),
+        Head::Drawing(..) | Head::File(_) => Err(io::ErrorKind::InvalidData.into()),
     }
 }
 
@@ -225,8 +259,27 @@ fn font(
             Ok(clean.then_some(font))
         }
         Head::Refused => Ok(None),
-        Head::Picture(..) => Err(io::ErrorKind::InvalidData.into()),
+        Head::Picture(..) | Head::Drawing(..) => Err(io::ErrorKind::InvalidData.into()),
     }
+}
+
+/// What a decoding process would draw or decode, without one.
+#[cfg(feature = "in-process")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "only tests that are not about the decoding process ask for it"
+)]
+fn in_this_process(wanted: Wanted, bytes: &[u8]) -> Result<Drawing, NotDecoded> {
+    match wanted {
+        Wanted::Picture(kind, side) => crate::decode(kind, side, bytes).map(|image| Drawing {
+            image,
+            says: Says::default(),
+        }),
+        Wanted::Drawing(..) if bytes.len() as u64 > MOST_DRAWING_BYTES => None,
+        Wanted::Font(_) => None,
+        Wanted::Drawing(side, palette) => crate::draw(side, &palette, bytes),
+    }
+    .ok_or(NotDecoded::Refused)
 }
 
 struct Shared {
@@ -333,7 +386,7 @@ impl Shared {
     }
 
     /// What `read` makes of a process's answer to `wanted` of the file
-    /// `bytes`.
+    /// `bytes`, where that is a picture or a font.
     fn answer<T>(
         self: &Arc<Self>,
         wanted: Wanted,
@@ -341,16 +394,55 @@ impl Shared {
         read: impl Fn(&mut PipeReader, &Request, Head) -> io::Result<Option<T>>,
     ) -> Result<T, NotDecoded> {
         let _hand = self.hand();
+        let len = bytes.len() as u64;
+        let bound = wanted.bound().ok_or(NotDecoded::Refused)?;
+        let question = Question { wanted, bytes: len };
+        let limit = self.program.limit.unwrap_or_else(|| wanted.limit());
         let mut again = None;
         loop {
-            match self.ask(wanted, bytes, &read, again.take())? {
+            let Fit { permit, process } = self.fit()?;
+            let request = match again.take() {
+                Some(again) => request_again(permit, again),
+                None => request(permit, bound, len).ok_or(NotDecoded::Refused)?,
+            };
+            let read = |output: &mut PipeReader, head| read(output, &request, head);
+            match hand_over(process, question, bytes, limit, read, request.again())? {
                 Ok(answer) => return Ok(answer),
-                Err((why, request)) => match after_unanswered(why, request) {
+                Err(why) => match after_unanswered(why, request) {
                     NextStep::AskAgain(asks) => again = Some(asks),
                     NextStep::GiveUp => return Err(NotDecoded::Refused),
                 },
             }
         }
+    }
+
+    fn drawing(
+        self: &Arc<Self>,
+        side: u32,
+        palette: Palette,
+        bytes: &[u8],
+    ) -> Result<Drawing, NotDecoded> {
+        let _hand = self.hand();
+        let len = bytes.len() as u64;
+        let question = Question {
+            wanted: Wanted::Drawing(side, palette),
+            bytes: len,
+        };
+        let Fit { permit, process } = self.fit()?;
+        let request = request_drawing(permit, side, len).ok_or(NotDecoded::Refused)?;
+        let own = Duration::from_millis(request.limit_ms());
+        let limit = self.program.limit.unwrap_or(own);
+        let read = |output: &mut PipeReader, head| match head {
+            Head::Drawing(width, height, says) => {
+                let fits = request.answer_bytes(width, height);
+                let image = read_pixels(output, fits, width, height)?;
+                Ok(Some(Drawing { image, says }))
+            }
+            Head::Refused => Ok(None),
+            Head::Picture(..) | Head::File(_) => Err(io::ErrorKind::InvalidData.into()),
+        };
+        // The core has no second request for a drawing (DS-4).
+        hand_over(process, question, bytes, limit, read, false)?.map_err(|_why| NotDecoded::Refused)
     }
 
     /// Waits until fewer files are handed over than may be at once.
@@ -361,57 +453,6 @@ impl Shared {
             .unwrap_or_else(PoisonError::into_inner);
         *in_hand += 1;
         Hand(self)
-    }
-
-    /// Hands the file to a process that has seen none, and gives what comes
-    /// of it. The process ends either way.
-    fn ask<T>(
-        self: &Arc<Self>,
-        wanted: Wanted,
-        bytes: &[u8],
-        read: impl Fn(&mut PipeReader, &Request, Head) -> io::Result<Option<T>>,
-        again: Option<Again>,
-    ) -> Result<Result<T, (Unanswered, Request)>, NotDecoded> {
-        let Fit {
-            permit,
-            mut process,
-        } = self.fit()?;
-        let len = bytes.len() as u64;
-        let request = match again {
-            Some(again) => request_again(permit, again),
-            None => request(permit, wanted.bound(), len).ok_or(NotDecoded::Refused)?,
-        };
-        let question = Question { wanted, bytes: len };
-        let exchange = |input: &mut PipeWriter, output: &mut PipeReader| {
-            question.write(input)?;
-            input.write_all(bytes)?;
-            let head = Head::read(output)?;
-            read(output, &request, head)
-        };
-        // Kyubi's own lack of a thread or of memory says nothing of the
-        // file.
-        let (answer, late) = process
-            .within(
-                self.program.limit.unwrap_or_else(|| wanted.limit()),
-                exchange,
-            )
-            .map_err(|_no_watch| NotDecoded::Unavailable)?;
-        let (why, reason) = match answer {
-            Ok(Some(answer)) => return Ok(Ok(answer)),
-            Ok(None) => (Unanswered::Refused, None),
-            Err(e) if e.kind() == io::ErrorKind::OutOfMemory => {
-                return Err(NotDecoded::Unavailable);
-            }
-            Err(_) if late => (Unanswered::TookTooLong, Some("took_too_long")),
-            Err(e) if e.kind() == io::ErrorKind::InvalidData => {
-                (Unanswered::Ended, Some("bad_answer"))
-            }
-            Err(_) => (Unanswered::Ended, Some("ended")),
-        };
-        if let Some(reason) = reason {
-            tracing::warn!(name: log_events::DECODER_ENDED, reason, again = request.again());
-        }
-        Ok(Err((why, request)))
     }
 
     /// A process that waits ready, or a new one. Others are made ready for
@@ -474,6 +515,44 @@ impl Shared {
             .ok()
             .and_then(|_detached| taken.send(()).ok().map(|()| taken));
     }
+}
+
+/// Hands the file to a process that has seen none, and gives what comes of
+/// it: `read` makes that of the answer, or nothing where the file was refused.
+/// The process ends either way. `again` is whether the file was asked for
+/// before.
+fn hand_over<T>(
+    mut process: Process,
+    question: Question,
+    bytes: &[u8],
+    limit: Duration,
+    read: impl FnOnce(&mut PipeReader, Head) -> io::Result<Option<T>>,
+    again: bool,
+) -> Result<Result<T, Unanswered>, NotDecoded> {
+    let exchange = |input: &mut PipeWriter, output: &mut PipeReader| {
+        question.write(input)?;
+        input.write_all(bytes)?;
+        let head = Head::read(output)?;
+        read(output, head)
+    };
+    // Kyubi's own lack of a thread or of memory says nothing of the file.
+    let (answer, late) = process
+        .within(limit, exchange)
+        .map_err(|_no_watch| NotDecoded::Unavailable)?;
+    let (why, reason) = match answer {
+        Ok(Some(answer)) => return Ok(Ok(answer)),
+        Ok(None) => (Unanswered::Refused, None),
+        Err(e) if e.kind() == io::ErrorKind::OutOfMemory => {
+            return Err(NotDecoded::Unavailable);
+        }
+        Err(_) if late => (Unanswered::TookTooLong, Some("took_too_long")),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => (Unanswered::Ended, Some("bad_answer")),
+        Err(_) => (Unanswered::Ended, Some("ended")),
+    };
+    if let Some(reason) = reason {
+        tracing::warn!(name: log_events::DECODER_ENDED, reason, again);
+    }
+    Ok(Err(why))
 }
 
 /// Keeps processes ready until nobody has asked for a while.

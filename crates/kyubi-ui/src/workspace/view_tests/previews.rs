@@ -33,7 +33,7 @@ impl AccountHandle for Hearing {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        if let Command::LoadPreviews { wants } = command {
+        if let Command::LoadPreviews { wants, .. } = command {
             self.heard
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -61,6 +61,7 @@ fn image_row(key: u64) -> TimelineRow {
             bytes: Some(2_000_000),
             captioned: false,
             sticker: false,
+            drawing: false,
         });
     }
     row
