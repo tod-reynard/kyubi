@@ -132,7 +132,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
-| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
+| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, opening a text file in the user's editor (D532), `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
 | `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `kyubi-platform` (D639), `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
 | `wiremock` | lib, vendored, tests only | The mock HTTP server under matrix-sdk's `MatrixMockServer`, MIT or Apache-2.0, changed so that its drop cannot hang a test (D337) | tokio, hyper |
@@ -11352,6 +11352,100 @@ button then leads back to the reply.
 Reason: a room that opens in the middle of its messages needs a short
 way to their end, and a jump that cannot be undone is one people learn
 not to make.
+
+### D530. A condition block may ask for the operating system (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for one configuration that works on every
+computer, whatever its system.
+[Condition blocks](configuration.md#condition-blocks) gain three
+conditions, `[os=linux]`, `[os=macos]` and `[os=windows]`.
+
+- **What holds.** Exactly the one that names the system kyubi runs on,
+  in every lookup, with a room or without one. FreeBSD counts as Linux,
+  as GPUI has it. Two of them in one block never hold together, and the
+  file's diagnostics say so.
+- **What such a block may set.** A block that asks for the system alone
+  may set whatever the plain values around it may set, an
+  application-only setting such as `privacy.attachments.ffmpeg_path`
+  included, since no member of a room can make the condition hold. As
+  soon as a block also has a condition of a room or a panel, the old
+  rule stands and it holds only settings a room may set.
+- **Trust.** The condition is trusted. A block with an untrusted
+  condition beside it stays untrusted.
+- **Precedence** (**proposed**). As every block: over the plain values
+  of its own section and under the next scope, with ties broken by name.
+- **The editor writes where the value is** (**proposed**). Where a
+  file's own block for this system sets a setting, an edit or a reset of
+  that setting in that file goes to the block, since a plain value
+  beneath it would change nothing here. The other systems' values stay.
+- **Policy files** still hold plain values only.
+
+Reason: a file that a user keeps in a repository and shares between
+computers otherwise needs a copy for each system, only because a
+program's path or the zoom that suits its screens differs there.
+
+### D531. Your own keys are a list in one keymap file, and it is the same file on every system (accepted as a feature; the choices listed as proposed are proposed)
+
+The user keymap was designed as sections of a key context with a table
+of keys ([ui-and-keyboard.md](ui-and-keyboard.md#user-keymap-files)),
+and as a list of rules in
+[the keybindings plan](plans/keybindings-and-actions.md). On 2026-12-23
+the owner asked for it with the operating system in `when`. The list is
+built; the sections are dropped.
+
+- **One file,** `<config>/keymap.jsonc`, `.yaml` or `.toml`, for every
+  profile and account. An entry of its `bindings` has `keys` (one or a
+  list), `action` (a name, or `false` to take the keys away), and may
+  have `args` and `when`. Accounts, rooms and profiles have no keys of
+  their own ([Q366](open-questions.md#for-the-user), D840).
+- **`when` may ask for the system,** as `os=macos`, anywhere beside
+  other conditions, with `!`, `&&`, `||` and parentheses. The answer is
+  put in when the file is read, so it is the same at every depth of the
+  focus; GPUI would find it only on an element that carries it. `=` and
+  `==` mean the same. A side of `>` that on some system holds by the
+  system alone is refused on all of them, since it is no place to be
+  inside of.
+- **`secondary-`** is Command on macOS and Ctrl elsewhere, as in the
+  built-in presets, so most entries need no condition.
+- **Every entry is checked on every system,** also one for another
+  system, so a mistake in it is seen where the file is written. An entry
+  with a mistake is left out and the rest applies.
+- **Order.** The file's entries come after the preset's and the
+  modules', in file order, so at one depth the later one wins.
+- **When it is read** (**proposed**). At the start and by
+  `keymap::Reload`. A file that stops parsing leaves the keys of its
+  last good read. `keymap::OpenFile` makes the file if there is none and
+  opens it in the user's editor.
+
+Reason: with a list, two keys for one action and one key with two
+conditions are each one entry, and `when` is the word VS Code's users
+know. The conditions of settings and of keys use the same names for the
+systems, so one word is learned once.
+
+### D532. New files are TOML, and Kyubi opens them in the user's own editor (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner said on 2026-12-23 that TOML was meant to be the default, that
+the schemas the files name were missing, and that the settings view
+should have a button that opens the file.
+
+- **TOML** is the format of every settings and keymap file kyubi makes,
+  and of `kyubi config defaults`. A file that exists stays as it is.
+- **`kyubi config convert`** writes a file in another format with its
+  comments, and never leaves two that count for one scope
+  ([configuration.md](configuration.md#another-format)). The old file is
+  kept beside it as `.bak` (**proposed**).
+- **The schemas are written at every start** where they differ, and a
+  start goes on without them.
+- **"Edit as text"** opens the file of all profiles or of a profile in
+  the program the system opens it with, else in the plain text editor,
+  else shows its folder
+  ([configuration.md](configuration.md#opening-the-files)). An account's
+  settings, a room's and a space's have none, since they say whom the
+  user talks to.
+
+Reason: TOML has comments, no commas to forget and one way to write a
+section. A text editor completes the keys and marks a mistake only where
+the schema is there.
 
 ### D540. The account manager has a page for each account (accepted as a feature; the choices listed as proposed are proposed)
 
