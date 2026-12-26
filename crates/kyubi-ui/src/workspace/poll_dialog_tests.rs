@@ -244,7 +244,7 @@ fn a_poll_is_written_with_the_mouse_alone(cx: &mut TestAppContext) {
         click(cx, &format!(".poll.answer_{field}"));
         write(cx, answer);
     }
-    assert!(sent(&created).is_empty());
+    assert_eq!(sent(&created), []);
     click(cx, ".poll.remove_2");
     write(cx, "!");
     assert!(!drawn(cx, ".poll.fewer"), "one answer to choose");
@@ -257,7 +257,7 @@ fn a_poll_is_written_with_the_mouse_alone(cx: &mut TestAppContext) {
     let beside = part(cx, panel, "count");
     cx.simulate_click(beside, Modifiers::default());
     write(cx, "?");
-    cx.update(|window, cx| window.blur(cx));
+    cx.update(gpui::Window::blur);
     cx.simulate_click(beside, Modifiers::default());
     write(cx, "?");
     click(cx, ".poll.more");
@@ -308,7 +308,7 @@ fn closing_keeps_the_draft_and_discard_does_not(cx: &mut TestAppContext) {
     );
     click(cx, ".poll.cancel");
     assert_eq!(kept(&workspace, cx), 0, "nothing was written");
-    assert!(sent(&created).is_empty());
+    assert_eq!(sent(&created), []);
 }
 
 /// An answer is taken out by `alt-x`, or by `backspace` once it is empty,
