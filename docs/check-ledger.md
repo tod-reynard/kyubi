@@ -7504,3 +7504,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `tests/file_facts.rs` syncs through one helper, which
   runs unconstrained, as `tests/pins.rs` does.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the reading model knew no way back from a change of the room, wrong check
+
+- **Check**: `kyubi-ui`'s `random_runs_agree_with_the_model` in
+  `reading_tests.rs`.
+- **Change under test**: changes of the room in the timeline (D1030).
+- **What failed**: "back" was offered where the model offered none,
+  after a jump up from a screen whose lowest line was a change of the
+  room.
+- **Cause**: such a line is a place to jump from since that change
+  (RR-9), and the test's model still took messages alone.
+- **Bug**: none.
+- **Follow-up**: the model takes a change too.
+- **Model**: `claude-opus-5-6`, in Claude Code.

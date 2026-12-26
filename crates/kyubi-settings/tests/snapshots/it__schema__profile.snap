@@ -1980,12 +1980,12 @@ expression: s
           {
             "type": "string",
             "const": "shown",
-            "description": "Shown in full."
+            "description": "A line of its own."
           },
           {
             "type": "string",
             "const": "collapsed",
-            "description": "Folded into a summary line."
+            "description": "One line together with the changes around it."
           },
           {
             "type": "string",
@@ -1993,11 +1993,11 @@ expression: s
             "description": "Not shown."
           }
         ],
-        "description": "How an event type is shown in the timeline."
+        "description": "How changes of one type are shown in the timeline."
       },
-      "title": "Events shown, by type",
-      "description": "How each event type is shown, by type, such as\n\"m.room.member\": \"collapsed\". Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
-      "markdownDescription": "How each event type is shown, by type, such as\n`\"m.room.member\": \"collapsed\"`. Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
+      "title": "Changes of the room, by type",
+      "description": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+      "markdownDescription": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
       "default": {},
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "deep-merge",
@@ -2005,9 +2005,9 @@ expression: s
     },
     "timeline.show_membership_events": {
       "type": "boolean",
-      "title": "Show membership changes",
-      "description": "Show joins, leaves, invites and other membership changes.",
-      "markdownDescription": "Show joins, leaves, invites and other membership changes.",
+      "title": "Show joins, leaves and name changes",
+      "description": "Show when people join, leave, are invited, kicked or banned, and when\nthey change their name or picture. Turned off, none of it is shown,\nwhatever is set for the type below.",
+      "markdownDescription": "Show when people join, leave, are invited, kicked or banned, and when\nthey change their name or picture. Turned off, none of it is shown,\nwhatever is set for the type below.",
       "default": true,
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -5080,12 +5080,12 @@ expression: s
               {
                 "type": "string",
                 "const": "shown",
-                "description": "Shown in full."
+                "description": "A line of its own."
               },
               {
                 "type": "string",
                 "const": "collapsed",
-                "description": "Folded into a summary line."
+                "description": "One line together with the changes around it."
               },
               {
                 "type": "string",
@@ -5093,11 +5093,11 @@ expression: s
                 "description": "Not shown."
               }
             ],
-            "description": "How an event type is shown in the timeline."
+            "description": "How changes of one type are shown in the timeline."
           },
-          "title": "Events shown, by type",
-          "description": "How each event type is shown, by type, such as\n\"m.room.member\": \"collapsed\". Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
-          "markdownDescription": "How each event type is shown, by type, such as\n`\"m.room.member\": \"collapsed\"`. Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
+          "title": "Changes of the room, by type",
+          "description": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+          "markdownDescription": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
           "default": {},
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "deep-merge",
@@ -5105,9 +5105,9 @@ expression: s
         },
         "show_membership_events": {
           "type": "boolean",
-          "title": "Show membership changes",
-          "description": "Show joins, leaves, invites and other membership changes.",
-          "markdownDescription": "Show joins, leaves, invites and other membership changes.",
+          "title": "Show joins, leaves and name changes",
+          "description": "Show when people join, leave, are invited, kicked or banned, and when\nthey change their name or picture. Turned off, none of it is shown,\nwhatever is set for the type below.",
+          "markdownDescription": "Show when people join, leave, are invited, kicked or banned, and when\nthey change their name or picture. Turned off, none of it is shown,\nwhatever is set for the type below.",
           "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -5972,12 +5972,12 @@ expression: s
               {
                 "type": "string",
                 "const": "shown",
-                "description": "Shown in full."
+                "description": "A line of its own."
               },
               {
                 "type": "string",
                 "const": "collapsed",
-                "description": "Folded into a summary line."
+                "description": "One line together with the changes around it."
               },
               {
                 "type": "string",
@@ -5985,11 +5985,11 @@ expression: s
                 "description": "Not shown."
               }
             ],
-            "description": "How an event type is shown in the timeline."
+            "description": "How changes of one type are shown in the timeline."
           },
-          "title": "Events shown, by type",
-          "description": "How each event type is shown, by type, such as\n\"m.room.member\": \"collapsed\". Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
-          "markdownDescription": "How each event type is shown, by type, such as\n`\"m.room.member\": \"collapsed\"`. Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
+          "title": "Changes of the room, by type",
+          "description": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+          "markdownDescription": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
           "default": {},
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "deep-merge",
@@ -5997,9 +5997,9 @@ expression: s
         },
         "timeline.show_membership_events": {
           "type": "boolean",
-          "title": "Show membership changes",
-          "description": "Show joins, leaves, invites and other membership changes.",
-          "markdownDescription": "Show joins, leaves, invites and other membership changes.",
+          "title": "Show joins, leaves and name changes",
+          "description": "Show when people join, leave, are invited, kicked or banned, and when\nthey change their name or picture. Turned off, none of it is shown,\nwhatever is set for the type below.",
+          "markdownDescription": "Show when people join, leave, are invited, kicked or banned, and when\nthey change their name or picture. Turned off, none of it is shown,\nwhatever is set for the type below.",
           "default": true,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -7326,12 +7326,12 @@ expression: s
                   {
                     "type": "string",
                     "const": "shown",
-                    "description": "Shown in full."
+                    "description": "A line of its own."
                   },
                   {
                     "type": "string",
                     "const": "collapsed",
-                    "description": "Folded into a summary line."
+                    "description": "One line together with the changes around it."
                   },
                   {
                     "type": "string",
@@ -7339,11 +7339,11 @@ expression: s
                     "description": "Not shown."
                   }
                 ],
-                "description": "How an event type is shown in the timeline."
+                "description": "How changes of one type are shown in the timeline."
               },
-              "title": "Events shown, by type",
-              "description": "How each event type is shown, by type, such as\n\"m.room.member\": \"collapsed\". Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
-              "markdownDescription": "How each event type is shown, by type, such as\n`\"m.room.member\": \"collapsed\"`. Entries set at different scopes are\nmerged; a type you do not list keeps its value from a broader scope.",
+              "title": "Changes of the room, by type",
+              "description": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+              "markdownDescription": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
               "default": {},
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "deep-merge",
@@ -7351,9 +7351,9 @@ expression: s
             },
             "show_membership_events": {
               "type": "boolean",
-              "title": "Show membership changes",
-              "description": "Show joins, leaves, invites and other membership changes.",
-              "markdownDescription": "Show joins, leaves, invites and other membership changes.",
+              "title": "Show joins, leaves and name changes",
+              "description": "Show when people join, leave, are invited, kicked or banned, and when\nthey change their name or picture. Turned off, none of it is shown,\nwhatever is set for the type below.",
+              "markdownDescription": "Show when people join, leave, are invited, kicked or banned, and when\nthey change their name or picture. Turned off, none of it is shown,\nwhatever is set for the type below.",
               "default": true,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",

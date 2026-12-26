@@ -867,7 +867,11 @@ impl Reader {
     fn jumped(&mut self, rows: &[Row], screen: Screen, from: Option<Who>, to: Who) {
         self.search = None;
         let from = from.and_then(|who| place_of(rows, who)).or_else(|| {
-            (0..rows.len()).rfind(|place| shown_in(screen, *place) && rows[*place].message())
+            // From the lowest message, or change of the room (D1030).
+            (0..rows.len()).rfind(|place| {
+                let row = rows[*place];
+                shown_in(screen, *place) && (row.message() || row.kind.kind() == RowKind::Change)
+            })
         });
         if let (Some(from), Some(to)) = (from, place_of(rows, to))
             && to < from

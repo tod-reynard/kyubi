@@ -299,7 +299,7 @@ fn older_changes_take_the_selection_along(cx: &mut TestAppContext) {
     assert_eq!(selected(&workspace, panel, cx), Some(9));
     assert_eq!(
         changes(&workspace, cx)[0].1.as_deref(),
-        Some("P9, P2 and 1 other joined \u{b7} P4 left")
+        Some("P9, P2 and P3 joined \u{b7} P4 left")
     );
 }
 
@@ -431,8 +431,12 @@ fn no_label_holds_an_identifier(cx: &mut TestAppContext) {
     }
     let tree = cx.update(|window, _| window.debug_a11y_tree_json());
     let tree = tree.expect("a tree");
-    assert!(tree.contains(".row.6"), "the rows are in the tree");
-    assert!(tree.contains("an address"), "and what differs");
+    for label in [
+        "changed the main address from an address",
+        "alias: an identifier, before: an identifier",
+    ] {
+        assert!(tree.contains(label), "{label}: {tree}");
+    }
     assert!(!tree.contains(HOST), "{tree}");
 }
 

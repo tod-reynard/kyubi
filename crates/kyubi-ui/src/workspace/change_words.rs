@@ -88,7 +88,7 @@ fn sender(row: &TimelineRow) -> Option<Person> {
     })
 }
 
-/// "1 message" or "3 messages".
+/// "a message" or "3 messages".
 fn counted(n: usize, one: &str, many: &str) -> String {
     if n == 1 {
         format!("a {one}")
@@ -491,7 +491,7 @@ pub(super) fn run_line<'r>(
             // "Ann created the room, joined and …" of one and the same.
             said.say(", ");
         } else {
-            if last.is_some() {
+            if !said.label.is_empty() {
                 said.say(" \u{b7} ");
             }
             let parts = one.named.len() + usize::from(one.others > 0);

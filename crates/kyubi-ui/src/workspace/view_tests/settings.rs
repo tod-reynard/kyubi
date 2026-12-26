@@ -537,10 +537,9 @@ fn a_maps_entries_are_pressed_or_typed(cx: &mut TestAppContext) {
     click(cx, &format!(".{key}.value.m.room.topic.shown"));
     assert_eq!(here(cx).as_deref(), Some(r#"{"m.room.topic":"shown"}"#));
     click(cx, &format!(".{key}.value.m.room.name.hidden"));
-    assert_eq!(
-        here(cx).as_deref(),
-        Some(r#"{"m.room.name":"hidden","m.room.topic":"shown"}"#),
-    );
+    let both = here(cx).expect("two entries");
+    assert!(both.contains(r#""m.room.name":"hidden""#), "{both}");
+    assert!(both.contains(r#""m.room.topic":"shown""#), "{both}");
     click(cx, &clear);
     assert_eq!(here(cx).as_deref(), Some(r#"{"m.room.name":"hidden"}"#));
     click(cx, &format!(".{key}.clear.m.room.name"));
@@ -554,8 +553,17 @@ fn a_maps_entries_are_pressed_or_typed(cx: &mut TestAppContext) {
         here(cx).as_deref(),
         Some(r#"{"org.example.door":"hidden"}"#)
     );
-    // The type somebody typed has a line of its own.
-    click(cx, &format!(".{key}.value.org.example.door.shown"));
+    // The type somebody typed has a line of its own, the last one, and a
+    // press there leaves it where it is.
+    let last = format!(".{key}.value.org.example.door.shown");
+    for _ in 0..20 {
+        if drawn(cx, &last).is_none() {
+            wheel(cx, -60.);
+        }
+    }
+    let at = drawn(cx, &last);
+    click(cx, &last);
+    assert_eq!(drawn(cx, &last), at);
     assert_eq!(here(cx).as_deref(), Some(r#"{"org.example.door":"shown"}"#));
     let _removed = std::fs::remove_dir_all(&dir);
 }

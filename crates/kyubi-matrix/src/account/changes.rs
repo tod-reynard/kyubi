@@ -622,6 +622,8 @@ fn flattened(content: &Value) -> Vec<Flat> {
     fn walk(path: &mut Vec<Arc<str>>, value: &Value, out: &mut Vec<Flat>) {
         match value {
             Value::Object(fields) if !fields.is_empty() => {
+                // By name, whatever order whoever sent it wrote them in.
+                let fields: BTreeMap<&String, &Value> = fields.iter().collect();
                 for (key, value) in fields {
                     path.push(Arc::from(key.as_str()));
                     walk(path, value, out);

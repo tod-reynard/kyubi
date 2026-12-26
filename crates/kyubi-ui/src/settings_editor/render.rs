@@ -598,11 +598,25 @@ impl Drawing {
         };
         state.scrolled.set(false);
         let first = at > 0 && matches!(self.items.get(at - 1), Some(Item::Heading(_)));
-        if reveal == Reveal::Row && state.list.bounds_for_item(at).is_some() {
+        let view = state.list.viewport_bounds();
+        let row = state
+            .list
+            .bounds_for_item(at)
+            .filter(|_| reveal == Reveal::Row);
+        // A row taller than the view that fills most of it stays where it is:
+        // a press on something in it leaves that under the pointer.
+        if row.is_some_and(|row| {
+            row.size.height > view.size.height
+                && row.intersect(&view).size.height * 2. > view.size.height
+        }) {
+            self.reveal_section(state);
+            return;
+        }
+        if row.is_some_and(|row| row.size.height <= view.size.height) {
             state.list.scroll_to_reveal_item(at);
         } else {
-            // A jump, or a row not measured, so not near what is shown: its
-            // place alone says where to go.
+            // A jump, a row not measured, so not near what is shown, or one
+            // that cannot be shown whole: its place alone says where to go.
             state.list.scroll_to(ListOffset {
                 item_ix: at,
                 offset_in_item: px(0.),
@@ -614,6 +628,11 @@ impl Drawing {
                 offset_in_item: px(0.),
             });
         }
+        self.reveal_section(state);
+    }
+
+    /// Shows the selected row's section in the list of sections.
+    fn reveal_section(&self, state: &EditorState) {
         if let Some(section) = self.section_selected() {
             state.sections.scroll_to_item(section);
         }
