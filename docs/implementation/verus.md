@@ -116,7 +116,7 @@ The decoding process (component 153) is `kyubi-core`'s `decoding`.
 Previews of rooms not joined (component 143) are `room_preview`'s: their
 properties are `RV-`, and `PreviewPermit` (one request of a preview) is
 one more of the capability tokens below. Text files (component 124) are
-`text_file`'s.
+`text_file`'s. Smooth scrolling (component 179) is `glide`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
@@ -257,7 +257,7 @@ From
   (image packs), `PA-` (the palette's order), `AE-` (editing an
   account), `RX-` (reactions of one meaning; `RG-` is the registry's),
   `TP-` (a room's topic), `KN-` (asking to join, in `knocking`), `TB-`
-  (the taskbar's icon). The ranges are in the
+  (the taskbar's icon), `GL-` (smooth scrolling). The ranges are in the
   [summary table](../verification.md#summary). `LM-` is long messages.
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
