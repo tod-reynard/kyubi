@@ -210,17 +210,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Workspace
 
-- [ ] Views beside a room make no tabs under `tabs.keep_previews`
-      ([D960](docs/architecture.md#decision-records)). With
-      `when-asked`, room info, a search, members, a person, a thread
-      list or a message's source open in a split beside the room, and a
-      second one there is a tab nobody asked for. Intended: it takes the
-      first one's place, until the user keeps that one. The core knows a
-      preview only as the navigator's (LT-20), so it needs one for each
-      split, with its specification. Done when opening room info and
-      then a person from a room leaves one panel beside it, and
-      `panel::KeepOpen` keeps each.
-
 - [ ] Finish the move to `gpui` 0.3.0 (D137, landed 2026-12-21). The move
   type-checked, passed clippy and the GPUI-facing tests on Linux; what
   it left:
@@ -1143,6 +1132,13 @@ What M6 built is under Done. What is left of the rules in
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
+
+- [ ] The mutation pass of component 119 (verification.md section 119,
+      [D84](docs/architecture.md#decision-records)), by neither Verus
+      role. The independent test caught 32 planted faults of the code
+      (2026-12-23); whether the proof catches each of the specifier's
+      planned mutants has not been run. Done when each is killed or
+      explained.
 
 - [ ] The independent test of sealed settings (SD-1 to SD-7, component
       129;
@@ -2342,9 +2338,13 @@ What M6 built is under Done. What is left of the rules in
       "Message shortened" button and a spoiler. Done when each is built
       or recorded as declined.
 
-- [ ] The device rename: what is left. The dialog, the permit (DN-9 to
-  DN-21, asked by the dialog and the actor since 2026-12-26), the
-  independent test and the live tests are built. Left:
+- [ ] The device rename: what is left. The dialog, the permit's spec and
+  proof (DN-9 to DN-17), the independent test and the live tests are
+  built. Left:
+  - `rename_step` asks `typed_permit`, which also refuses a name of
+    white space alone and one of more than 64 bytes
+    ([Q261](docs/open-questions.md#for-the-user)); until then it refuses
+    the empty name itself;
   - the chosen name is not kept as the account's `privacy.device_name`,
     which nothing reads, and a login cannot take a name;
   - the device-names steps of an OAuth login
@@ -3526,25 +3526,6 @@ What M6 built is under Done. What is left of the rules in
       Verus role (D77), and the mutants the ledger entry "Where a closed
       panel goes, not verified" plans. Done when both have run with each
       survivor fixed or explained.
-
-- [ ] The property test of how a sum is spelled, component 164 (SU-1 to
-      SU-7;
-      [verification.md §164](docs/verification.md#164-how-a-sum-is-spelled),
-      [D464, D465](docs/architecture.md#decision-records)), by neither
-      Verus role and by an agent that has not read the specification
-      functions of `kyubi-core::sums` (D77). What it covers is in the
-      row "How a sum is spelled" of
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell).
-      Done when it stands in `kyubi-ui` and passes on the proved bodies.
-
-- [ ] Mutate the spec of how a sum is spelled, component 164 (SU-1 to
-      SU-7;
-      [verification.md §164](docs/verification.md#164-how-a-sum-is-spelled)).
-      It was audited ([D89](docs/architecture.md#decision-records)) and
-      proved on 2026-12-25, ledger entry "How a sum is spelled,
-      verified"; the entry before it, "not verified", holds the plan of
-      25 mutants. What remains is the independent mutation pass (D84).
-      Done when it has run with each survivor fixed or explained.
 
 - [ ] One layout edit for a panel that goes back to its dock
       ([D780](docs/architecture.md#decision-records)). The shell moves
@@ -5547,49 +5528,30 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       runtime plugins, or approves 3–5 motivating use cases and kicks
       off the Stage 1 WIT / `wasmi`-vs-`wasmtime` spike.
 
-- [ ] The proof of `clear_hidden` (component 96, WR-1 and WR-2) that a
-      random seed stops
-      ([verification-ledger.md](docs/verification-ledger.md),
-      "Attachment decisions (the ways of naming a file), verified").
-      *Problem:* under seed 7 its loop ran out of its resource limit at
-      31 million units, and under seven other seeds it took 1.6 to 3.1
-      million, so a new Verus release or an unrelated change can stop
-      the gate there. *Done when:* it verifies under the seeds 0 to 7
-      with less than 10 million units each, and the ledger says so.
-
-- [ ] The property test of the ways of naming a file (AT-42 to AT-46,
-      and AT-2, AT-4 and AT-7 with them;
-      [verification.md §17](docs/verification.md#17-attachment-decisions),
-      [D77, D583](docs/architecture.md#decision-records)). *Problem:*
-      `kyubi-media`'s `tests/attachment.rs` checks the four ways with
-      one set of bytes, and the shell's author wrote it, so nothing
-      checks that specification over many names apart from its author.
-      *Intended outcome:* tests by an agent of neither Verus role that
-      has read D583 and privacy-and-security.md's "Names that differ",
-      and not the specification functions: names compared with what the
-      standard library's formatting gives for random bytes and for the
-      first eight bytes of real SHA-256 digests, given whole, under
-      every sniffed type and none; every mode with each source there and
-      absent, where a name is missing exactly when the mode's own source
-      is; original names seeded with dates, languages and counters that
-      never reach `body`, `filename` or a permit in the other three
-      ways; a list of modes built through a `match` without a wildcard.
-      *Done when:* they pass on the proved bodies and section 17's row
-      in *Property tests in the shell* names them.
-
-- [ ] Naming the file of a long message as other uploads are named
-      ([D583, D670](docs/architecture.md#decision-records), component
-      17). *Problem:* such a file is called `message` with its extension
-      whatever `privacy.attachments.filename_mode` says. The name says
-      nothing of the user, but one who chose `random` or `hash` gets
-      neither. The core's names take their extension from the sniffed
-      type, so they would turn the `message.rs` of `/paste --as rs` into
-      `.txt`. *Intended outcome:* under `random` and `hash` the file
-      gets such a name with the extension it has now, and the event is
-      measured with that name; `neutral` and `original` stay as they
-      are. The extension is a new input of the core's `naming`, checked
-      as `/paste` checks it. *Done when:* the new clause is proved and a
-      test sends such a file in each of the four ways.
+- [ ] Optional hashed (or random) outbound attachment filenames
+      ([privacy-and-security.md](docs/privacy-and-security.md#file-names-bodies-and-generated-text),
+      [D15, D23](docs/architecture.md#decision-records)). *Problem:*
+      neutral outbound filenames (`image.png`, `image.jpg`) strip
+      original filename PII, but cause filename collisions when a
+      receiver saves multiple images from a room. *Intended outcome:*
+      add an optional switch beside metadata stripping (replacing or
+      extending `privacy.attachments.keep_filenames` with
+      `privacy.attachments.filename_mode` supporting `neutral`, `hash`,
+      `random` and `original`, default `neutral`, plus a per-send toggle
+      in `attachment_review.rs`). In `hash` mode, emit `<hex>.<ext>`
+      from a truncated lowercase hex digest (`blake3` 1.8.7 or `sha2`
+      0.11.1, both already locked) computed strictly over the
+      **processed output bytes** after stripping, orientation, re-encode
+      and any redaction — never the raw original bytes — keeping
+      `neutral` as the default because deterministic hashes make
+      duplicate sends linkable across rooms/accounts and fixed-length
+      hex names diverge from default `matrix-sdk` / Element filenames
+      (D23). *Done when:* `kyubi-core::attachment` (`AT-1`, `AT-2`) is
+      updated and proved so `hash`/`random` take shell-supplied bytes
+      and never read the original filename, emitting only
+      `[0-9a-f]{N}.<allow-listed-ext-or-bin>`, the setting and pre-send
+      review control ship with view tests, and a unit test checks the
+      digest reflects stripped output bytes rather than raw input bytes.
 
 - [ ] The privacy dashboard's third part
       ([plan](docs/plans/privacy-dashboard.md),
@@ -6204,11 +6166,11 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] Received media keeps to the rules of
       [D841](docs/architecture.md#decision-records). *Problem:* pictures
-      are decoded in kyubi's main process. The disk rule is done since
-      2026-12-26 ([D638](docs/architecture.md#decision-records)).
-      *Outcome:* sandboxed processes, one for the pictures of each
-      profile and a fresh one for each video, landed for pictures first,
-      and the other proofs and tests in the table of
+      are decoded in kyubi's main process, and nothing checks that no
+      part of them reaches the disk unencrypted. *Outcome:* sandboxed
+      processes, one for the pictures of each profile and a fresh one
+      for each video, landed for pictures first, and the proofs and
+      tests in the table of
       [privacy-and-security.md](docs/privacy-and-security.md#received-media).
       *Done when* every row of that table is proved or tested, on
       Windows, Linux and macOS, and no decoder of received media runs in
@@ -6405,6 +6367,15 @@ to a verified rule begins with the verus-specifier.
       server shows a clicked preview arriving after more than 60
       seconds.
 
+- [ ] The Windows check of who can read a directory is as strict as the
+      Unix one (Q159). *Problem:* ST-1 reads neither the owner of a
+      directory nor whether its entries are inherited, and looks at no
+      file in it, so a directory of another user can pass. *Outcome:*
+      the check refuses an owner outside ST-1's trustees and entries
+      that are not inheritable, and looks at each file and subdirectory
+      it is about to open. *Done when* ST-1 and ST-2 say so and are
+      proved, and a test on Windows shows each case refused.
+
 - [ ] Verification while an account is locked (Q258 (2) to (4)).
       *Problem:* a locked account, and one not started yet, are left out
       of the list of own accounts, so a request to one of them goes
@@ -6500,47 +6471,6 @@ to a verified rule begins with the verus-specifier.
       `workspace::view_tests::follow` and
       `an_answer_never_goes_to_an_invitation_that_moved_in`.
 
-- [x] Another tab has the keys where the one before had them
-      ([D964](docs/architecture.md#decision-records)). Done 2026-12-26:
-      a click on a tab, the keys to one, the list of places and a close
-      keep the composer, the messages or the list at the side, with
-      Vim's Insert and Normal. Evidence: `kyubi-ui`'s
-      `workspace::tab_focus_tests`, and component 178 proved.
-
-- [x] A setting for what makes a preview a tab
-      ([D960](docs/architecture.md#decision-records)). Done 2026-12-25:
-      with `tabs.keep_previews = "when-asked"` only asking makes a tab,
-      and an unsent edit, unsaved room settings and a shown recovery key
-      wait for their next panel. Evidence: `kyubi-ui`'s
-      `workspace::one_place_tests`,
-      `view_tests::message_edit::an_edit_waits_in_its_room` and
-      `an_edit_left_on_its_way_ends_with_its_answer`, and
-      `view_tests::moderation::changes_wait_for_the_next_manage_view`
-      and `a_save_ends_in_the_next_manage_view`.
-
-- [x] Tests of taking a device's name away (DN-18 to DN-21), by an agent
-      that has not read the specification functions (D77), with expected
-      values from D545 and privacy-and-security.md. *Done 2026-12-26:*
-      `kyubi-matrix`'s `tests/typed_name.rs` has the random runs of the
-      dialog's steps, a removal driven to its end over all 256
-      combinations of what its reads find and how its requests end, and
-      which HTTP statuses count as an answer. D545 does not say how 1xx,
-      3xx, 401, 408 and 5xx other than 502, 503 and 504 count, so no
-      test there holds the core to a reading of them.
-      `tests/device_rename.rs`, by the author of the shell, has a
-      removal over mock homeservers that keep the name, drop it, refuse
-      the request without one, answer 429, or stand behind a proxy that
-      answers 403 or 502, with each request counted on the wire.
-
-- [x] Prove DN-18 to DN-21, taking a device's name away
-      ([D545](docs/architecture.md#decision-records),
-      [verification.md §5](docs/verification.md#5-device-name-generator)).
-      *Done 2026-12-26*: `device_name::typed` and its submodules verify,
-      with DN-14 to DN-16 as amended and the frozen spec unchanged; the
-      whole crate gives 9,328 verified and 0 errors under
-      `--no-cheating`, and `verus-api-check.py` 0 findings (ledger entry
-      "Taking a device's name away, verified").
-
 - [x] **The number on a room misses mentions from before the start.**
       The number is matrix-sdk's `num_unread_mentions`, which counts
       only messages the client has loaded, and the room list asks for
@@ -6591,12 +6521,6 @@ to a verified rule begins with the verus-specifier.
       (servers with and without the hybrid, P-256 alone, TLS 1.2 alone)
       and `kyubi-e2e`'s `tls` tests, which read the ClientHello of
       `direct`, `proxy` and `tor-external` clients.
-
-- [x] The mutation pass of component 119 (verification.md section 119,
-      [D84](docs/architecture.md#decision-records)), by neither Verus
-      role (2026-12-25). Evidence: the ledger entry "Reading a room, the
-      mutation pass": the 25 mutants that nobody had run are rejected,
-      and the entry says which of them only break the proof.
 
 - [x] The Unix startup check of file modes. *Done 2026-12-23* by the
       check of the data folders
@@ -6948,17 +6872,6 @@ to a verified rule begins with the verus-specifier.
       their bodies. Evidence: `kyubi-core` verifies with 0 errors, and
       `rank_named` over 5,000 names is measured in the ledger entry "How
       well a text fits what is typed, verified".
-
-- [x] Names of uploaded files that differ
-      ([D583](docs/architecture.md#decision-records), component 17).
-      Done 2026-12-23: `privacy.attachments.filename_mode` with
-      `neutral` (default), `random`, `hash` and `original` in place of
-      `keep_filenames`, and the same choice in the review dialog for
-      each send. The hash is SHA-256 over the bytes that are uploaded,
-      after stripping, turning and re-encoding. Proved: AT-42 to AT-46.
-      Tested: `kyubi-matrix`'s `attachments::a_hash_is_of_what_is_sent`
-      and `message_edits::a_file_is_sent_under_the_name_that_was_shown`,
-      `kyubi-ui`'s `attaching::a_file_is_named_by_keys_or_by_clicks`.
 
 - [x] The palette lists what a query names (B550, built 2026-12-23,
       [D550](docs/architecture.md#decision-records), component 122).

@@ -892,7 +892,7 @@ message metadata. Names and shapes are safe to read, values are not.
 Separating the two lets an agent work alone on most problems and ask
 before it reads anything private.
 
-### D23. Nothing on the wire names kyubi (accepted; the key exchange amended by D720 on 2026-12-23, the empty device name by D545 on 2026-12-26)
+### D23. Nothing on the wire names kyubi (accepted; the key exchange amended by D720 on 2026-12-23)
 
 Supersedes D7. The owner chose, on 2026-11-29, to be as
 unfingerprintable as possible (Q69): anything that names kyubi to a
@@ -914,7 +914,7 @@ matrix-rust-sdk clients wherever the protocol allows.
   set only when the user types one, after the spec's warning that device
   names are public. The verified generator remains for users who want a
   neutral one. Kyubi never sends an empty name, which would itself be
-  distinctive. (Since 2026-12-26 the user may ask for one: D545.)
+  distinctive.
 - **OAuth client metadata.** Dynamic registration necessarily describes
   the client to the authorization server. Kyubi sends the minimum the
   server accepts. It never sends a `logo_uri`, and sends a `policy_uri`
@@ -5649,9 +5649,8 @@ message, at the right beside it, under its time.
 - **Nothing more is sent.** The receipts already arrive with the sync.
   Kyubi's own receipts go out as before, private by default, under the
   core's permit (D11, D61), so other people see the user's avatar only
-  where `privacy.receipts.send` is `public` (`privacy.receipts.public`
-  until D522). A reader's avatar image is fetched as every other avatar
-  is, from the account's homeserver.
+  where `privacy.receipts.public` is on. A reader's avatar image is
+  fetched as every other avatar is, from the account's homeserver.
 - **No "New messages" line yet.** The SDK's switch for receipts also
   turns on its read-marker row, which follows `m.fully_read`. Kyubi
   never moves that marker, so the line would stand where another client
@@ -7951,10 +7950,9 @@ gate in the account's actor.
   room sees anything it does. Refused are messages, replies, reactions,
   attachments, polls and votes, pins, invitations, changes to a space's
   list of rooms, and making a room or a direct chat. A typing notice is
-  not sent, and a read receipt goes out private at most, whatever
-  `privacy.receipts.send` says (none where that is `none`, D522): only
-  the account's own homeserver sees it, and without it unread counts
-  would never clear.
+  not sent, and a read receipt goes out private whatever
+  `privacy.receipts.public` says: only the account's own homeserver sees
+  it, and without it unread counts would never clear.
 - **What stays possible.** Joining and leaving, since they say which
   rooms one reads; reporting, which other members do not see; verifying
   a device or a person, and everything the encryption needs, since a
@@ -9542,9 +9540,8 @@ set kyubi apart (D23).
 
 - **An explicit act.** `notifications::MarkRead` sends a read receipt
   for the room's newest event the account holds, through the group's own
-  account. It is public, private or kept on this computer only as
-  `privacy.receipts.send` resolves for the room (SA-9, D522), as an
-  automatic receipt is.
+  account. It is public or private as `privacy.receipts.public` resolves
+  for the room (SA-9), as an automatic receipt is.
 - **For the whole room, threads too** (**proposed**), since the user
   says they are done with the room: the receipt is unthreaded, which
   covers its threads by the specification. It names the newest event
@@ -9554,12 +9551,6 @@ set kyubi apart (D23).
   gets a receipt of its own, since that SDK counts a thread as read by
   its own receipts alone. An older thread the inbox holds nothing of
   gets none, and such a client may go on counting it.
-- **A room and its threads can go two ways** (**proposed**), since a
-  setting for threads may differ from the room's (D522). An unthreaded
-  receipt would then speak for the threads too, so the room's is one for
-  what stands outside threads (`main`), and each thread goes as its own
-  setting says. Where only a reply could be named for the room, its
-  receipt is kept on this computer.
 - **Up to the moment it is asked for.** What the receipts name is chosen
   when the user confirms. A message that arrives after that stays
   unread, however long an account waits for its turn, and nothing leaves
@@ -10676,64 +10667,6 @@ time. Two invitations are the price of keeping the earlier messages
 readable for the person invited; both say the same, and a client shows
 the newer.
 
-### D464. `/calculate` and `/convert` answer in the composer and send nothing (accepted; the choices listed as proposed are proposed)
-
-The owner asked on 2026-12-25 for a command that converts units and one
-that does sums.
-
-- **What they take.** `/calculate <sum>`, also `/calc`, takes brackets,
-  the usual functions and units: `2*(3+4)`, `sqrt 2`, `5 ft + 3 in`.
-  `/convert <amount> to <unit>` takes `in` and `as` for `to` too.
-- **The answers stand in the completion menu** (D410) while the command
-  is typed. `enter`, `tab` or a click puts one in the composer in the
-  command's place, and one undo brings the command back. The first is
-  the sum with its answer, `5 ft = 1.524 m`, since whoever reads the
-  message has not seen the question, and behind it stands the answer
-  alone (**proposed**).
-- **Nothing is sent.** The answer is a draft like any other, and the
-  next `enter` sends it. So a sum done for oneself stays with oneself,
-  and nothing new leaves the machine.
-- **Where no unit is named yet**, `/convert` offers the ones people
-  convert that unit to, metric ones first where the amount is not metric
-  (**proposed**): `/convert 5 miles` is enough.
-- **A rounded answer says so**: `1/3 ≈ 0.3333333333`.
-- **A number that may mean another is refused.** A comma only groups
-  thousands, so `1,5` and `0,125` have no answer but a hint to write a
-  point. What cannot be put right by typing on is said while typing, and
-  the rest at `enter`.
-- **No currencies.** Rates would have to come from a server, which is an
-  egress decision of its own (D16).
-
-Reason: a calculator that sends its answer would publish every slip, and
-one that answers in a bubble of its own makes the user copy it.
-
-### D465. The arithmetic and the units are `fend-core`'s, and how a sum is spelled is the core's (accepted)
-
-[`fend-core`](https://crates.io/crates/fend-core) 1.5.9 (2026-10-21,
-MIT, no dependencies, `forbid(unsafe_code)`, read 2026-12-25) computes
-with exact fractions and knows the units people use. It has no I/O:
-random numbers and exchange rates come from handlers, and Kyubi gives it
-none. Alternatives read the same day: `numbat` 1.24.0 has a language and
-modules of its own around the same task, `rink-core` 0.9.0 is under
-MPL-2.0 and brings seven crates, and `evalexpr` 14.0.0 knows no units.
-
-- **A library, not the core** (D15, EX-3): roots, logarithms and unit
-  tables proved anew would be a project of their own.
-- **What it reads wrongly is settled first, in the core** (component
-  164,
-  [verification.md §164](verification.md#164-how-a-sum-is-spelled)): it
-  drops a comma between any two digits, so that `1,5 + 1` is 16; it
-  reads `in` only as "convert to", so that `5 in to cm` is an error; and
-  it does not know `fl oz`. The core also says where the amount ends and
-  the target starts.
-- **It cannot hold the app up or take it down.** It nests one call for
-  each bracket and may compute for minutes (`100000!`). So a sum has at
-  most 256 bytes and is worked out off the main thread, on a thread of
-  its own with a 16 MiB stack, and is given up after half a second.
-- **Its errors are words**, which may repeat what was typed. Kyubi says
-  its own in their place (D92), and a test holds the ones it tells apart
-  to the version in the lockfile.
-
 ### D470. One checked path for moderation, in the core, one act or many (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for an interface for the administrators
@@ -11596,20 +11529,6 @@ button then leads back to the reply.
   (**proposed**). Otherwise a message sent from further up goes to the
   newest one, where it appears. Going there past unread messages would
   mark them read, which cannot be taken back.
-- **"First unread message", in words, with "Mark as read" beside it.**
-  Added on 2026-12-25, when the owner asked for Sable's "jump to unread"
-  (read at `01df5ca` of Sable-next, `TimelineList.svelte`): a bar at the
-  top of a room whose unread line is not on screen, with both. Kyubi's
-  button at the top of the messages (D520) was an icon alone. "Mark as
-  read" is `timeline::MarkRead` (`g shift-u`): it reads the room as
-  [D431](#decision-records) does from the inbox, threads too, and leaves
-  the view where it is. It shows only while the newest message is below
-  the view, since the room is read there anyway. Both buttons go once
-  the receipts are out, and stay where that failed. A second press
-  meanwhile is refused. Sable's bar comes back after the unread line has
-  scrolled away, and names a number. Kyubi's does neither
-  (**proposed**): who was at the line has seen where it is, `g u` still
-  leads there, and Newest has the number of what is left.
 - **Threads and event panels** have none of these yet (TODO.md).
 - **The core decides** which show, their numbers and where they lead
   (`kyubi_core::reading`,
@@ -11618,56 +11537,6 @@ button then leads back to the reply.
 Reason: a room that opens in the middle of its messages needs a short
 way to their end, and a jump that cannot be undone is one people learn
 not to make.
-
-### D522. An account can send no read receipts at all (accepted as a feature; the choices listed as proposed are proposed)
-
-The owner was asked on 2026-12-23 whether Kyubi should be able to send
-no read receipts, and said yes. A private receipt is not seen by the
-people in the room, but the homeserver gets it: it learns which rooms
-are read, when, and how far.
-
-- **One setting, three values.** `privacy.receipts.send` is `none`,
-  `private` or `public`, from the safest to the least safe, and takes
-  the place of `privacy.receipts.public`. It holds where that one did,
-  for a room, a space, an account or all, and `private` stays the
-  default. The old key is not read any more: a file that has it is
-  reported as one with an unknown setting is (**proposed**, since nobody
-  has written it but the owner).
-- **`none` covers every receipt**: those that follow what is on screen,
-  a thread's, and those of the inbox's "mark read". The flag that marks
-  a room unread (`m.marked_unread`), which matrix-sdk takes back
-  together with a receipt, is left alone too, since taking it back says
-  the same. `m.fully_read` is written in no case.
-- **Threads that send none stay untold.** Where a room sends receipts
-  and its threads send none, marking the room read names only what is
-  outside threads (D431).
-- **What cannot be read counts as `none`**, as the safest value does for
-  every setting (D147). That changes SA-9, under which an unread setting
-  gave the private receipt.
-- **A read-only room** (D350) turns a public receipt into a private one
-  and leaves `none` as it is.
-- **Read all the same.** What would have been sent is kept on this
-  computer instead, so the room and its line "New messages" (D520), its
-  counts, its threads and the inbox go by it, now and after a restart.
-  It is kept in the account's encrypted matrix-sdk store, beside the
-  receipts that came from the server and under a type of its own, so no
-  new file is written and a receipt from another client does not
-  overwrite it. Of the two, the later one counts.
-- **What it costs.** Other clients of the account, and the server's
-  counts that a phone's notifications go by, keep showing the messages
-  as unread. A log-out loses the marks with the store. When the setting
-  goes back to `private`, the next receipt says how far everything was
-  read, the time without receipts included.
-- **What it does not hide.** The server still sees when a room's older
-  messages or its pictures are fetched, and that somebody writes. Those
-  have settings of their own, or none.
-
-*Built (2026-12-23):* `kyubi_core::send::receipt_goes` decides where a
-receipt goes, `kyubi-matrix`'s `account/own_reads.rs` keeps what goes
-nowhere, and `kyubi_core::kept_read` says what is unread after it. What
-was read this way does not notify either when its key comes late (D500).
-Tried in the running app: a room read under `none` stayed read after a
-restart, and the homeserver still had the earlier receipt.
 
 ### D530. A condition block may ask for the operating system (accepted as a feature; the choices listed as proposed are proposed)
 
@@ -11943,64 +11812,6 @@ one after the other (**proposed**).
   D543.
 - **Only in the account manager** and, while it has the focus, in the
   palette (D540).
-
-### D545. The user may take a device's name away (accepted; the choices listed as proposed are proposed)
-
-The owner asked for it on 2026-12-26: they cleared the name of a device
-in the rename dialog and were refused with "the name is empty", though
-kyubi gives its own devices no name. It amends D23, which never sent an
-empty name. Kyubi still sends none by itself.
-
-What servers do, tried live on 2026-12-26 with Synapse 1.167.1 and
-tuwunel 2.1.0: `PUT /devices/{deviceId}` with no `display_name`, or with
-`null`, leaves the name as it was, as the
-[spec](https://spec.matrix.org/v1.19/client-server-api/#put_matrixclientv3devicesdeviceid)
-says. With `""` the old name is gone and an empty one is kept: the
-device list and the key queries of other users of that server then hold
-`"device_display_name": ""`, where a device that never had a name has no
-such field. Read in the source the same day and not tried: Synapse
-leaves an empty name out of what it tells other servers
-([`devices.py`](https://github.com/element-hq/synapse/blob/develop/synapse/storage/databases/main/devices.py));
-continuwuity, against the spec, drops the name when the request holds
-none
-([`device.rs`](https://forgejo.ellis.link/continuwuation/continuwuity/src/branch/main/src/api/client/device.rs));
-and an authorization server (MAS) gives a device its name when it logs
-in and does not put it back later.
-
-- **Only on purpose.** The rename dialog's button "Remove the name", and
-  "Rename" with nothing in the field, ask first, past the warning that
-  names are public. The question says that the homeserver will probably
-  keep a blank name, which people on it can tell from no name, and that
-  only signing in again gives the device none. Only the answer to that
-  question sends anything.
-- **No name where the server has a way to it.** Kyubi reads the device,
-  and sends nothing if it has no name, or an empty one (**proposed**: on
-  a server like continuwuity a request would turn the empty one into
-  none). A name of white space alone is a name, and is taken away like
-  any other. Else it sends a rename without a name, reads again, and
-  only if the name still stands sends the empty one, and reads a last
-  time. It then says which it is: no name, a blank one, or the old one
-  still there. Each request goes out once at most. The first request is
-  for servers like continuwuity (**proposed**; one request more on the
-  others). So the empty name is sent only when the server answered that
-  first request, by doing it or by refusing it. One that was lost on the
-  way, or that the server or a proxy before it could not take just then,
-  says nothing of what the server would do: kyubi then says that the
-  name still stands, and the user can try again. An answer is one of the
-  server's own with a status of 2xx, or of 4xx but for 408 and 429
-  (**proposed**).
-- **One at a time.** An account's renames and removals wait for each
-  other, so that the empty name cannot wipe a newer one of the user's.
-- **The rest stays refused.** A name of white space alone would look
-  like none and still be one. The refusal says to leave the field empty
-  instead (**proposed**).
-- **The core decides** all of it (component 5, DN-18 to DN-21), and
-  since this change also what it had proved and nothing asked: whether a
-  typed name is sent (DN-9 to DN-17).
-
-Reason: a blank name tells other people less than an old one, such as a
-computer's name, and the user is the one to weigh that against standing
-out. A refusal without a way on left them with neither.
 
 ### D550. The palette finds commands by words, and lists scattered letters only when no word fits (accepted as a feature; the choices listed as proposed are proposed)
 
@@ -12414,62 +12225,6 @@ setting cannot be read, there is no mark.
 Reason: a room that cares about this needs to find such messages without
 opening each one. Without the power to delete them, a mark would only
 point at people.
-
-### D583. What an uploaded file is called is a setting, and a choice for each send (accepted; the choices listed as proposed are proposed)
-
-Every picture kyubi sends is `image.jpg`, so whoever saves several from
-one room gets a pile of the same name. The names planned on 2026-12-09
-were never built. The owner asked for them on 2026-12-23.
-
-- **Four ways.** `privacy.attachments.filename_mode`: `neutral`, the
-  name of the type, as until now (AT-1); `random`, sixteen hexadecimal
-  digits drawn for each upload; `hash`, the first sixteen digits of the
-  SHA-256 of the file; `original`, the name the file has on the user's
-  computer. The first three never read that name. The extension is the
-  one of AT-1's list, or `bin`.
-- **The hash is of what is sent**, after the metadata is removed, the
-  picture is turned upright and written again. A hash of the original
-  would tell whoever holds the original that this is it. Now they would
-  have to put it through the same steps with the same settings first,
-  which a program that writes pictures as kyubi does allows: it is
-  harder, not impossible. A file that is sent unchanged (a PDF, a text,
-  anything while `strip` is off) has the hash of the original all the
-  same, and the review dialog says so there
-  ([Q871](open-questions.md#for-the-user)).
-- **SHA-256, and as many digits as a random name has** (**proposed**). A
-  hash that few programs use would say which client sent the file (D23),
-  to anyone who tries it on the bytes. The two kinds of name look alike,
-  so a single file does not say which was chosen, but the hash can be
-  tried here too. Sixteen digits are 64 bits: enough that two files of a
-  room do not meet by chance.
-- **Neutral stays the default.** A hash is the same wherever the same
-  file is sent, so anyone who sees the name twice can tell that it is
-  the same file, in two rooms or from two accounts, also where they see
-  only the names, in a list of saved files or a screenshot. A random
-  name does not say that. Both differ from what other clients send.
-- **In several rooms at once** (D232) the way is the one chosen for the
-  file, and with `random` each room's copy gets a name of its own. The
-  question then says that each room gets another random name, in place
-  of a name.
-- **For each send** the review dialog has the choice, and starts it at
-  the room's setting. It shows the name that will be sent.
-- **No bytes, no name.** Where the system gives no random bytes, or no
-  hash of what is sent is at hand, the core gives no name for that way,
-  and nothing is sent under a made-up one.
-- **For files from the message field.** A voice message, an avatar, a
-  sticker and a pack's image keep the names they have. So does the file
-  a long message becomes, `message.md` or `message.txt` (D670).
-- **It replaces `privacy.attachments.keep_filenames`.** That key is
-  known no longer: a file that still holds it is read as before, with a
-  note that no setting has that name, and the default is the safer of
-  its two values. Safety order: `neutral`, `random`, `hash`, `original`.
-
-The core writes the name from the way, the type and the bytes the shell
-gives it (`kyubi_core::attachment`,
-[verification.md §17](verification.md#17-attachment-decisions)).
-
-Reason: names that differ help the receiver, and which of the ways to
-pay for is the sender's choice.
 
 ### D584. The user can have older pictures downloaded and checked (accepted; the choices listed as proposed are proposed)
 
@@ -15387,11 +15142,9 @@ composer (D860) always go to the most recent message.
   scrolled up it is one the user is looking at.
 - **Proposed: `g b` goes back** to the message that was selected before
   (`timeline::ReturnToRow`), and pressed again to where it came from.
-  `g g` and `shift-g` remember the message they leave too. It leads up
-  again to a place that was left for the end. The Back of
-  [D521](#decision-records) (`alt-left`) leads the other way, down from
-  a message that was jumped up to, and forgets its places at the end, so
-  the two stay apart.
+  `g g` and `shift-g` remember the message they leave too. `ctrl-o` goes
+  back through panels (D494), not through one panel's messages, so it is
+  not the key.
 - **The selection stays where it is** when another panel or tab takes
   the keys and gives them back to the messages.
 - A quote, a reply and an edit hold their message themselves and do not
@@ -15604,101 +15357,6 @@ runs none. It does crash and hang on crafted files, so what makes it
 safe is where it runs and for how long, not trust in it. Three of its
 faults are reported (upstream wait `resvg-hostile-files`). Their fixes
 will not loosen the limits, since resvg does not bound its own work.
-
-### D960. A setting has previews become tabs only when that is asked for (accepted; the choices listed as proposed are proposed)
-
-Under [D99](#decision-records) writing in a preview makes it a tab. The
-owner asked on 2026-12-25 for an option without that: a mode in which a
-preview never becomes an ordinary tab by itself, not even by typing in
-the composer, so that there are no tabs but those the user asks for. It
-is a choice beside D99, which stays the default, and beside the answer
-to [Q500](open-questions.md#for-the-user).
-
-- **`tabs.keep_previews`** is `when-used`, the default and D99's rules,
-  or `when-asked`. It is the profile's at the narrowest, since the
-  preview is the window's.
-- **What asks for a tab** is a double click, "Open in new tab",
-  `navigator::OpenTab`, `panel::KeepOpen` with its pin, a split, moving
-  or dragging the panel, and changing the navigator's target link.
-  Nothing else does with `when-asked`: no draft, message, reaction, edit
-  or sticker, no change in a room's Manage view, and nothing done in a
-  verification ([D811](#decision-records)).
-- **What leads to a room leads to the one place** (**proposed**). A
-  link, a notification, a search result, the inbox, a new chat or a
-  joined room would open a tab under the usual rules. With `when-asked`
-  it takes the place of the navigator's preview, and a list of rooms
-  other than the navigator has no preview of its own. A room that is
-  open in a tab is gone to there.
-- **Nothing that was written is lost.** A draft is its room's already
-  (D412). An edit that was not sent, and the changes in a Manage view
-  that were not saved, wait in memory and go on in the next panel of
-  their room, or at once in a tab that shows the room too. A save that
-  is under way goes on, and what it did is no change any more there. An
-  edit can be sent only once its message is loaded again, as in any
-  panel; its text stays until then. A recovery key that is shown waits
-  for the account's next verification panel, and the notice says so,
-  because nothing could show it again. When the user closes the panel,
-  all three end as they do in a tab. An open question, an open field for
-  a recovery key and a dialog end with the preview, as they did
-  (**proposed**).
-- **A request to verify that arrives opens no panel** behind the room
-  with `when-asked`: the notice alone says it (**proposed**).
-- **Views beside a room are as before.** Room info, a search, members, a
-  person, a thread or a message's source open from a room in a split
-  beside it. A second one there is another tab of that split, also with
-  `when-asked`. To have it replace the first, the core would need a
-  preview for each split ([TODO.md](../TODO.md)).
-
-Reason: someone who comes from an app without tabs never wants one to
-appear, and D99's rule makes one the first time they write in two rooms.
-D99 made a tab because the preview could not keep what was in it. Where
-the content waits with its room instead, that reason is gone.
-
-### D964. Another tab gets the keys where the one before had them (accepted; the choices listed as proposed are proposed)
-
-Going to another tab put the keys on its messages, whatever had them
-before: whoever was writing in one room and stepped to the next typed
-into nothing, or ran the commands of bare keys. The owner asked on
-2026-12-26 that a tab switch gives the keys to the composer or keeps the
-focus of the view before in the new one.
-
-- **It keeps the place.** The composer hands them to the composer, the
-  messages to the messages, and the list at the side, of members or
-  threads, to the one the new tab shows, whichever it is.
-- **The composer is the fallback**, where nothing of a conversation had
-  the keys before, or the new tab has no list at its side. Where a tab
-  may not be written in, its messages have them.
-- **Every way to another tab does so**: a click on it, the keys that
-  step through tabs and those with a number, the list of places, and a
-  close, which shows another tab. A close of a tab behind the shown one
-  leaves the keys where they are, in an open field too.
-- **A tab between changes nothing** (**proposed**). From a composer
-  through the settings, or through a room that is read only, to a third
-  tab the keys are in that one's composer. In such a tab only going to
-  its list counts as something the user did. A tab that lacks only the
-  list is no such tab: its composer has the keys, and whoever goes on
-  from there may have written in it, so the next one has them in its
-  composer too.
-- **With Vim's keys the mode goes along** (**proposed**): from Insert or
-  Replace to Insert, from any other mode to Normal, and the fallback is
-  Normal, so that `g t` can be pressed again. The mode a composer was
-  left in counts only for a way back through panels
-  ([D494](#decision-records)).
-- **A question or dialog** that is open in the tab gone to has the keys,
-  as before.
-- **Not touched**: moving between splits, back and forward, and what
-  leads to a certain message or view, each of which says itself what has
-  the keys. A click on a message still goes to the messages
-  ([D200](#decision-records)).
-
-Which part gets the keys is `kyubi-core`'s
-([component 178](verification.md#178-the-keys-when-another-tab-is-shown)).
-
-Reason: what somebody does stays the same when they change the room, and
-the two kinds of keys do very different things: text typed on the
-messages runs commands. Always giving them to the composer was the other
-way the owner named; it would take whoever reads through tabs with bare
-keys out of the messages at each step.
 
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 

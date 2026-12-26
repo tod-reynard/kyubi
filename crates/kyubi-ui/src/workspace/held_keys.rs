@@ -236,7 +236,6 @@ fn once_a_press(action: &dyn Action) -> bool {
             rename::Continue::name_for_type(),
             rename::Submit::name_for_type(),
             rename::SendAnyway::name_for_type(),
-            rename::ConfirmRemoval::name_for_type(),
             moderate::Confirm::name_for_type(),
             super::knocking_actions::question::Confirm::name_for_type(),
             leave::Confirm::name_for_type(),

@@ -34,14 +34,12 @@ use gpui::{
     Styled as _, Window, div,
 };
 use gpui_base::input::{InputAccessibility, InputState};
-use kyubi_core::device_name::{DialogStage, NameAsk, NameDialog, RemovalAsk, RemovalOutcome};
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::device::{
-    Avoided, RemoveNameCommand, RenameCommand, RenameError, name_dialog, offered_name, rename_reply,
+    Avoided, RenameCommand, RenameError, offered_name, rename_reply,
 };
 use kyubi_matrix::account::devices::DeviceKey;
-use tokio::sync::oneshot;
 
 use super::add_account::AddSnap;
 use super::connection_form::ConnectionSnap;
@@ -116,12 +114,7 @@ pub mod rename_actions {
             /// Rename the device to the name the dialog asked about, as it
             /// is.
             SendAnyway,
-            /// Ask whether to take the device's name away.
-            RemoveName,
-            /// Take the name away, as the question says.
-            ConfirmRemoval,
-            /// Close the dialog without renaming, or at the question go
-            /// back to the name.
+            /// Close the dialog without renaming.
             Cancel,
         ]
     );
@@ -132,46 +125,26 @@ pub(super) const PUBLIC_WARNING: &str = "Device names are public: other users ca
      device's name, and your homeserver keeps it. Choose a name that does not say who you are \
      or which computer this is.";
 
-/// The question before a device's name is taken away (D545).
-pub(super) const REMOVAL_QUESTION: &str = "The name it has now goes away. Most homeservers keep a \
-     blank name in its place, and people on your homeserver can tell that from no name at all. \
-     Only signing in again gives you a device that never had one.";
-
-/// The written-out stage of a rename dialog, for snapshots.
-fn stage_name(stage: DialogStage) -> &'static str {
-    match stage {
-        DialogStage::Warning => "warning",
-        DialogStage::Naming => "naming",
-        DialogStage::Flagged(_) => "flagged",
-        DialogStage::Sending => "sending",
-        DialogStage::Question => "question",
-        DialogStage::Removing => "removing",
-    }
+/// Where a rename dialog is.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum Stage {
+    /// The warning, before any name.
+    Warning,
+    /// The field, ready for a name.
+    Naming,
+    /// The actor flagged this name: it holds what [`Avoided`] names.
+    Flagged(Avoided, String),
+    /// A rename was asked for; its answer has not come.
+    Sending,
 }
 
-/// What the status bar says of a device's name that was to be taken away.
-fn removal_text(outcome: RemovalOutcome) -> &'static str {
-    match outcome {
-        RemovalOutcome::NoName { already: false } => "The device has no name now",
-        RemovalOutcome::NoName { already: true } => {
-            "The device had no name already. Nothing was changed"
-        }
-        RemovalOutcome::EmptyName { already: false } => {
-            "The device's old name is gone. The homeserver keeps a blank one"
-        }
-        RemovalOutcome::EmptyName { already: true } => {
-            "The device's name was blank already. Nothing was changed"
-        }
-        RemovalOutcome::StillNamed => {
-            "Name not removed: the homeserver still has it. Try again, or type another name"
-        }
-        RemovalOutcome::NotSent => {
-            "Name not removed: the homeserver could not be asked. Try again once the account \
-             is connected"
-        }
-        RemovalOutcome::Unknown => {
-            "The homeserver did not say whether the name is gone. Look at the account's devices, \
-             or try again"
+impl Stage {
+    fn name(&self) -> &'static str {
+        match self {
+            Stage::Warning => "warning",
+            Stage::Naming => "naming",
+            Stage::Flagged(..) => "flagged",
+            Stage::Sending => "sending",
         }
     }
 }
@@ -182,43 +155,12 @@ struct RenameDialog {
     account: usize,
     /// Another device than this one, chosen in the account's list.
     device: Option<DeviceKey>,
-    /// Where it is, and what may be asked for from there (DN-14 to DN-19).
-    core: NameDialog,
-    /// What the name holds that the dialog shows flagged.
-    holds: Option<Avoided>,
-    /// The number of the request it made last ([`ManagerUi::asked`]),
+    stage: Stage,
+    /// The number of the rename it asked for last ([`ManagerUi::asked`]),
     /// 0 before the first.
     asked: u64,
     /// The field, made once the user goes on past the warning.
     name: Option<Entity<InputState>>,
-}
-
-/// A request that a rename dialog made.
-#[derive(Clone, Copy)]
-struct Asked {
-    panel: u64,
-    /// The account it was made of, by its index in the window's accounts.
-    account: usize,
-    /// Its number ([`ManagerUi::asked`]).
-    number: u64,
-}
-
-impl RenameDialog {
-    /// The field, where the dialog shows it: past the warning, and not at
-    /// the question whether to take the name away.
-    fn shown_field(&self) -> Option<&Entity<InputState>> {
-        let hidden = matches!(
-            self.core.stage(),
-            DialogStage::Question | DialogStage::Removing
-        );
-        self.name.as_ref().filter(|_| !hidden)
-    }
-
-    /// What the name holds, while the dialog shows it flagged.
-    fn shown_flag(&self) -> Option<Avoided> {
-        let flagged = matches!(self.core.stage(), DialogStage::Flagged(_));
-        self.holds.filter(|_| flagged)
-    }
 }
 
 /// The button that opens the form for a new account, which carries on
@@ -286,8 +228,6 @@ pub(super) enum RenameAct {
     Generate,
     Submit,
     SendAnyway,
-    RemoveName,
-    ConfirmRemoval,
     Cancel,
 }
 
@@ -447,17 +387,13 @@ impl Workspace {
         if self.manager_asks(panel) {
             return;
         }
-        let Some(acct) = self.accounts.get(account).map(|a| a.acct) else {
-            return;
-        };
         self.manager
             .dialogs
             .entry(panel)
             .or_insert_with(|| RenameDialog {
                 account,
                 device,
-                core: name_dialog(acct),
-                holds: None,
+                stage: Stage::Warning,
                 asked: 0,
                 name: None,
             });
@@ -480,10 +416,11 @@ impl Workspace {
         };
         match act {
             RenameAct::Continue => {
-                if !dialog.core.go_on() {
-                    // Past the warning, `enter` on the panel goes back to
-                    // the field, where it is shown.
-                    self.focus_name(panel, window, cx);
+                // Past the warning, `enter` on the panel goes back to the
+                // field.
+                if let Some(field) = dialog.name.as_ref() {
+                    let handle = field.read(cx).focus_handle(cx);
+                    window.focus(&handle, cx);
                     return;
                 }
                 let field = cx.new(|cx| {
@@ -497,182 +434,93 @@ impl Workspace {
                     );
                     state
                 });
+                let handle = field.read(cx).focus_handle(cx);
                 dialog.name = Some(field);
-                self.focus_name(panel, window, cx);
+                dialog.stage = Stage::Naming;
+                window.focus(&handle, cx);
             }
             RenameAct::Generate => {
+                if matches!(dialog.stage, Stage::Warning | Stage::Sending) {
+                    return;
+                }
                 let Some(field) = dialog.name.clone() else {
                     return;
                 };
-                if !dialog.core.offer() {
-                    return;
-                }
                 let name = offered_name();
                 field.update(cx, |state, cx| state.set_value(name, window, cx));
+                dialog.stage = Stage::Naming;
             }
             RenameAct::Submit | RenameAct::SendAnyway => {
+                if matches!(dialog.stage, Stage::Warning | Stage::Sending) {
+                    return;
+                }
                 let Some(field) = dialog.name.as_ref() else {
                     return;
                 };
                 let name = field.read(cx).value().to_string();
                 // Only the name the dialog asked about, unchanged, goes as
-                // it is (DN-15), and none at all asks about the removal
-                // (DN-18).
-                let before = dialog.core.stage();
-                match dialog.core.ask(name, act == RenameAct::SendAnyway) {
-                    Some(ask) => {
-                        self.send_rename(panel, ask, window, cx);
-                        return;
-                    }
-                    None if dialog.core.stage() == before => return,
-                    None => self.sync_focus(window, cx),
-                }
-            }
-            RenameAct::RemoveName => {
-                if !dialog.core.propose_removal() {
-                    return;
-                }
-                self.sync_focus(window, cx);
-            }
-            RenameAct::ConfirmRemoval => {
-                if let Some(ask) = dialog.core.confirm_removal() {
-                    self.send_removal(panel, ask, window, cx);
-                }
+                // it is.
+                let confirmed = act == RenameAct::SendAnyway
+                    && matches!(&dialog.stage, Stage::Flagged(_, asked) if *asked == name);
+                let account = dialog.account;
+                self.send_rename(panel, account, name, confirmed, window, cx);
                 return;
             }
             RenameAct::Cancel => {
-                if dialog.core.keep_name() {
-                    self.focus_name(panel, window, cx);
-                } else {
-                    self.manager.dialogs.remove(&panel);
-                    self.sync_focus(window, cx);
-                }
+                self.manager.dialogs.remove(&panel);
+                self.sync_focus(window, cx);
             }
         }
         self.data_revision += 1;
         cx.notify();
     }
 
-    /// Gives panel `panel`'s name field the focus, where it is shown.
-    fn focus_name(&self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let dialog = self.manager.dialogs.get(&panel);
-        if let Some(field) = dialog.and_then(RenameDialog::shown_field) {
-            let handle = field.read(cx).focus_handle(cx);
-            window.focus(&handle, cx);
-        }
-    }
-
-    /// Sends the command of panel `panel`'s dialog to its account's actor
-    /// and answers which request it is, or says why it could not.
-    fn ask_naming(
-        &mut self,
-        panel: u64,
-        command: impl FnOnce(Option<DeviceKey>) -> Command,
-        cx: &mut Context<'_, Self>,
-    ) -> Option<Asked> {
-        let dialog = self.manager.dialogs.get(&panel)?;
-        let account = dialog.account;
-        let refused = match self.accounts.get(account) {
-            None => Some("Refused: no such account"),
-            Some(model) => model
-                .handle
-                .command(command(dialog.device))
-                .is_err()
-                .then_some("Refused: the account is not connected"),
-        };
-        self.data_revision += 1;
-        cx.notify();
-        if let Some(why) = refused {
-            self.status = Some(why.into());
-            return None;
-        }
-        self.manager.asked += 1;
-        self.manager.pending += 1;
-        let number = self.manager.asked;
-        if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
-            dialog.asked = number;
-        }
-        Some(Asked {
-            panel,
-            account,
-            number,
-        })
-    }
-
-    /// Asks for the list of devices again that the panel shows, where it is
-    /// still the one of the account whose device was renamed. Another
-    /// account's homeserver hears nothing of it (D11).
-    fn list_again(&mut self, asked: Asked, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let sheet = self.account_page.devices.get(&asked.panel);
-        if sheet.is_some_and(|sheet| sheet.account == asked.account) {
-            self.ask_devices(asked.panel, window, cx);
-        }
-    }
-
-    /// Asks the actor of panel `panel`'s dialog for the rename, and carries
-    /// out the answer.
+    /// Asks account `account`'s actor to rename its device to `name`, and
+    /// carries out the answer.
     fn send_rename(
         &mut self,
         panel: u64,
-        ask: NameAsk,
+        account: usize,
+        name: String,
+        confirmed: bool,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let (done, answer) = rename_reply();
-        let command = |device| Command::RenameDevice(RenameCommand { device, ask, done });
-        let Some(asked) = self.ask_naming(panel, command, cx) else {
-            if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
-                dialog.core.failed();
-            }
+        let Some(model) = self.accounts.get(account) else {
+            self.status = Some("Refused: no such account".into());
+            cx.notify();
             return;
         };
+        let device = self.manager.dialogs.get(&panel).and_then(|d| d.device);
+        let (done, answer) = rename_reply();
+        let command = Command::RenameDevice(RenameCommand {
+            device,
+            name: name.clone(),
+            confirmed,
+            done,
+        });
+        if model.handle.command(command).is_err() {
+            self.status = Some("Refused: the account is not connected".into());
+            cx.notify();
+            return;
+        }
+        self.manager.asked += 1;
+        let asked = self.manager.asked;
+        if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
+            dialog.stage = Stage::Sending;
+            dialog.asked = asked;
+        }
+        self.manager.pending += 1;
+        self.data_revision += 1;
+        cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(RenameError::NoSession));
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.manager.pending = this.manager.pending.saturating_sub(1);
-                this.renamed(asked, outcome, window, cx);
+                this.renamed((panel, asked), name, outcome, window, cx);
             });
         })
         .detach();
-    }
-
-    /// Asks the actor of panel `panel`'s dialog to take the device's name
-    /// away, and carries out the answer. One that never comes tells nothing.
-    fn send_removal(
-        &mut self,
-        panel: u64,
-        ask: RemovalAsk,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let (done, answer) = oneshot::channel();
-        let command = |device| Command::RemoveDeviceName(RemoveNameCommand { device, ask, done });
-        let Some(asked) = self.ask_naming(panel, command, cx) else {
-            if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
-                dialog.core.removal_failed();
-            }
-            self.focus_name(panel, window, cx);
-            return;
-        };
-        cx.spawn_in(window, async move |this, cx| {
-            let outcome = answer.await.unwrap_or(RemovalOutcome::Unknown);
-            let _updated = this.in_place(cx, |this, window, cx| {
-                this.manager.pending = this.manager.pending.saturating_sub(1);
-                this.name_removed(asked, outcome, window, cx);
-            });
-        })
-        .detach();
-    }
-
-    /// The dialog that waits for the answer to the request `asked`. It may
-    /// be gone, the panel's number another's, or another dialog open in its
-    /// place (B62).
-    fn waiting_dialog(&mut self, asked: Asked) -> Option<&mut RenameDialog> {
-        let waits = |d: &&mut RenameDialog| {
-            let stage = d.core.stage();
-            d.asked == asked.number && matches!(stage, DialogStage::Sending | DialogStage::Removing)
-        };
-        self.manager.dialogs.get_mut(&asked.panel).filter(waits)
     }
 
     /// Carries out the actor's answer to a rename: closes the dialog once
@@ -680,13 +528,16 @@ impl Workspace {
     /// failed, with the field kept.
     fn renamed(
         &mut self,
-        asked: Asked,
+        (panel, asked): (u64, u64),
+        name: String,
         outcome: Result<(), RenameError>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let panel = asked.panel;
-        let dialog = self.waiting_dialog(asked);
+        // The dialog may be gone, the panel's number another's, or another
+        // dialog open in its place.
+        let sending = |d: &&mut RenameDialog| d.asked == asked && matches!(d.stage, Stage::Sending);
+        let dialog = self.manager.dialogs.get_mut(&panel).filter(sending);
         match outcome {
             Ok(()) => {
                 if dialog.is_some() {
@@ -695,61 +546,19 @@ impl Workspace {
                 }
                 self.notice = Some("Device renamed".into());
                 // Its list, where one is open, has the name it had.
-                self.list_again(asked, window, cx);
+                self.ask_devices(panel, window, cx);
             }
-            Err(RenameError::Flagged(flag)) => {
+            Err(RenameError::Flagged(holds)) => {
                 if let Some(dialog) = dialog {
-                    let holds = Avoided::of(&flag);
-                    if dialog.core.flagged(flag) {
-                        dialog.holds = Some(holds);
-                    }
+                    dialog.stage = Stage::Flagged(holds, name);
                 }
             }
             Err(e) => {
                 if let Some(dialog) = dialog {
-                    dialog.core.failed();
+                    dialog.stage = Stage::Naming;
                 }
                 self.status = Some(StatusLine::failed(format!("Device not renamed: {e}")));
             }
-        }
-        self.data_revision += 1;
-        cx.notify();
-    }
-
-    /// Carries out the actor's answer to a removal: closes the dialog once
-    /// the name is gone, and otherwise goes back to the field. Says either.
-    fn name_removed(
-        &mut self,
-        asked: Asked,
-        outcome: RemovalOutcome,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let panel = asked.panel;
-        let text = removal_text(outcome);
-        let held = self.holds_focus(panel, window, cx);
-        let dialog = self.waiting_dialog(asked);
-        if outcome.name_gone() {
-            if dialog.is_some() {
-                self.manager.dialogs.remove(&panel);
-                self.sync_focus_from(panel, window, cx);
-            }
-            self.notice = Some(text.into());
-        } else {
-            if let Some(dialog) = dialog {
-                dialog.core.removal_failed();
-                if held {
-                    self.focus_name(panel, window, cx);
-                }
-            }
-            self.status = Some(StatusLine::failed(text));
-        }
-        // Its list, where one is open, may have the name it had.
-        if !matches!(
-            outcome,
-            RemovalOutcome::NotSent | RemovalOutcome::StillNamed
-        ) {
-            self.list_again(asked, window, cx);
         }
         self.data_revision += 1;
         cx.notify();
@@ -785,9 +594,7 @@ impl Workspace {
 
     /// The panel's rename dialog, while it is open.
     pub(super) fn render_rename_dialog(&self, p: u64) -> Option<AnyElement> {
-        use rename_actions::{
-            Cancel, ConfirmRemoval, Continue, Generate, RemoveName, SendAnyway, Submit,
-        };
+        use rename_actions::{Cancel, Continue, Generate, SendAnyway, Submit};
 
         let dialog = self.manager.dialogs.get(&p)?;
         let t = &self.tokens;
@@ -799,54 +606,35 @@ impl Workspace {
                 .map_or_else(|| "another device".to_owned(), device_name),
             None => "this device".to_owned(),
         };
-        let stage = dialog.core.stage();
-        let removing = matches!(stage, DialogStage::Question | DialogStage::Removing);
         let title = Text::new(|reader| {
             let name = account.map_or("", |a| a.name(reader));
-            if removing {
-                format!("Remove the name of {which} of {name}?")
-            } else {
-                format!("Rename {which} of {name}")
-            }
+            format!("Rename {which} of {name}")
         });
-        let (note, note_id) = if removing {
-            (REMOVAL_QUESTION, "question")
-        } else {
-            (PUBLIC_WARNING, "warning")
-        };
         let base = format!("kyubi.panel.account_manager.{p}.rename");
-        let flagged = dialog.shown_flag().map(|holds| {
-            format!(
+        let flagged = match &dialog.stage {
+            Stage::Flagged(holds, _) => Some(format!(
                 "This name holds your {}. Change it, or use it anyway.",
                 holds.text()
-            )
-        });
-        let remove = || Answer::plain("remove", "Remove the name".to_owned(), RemoveName);
-        let answers = match stage {
-            DialogStage::Warning => vec![
+            )),
+            _ => None,
+        };
+        let answers = match dialog.stage {
+            Stage::Warning => vec![
                 Answer::strong("continue", "Go on".to_owned(), Continue),
                 Answer::cancel(Cancel),
             ],
-            DialogStage::Naming => vec![
+            Stage::Naming => vec![
                 Answer::strong("submit", "Rename".to_owned(), Submit),
                 Answer::plain("generate", "Suggest a name".to_owned(), Generate),
-                remove(),
                 Answer::cancel(Cancel),
             ],
-            DialogStage::Flagged(_) => vec![
+            Stage::Flagged(..) => vec![
                 Answer::strong("submit", "Check it again".to_owned(), Submit),
                 Answer::plain("anyway", "Use it anyway".to_owned(), SendAnyway),
                 Answer::plain("generate", "Suggest a name".to_owned(), Generate),
-                remove(),
                 Answer::cancel(Cancel),
             ],
-            DialogStage::Question => vec![
-                Answer::strong("confirm", "Remove the name".to_owned(), ConfirmRemoval),
-                Answer::plain("cancel", "Keep the name".to_owned(), Cancel),
-            ],
-            DialogStage::Sending | DialogStage::Removing => {
-                vec![Answer::plain("cancel", "Close".to_owned(), Cancel)]
-            }
+            Stage::Sending => vec![Answer::plain("cancel", "Close".to_owned(), Cancel)],
         };
         let ids = account.and_then(crate::accounts::AccountModel::drawn_id);
         Some(
@@ -859,17 +647,18 @@ impl Workspace {
                 ))
                 .child(
                     div()
-                        .id(SharedString::from(format!("rename-{note_id}-{p}")))
+                        .id(SharedString::from(format!("rename-warning-{p}")))
                         .role(Role::Paragraph)
-                        .aria_label(note)
-                        .accessibility_id(format!("{base}.{note_id}"))
+                        .aria_label(PUBLIC_WARNING)
+                        .accessibility_id(format!("{base}.warning"))
                         .text_size(scaled(12.))
                         .text_color(t.text_muted)
-                        .child(note),
+                        .child(PUBLIC_WARNING),
                 )
                 .children(
                     dialog
-                        .shown_field()
+                        .name
+                        .as_ref()
                         .map(|field| self.add_field("Device name", "DeviceRenameName", field)),
                 )
                 .children(flagged.map(|text| {
@@ -882,7 +671,7 @@ impl Workspace {
                         .child(text)
                 }))
                 .children(
-                    matches!(stage, DialogStage::Sending | DialogStage::Removing)
+                    (dialog.stage == Stage::Sending)
                         .then(|| self.question_note("Waiting for the homeserver…")),
                 )
                 .child(self.answers(p, &base, answers, &[]))
@@ -895,12 +684,15 @@ impl Workspace {
         let rename = self.manager.dialogs.get(&p).map(|dialog| RenameSnap {
             account: dialog.account + 1,
             other_device: dialog.device.is_some(),
-            stage: stage_name(dialog.core.stage()),
+            stage: dialog.stage.name(),
             name_chars: dialog
                 .name
                 .as_ref()
                 .map_or(0, |f| f.read(cx).value().chars().count()),
-            flagged: dialog.shown_flag().map(Avoided::name),
+            flagged: match &dialog.stage {
+                Stage::Flagged(holds, _) => Some(holds.name()),
+                _ => None,
+            },
         });
         let selected = self.manager_selection(p);
         ManagerSnap {

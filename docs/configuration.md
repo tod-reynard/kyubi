@@ -87,12 +87,12 @@ setting's new max scope and the work.
 
 ## Overview
 
-A **setting** is one key, such as `privacy.receipts.send`, with a type,
-a default and metadata. A **setting group** is the Rust struct that
-declares a family of keys under one prefix. Every lookup is made for a
-[context](architecture.md#glossary) (an account and a room, an account
-and a space, or an account alone) as seen from one window. The window
-supplies the profile.
+A **setting** is one key, such as `privacy.receipts.public`, with a
+type, a default and metadata. A **setting group** is the Rust struct
+that declares a family of keys under one prefix. Every lookup is made
+for a [context](architecture.md#glossary) (an account and a room, an
+account and a space, or an account alone) as seen from one window. The
+window supplies the profile.
 
 `kyubi-settings` collects the values that apply to that context into a
 **layer stack**. A **layer** is the set of values one file section
@@ -833,12 +833,12 @@ user's values for S then reach that room. Therefore:
   security-ordered setting that must never come from a space at all gets
   max scope `account`.
 
-Example: the user sets `privacy.receipts.send = "public"` in community
+Example: the user sets `privacy.receipts.public = true` in community
 space S. An admin of S attaches the user's private room X. X's chain now
-contains S, but S's layer is untrusted for X, so `public` cannot loosen
-X's `private` default. In rooms the user pinned to S, `public` applies.
-The UI offers "pin all current rooms of S", which pins the rooms that
-exist now; rooms attached later are not pinned automatically.
+contains S, but S's layer is untrusted for X, so `true` cannot loosen
+X's `false` default. In rooms the user pinned to S, `true` applies. The
+UI offers "pin all current rooms of S", which pins the rooms that exist
+now; rooms attached later are not pinned automatically.
 
 ## Merge kinds, safety orders and layer trust
 
@@ -902,7 +902,7 @@ kind. Settings without a safety order take values from untrusted layers
 normally.
 
 This is how a `replace` setting that needs a per-room opt-in, such as
-`privacy.receipts.send`, stays safe against space admins: the user can
+`privacy.receipts.public`, stays safe against space admins: the user can
 loosen it in a room's own table, and no space binding or condition can.
 The same holds for every starred `replace` setting in
 [privacy-and-security.md](privacy-and-security.md#defaults).
@@ -964,11 +964,11 @@ Worked examples:
    `false`. Account A then says `true`: meet keeps `false`. A narrower
    scope cannot loosen what a broader one set, as the glossary's
    definition requires.
-2. `privacy.receipts.send` is `replace`, ordered `none` ⊑ `private` ⊑
-   `public`, default `private`. Space S says `public` and is unpinned
-   for room X: meet gives `private`. Room Y is pinned to S, so S is
-   trusted for Y and `public` replaces. Room Y's own table then says
-   `none`, which replaces again.
+2. `privacy.receipts.public` is `replace`, ordered `false` ⊑ `true`,
+   default `false`. Space S says `true` and is unpinned for room X: meet
+   gives `false`. Room Y is pinned to S, so S is trusted for Y and
+   `true` replaces. Room Y's own table then says `false`, which replaces
+   again.
 3. `privacy.media.autoload` is `replace`, ordered `never` ⊑ `joined` ⊑
    `all`, default `joined`. The account's `[dm]` block says `all`:
    `[dm]` is untrusted, so meet keeps `joined`. Its `[public]` block
@@ -1045,7 +1045,7 @@ registry test:
   reserved top-level key (`extends`, `rooms`, `spaces`,
   `settings_parent`, `$schema`).
 - An inline code span in a description that names a registered key, such
-  as `` `privacy.receipts.send` ``, becomes a link in the UI. A test
+  as `` `privacy.receipts.public` ``, becomes a link in the UI. A test
   fails on spans that look like keys but are not registered.
 - A deprecated key with `renamed_to` is still read and mapped to the new
   key, with a warning whose quick fix renames the key in the file
@@ -1232,7 +1232,7 @@ security-ordered, with the safe end first.
 | `privacy.url_previews.render_bundled` | **`true`**, `false` | room | replace | images follow `privacy.media.autoload` |
 | `privacy.attachments.strip` | **`true`**, `false` | room | replace | ordered `true` ⊑ `false`; re-encode images, apply orientation, convert to sRGB. `kyubi-media` does the byte work, and `kyubi-core` decides from its inventory whether the file may be sent ([privacy-and-security.md](privacy-and-security.md#core-and-shell)). Registered 2026-12-12; the account actor reads it for the room each time it prepares an attachment. A file sent to several rooms was prepared once, as the room it was attached in says ([D232](architecture.md#decision-records)) |
 | `privacy.attachments.original_quality` | **`false`**, `true` | room | replace | ordered; `true` uses the segment allow-list, never the raw bytes. Registered 2026-12-12 and read for the room; the review panel's toggle starts from it and replaces it for one file |
-| `privacy.attachments.filename_mode` | **`neutral`**, `random`, `hash`, `original` | room | replace | ordered as listed, from the safest; `neutral` sends a name `kyubi-core` generates from the type, `random` and `hash` sixteen hexadecimal digits, `original` the file's own name ([D583](architecture.md#decision-records); [File names, bodies and generated text](privacy-and-security.md#file-names-bodies-and-generated-text)) |
+| `privacy.attachments.keep_filenames` | **`false`**, `true` | room | replace | ordered; `false` sends a name `kyubi-core` generates from the processed type, such as `image.jpg`. Registered 2026-12-12 and read for the room; the review panel's keep-name toggle starts from it |
 | `privacy.attachments.unstrippable` | `refuse`, **`ask`** | room | tighten-only | ordered `refuse` ⊑ `ask`; what happens to a file whose metadata kyubi cannot remove |
 | `privacy.attachments.review` | **`always`**, `when-unclean` | room | replace | ordered `always` ⊑ `when-unclean`, so a space someone else controls cannot switch the review off ([D145](architecture.md#decision-records)); when the pre-send review panel appears. Registered 2026-12-12 and read with the room's other attachment settings; not applied yet: the panel opens for every file ([TODO.md](../TODO.md), "Attachments: what is left") |
 | `privacy.attachments.max_dimension` | pixels, 1 to 16384, default 2048 | room | replace | long-edge cap when re-encoding ([D85](architecture.md#decision-records)). Registered 2026-12-13; the bounds are the schema's `minimum` and `maximum`, and a typed read refuses a value outside them too. Applied since 2026-12-22 (D290); a value that cannot be read stops the attachment |
@@ -1241,7 +1241,7 @@ security-ordered, with the safe end first.
 | `privacy.media.autoload_other_servers` | `false`, **`true`** | room | replace | ordered; `false` holds back what another server than the account's own hosts until it is clicked ([D78](architecture.md#decision-records), Q160). Registered 2026-12-16 |
 | `privacy.media.check_own` | `never`, **`downloaded`**, `fetch` | room | replace | ordered; whether kyubi looks for metadata in the files the account sent, and whether it downloads its pictures for that, once each and slowly ([D581](architecture.md#decision-records), [Q870](open-questions.md#for-the-user)). Read by the account actor for each file that is drawn. Registered 2026-12-23 |
 | `privacy.media.mark_exposed` | **`false`**, `true` | room | replace | ordered; marks messages whose file gives something away, where the account may delete other people's messages ([D582](architecture.md#decision-records)). Registered 2026-12-23 |
-| `privacy.receipts.send` | `none`, **`private`**, `public` | room | replace | ordered; what tells others how far the account read. With `none` nothing is sent, the homeserver is told nothing either, and how far a room was read is kept on this computer ([D522](architecture.md#decision-records)). Registered 2026-12-23 in place of `privacy.receipts.public` (`true` is `public`, `false` is `private`), which is an unknown setting since |
+| `privacy.receipts.public` | **`false`**, `true` | room | replace | ordered |
 | `privacy.typing.send` | **`false`**, `true` | room | replace | ordered |
 | `privacy.presence.publish` | **`false`**, `true` | account | replace | ordered; effect account |
 | `privacy.profile.publish_timezone` | **`false`**, `true` | account | replace | ordered; effect account, since one publish acts on the account whatever window asks. Opts in to publishing the `m.tz` profile field, filled only from a value the user enters; kyubi never reads the OS timezone. `replace`, like `privacy.presence.publish`, so one account can opt in under an application-wide `false`. With max scope `account` no space or condition block can reach it, and the safety order would clamp an untrusted layer anyway. The owner kept it an opt-in rather than a fixed "never" on 2026-12-03 ([Q68](open-questions.md#for-the-user)) |
@@ -1326,7 +1326,6 @@ security-ordered, with the safe end first.
 | `threads.notify` | **`subscribed`**, `all`, `mentions` | room | replace | which thread replies may notify: the core's `ThreadNotify` (TH-8, [verification.md](verification.md#27-thread-rules)). No desktop notification path exists yet ([TODO.md](../TODO.md), the threads module) |
 | `application.start_profile` | **`last`**, `ask`, or a profile's name | application | replace | which profile launch activates ([D241](architecture.md#decision-records)) |
 | `profile.label` | text, default empty | profile | replace | what the switcher calls the profile; empty shows its name (D241) |
-| `tabs.keep_previews` | **`when-used`**, `when-asked` | profile | replace | what makes a preview a tab: using it, such as writing in it ([D99](architecture.md#decision-records)), or only asking for a tab, with what was written waiting in its room ([D960](architecture.md#decision-records)); built 2026-12-25 |
 | `window.restore_layout` | **`true`**, `false` | profile | replace | |
 | `settings.new_file_format` | **`toml`**, `jsonc`, `yaml` | application | replace | format of files kyubi creates; not registered yet, so it is always `toml` ([D532](architecture.md#decision-records)) |
 
@@ -1360,8 +1359,8 @@ document):
 - A module ID may not equal a core group name (`appearance`, `keymap`,
   `keyboard`, `ui`, `network`, `privacy`, `notifications`, `timeline`,
   `composer`, `accounts`, `encryption`, `key_pool`, `room_list`,
-  `features`, `tabs`, `window`, `settings`) or a reserved top-level key.
-  The registry test fails otherwise.
+  `features`, `window`, `settings`) or a reserved top-level key. The
+  registry test fails otherwise.
 - A path that sends data off the machine is switched by one setting. If
   a feature module owns the path, that setting is the module's flag
   (`features.gifs`) or, when the module has several paths, a key under
@@ -1399,7 +1398,7 @@ cited below as "egress §n" and "content-metadata §n".
 | Relay-only ICE for calls | no setting: fixed relay-only ICE over TURN-TLS or TCP, with no host or IPv6 candidates. Whether relay-only works and hides the ISP address is [Q77](open-questions.md#settled-by-a-test-or-prototype) | n/a |
 | Opening a link | no setting: fixed. Links are copy-only on `tor` and `tor-external` accounts and confirmed with the full URL otherwise; `matrix:` and matrix.to links are parsed locally and never fetched | n/a. The browser opens outside the account's route (egress §10), and the D16 decision refuses that hand-off for Tor accounts |
 | Attachment metadata | `privacy.attachments.strip`, `.original_quality`, `.unstrippable`, `.review`, `.max_dimension`, `.jpeg_quality` | the scopes, merge kinds and safety orders of [privacy-and-security.md](privacy-and-security.md#defaults), drawn from content-metadata §8. The switches that decide what a recipient can learn (`strip`, `original_quality`, `unstrippable`) and whether the user sees it first (`review`) are room-settable and security-ordered, so only a trusted layer can loosen them. `max_dimension` and `jpeg_quality` are room-settable (D145); `ffmpeg_path`, a program on this machine, is application-only. matrix-sdk 0.20 strips nothing, so kyubi must (content-metadata §1) |
-| Generated file names | `privacy.attachments.filename_mode` | `room`, `replace`, ordered. Original names carry local time, UI language and the source app (content-metadata §5) |
+| Generated file names | `privacy.attachments.keep_filenames` | `room`, `replace`, ordered. Original names carry local time, UI language and the source app (content-metadata §5) |
 | Fallback body language | no setting: fixed English constants from one `kyubi-core` table, with UTC ISO 8601 where a time is needed | n/a. Text in the UI's language would reveal it to every reader (content-metadata §6) |
 
 - The six switches of third-party destinations
@@ -1449,7 +1448,7 @@ no schema.
   that asks for the system alone holds what its section's plain values
   may; every other block holds only room-settable settings.
 - Each setting appears twice, as a flat dotted property
-  (`"privacy.receipts.send"`) and inside nested objects, so completion
+  (`"privacy.receipts.public"`) and inside nested objects, so completion
   works in either style.
 - Unknown properties are not allowed (`additionalProperties: false`),
   but kyubi reports them as warnings, not errors (see
@@ -1563,7 +1562,7 @@ All three formats accept both styles, and they may be mixed in one file:
 
 ```jsonc
 {
-  "privacy.receipts.send": "private",
+  "privacy.receipts.public": false,
   "privacy": { "typing": { "send": false } }
 }
 ```
@@ -1576,8 +1575,8 @@ All three formats accept both styles, and they may be mixed in one file:
   (`"timeline.event_visibility.m.room.member"`) is an error. Event types
   and room IDs contain dots, so splitting would be ambiguous.
 - **TOML.** Dotted keys are already nested tables. Quoted keys
-  (`"privacy.receipts.send" = ...`) are a single key containing dots and
-  are split like a JSONC flat key.
+  (`"privacy.receipts.public" = ...`) are a single key containing dots
+  and are split like a JSONC flat key.
 - **Duplicates.** A setting given twice in one file section, as two flat
   keys, as a flat and a nested key, or as a YAML or JSONC duplicate key,
   is an error on every occurrence. The setting is then unset in that

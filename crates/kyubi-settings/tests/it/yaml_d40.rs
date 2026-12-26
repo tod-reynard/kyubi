@@ -737,15 +737,15 @@ fn a_key_with_no_value_gets_one() {
 fn a_kept_container_left_empty_is_written_as_an_empty_mapping() {
     for (text, expected) in [
         (
-            "privacy: # mine\n  typing:\n    send: true\nlog.filter: info\n",
+            "privacy: # mine\n  receipts:\n    public: true\nlog.filter: info\n",
             "privacy: {} # mine\nlog.filter: info\n",
         ),
         (
-            "privacy:\n  # about typing\n  typing.send: true\n",
-            "privacy: {}\n  # about typing\n",
+            "privacy:\n  # about receipts\n  receipts.public: true\n",
+            "privacy: {}\n  # about receipts\n",
         ),
     ] {
-        let new = apply(text, &remove(Section::top(), "privacy.typing.send")).expect("edits");
+        let new = apply(text, &remove(Section::top(), "privacy.receipts.public")).expect("edits");
         assert_eq!(new, expected);
         assert!(read(&new).diagnostics.is_empty(), "{new}");
     }
@@ -772,7 +772,7 @@ fn a_container_without_comments_goes_with_its_last_entry() {
 
 #[test]
 fn new_keys_nest_in_the_files_indentation_unit() {
-    let text = "privacy:\n    typing:\n        send: true\n";
+    let text = "privacy:\n    receipts:\n        public: true\n";
     let new = apply(
         text,
         &set(
@@ -784,7 +784,7 @@ fn new_keys_nest_in_the_files_indentation_unit() {
     .expect("edits");
     assert_eq!(
         new,
-        "privacy:\n    typing:\n        send: true\nrooms:\n    \"!new:example.org\":\n        composer:\n            send_key: \"ctrl-enter\"\n"
+        "privacy:\n    receipts:\n        public: true\nrooms:\n    \"!new:example.org\":\n        composer:\n            send_key: \"ctrl-enter\"\n"
     );
 }
 
@@ -792,13 +792,13 @@ fn new_keys_nest_in_the_files_indentation_unit() {
 fn a_new_key_in_a_flow_mapping_is_written_in_flow() {
     let new = apply(
         "privacy: {} # none yet\n",
-        &set(Section::top(), "privacy.typing.send", json!(true)),
+        &set(Section::top(), "privacy.receipts.public", json!(true)),
     )
     .expect("edits");
-    assert_eq!(new, "privacy: {typing: {send: true}} # none yet\n");
+    assert_eq!(new, "privacy: {receipts: {public: true}} # none yet\n");
     let new = apply(
-        "privacy: {typing.send: true, attachments.unstrippable: ask}\n",
-        &remove(Section::top(), "privacy.typing.send"),
+        "privacy: {receipts.public: true, attachments.unstrippable: ask}\n",
+        &remove(Section::top(), "privacy.receipts.public"),
     )
     .expect("edits");
     assert_eq!(new, "privacy: {attachments.unstrippable: ask}\n");
@@ -820,12 +820,12 @@ fn crlf_a_bom_and_no_final_newline_are_kept() {
 
 #[test]
 fn edits_through_anchors_aliases_and_merge_keys_are_refused() {
-    let alias = "privacy.typing.send: &no false\nnotifications.enabled: *no\n";
+    let alias = "privacy.receipts.public: &no false\nnotifications.enabled: *no\n";
     // The anchored value: an edit would change the alias's value too.
     assert_eq!(
         apply(
             alias,
-            &set(Section::top(), "privacy.typing.send", json!(true))
+            &set(Section::top(), "privacy.receipts.public", json!(true))
         ),
         Err(EditError::Alias)
     );

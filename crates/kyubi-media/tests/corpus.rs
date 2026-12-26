@@ -24,8 +24,8 @@
 //!   confirmation of every finding is what `ask` needs.
 
 use kyubi_core::attachment::{
-    FindingKind, Inventory, MimeKey, Naming, NotClean, Unstrippable, Upload, UploadDest,
-    attachment_permit, orientation_block,
+    FindingKind, Inventory, MimeKey, NotClean, Unstrippable, Upload, UploadDest, attachment_permit,
+    orientation_block,
 };
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::key_pool::AcctId;
@@ -207,7 +207,8 @@ fn upload(prepared: &Prepared) -> Upload<'static> {
         item: prepared.item(),
         sniffed: prepared.sniffed(),
         caption: None,
-        naming: Naming::Neutral,
+        keep_name: false,
+        original: "IMG_20010203_040506.jpg",
     }
 }
 

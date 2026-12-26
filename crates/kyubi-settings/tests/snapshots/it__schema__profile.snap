@@ -1596,45 +1596,6 @@ expression: s
         "safe": false
       }
     },
-    "privacy.attachments.filename_mode": {
-      "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
-      "type": "string",
-      "enum": [
-        "neutral",
-        "random",
-        "hash",
-        "original"
-      ],
-      "enumDescriptions": [
-        "By its type, such as image.jpg. Files of one type all have the same\nname.",
-        "A random name for each send, such as 3f9c07d2a41be856.jpg.",
-        "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
-        "The name it has on your computer."
-      ],
-      "markdownEnumDescriptions": [
-        "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
-        "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
-        "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
-        "The name it has on your computer."
-      ],
-      "title": "File names",
-      "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
-      "default": "neutral",
-      "x-kyubi-max-scope": "room",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never",
-      "x-kyubi-tags": [
-        "privacy"
-      ],
-      "x-kyubi-safe-order": {
-        "safest-first": [
-          "neutral",
-          "random",
-          "hash",
-          "original"
-        ]
-      }
-    },
     "privacy.attachments.jpeg_quality": {
       "type": "integer",
       "minimum": 1,
@@ -1649,6 +1610,22 @@ expression: s
       "x-kyubi-tags": [
         "privacy"
       ]
+    },
+    "privacy.attachments.keep_filenames": {
+      "type": "boolean",
+      "title": "Keep file names",
+      "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+      "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
     },
     "privacy.attachments.max_dimension": {
       "type": "integer",
@@ -1922,27 +1899,12 @@ expression: s
         "safe": false
       }
     },
-    "privacy.receipts.send": {
-      "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
-      "type": "string",
-      "enum": [
-        "none",
-        "private",
-        "public"
-      ],
-      "enumDescriptions": [
-        "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
-        "Your homeserver, which tells the other apps of your account.",
-        "Everyone in the room, and your homeserver."
-      ],
-      "markdownEnumDescriptions": [
-        "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
-        "Your homeserver, which tells the other apps of your account.",
-        "Everyone in the room, and your homeserver."
-      ],
-      "title": "Send read receipts",
-      "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
-      "default": "private",
+    "privacy.receipts.public": {
+      "type": "boolean",
+      "title": "Send public read receipts",
+      "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+      "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+      "default": false,
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "default",
@@ -1950,11 +1912,7 @@ expression: s
         "privacy"
       ],
       "x-kyubi-safe-order": {
-        "safest-first": [
-          "none",
-          "private",
-          "public"
-        ]
+        "safe": false
       }
     },
     "privacy.screen_capture.exclude": {
@@ -2031,28 +1989,6 @@ expression: s
       "description": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
       "markdownDescription": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
       "default": "",
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
-    "tabs.keep_previews": {
-      "description": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
-      "type": "string",
-      "enum": [
-        "when-used",
-        "when-asked"
-      ],
-      "enumDescriptions": [
-        "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
-        "Only asking for it: a double click, the pin, \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
-      ],
-      "markdownEnumDescriptions": [
-        "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
-        "Only asking for it: a double click, the pin, \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
-      ],
-      "title": "When a preview becomes a tab",
-      "markdownDescription": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
-      "default": "when-used",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -4403,45 +4339,6 @@ expression: s
     "privacy": {
       "type": "object",
       "properties": {
-        "attachments.filename_mode": {
-          "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
-          "type": "string",
-          "enum": [
-            "neutral",
-            "random",
-            "hash",
-            "original"
-          ],
-          "enumDescriptions": [
-            "By its type, such as image.jpg. Files of one type all have the same\nname.",
-            "A random name for each send, such as 3f9c07d2a41be856.jpg.",
-            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
-            "The name it has on your computer."
-          ],
-          "markdownEnumDescriptions": [
-            "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
-            "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
-            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
-            "The name it has on your computer."
-          ],
-          "title": "File names",
-          "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
-          "default": "neutral",
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy"
-          ],
-          "x-kyubi-safe-order": {
-            "safest-first": [
-              "neutral",
-              "random",
-              "hash",
-              "original"
-            ]
-          }
-        },
         "attachments.jpeg_quality": {
           "type": "integer",
           "minimum": 1,
@@ -4456,6 +4353,22 @@ expression: s
           "x-kyubi-tags": [
             "privacy"
           ]
+        },
+        "attachments.keep_filenames": {
+          "type": "boolean",
+          "title": "Keep file names",
+          "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
         },
         "attachments.max_dimension": {
           "type": "integer",
@@ -4729,27 +4642,12 @@ expression: s
             "safe": false
           }
         },
-        "receipts.send": {
-          "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
-          "type": "string",
-          "enum": [
-            "none",
-            "private",
-            "public"
-          ],
-          "enumDescriptions": [
-            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
-            "Your homeserver, which tells the other apps of your account.",
-            "Everyone in the room, and your homeserver."
-          ],
-          "markdownEnumDescriptions": [
-            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
-            "Your homeserver, which tells the other apps of your account.",
-            "Everyone in the room, and your homeserver."
-          ],
-          "title": "Send read receipts",
-          "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
-          "default": "private",
+        "receipts.public": {
+          "type": "boolean",
+          "title": "Send public read receipts",
+          "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+          "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+          "default": false,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "default",
@@ -4757,11 +4655,7 @@ expression: s
             "privacy"
           ],
           "x-kyubi-safe-order": {
-            "safest-first": [
-              "none",
-              "private",
-              "public"
-            ]
+            "safe": false
           }
         },
         "screen_capture.exclude": {
@@ -4834,45 +4728,6 @@ expression: s
         "attachments": {
           "type": "object",
           "properties": {
-            "filename_mode": {
-              "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
-              "type": "string",
-              "enum": [
-                "neutral",
-                "random",
-                "hash",
-                "original"
-              ],
-              "enumDescriptions": [
-                "By its type, such as image.jpg. Files of one type all have the same\nname.",
-                "A random name for each send, such as 3f9c07d2a41be856.jpg.",
-                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
-                "The name it has on your computer."
-              ],
-              "markdownEnumDescriptions": [
-                "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
-                "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
-                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
-                "The name it has on your computer."
-              ],
-              "title": "File names",
-              "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
-              "default": "neutral",
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy"
-              ],
-              "x-kyubi-safe-order": {
-                "safest-first": [
-                  "neutral",
-                  "random",
-                  "hash",
-                  "original"
-                ]
-              }
-            },
             "jpeg_quality": {
               "type": "integer",
               "minimum": 1,
@@ -4887,6 +4742,22 @@ expression: s
               "x-kyubi-tags": [
                 "privacy"
               ]
+            },
+            "keep_filenames": {
+              "type": "boolean",
+              "title": "Keep file names",
+              "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
             },
             "max_dimension": {
               "type": "integer",
@@ -5151,27 +5022,12 @@ expression: s
         "receipts": {
           "type": "object",
           "properties": {
-            "send": {
-              "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
-              "type": "string",
-              "enum": [
-                "none",
-                "private",
-                "public"
-              ],
-              "enumDescriptions": [
-                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
-                "Your homeserver, which tells the other apps of your account.",
-                "Everyone in the room, and your homeserver."
-              ],
-              "markdownEnumDescriptions": [
-                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
-                "Your homeserver, which tells the other apps of your account.",
-                "Everyone in the room, and your homeserver."
-              ],
-              "title": "Send read receipts",
-              "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
-              "default": "private",
+            "public": {
+              "type": "boolean",
+              "title": "Send public read receipts",
+              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+              "default": false,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "default",
@@ -5179,11 +5035,7 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-safe-order": {
-                "safest-first": [
-                  "none",
-                  "private",
-                  "public"
-                ]
+                "safe": false
               }
             }
           },
@@ -5293,34 +5145,6 @@ expression: s
           "description": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
           "markdownDescription": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
           "default": "",
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        }
-      },
-      "additionalProperties": false
-    },
-    "tabs": {
-      "type": "object",
-      "properties": {
-        "keep_previews": {
-          "description": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
-          "type": "string",
-          "enum": [
-            "when-used",
-            "when-asked"
-          ],
-          "enumDescriptions": [
-            "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
-            "Only asking for it: a double click, the pin, \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
-          ],
-          "markdownEnumDescriptions": [
-            "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
-            "Only asking for it: a double click, the pin, \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
-          ],
-          "title": "When a preview becomes a tab",
-          "markdownDescription": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
-          "default": "when-used",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -5974,45 +5798,6 @@ expression: s
             "safe": false
           }
         },
-        "privacy.attachments.filename_mode": {
-          "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
-          "type": "string",
-          "enum": [
-            "neutral",
-            "random",
-            "hash",
-            "original"
-          ],
-          "enumDescriptions": [
-            "By its type, such as image.jpg. Files of one type all have the same\nname.",
-            "A random name for each send, such as 3f9c07d2a41be856.jpg.",
-            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
-            "The name it has on your computer."
-          ],
-          "markdownEnumDescriptions": [
-            "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
-            "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
-            "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
-            "The name it has on your computer."
-          ],
-          "title": "File names",
-          "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
-          "default": "neutral",
-          "x-kyubi-max-scope": "room",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "privacy"
-          ],
-          "x-kyubi-safe-order": {
-            "safest-first": [
-              "neutral",
-              "random",
-              "hash",
-              "original"
-            ]
-          }
-        },
         "privacy.attachments.jpeg_quality": {
           "type": "integer",
           "minimum": 1,
@@ -6027,6 +5812,22 @@ expression: s
           "x-kyubi-tags": [
             "privacy"
           ]
+        },
+        "privacy.attachments.keep_filenames": {
+          "type": "boolean",
+          "title": "Keep file names",
+          "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
         },
         "privacy.attachments.max_dimension": {
           "type": "integer",
@@ -6258,27 +6059,12 @@ expression: s
             "safe": false
           }
         },
-        "privacy.receipts.send": {
-          "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
-          "type": "string",
-          "enum": [
-            "none",
-            "private",
-            "public"
-          ],
-          "enumDescriptions": [
-            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
-            "Your homeserver, which tells the other apps of your account.",
-            "Everyone in the room, and your homeserver."
-          ],
-          "markdownEnumDescriptions": [
-            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
-            "Your homeserver, which tells the other apps of your account.",
-            "Everyone in the room, and your homeserver."
-          ],
-          "title": "Send read receipts",
-          "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
-          "default": "private",
+        "privacy.receipts.public": {
+          "type": "boolean",
+          "title": "Send public read receipts",
+          "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+          "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+          "default": false,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "default",
@@ -6286,11 +6072,7 @@ expression: s
             "privacy"
           ],
           "x-kyubi-safe-order": {
-            "safest-first": [
-              "none",
-              "private",
-              "public"
-            ]
+            "safe": false
           }
         },
         "privacy.typing.send": {
@@ -7073,45 +6855,6 @@ expression: s
         "privacy": {
           "type": "object",
           "properties": {
-            "attachments.filename_mode": {
-              "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
-              "type": "string",
-              "enum": [
-                "neutral",
-                "random",
-                "hash",
-                "original"
-              ],
-              "enumDescriptions": [
-                "By its type, such as image.jpg. Files of one type all have the same\nname.",
-                "A random name for each send, such as 3f9c07d2a41be856.jpg.",
-                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
-                "The name it has on your computer."
-              ],
-              "markdownEnumDescriptions": [
-                "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
-                "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
-                "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
-                "The name it has on your computer."
-              ],
-              "title": "File names",
-              "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
-              "default": "neutral",
-              "x-kyubi-max-scope": "room",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "privacy"
-              ],
-              "x-kyubi-safe-order": {
-                "safest-first": [
-                  "neutral",
-                  "random",
-                  "hash",
-                  "original"
-                ]
-              }
-            },
             "attachments.jpeg_quality": {
               "type": "integer",
               "minimum": 1,
@@ -7126,6 +6869,22 @@ expression: s
               "x-kyubi-tags": [
                 "privacy"
               ]
+            },
+            "attachments.keep_filenames": {
+              "type": "boolean",
+              "title": "Keep file names",
+              "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
             },
             "attachments.max_dimension": {
               "type": "integer",
@@ -7357,27 +7116,12 @@ expression: s
                 "safe": false
               }
             },
-            "receipts.send": {
-              "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
-              "type": "string",
-              "enum": [
-                "none",
-                "private",
-                "public"
-              ],
-              "enumDescriptions": [
-                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
-                "Your homeserver, which tells the other apps of your account.",
-                "Everyone in the room, and your homeserver."
-              ],
-              "markdownEnumDescriptions": [
-                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
-                "Your homeserver, which tells the other apps of your account.",
-                "Everyone in the room, and your homeserver."
-              ],
-              "title": "Send read receipts",
-              "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
-              "default": "private",
+            "receipts.public": {
+              "type": "boolean",
+              "title": "Send public read receipts",
+              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+              "default": false,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "default",
@@ -7385,11 +7129,7 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-safe-order": {
-                "safest-first": [
-                  "none",
-                  "private",
-                  "public"
-                ]
+                "safe": false
               }
             },
             "typing.send": {
@@ -7411,45 +7151,6 @@ expression: s
             "attachments": {
               "type": "object",
               "properties": {
-                "filename_mode": {
-                  "description": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
-                  "type": "string",
-                  "enum": [
-                    "neutral",
-                    "random",
-                    "hash",
-                    "original"
-                  ],
-                  "enumDescriptions": [
-                    "By its type, such as image.jpg. Files of one type all have the same\nname.",
-                    "A random name for each send, such as 3f9c07d2a41be856.jpg.",
-                    "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
-                    "The name it has on your computer."
-                  ],
-                  "markdownEnumDescriptions": [
-                    "By its type, such as `image.jpg`. Files of one type all have the same\nname.",
-                    "A random name for each send, such as `3f9c07d2a41be856.jpg`.",
-                    "The start of the SHA-256 hash of the file as it is sent. Whoever sees\ntwo copies can tell that they are the same file, in two rooms or from\ntwo accounts. A random name does not show that.",
-                    "The name it has on your computer."
-                  ],
-                  "title": "File names",
-                  "markdownDescription": "What a file you send is called. Its own name often holds the time,\nthe language or the app that made it. The review's choice changes it\nfor one file.",
-                  "default": "neutral",
-                  "x-kyubi-max-scope": "room",
-                  "x-kyubi-merge": "replace",
-                  "x-kyubi-sync": "never",
-                  "x-kyubi-tags": [
-                    "privacy"
-                  ],
-                  "x-kyubi-safe-order": {
-                    "safest-first": [
-                      "neutral",
-                      "random",
-                      "hash",
-                      "original"
-                    ]
-                  }
-                },
                 "jpeg_quality": {
                   "type": "integer",
                   "minimum": 1,
@@ -7464,6 +7165,22 @@ expression: s
                   "x-kyubi-tags": [
                     "privacy"
                   ]
+                },
+                "keep_filenames": {
+                  "type": "boolean",
+                  "title": "Keep file names",
+                  "description": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as image.jpg, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "markdownDescription": "Send a file under the name it has on your computer. Off, Kyubi names\nit by its type, such as `image.jpg`, because names often hold the\ntime, the language or the app that made the file. The review panel's\ntoggle changes it for one file.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
+                  }
                 },
                 "max_dimension": {
                   "type": "integer",
@@ -7713,27 +7430,12 @@ expression: s
             "receipts": {
               "type": "object",
               "properties": {
-                "send": {
-                  "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
-                  "type": "string",
-                  "enum": [
-                    "none",
-                    "private",
-                    "public"
-                  ],
-                  "enumDescriptions": [
-                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
-                    "Your homeserver, which tells the other apps of your account.",
-                    "Everyone in the room, and your homeserver."
-                  ],
-                  "markdownEnumDescriptions": [
-                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
-                    "Your homeserver, which tells the other apps of your account.",
-                    "Everyone in the room, and your homeserver."
-                  ],
-                  "title": "Send read receipts",
-                  "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
-                  "default": "private",
+                "public": {
+                  "type": "boolean",
+                  "title": "Send public read receipts",
+                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
+                  "default": false,
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "default",
@@ -7741,11 +7443,7 @@ expression: s
                     "privacy"
                   ],
                   "x-kyubi-safe-order": {
-                    "safest-first": [
-                      "none",
-                      "private",
-                      "public"
-                    ]
+                    "safe": false
                   }
                 }
               },

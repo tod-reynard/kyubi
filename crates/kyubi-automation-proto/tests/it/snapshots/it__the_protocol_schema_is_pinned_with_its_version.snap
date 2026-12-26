@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 83,
+  "protocol_version": 80,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -4144,9 +4144,9 @@ expression: schema
             "description": "Whether the user confirmed every finding.",
             "type": "boolean"
           },
-          "naming": {
-            "description": "How the file is named: `neutral`, `random`, `hash` or `original`\n(D583, protocol 65).",
-            "type": "string"
+          "keep_name": {
+            "description": "Whether the original name is kept.",
+            "type": "boolean"
           },
           "original_quality": {
             "description": "Whether original quality is asked for.",
@@ -4217,7 +4217,7 @@ expression: schema
           "findings",
           "parse_ok",
           "confirmed",
-          "naming",
+          "keep_name",
           "original_quality",
           "sending",
           "animated",
@@ -5187,7 +5187,7 @@ expression: schema
             "default": false
           },
           "stage": {
-            "description": "`warning`, `naming`, `flagged`, `sending`, `question` (whether to take\nthe name away) or `removing` (the last two since protocol 82).",
+            "description": "`warning`, `naming`, `flagged` or `sending`.",
             "type": "string"
           },
           "name_chars": {
@@ -6290,7 +6290,7 @@ expression: schema
             ]
           },
           "image": {
-            "description": "`loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or\n`failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`\nin place of `shown` (protocol 83).",
+            "description": "`loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or\n`failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`\nin place of `shown` (protocol 80).",
             "type": "string"
           },
           "text": {
@@ -6312,7 +6312,7 @@ expression: schema
             "default": null
           },
           "position_ms": {
-            "description": "Where a video is, in milliseconds (protocol 83).",
+            "description": "Where a video is, in milliseconds (protocol 80).",
             "type": [
               "integer",
               "null"
@@ -6322,7 +6322,7 @@ expression: schema
             "default": null
           },
           "length_ms": {
-            "description": "How long it is, as far as it says so (protocol 83).",
+            "description": "How long it is, as far as it says so (protocol 80).",
             "type": [
               "integer",
               "null"
@@ -6332,7 +6332,7 @@ expression: schema
             "default": null
           },
           "volume": {
-            "description": "How loud videos play, in hundredths (protocol 83).",
+            "description": "How loud videos play, in hundredths (protocol 80).",
             "type": [
               "integer",
               "null"
@@ -6343,7 +6343,7 @@ expression: schema
             "default": null
           },
           "muted": {
-            "description": "Whether they are muted (protocol 83).",
+            "description": "Whether they are muted (protocol 80).",
             "type": [
               "boolean",
               "null"

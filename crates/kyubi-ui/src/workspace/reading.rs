@@ -55,8 +55,6 @@ const NEW_MESSAGES: &str = "New messages";
 /// What stands over the messages while the first new one is looked for.
 const LOOKING: &str = "Looking for where you stopped reading";
 
-const FIRST_UNREAD: &str = "First unread message";
-
 pub(super) const GONE: &str = "Refused: that message is not here any more";
 
 /// The readers of the window's timeline panels.
@@ -821,42 +819,6 @@ impl Workspace {
         }
     }
 
-    /// `timeline::MarkRead`: marks the focused room read up to now (D431).
-    /// The view stays where it is and is looked for no mark any more; the
-    /// line stays too, as after reading.
-    pub(super) fn mark_focused_read(&mut self, cx: &mut Context<'_, Self>) {
-        let panel = self.layout.focused_panel();
-        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
-            return;
-        };
-        if self.inbox.is_marking((account, room)) {
-            self.status = Some("Refused: the room is being marked read".into());
-            cx.notify();
-            return;
-        }
-        // Also where its receipt has not been asked about yet, the view
-        // stays.
-        self.reader_acted(panel.raw(), cx);
-        self.status = None;
-        if let Some(marking) = self.mark_rooms(account, vec![room], None, cx) {
-            cx.spawn(async move |this, cx| {
-                marking.await;
-                let _told = this.update(cx, |ws, cx| {
-                    if ws.inbox.is_unmarked((account, room)) {
-                        return;
-                    }
-                    ws.status = Some("The room is marked read".into());
-                    for panel in ws.panels_of(account, room) {
-                        ws.went_to_first(panel, cx);
-                    }
-                    cx.notify();
-                });
-            })
-            .detach();
-        }
-        cx.notify();
-    }
-
     /// `timeline::GoToReplied`: goes to the message that `row` of the
     /// focused timeline, or else the selected one, replies to. One the
     /// timeline has not loaded opens in an event panel (D68).
@@ -961,19 +923,9 @@ impl Workspace {
                     .into_any_element(),
             );
         } else if shown.first {
+            let label = "First unread message";
             let first = accounts::GoToUnread;
-            let towards = if self.line_below(p) {
-                Icon::Newest
-            } else {
-                Icon::Unread
-            };
-            above.push(self.worded_button(p, "first_unread", towards, FIRST_UNREAD, first));
-            // At the newest message the room is read, or is as soon as its
-            // panel has the focus, which the press of a button gives it.
-            if shown.newest {
-                let read = accounts::MarkRead;
-                above.push(self.worded_button(p, "mark_read", Icon::Check, "Mark as read", read));
-            }
+            above.push(self.over_button(p, "first_unread", Icon::Unread, label, 0, first));
         }
         let bar = |buttons: Vec<AnyElement>| {
             div()
@@ -996,21 +948,6 @@ impl Workspace {
             bars.push(bar(above).top(scaled(8.)).into_any_element());
         }
         bars
-    }
-
-    /// Whether the line stands below what panel `p` shows, for the arrow
-    /// that points to it. One that is not loaded is above.
-    pub(super) fn line_below(&self, p: u64) -> bool {
-        let Some(reader) = self.readers.panels.get(&p) else {
-            return false;
-        };
-        let rows = self
-            .accounts
-            .get(reader.account)
-            .and_then(|m| m.timelines.get(&reader.room));
-        let at = rows.and_then(|rows| rows.iter().position(|row| Some(row.key.0) == reader.line));
-        let screen = self.screen(p);
-        screen.first < screen.end && at.is_some_and(|at| at >= screen.end)
     }
 
     /// The ground of what lies over the messages.
@@ -1038,37 +975,6 @@ impl Workspace {
         count: usize,
         action: impl gpui::Action,
     ) -> AnyElement {
-        let words = match count {
-            0 => SharedString::default(),
-            count => count.to_string().into(),
-        };
-        self.button_with(p, name, which, label, words, action)
-    }
-
-    /// One button over panel `p`'s messages that shows its label.
-    fn worded_button(
-        &self,
-        p: u64,
-        name: &str,
-        which: Icon,
-        label: &'static str,
-        action: impl gpui::Action,
-    ) -> AnyElement {
-        self.button_with(p, name, which, label, label.into(), action)
-    }
-
-    /// One button over panel `p`'s messages, with `words` beside its icon
-    /// where there are some.
-    fn button_with(
-        &self,
-        p: u64,
-        name: &str,
-        which: Icon,
-        label: &str,
-        words: SharedString,
-        action: impl gpui::Action,
-    ) -> AnyElement {
-        let count = words.len();
         let t = &self.tokens;
         let button = self
             .icon_button(
@@ -1085,11 +991,12 @@ impl Workspace {
         let button = if count == 0 {
             button
         } else {
-            button
-                .w_auto()
-                .px(scaled(8.))
-                .gap(scaled(5.))
-                .child(div().text_size(scaled(12.)).text_color(t.text).child(words))
+            button.w_auto().px(scaled(8.)).gap(scaled(5.)).child(
+                div()
+                    .text_size(scaled(12.))
+                    .text_color(t.text)
+                    .child(count.to_string()),
+            )
         };
         self.over_messages()
             // Whoever is writing here goes on writing.

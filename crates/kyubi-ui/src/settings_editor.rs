@@ -2233,8 +2233,8 @@ mod tests {
         let settings = load(&dir);
         let listed = |target, query| keys(&shown_in(&settings, &window(), target, query));
         let all = listed(1, "");
-        let receipts = listed(1, "  RECEIPTS\u{a0}send ");
-        assert_eq!(receipts, ["composer.read_only", "privacy.receipts.send"]);
+        let receipts = listed(1, "  RECEIPTS\u{a0}public ");
+        assert_eq!(receipts, ["privacy.receipts.public"]);
         assert_eq!(listed(1, "@id:log.filter"), ["log.filter"]);
         assert_eq!(listed(0, "@modified"), ["composer.send_key"]);
         assert_eq!(listed(1, "@modified"), Vec::<&str>::new());

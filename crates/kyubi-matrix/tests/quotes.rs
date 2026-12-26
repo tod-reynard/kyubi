@@ -38,7 +38,6 @@ use tokio::sync::oneshot;
 use tokio::sync::oneshot::error::TryRecvError;
 
 use crate::actor_timelines::{Account, ROOM, STEP, client_and_writer, create};
-use crate::mark_read::receipts_sent;
 
 const ME: &str = "@alice:hs.test";
 const CAROL: &str = "@carol:hs.test";
@@ -188,13 +187,9 @@ impl Run {
     /// Starts an account whose room's newest messages are `newest`, after a
     /// long history that is on the homeserver alone.
     async fn start(name: &str, newest: &[Value]) -> Self {
-        Self::start_with(name, newest, Options::default()).await
-    }
-
-    /// The same, with an actor set up as `options` say.
-    async fn start_with(name: &str, newest: &[Value], options: Options) -> Self {
         let (syncs, events) = (Queue::default(), Queue::default());
         syncs.push(sync(newest, Some("t500")));
+        let options = Options::default();
         let mut account = Account::start_over(name, syncs.clone(), options, async |_| {}).await;
         Mock::given(method("GET"))
             .and(path_regex("/rooms/[^/]+/event/"))
@@ -862,12 +857,7 @@ async fn a_reply_to_a_fetched_message_asks_for_it_no_more() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_slow_receipt_holds_no_turn_up() {
     const SLOW: Duration = Duration::from_secs(20);
-    let options = Options {
-        room_settings: Some(receipts_sent("private").1),
-        ..Options::default()
-    };
-    let newest = [reply("$r:hs.test", OLD)];
-    let mut run = Run::start_with("quotes-receipt", &newest, options).await;
+    let mut run = Run::start("quotes-receipt", &[reply("$r:hs.test", OLD)]).await;
     Mock::given(method("POST"))
         .and(path_regex("/receipt/"))
         .respond_with(

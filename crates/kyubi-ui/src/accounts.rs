@@ -119,9 +119,6 @@ actions!(
         /// jump to an end of the messages chose another. Again, and the
         /// two change places.
         ReturnToRow,
-        /// Mark the focused room read up to now, its threads too, without
-        /// leaving the place it shows (D431, D521).
-        MarkRead,
         /// Go to the next message that mentions the user and has not been on
         /// screen: the first one below, or else the first of all.
         GoToNextMention,

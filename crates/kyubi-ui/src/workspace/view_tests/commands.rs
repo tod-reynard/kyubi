@@ -32,7 +32,6 @@ use kyubi_matrix::storage::AcctId;
 
 use super::super::link_opener::actions as link;
 use super::super::{CommandSnap, RoomsSnap, Workspace};
-use super::message_edit::own;
 use super::{draft, workspace};
 use crate::accounts::composer;
 use crate::snapshot::ModelSnap;
@@ -917,48 +916,6 @@ fn a_message_is_carried_to_the_chat(cx: &mut TestAppContext) {
     assert_eq!(sent.mentions[0].to, MentionTo::User(UserKey(1)));
 }
 
-/// A message carried to a chat where a message is edited goes to the draft
-/// behind the edit, and never into the edit (B990).
-#[gpui::test]
-fn a_message_is_carried_behind_an_edit(cx: &mut TestAppContext) {
-    let mut w = Window::new(cx);
-    w.workspace.update_in(w.cx, |ws, window, cx| {
-        ws.open_room(0, GARDEN, OpenKind::Target, window, cx);
-        let model = ws.accounts.first_mut().expect("one account");
-        let values = std::iter::once(own(1)).collect();
-        let batch = model.apply_timeline(GARDEN, vec![VectorDiff::Reset { values }], &[]);
-        ws.timeline_batch(0, GARDEN, &batch, cx);
-    });
-    w.write();
-    w.typed("draft");
-    w.keys("escape up e");
-    w.typed("!");
-    let edited = w.text();
-    let garden = w.focused();
-    let editing = |w: &mut Window<'_>| {
-        let workspace = &w.workspace;
-        w.cx.update(|_, cx| workspace.read(cx).is_editing(garden.raw()))
-    };
-    assert!(editing(&mut w));
-
-    w.workspace.update_in(w.cx, |ws, window, cx| {
-        ws.open_room(0, HOME, OpenKind::Target, window, cx);
-    });
-    w.write();
-    w.asked().opens = VecDeque::from([Ok(LinkTarget::Room {
-        room: GARDEN,
-        event: None,
-    })]);
-    w.typed("/msg @carol:example.org are you there?");
-    w.keys("enter");
-    assert_eq!(w.focused(), garden);
-    assert!(editing(&mut w));
-    assert_eq!(w.text(), edited, "the edit is as it was");
-    w.keys("escape escape");
-    assert!(!editing(&mut w));
-    assert_eq!(w.text(), "draft\nare you there?");
-}
-
 /// The two actions: `/` in an empty composer opens the list, and a line is
 /// run without touching the draft.
 #[gpui::test]
@@ -1486,114 +1443,12 @@ fn a_name_that_may_be_an_address_is_not_repeated(cx: &mut TestAppContext) {
     assert_eq!(w.text(), "/@carol:example.org hello");
 }
 
-/// A sum's answers stand in the menu while it is typed. `enter` puts one in
-/// the composer in the command's place and sends nothing; the next one sends
-/// it as any message (D464).
-#[gpui::test]
-fn an_answer_takes_the_place_of_its_sum(cx: &mut TestAppContext) {
-    let mut w = Window::new(cx);
-    w.typed("/calculate 2*3");
-    assert_eq!(w.offered(), ["2×3 = 6", "6, Only the answer"]);
-    // Wherever the caret is, the answer is that of the whole.
-    w.keys("left left");
-    assert_eq!(w.offered(), ["2×3 = 6", "6, Only the answer"]);
-    w.typed("1");
-    assert_eq!(w.offered()[0], "21×3 = 63");
-    w.keys("down enter");
-    assert_eq!(w.text(), "63");
-    assert_eq!(w.asked().sent, []);
-    w.keys("enter");
-    assert_eq!(w.asked().sent, [DraftText::from("63")]);
-    assert_eq!(w.text(), "");
-
-    w.typed("/convert 5 ft");
-    assert_eq!(
-        w.offered(),
-        ["5 ft = 1.524 m", "5 ft = 152.4 cm", "5 ft = 60 inches"]
-    );
-    w.typed(" to cm");
-    w.keys("tab");
-    assert_eq!(w.text(), "5 ft = 152.4 cm");
-    // One undo brings the command back.
-    w.keys("ctrl-z");
-    assert_eq!(w.text(), "/convert 5 ft to cm");
-}
-
-/// A click takes an answer, as `enter` does.
-#[gpui::test]
-fn an_answer_is_taken_by_a_click(cx: &mut TestAppContext) {
-    let mut w = Window::new(cx);
-    w.typed("/calc 2+2");
-    let panel = w.focused().raw();
-    let entry: &'static str = Box::leak(format!("completion-{panel}-1").into_boxed_str());
-    let entry = w.cx.debug_bounds(entry).expect("the second answer");
-    w.cx.simulate_click(entry.center(), gpui::Modifiers::none());
-    w.cx.run_until_parked();
-    assert_eq!(w.text(), "4");
-    assert_eq!(w.asked().sent, []);
-}
-
-/// `enter` finds the answer where the menu was closed, and says what is
-/// wrong with a sum that has none. What an action runs answers in an empty
-/// composer, and never over a draft.
-#[gpui::test]
-fn a_sum_without_a_menu_is_answered_too(cx: &mut TestAppContext) {
-    let mut w = Window::new(cx);
-    w.typed("/convert 5 in to cm");
-    w.keys("escape");
-    assert_eq!(w.offered(), [""; 0]);
-    w.write();
-    w.keys("enter");
-    assert_eq!(w.text(), "5 in = 12.7 cm");
-    w.clear();
-
-    for (typed, why, early) in [
-        (
-            "/calc 1,5 + 1",
-            "a comma only groups thousands, as in 1,234. Write decimals with a point",
-            true,
-        ),
-        ("/calc 5 +", "it cannot be read as a sum", false),
-        (
-            "/convert 5 kg to m",
-            "these units do not measure the same thing",
-            false,
-        ),
-    ] {
-        w.typed(typed);
-        assert!(w.offered().is_empty(), "{typed}");
-        assert_eq!(w.hint().problem.as_deref(), early.then_some(why), "{typed}");
-        w.keys("enter");
-        let name = typed.split(' ').next().expect("a name");
-        assert_eq!(w.said(), Some(format!("Refused: {name}: {why}")));
-        assert_eq!(w.text(), typed);
-        w.clear();
-    }
-
-    w.run("/calculate 7*6");
-    assert_eq!(w.text(), "7×6 = 42");
-    w.run("/calculate 1+1");
-    assert_eq!(w.text(), "7×6 = 42");
-    assert_eq!(
-        w.said().as_deref(),
-        Some("Refused: the answer goes in the composer, which holds a draft")
-    );
-    assert_eq!(w.asked().sent, []);
-}
-
 /// A word that nothing completes changes nothing from frame to frame, so
 /// that whoever waits for the window to be idle is answered.
 #[gpui::test]
 fn a_word_nothing_completes_leaves_the_window_idle(cx: &mut TestAppContext) {
     let mut w = Window::new(cx);
-    for typed in [
-        "/xyzzy",
-        "/topic",
-        "/ban @*:spam.example",
-        "@nobody",
-        "/calculate 5 +",
-        "/convert 5 ft",
-    ] {
+    for typed in ["/xyzzy", "/topic", "/ban @*:spam.example", "@nobody"] {
         w.typed(typed);
         let workspace = &w.workspace;
         let mut drawn = || {

@@ -34,7 +34,7 @@ use kyubi_core::notify::{EventFacts, RoomEncryption, counts_as_encrypted, thread
 use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::event_cache::RoomEventCache;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
-use matrix_sdk::ruma::events::receipt::ReceiptThread;
+use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, UserId};
 use matrix_sdk::{EncryptionState, Room};
@@ -49,7 +49,6 @@ use super::late_keys::is_encrypted;
 use super::mark_read::thread_root;
 use super::missed::flagged;
 use super::notify::{self, NotifyFacts, ReadPart, Told, Watch, event_time};
-use super::own_reads;
 use super::rows::RoomKey;
 use crate::log_events;
 
@@ -146,7 +145,7 @@ impl Receipts {
 async fn named(room: &Room, thread: &ReceiptThread) -> Vec<OwnedEventId> {
     let own = room.own_user_id();
     let mut events = Vec::new();
-    for kind in own_reads::kinds() {
+    for kind in [ReceiptType::Read, ReceiptType::ReadPrivate] {
         let held = room.load_user_receipt(kind, thread, own).await;
         events.extend(held.ok().flatten().map(|(event, _)| event));
     }

@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 83;
+pub const PROTOCOL_VERSION: u32 = 80;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -526,7 +526,7 @@ pub struct ViewerSnapshot {
     pub row: Option<String>,
     /// `loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or
     /// `failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`
-    /// in place of `shown` (protocol 83).
+    /// in place of `shown` (protocol 80).
     pub image: String,
     /// What a text file is shown as (D570, protocol 61): `text`, or for a
     /// Markdown file `document` or `source`
@@ -538,16 +538,16 @@ pub struct ViewerSnapshot {
     /// while a document is shown.
     #[serde(default)]
     pub line: Option<u32>,
-    /// Where a video is, in milliseconds (protocol 83).
+    /// Where a video is, in milliseconds (protocol 80).
     #[serde(default)]
     pub position_ms: Option<u64>,
-    /// How long it is, as far as it says so (protocol 83).
+    /// How long it is, as far as it says so (protocol 80).
     #[serde(default)]
     pub length_ms: Option<u64>,
-    /// How loud videos play, in hundredths (protocol 83).
+    /// How loud videos play, in hundredths (protocol 80).
     #[serde(default)]
     pub volume: Option<u8>,
-    /// Whether they are muted (protocol 83).
+    /// Whether they are muted (protocol 80).
     #[serde(default)]
     pub muted: Option<bool>,
     /// The scale in thousandths of a device pixel for each image pixel; none
@@ -1961,8 +1961,7 @@ pub struct RenameSnapshot {
     /// Whether it is another device than this one (protocol 63).
     #[serde(default)]
     pub other_device: bool,
-    /// `warning`, `naming`, `flagged`, `sending`, `question` (whether to take
-    /// the name away) or `removing` (the last two since protocol 82).
+    /// `warning`, `naming`, `flagged` or `sending`.
     pub stage: String,
     /// How many characters the name field holds.
     pub name_chars: usize,
@@ -2501,9 +2500,8 @@ pub struct AttachmentReviewSnapshot {
     pub parse_ok: bool,
     /// Whether the user confirmed every finding.
     pub confirmed: bool,
-    /// How the file is named: `neutral`, `random`, `hash` or `original`
-    /// (D583, protocol 65).
-    pub naming: String,
+    /// Whether the original name is kept.
+    pub keep_name: bool,
     /// Whether original quality is asked for.
     pub original_quality: bool,
     /// Whether a send waits for the actor's answer.

@@ -82,8 +82,6 @@ account.report_failed warn subject:string,error:string
 account.exposure_checked debug|warn devices:boolean,profile:boolean,bound:boolean
 account.time_zone_cleared info|warn ok:boolean
 account.device_renamed info confirmed:boolean
-account.device_name_removed info outcome:string
-account.device_name_not_removed warn error:string
 account.device_rename_failed warn error:string
 account.devices_listed debug|warn ok:boolean,devices:number
 account.deed info|warn deed:string,stage:string
@@ -107,7 +105,6 @@ account.event_reached debug|warn found:boolean
 notifications.history_cleared info ok:boolean
 account.act_held_back info act:string,reason:string
 account.receipt_sent debug kind:string,thread:boolean,public:boolean
-account.receipt_kept debug thread:boolean
 account.receipt_not_needed debug kind:string,thread:boolean
 account.room_marked_read debug public:boolean
 account.room_mark_failed warn reason:string

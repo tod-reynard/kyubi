@@ -19,9 +19,8 @@ use kyubi_core::layout::AcctRef;
 use kyubi_core::send::{
     FocusFacts, PanelContext, ReceiptKind, ReceiptPermit, ReceiptWatch, TypingStop, receipt_permit,
 };
-use kyubi_matrix::account::own_reads::KeptNews;
 use kyubi_matrix::account::read_only::READ_ONLY;
-use kyubi_matrix::account::receipts::{Done, ReceiptCommand, ReceiptError, Receipts, Receiving};
+use kyubi_matrix::account::receipts::{Done, ReceiptCommand, ReceiptError, Receipts};
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomKey};
 use kyubi_matrix::account::threads::ThreadKey;
@@ -29,18 +28,14 @@ use kyubi_matrix::storage::AcctId;
 use matrix_sdk::Client;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
-use matrix_sdk::ruma::events::receipt::ReceiptThread;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{owned_event_id, room_id};
-use matrix_sdk::test_utils::mocks::RoomRelationsResponseTemplate;
+use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
 use matrix_sdk_test::JoinedRoomBuilder;
-use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_ui::timeline::{
     Timeline, TimelineBuilder, TimelineFocus, TimelineReadReceiptTracking,
 };
 use serde_json::{Value, json};
-
-use crate::mock_server::Server;
 
 /// The panel's account, as the layout interns it.
 const PANEL_ACCOUNT: u32 = 1;
@@ -105,12 +100,6 @@ fn lookups(values: &[(&str, Value)]) -> RoomSettingsLookups {
     route
 }
 
-/// A settings route under which receipts are private, as they are unless the
-/// user says otherwise.
-fn private() -> RoomSettingsLookups {
-    lookups(&[("privacy.receipts.send", json!("private"))])
-}
-
 /// The focus facts of a window whose focused panel is `panel`.
 pub(crate) fn focus(panel: Option<PanelContext>) -> FocusFacts {
     FocusFacts {
@@ -134,7 +123,7 @@ fn context(account: u32, room: RoomKey, thread: Option<ThreadKey>) -> PanelConte
 }
 
 struct Room {
-    server: Server,
+    server: MatrixMockServer,
     client: Client,
     room: RoomKey,
 }
@@ -142,7 +131,7 @@ struct Room {
 /// A client with one joined room holding a thread root, a reply in its
 /// thread and a later message, all from another user.
 async fn room() -> Room {
-    let server = Server::new().await;
+    let server = MatrixMockServer::new().await;
     let client = server.client_builder().build().await;
     let room_id = room_id!("!room:hs.test");
     server
@@ -239,18 +228,8 @@ async fn send(
     receipts
         .command(
             ReceiptCommand::Permitted(permit),
-            |_| {
-                main.cloned().map(|timeline| Receiving {
-                    timeline,
-                    thread: ReceiptThread::Main,
-                })
-            },
-            |_, _| {
-                thread.cloned().map(|timeline| Receiving {
-                    timeline,
-                    thread: ReceiptThread::Thread(owned_event_id!("$root:hs.test")),
-                })
-            },
+            |_| main.cloned(),
+            |_, _| thread.cloned(),
         )
         .await
 }
@@ -283,7 +262,7 @@ async fn a_read_receipt_goes_only_under_the_focused_panels_permit() {
             hide_threaded_events: false,
         })
         .await;
-    let mut receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(private()));
+    let mut receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), None);
     let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read).expect("a permit");
     let done = send(&mut receipts, permit, Some(&timeline), None).await;
     assert!(matches!(
@@ -298,13 +277,13 @@ async fn a_read_receipt_goes_only_under_the_focused_panels_permit() {
     let (path, body) = &sent[0];
     assert!(
         path.contains("/receipt/m.read.private/"),
-        "private as the setting says"
+        "private by default"
     );
     assert!(body.get("thread_id").is_none(), "unthreaded: {body}");
 }
 
 /// A room timeline that hides thread replies (the threads module is on)
-/// marks the main thread read; `privacy.receipts.send` makes it public.
+/// marks the main thread read; `privacy.receipts.public` makes it public.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_timeline_without_thread_replies_marks_the_main_thread() {
     let r = room().await;
@@ -314,7 +293,7 @@ async fn a_timeline_without_thread_replies_marks_the_main_thread() {
             hide_threaded_events: true,
         })
         .await;
-    let route = lookups(&[("privacy.receipts.send", json!("public"))]);
+    let route = lookups(&[("privacy.receipts.public", json!(true))]);
     let mut receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
     let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read).expect("a permit");
     let done = send(&mut receipts, permit, Some(&timeline), None).await;
@@ -346,7 +325,7 @@ async fn a_thread_panels_receipt_carries_its_root() {
     // has focus.
     let room_context = context(PANEL_ACCOUNT, r.room, None);
     assert!(receipt_permit(focus(Some(panel)), room_context, ReceiptKind::Read).is_none());
-    let mut receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(private()));
+    let mut receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), None);
     let permit = receipt_permit(focus(Some(panel)), panel, ReceiptKind::Read).expect("a permit");
     let done = send(&mut receipts, permit, Some(&main), Some(&in_thread)).await;
     assert!(
@@ -397,7 +376,7 @@ async fn typing_follows_the_setting_and_stops_only_what_it_started() {
     };
     assert!(receipt_permit(empty, ours, ReceiptKind::Typing).is_none());
 
-    let mut off = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(private()));
+    let mut off = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), None);
     let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
     assert!(matches!(
         send(&mut off, permit, Some(&timeline), None).await,
@@ -455,7 +434,7 @@ async fn a_read_only_room_shows_others_neither_receipt_nor_typing() {
         .await;
     for read_only in [json!(true), Value::Null] {
         let route = lookups(&[
-            ("privacy.receipts.send", json!("public")),
+            ("privacy.receipts.public", json!(true)),
             ("privacy.typing.send", json!(true)),
             (READ_ONLY, read_only),
         ]);
@@ -545,11 +524,11 @@ async fn two_accounts_in_one_room_never_both_send() {
     let mut accounts = [
         (
             first,
-            Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(private())),
+            Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), None),
         ),
         (
             second,
-            Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT + 1), Some(private())),
+            Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT + 1), None),
         ),
     ];
     let mut permitted = 0;
@@ -580,13 +559,7 @@ async fn a_thread_panels_settings_are_looked_up_for_a_thread() {
             // On everywhere, and off in a `[thread]` block; no room is
             // read-only.
             let public = !lookup.facts.thread;
-            let value = |k: &String| {
-                Some(match k.as_str() {
-                    "privacy.receipts.send" => json!(if public { "public" } else { "private" }),
-                    READ_ONLY => json!(false),
-                    _ => json!(public),
-                })
-            };
+            let value = |k: &String| Some(json!(k != READ_ONLY && public));
             let answer = lookup.keys.iter().map(value).collect();
             let _answered = lookup.reply.send(answer);
         }
@@ -706,16 +679,7 @@ async fn sent_is_said_of_requests_alone() {
         for command in commands {
             let before = asked(&r).await;
             let done = receipts
-                .command(
-                    command,
-                    |_| {
-                        Some(Receiving {
-                            timeline: Arc::clone(&timeline),
-                            thread: ReceiptThread::Unthreaded,
-                        })
-                    },
-                    |_, _| None,
-                )
+                .command(command, |_| Some(Arc::clone(&timeline)), |_, _| None)
                 .await
                 .expect("carried out");
             let requests = asked(&r).await - before;
@@ -723,79 +687,5 @@ async fn sent_is_said_of_requests_alone() {
             said.push(done.sent());
         }
         assert_eq!(said[1..], [typing, typing, false]);
-    }
-}
-
-/// With `none`, and where the setting cannot be read, a receipt of the room
-/// or of a thread sends nothing, in a read-only room too, not even about the
-/// flag that marks a room unread. The room is read all the same, and the
-/// inbox is told of it once (D522).
-#[tokio::test(flavor = "multi_thread")]
-async fn without_receipts_nothing_is_sent_and_the_room_is_read() {
-    let none = json!("none");
-    let routes = [
-        Some(vec![("privacy.receipts.send", none.clone())]),
-        Some(vec![
-            ("privacy.receipts.send", none),
-            (READ_ONLY, json!(true)),
-        ]),
-        Some(vec![("privacy.receipts.send", json!(true))]),
-        Some(Vec::new()),
-        None,
-    ];
-    for values in routes {
-        // Without a budget: `sync_room` drops a mock in this very poll
-        // (see `mock_server`).
-        tokio::task::unconstrained(Box::pin(kept_and_not_sent(values))).await;
-    }
-}
-
-/// Reads the room of [`room`] and its thread under `values`: both become
-/// read here, and the server is told nothing.
-async fn kept_and_not_sent(values: Option<Vec<(&'static str, Value)>>) {
-    let r = room().await;
-    let main = r
-        .timeline(TimelineFocus::Live {
-            hide_threaded_events: true,
-        })
-        .await;
-    let in_thread = r
-        .timeline(TimelineFocus::Thread {
-            thread_id: owned_event_id!("$root:hs.test"),
-        })
-        .await;
-    let sdk_room = main.room().clone();
-    let marked = EventFactory::new().marked_unread(true);
-    let joined = JoinedRoomBuilder::new(sdk_room.room_id()).add_account_data(marked);
-    r.server.sync_room(&r.client, joined).await;
-    assert!(sdk_room.is_marked_unread());
-    assert!(sdk_room.num_unread_messages() > 0);
-    let (news, mut heard) = KeptNews::new();
-    let mut receipts = Receipts::new(
-        r.client.clone(),
-        acct(PANEL_ACCOUNT),
-        values.map(|values| lookups(&values)),
-    )
-    .with_kept(false, Some(news));
-    for (panel, first) in [(None, true), (None, false), (Some(ThreadKey(7)), true)] {
-        let ours = context(PANEL_ACCOUNT, r.room, panel);
-        let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read);
-        let permit = permit.expect("a permit");
-        let done = send(&mut receipts, permit, Some(&main), Some(&in_thread)).await;
-        assert!(
-            matches!(done, Ok(Done::Kept { news }) if news == first),
-            "{done:?}"
-        );
-    }
-    assert_eq!(sdk_room.num_unread_messages(), 0);
-    let told: Vec<ReceiptThread> = std::iter::from_fn(|| heard.try_recv().ok())
-        .map(|(_, _, thread)| thread)
-        .collect();
-    assert!(
-        matches!(told[..], [ReceiptThread::Main, ReceiptThread::Thread(_)]),
-        "{told:?}"
-    );
-    for about in ["/receipt/", "/read_markers", "marked_unread"] {
-        assert_eq!(r.requests(about).await.len(), 0, "{about}");
     }
 }
