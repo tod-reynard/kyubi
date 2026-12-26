@@ -206,7 +206,7 @@ fn report(request: &RoomReportRequest, cx: &mut App) -> Option<()> {
 mod tests {
     use kyubi_core::egress::NetworkPolicy;
     use kyubi_core::network::EnvFindings;
-    use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph};
+    use kyubi_core::settings::{Facts, JoinRule, Membership, SpaceGraph, System};
     use kyubi_matrix::account::room_settings::RoomChange;
     use kyubi_matrix::account::rows::RoomKey;
     use kyubi_settings::schema::FileFormat;
@@ -249,6 +249,7 @@ mod tests {
 
     fn facts() -> Facts {
         Facts {
+            os: System::Linux,
             direct: false,
             encrypted: true,
             join_rule: JoinRule::Invite,

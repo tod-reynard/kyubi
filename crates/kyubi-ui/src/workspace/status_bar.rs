@@ -29,6 +29,7 @@ use kyubi_core::account_state::AccountState;
 use kyubi_core::action_answer::TextKind;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::{PanelId, Region, Visibility};
+use kyubi_core::log_badge::LogBadge;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::status_bar::{
     Tone, ViewPlace, ViewPress, bar_drawn, drawn_accounts, message_time, routes_said, state_tone,
@@ -43,7 +44,7 @@ use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Open as OpenMenu, Subject};
 use super::identity::Element;
 use super::key_tip::Words;
-use super::navigator_view::{id_text, id_tip};
+use super::navigator_view::{count_text, id_text, id_tip, pill};
 use super::questions::module_action;
 use super::status::{Serial, StatusLine};
 use super::zoom::held_by;
@@ -56,12 +57,39 @@ use crate::settings::SettingsGlobal;
 use crate::theme::scaled;
 use crate::views::ViewKind;
 
+/// The actions of a button that shows a view: the one that only shows it
+/// and the one a press runs, which puts it away too.
+pub(super) struct Ways {
+    pub(super) open: Box<dyn Action>,
+    pub(super) toggle: Box<dyn Action>,
+}
+
 /// The bar's height.
 const HEIGHT: f32 = 25.;
 /// The height of a button in it.
 const BUTTON: f32 = 19.;
 /// The most keys it names.
 const MOST_KEYS: usize = 3;
+
+/// The name of the log's button, with what its badge says (D814).
+fn log_words(badge: Option<LogBadge>) -> String {
+    let Some(LogBadge {
+        warnings, errors, ..
+    }) = badge
+    else {
+        return "Log".to_owned();
+    };
+    let of = |count: u64, one: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {one}s")),
+    };
+    let new: Vec<String> = [of(errors, "error"), of(warnings, "warning")]
+        .into_iter()
+        .flatten()
+        .collect();
+    format!("Log, {} not seen yet", new.join(" and "))
+}
 
 /// The status bar's actions (D25).
 pub(crate) mod actions {
@@ -451,7 +479,8 @@ impl Workspace {
     /// (BA-3). How far a message to several rooms is counts as something to
     /// say: the button that stops it is there.
     pub(super) fn render_status_bar(&self, cx: &App) -> Option<AnyElement> {
-        let message = self.message();
+        // The media viewer lies over the bar and shows the message itself.
+        let message = self.message().filter(|_| self.viewer.is_none());
         let broadcast = self.render_broadcast_status();
         if !bar_drawn(
             self.status_bar.shown,
@@ -682,6 +711,11 @@ impl Workspace {
         .into_any_element()
     }
 
+    /// The bar's message for the media viewer, which covers the bar.
+    pub(super) fn viewer_message(&self) -> Option<AnyElement> {
+        self.message().map(|message| self.status_message(message))
+    }
+
     /// What the last action said. A click dismisses it; one too long for
     /// the bar is whole in its tooltip.
     fn status_message(&self, message: &StatusLine) -> AnyElement {
@@ -766,27 +800,61 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// The number beside the log's icon (D814): as quiet as the inbox's
+    /// with warnings alone, and in the danger colour behind an exclamation
+    /// mark with an error among them.
+    fn log_pill(&self, badge: LogBadge) -> gpui::Div {
+        let t = &self.tokens;
+        if badge.loud {
+            pill(
+                format!("!{}", count_text(badge.count)),
+                t.danger,
+                t.background,
+            )
+        } else {
+            self.count_pill(badge.count, false)
+        }
+    }
+
     /// The log's button. A click shows the log, or puts it away.
     fn status_log(&self) -> AnyElement {
-        let action = Box::new(workspace_actions::ToggleLog);
-        self.status_view_button("log", "Log", "Log", ViewKind::Log, action)
-            .child(icon(Icon::Log, 13.))
+        let ways = Ways {
+            open: Box::new(workspace_actions::OpenLog),
+            toggle: Box::new(workspace_actions::ToggleLog),
+        };
+        let t = &self.tokens;
+        let badge = self.log_badge();
+        let says = log_words(badge);
+        let ink = if badge.is_some() {
+            t.text
+        } else {
+            t.text_muted
+        };
+        self.status_view_button("log", says.clone(), says, ViewKind::Log, ways)
+            .child(icon(Icon::Log, 13.).text_color(ink))
+            .children(badge.map(|badge| self.log_pill(badge)))
             .into_any_element()
     }
 
     /// A button that shows `view` and puts it away again (D436), on a
-    /// ground of its own while a press would put it away.
+    /// ground of its own while a press would put it away. Its tooltip has
+    /// the key of either action that does what a press does now.
     pub(super) fn status_view_button(
         &self,
         id: &str,
         label: impl Into<SharedString>,
-        tip: &'static str,
+        tip: impl Into<SharedString>,
         view: ViewKind,
-        toggle: Box<dyn Action>,
+        ways: Ways,
     ) -> Stateful<gpui::Div> {
         let shown = self.press_on(view) != ViewPress::Open;
-        let tip = self.badge_tip(Words::say(tip), None, toggle.boxed_clone());
-        self.status_button(id, label, a11y::click_handler(None, toggle))
+        let Ways { open, toggle } = ways;
+        let press = a11y::click_handler(None, toggle.boxed_clone());
+        let tip = self.badge_tip_for(Words::say(tip), None, move |_| {
+            let open = (!shown).then(|| open.boxed_clone());
+            [toggle.boxed_clone()].into_iter().chain(open).collect()
+        });
+        self.status_button(id, label, press)
             .aria_toggled(shown.into())
             .when(shown, |d| d.bg(self.tokens.selection))
             .key_tipped(tip)

@@ -967,6 +967,13 @@ pub struct Navigator {
     /// server for anything.
     #[setting(max_scope = "account", keywords = ["list", "preview", "message", "compact", "rooms"])]
     pub rows: RoomRows,
+    /// # Always show the open room
+    /// When you open another room or go to it, the list goes to that room
+    /// too: it shows a space that has it, selects it and scrolls to it. You
+    /// can still look at other spaces meanwhile. A right click on the
+    /// button that shows the open room changes this too.
+    #[setting(max_scope = "profile", keywords = ["active", "current", "focus", "follow", "reveal", "scroll", "sync", "rooms"])]
+    pub follow_open_room: bool,
 }
 
 /// The key that sends a message.
