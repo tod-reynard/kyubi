@@ -211,6 +211,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         GO,
         ANYWHERE,
+        "profile::ConnectNow",
+        "Connect the waiting profile now",
+    ),
+    one(
+        GO,
+        ANYWHERE,
         "profile::Next",
         "Go to the next connected profile",
     ),
@@ -442,6 +448,34 @@ pub(crate) const ROWS: &[Row] = &[
         "context_menu::Open",
         "Open the menu of what is selected",
         "context right click",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "app::Lock",
+        "Lock Kyubi until the passphrase is entered",
+        "password secure away",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "passphrase::Set",
+        "Protect Kyubi with a passphrase",
+        "password lock encryption keys keyring key file",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "passphrase::Change",
+        "Change the passphrase",
+        "password lock key file",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "passphrase::UseKeyring",
+        "Keep the keys in the system's keyring",
+        "password remove passphrase keychain",
     ),
     found_by(APP, ANYWHERE, "app::Quit", "Quit Kyubi", "exit close"),
     // The room a timeline shows, and its selected message.
@@ -1079,6 +1113,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         MEMBERS,
+        IN_PERSON,
+        "person::NextAccount",
+        "Open the selected room as another account",
+    ),
+    one(
+        MEMBERS,
         "Person && chat_asking",
         "person::StartChat",
         "Start the direct chat",
@@ -1164,6 +1204,8 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     // One account, from anywhere.
     each(ACCOUNTS, ANYWHERE, "account::NewTorCircuit", new_circuits),
+    each(ACCOUNTS, ANYWHERE, "account::Pause", pauses),
+    each(ACCOUNTS, ANYWHERE, "account::Resume", resumes),
     each(ACCOUNTS, ANYWHERE, "account::Connection", connections),
     each(ACCOUNTS, ANYWHERE, "account::Devices", devices),
     each(ACCOUNTS, ANYWHERE, "account::Remove", removals),
@@ -1905,7 +1947,10 @@ fn switch_profiles(offer: &Offer) -> Vec<Filled> {
         .map(|(name, title)| {
             let name = name.clone();
             filled(
-                actions::profile::Switch { name },
+                actions::profile::Switch {
+                    name,
+                    ..Default::default()
+                },
                 format!("Switch to the profile {title}"),
             )
         })
@@ -1978,6 +2023,33 @@ fn new_circuits(offer: &Offer) -> Vec<Filled> {
         .map(|(account, name)| {
             let account = Some(*account);
             naming(NewTorCircuit { account }, "New Tor circuit for", name)
+        })
+        .collect()
+}
+
+/// For each account that is not paused, by its name: which of them goes
+/// quiet is to be plain.
+fn pauses(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::Pause;
+    let accounts = offer.accounts.iter();
+    accounts
+        .filter(|(account, _)| offer.pausable.contains(account))
+        .map(|(account, name)| {
+            let account = Some(*account);
+            naming(Pause { account }, "Pause", name)
+        })
+        .collect()
+}
+
+/// For each account that rests, by its name.
+fn resumes(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::Resume;
+    let accounts = offer.accounts.iter();
+    accounts
+        .filter(|(account, _)| offer.resting.contains(account))
+        .map(|(account, name)| {
+            let account = Some(*account);
+            naming(Resume { account }, "Connect the paused account", name)
         })
         .collect()
 }

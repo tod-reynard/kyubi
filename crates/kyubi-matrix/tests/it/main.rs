@@ -73,6 +73,8 @@ mod matrix_to;
 mod matrix_uri;
 #[path = "../media.rs"]
 mod media;
+#[path = "../media_on_disk.rs"]
+mod media_on_disk;
 #[path = "../members.rs"]
 mod members;
 #[path = "../membership.rs"]
@@ -93,6 +95,8 @@ mod notify;
 mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
+#[path = "../pausing.rs"]
+mod pausing;
 #[path = "../permalink.rs"]
 mod permalink;
 #[path = "../person.rs"]

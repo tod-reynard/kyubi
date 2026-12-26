@@ -101,53 +101,6 @@ fn sorted_places(list: &[NamedRoom], from: usize, to: usize) -> (places: Vec<usi
     merged(list, first, second)
 }
 
-/// One step of a merge from the end: the later of the two last items goes
-/// before those that were taken already.
-proof fn lemma_merge_step(
-    list: Seq<NamedRoom>,
-    first: Seq<usize>,
-    second: Seq<usize>,
-    behind: Seq<usize>,
-    left: int,
-    right: int,
-)
-    requires
-        0 < left <= first.len(),
-        0 < right <= second.len(),
-    ensures
-        ({
-            let (ones, others) = (spec_at(list, first), spec_at(list, second));
-            let (one, other) = (first[left - 1], second[right - 1]);
-            let now = spec_merge(ones.take(left), others.take(right), spec_by_name()) + spec_at(
-                list,
-                behind,
-            ).reverse();
-            if spec_by_name()(list[other as int], list[one as int]) {
-                now == spec_merge(ones.take(left - 1), others.take(right), spec_by_name())
-                    + spec_at(list, behind.push(one)).reverse()
-            } else {
-                now == spec_merge(ones.take(left), others.take(right - 1), spec_by_name())
-                    + spec_at(list, behind.push(other)).reverse()
-            }
-        }),
-{
-    let (ones, others) = (spec_at(list, first).take(left), spec_at(list, second).take(right));
-    let (one, other) = (first[left - 1], second[right - 1]);
-    let done = spec_at(list, behind).reverse();
-    assert(ones.drop_last() =~= spec_at(list, first).take(left - 1));
-    assert(others.drop_last() =~= spec_at(list, second).take(right - 1));
-    assert(ones.last() == list[one as int] && others.last() == list[other as int]);
-    if spec_by_name()(list[other as int], list[one as int]) {
-        let after = spec_merge(ones.drop_last(), others, spec_by_name());
-        assert(spec_at(list, behind.push(one)).reverse() =~= seq![list[one as int]] + done);
-        assert(after.push(ones.last()) + done =~= after + (seq![ones.last()] + done));
-    } else {
-        let after = spec_merge(ones, others.drop_last(), spec_by_name());
-        assert(spec_at(list, behind.push(other)).reverse() =~= seq![list[other as int]] + done);
-        assert(after.push(others.last()) + done =~= after + (seq![others.last()] + done));
-    }
-}
-
 /// Merges two lists of places. Of two entries neither of which is ahead of
 /// the other, the first list's comes first.
 fn merged(list: &[NamedRoom], first: Vec<usize>, second: Vec<usize>) -> (places: Vec<usize>)
@@ -187,8 +140,15 @@ fn merged(list: &[NamedRoom], first: Vec<usize>, second: Vec<usize>) -> (places:
     {
         let one = first[left - 1];
         let other = second[right - 1];
+        let ghost done = spec_at(list@, behind@);
         proof {
-            lemma_merge_step(list@, first@, second@, behind@, left as int, right as int);
+            let reached = ones.take(left as int);
+            let other_reached = others.take(right as int);
+            assert(reached.drop_last() =~= ones.take(left - 1));
+            assert(other_reached.drop_last() =~= others.take(right - 1));
+            assert(spec_at(list@, behind@.push(one)) =~= done.push(reached.last()));
+            assert(spec_at(list@, behind@.push(other)) =~= done.push(other_reached.last()));
+            lemma_merge_from_behind(reached, other_reached, done, spec_by_name());
         }
         if name_before(list[other].name.as_slice(), list[one].name.as_slice()) {
             left -= 1;
@@ -303,6 +263,35 @@ pub(super) open spec fn spec_merge<A>(
     } else {
         spec_merge(first, second.drop_last(), ahead).push(second.last())
     }
+}
+
+/// The last item of a merge, taken off it, stands ahead of the items taken off
+/// before, which are held from the last to the first.
+proof fn lemma_merge_from_behind<A>(
+    first: Seq<A>,
+    second: Seq<A>,
+    behind: Seq<A>,
+    ahead: spec_fn(A, A) -> bool,
+)
+    requires
+        first.len() > 0,
+        second.len() > 0,
+    ensures
+        spec_merge(first, second, ahead) + behind.reverse() == if ahead(
+            second.last(),
+            first.last(),
+        ) {
+            spec_merge(first.drop_last(), second, ahead) + behind.push(first.last()).reverse()
+        } else {
+            spec_merge(first, second.drop_last(), ahead) + behind.push(second.last()).reverse()
+        },
+{
+    let (shorter, item) = if ahead(second.last(), first.last()) {
+        (spec_merge(first.drop_last(), second, ahead), first.last())
+    } else {
+        (spec_merge(first, second.drop_last(), ahead), second.last())
+    };
+    assert(shorter.push(item) + behind.reverse() =~= shorter + behind.push(item).reverse());
 }
 
 /// Whether a relation orders the items of a list: no two are ahead of each

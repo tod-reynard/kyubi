@@ -719,7 +719,7 @@ impl Workspace {
             .get(account)
             .is_none_or(|model| model.handle.command(command).is_err())
         {
-            self.status = Some(StatusLine::refused("Refused: the account has stopped"));
+            self.status = Some(StatusLine::refused("Refused: the account is not connected"));
             return false;
         }
         self.status = None;
@@ -779,7 +779,7 @@ impl Workspace {
                 return;
             }
             None => {
-                self.status = Some(StatusLine::failed("The account has stopped"));
+                self.status = Some(StatusLine::failed("The account is not connected"));
                 return;
             }
         };

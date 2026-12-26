@@ -67,6 +67,7 @@ account.member_chat_found info
 account.member_chat_refused info reason:string
 account.member_chat_started info ok:boolean
 account.person_asked info profile:boolean,mutual:boolean,devices:boolean
+account.person_looked info rooms:boolean,names:boolean
 account.person_answered info what:string,outcome:string
 account.search_run info scope:string,looked:number,found:number,unreadable:number
 account.search_older info pages:number,brought:boolean,ok:boolean
@@ -84,6 +85,7 @@ account.device_rename_failed warn error:string
 account.devices_listed info ok:boolean,devices:number
 account.deed info deed:string,stage:string
 account.rerouted info changed:boolean,written:boolean,started:boolean
+account.rested info act:string,written:boolean
 account.rooms_subscribed info rooms:number
 account.poll_sent info command:string,ok:boolean,reason:string
 account.poll_backfilled info ok:boolean,pages:number
@@ -148,6 +150,12 @@ layout.save_prepared info panels:number,unnamed:number
 layout.save_skipped info reason:string
 layout.window_placed info state:string,moved:boolean
 accounts.woken info cause:string,accounts:number
+keys.not_locked warn 
+process.hardened info no_dumps:boolean,closed_to_others:boolean,no_foreign_libraries:boolean
+folder.checked warn folder:string,outcome:string
+log_file.failed warn os_error:number
+keys.leftover info step:string
+session.watch info lock:boolean,sleep:boolean
 accounts.wake_watch info resume:boolean,network:boolean
 accounts.wake_watch_failed warn os_error:number
 broadcast.planned info rooms:number,accounts:number

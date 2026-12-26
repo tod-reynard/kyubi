@@ -318,6 +318,23 @@ impl AccountBook {
         Ok(Some(placed))
     }
 
+    /// Has the account's entry say whether the account is `enabled`, and
+    /// writes the registry where that is something else (D594). Answers
+    /// whether it is there. Blocking: call it from `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// When the registry cannot be written, in which case the entry stays as
+    /// it was in memory too.
+    pub fn set_enabled(&self, acct: AcctId, enabled: bool) -> Result<bool, BookError> {
+        let registry = self.registry()?;
+        match registry.accounts.iter().find(|entry| entry.acct == acct) {
+            Some(entry) if entry.enabled == enabled => Ok(true),
+            Some(_) => self.set(acct, |entry| entry.enabled = enabled),
+            None => Ok(false),
+        }
+    }
+
     /// Changes the account's entry and writes the registry.
     fn set(
         &self,

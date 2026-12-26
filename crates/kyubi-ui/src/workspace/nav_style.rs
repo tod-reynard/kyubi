@@ -427,7 +427,7 @@ impl Workspace {
                     OrderNotice::Refused => {
                         let why = match answer {
                             Ok(Err(why)) => why.to_string(),
-                            _ => "the account has stopped".to_owned(),
+                            _ => "the account is not connected".to_owned(),
                         };
                         let said = format!("The order of this space was not saved: {why}");
                         ws.refuse_style(StatusLine::failed(said), cx);

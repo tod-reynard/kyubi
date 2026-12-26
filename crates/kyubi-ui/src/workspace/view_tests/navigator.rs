@@ -1572,7 +1572,7 @@ fn the_appearance_setting_chooses_the_theme(cx: &mut TestAppContext) {
     let _left_behind = std::fs::remove_dir_all(&dir);
 }
 
-pub(super) fn settings(dir: &std::path::Path) -> Settings {
+pub(in crate::workspace) fn settings(dir: &std::path::Path) -> Settings {
     Settings::load(Options {
         config: dir.to_path_buf(),
         machine_policy: None,
