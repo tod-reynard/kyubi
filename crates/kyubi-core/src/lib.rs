@@ -154,6 +154,10 @@
 //! connects one that rests, when one pauses by itself, and which profiles never
 //! run at the same time ([`connect_when`]).
 //!
+//! For a long message: whether it goes as a message or as a file or is asked
+//! about first, what of the answer is remembered and where, and the file's
+//! kind and caption ([`long_message`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -265,6 +269,8 @@ pub mod log_order;
 pub mod log_select;
 
 pub mod logs;
+
+pub mod long_message;
 
 pub mod members;
 

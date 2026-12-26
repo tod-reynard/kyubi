@@ -5830,6 +5830,22 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered 2026-12-23 as recommended (proposed), in
   [D596](architecture.md#decision-records).*
 
+- **Q960. Remembering a choice about long messages where something wins
+  over the room.** (Raised 2026-12-23 by the specification of component
+  135.) A choice remembered from the question of
+  [D670](architecture.md#decision-records) is written where the value
+  that holds now comes from, and at the narrowest into the room's plain
+  value. In the [layer order](configuration.md#layer-order) three things
+  still win over that: a condition block of the room's own table, the
+  session, and a policy file. Written there, the choice would change
+  nothing and the next long message would ask again. And where the
+  setting could not be read, nobody knows which scope decides. Built so,
+  as D670 proposes, and changed if answered otherwise: (a) the question
+  has no *Remember my choice* in these cases; the core's `keep_in` says
+  so (`Decides::Stronger`). Or: (b) it is offered, and written into the
+  room all the same. Recommended: (a), since a promise that does nothing
+  is worse than none. [verification.md §135]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
