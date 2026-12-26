@@ -54972,6 +54972,61 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Unsupported features met**: none.
 
+### 2026-12-26, Messages that are on screen already, not verified
+
+- **Component and properties**:
+  [101. Quiet and its reasons](verification.md#101-quiet-and-its-reasons),
+  QT-13 and QT-14, new, in a new module, `kyubi-core::quiet::on_screen`
+  (`on_screen`, `unless_seen`), for
+  [D508](architecture.md#decision-records), and a new case `OnScreen` of
+  `Reason`. Specified and frozen with stub bodies; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, in the
+  verus-specifier's role, by the session that builds the change (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8.
+  Audited by the verus-auditor, `claude-fable-5-2`, amended and frozen
+  again. It found two faults in which panel lists a message. A reply was
+  not taken as seen in the room's timeline of an account that does not
+  keep threads apart, against D508. And a message that such an account
+  received was not taken as seen in the timeline of one that does, which
+  the design does not say. A message now comes with its thread, whatever
+  its account does with threads.
+
+- **Size**: five specification functions, two lemmas and two exec
+  functions, stubs.
+
+- **Effort**: one session, three runs of the module. In the first both
+  lemmas failed: a witness was named as an element of the sequence, not
+  of the window's panels, which is what the quantifier's trigger names.
+  In the second they verified, and the postconditions of both stubs
+  failed as they must.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: the literal clauses of both functions,
+  `lemma_qt13_in_values` and `lemma_qt13_other_panels_change_nothing`.
+
+- **Mutants** (planned, each to be put into the body and the
+  specification function together): away only after more than five
+  minutes; a window never used counts as used; a covered panel shows its
+  messages; a panel that stands higher up does; a thread's reply is seen
+  in every timeline of the room; or in none; a silent answer named "on
+  screen"; a merged notification let through. Slip in the body alone:
+  only the first panel looked at.
+
+- **Second check**: planned: view tests of the notifier over panels,
+  tabs, dialogs and time.
+
+- **Human help**: the owner's words behind D508; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
 ### 2026-12-23, The inbox's look under notification levels, verified
 
 - **Component and properties**:

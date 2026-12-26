@@ -11032,6 +11032,50 @@ Reason: a level set once for a room is forgotten, and the list looks the
 same whether a room is quiet because nothing happens there or because of
 its setting.
 
+### D508. A message that is on screen already is not notified (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for no desktop notification for messages
+that are on screen already, above all in the focused room. Until then
+nothing looked at the screen: every message that the level lets through
+notified.
+
+- **On screen** (**proposed** in its details) is a message whose room or
+  thread is open in the window the user is in, in the shown tab of any
+  split, focused or not, standing at the newest message, with nothing
+  over it such as a dialog or the media viewer. What notifies is what
+  the user would otherwise not see: a room behind another tab or
+  scrolled up, every room while another program is in front, also where
+  kyubi can be seen beside it, and every room of a profile the window
+  does not show.
+- **Whichever account shows it.** Several accounts of a profile can be
+  in one room. A message is on screen for all of them where one shows
+  it. A reply in a thread is on screen in the thread's own panel, or in
+  the room's timeline of an account that does not keep threads apart.
+- **Being away** (**proposed**). A window left in front says nothing
+  about who sits there. Once no key, click or movement of the pointer
+  reached it for five minutes, everything notifies again. It is kyubi's
+  own input, by the clock that goes on while the computer sleeps, as the
+  automatic lock has it (D630 to D637). Element does the same with two
+  minutes
+  ([`UserActivity.ts`](https://github.com/element-hq/element-web/blob/develop/apps/web/src/UserActivity.ts),
+  read 2026-12-26). Five suit somebody who reads along without touching
+  anything.
+- **What goes** is the notification with its sound, and the flash that
+  comes with it. The inbox, the numbers and the dots are as before: they
+  go when the message is read (D61), and a message on screen in a split
+  without the focus stays unread.
+- **The setting** `notifications.when_on_screen`, at most for one
+  account and off by default, notifies all the same.
+- **"Did this notify?"** says that the message was on screen, and leads
+  to the setting.
+
+What the user can see, and what follows, are `kyubi-core`'s
+(`kyubi_core::quiet::on_screen`, component 101 of
+[verification.md](verification.md), QT-13 and QT-14).
+
+Reason: a notification tells of what one would miss. For a message in
+view it only covers a part of the screen and makes a sound.
+
 ### D510. Custom emoji and stickers are drawn as pictures, under the rules of every other picture (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for stickers and custom emoji, reactions

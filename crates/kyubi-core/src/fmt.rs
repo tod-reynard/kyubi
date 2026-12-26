@@ -7984,6 +7984,7 @@ impl fmt::Debug for crate::quiet::Reason {
         match self {
             Self::Rule(silence) => f.debug_tuple("Rule").field(silence).finish(),
             Self::Quiet(quiet) => f.debug_tuple("Quiet").field(quiet).finish(),
+            Self::OnScreen => f.write_str("OnScreen"),
         }
     }
 }

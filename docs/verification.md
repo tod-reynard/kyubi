@@ -243,7 +243,7 @@ attempt, successful or not, is recorded in
 | 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-10 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); an invitation cuts what its sender wrote, and lists the rooms the account shares with them, those that take only people somebody let in first, with how many there are ([D282](architecture.md#decision-records)); specified 2026-12-22, revised after its audit and proved the same day; JL-8 to JL-10 specified, revised after their audit and proved 2026-12-23 |
 | 96 | What a re-encoded picture is written with | `kyubi-core::attachment` | WR-1 to WR-8 | The colour of a pixel nobody can see (alpha 0) is written as transparent black, no other sample changes, and whether a pixel is transparent is read off the samples that are written; an original name the user keeps says the format that is sent, changing no more than an image extension and only when it names another format ([D290](architecture.md#decision-records)); specified and verified 2026-12-22 |
 | 98 | Adding an account | `kyubi-core::add_account` | AA-1 to AA-11 | A stop drops an add at once only while no login has been sent; an add that stopped or failed signs the new device out exactly when the server accepted the login, removes the registry entry exactly when it was written and deletes the stores exactly when they were made, and undoes nothing once an identity or a backup may be published; what is left of it is no device, possibly a device, a device or the account itself, by the stage and the server's answer; two user IDs are one user exactly when they are equal up to the case of ASCII letters; a login page goes to the system browser at once only under `direct` and after a warning only under `proxy`, never under a Tor policy or `network.require_tor`, and only where a click on a link to it could; which account is a user already is a place, none, or not known; a proxy's name and a clear hop to it are warned of, by a host the core classifies; a login through the browser is single sign-on wherever the server offers it, and OAuth only where that is the only one offered and the user agreed to it, who is asked first ([D310, D311](architecture.md#decision-records)); proved 2026-12-22 |
-| 101 | Quiet and its reasons | `kyubi-core::quiet` | QT-1 to QT-12 | While an account's timed mute, a room's or quiet hours hold, nothing the notification decision would show is shown, and what it silences keeps its reason; quiet shows nothing of its own and changes nothing that is shown; a mute holds until its end and not at it; a span of quiet hours belongs to the day it begins on; the reason named is one that holds, the account's mute before the room's before quiet hours; a room or an account under a timed mute is left out of the total; and "Does this notify?" answers for a message with what was decided, of two decisions the one that showed it, else the first, and for a room as the decision would for a message in it; what a push rule and a room's push mode mean is told from plain facts, alike by both ([D340, D341 and D342](architecture.md#decision-records)); specified, audited and proved 2026-12-22 |
+| 101 | Quiet and its reasons | `kyubi-core::quiet` | QT-1 to QT-14 | While an account's timed mute, a room's or quiet hours hold, nothing the notification decision would show is shown, and what it silences keeps its reason; quiet shows nothing of its own and changes nothing that is shown; a mute holds until its end and not at it; a span of quiet hours belongs to the day it begins on; the reason named is one that holds, the account's mute before the room's before quiet hours; a room or an account under a timed mute is left out of the total; and "Does this notify?" answers for a message with what was decided, of two decisions the one that showed it, else the first, and for a room as the decision would for a message in it; what a push rule and a room's push mode mean is told from plain facts, alike by both ([D340, D341 and D342](architecture.md#decision-records)); specified, audited and proved 2026-12-22; a message the user can see already, in a window used in the last five minutes, is not told ([D508](architecture.md#decision-records)), specified 2026-12-26 |
 | 102 | Wrong-account guards | `kyubi-core::wrong_account` | WA-1 to WA-8 | Where `composer.read_only` is on, or cannot be read, an account's messages, reactions, polls, pins, invitations, space edits and new rooms are refused, its read receipts go out private and its typing notices are withheld, while joining, leaving, reporting and verifying stay allowed; where it is off nothing is held back. A paste asks first exactly when the clipboard still holds text copied as another account, that account has not been allowed this copy, and `composer.paste_check` asks: always under `other-account` or when it cannot be read, between two profiles under `other-profile`, never under `never` ([D350, D351](architecture.md#decision-records)); specified and proved 2026-12-22 |
 | 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-21 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); what an index is asked for is held by every message the query finds, so none is passed over, and senders' names are read only for a query that asks for one ([D890](architecture.md#decision-records)); words about where and when to look are taken out of the query and leave in exactly the accounts, rooms and days they name; and the lists of several accounts become one that has each message once, the newest first ([D892](architecture.md#decision-records)); specified and proved 2026-12-22, later parts 2026-12-25 and 2026-12-26 (ledger) |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, they stand by the steps of KT-27 over their name and their words, loose matches only where nothing fits better, and ties stand as with nothing typed ([D370, D551](architecture.md#decision-records)); specified and proved 2026-12-22, QS-2, QS-5 and QS-6 amended for D551 and proved again 2026-12-23 |
@@ -29723,7 +29723,7 @@ pub struct QuietFacts { pub room: Option<Mute>, pub account: Option<Mute>,
                         pub at: Option<LocalTime> }
 pub enum Quiet { RoomMuted(Mute), AccountMuted(Mute), QuietHours }
 pub fn quiet_reason(facts: &QuietFacts) -> (reason: Option<Quiet>);
-pub enum Reason { Rule(Silence), Quiet(Quiet) }
+pub enum Reason { Rule(Silence), Quiet(Quiet), OnScreen }
 pub enum QuietAnswer<'a> { Silent(Reason), Show(Notification<'a>), Merge(Notification<'a>) }
 pub fn decide_with_quiet<'a>(ev: &EventFacts<'a>, s: NotifySettings, own: &[u64],
                              already: &[Shown], quiet: &QuietFacts)
@@ -29754,6 +29754,16 @@ pub fn why_message(facts: &MessageFacts) -> (why: Why);
 pub enum Outlook { Every, Mentions, Silent(Reason), Off(RoomPush), Unknown }
 pub fn room_outlook(push: RoomPush, s: Option<NotifySettings>, quiet: &QuietFacts)
     -> (outlook: Outlook);
+
+// quiet::on_screen (2026-12-26)
+pub struct Place { pub room: u64, pub root: Option<u64> }
+pub struct PanelFacts { pub place: Place, pub apart: bool, pub in_front: bool,
+                        pub covered: bool, pub at_newest: bool }
+pub struct ScreenFacts { pub active: bool, pub profile_shown: bool,
+                         pub idle_ms: Option<u64>, pub panels: Vec<PanelFacts> }
+pub fn on_screen(place: Place, screen: &ScreenFacts) -> (seen: bool);
+pub fn unless_seen<'a>(answer: QuietAnswer<'a>, seen: bool, anyway: bool)
+    -> (kept: QuietAnswer<'a>);
 ```
 
 Each function's contract holds its specification function and, beside
@@ -29941,6 +29951,31 @@ it, the clauses named below.
   muted room and a mentions-only room are named alike by both, and so is
   the master rule. Second statements: the literal clauses of both, and
   `lemma_qt12_a_rule_and_the_mode_it_sets_agree`, that relation.
+- QT-13. What is on screen (added 2026-12-26;
+  [D508](architecture.md#decision-records)). `on_screen` says whether
+  the user can see a message that just came, from its place (its room,
+  and the thread it replies in, if any) and what the window knows. The
+  window must be the active one, show the message's profile, and have
+  been used less than five minutes ago (`PRESENT_MS`, 300,000 ms; at
+  five minutes the user counts as away, as does one who never touched
+  it). And one of its panels must be in front, have nothing over its
+  messages, stand at its newest message and list the messages of that
+  place: a thread's panel those of the thread, a room's timeline those
+  to the room, and where the account it is shown through does not keep
+  threads apart, the replies in its threads too. Which account received
+  the message is no matter. Second statements: the literal clauses of
+  `on_screen`, one for each fact that alone keeps a message from being
+  seen and one for each panel that is enough; `lemma_qt13_in_values`,
+  ten pairs of places at any idle time; and
+  `lemma_qt13_other_panels_change_nothing`, a relation between a window
+  and its two halves.
+- QT-14. What is seen is not told (added 2026-12-26, D508).
+  `unless_seen` takes `decide_with_quiet`'s answer for the message. An
+  answer that shows nothing keeps its reason. One that shows a
+  notification, new or merged, stays as it is unless the message is on
+  screen and `notifications.when_on_screen` is off; then it is silent
+  for the reason `OnScreen`. Second statement: the literal clauses of
+  `unless_seen`.
 
 **What the proofs need from component 10.** Its specification functions
 are closed. `lemma_qt9_the_outlook_agrees_with_the_decision` rests on
@@ -29989,6 +30024,13 @@ are closed. `lemma_qt9_the_outlook_agrees_with_the_decision` rests on
   is named first, then the rule's kind, then its ID.
 - **Out-of-range minutes** are taken as numbers, since no settings value
   gives one. An end of 1,440 would be midnight at the end of the day.
+- **A message counts as drawn before it is.** Its facts can arrive
+  before the panel has its row, so what is asked is whether the panel
+  stands at its newest message. Of more messages at once than fit into
+  the view, the first ones count as seen too.
+- **The outlook for a room says nothing of the screen.** Whether the
+  next message is seen depends on where the user is then, so
+  `room_outlook` answers for a user who is elsewhere.
 
 **Mentions** are silenced like everything else
 ([Q640](open-questions.md#for-the-user)). The other reading would change
