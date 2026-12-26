@@ -3200,6 +3200,41 @@ What M6 built is under Done. What is left of the rules in
       fails on the frozen spec's stub, and the row "Sending to several
       rooms" says so.
 
+- [ ] The second check of rooms kept out of messages to several rooms
+      (BR-3's `kept_out`, BR-19 and BR-20, component 49;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::broadcast`'s specification functions (D77), written
+      from [D237](docs/architecture.md#decision-records), in
+      `kyubi-ui`'s `broadcast_rules_tests`, where a room is never kept
+      out yet. It takes `barred` over all 768 combinations for a room
+      and for a thread, `keeps_out` over its four reads, and
+      `room_kept_out` over random lists of several accounts' reads. Done
+      when it passes on the proved bodies, fails on the frozen spec's
+      stubs, and the row "Sending to several rooms" says so.
+
+- [ ] The rooms of a space that is kept out of messages to several rooms
+      (BR-21, component 49,
+      [D237](docs/architecture.md#decision-records)). Specified in
+      `kyubi-core::broadcast_spaces`, with a stub for a body; until it
+      is proved and `kyubi-matrix`'s `account/read_only.rs` asks it, a
+      room that does not name the space as its parent still gets such a
+      message. Done when it is proved, the picker's list and the actor's
+      check before each message both ask it, and a read of the spaces
+      that failed keeps the room out.
+
+- [ ] The second check of the rooms a space keeps out of messages to
+      several rooms (BR-21, component 49;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::broadcast_spaces`'s specification functions (D77),
+      written from [D237](docs/architecture.md#decision-records), in
+      `kyubi-ui`'s `broadcast_rules_tests`. It takes `read_with_spaces`
+      over random spaces that list rooms and each other, circles and
+      repeated entries among them, and over every read. Done when it
+      passes on the proved body, fails on the frozen spec's stub, and
+      the row "Sending to several rooms" says so.
+
 - [ ] Show what a spoiler is about. `/spoiler --reason` sends a reason
       (`data-mx-spoiler="<reason>"`,
       [spec](https://spec.matrix.org/v1.19/client-server-api/#spoiler-messages)),

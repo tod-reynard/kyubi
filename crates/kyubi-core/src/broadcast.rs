@@ -5,7 +5,7 @@
 //! whether the user is asked first, and in which order the sends go.
 //!
 //! Component 49 of [verification.md](../../../docs/verification.md),
-//! properties BR-1 to BR-15 (D132;
+//! properties BR-1 to BR-20 (D132;
 //! [plans/multi-room-send.md](../../../docs/plans/multi-room-send.md)). The
 //! shell
 //!
@@ -24,6 +24,9 @@
 //! - starts a [`Run`] from the plan, sends to the targets it names, tells it
 //!   how each send ended, and sends to the target each answer names.
 //!
+//! Which rooms are kept out of such messages is BR-19 and BR-20 (D237): [`keeps_out`] reads the
+//! setting, and [`room_kept_out`] says whom it holds for.
+//!
 //! A target's account is the layout's interned account, its room is the
 //! window's number for the room, and its thread the interned key of the
 //! thread's root: never a Matrix identifier. One number is one room whichever
@@ -32,6 +35,7 @@
 //! A run is a list of rooms that ties accounts together. It lives in memory
 //! alone, and no target is written to a log.
 use crate::layout::AcctRef;
+use crate::send::PrivacyRead;
 use crate::settings::bytes_eq;
 use vstd::prelude::*;
 use vstd::slice::slice_subrange;
@@ -96,10 +100,49 @@ pub closed spec fn spec_barred(target: Target, facts: TargetFacts) -> Option<Bar
         Some(Barred::CannotSend)
     } else if target.thread is Some && !facts.threads_active {
         Some(Barred::NoThreads)
-    } else if !facts.online {
-        Some(Barred::Offline)
     } else {
+        match facts.kept_out {
+            Some(why) => Some(Barred::KeptOut(why)),
+            None => if !facts.online {
+                Some(Barred::Offline)
+            } else {
+                None
+            },
+        }
+    }
+}
+
+/// BR-19. Why a room is kept out by what reading `broadcast.keep_out` gave: the
+/// setting is on, or it could not be read. None where it is off, which is also
+/// its default and so the answer where there are no settings.
+pub closed spec fn spec_keeps_out(read: PrivacyRead) -> Option<KeepsOut> {
+    match read {
+        PrivacyRead::Value(true) => Some(KeepsOut::Set),
+        PrivacyRead::Value(false) => None,
+        PrivacyRead::Failed => Some(KeepsOut::Unread),
+        PrivacyRead::Absent => None,
+    }
+}
+
+/// BR-20. Why a room is kept out by what the accounts told of it, one entry after
+/// the other: an entry for another room changes nothing, and neither does one
+/// that gives no reason. That the setting is on stands whatever comes after it;
+/// that it could not be read stands until an entry says that it is on.
+pub closed spec fn spec_room_kept_out(told: Seq<Told>, room: u64) -> Option<KeepsOut>
+    decreases told.len(),
+{
+    if told.len() == 0 {
         None
+    } else {
+        let before = spec_room_kept_out(told.drop_last(), room);
+        if told.last().room != room || before == Some(KeepsOut::Set) {
+            before
+        } else {
+            match spec_keeps_out(told.last().read) {
+                Some(why) => Some(why),
+                None => before,
+            }
+        }
     }
 }
 
@@ -668,13 +711,18 @@ pub struct TargetFacts {
     pub may_send_encrypted: bool,
     /// The threads module is active for the room.
     pub threads_active: bool,
+    /// Why the room is kept out of messages to several rooms, whichever account
+    /// says so: [`room_kept_out`]'s answer for the target's room, also where the
+    /// target is a thread.
+    pub kept_out: Option<KeepsOut>,
     /// The account's sync runs and, for a Tor account, its route is up.
     pub online: bool,
 }
 
 /// Why a target cannot receive. Of several reasons the first in this order is
-/// given: what the room is comes before what the account may do in it, and an
-/// account that is offline, which passes, comes last.
+/// given: what the room is comes before what the account may do in it, then what
+/// the user chose for it, and an account that is offline, which passes, comes
+/// last.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Barred {
     /// The account has not joined the room.
@@ -687,8 +735,29 @@ pub enum Barred {
     CannotSend,
     /// The target is a thread, and threads are off for the room.
     NoThreads,
+    /// The room, its threads included, is kept out of messages to several rooms.
+    /// Only what could not be read is worth trying again.
+    KeptOut(KeepsOut),
     /// The account is not connected.
     Offline,
+}
+
+/// Why a room is kept out of messages to several rooms.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum KeepsOut {
+    /// `broadcast.keep_out` is on for it.
+    Set,
+    /// Whether the setting is on could not be read.
+    Unread,
+}
+
+/// One account's reading of `broadcast.keep_out` for one of its rooms.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Told {
+    /// The window's number for the room, the same through every account.
+    pub room: u64,
+    /// What the read gave. A read that failed is told of too.
+    pub read: PrivacyRead,
 }
 
 /// A target as the picker lists it, with [`barred`]'s answer for it. Its fields
@@ -2088,7 +2157,8 @@ pub fn relation_targets(panels: &[PanelAt], group: u64, wanted: Relations) -> (t
 /// - BR-3: a target can receive exactly when the account has joined the room,
 ///   the room is no space and was not replaced, the account may send there the
 ///   event type the server will see, threads are on if the target is a thread,
-///   and the account is connected. That type is `m.room.encrypted` in an
+///   the room is not kept out, which counts for a thread of it alike, and the
+///   account is connected. That type is `m.room.encrypted` in an
 ///   encrypted room and `m.room.message` in another; whether the account may
 ///   send the other one is not asked. Of several reasons the first in
 ///   [`Barred`]'s order is given.
@@ -2102,13 +2172,19 @@ pub fn barred(target: Target, facts: TargetFacts) -> (reason: Option<Barred>)
             let sends = (facts.encrypted ==> facts.may_send_encrypted) && (!facts.encrypted
                 ==> facts.may_send_message);
             let threads = target.thread is Some ==> facts.threads_active;
-            &&& reason is None <==> room && sends && threads && facts.online
+            &&& reason is None <==> room && sends && threads && facts.kept_out is None
+                && facts.online
             &&& reason == Some(Barred::NotJoined) <==> !facts.joined
             &&& reason == Some(Barred::Space) <==> facts.joined && facts.space
             &&& reason == Some(Barred::Upgraded) <==> facts.joined && !facts.space && facts.upgraded
             &&& reason == Some(Barred::CannotSend) <==> room && !sends
             &&& reason == Some(Barred::NoThreads) <==> room && sends && !threads
-            &&& reason == Some(Barred::Offline) <==> room && sends && threads && !facts.online
+            &&& reason == Some(Barred::KeptOut(KeepsOut::Set)) <==> room && sends && threads
+                && facts.kept_out == Some(KeepsOut::Set)
+            &&& reason == Some(Barred::KeptOut(KeepsOut::Unread)) <==> room && sends && threads
+                && facts.kept_out == Some(KeepsOut::Unread)
+            &&& reason == Some(Barred::Offline) <==> room && sends && threads
+                && facts.kept_out is None && !facts.online
         }),
 {
     let may_send = if facts.encrypted {
@@ -2133,6 +2209,55 @@ pub fn barred(target: Target, facts: TargetFacts) -> (reason: Option<Barred>)
     }
 }
 
+/// Says whether a room is kept out of messages to several rooms, and why, by
+/// what reading `broadcast.keep_out` for the room gave.
+///
+/// - BR-19: it is while the setting is on, and while it cannot be read. Where it
+///   is off, or there are no settings to read, it is not.
+/// - BR-12: the function has no precondition and never panics.
+pub fn keeps_out(read: PrivacyRead) -> (why: Option<KeepsOut>)
+    ensures
+        why == spec_keeps_out(read),
+        // BR-19. Each answer, exactly when.
+        why == Some(KeepsOut::Set) <==> read == PrivacyRead::Value(true),
+        why == Some(KeepsOut::Unread) <==> read is Failed,
+        why is None <==> read == PrivacyRead::Value(false) || read is Absent,
+{
+    let _ = read;
+    Some(KeepsOut::Unread)
+}
+
+/// Says whether a room is kept out of messages to several rooms, and why, by what
+/// the accounts of the window's profile read of `broadcast.keep_out` for it.
+///
+/// - BR-20: it is as `Set` exactly when some account read that the setting is
+///   on, and as `Unread` exactly when none did and some account's read failed,
+///   whatever the others read. Entries for other rooms do not count, and a room
+///   without an entry is not kept out.
+/// - BR-12: the function has no precondition and never panics.
+pub fn room_kept_out(told: &[Told], room: u64) -> (why: Option<KeepsOut>)
+    ensures
+        why == spec_room_kept_out(told@, room),
+        // BR-20. Each answer, exactly when, by the entries' own reads.
+        why == Some(KeepsOut::Set) <==> exists|i: int|
+            0 <= i < told@.len() && (#[trigger] told@[i]).room == room && told@[i].read
+                == PrivacyRead::Value(true),
+        why == Some(KeepsOut::Unread) <==> {
+            &&& exists|i: int|
+                0 <= i < told@.len() && (#[trigger] told@[i]).room == room
+                    && told@[i].read is Failed
+            &&& forall|i: int|
+                0 <= i < told@.len() && (#[trigger] told@[i]).room == room ==> told@[i].read
+                    != PrivacyRead::Value(true)
+        },
+        why is None <==> forall|i: int|
+            0 <= i < told@.len() && (#[trigger] told@[i]).room == room ==> told@[i].read
+                == PrivacyRead::Value(false) || told@[i].read is Absent,
+{
+    let _ = (told, room);
+    Some(KeepsOut::Unread)
+}
+
 impl Listed {
     /// Lists a target with [`barred`]'s answer for it.
     ///
@@ -2148,6 +2273,7 @@ impl Listed {
                 &&& facts.may_send_message || facts.encrypted
                 &&& facts.may_send_encrypted || !facts.encrypted
                 &&& facts.threads_active || target.thread is None
+                &&& facts.kept_out is None
             },
     {
         Listed { target, barred: barred(target, facts) }
@@ -5783,6 +5909,62 @@ pub proof fn lemma_br15_whom_a_message_notifies_in_values()
             &&& !spec_calls_unseen(room, Some(both))
             &&& !spec_calls_unseen(both, Some(both))
         }),
+{
+}
+
+/// BR-20, in values, for room 1. One account's `true` keeps it out before and
+/// after another's `false`, and before and after a read that failed, which it
+/// outweighs. A failed read keeps it out beside a `false` and beside an account
+/// without settings, in either order. What was read for room 2 says nothing of
+/// room 1, and neither does an empty list.
+pub proof fn lemma_br20_room_kept_out_in_values()
+    ensures
+        ({
+            let on = Told { room: 1, read: PrivacyRead::Value(true) };
+            let off = Told { room: 1, read: PrivacyRead::Value(false) };
+            let failed = Told { room: 1, read: PrivacyRead::Failed };
+            let absent = Told { room: 1, read: PrivacyRead::Absent };
+            let other_on = Told { room: 2, read: PrivacyRead::Value(true) };
+            let other_failed = Told { room: 2, read: PrivacyRead::Failed };
+            &&& spec_room_kept_out(seq![], 1) is None
+            &&& spec_room_kept_out(seq![off, absent], 1) is None
+            &&& spec_room_kept_out(seq![other_on, off, other_failed], 1) is None
+            &&& spec_room_kept_out(seq![on, off], 1) == Some(KeepsOut::Set)
+            &&& spec_room_kept_out(seq![off, on], 1) == Some(KeepsOut::Set)
+            &&& spec_room_kept_out(seq![on, failed], 1) == Some(KeepsOut::Set)
+            &&& spec_room_kept_out(seq![failed, on], 1) == Some(KeepsOut::Set)
+            &&& spec_room_kept_out(seq![failed, off], 1) == Some(KeepsOut::Unread)
+            &&& spec_room_kept_out(seq![off, failed], 1) == Some(KeepsOut::Unread)
+            &&& spec_room_kept_out(seq![failed, absent], 1) == Some(KeepsOut::Unread)
+            &&& spec_room_kept_out(seq![other_on, failed], 1) == Some(KeepsOut::Unread)
+            &&& spec_room_kept_out(seq![failed, other_on], 1) == Some(KeepsOut::Unread)
+        }),
+{
+}
+
+/// BR-3 and BR-20 together, from an account's read to the picker's row. When one
+/// account read that a room is kept out, or failed to read whether it is, no
+/// target of the room can receive: through whichever account, the main timeline
+/// or a thread, and whatever else holds. One that could receive but for that says
+/// so, and says `Set` wherever that account read that the setting is on.
+pub proof fn lemma_br20_one_read_bars_the_room_for_all(
+    told: Seq<Told>,
+    i: int,
+    target: Target,
+    facts: TargetFacts,
+)
+    requires
+        0 <= i < told.len(),
+        told[i].room == target.room,
+        told[i].read == PrivacyRead::Value(true) || told[i].read is Failed,
+        facts.kept_out == spec_room_kept_out(told, target.room),
+    ensures
+        spec_barred(target, facts) is Some,
+        spec_barred(target, TargetFacts { kept_out: None, ..facts }) is None ==> {
+            ||| spec_barred(target, facts) == Some(Barred::KeptOut(KeepsOut::Set))
+            ||| spec_barred(target, facts) == Some(Barred::KeptOut(KeepsOut::Unread))
+                && told[i].read is Failed
+        },
 {
 }
 
