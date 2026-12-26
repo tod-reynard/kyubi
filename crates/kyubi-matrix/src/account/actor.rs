@@ -139,8 +139,8 @@ use super::spaces::{
     self, ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, JoinedRoom, LeaveRoom,
     SpaceRef, SpaceTarget,
 };
-use super::texts::{NoText, TextHead, TextWant, Texts, WholeText};
 use super::streams::Streamed;
+use super::texts::{NoText, TextHead, TextWant, Texts, WholeText};
 use super::threads::ThreadKeys;
 use super::threads::{
     Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads, next_generic,
