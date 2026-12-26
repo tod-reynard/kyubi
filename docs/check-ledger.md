@@ -7311,6 +7311,20 @@ Backfilled on 2026-12-19 (issue 2).
   own.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, the test of the check's plan does not know a new dependency, wrong check
+
+- **Check**: `check-plan-test.py`, in a landing's run of the proofs.
+- **Change under test**: the decoding process (D850), with eleven other
+  features. None of them is the cause.
+- **What failed**: the test expected that a change of `kyubi-platform`
+  runs both clippies alone. It now runs `kyubi-media`'s proofs too.
+- **Cause**: `kyubi-media` starts its processes through
+  `kyubi-platform`. The plan reads that from cargo and was right. The
+  scripts' tests were not run before the landing was asked for.
+- **Bug**: none.
+- **Follow-up**: the test expects it, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, two lists do not know the decoding process, wrong check
 
 - **Check**: `inventory::every_place_that_writes_a_file_is_listed`, on
