@@ -55,7 +55,6 @@ kyubi-matrix = { path = "crates/kyubi-matrix" }
 kyubi-media = { path = "crates/kyubi-media" }
 kyubi-net = { path = "crates/kyubi-net" }
 kyubi-platform = { path = "crates/kyubi-platform" }
-kyubi-player = { path = "crates/kyubi-player" }
 kyubi-settings = { path = "crates/kyubi-settings" }
 kyubi-settings-macros = { path = "crates/kyubi-settings-macros" }
 kyubi-sqlite = { path = "crates/kyubi-sqlite" }

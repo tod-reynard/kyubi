@@ -266,11 +266,11 @@ Key query parameters on `mockups/workspace.html`:
 - `?theme=dark|light|hc-dark|hc-light` selects a built-in colour mode.
 - `?style=flush|cards|iron98|irc` applies a declarative style recipe.
 - `?menu=create-join` opens the space-rail `+` Create / Join popover.
-- `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|i18n|plugins|ai|translate`
+- `?scene=single|split|threads|redact|video|tasks|privacy|vpn|theming|i18n|plugins|ai|translate`
   selects a scene (`&layout=nested`, `&rail=wide&multi=1`, `&locale=pl`,
   `&ai=spam|script|injection|setup`, `&place=dock|split|tab`,
-  `&tr=timeline|setup`, `&slash=1`, `&display=below`, `&trpop=1` for
-  variants).
+  `&tr=timeline|setup`, `&slash=1`, `&display=below`, `&trpop=1`,
+  `&video=row|playing|waiting|index|changed|refused` for variants).
 
 ### Rendered frameless PNGs (`1440 × 900`)
 
@@ -286,6 +286,8 @@ Key query parameters on `mockups/workspace.html`:
 | Wide rail & multi-select | [mockups/workspace-split-multi.png](mockups/workspace-split-multi.png) | Wide named space rail, `+ Create or join` row, multi-account room tree |
 | Thread inbox | [mockups/workspace-threads-dark.png](mockups/workspace-threads-dark.png) | Cross-account inbox, per-thread policies, standalone thread panel |
 | Attachment redaction | [mockups/workspace-redact-dark.png](mockups/workspace-redact-dark.png) | Pre-send redaction editor and hashed filename controls |
+| Videos and sounds in a room | [mockups/workspace-video-room-dark.png](mockups/workspace-video-room-dark.png) | A video's card with its thumbnail, length and size, a voice message that plays, a sound file |
+| Video player | [mockups/workspace-video-player-dark.png](mockups/workspace-video-player-dark.png) | The media viewer's page for a video that still loads: the bar shows what was seen and what is here; the other states are waiting ahead of the download, an index at the file's end, a hash that differs, and a file that can't be played ([plan](../plans/video-playback.md)) |
 | Background tasks | [mockups/workspace-tasks-dark.png](mockups/workspace-tasks-dark.png) | Bottom dock tasks view with rate-limit backoff |
 | Privacy dashboard | [mockups/workspace-privacy-dark.png](mockups/workspace-privacy-dark.png) | Privacy findings, exclusive groups, account startup modes |
 | VPN proxy pools | [mockups/workspace-vpn-dark.png](mockups/workspace-vpn-dark.png) | Per-account SOCKS5 relay assignments and reroll |

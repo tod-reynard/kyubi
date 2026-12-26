@@ -102,7 +102,10 @@ computer, and a libmpv built by us, which might need fewer exceptions.
 
 ## What it looks like
 
-The mockup comes first, in [docs/design](../design/README.md).
+The mockup is the scene "Video & Sound" of
+[docs/design/mockups/workspace.html](../design/mockups/workspace.html)
+(`?scene=video`), which plays by mouse and by key and has a button for
+each state.
 
 - **The row** shows the sender's thumbnail, the length and the size, and
   a button to play. Nothing plays by itself.

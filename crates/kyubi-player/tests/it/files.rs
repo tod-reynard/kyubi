@@ -195,6 +195,16 @@ fn a_picture_is_no_larger_than_asked_for() {
     }
 }
 
+/// A panel can be next to nothing while a window is resized.
+#[test]
+fn a_tiny_panel_stops_no_video() {
+    for (width, height) in [(1, 360), (360, 0), (0, 0), (u32::MAX, 1)] {
+        let (mut player, _) = open(Held::whole(file("vp9.webm"))).expect("it opens");
+        let (pictures, _) = rest(&mut player, Size { width, height });
+        assert_eq!(pictures.len(), 20, "{width} by {height}");
+    }
+}
+
 #[test]
 fn it_goes_on_from_where_it_is_sent() {
     for name in ["index-last.mp4", "vp9.webm"] {
@@ -231,6 +241,8 @@ fn what_has_not_arrived_is_waited_for_and_can_be_called_off() {
         }
     }
     assert!((40..115).contains(&pictures), "{pictures}");
+    // Where it stopped is unknown, so nothing comes before a jump.
+    assert_eq!(player.next(FIT), Ok(Next::Interrupted));
     assert_eq!(player.seek(0), Ok(Jumped::There));
     let first = std::iter::from_fn(|| player.next(FIT).ok())
         .take(50)
@@ -285,7 +297,7 @@ fn a_damaged_file_plays_as_far_as_it_can() {
 #[test]
 fn what_is_no_video_is_refused() {
     let noise: Vec<u8> = (0..40_000_u32)
-        .map(|n| (n.wrapping_mul(2_654_435_761) >> 13) as u8)
+        .map(|n| n.wrapping_mul(2_654_435_761).to_le_bytes()[2])
         .collect();
     for file in [Vec::new(), b"no video".to_vec(), noise] {
         assert_eq!(open(Held::whole(file)).map(drop), Err(NotPlayed::Refused));
