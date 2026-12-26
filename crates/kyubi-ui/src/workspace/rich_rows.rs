@@ -72,6 +72,8 @@ use kyubi_matrix::account::knocking::Place;
 use kyubi_matrix::account::links::{
     LinkCame, LinkCommand, LinkError, LinkTarget, LinkedEvent, link_reply,
 };
+use kyubi_matrix::account::one_line::Run;
+use kyubi_matrix::account::previews::PreviewKey;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler, quote_name,
@@ -80,7 +82,7 @@ use kyubi_matrix::markdown::emoji_text;
 use kyubi_matrix::typed_links::typed_links;
 use tokio::sync::oneshot;
 
-use super::custom_emoji::{ReactionKey, over_text};
+use super::custom_emoji::{ReactionKey, over_text, when_seen};
 use super::emoji_large::{self, Large};
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
@@ -314,15 +316,19 @@ struct Fold {
 
 impl Fold {
     /// Where a block finished now stands: inside each `details` open on the
-    /// walk, and the summary of `summary`, which it is not inside.
-    fn at(details: &[(usize, usize)], summary: Option<usize>) -> Self {
+    /// walk but for those whose own `summary`, among `summaries`, holds it,
+    /// and the summary of the innermost, if that is one of those.
+    fn at(details: &[(usize, usize)], summaries: &[usize]) -> Self {
         Self {
             inside: details
                 .iter()
                 .map(|(d, _)| *d)
-                .filter(|d| Some(*d) != summary)
+                .filter(|d| !summaries.contains(d))
                 .collect(),
-            summary,
+            summary: details
+                .last()
+                .map(|(d, _)| *d)
+                .filter(|d| summaries.contains(d)),
         }
     }
 }
@@ -474,6 +480,23 @@ impl Block {
     fn meets_spoiler(&self, range: &Range<usize>) -> bool {
         let over = |s: &Range<usize>| s.start < range.end && range.start < s.end;
         self.spoilers.iter().any(over)
+    }
+
+    /// The text as it is drawn, and which of it takes the blank face: the
+    /// places of its pictures and, unless its spoilers are `revealed`, those
+    /// of the emoji in them. An emoji is drawn in colours of its own, so one
+    /// under a mask would show through it (B1069). Every byte offset into
+    /// the text holds in this one.
+    fn masked_text(&self, revealed: bool) -> (String, Vec<(Range<usize>, SharedString)>) {
+        let covered: &[Range<usize>] = if revealed { &[] } else { &self.spoilers };
+        let (text, blanks) = crate::emoji::without_colour(&self.text, covered);
+        let mut blanks: Vec<Range<usize>> = blanks
+            .into_iter()
+            .chain(self.pictures.iter().map(|place| place.range.clone()))
+            .collect();
+        blanks.sort_unstable_by_key(|range| range.start);
+        let blank = |range| (range, SharedString::from(crate::assets::BLANK));
+        (text, blanks.into_iter().map(blank).collect())
     }
 
     /// Whether every stretch of the block's text that is not white space
@@ -656,6 +679,54 @@ impl Block {
             }
         }
     }
+}
+
+/// The line over a reply as a block (D696): what the account made of the
+/// message, with a place for each custom emoji that has a picture.
+fn line_block(runs: &[Run]) -> Block {
+    let mut block = Block::new(BlockKind::Text, 0);
+    for run in runs {
+        let start = block.text.len();
+        block.text.push_str(match &run.picture {
+            Some(_) => PLACE,
+            None => &run.text,
+        });
+        let range = start..block.text.len();
+        if let Some(emoji) = &run.picture {
+            block.pictures.push(InlinePicture {
+                range: range.clone(),
+                uri: Arc::clone(&emoji.uri),
+                name: Arc::clone(&run.text),
+            });
+        }
+        let style = run.style;
+        if style.spoiler {
+            match block.spoilers.last_mut() {
+                Some(last) if last.end == start => last.end = range.end,
+                _ => block.spoilers.push(range.clone()),
+            }
+        }
+        let inline = Inline {
+            bold: style.bold,
+            italic: style.italic,
+            strike: style.strike,
+            code: style.code,
+            mention: style.mention,
+            spoiler: style.spoiler,
+            ..Inline::default()
+        };
+        block.styles.push((range, inline));
+    }
+    block
+}
+
+/// What the line over a reply says, with its spoilers masked and its custom
+/// emoji by name.
+pub(super) fn line_words(runs: &[Run]) -> String {
+    let block = line_block(runs);
+    let mut out = String::new();
+    block.push_shown(&mut out, &(0..block.text.len()), false);
+    out
 }
 
 /// An emoji of Unicode's as it is shown large.
@@ -1114,10 +1185,10 @@ fn prepare_tokens(
     // The marker of a list item, put before the item's first text.
     let mut marker: Option<String> = None;
     // The `details` open on the walk, with the number of blocks drawn
-    // before each, the one whose `summary` is open, and how many there
+    // before each, those whose `summary` is open, and how many there
     // have been (D139).
     let mut details: Vec<(usize, usize)> = Vec::new();
-    let mut summary: Option<usize> = None;
+    let mut summaries: Vec<usize> = Vec::new();
     let mut folds = 0_usize;
     // The table open on the walk, as its last cell, and how many there have
     // been. A table inside a cell is text of that cell.
@@ -1237,7 +1308,7 @@ fn prepare_tokens(
                         );
                     }
                     let level = indent(&stack, quote);
-                    let fold = Fold::at(&details, summary);
+                    let fold = Fold::at(&details, &summaries);
                     finish(&mut current, &mut blocks, block_kind, level, fold);
                     let folding = match kind {
                         Kind::Details => {
@@ -1247,7 +1318,7 @@ fn prepare_tokens(
                         }
                         // A summary is its innermost details' own.
                         Kind::Summary => {
-                            summary = details.last().map(|(d, _)| *d);
+                            summaries.extend(details.last().map(|(d, _)| *d));
                             Some(Folding::Summary)
                         }
                         _ => None,
@@ -1281,7 +1352,7 @@ fn prepare_tokens(
                         && (1..=MOST_ROWS).contains(&table.row)
                     {
                         let level = indent(&stack, quote);
-                        let fold = Fold::at(&details, summary);
+                        let fold = Fold::at(&details, &summaries);
                         finish(&mut current, &mut blocks, BlockKind::Text, level, fold);
                         current.cell = Some(TableCell {
                             header: *header,
@@ -1338,7 +1409,7 @@ fn prepare_tokens(
                 Some(Open::Cell(before)) => {
                     inline = before;
                     let level = indent(&stack, quote);
-                    let fold = Fold::at(&details, summary);
+                    let fold = Fold::at(&details, &summaries);
                     let kind = if quote > 0 {
                         BlockKind::Quote
                     } else {
@@ -1388,12 +1459,14 @@ fn prepare_tokens(
                     } else {
                         BlockKind::Text
                     };
-                    let fold = Fold::at(&details, summary);
+                    let fold = Fold::at(&details, &summaries);
                     finish(&mut current, &mut blocks, kind, level, fold);
                     match folding {
-                        Some(Folding::Summary) => summary = None,
+                        Some(Folding::Summary) => {
+                            summaries.pop();
+                        }
                         Some(Folding::Details) => {
-                            close_details(&mut blocks, &mut details, level);
+                            close_details(&mut blocks, &mut details, &summaries, level);
                         }
                         None => {}
                     }
@@ -1425,7 +1498,7 @@ fn prepare_tokens(
             RichToken::Break { .. } => current.text.push('\n'),
             RichToken::Rule { .. } => {
                 let level = indent(&stack, quote);
-                let fold = Fold::at(&details, summary);
+                let fold = Fold::at(&details, &summaries);
                 finish(
                     &mut current,
                     &mut blocks,
@@ -1467,11 +1540,11 @@ fn prepare_tokens(
         &mut blocks,
         BlockKind::Text,
         level,
-        Fold::at(&details, summary),
+        Fold::at(&details, &summaries),
     );
     // A body cut short may leave `details` open.
     while !details.is_empty() {
-        close_details(&mut blocks, &mut details, level);
+        close_details(&mut blocks, &mut details, &summaries, level);
     }
     Prepared {
         blocks,
@@ -1484,7 +1557,12 @@ fn prepare_tokens(
 
 /// Ends the innermost `details` of the walk: one that drew no summary gets
 /// [`DETAILS_LABEL`] where it began, as a browser shows it (D139).
-fn close_details(blocks: &mut Vec<Block>, details: &mut Vec<(usize, usize)>, indent: usize) {
+fn close_details(
+    blocks: &mut Vec<Block>,
+    details: &mut Vec<(usize, usize)>,
+    summaries: &[usize],
+    indent: usize,
+) {
     let Some((d, start)) = details.pop() else {
         return;
     };
@@ -1497,7 +1575,10 @@ fn close_details(blocks: &mut Vec<Block>, details: &mut Vec<(usize, usize)>, ind
     if !summarised {
         let mut label = Block::new(BlockKind::Text, indent);
         label.text.push_str(DETAILS_LABEL);
-        label.fold = Fold::at(details, Some(d));
+        label.fold = Fold {
+            summary: Some(d),
+            ..Fold::at(details, summaries)
+        };
         blocks.insert(start, label);
     }
 }
@@ -2396,6 +2477,91 @@ impl Workspace {
         column.into_any_element()
     }
 
+    /// The line over a reply in `room` of `account`, in the colour of the
+    /// text around it (D696). Nothing in it is pressed or opened by itself: a
+    /// spoiler stays covered, and a custom emoji under one is not asked for.
+    pub(super) fn draw_line(&self, account: usize, room: RoomKey, runs: &[Run]) -> gpui::Div {
+        let t = &self.tokens;
+        let block = line_block(runs);
+        let block = if t.high_contrast {
+            block.labelled()
+        } else {
+            block
+        };
+        let pictures: HashMap<&str, PreviewKey> = runs
+            .iter()
+            .filter_map(|run| run.picture.as_ref())
+            .map(|emoji| (&*emoji.uri, emoji.preview))
+            .collect();
+        let mut loaded = Vec::new();
+        let mut coming = Vec::new();
+        let mut gone = Vec::new();
+        for place in &block.pictures {
+            if block.meets_spoiler(&place.range) {
+                continue;
+            }
+            let preview = pictures.get(&*place.uri).map(|key| (account, room, *key));
+            let shown = preview.map(|preview| (preview, self.previews.known(preview, self.frames)));
+            match shown {
+                Some((_, Shown::Picture(pixels))) => loaded.push((Arc::clone(&place.uri), pixels)),
+                Some((preview, Shown::Loading)) => coming.push((Arc::clone(&place.uri), preview)),
+                _ => gone.push(place.range.start),
+            }
+        }
+        let block = if gone.is_empty() {
+            block
+        } else {
+            block.with_names(&gone)
+        };
+        let highlights = block.styles.iter().map(|(range, inline)| {
+            let mut style = highlight(*inline, false, t);
+            // A mention looks like a name and not like something to press.
+            if inline.mention && !inline.spoiler {
+                style.color = None;
+            }
+            (range.clone(), style)
+        });
+        let code = block.styles.iter().filter(|(_, inline)| inline.code);
+        let code: Vec<(Range<usize>, SharedString)> = code
+            .map(|(range, _)| (range.clone(), SharedString::from(crate::assets::MONO)))
+            .collect();
+        let (text, blanks) = block.masked_text(false);
+        let faces = crate::emoji::merge(&code, &blanks);
+        let styled = crate::emoji::styled(text.clone().into(), highlights.collect(), faces);
+        let clear = |place: &&InlinePicture| !block.meets_spoiler(&place.range);
+        let of = |uri: &Arc<str>| {
+            let places = block.pictures.iter().filter(clear);
+            let places = places.filter(move |place| place.uri == *uri);
+            places.map(|place| place.range.clone()).collect::<Vec<_>>()
+        };
+        let mut over: Vec<(Range<usize>, Rc<Picture>)> = Vec::new();
+        for (uri, pixels) in &loaded {
+            over.extend(of(uri).into_iter().map(|range| (range, Rc::clone(pixels))));
+        }
+        // The window cuts the line where its room ends: only a picture that
+        // has a place on it is asked for.
+        let mut wanted = Vec::new();
+        for (uri, preview) in &coming {
+            wanted.extend(of(uri).into_iter().map(|range| (range, *preview)));
+        }
+        let asks = (!wanted.is_empty()).then(|| {
+            let asker = self.previews.asker();
+            when_seen(
+                styled.layout().clone(),
+                text.clone(),
+                wanted,
+                move |preview| asker.ask(*preview),
+            )
+        });
+        let over = (!over.is_empty()).then(|| over_text(styled.layout().clone(), text, over));
+        div()
+            .relative()
+            .truncate()
+            .child(styled)
+            .children(over)
+            .children(asks)
+    }
+
     /// A block of `rich` that is no rule, drawn at `spot`, with its links and
     /// spoilers as `spot` says and its text selectable (D207).
     fn draw_block(
@@ -2455,15 +2621,10 @@ impl Workspace {
             .filter(|(_, s)| s.code)
             .map(|(r, _)| (r.clone(), crate::theme::fonts::code()))
             .collect();
-        let places: Vec<(Range<usize>, SharedString)> = block
-            .pictures
-            .iter()
-            .map(|p| (p.range.clone(), SharedString::from(crate::assets::BLANK)))
-            .collect();
-        let faces = crate::emoji::merge(&code, &places);
+        let (drawn, blanks) = block.masked_text(revealed);
+        let faces = crate::emoji::merge(&code, &blanks);
         // Emoji take the emoji face, inside a code span too (D133).
-        let styled =
-            crate::emoji::styled(SharedString::from(block.text.clone()), highlights, faces);
+        let styled = crate::emoji::styled(drawn.into(), highlights, faces);
         let over_places = block.pictures.iter().filter(|p| !masked(&p.range));
         let pictures: Vec<(Range<usize>, Rc<Picture>)> = over_places
             .filter_map(|p| Some((p.range.clone(), Rc::clone(loaded.get(&p.uri)?))))
@@ -3832,6 +3993,26 @@ mod tests {
                 ("Outer".to_owned(), fold(&[], Some(0))),
                 (DETAILS_LABEL.to_owned(), fold(&[0], Some(1))),
                 ("inner".to_owned(), fold(&[0, 1], None)),
+            ]
+        );
+    }
+
+    /// What a summary holds stays in sight around a `details` inside it,
+    /// which folds its own content alone (B1068).
+    #[test]
+    fn a_details_in_a_summary_folds_its_own() {
+        let inner = "<details><summary>Inner</summary>one</details>";
+        let (blocks, _) = folds(&format!(
+            "<details><summary>Outer{inner}more</summary>two</details>"
+        ));
+        assert_eq!(
+            blocks,
+            vec![
+                ("Outer".to_owned(), fold(&[], Some(0))),
+                ("Inner".to_owned(), fold(&[], Some(1))),
+                ("one".to_owned(), fold(&[1], None)),
+                ("more".to_owned(), fold(&[], Some(0))),
+                ("two".to_owned(), fold(&[0], None)),
             ]
         );
     }

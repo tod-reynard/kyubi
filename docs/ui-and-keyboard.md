@@ -6582,13 +6582,20 @@ handling, and stable accessibility IDs.
   Over a reply's head stands the message it answers, its sender in their
   colour and its text, on one small faint line, with a thin curve from
   the replier's avatar up to it
-  ([D693](architecture.md#decision-records), built 2026-12-25). A click
-  on it, or `g o`, goes to that message, in every panel that shows
-  messages. Where the timeline has not loaded that message, it is looked
-  for on the device and then asked of the homeserver, when the reply is
-  on screen, and the quote says what came of it: deleted, not
-  decryptable, from someone the account ignores, refused, or failed with
-  a *Try again* button (`kyubi.panel.<view>.<p>.row.<row>.quote.retry`;
+  ([D693](architecture.md#decision-records), built 2026-12-25). The text
+  keeps what of its formatting fits on a line: custom emoji as pictures,
+  bold, italic and struck-through text, code and mentions
+  ([D696](architecture.md#decision-records), built 2026-12-26). A
+  spoiler in it is covered and stays so, whatever is revealed in the
+  message; what the message quotes itself or folds away is left out, and
+  a table or a picture is a word in brackets. Labels and snapshots give
+  a covered part as "(spoiler)" and an emoji by its name. A click on it,
+  or `g o`, goes to that message, in every panel that shows messages.
+  Where the timeline has not loaded that message, it is looked for on
+  the device and then asked of the homeserver, when the reply is on
+  screen, and the quote says what came of it: deleted, not decryptable,
+  from someone the account ignores, refused, or failed with a
+  *Try again* button (`kyubi.panel.<view>.<p>.row.<row>.quote.retry`;
   D690, D691, built 2026-12-23).
 - **Edits** (built 2026-12-22,
   [D250](architecture.md#decision-records)). `e` on an own event, or

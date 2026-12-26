@@ -1945,7 +1945,7 @@ impl Workspace {
         let quote = r
             .reply
             .as_deref()
-            .map(|reply| self.render_quote(reply, (p, key), account));
+            .map(|reply| self.render_quote(reply, (p, key), (account, room)));
         let beside = if quote.is_some() {
             div()
                 .flex_none()

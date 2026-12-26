@@ -7,6 +7,7 @@
 //! the picker and the `:` menu offer and put in the draft, and how a sticker
 //! goes out and waits for its questions.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use eyeball_im::VectorDiff;
@@ -17,8 +18,11 @@ use kyubi_matrix::account::actor::{
 };
 use kyubi_matrix::account::image_packs::{ImagePack, PackImage, Stated};
 use kyubi_matrix::account::mentions::{DraftText, MentionTo};
+use kyubi_matrix::account::one_line::{Run, RunStyle};
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
-use kyubi_matrix::account::rows::{Reaction, RoomKey, RowEmoji, RowKey, TimelineRow};
+use kyubi_matrix::account::rows::{
+    QuoteShown, QuoteText, Reaction, ReplyPreview, RoomKey, RowEmoji, RowKey, TimelineRow,
+};
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::account::unread::{ReceiptAnswer, ReceiptAt, UnreadCommand};
@@ -26,6 +30,7 @@ use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
 use super::super::drafts::ReplyTo;
+use super::super::quotes::words;
 use super::rich::{draw, html_row, status};
 use super::{draft, feed, message_row, thread_waiting, waiting, workspace};
 use crate::accounts::{self, composer};
@@ -406,6 +411,77 @@ fn a_custom_emoji_is_asked_for_when_it_is_drawn(cx: &mut TestAppContext) {
     for answer in [pixels(), PreviewAnswer::Failed] {
         w.picture_comes(1, answer);
     }
+}
+
+/// A run of a quote's line that says `text`, with picture `picture` for a
+/// custom emoji.
+fn run(text: &str, style: RunStyle, picture: Option<u64>) -> Run {
+    Run {
+        text: text.into(),
+        style,
+        picture: picture.map(|key| RowEmoji {
+            uri: format!("mxc://example.org/{key}").into(),
+            preview: PreviewKey(key),
+        }),
+    }
+}
+
+/// The line over a reply asks for the pictures of its custom emoji as a
+/// message does, but never for one that a spoiler covers or that the line has
+/// no room for, and says its words with each spoiler masked (D696). No emoji
+/// under a spoiler is drawn (B1069). Where a picture can't be had its name
+/// stands.
+#[gpui::test]
+fn a_quote_draws_its_custom_emoji(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let plain = RunStyle::default();
+    let covered = RunStyle {
+        spoiler: true,
+        ..plain
+    };
+    let bold = RunStyle {
+        bold: true,
+        ..plain
+    };
+    let quote = ReplyPreview {
+        shown: QuoteShown::Own,
+        sender_name: "Dave".to_owned(),
+        text: Some(QuoteText::Line(Arc::new([
+            run("hi ", plain, None),
+            run(":wave:", bold, Some(1)),
+            run(" the \u{1f98a} butler ", covered, None),
+            run(":fox:", covered, Some(3)),
+            run(&" and so on".repeat(200), plain, None),
+            run(":tada:", plain, Some(4)),
+        ]))),
+        ..ReplyPreview::default()
+    };
+    assert_eq!(
+        words(&quote),
+        format!("hi :wave:(spoiler){}:tada:", " and so on".repeat(200))
+    );
+    let _before = crate::emoji::drawn::take();
+    w.rows(vec![TimelineRow {
+        reply: Some(Arc::new(quote)),
+        ..message_row(5, false)
+    }]);
+    let place = crate::emoji::PLACE;
+    let line = |texts: &BTreeSet<String>| {
+        let mut lines = texts.iter().filter(|text| text.contains("and so on"));
+        lines.next().cloned().expect("the quote is drawn")
+    };
+    assert!(
+        line(&crate::emoji::drawn::take()).starts_with(&format!("hi {place} the {place} butler"))
+    );
+    // The last stands past the cut.
+    assert_eq!(w.asked().pictures, [(PreviewKey(1), RoomKey(1))]);
+    w.picture_comes(1, PreviewAnswer::Failed);
+    let _before = crate::emoji::drawn::take();
+    draw(w.cx);
+    assert!(
+        line(&crate::emoji::drawn::take()).starts_with(&format!("hi :wave: the {place} butler"))
+    );
+    assert_eq!(w.asked().pictures.len(), 1, "asked for once");
 }
 
 /// A custom emoji is shown large with its picture, its name and that it is

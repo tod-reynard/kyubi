@@ -40,8 +40,12 @@ pub fn tokens(html: &str) -> Vec<HtmlToken> {
 /// one piece can cost is small whatever stands before it.
 const PIECE: usize = 256;
 
-/// As [`tokens`], or nothing once the tree has more than `most` nodes or it
-/// is `until`. What HTML costs is not to be read off it beforehand: a tag
+/// How many bytes [`tokens_within`] writes out for any HTML, beside four for
+/// each byte of it.
+const WRITTEN: usize = 256 * 1024;
+
+/// As [`tokens`], or nothing once the tree has more than `most` nodes, it is
+/// `until`, or what is written out has grown far past `html`. What HTML costs is not to be read off it beforehand: a tag
 /// left open is made anew in every paragraph after it, and an attribute is
 /// compared with all before it in its tag, so a small file can ask for far
 /// more than its size.
@@ -57,7 +61,10 @@ pub fn tokens_within(html: &str, most: usize, until: Instant) -> Option<Vec<Html
             return None;
         }
     }
-    Some(parser.finish().write_out())
+    // Copies of one element share its attributes in the tree and not in what
+    // is written out.
+    let written = html.len().saturating_mul(4).saturating_add(WRITTEN);
+    parser.finish().write_within(written)
 }
 
 /// The parser of the content of a `div`, at its beginning.
@@ -199,6 +206,13 @@ impl Arena {
     /// order, iteratively: an element is its `Open`, its children and its
     /// `Close`.
     fn write_out(self) -> Vec<HtmlToken> {
+        self.write_within(usize::MAX).unwrap_or_default()
+    }
+
+    /// As [`Self::write_out`], or nothing where the texts and attributes
+    /// written have more than `most` bytes together.
+    fn write_within(self, most: usize) -> Option<Vec<HtmlToken>> {
+        let mut left = most;
         let nodes = self.nodes.into_inner();
         // parse_fragment puts the content under one `html` element of the
         // document.
@@ -212,7 +226,7 @@ impl Arena {
         });
         let mut out = Vec::new();
         let Some(root) = root else {
-            return out;
+            return Some(out);
         };
         // Each frame is a node whose children are being written, the place
         // of the next one, and whether its text keeps its white space.
@@ -234,6 +248,8 @@ impl Arena {
             frame.1 = next + 1;
             match nodes.get(child).map(|node| &node.data) {
                 Some(Data::Element { name, attrs }) => {
+                    let bytes = attrs.iter().map(|attr| attr.value.len32() as usize);
+                    left = left.checked_sub(bytes.sum())?;
                     out.push(HtmlToken::Open {
                         tag: tag_name(name),
                         attrs: attrs
@@ -246,12 +262,18 @@ impl Arena {
                     });
                     stack.push((child, 0, keep || keeps_white_space(name)));
                 }
-                Some(Data::Text(text)) if keep => out.push(HtmlToken::Text(text.to_string())),
-                Some(Data::Text(text)) => out.push(HtmlToken::Text(collapse_white_space(text))),
+                Some(Data::Text(text)) => {
+                    left = left.checked_sub(text.len())?;
+                    out.push(HtmlToken::Text(if keep {
+                        text.to_string()
+                    } else {
+                        collapse_white_space(text)
+                    }));
+                }
                 Some(Data::Document | Data::Other) | None => {}
             }
         }
-        out
+        Some(out)
     }
 }
 

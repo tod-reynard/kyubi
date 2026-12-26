@@ -190,10 +190,13 @@ fn body_of(text: &str) -> String {
 /// What the tooltip says of the message `preview`, and whether that is the
 /// message's own text.
 fn said(preview: &ReplyPreview, asks: bool) -> (String, bool) {
-    if let (QuoteShown::Own | QuoteShown::Pooled, Some(QuoteText::Said(text))) =
-        (preview.shown, &preview.text)
-    {
-        return (body_of(text), true);
+    if matches!(preview.shown, QuoteShown::Own | QuoteShown::Pooled) {
+        match &preview.text {
+            Some(QuoteText::Said(text)) => return (body_of(text), true),
+            // A formatted message, on one line, its spoilers masked.
+            Some(QuoteText::Line(_)) => return (body_of(&words(preview)), true),
+            _ => {}
+        }
     }
     let unasked = preview
         .quoted
@@ -564,6 +567,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use kyubi_core::replied::{Quoted, Stage};
+    use kyubi_matrix::account::one_line::{Run, RunStyle};
     use kyubi_matrix::account::rows::{QuoteShown, QuoteText, ReplyPreview};
 
     use super::{LONGEST, NOT_HERE, body_of, has_look, said};
@@ -610,5 +614,16 @@ mod tests {
         let mut here = of(QuoteShown::Own, Stage::Readable);
         here.text = Some(QuoteText::Said("a\n\nb".to_owned()));
         assert_eq!(said(&here, false), ("a\nb".to_owned(), true));
+        let run = |text: &str, spoiler| Run {
+            text: text.into(),
+            style: RunStyle {
+                spoiler,
+                ..RunStyle::default()
+            },
+            picture: None,
+        };
+        let line = [run("it was ", false), run("the butler", true)];
+        here.text = Some(QuoteText::Line(line.into()));
+        assert_eq!(said(&here, false), ("it was (spoiler)".to_owned(), true));
     }
 }

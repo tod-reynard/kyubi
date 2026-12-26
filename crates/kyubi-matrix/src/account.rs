@@ -63,6 +63,7 @@ mod missed;
 pub mod moderation;
 pub mod new_room;
 pub mod notify;
+pub mod one_line;
 pub mod own_member;
 pub mod own_reads;
 pub mod own_users;

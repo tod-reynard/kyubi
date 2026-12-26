@@ -26,6 +26,7 @@ use kyubi_matrix::account::drafts::{
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::image_packs::{PackImage, Stated};
 use kyubi_matrix::account::links::{LinkCame, LinkCommand, LinkLook, LinkNames};
+use kyubi_matrix::account::one_line;
 use kyubi_matrix::account::previews::PreviewKey;
 use kyubi_matrix::account::quotes::{DraftQuote, QuoteAnswer, QuoteCommand};
 use kyubi_matrix::account::receipts::ReceiptCommand;
@@ -350,6 +351,16 @@ impl Run {
         };
         let _in_time = tokio::time::timeout(STEP, met).await;
         shows(&self.quote(id), shown, said);
+    }
+
+    /// Waits until the quote over reply `id` is as `fits` says.
+    async fn until(&mut self, id: &str, fits: impl Fn(&ReplyPreview) -> bool) {
+        let met = async {
+            while !fits(&self.quote(id)) {
+                self.account.settle().await;
+            }
+        };
+        tokio::time::timeout(STEP, met).await.expect("in time");
     }
 
     async fn stop(self) {
@@ -1108,17 +1119,99 @@ async fn a_slow_receipt_holds_no_turn_up() {
     run.stop().await;
 }
 
-/// The words of a spoiler are not in the quote.
+/// What a formatted message comes to on its line: each run's words, with
+/// whether they are covered and which picture may stand for them.
+fn line_of(quote: &ReplyPreview) -> Vec<(String, bool, Option<PreviewKey>)> {
+    let Some(QuoteText::Line(runs)) = &quote.text else {
+        return Vec::new();
+    };
+    let run = |run: &one_line::Run| {
+        let picture = run.picture.as_ref().map(|picture| picture.preview);
+        (run.text.to_string(), run.style.spoiler, picture)
+    };
+    runs.iter().map(run).collect()
+}
+
+/// `event` with `html` as its formatted body.
+fn formatted(mut event: Value, html: &str) -> Value {
+    event["content"]["format"] = json!("org.matrix.custom.html");
+    event["content"]["formatted_body"] = json!(html);
+    event
+}
+
+/// The words of a spoiler are covered in the quote, and no others (D696).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_spoiler_stays_hidden() {
     let mut run = Run::start("quotes-spoiler", &[reply("$a:hs.test", OLD)]).await;
-    let mut old = text(OLD, CAROL, "it was the butler");
-    old["content"]["format"] = json!("org.matrix.custom.html");
-    old["content"]["formatted_body"] = json!("it was <span data-mx-spoiler>the butler</span>");
+    let old = formatted(
+        text(OLD, CAROL, "it was the butler"),
+        "it was <span data-mx-spoiler>the butler</span>",
+    );
     run.answers(200, &old);
     assert!(run.turn("$a:hs.test").await);
     let quote = run.found("$a:hs.test").await;
-    assert!(!matches!(&quote.text, Some(QuoteText::Said(text)) if text.contains("butler")));
+    let line = [
+        ("it was ".to_owned(), false, None),
+        ("the butler".to_owned(), true, None),
+    ];
+    assert_eq!(line_of(&quote), line);
+    assert!(!format!("{quote:?}").contains("butler"));
+    run.stop().await;
+}
+
+/// A quote has the formatted text of the message it answers, whether the
+/// room's timeline has loaded it or the homeserver gave it: a custom emoji
+/// with the picture the message's own row has. Where that text has nothing
+/// to show it says the plain one, and where all of it is folded away
+/// neither (D696).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quote_keeps_the_formatting() {
+    let emoji = r#"<img data-mx-emoticon src="mxc://hs.test/wave" alt=":wave:">"#;
+    let hello = format!("<b>hi</b> {emoji}");
+    let loaded = formatted(text("$b:hs.test", CAROL, "**hi** :wave:"), &hello);
+    let events = [
+        loaded,
+        reply("$c:hs.test", "$b:hs.test"),
+        reply("$a:hs.test", OLD),
+        formatted(
+            text("$d:hs.test", CAROL, "secret"),
+            "<details>secret</details>",
+        ),
+        reply("$e:hs.test", "$d:hs.test"),
+        formatted(text("$f:hs.test", CAROL, "just this"), "<p> </p>"),
+        reply("$g:hs.test", "$f:hs.test"),
+    ];
+    let mut run = Run::start("quotes-formatted", &events).await;
+    run.answers(200, &formatted(text(OLD, CAROL, "**hi** :wave:"), &hello));
+    assert!(run.turn("$a:hs.test").await);
+    let far = line_of(run.found("$a:hs.test").await.as_ref());
+    let near = line_of(run.found("$c:hs.test").await.as_ref());
+    let picture = near.last().and_then(|(.., picture)| *picture);
+    assert!(picture.is_some());
+    let line = [
+        ("hi".to_owned(), false, None),
+        (" ".to_owned(), false, None),
+        (":wave:".to_owned(), false, picture),
+    ];
+    assert_eq!(near, line);
+    assert_eq!(far, line);
+    let folded = run.found("$e:hs.test").await;
+    assert_eq!(folded.text, Some(QuoteText::Wordless));
+    // An edit has a formatted text of its own, beside one that begins with a
+    // star for clients that know no edits, and a deletion leaves neither.
+    let mut edited = edit("$h:hs.test", OLD, 3_000, "bye");
+    let html = |body: &str| json!(format!("{body}<i>bye</i>"));
+    edited["content"]["format"] = json!("org.matrix.custom.html");
+    edited["content"]["formatted_body"] = html("* ");
+    edited["content"]["m.new_content"]["format"] = json!("org.matrix.custom.html");
+    edited["content"]["m.new_content"]["formatted_body"] = html("");
+    run.sync(&[edited]).await;
+    let bye = [("bye".to_owned(), false, None)];
+    run.until("$a:hs.test", |quote| line_of(quote) == bye).await;
+    run.sync(&[deletion("$i:hs.test", OLD)]).await;
+    run.shows("$a:hs.test", QuoteShown::Deleted, None).await;
+    run.shows("$g:hs.test", QuoteShown::Own, Some("just this"))
+        .await;
     run.stop().await;
 }
 

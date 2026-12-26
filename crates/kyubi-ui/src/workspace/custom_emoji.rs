@@ -307,6 +307,35 @@ fn shares(picture: &Picture) -> (f32, f32) {
     (width / longer, height / longer)
 }
 
+/// Covers `text` where it is drawn, and has `came` told of each of `places`
+/// that can be seen there: one behind the cut of a line, or outside of what
+/// the window shows, is not.
+pub(super) fn when_seen<T: 'static>(
+    layout: TextLayout,
+    text: String,
+    places: Vec<(Range<usize>, T)>,
+    came: impl Fn(&T) + 'static,
+) -> impl gpui::IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |_, (), window, _| {
+            let drawn = layout.text();
+            let mask = window.content_mask().bounds;
+            for (range, what) in &places {
+                if drawn.get(range.clone()) == text.get(range.clone())
+                    && pill_pieces(&layout, &text, range)
+                        .iter()
+                        .any(|piece| !piece.intersect(&mask).is_empty())
+                {
+                    came(what);
+                }
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
 /// Paints each picture over its place in `text`, once its `layout` is
 /// placed.
 pub(super) fn over_text(
@@ -317,7 +346,12 @@ pub(super) fn over_text(
     canvas(
         |_, _, _| (),
         move |_, (), window, _| {
+            // A text that is cut short has something else there, or nothing.
+            let drawn = layout.text();
             for (range, picture) in &pictures {
+                if drawn.get(range.clone()) != text.get(range.clone()) {
+                    continue;
+                }
                 if let Some(place) = pill_pieces(&layout, &text, range).first() {
                     paint_whole(picture, within(*place, shares(picture)), window);
                 }
