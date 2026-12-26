@@ -821,10 +821,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     lists a room's threads only after a request.
   - A message edited after it arrived keeps its first text in the inbox.
   - "Next unread" opens the room, not its first unread message.
-  - People who ask to join a room the user moderates are not listed.
-    They get the tab "Requests"
-    ([D437](docs/architecture.md#decision-records)) once knocking brings
-    the list of them.
+  - People who ask to join a room the user moderates have no tab. The
+    list, its count and its acts are there (`Workspace::requests`,
+    `answer_requests` and `looked_at_requests` in `kyubi-ui`'s
+    `workspace/requests.rs`,
+    [D742](docs/architecture.md#decision-records)), and wait for the tab
+    "Requests" ([D437](docs/architecture.md#decision-records)) to use
+    them; the two `expect(dead_code)` go then.
   - "Did this notify?" (D342) does not answer for a message selected in
     the inbox.
   - A ban that is lifted while kyubi is closed is not heard of where the

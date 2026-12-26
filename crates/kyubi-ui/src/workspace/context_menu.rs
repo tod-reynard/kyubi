@@ -1393,6 +1393,13 @@ impl Workspace {
             items.line();
             if self.membership_of(account, room) == Some(Membership::Joined) {
                 items.on_chosen("members", "Members", super::members::actions::OpenMembers);
+                if self.requests_waiting(account, room) > 0 {
+                    items.on_chosen(
+                        "requests",
+                        "Who asks to join",
+                        super::members::actions::OpenRequests,
+                    );
+                }
                 items.on_chosen("manage", "Manage room", super::manage::actions::Open);
             }
             self.report_room_item(items, account, cx);

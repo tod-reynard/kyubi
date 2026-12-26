@@ -131,6 +131,25 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
                 .attr_opt("place", place),
         );
     }
+    if let Some(question) = &snapshot.knock {
+        window = window.child(
+            Node::new("dialog", "ask to join")
+                .attr("panel", question.panel.to_string())
+                .attr("named", question.named.to_string())
+                .attr("sending", question.sending.to_string())
+                .attr("reason", format!("{} chars", question.reason_chars)),
+        );
+    }
+    for list in &snapshot.requests {
+        let mut node = Node::new("list", "asking to join")
+            .attr("account", list.account.clone())
+            .attr("room", list.room.clone())
+            .attr("total", list.total.to_string());
+        for person in &list.people {
+            node = node.child(Node::new("listitem", person.clone()));
+        }
+        window = window.child(node);
+    }
     if let Some(question) = &snapshot.acting {
         let mut node = Node::new("alertdialog", question.act.clone())
             .attr("panel", question.panel.to_string())

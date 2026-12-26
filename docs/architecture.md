@@ -13348,11 +13348,21 @@ Until this record a request could be withdrawn (D280) and answered
 - **The reason is optional**, plain text and at most 500 characters. A
   longer one is refused, not cut (**proposed**). Blanks at its ends are
   dropped, and one that holds nothing else is not sent.
-- **`/knock`** takes rooms, a reason, `--via` and `--dry-run`. One room
-  given by name is asked at once, as `/join` joins it at once, because
-  the command names the room and the reason. Several ask first.
-- **An ask ends** after two minutes and is not repeated by itself
-  (D280).
+- **`/knock`** takes one room, a reason and `--via`, and opens the same
+  question with the reason filled in. `--yes` answers it beforehand
+  (**proposed**).
+- **An ask ends** after two minutes (D280). Within them matrix-sdk
+  0.20.1 sends it again after a 429 or a server error: its `knock` takes
+  no request configuration, and a request of kyubi's own could not note
+  a room that is new to the client's store.
+- **It goes to the room the question was about.** An alias is looked up
+  again when the user agrees. If it leads to another room by then,
+  nothing is sent.
+- **The question opens only where the user still is.** The homeserver
+  can take seconds to answer, first to a join and then about the room.
+  Who has begun to type or gone elsewhere since they pressed the button
+  is told so in the status line, since a `y` of their text would answer
+  the question.
 - **Nothing is joined by itself.** A request that is granted comes back
   as an invitation, which the user accepts like any other
   (**proposed**): it may come days later, when the user no longer waits
@@ -13372,6 +13382,17 @@ says so first, and goes nowhere by itself.
   the panel over), turned down, with the reason given, or banned. A
   request the user withdrew, here or on another device, is not told as
   an answer. Which of these a change of membership is, is the core's.
+- A homeserver does not always tell: tuwunel 2.1.0 tells a new
+  connection nothing of a room the account is out of (checked on
+  2026-12-23), so a request answered while kyubi was closed would wait
+  for ever. While a request waits, kyubi therefore asks the homeserver
+  for the account's own membership too: after a start, 10 s after asking
+  and once an hour. Where it says twice, 45 s apart, that the request is
+  over and no sync has said so, the panel says that it ended, or that
+  the account is banned, without who or why, which only the sync tells
+  (**proposed**). An invitation or a join is noted in the same way: a
+  room that lets people in by itself can answer before the reply to the
+  request, which the SDK then writes over the answer.
 - A request that was turned down can be made again from that panel, by
   the same question (**proposed**).
 
@@ -13393,16 +13414,16 @@ The owner asked on 2026-12-23 for requests to be answered in the inbox.
   request, for want of power or because the user keeps the room
   read-only (D350), sees no count, no entry and no notification. The
   desktop notification goes only to those who could also turn the
-  request down (**proposed**): many rooms let every member invite, and
-  none of them asked to be the doorkeeper.
+  request down or ban who makes it (**proposed**): many rooms let every
+  member invite, and none of them asked to be the doorkeeper.
 - **A flood stays small.** At most 500 requests a room are listed, the
   newest first, with the count of all of them (**proposed**). The
   desktop notification names nobody and quotes nothing ("Someone asks to
   join a room"), and comes once a room and profile until the user has
   looked at the requests (**proposed**). Somebody seen who withdraws and
   asks again brings no second one, before or after that look, as far as
-  the last 2000 who asked are remembered. The requests a start finds
-  bring none.
+  those who asked are remembered, at most 2000 a room. The requests a
+  start finds bring none.
 - **It keeps to the quiet settings.** A muted room, quiet hours and "do
   not disturb" drop the notification; the count stays.
 - **What a stranger wrote is untrusted**: plain text, at most 500

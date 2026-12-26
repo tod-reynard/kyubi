@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 76,
+  "protocol_version": 77,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -4213,6 +4213,13 @@ expression: schema
             "format": "uint",
             "minimum": 0
           },
+          "answered": {
+            "description": "What became of the account's own request to join: `let_in`, `joined`,\n`turned_down`, `banned`, `withdrawn` or `ended` (D741, protocol 71).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "verified": {
             "description": "Whether the account has verified them: `yes`, `no`, `changed` or\n`unknown`; none until the invitation was read.",
             "type": [
@@ -6157,6 +6164,71 @@ expression: schema
           "user"
         ]
       },
+      "KnockSnapshot": {
+        "description": "The question before a request to join is sent (D740).",
+        "type": "object",
+        "properties": {
+          "panel": {
+            "description": "The panel it stands in.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "named": {
+            "description": "Whether it names the room.",
+            "type": "boolean"
+          },
+          "sending": {
+            "description": "Whether the request is out.",
+            "type": "boolean"
+          },
+          "reason_chars": {
+            "description": "The reason's length.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "panel",
+          "named",
+          "sending",
+          "reason_chars"
+        ]
+      },
+      "RequestsSnapshot": {
+        "description": "Who asks to join one room (D742): nobody by name.",
+        "type": "object",
+        "properties": {
+          "account": {
+            "description": "`acct:<n>`: the account that may answer.",
+            "type": "string"
+          },
+          "room": {
+            "description": "`room:<k>`.",
+            "type": "string"
+          },
+          "people": {
+            "description": "`user:<k>` of each who is listed, the newest first.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total": {
+            "description": "How many ask, those who are not listed included.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "account",
+          "room",
+          "people",
+          "total"
+        ]
+      },
       "BroadcastSnapshot": {
         "description": "The window's messages to several rooms. No room is named, and neither is\nthe message's text.",
         "type": "object",
@@ -6483,6 +6555,24 @@ expression: schema
               }
             ],
             "default": null
+          },
+          "knock": {
+            "description": "The question before a request to join is sent, while it is open\n(D740, protocol 71).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/KnockSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requests": {
+            "description": "The rooms somebody asks to join whom an account may answer (D742,\nprotocol 71).",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/RequestsSnapshot"
+            }
           },
           "broadcast": {
             "description": "The message being sent to several rooms (D132) or being prepared,\nand how many rooms the last one did not reach.",

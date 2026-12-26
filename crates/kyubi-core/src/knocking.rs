@@ -25,11 +25,15 @@
 //!
 //! Rooms and people are the shell's interned keys, never Matrix identifiers.
 use crate::membership::JoinRule;
-use crate::moderation::{Needs, Own, Person};
 #[cfg(verus_only)]
-use crate::moderation::{Act, Asked, Power, spec_act_refusal, spec_act_step};
+use crate::moderation::{
+    Act, Asked, lemma_mo5_the_authorization_rules, lemma_mo8_what_asks_first,
+    lemma_mo9_a_refused_act_stays_refused, spec_act_refusal, spec_act_step,
+};
+use crate::moderation::{Needs, Own, Person, Power};
 use crate::room_list::Membership;
 use vstd::prelude::*;
+use vstd::slice::slice_to_vec;
 #[cfg(verus_only)]
 use vstd::std_specs::char::is_white_space;
 
@@ -558,8 +562,10 @@ impl KnockPermit {
             room == self@.room,
             spec_knock_allowed(self.issued_under(), self@),
     {
-        let _ = self.room;
-        0
+        proof {
+            use_type_invariant(self);
+        }
+        self.room
     }
 
     /// The reason that is sent, `None` for a request without one. The call
@@ -574,8 +580,13 @@ impl KnockPermit {
             },
             spec_knock_allowed(self.issued_under(), self@),
     {
-        let _ = &self.reason;
-        None
+        proof {
+            use_type_invariant(self);
+        }
+        match &self.reason {
+            Some(reason) => Some(reason.as_str()),
+            None => None,
+        }
     }
 }
 
@@ -732,8 +743,17 @@ pub fn way_in(rule: Option<JoinRule>, membership: Option<Membership>, join_refus
         way is Closed <==> spec_outside(membership) && join_refused && rule != Some(JoinRule::Knock)
             && rule != Some(JoinRule::KnockRestricted),
 {
-    let _ = (rule, membership, join_refused);
-    WayIn::Barred
+    match membership {
+        Some(Membership::Joined) => WayIn::Open,
+        Some(Membership::Invited) => WayIn::Invitation,
+        Some(Membership::Knocked) => WayIn::Waiting,
+        Some(Membership::Banned) => WayIn::Barred,
+        Some(Membership::Left) | None => match (rule, join_refused) {
+            (Some(JoinRule::Knock), _) | (Some(JoinRule::KnockRestricted), true) => WayIn::Ask,
+            (_, false) => WayIn::Join,
+            (_, true) => WayIn::Closed,
+        },
+    }
 }
 
 /// Decides what asking to join a room leads to. `room` is the room as the
@@ -784,8 +804,40 @@ pub fn knock_step(
             },
         },
 {
-    let _ = (room, membership, reason, confirmed);
-    KnockStep::Refuse(Refusal::Banned)
+    let refusal = match membership {
+        Some(Membership::Joined) => Some(Refusal::AlreadyIn),
+        Some(Membership::Invited) => Some(Refusal::Invited),
+        Some(Membership::Knocked) => Some(Refusal::AlreadyAsked),
+        Some(Membership::Banned) => Some(Refusal::Banned),
+        Some(Membership::Left) | None => None,
+    };
+    if let Some(refusal) = refusal {
+        return KnockStep::Refuse(refusal);
+    }
+    let typed = characters(reason);
+    let (from, to) = without_blanks(&typed, 0, typed.len());
+    proof {
+        assert(typed@.subrange(0, typed@.len() as int) =~= reason@);
+        let at = lemma_trimmed(reason@);
+    }
+    if to - from > MOST_REASON_CHARS {
+        return KnockStep::Refuse(Refusal::ReasonTooLong);
+    }
+    if !confirmed {
+        return KnockStep::Confirm;
+    }
+    let reason_sent = if from < to {
+        Some(text_of(&typed, from, to))
+    } else {
+        None
+    };
+    KnockStep::Send(
+        KnockPermit {
+            room,
+            reason: reason_sent,
+            _issued: Ghost(KnockFacts { membership, typed: reason@, confirmed }),
+        },
+    )
 }
 
 /// Says what a change of the account's own membership of a room means for its
@@ -828,8 +880,22 @@ pub fn outcome(before: Option<Membership>, now: Option<Membership>, by_self: Opt
             Membership::Knocked,
         ),
 {
-    let _ = (before, now, by_self);
-    None
+    if !matches!(before, Some(Membership::Knocked)) {
+        return None;
+    }
+    match now {
+        Some(Membership::Invited) => Some(Outcome::LetIn),
+        Some(Membership::Joined) => Some(Outcome::Joined),
+        Some(Membership::Left) => Some(
+            match by_self {
+                Some(true) => Outcome::Withdrawn,
+                Some(false) => Outcome::TurnedDown,
+                None => Outcome::Ended,
+            },
+        ),
+        Some(Membership::Banned) => Some(Outcome::Banned),
+        Some(Membership::Knocked) | None => None,
+    }
 }
 
 /// Decides whether a person's request to join a room is listed for an account,
@@ -859,8 +925,30 @@ pub fn listing(own: Own, needs: Needs, person: Person, read_only: bool) -> (list
         listing is Hidden <==> read_only || person.membership != Some(Membership::Knocked) || !(
         spec_may_let_in(own, needs, person) || spec_may_turn_down(own, needs, person)),
 {
-    let _ = (own, needs, person, read_only);
-    Listing::Hidden
+    proof {
+        lemma_listing_in_numbers(own, needs, person, read_only);
+    }
+    if read_only || !matches!(person.membership, Some(Membership::Knocked)) || !own.joined
+        || person.own {
+        return Listing::Hidden;
+    }
+    let turns_down = match (own.power, person.power) {
+        (_, Power::Creator) => false,
+        (Power::Creator, Power::Level(_)) => true,
+        (Power::Level(mine), Power::Level(theirs)) => mine > theirs && (mine >= needs.kick || mine
+            >= needs.ban),
+    };
+    let lets_in = match own.power {
+        Power::Creator => true,
+        Power::Level(mine) => mine >= needs.invite,
+    };
+    if turns_down {
+        Listing::Told
+    } else if lets_in {
+        Listing::Listed
+    } else {
+        Listing::Hidden
+    }
 }
 
 /// Decides which requests of a room are listed, and in which order: the
@@ -902,8 +990,21 @@ pub fn newest(asked_at: &[u64]) -> (listed: Vec<usize>)
                     == asked_at@[out as int] && one < out
             },
 {
-    let _ = asked_at;
-    Vec::new()
+    let mut listed: Vec<usize> = Vec::new();
+    let mut next = 0;
+    while next < asked_at.len()
+        invariant
+            next <= asked_at@.len(),
+            spec_first_listed(asked_at@, next as nat, listed@),
+        decreases asked_at@.len() - next,
+    {
+        insert_newest(asked_at, &mut listed, next);
+        next += 1;
+    }
+    proof {
+        lemma_first_listed(asked_at@, listed@);
+    }
+    listed
 }
 
 /// Decides how many milliseconds to wait before the list of who asks to join a
@@ -924,8 +1025,14 @@ pub fn read_wait(last: Option<u64>, now: u64) -> (wait: u64)
         last matches Some(last) ==> now >= last ==> (wait == 0 <==> now >= last + 10_000),
         last matches Some(last) ==> now >= last && wait > 0 ==> now + wait == last + 10_000,
 {
-    let _ = (last, now);
-    0
+    match last {
+        None => 0,
+        Some(last) => if now < last {
+            READ_GAP_MS
+        } else {
+            READ_GAP_MS.saturating_sub(now - last)
+        },
+    }
 }
 
 impl Watch {
@@ -942,7 +1049,7 @@ impl Watch {
             watch@.stage is Listening,
             watch@.seen.len() == 0,
     {
-        Watch { stage: Stage::Told, seen: Vec::new() }
+        Watch { stage: Stage::Listening, seen: Vec::new() }
     }
 
     /// Takes the list of who asks to join now, and says whether to notify.
@@ -977,9 +1084,19 @@ impl Watch {
             // KN-9.
             start ==> !notify && final(self)@.stage == old(self)@.stage,
     {
-        let _ = (self.stage, asking, quiet, start);
-        self.seen.clear();
-        false
+        let told = matches!(self.stage, Stage::Told);
+        if told && !start {
+            return false;
+        }
+        proof {
+            lemma_takes_in(self.seen@, asking@);
+        }
+        let somebody_new = remember(&mut self.seen, asking);
+        let notify = somebody_new && !told && !quiet && !start;
+        if notify {
+            self.stage = Stage::Told;
+        }
+        notify
     }
 
     /// Takes that the user looked at the room's requests, with the list they
@@ -996,8 +1113,11 @@ impl Watch {
             // KN-8.
             spec_takes_in(old(self)@.seen, asking@, final(self)@.seen),
     {
-        let _ = asking;
-        self.seen.clear();
+        proof {
+            lemma_takes_in(self.seen@, asking@);
+        }
+        remember(&mut self.seen, asking);
+        self.stage = Stage::Listening;
     }
 }
 
@@ -1042,8 +1162,237 @@ pub fn shown_reason(text: &str) -> (shown: Option<ShownReason>)
             && shown.text@.is_prefix_of(text@) && forall|k: int|
             shown.text@.len() <= k < 500 ==> is_white_space(#[trigger] text@[k])),
 {
-    let _ = text;
-    None
+    let line = one_line(text);
+    let (from, to) = without_blanks(&line, 0, line.len());
+    let ghost cleaned = spec_one_line(text@);
+    let ghost whole = spec_trimmed(cleaned);
+    proof {
+        assert(line@.subrange(0, line@.len() as int) =~= cleaned);
+        lemma_nothing_to_draw(text@);
+        lemma_whole_is_plain(text@);
+        if spec_plain_line(text@) {
+            lemma_a_plain_line_stays(text@);
+        }
+    }
+    if from == to {
+        return None;
+    }
+    if to - from <= MOST_REASON_CHARS {
+        return Some(ShownReason { text: text_of(&line, from, to), cut: false });
+    }
+    let (_, end) = without_blanks(&line, from, from + MOST_REASON_CHARS);
+    proof {
+        let first = whole.subrange(0, MOST_REASON_CHARS as int);
+        assert(line@.subrange(from as int, from + MOST_REASON_CHARS) =~= first);
+        lemma_the_first_of_a_line(whole);
+    }
+    Some(ShownReason { text: text_of(&line, from, end), cut: true })
+}
+
+/// The characters of a text.
+fn characters(text: &str) -> (chars: Vec<char>)
+    ensures
+        chars@ == text@,
+{
+    let mut chars: Vec<char> = Vec::new();
+    for c in it: text.chars()
+        invariant
+            it.seq() == text@,
+            chars@ == text@.subrange(0, it.index()),
+    {
+        chars.push(c);
+    }
+    chars
+}
+
+/// The characters of a stretch as a text.
+fn text_of(chars: &[char], from: usize, to: usize) -> (text: String)
+    requires
+        from <= to <= chars@.len(),
+    ensures
+        text@ == chars@.subrange(from as int, to as int),
+{
+    let mut text = String::new();
+    let mut at = from;
+    while at < to
+        invariant
+            from <= at <= to <= chars@.len(),
+            text@ == chars@.subrange(from as int, at as int),
+        decreases to - at,
+    {
+        text.push(chars[at]);
+        at += 1;
+    }
+    text
+}
+
+/// KN-4, KN-10. Where a stretch of a text begins and ends without the blanks at
+/// its ends, as `spec_trimmed`.
+fn without_blanks(chars: &[char], start: usize, end: usize) -> (stretch: (usize, usize))
+    requires
+        start <= end <= chars@.len(),
+    ensures
+        start <= stretch.0 <= stretch.1 <= end,
+        chars@.subrange(stretch.0 as int, stretch.1 as int) == spec_trimmed(
+            chars@.subrange(start as int, end as int),
+        ),
+        start < end && !is_white_space(chars@[start as int]) ==> stretch.0 == start,
+{
+    let ghost all = chars@.subrange(start as int, end as int);
+    let mut from = start;
+    while from < end && chars[from].is_whitespace()
+        invariant
+            start <= from <= end <= chars@.len(),
+            forall|k: int| start <= k < from ==> is_white_space(#[trigger] chars@[k]),
+        decreases end - from,
+    {
+        from += 1;
+    }
+    let mut to = end;
+    while from < to && chars[to - 1].is_whitespace()
+        invariant
+            start <= from <= to <= end <= chars@.len(),
+            forall|k: int| to <= k < end ==> is_white_space(#[trigger] chars@[k]),
+        decreases to - from,
+    {
+        to -= 1;
+    }
+    proof {
+        let kept = chars@.subrange(from as int, to as int);
+        assert(all.subrange(from - start, from - start + kept.len()) =~= kept);
+        lemma_trimmed_is(all, kept, from - start);
+    }
+    (from, to)
+}
+
+/// KN-10. A text made fit for one line, as `spec_one_line`.
+fn one_line(text: &str) -> (line: Vec<char>)
+    ensures
+        line@ == spec_one_line(text@),
+{
+    let mut line: Vec<char> = Vec::new();
+    for c in it: text.chars()
+        invariant
+            it.seq() == text@,
+            line@ == spec_one_line(text@.subrange(0, it.index())),
+    {
+        proof {
+            let next = text@.subrange(0, it.index() + 1);
+            assert(next.drop_last() =~= text@.subrange(0, it.index()));
+        }
+        let code = c as u32;
+        let reorders =
+            matches!(
+            code,
+            0x061C | 0x200E | 0x200F | 0x202A..=0x202E | 0x2066..=0x2069
+        );
+        let breaks = matches!(code, 0..=0x1F | 0x7F..=0x9F | 0x2028 | 0x2029);
+        if !reorders {
+            line.push(
+                if breaks {
+                    ' '
+                } else {
+                    c
+                },
+            );
+        }
+    }
+    proof {
+        assert(text@.subrange(0, text@.len() as int) =~= text@);
+    }
+    line
+}
+
+/// Whether somebody is on a list.
+fn holds(list: &[u64], person: u64) -> (held: bool)
+    ensures
+        held == list@.contains(person),
+{
+    let mut at = 0;
+    while at < list.len()
+        invariant
+            at <= list@.len(),
+            forall|k: int| 0 <= k < at ==> #[trigger] list@[k] != person,
+        decreases list@.len() - at,
+    {
+        if list[at] == person {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// KN-8. Takes a list as seen, as `spec_remembered`, and says whether somebody
+/// is on it who was not seen.
+fn remember(seen: &mut Vec<u64>, asking: &[u64]) -> (somebody_new: bool)
+    ensures
+        final(seen)@ == spec_remembered(old(seen)@, asking@),
+        somebody_new == spec_somebody_new(old(seen)@, asking@),
+{
+    let before = seen.len();
+    let mut next = 0;
+    while next < asking.len()
+        invariant
+            next <= asking@.len(),
+            seen@ == spec_added(old(seen)@, asking@.take(next as int)),
+        decreases asking@.len() - next,
+    {
+        let person = asking[next];
+        proof {
+            lemma_added_push(old(seen)@, asking@.take(next as int), person);
+            assert(asking@.take(next as int).push(person) =~= asking@.take(next + 1));
+        }
+        if !holds(seen, person) {
+            seen.push(person);
+        }
+        next += 1;
+    }
+    proof {
+        assert(asking@.take(asking@.len() as int) =~= asking@);
+        lemma_added(old(seen)@, asking@);
+    }
+    let somebody_new = seen.len() > before;
+    if somebody_new && seen.len() > MOST_SEEN {
+        *seen = slice_to_vec(asking);
+    }
+    somebody_new
+}
+
+/// KN-13. Puts the request at `next` in its place among the listed ones of
+/// those before it, and drops the last of more than [`MOST_LISTED`].
+fn insert_newest(asked_at: &[u64], listed: &mut Vec<usize>, next: usize)
+    requires
+        next < asked_at@.len(),
+        spec_first_listed(asked_at@, next as nat, old(listed)@),
+    ensures
+        spec_first_listed(asked_at@, next as nat + 1, final(listed)@),
+{
+    let ghost before = listed@;
+    let time = asked_at[next];
+    let mut place = listed.len();
+    while place > 0 && asked_at[listed[place - 1]] < time
+        invariant
+            next < asked_at@.len(),
+            time == asked_at@[next as int],
+            listed@ == before,
+            place <= before.len(),
+            spec_first_listed(asked_at@, next as nat, before),
+            forall|i: int|
+                place <= i < before.len() ==> asked_at@[#[trigger] before[i] as int] < time,
+        decreases place,
+    {
+        place -= 1;
+    }
+    proof {
+        lemma_insert_newest(asked_at@, before, next as int, place as int);
+    }
+    if place < MOST_LISTED {
+        listed.insert(place, next);
+        if listed.len() > MOST_LISTED {
+            listed.pop();
+        }
+    }
 }
 
 /// KN-1. What a refused join changes: for an account outside the room, "join"
@@ -1166,6 +1515,7 @@ pub proof fn lemma_kn3_what_a_permit_stands_for(facts: KnockFacts, knock: KnockM
             }
         },
 {
+    let at = lemma_trimmed(facts.typed);
 }
 
 /// KN-2, KN-4. Blanks at the ends of what was typed change nothing: not
@@ -1193,6 +1543,7 @@ pub proof fn lemma_kn4_blanks_at_the_ends_change_nothing(
             confirmed,
         ),
 {
+    lemma_trimmed_past_a_blank(typed, blank);
 }
 
 /// KN-2, KN-4. The reason in values: the blanks between words and a line break
@@ -1222,6 +1573,19 @@ pub proof fn lemma_kn4_the_reason_in_values(room: u64)
             &&& sent(blanks(501)) == without
         }),
 {
+    let letters = |count: nat| Seq::new(count, |k: int| 'a');
+    let blanks = |count: nat| Seq::new(count, |k: int| ' ');
+    lemma_trimmed_to_nothing(seq![' ', '\t', '\r', '\n', '\u{a0}', '\u{3000}']);
+    let hi = seq![' ', '\t', 'h', 'i', '\r', '\n'];
+    assert(hi.subrange(2, 4) =~= seq!['h', 'i']);
+    lemma_trimmed_is(hi, seq!['h', 'i'], 2);
+    let two = seq!['a', ' ', '\n', 'b', ' '];
+    assert(two.subrange(0, 4) =~= seq!['a', ' ', '\n', 'b']);
+    lemma_trimmed_is(two, seq!['a', ' ', '\n', 'b'], 0);
+    let padded = blanks(300) + letters(500) + blanks(300);
+    assert(padded.subrange(300, 800) =~= letters(500));
+    lemma_trimmed_is(padded, letters(500), 300);
+    lemma_trimmed_to_nothing(blanks(501));
 }
 
 /// KN-5. Who made the change matters only to a request that ended with the
@@ -1276,6 +1640,19 @@ pub proof fn lemma_kn6_a_listed_request_can_be_answered(
             &&& spec_listing(own, needs, person, true) is Hidden
         }),
 {
+    let asked = Asked { agreed: None, many: false, pattern: false, yes: false };
+    lemma_mo9_a_refused_act_stays_refused(room, user, Act::Remove, own, needs, person, asked);
+    lemma_mo9_a_refused_act_stays_refused(room, user, Act::Ban, own, needs, person, asked);
+    lemma_mo9_a_refused_act_stays_refused(room, user, Act::Invite, own, needs, person, asked);
+    if spec_act_refusal(Act::Remove, own, needs, person) is None {
+        lemma_mo8_what_asks_first(room, user, Act::Remove, own, needs, person);
+    }
+    if spec_act_refusal(Act::Ban, own, needs, person) is None {
+        lemma_mo8_what_asks_first(room, user, Act::Ban, own, needs, person);
+    }
+    if spec_act_refusal(Act::Invite, own, needs, person) is None {
+        lemma_mo8_what_asks_first(room, user, Act::Invite, own, needs, person);
+    }
 }
 
 /// KN-6. Who is told, in numbers. Where anyone may invite, every member has the
@@ -1344,6 +1721,20 @@ pub proof fn lemma_kn6_who_is_told_in_values()
             ) == hidden
         }),
 {
+    assert forall|own: Own, needs: Needs, person: Person, read_only: bool| #[trigger]
+        spec_listing(own, needs, person, read_only) == if read_only || person.membership != Some(
+            Membership::Knocked,
+        ) {
+            Listing::Hidden
+        } else if spec_may_turn_down(own, needs, person) {
+            Listing::Told
+        } else if spec_may_let_in(own, needs, person) {
+            Listing::Listed
+        } else {
+            Listing::Hidden
+        } by {
+        lemma_listing_in_numbers(own, needs, person, read_only);
+    }
 }
 
 /// KN-13. The place of a request changes only by one that is newer: a further
@@ -1363,6 +1754,7 @@ pub proof fn lemma_kn13_only_a_newer_request_goes_before(asked_at: Seq<u64>, at:
             0int
         },
 {
+    lemma_ahead_reads_the_first(asked_at, asked_at.push(time), at, asked_at.len());
 }
 
 /// KN-13. No two requests have one place, and the places have no gap at their
@@ -1376,6 +1768,12 @@ pub proof fn lemma_kn13_each_request_has_its_own_place(asked_at: Seq<u64>, one: 
         spec_ahead(asked_at, one, asked_at.len()) != spec_ahead(asked_at, other, asked_at.len()),
         spec_ahead(asked_at, one, asked_at.len()) < asked_at.len(),
 {
+    lemma_ahead_below(asked_at, one, asked_at.len());
+    if spec_goes_before(asked_at, one, other) {
+        lemma_ahead_in_order(asked_at, one, other, asked_at.len());
+    } else {
+        lemma_ahead_in_order(asked_at, other, one, asked_at.len());
+    }
 }
 
 /// KN-13. The places in values: the newest is first, of two at one time the one
@@ -1408,6 +1806,24 @@ pub proof fn lemma_kn13_the_places_in_values()
             &&& place(last_newer, 499) == 500
         }),
 {
+    let four = seq![30u64, 50, 50, 10];
+    reveal_with_fuel(spec_ahead, 5);
+    let same = Seq::new(501, |k: int| 7u64);
+    lemma_ahead_among_equals(same, 0, 501);
+    lemma_ahead_among_equals(same, 499, 501);
+    lemma_ahead_among_equals(same, 500, 501);
+    let last_newer = Seq::new(
+        501,
+        |k: int|
+            if k == 500 {
+                8u64
+            } else {
+                7u64
+            },
+    );
+    lemma_ahead_of_the_newest(last_newer, 500, 500);
+    lemma_ahead_among_equals(last_newer, 0, 500);
+    lemma_ahead_among_equals(last_newer, 499, 500);
 }
 
 /// KN-14. The wait is as long as it has to be and no longer: at any later
@@ -1519,6 +1935,7 @@ pub proof fn lemma_kn7_at_most_one_between_two_looks(watch: WatchModel, events: 
         spec_times_told(watch, events) <= 1 + spec_times_looked(events),
         watch.stage is Told ==> spec_times_told(watch, events) <= spec_times_looked(events),
 {
+    lemma_told_and_looked(watch, events);
 }
 
 /// KN-7. While it is not quiet and the user does not look, a run of lists
@@ -1541,6 +1958,7 @@ pub proof fn lemma_kn7_told_exactly_when_somebody_new_came(watch: WatchModel, li
             &&& !somebody_new ==> told == 0
         }),
 {
+    lemma_told_over_lists(watch, lists);
 }
 
 /// KN-7, KN-9. Neither quiet nor a start nor a look uses the notification up:
@@ -1564,6 +1982,9 @@ pub proof fn lemma_kn7_quiet_does_not_use_it_up(
         spec_times_told(watch, events) == 0,
         spec_times_told(watch, events.push(WatchEvent::Heard(asking, false, false))) == 1,
 {
+    lemma_quiet_keeps_listening(watch, events, person);
+    let last = WatchEvent::Heard(asking, false, false);
+    assert(events.push(last).drop_last() =~= events);
 }
 
 /// KN-7, KN-8. Nobody rings twice: while no more than 2000 different people
@@ -1582,6 +2003,7 @@ pub proof fn lemma_kn7_at_most_one_for_each_person(events: Seq<WatchEvent>, peop
         spec_times_told(WatchModel { stage: Stage::Listening, seen: Seq::empty() }, events)
             <= people.len(),
 {
+    lemma_told_at_most_once_each(events, people);
 }
 
 /// KN-8. Who came while it was quiet is not told of afterwards, whatever the
@@ -1597,6 +2019,7 @@ pub proof fn lemma_kn8_who_came_in_quiet_is_not_told_of_later(
     ensures
         !spec_tells(spec_heard(watch, asking, true, false), later, false, false),
 {
+    lemma_takes_in(watch.seen, asking);
 }
 
 /// KN-8. People who were seen come and go without a word, quiet or not, looked
@@ -1613,6 +2036,7 @@ pub proof fn lemma_kn8_coming_back_is_not_new(watch: WatchModel, events: Seq<Wat
         spec_after(watch, events) == watch,
         spec_times_told(watch, events) == 0,
 {
+    lemma_nobody_new_in_a_run(watch, events);
 }
 
 /// KN-8. Who was seen stays seen, across looks, quiet and starts, as long as
@@ -1636,6 +2060,7 @@ pub proof fn lemma_kn8_who_was_seen_stays_seen(
     ensures
         spec_after(watch, events).seen.contains(person),
 {
+    lemma_seen_among(watch, events, people);
 }
 
 /// KN-8. The watch stays small: when it remembers at most `most` people, no
@@ -1649,6 +2074,7 @@ pub proof fn lemma_kn8_the_watch_stays_small(watch: WatchModel, events: Seq<Watc
     ensures
         spec_after(watch, events).seen.len() <= most,
 {
+    lemma_watch_stays_small(watch, events, most);
 }
 
 /// KN-8. The limit in values, people being numbers: the 2000th person is
@@ -1671,6 +2097,24 @@ pub proof fn lemma_kn8_the_limit_in_values()
             &&& spec_remembered(people(5, 2006), people(5, 2006)) == people(5, 2006)
         }),
 {
+    let people = |from: int, to: int| Seq::new((to - from) as nat, |k: int| (from + k) as u64);
+    assert(people(0, 0) =~= Seq::<u64>::empty());
+    lemma_people_in_a_row(0, 0, 0, 3);
+    lemma_people_in_a_row(0, 1500, 1500, 2000);
+    lemma_people_in_a_row(0, 1500, 1999, 2000);
+    lemma_people_in_a_row(0, 1500, 2000, 2000);
+    lemma_people_in_a_row(0, 1501, 2000, 2001);
+    lemma_people_in_a_row(0, 5, 5, 2006);
+    lemma_people_in_a_row(5, 5, 2006, 2006);
+    let three = seq![0u64, 1, 2];
+    let four = three.push(9);
+    assert(people(0, 3) =~= three);
+    lemma_added(three, seq![2u64]);
+    lemma_added_push(three, seq![2u64], 9);
+    lemma_added_push(three, seq![2u64].push(9), 0);
+    lemma_added_push(three, seq![2u64].push(9).push(0), 8);
+    assert(seq![2u64].push(9).push(0).push(8) =~= seq![2u64, 9, 0, 8]);
+    assert(four.push(8) =~= seq![0u64, 1, 2, 9, 8]);
 }
 
 /// KN-9. What a start finds brings nothing and leaves the watch where it stood,
@@ -1693,6 +2137,7 @@ pub proof fn lemma_kn9_what_a_start_finds_is_not_told_of(
             &&& !spec_tells(spec_looked(after, Seq::empty()), later, false, false)
         }),
 {
+    lemma_takes_in(watch.seen, found);
 }
 
 /// KN-9. After a look the user is told again, whatever was told before, and of
@@ -1716,6 +2161,7 @@ pub proof fn lemma_kn9_a_look_starts_over(
                     && !watch.seen.contains(asking[k])) ==> tells
         }),
 {
+    lemma_takes_in(watch.seen, looked);
 }
 
 /// KN-7 to KN-9. A day at one room, by example. Who waits at the start brings
@@ -1759,6 +2205,61 @@ pub proof fn lemma_kn7_a_day_by_example()
             })
         }),
 {
+    let new = WatchModel { stage: Stage::Listening, seen: Seq::empty() };
+    let day = seq![
+        WatchEvent::Heard(seq![1u64], false, true),
+        WatchEvent::Heard(seq![1u64, 2], false, false),
+        WatchEvent::Heard(seq![1u64, 2, 3], false, false),
+        WatchEvent::Heard(seq![7u64], false, true),
+        WatchEvent::Heard(seq![3u64, 8], false, false),
+        WatchEvent::Looked(seq![3u64]),
+        WatchEvent::Heard(seq![1u64, 2, 3, 7], false, false),
+        WatchEvent::Heard(seq![3u64, 4], true, false),
+        WatchEvent::Heard(seq![3u64, 4], false, false),
+        WatchEvent::Heard(seq![8u64], false, false),
+        WatchEvent::Looked(seq![]),
+        WatchEvent::Heard(seq![1u64, 8], false, false),
+    ];
+    assert forall|count: int| 0 <= count < day.len() implies #[trigger] spec_called(
+        new,
+        day,
+        count,
+    ) by {
+        lemma_one_more_call(new, day, count);
+    }
+    let one = seq![1u64];
+    let two = seq![1u64, 2];
+    let three = seq![1u64, 2, 7];
+    let four = seq![1u64, 2, 7, 3];
+    let five = seq![1u64, 2, 7, 3, 4];
+    let six = seq![1u64, 2, 7, 3, 4, 8];
+    assert(one.push(2) =~= two);
+    assert(two.push(7) =~= three);
+    assert(three.push(3) =~= four);
+    assert(four.push(4) =~= five);
+    assert(five.push(8) =~= six);
+    assert(seq![3u64].push(4) =~= seq![3u64, 4]);
+    lemma_one_new(Seq::empty(), Seq::empty(), 1);
+    lemma_one_new(one, seq![1u64], 2);
+    lemma_one_new(two, Seq::empty(), 7);
+    lemma_one_new(three, Seq::empty(), 3);
+    lemma_nobody_new(four, seq![1u64, 2, 3, 7]);
+    lemma_one_new(four, seq![3u64], 4);
+    lemma_nobody_new(five, seq![3u64, 4]);
+    lemma_one_new(five, Seq::empty(), 8);
+    lemma_nobody_new(six, seq![1u64, 8]);
+    assert(spec_called(new, day, 0));
+    assert(spec_called(new, day, 1));
+    assert(spec_called(new, day, 2));
+    assert(spec_called(new, day, 3));
+    assert(spec_called(new, day, 4));
+    assert(spec_called(new, day, 5));
+    assert(spec_called(new, day, 6));
+    assert(spec_called(new, day, 7));
+    assert(spec_called(new, day, 8));
+    assert(spec_called(new, day, 9));
+    assert(spec_called(new, day, 10));
+    assert(spec_called(new, day, 11));
 }
 
 /// KN-10. What cleaning does to each character, wherever it stands: one that
@@ -1774,6 +2275,21 @@ pub proof fn lemma_kn10_character_by_character(before: Seq<char>, c: char, after
         is_white_space(c) ==> spec_shown(seq![c] + after) == spec_shown(after),
         is_white_space(c) ==> spec_shown(before.push(c)) == spec_shown(before),
 {
+    let line = spec_one_line(before);
+    let rest = spec_one_line(after);
+    assert(before.push(c).drop_last() =~= before);
+    assert(before.push(' ').drop_last() =~= before);
+    lemma_one_line_joins(before, after);
+    lemma_one_line_joins(before.push(c), after);
+    lemma_one_line_joins(before.push(' '), after);
+    if is_white_space(c) {
+        lemma_one_line_joins(seq![c], after);
+        assert(seq![c].drop_last() =~= Seq::<char>::empty());
+        assert(spec_one_line(Seq::<char>::empty()) =~= Seq::<char>::empty());
+        let blank = spec_one_line(seq![c]);
+        lemma_trimmed_past_a_blank(rest, blank[0]);
+        lemma_trimmed_past_a_blank(line, blank[0]);
+    }
 }
 
 /// KN-10, KN-11. What is drawn, in values: lines run on with a space for each
@@ -1811,6 +2327,907 @@ pub proof fn lemma_kn10_what_is_drawn_in_values()
             &&& spec_shown(letters(3) + blanks(600) + letters(1)) == cut(letters(3))
         }),
 {
+    lemma_short_reasons_drawn();
+    let letters = |count: nat| Seq::new(count, |k: int| 'a');
+    let blanks = |count: nat| Seq::new(count, |k: int| ' ');
+    let marks = |count: nat| Seq::new(count, |k: int| '\u{200e}');
+    let none = Seq::<char>::empty();
+    lemma_a_plain_line_stays(letters(500));
+    lemma_a_plain_line_stays(letters(501));
+    assert(letters(501).subrange(0, 500) =~= letters(500));
+    let padded = blanks(40) + letters(500) + blanks(40);
+    lemma_one_line_stays(padded);
+    assert(padded.subrange(40, 540) =~= letters(500));
+    lemma_trimmed_is(padded, letters(500), 40);
+    lemma_one_line_drops(marks(40));
+    lemma_one_line_joins(marks(40), letters(500));
+    lemma_one_line_joins(marks(40) + letters(500), marks(40));
+    let gap = letters(3) + blanks(600) + letters(1);
+    lemma_a_plain_line_stays(gap);
+    let first = gap.subrange(0, 500);
+    assert(first.subrange(0, 3) =~= letters(3));
+    lemma_trimmed_is(first, letters(3), 0);
+}
+
+/// Where what is left of a text without the blanks at its ends stands in it,
+/// and that it begins and ends with something.
+proof fn lemma_trimmed(text: Seq<char>) -> (at: int)
+    ensures
+        spec_stands_at(text, spec_trimmed(text), at),
+        spec_trimmed(text).len() > 0 ==> !is_white_space(spec_trimmed(text)[0]) && !is_white_space(
+            spec_trimmed(text)[spec_trimmed(text).len() - 1],
+        ),
+    decreases text.len(),
+{
+    let kept = spec_trimmed(text);
+    if text.len() == 0 {
+        assert(text.subrange(0, 0) =~= kept);
+        0
+    } else if is_white_space(text[0]) {
+        let rest = text.drop_first();
+        let at = lemma_trimmed(rest);
+        assert(text.subrange(at + 1, at + 1 + kept.len()) =~= rest.subrange(at, at + kept.len()));
+        assert forall|k: int| 0 <= k < at + 1 implies is_white_space(#[trigger] text[k]) by {
+            if k > 0 {
+                assert(is_white_space(rest[k - 1]));
+            }
+        }
+        assert forall|k: int| at + 1 + kept.len() <= k < text.len() implies is_white_space(
+            #[trigger] text[k],
+        ) by {
+            assert(is_white_space(rest[k - 1]));
+        }
+        at + 1
+    } else if is_white_space(text.last()) {
+        let rest = text.drop_last();
+        let at = lemma_trimmed(rest);
+        assert(text.subrange(at, at + kept.len()) =~= rest.subrange(at, at + kept.len()));
+        assert forall|k: int| at + kept.len() <= k < text.len() implies is_white_space(
+            #[trigger] text[k],
+        ) by {
+            if k < text.len() - 1 {
+                assert(is_white_space(rest[k]));
+            }
+        }
+        at
+    } else {
+        assert(text.subrange(0, text.len() as int) =~= kept);
+        0
+    }
+}
+
+/// Only one stretch of a text begins and ends with something and has nothing
+/// but blanks around it: the text without the blanks at its ends.
+proof fn lemma_trimmed_is(text: Seq<char>, kept: Seq<char>, at: int)
+    requires
+        spec_stands_at(text, kept, at),
+        kept.len() > 0 ==> !is_white_space(kept[0]) && !is_white_space(kept[kept.len() - 1]),
+    ensures
+        kept == spec_trimmed(text),
+{
+    let other = spec_trimmed(text);
+    let place = lemma_trimmed(text);
+}
+
+/// Of a text of nothing but blanks nothing is left.
+proof fn lemma_trimmed_to_nothing(text: Seq<char>)
+    requires
+        forall|k: int| 0 <= k < text.len() ==> is_white_space(#[trigger] text[k]),
+    ensures
+        spec_trimmed(text) == Seq::<char>::empty(),
+{
+    assert(text.subrange(0, 0) =~= Seq::<char>::empty());
+    lemma_trimmed_is(text, Seq::empty(), 0);
+}
+
+/// A blank before or after a text goes with those at its ends.
+proof fn lemma_trimmed_past_a_blank(text: Seq<char>, blank: char)
+    requires
+        is_white_space(blank),
+    ensures
+        spec_trimmed(seq![blank] + text) == spec_trimmed(text),
+        spec_trimmed(text.push(blank)) == spec_trimmed(text),
+{
+    assert((seq![blank] + text).drop_first() =~= text);
+    let kept = spec_trimmed(text);
+    let at = lemma_trimmed(text);
+    let longer = text.push(blank);
+    assert(longer.subrange(at, at + kept.len()) =~= text.subrange(at, at + kept.len()));
+    lemma_trimmed_is(longer, kept, at);
+}
+
+/// KN-6. Whom a request is listed for and who is told, in numbers.
+proof fn lemma_listing_in_numbers(own: Own, needs: Needs, person: Person, read_only: bool)
+    ensures
+        spec_listing(own, needs, person, read_only) == if read_only || person.membership != Some(
+            Membership::Knocked,
+        ) {
+            Listing::Hidden
+        } else if spec_may_turn_down(own, needs, person) {
+            Listing::Told
+        } else if spec_may_let_in(own, needs, person) {
+            Listing::Listed
+        } else {
+            Listing::Hidden
+        },
+{
+    lemma_mo5_the_authorization_rules(own, needs, person, 0);
+}
+
+/// KN-13. Whether one request goes before another: it was made later, or at the
+/// same time and stands before it.
+spec fn spec_goes_before(asked_at: Seq<u64>, one: int, other: int) -> bool {
+    asked_at[one] > asked_at[other] || asked_at[one] == asked_at[other] && one < other
+}
+
+/// KN-13. Whether these are the requests listed of the first `count`: 500 or
+/// all of them, each at its place.
+spec fn spec_first_listed(asked_at: Seq<u64>, count: nat, listed: Seq<usize>) -> bool {
+    &&& listed.len() == if count <= MOST_LISTED {
+        count
+    } else {
+        MOST_LISTED as nat
+    }
+    &&& forall|i: int|
+        0 <= i < listed.len() ==> (#[trigger] listed[i]) < count && spec_ahead(
+            asked_at,
+            listed[i] as int,
+            count,
+        ) == i
+}
+
+/// Fewer go before a request than there are others among those counted.
+proof fn lemma_ahead_below(asked_at: Seq<u64>, at: int, upto: nat)
+    requires
+        0 <= at,
+    ensures
+        spec_ahead(asked_at, at, upto) <= upto,
+        at < upto ==> spec_ahead(asked_at, at, upto) < upto,
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_ahead_below(asked_at, at, (upto - 1) as nat);
+    }
+}
+
+/// Of two requests the one that goes before the other has the lower place.
+proof fn lemma_ahead_in_order(asked_at: Seq<u64>, one: int, other: int, upto: nat)
+    requires
+        0 <= one,
+        0 <= other,
+        spec_goes_before(asked_at, one, other),
+    ensures
+        spec_ahead(asked_at, one, upto) <= spec_ahead(asked_at, other, upto),
+        one < upto ==> spec_ahead(asked_at, one, upto) < spec_ahead(asked_at, other, upto),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_ahead_in_order(asked_at, one, other, (upto - 1) as nat);
+    }
+}
+
+/// The place of a request among the first ones is read off these alone.
+proof fn lemma_ahead_reads_the_first(one: Seq<u64>, other: Seq<u64>, at: int, upto: nat)
+    requires
+        0 <= at < one.len(),
+        upto <= one.len(),
+        one.is_prefix_of(other),
+    ensures
+        spec_ahead(one, at, upto) == spec_ahead(other, at, upto),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_ahead_reads_the_first(one, other, at, (upto - 1) as nat);
+    }
+}
+
+/// Of requests made at one time those that stand before one go before it.
+proof fn lemma_ahead_among_equals(asked_at: Seq<u64>, at: int, upto: nat)
+    requires
+        0 <= at,
+        forall|k: int| 0 <= k < upto ==> #[trigger] asked_at[k] == asked_at[at],
+    ensures
+        spec_ahead(asked_at, at, upto) == if at < upto {
+            at
+        } else {
+            upto as int
+        },
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_ahead_among_equals(asked_at, at, (upto - 1) as nat);
+    }
+}
+
+/// Of older requests none goes before one.
+proof fn lemma_ahead_of_the_newest(asked_at: Seq<u64>, at: int, upto: nat)
+    requires
+        forall|k: int| 0 <= k < upto ==> #[trigger] asked_at[k] < asked_at[at],
+    ensures
+        spec_ahead(asked_at, at, upto) == 0,
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_ahead_of_the_newest(asked_at, at, (upto - 1) as nat);
+    }
+}
+
+/// KN-13. What one more request does to the list: it goes behind those that are
+/// as new, and the older ones move back by one place.
+proof fn lemma_insert_newest(asked_at: Seq<u64>, listed: Seq<usize>, next: int, place: int)
+    requires
+        0 <= next < asked_at.len(),
+        next <= usize::MAX,
+        spec_first_listed(asked_at, next as nat, listed),
+        0 <= place <= listed.len(),
+        forall|i: int|
+            place <= i < listed.len() ==> asked_at[#[trigger] listed[i] as int] < asked_at[next],
+        place > 0 ==> asked_at[listed[place - 1] as int] >= asked_at[next],
+    ensures
+        ({
+            let longer = listed.insert(place, next as usize);
+            &&& place < MOST_LISTED && longer.len() <= MOST_LISTED ==> spec_first_listed(
+                asked_at,
+                next as nat + 1,
+                longer,
+            )
+            &&& place < MOST_LISTED && longer.len() > MOST_LISTED ==> spec_first_listed(
+                asked_at,
+                next as nat + 1,
+                longer.drop_last(),
+            )
+            &&& place >= MOST_LISTED ==> spec_first_listed(asked_at, next as nat + 1, listed)
+        }),
+{
+    let count = next as nat;
+    let longer = listed.insert(place, next as usize);
+    // Those before the place are as new or newer, since the last of them is.
+    assert forall|i: int| 0 <= i < place implies asked_at[#[trigger] listed[i] as int]
+        >= asked_at[next] by {
+        let last = listed[place - 1] as int;
+        let one = listed[i] as int;
+        if asked_at[one] < asked_at[next] {
+            lemma_ahead_in_order(asked_at, last, one, count);
+        }
+    }
+    // The place of the new one.
+    lemma_ahead_below(asked_at, next, count);
+    if place > 0 {
+        lemma_ahead_in_order(asked_at, listed[place - 1] as int, next, count);
+    }
+    if place < listed.len() {
+        lemma_ahead_in_order(asked_at, next, listed[place] as int, count + 1);
+    }
+}
+
+/// KN-13. What the clauses of [`newest`] say by the times follows from the
+/// places.
+proof fn lemma_first_listed(asked_at: Seq<u64>, listed: Seq<usize>)
+    requires
+        asked_at.len() <= usize::MAX,
+        spec_first_listed(asked_at, asked_at.len(), listed),
+    ensures
+        forall|i: int, j: int|
+            0 <= i < j < listed.len() ==> spec_goes_before(
+                asked_at,
+                (#[trigger] listed[i]) as int,
+                (#[trigger] listed[j]) as int,
+            ),
+        forall|i: int, out: usize|
+            0 <= i < listed.len() && out < asked_at.len() && !#[trigger] listed.contains(out)
+                ==> spec_goes_before(asked_at, (#[trigger] listed[i]) as int, out as int),
+{
+    let count = asked_at.len();
+    assert forall|i: int, j: int| 0 <= i < j < listed.len() implies spec_goes_before(
+        asked_at,
+        (#[trigger] listed[i]) as int,
+        (#[trigger] listed[j]) as int,
+    ) by {
+        if !spec_goes_before(asked_at, listed[i] as int, listed[j] as int) && listed[i]
+            != listed[j] {
+            lemma_ahead_in_order(asked_at, listed[j] as int, listed[i] as int, count);
+        }
+    }
+    assert forall|i: int, out: usize|
+        0 <= i < listed.len() && out < asked_at.len() && !#[trigger] listed.contains(
+            out,
+        ) implies spec_goes_before(asked_at, (#[trigger] listed[i]) as int, out as int) by {
+        if !spec_goes_before(asked_at, listed[i] as int, out as int) {
+            lemma_ahead_in_order(asked_at, out as int, listed[i] as int, count);
+            let place = spec_ahead(asked_at, out as int, count) as int;
+            let there = listed[place];
+            if spec_goes_before(asked_at, there as int, out as int) {
+                lemma_ahead_in_order(asked_at, there as int, out as int, count);
+            } else {
+                lemma_ahead_in_order(asked_at, out as int, there as int, count);
+            }
+        }
+    }
+}
+
+/// What one more person on a list adds.
+proof fn lemma_added_push(seen: Seq<u64>, asking: Seq<u64>, person: u64)
+    ensures
+        spec_added(seen, asking.push(person)) == if spec_added(seen, asking).contains(person) {
+            spec_added(seen, asking)
+        } else {
+            spec_added(seen, asking).push(person)
+        },
+{
+    assert(asking.push(person).drop_last() =~= asking);
+}
+
+/// Who is seen after the people of a list were added: those before, in their
+/// places, and those of the list, and nobody else.
+proof fn lemma_added(seen: Seq<u64>, asking: Seq<u64>)
+    ensures
+        ({
+            let all = spec_added(seen, asking);
+            &&& seen.is_prefix_of(all)
+            &&& all.len() <= seen.len() + asking.len()
+            &&& forall|k: int| 0 <= k < asking.len() ==> all.contains(#[trigger] asking[k])
+            &&& forall|k: int|
+                0 <= k < all.len() ==> seen.contains(#[trigger] all[k]) || asking.contains(all[k])
+            &&& spec_somebody_new(seen, asking) <==> all.len() > seen.len()
+            &&& !spec_somebody_new(seen, asking) ==> all == seen
+            &&& seen.no_duplicates() ==> all.no_duplicates()
+        }),
+    decreases asking.len(),
+{
+    let all = spec_added(seen, asking);
+    if asking.len() > 0 {
+        let front = asking.drop_last();
+        let last = asking.last();
+        let before = spec_added(seen, front);
+        lemma_added(seen, front);
+        assert forall|k: int| 0 <= k < asking.len() implies all.contains(#[trigger] asking[k]) by {
+            if k < front.len() {
+                let i = before.index_of(front[k]);
+                assert(all[i] == asking[k]);
+            } else if !before.contains(last) {
+                assert(all[before.len() as int] == last);
+            }
+        }
+    }
+}
+
+/// KN-8. Taking a list as seen does what `spec_takes_in` says.
+proof fn lemma_takes_in(seen: Seq<u64>, asking: Seq<u64>)
+    ensures
+        spec_takes_in(seen, asking, spec_remembered(seen, asking)),
+{
+    lemma_added(seen, asking);
+}
+
+/// A list and then another add what the two in a row do.
+proof fn lemma_added_in_two(seen: Seq<u64>, one: Seq<u64>, other: Seq<u64>)
+    ensures
+        spec_added(seen, one + other) == spec_added(spec_added(seen, one), other),
+    decreases other.len(),
+{
+    if other.len() > 0 {
+        assert((one + other).drop_last() =~= one + other.drop_last());
+        lemma_added_in_two(seen, one, other.drop_last());
+    }
+}
+
+/// People of whom none was seen and none is named twice are all added, in
+/// their order.
+proof fn lemma_added_new(seen: Seq<u64>, asking: Seq<u64>)
+    requires
+        asking.no_duplicates(),
+        forall|k: int| 0 <= k < asking.len() ==> !seen.contains(#[trigger] asking[k]),
+    ensures
+        spec_added(seen, asking) == seen + asking,
+    decreases asking.len(),
+{
+    if asking.len() > 0 {
+        let front = asking.drop_last();
+        lemma_added_new(seen, front);
+    }
+}
+
+/// People who are all different and all among others are no more than these.
+proof fn lemma_no_more_than(some: Seq<u64>, people: Seq<u64>)
+    requires
+        some.no_duplicates(),
+        forall|k: int| 0 <= k < some.len() ==> people.contains(#[trigger] some[k]),
+    ensures
+        some.len() <= people.len(),
+{
+    some.unique_seq_to_set();
+    people.lemma_cardinality_of_set();
+    vstd::set_lib::lemma_len_subset(some.to_set(), people.to_set());
+}
+
+/// KN-7, KN-8. While no more than 2000 different people ask, those seen stay in
+/// their places, all different and all of them people who asked, and each
+/// notification comes with one more of them.
+proof fn lemma_seen_among(watch: WatchModel, events: Seq<WatchEvent>, people: Seq<u64>)
+    requires
+        people.len() <= 2000,
+        watch.seen.no_duplicates(),
+        forall|k: int| 0 <= k < watch.seen.len() ==> people.contains(#[trigger] watch.seen[k]),
+        forall|i: int, k: int|
+            0 <= i < events.len() && 0 <= k < spec_list(events[i]).len() ==> people.contains(
+                #[trigger] spec_list(events[i])[k],
+            ),
+    ensures
+        ({
+            let seen = spec_after(watch, events).seen;
+            &&& watch.seen.is_prefix_of(seen)
+            &&& seen.no_duplicates()
+            &&& forall|k: int| 0 <= k < seen.len() ==> people.contains(#[trigger] seen[k])
+            &&& watch.seen.len() + spec_times_told(watch, events) <= seen.len()
+        }),
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        let before = spec_after(watch, events.drop_last());
+        let list = spec_list(events.last());
+        lemma_seen_among(watch, events.drop_last(), people);
+        lemma_added(before.seen, list);
+        let all = spec_added(before.seen, list);
+        lemma_no_more_than(all, people);
+    }
+}
+
+/// KN-7. The notifications of a run, and one if it began after one, are at most
+/// the looks, and one if the user is still to look at its end.
+proof fn lemma_told_and_looked(watch: WatchModel, events: Seq<WatchEvent>)
+    ensures
+        spec_times_told(watch, events) + if watch.stage is Told {
+            1int
+        } else {
+            0int
+        } <= spec_times_looked(events) + if spec_after(watch, events).stage is Told {
+            1int
+        } else {
+            0int
+        },
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        lemma_told_and_looked(watch, events.drop_last());
+    }
+}
+
+/// KN-7. A run of lists outside quiet: one notification from the first list
+/// with somebody new on, and until then the watch stays as it was.
+proof fn lemma_told_over_lists(watch: WatchModel, lists: Seq<Seq<u64>>)
+    requires
+        watch.stage is Listening,
+    ensures
+        ({
+            let events = Seq::new(lists.len(), |i: int| WatchEvent::Heard(lists[i], false, false));
+            let somebody_new = exists|i: int, k: int|
+                0 <= i < lists.len() && 0 <= k < lists[i].len() && !watch.seen.contains(
+                    #[trigger] lists[i][k],
+                );
+            &&& somebody_new ==> spec_times_told(watch, events) == 1 && spec_after(
+                watch,
+                events,
+            ).stage is Told
+            &&& !somebody_new ==> spec_times_told(watch, events) == 0 && spec_after(watch, events)
+                == watch
+        }),
+    decreases lists.len(),
+{
+    let events = Seq::new(lists.len(), |i: int| WatchEvent::Heard(lists[i], false, false));
+    if lists.len() > 0 {
+        let front = lists.drop_last();
+        let last = lists.last();
+        assert(events.drop_last() =~= Seq::new(
+            front.len(),
+            |i: int| WatchEvent::Heard(front[i], false, false),
+        ));
+        lemma_told_over_lists(watch, front);
+        if exists|i: int, k: int|
+            0 <= i < front.len() && 0 <= k < front[i].len() && !watch.seen.contains(
+                #[trigger] front[i][k],
+            ) {
+            let (i, k) = choose|i: int, k: int|
+                0 <= i < front.len() && 0 <= k < front[i].len() && !watch.seen.contains(
+                    #[trigger] front[i][k],
+                );
+        } else if spec_somebody_new(watch.seen, last) {
+            let k = choose|k: int| 0 <= k < last.len() && !watch.seen.contains(#[trigger] last[k]);
+        } else {
+            assert forall|i: int, k: int|
+                0 <= i < lists.len() && 0 <= k < lists[i].len() implies watch.seen.contains(
+                #[trigger] lists[i][k],
+            ) by {
+                if i < front.len() {
+                    assert(watch.seen.contains(front[i][k]));
+                }
+            }
+            lemma_added(watch.seen, last);
+        }
+    }
+}
+
+/// KN-7, KN-9. Lists in quiet, lists of starts and looks leave a watch
+/// listening, and somebody who was on none of them new.
+proof fn lemma_quiet_keeps_listening(watch: WatchModel, events: Seq<WatchEvent>, person: u64)
+    requires
+        watch.stage is Listening,
+        !watch.seen.contains(person),
+        forall|i: int|
+            0 <= i < events.len() ==> !spec_list(#[trigger] events[i]).contains(person) && (
+            events[i] matches WatchEvent::Heard(_, quiet, start) ==> quiet || start),
+    ensures
+        spec_times_told(watch, events) == 0,
+        spec_after(watch, events).stage is Listening,
+        !spec_after(watch, events).seen.contains(person),
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        let front = events.drop_last();
+        lemma_quiet_keeps_listening(watch, front, person);
+        let before = spec_after(watch, front);
+        lemma_takes_in(before.seen, spec_list(events.last()));
+    }
+}
+
+/// KN-7, KN-8. From a new watch on, no more notifications than people.
+proof fn lemma_told_at_most_once_each(events: Seq<WatchEvent>, people: Seq<u64>)
+    requires
+        people.len() <= 2000,
+        forall|i: int, k: int|
+            0 <= i < events.len() && 0 <= k < spec_list(events[i]).len() ==> people.contains(
+                #[trigger] spec_list(events[i])[k],
+            ),
+    ensures
+        spec_times_told(WatchModel { stage: Stage::Listening, seen: Seq::empty() }, events)
+            <= people.len(),
+{
+    let new = WatchModel { stage: Stage::Listening, seen: Seq::empty() };
+    lemma_seen_among(new, events, people);
+    lemma_no_more_than(spec_after(new, events).seen, people);
+}
+
+/// KN-8. A run of lists with nobody new on them leaves a listening watch as it
+/// was, and tells nothing.
+proof fn lemma_nobody_new_in_a_run(watch: WatchModel, events: Seq<WatchEvent>)
+    requires
+        watch.stage is Listening,
+        forall|i: int, k: int|
+            0 <= i < events.len() && 0 <= k < spec_list(events[i]).len() ==> watch.seen.contains(
+                #[trigger] spec_list(events[i])[k],
+            ),
+    ensures
+        spec_after(watch, events) == watch,
+        spec_times_told(watch, events) == 0,
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        let before = events.drop_last();
+        lemma_nobody_new_in_a_run(watch, before);
+        let list = spec_list(events.last());
+        lemma_takes_in(watch.seen, list);
+    }
+}
+
+/// KN-8. A run of lists that are no longer than `most`, which is 2000 or more,
+/// leaves no more than that remembered.
+proof fn lemma_watch_stays_small(watch: WatchModel, events: Seq<WatchEvent>, most: nat)
+    requires
+        2000 <= most,
+        watch.seen.len() <= most,
+        forall|i: int| 0 <= i < events.len() ==> spec_list(#[trigger] events[i]).len() <= most,
+    ensures
+        spec_after(watch, events).seen.len() <= most,
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        let before = events.drop_last();
+        lemma_watch_stays_small(watch, before, most);
+        lemma_takes_in(spec_after(watch, before).seen, spec_list(events.last()));
+    }
+}
+
+/// KN-8. People as numbers in a row: a list of some who were seen, up to the
+/// last of them, and of the ones after.
+proof fn lemma_people_in_a_row(first: int, from: int, last: int, to: int)
+    requires
+        0 <= first <= from <= last <= to <= 3000,
+    ensures
+        ({
+            let people = |from: int, to: int|
+                Seq::new((to - from) as nat, |k: int| (from + k) as u64);
+            spec_remembered(people(first, last), people(from, to)) == if to > last && to - first
+                > 2000 {
+                people(from, to)
+            } else {
+                people(first, to)
+            }
+        }),
+{
+    let people = |from: int, to: int| Seq::new((to - from) as nat, |k: int| (from + k) as u64);
+    let seen = people(first, last);
+    let asking = people(from, to);
+    let back = people(from, last);
+    let new = people(last, to);
+    assert(asking =~= back + new);
+    lemma_added_in_two(seen, back, new);
+    assert forall|k: int| 0 <= k < back.len() implies seen.contains(#[trigger] back[k]) by {
+        assert(seen[from - first + k] == back[k]);
+    }
+    lemma_added(seen, back);
+    lemma_added_new(seen, new);
+}
+
+/// One more day's list with nobody new on it.
+proof fn lemma_nobody_new(seen: Seq<u64>, asking: Seq<u64>)
+    requires
+        forall|k: int| 0 <= k < asking.len() ==> seen.contains(#[trigger] asking[k]),
+    ensures
+        spec_remembered(seen, asking) == seen,
+        !spec_somebody_new(seen, asking),
+{
+    lemma_added(seen, asking);
+}
+
+/// A list whose last person alone is new.
+proof fn lemma_one_new(seen: Seq<u64>, others: Seq<u64>, person: u64)
+    requires
+        seen.len() < 2000,
+        forall|k: int| 0 <= k < others.len() ==> seen.contains(#[trigger] others[k]),
+        !seen.contains(person),
+    ensures
+        spec_remembered(seen, others.push(person)) == seen.push(person),
+        spec_somebody_new(seen, others.push(person)),
+{
+    lemma_added(seen, others);
+    lemma_added_push(seen, others, person);
+}
+
+/// Whether the call at `count` leads from the watch before it to the one after
+/// it, and tells what it should.
+spec fn spec_called(watch: WatchModel, events: Seq<WatchEvent>, count: int) -> bool {
+    let before = spec_after(watch, events.take(count));
+    let after = spec_after(watch, events.take(count + 1));
+    let told = spec_times_told(watch, events.take(count + 1)) - spec_times_told(
+        watch,
+        events.take(count),
+    );
+    match events[count] {
+        WatchEvent::Heard(asking, quiet, start) => {
+            &&& after == spec_heard(before, asking, quiet, start)
+            &&& told == if spec_tells(before, asking, quiet, start) {
+                1int
+            } else {
+                0int
+            }
+        },
+        WatchEvent::Looked(asking) => after == spec_looked(before, asking) && told == 0,
+    }
+}
+
+/// Each call of a run does so.
+proof fn lemma_one_more_call(watch: WatchModel, events: Seq<WatchEvent>, count: int)
+    requires
+        0 <= count < events.len(),
+    ensures
+        spec_called(watch, events, count),
+{
+    assert(events.take(count + 1).drop_last() =~= events.take(count));
+}
+
+/// What cleaning does to one more character.
+broadcast proof fn lemma_one_line_push(text: Seq<char>, c: char)
+    ensures
+        #[trigger] spec_one_line(text.push(c)) == if spec_reorders(c) {
+            spec_one_line(text)
+        } else if spec_breaks(c) {
+            spec_one_line(text).push(' ')
+        } else {
+            spec_one_line(text).push(c)
+        },
+{
+    assert(text.push(c).drop_last() =~= text);
+}
+
+/// What cleaning does to a text and then another.
+proof fn lemma_one_line_joins(one: Seq<char>, other: Seq<char>)
+    ensures
+        spec_one_line(one + other) == spec_one_line(one) + spec_one_line(other),
+    decreases other.len(),
+{
+    if other.len() > 0 {
+        let front = other.drop_last();
+        assert((one + other).drop_last() =~= one + front);
+        lemma_one_line_joins(one, front);
+    }
+}
+
+/// What cleaning leaves is no longer than the text, holds nothing that
+/// reorders text or breaks a line, and is blank exactly when the text holds
+/// nothing but blanks and what cleaning takes.
+proof fn lemma_one_line(text: Seq<char>)
+    ensures
+        ({
+            let line = spec_one_line(text);
+            &&& line.len() <= text.len()
+            &&& forall|k: int|
+                0 <= k < line.len() ==> !spec_reorders(#[trigger] line[k]) && !spec_breaks(line[k])
+            &&& (forall|k: int| 0 <= k < line.len() ==> is_white_space(#[trigger] line[k])) <==> (
+            forall|k: int|
+                0 <= k < text.len() ==> is_white_space(#[trigger] text[k]) || spec_reorders(text[k])
+                    || spec_breaks(text[k]))
+        }),
+    decreases text.len(),
+{
+    if text.len() > 0 {
+        let front = text.drop_last();
+        let before = spec_one_line(front);
+        let line = spec_one_line(text);
+        let c = text.last();
+        lemma_one_line(front);
+        let gone = |text: Seq<char>|
+            forall|k: int|
+                0 <= k < text.len() ==> is_white_space(#[trigger] text[k]) || spec_reorders(text[k])
+                    || spec_breaks(text[k]);
+        let blank = |line: Seq<char>|
+            forall|k: int| 0 <= k < line.len() ==> is_white_space(#[trigger] line[k]);
+        assert(gone(text) <==> gone(front) && (is_white_space(c) || spec_reorders(c) || spec_breaks(
+            c,
+        ))) by {
+            if !gone(text) && gone(front) {
+                let k = choose|k: int|
+                    0 <= k < text.len() && !(is_white_space(#[trigger] text[k]) || spec_reorders(
+                        text[k],
+                    ) || spec_breaks(text[k]));
+                if k < front.len() {
+                    assert(front[k] == text[k]);
+                }
+            }
+        }
+        if !spec_reorders(c) {
+            let kept = line.last();
+            assert(blank(line) <==> blank(before) && is_white_space(kept)) by {
+                if blank(line) {
+                    assert forall|k: int| 0 <= k < before.len() implies is_white_space(
+                        #[trigger] before[k],
+                    ) by {
+                        assert(before[k] == line[k]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A text without anything that reorders text or breaks a line stays as it is.
+proof fn lemma_one_line_stays(text: Seq<char>)
+    requires
+        forall|k: int|
+            0 <= k < text.len() ==> !spec_reorders(#[trigger] text[k]) && !spec_breaks(text[k]),
+    ensures
+        spec_one_line(text) == text,
+    decreases text.len(),
+{
+    if text.len() > 0 {
+        let front = text.drop_last();
+        lemma_one_line_stays(front);
+    }
+}
+
+/// Of a text of nothing but what reorders text nothing is left.
+proof fn lemma_one_line_drops(text: Seq<char>)
+    requires
+        forall|k: int| 0 <= k < text.len() ==> spec_reorders(#[trigger] text[k]),
+    ensures
+        spec_one_line(text) == Seq::<char>::empty(),
+    decreases text.len(),
+{
+    if text.len() > 0 {
+        let front = text.drop_last();
+        lemma_one_line_drops(front);
+    }
+}
+
+/// KN-10. Nothing is drawn of a reason exactly when it holds nothing but blanks
+/// and what cleaning takes.
+proof fn lemma_nothing_to_draw(text: Seq<char>)
+    ensures
+        spec_shown(text) is None <==> forall|k: int|
+            0 <= k < text.len() ==> is_white_space(#[trigger] text[k]) || spec_reorders(text[k])
+                || spec_breaks(text[k]),
+{
+    lemma_one_line(text);
+    let at = lemma_trimmed(spec_one_line(text));
+}
+
+/// KN-10. What is left of a reason, if anything, is fit to be drawn but for its
+/// length, and no longer than the reason.
+proof fn lemma_whole_is_plain(text: Seq<char>)
+    ensures
+        ({
+            let whole = spec_trimmed(spec_one_line(text));
+            &&& whole.len() <= text.len()
+            &&& whole.len() > 0 ==> spec_plain_line(whole)
+        }),
+{
+    lemma_one_line(text);
+    let at = lemma_trimmed(spec_one_line(text));
+}
+
+/// KN-11. A reason that is fit for one line is left as it is.
+proof fn lemma_a_plain_line_stays(text: Seq<char>)
+    requires
+        spec_plain_line(text),
+    ensures
+        spec_trimmed(spec_one_line(text)) == text,
+{
+    lemma_one_line_stays(text);
+}
+
+/// KN-11. The first 500 characters of a line without the blanks they end in: a
+/// beginning of the line, fit to be drawn.
+proof fn lemma_the_first_of_a_line(whole: Seq<char>)
+    requires
+        spec_plain_line(whole),
+        whole.len() > 500,
+    ensures
+        ({
+            let shown = spec_trimmed(whole.subrange(0, 500));
+            &&& spec_plain_line(shown)
+            &&& shown.len() <= 500
+            &&& shown.is_prefix_of(whole)
+            &&& forall|k: int| shown.len() <= k < 500 ==> is_white_space(#[trigger] whole[k])
+        }),
+{
+    let first = whole.subrange(0, 500);
+    let shown = spec_trimmed(first);
+    let at = lemma_trimmed(first);
+    assert forall|k: int| shown.len() <= k < 500 implies is_white_space(#[trigger] whole[k]) by {
+        assert(first[k] == whole[k]);
+    }
+}
+
+/// KN-10. The short examples of `lemma_kn10_what_is_drawn_in_values`.
+proof fn lemma_short_reasons_drawn()
+    ensures
+        ({
+            let whole = |text: Seq<char>| Some(ShownModel { text, cut: false });
+            &&& spec_shown(Seq::empty()) is None
+            &&& spec_shown(seq![' ', '\n', '\u{0}', '\u{202e}', '\u{2029}', '\u{3000}']) is None
+            &&& spec_shown(seq!['\n', 'h', 'i', '\u{202e}', '!', '\t']) == whole(
+                seq!['h', 'i', '!'],
+            )
+            &&& spec_shown(seq!['a', '\r', '\n', 'b']) == whole(seq!['a', ' ', ' ', 'b'])
+            &&& spec_shown(seq!['a', '\u{2028}', 'b', '\u{85}', 'c']) == whole(
+                seq!['a', ' ', 'b', ' ', 'c'],
+            )
+            &&& spec_shown(seq!['\u{1f469}', '\u{200d}', '\u{1f4bb}']) == whole(
+                seq!['\u{1f469}', '\u{200d}', '\u{1f4bb}'],
+            )
+            &&& spec_shown(seq!['a', '\u{a0}', 'b', '\u{206a}']) == whole(
+                seq!['a', '\u{a0}', 'b', '\u{206a}'],
+            )
+        }),
+{
+    broadcast use lemma_one_line_push;
+
+    let none = Seq::<char>::empty();
+    let nothing = none.push(' ').push('\n').push('\u{0}').push('\u{202e}').push('\u{2029}').push(
+        '\u{3000}',
+    );
+    assert(nothing =~= seq![' ', '\n', '\u{0}', '\u{202e}', '\u{2029}', '\u{3000}']);
+    lemma_trimmed_to_nothing(spec_one_line(nothing));
+    let hi = none.push('\n').push('h').push('i').push('\u{202e}').push('!').push('\t');
+    assert(hi =~= seq!['\n', 'h', 'i', '\u{202e}', '!', '\t']);
+    assert(spec_one_line(hi).subrange(1, 4) =~= seq!['h', 'i', '!']);
+    lemma_trimmed_is(spec_one_line(hi), seq!['h', 'i', '!'], 1);
+    let two = none.push('a').push('\r').push('\n').push('b');
+    assert(two =~= seq!['a', '\r', '\n', 'b']);
+    assert(spec_one_line(two) =~= seq!['a', ' ', ' ', 'b']);
+    let three = none.push('a').push('\u{2028}').push('b').push('\u{85}').push('c');
+    assert(three =~= seq!['a', '\u{2028}', 'b', '\u{85}', 'c']);
+    assert(spec_one_line(three) =~= seq!['a', ' ', 'b', ' ', 'c']);
+    lemma_a_plain_line_stays(seq!['\u{1f469}', '\u{200d}', '\u{1f4bb}']);
+    lemma_a_plain_line_stays(seq!['a', '\u{a0}', 'b', '\u{206a}']);
 }
 
 } // verus!

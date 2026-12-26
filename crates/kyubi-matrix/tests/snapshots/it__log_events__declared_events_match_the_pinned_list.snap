@@ -127,6 +127,10 @@ account.link_joined info|warn ok:boolean
 account.link_chat_started info|warn ok:boolean
 account.room_created info|warn outcome:string,space:boolean
 account.membership_changed info|warn ask:string,outcome:string
+account.way_in_read debug|warn outcome:string
+account.knocked info|warn outcome:string
+account.requests_read debug|warn ok:boolean,total:number,listed:number
+account.request_answered info outcome:string
 account.person_moderated info|warn act:string,outcome:string
 account.room_edited info|warn edit:string,outcome:string
 account.room_admin_read debug|warn outcome:string
