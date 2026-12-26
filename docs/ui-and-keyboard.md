@@ -2571,18 +2571,19 @@ direct messages (`navigator::ShowDirect`), `space n s` lists the rooms
 in the next order (`navigator::NextSort`), `space n u` takes the shown
 space's own order away (`navigator::UseUsualOrder`), `space n v` changes
 the rows (`navigator::ToggleRows`) and `space n c` creates or joins
-(`navigator::OpenCreateJoin`). `space n p` pins the subspace selected in
-the tree to the space rail (`navigator::PinSpace`), `space n shift-p`
-takes the space shown off it (`navigator::UnpinSpace`), and `space n b`
-puts the account rail at the bottom or back at the top
-(`navigator::ToggleAccountRail`). `navigator::SetSort {sort}` and
-`navigator::SetRows {rows}` name an order and the rows for a keymap.
-`navigator::Select {entry, under}` selects a row by its room's key, and
-by the subspace it stands under where it has several rows. Every
-selection move, on the rail, the space tabs and the room tree, is the
-core's `kyubi_core::navigator::move_selection` (NV-1 to NV-5,
-2026-12-01): it stops at the ends without wrapping. The rail shows each
-account's avatar, the browsed one underlined and with no ring (D127;
+(`navigator::OpenCreateJoin`). `space n k` (keep) pins the subspace
+selected in the tree to the space rail (`navigator::PinSpace`),
+`space n shift-k` takes the space shown off it
+(`navigator::UnpinSpace`), and `space n b` puts the account rail at the
+bottom or back at the top (`navigator::ToggleAccountRail`).
+`navigator::SetSort {sort}` and `navigator::SetRows {rows}` name an
+order and the rows for a keymap. `navigator::Select {entry, under}`
+selects a row by its room's key, and by the subspace it stands under
+where it has several rows. Every selection move, on the rail, the space
+tabs and the room tree, is the core's
+`kyubi_core::navigator::move_selection` (NV-1 to NV-5, 2026-12-01): it
+stops at the ends without wrapping. The rail shows each account's
+avatar, the browsed one underlined and with no ring (D127;
 [Account identity markers](#account-identity-markers)); the tree's
 heading names the browsed account, so its entries carry no marker.
 

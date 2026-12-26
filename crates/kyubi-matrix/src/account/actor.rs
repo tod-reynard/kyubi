@@ -1061,9 +1061,9 @@ pub enum AccountEvent {
         /// The packs.
         packs: Vec<ImagePack>,
     },
-    /// The spaces of the navigator's space rail changed (D940): the
-    /// top-level joined spaces and the pinned subspaces, in the user's
-    /// order.
+    /// The account's top-level joined spaces changed: the navigator's
+    /// space tabs, the pinned subspaces among them, in the user's order
+    /// (D940).
     Spaces(Vec<VectorDiff<SpaceTab>>),
     /// The top-level spaces the user took off the rail, which the Rooms tab
     /// lists (D940). It comes before the [`AccountEvent::Spaces`] it belongs

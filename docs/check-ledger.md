@@ -6891,6 +6891,23 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none; run these tests one to a process.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, two features take `space n p`, slip
+
+- **Check**: the tests of `kyubi-ui`, `kyubi-matrix`, `kyubi-settings`
+  and `kyubi-e2e` on a trial merge of the rails with the commit on
+  `ci/landing`, in the cloud container.
+- **Change under test**: the rails (D940, D941).
+- **What failed**: `no_keys_mean_two_things_on_a_message` and
+  `each_presets_defaults_pass_the_startup_check`: the check of older
+  photos (D584), which was landing, binds `space n p` and
+  `space n shift-p` too. Git merged the two without a conflict.
+- **Cause**: features that wait for a landing do not see each other's
+  keys.
+- **Bug**: none, neither had landed.
+- **Follow-up**: the rails take `space n k` and `space n shift-k`, which
+  no waiting feature binds.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, the rails miss an event, four lints and an inventory name, slip
 
 - **Check**: `check.yml` (clippy with pedantic lints, and the lint job
