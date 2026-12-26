@@ -197,12 +197,13 @@ impl Run {
             .mount(account.server.server())
             .await;
         account.open(TimelineClaims::none()).await;
-        account.settle().await;
-        Self {
+        let mut run = Self {
             account,
             syncs,
             events,
-        }
+        };
+        run.lists(newest).await;
+        run
     }
 
     /// Has the homeserver answer the next request for an event so.
@@ -253,7 +254,65 @@ impl Run {
     /// Lets a sync bring `events`.
     async fn sync(&mut self, events: &[Value]) {
         self.syncs.push(sync(events, None));
+        self.lists(events).await;
+    }
+
+    /// Waits until the room lists what the messages among `events` say.
+    async fn lists(&mut self, events: &[Value]) {
+        let said: Vec<&str> = events
+            .iter()
+            .filter(|event| event["content"]["m.new_content"].is_null())
+            .filter_map(|event| event["content"]["body"].as_str())
+            .collect();
+        self.account
+            .until(|a| said.iter().all(|body| lists(&a.rows, body)))
+            .await;
         self.account.settle().await;
+    }
+
+    /// Lets a sync bring that the account ignores `people`, on which the SDK
+    /// drops the room's messages, and opens the room again.
+    async fn ignore(&mut self, people: &[&str]) {
+        self.syncs.push(ignoring(people));
+        self.account
+            .until(|a| {
+                let mut said = a.rows.iter().filter_map(body);
+                !said.any(|body| body.starts_with("reply "))
+            })
+            .await;
+        self.account.settle().await;
+        self.account.open(TimelineClaims::none()).await;
+    }
+
+    /// Waits until the message reply `id` answers may be asked for at its
+    /// next turn.
+    async fn waits_for_a_turn(&mut self, id: &str) {
+        tokio::time::timeout(STEP, async {
+            while self.quote(id).quoted.expect("not loaded").stage != Stage::NotAsked {
+                self.account.settle().await;
+            }
+        })
+        .await
+        .expect("it may be asked for again");
+    }
+
+    /// The quote over reply `id`, once it shows the message.
+    async fn found(&mut self, id: &str) -> Arc<ReplyPreview> {
+        let found = |a: &Account| matches!(quote_in(&a.rows, id).shown, QuoteShown::Own);
+        self.account.until(found).await;
+        self.quote(id)
+    }
+
+    /// Waits until the quote over reply `id` shows this, and fails if it
+    /// never does.
+    async fn shows(&mut self, id: &str, shown: QuoteShown, said: Option<&str>) {
+        let met = async {
+            while !fits(&self.quote(id), shown, said) {
+                self.account.settle().await;
+            }
+        };
+        let _in_time = tokio::time::timeout(STEP, met).await;
+        shows(&self.quote(id), shown, said);
     }
 
     async fn stop(self) {
@@ -261,15 +320,37 @@ impl Run {
     }
 }
 
-fn row_of<'r>(rows: impl IntoIterator<Item = &'r TimelineRow>, body: &str) -> &'r TimelineRow {
+/// What a row's message says.
+fn body(row: &TimelineRow) -> Option<&str> {
+    match &row.content {
+        RowContent::Message { body, .. } => Some(body),
+        _ => None,
+    }
+}
+
+/// Whether a message that says `said` is among `rows`.
+fn lists<'r>(rows: impl IntoIterator<Item = &'r TimelineRow>, said: &str) -> bool {
+    rows.into_iter().any(|row| body(row) == Some(said))
+}
+
+fn row_of<'r>(rows: impl IntoIterator<Item = &'r TimelineRow>, said: &str) -> &'r TimelineRow {
     rows.into_iter()
-        .find(|row| matches!(&row.content, RowContent::Message { body: b, .. } if b == body))
+        .find(|row| body(row) == Some(said))
         .expect("the row is listed")
 }
 
 fn quote_in<'r>(rows: impl IntoIterator<Item = &'r TimelineRow>, id: &str) -> Arc<ReplyPreview> {
     let row = row_of(rows, &format!("reply {id}"));
     row.reply.clone().expect("it is a reply")
+}
+
+/// Whether a quote shows this.
+fn fits(quote: &ReplyPreview, shown: QuoteShown, said: Option<&str>) -> bool {
+    let text = match &quote.text {
+        Some(QuoteText::Said(text)) => Some(text.as_str()),
+        _ => None,
+    };
+    quote_name(quote.shown) == quote_name(shown) && text == said
 }
 
 /// Asserts what a quote shows, and that it names a sender where it may and
@@ -324,7 +405,7 @@ async fn a_message_on_this_device_asks_nobody() {
         .iter()
         .all(|r| !matches!(&r.content, RowContent::Message { body, .. } if body == "kept"));
     assert!(gone, "the timeline has not loaded the message");
-    shows(&run.quote("$r:hs.test"), QuoteShown::Own, Some("kept"));
+    run.shows("$r:hs.test", QuoteShown::Own, Some("kept")).await;
     assert!(!run.turn("$r:hs.test").await, "nothing is left to ask for");
     assert_eq!(run.asked().await, 0);
     run.stop().await;
@@ -336,11 +417,11 @@ async fn a_message_on_this_device_asks_nobody() {
 async fn the_homeserver_is_asked_once_when_the_turn_comes() {
     let newest = [reply("$a:hs.test", OLD), reply("$b:hs.test", OLD)];
     let mut run = Run::start("quotes-once", &newest).await;
-    shows(&run.quote("$a:hs.test"), QuoteShown::Loading, None);
+    run.shows("$a:hs.test", QuoteShown::Loading, None).await;
     assert_eq!(run.asked().await, 0, "nothing was asked before its turn");
     let pressed = run.press("$a:hs.test").await;
     assert!(pressed, "a press may ask for it too");
-    shows(&run.quote("$a:hs.test"), QuoteShown::Failed, None);
+    run.shows("$a:hs.test", QuoteShown::Failed, None).await;
 
     run.answers(200, &text(OLD, CAROL, "from the homeserver"));
     assert!(
@@ -349,7 +430,8 @@ async fn the_homeserver_is_asked_once_when_the_turn_comes() {
     );
     assert!(run.press("$b:hs.test").await);
     for id in ["$a:hs.test", "$b:hs.test"] {
-        shows(&run.quote(id), QuoteShown::Own, Some("from the homeserver"));
+        run.shows(id, QuoteShown::Own, Some("from the homeserver"))
+            .await;
         assert!(!run.turn(id).await);
         assert!(!run.press(id).await);
     }
@@ -357,8 +439,8 @@ async fn the_homeserver_is_asked_once_when_the_turn_comes() {
 
     // A later reply finds it at once.
     run.sync(&[reply("$c:hs.test", OLD)]).await;
-    let quote = run.quote("$c:hs.test");
-    shows(&quote, QuoteShown::Own, Some("from the homeserver"));
+    run.shows("$c:hs.test", QuoteShown::Own, Some("from the homeserver"))
+        .await;
     assert_eq!(run.asked().await, 2);
     run.stop().await;
 }
@@ -395,7 +477,8 @@ async fn one_request_is_out_at_a_time() {
 
     run.answers(200, &text("$next:hs.test", CAROL, "second"));
     assert!(run.turn("$b:hs.test").await, "its next turn asks");
-    shows(&run.quote("$b:hs.test"), QuoteShown::Own, Some("second"));
+    run.shows("$b:hs.test", QuoteShown::Own, Some("second"))
+        .await;
     run.stop().await;
 }
 
@@ -462,7 +545,7 @@ async fn each_answer_shows_as_what_it_is() {
     for (id, (status, body, shown, said)) in ids.iter().zip(&answers) {
         run.answers(*status, body);
         assert!(run.turn(id).await);
-        shows(&run.quote(id), *shown, *said);
+        run.shows(id, *shown, *said).await;
         assert!(!run.turn(id).await, "a turn asks once");
     }
     let asked = run.asked().await;
@@ -485,9 +568,9 @@ async fn a_deletion_takes_the_text_away() {
     let mut run = Run::start("quotes-deleted", &newest).await;
     run.answers(200, &text(OLD, CAROL, "said"));
     assert!(run.turn("$a:hs.test").await);
-    shows(&run.quote("$a:hs.test"), QuoteShown::Own, Some("said"));
+    run.shows("$a:hs.test", QuoteShown::Own, Some("said")).await;
     run.sync(&[deletion("$d1:hs.test", OLD)]).await;
-    shows(&run.quote("$a:hs.test"), QuoteShown::Deleted, None);
+    run.shows("$a:hs.test", QuoteShown::Deleted, None).await;
 
     // The homeserver takes two seconds, and the deletion comes meanwhile.
     let late = text("$late:hs.test", CAROL, "too late");
@@ -497,10 +580,10 @@ async fn a_deletion_takes_the_text_away() {
     run.account
         .command(Command::Quotes(QuoteCommand::Turn { quote, done }));
     run.sync(&[deletion("$d2:hs.test", "$late:hs.test")]).await;
-    shows(&run.quote("$b:hs.test"), QuoteShown::Deleted, None);
+    run.shows("$b:hs.test", QuoteShown::Deleted, None).await;
     run.account.answer(answer).await;
     run.account.settle().await;
-    shows(&run.quote("$b:hs.test"), QuoteShown::Deleted, None);
+    run.shows("$b:hs.test", QuoteShown::Deleted, None).await;
     run.stop().await;
 }
 
@@ -516,16 +599,20 @@ async fn the_newest_edit_is_shown() {
     } });
     run.answers(200, &old);
     assert!(run.turn("$a:hs.test").await);
-    shows(&run.quote("$a:hs.test"), QuoteShown::Own, Some("second"));
+    run.shows("$a:hs.test", QuoteShown::Own, Some("second"))
+        .await;
 
     let mut foreign = edit("$e2:hs.test", OLD, 4_000, "forged");
     foreign["sender"] = json!(DAVE);
     run.sync(&[foreign]).await;
-    shows(&run.quote("$a:hs.test"), QuoteShown::Own, Some("second"));
+    run.shows("$a:hs.test", QuoteShown::Own, Some("second"))
+        .await;
     run.sync(&[edit("$e3:hs.test", OLD, 3_000, "third")]).await;
-    shows(&run.quote("$a:hs.test"), QuoteShown::Own, Some("third"));
+    run.shows("$a:hs.test", QuoteShown::Own, Some("third"))
+        .await;
     run.sync(&[deletion("$d:hs.test", "$e3:hs.test")]).await;
-    shows(&run.quote("$a:hs.test"), QuoteShown::Own, Some("second"));
+    run.shows("$a:hs.test", QuoteShown::Own, Some("second"))
+        .await;
     run.stop().await;
 }
 
@@ -536,7 +623,7 @@ async fn an_ignored_sender_is_not_shown() {
     let mut run = Run::start("quotes-ignored", &[reply("$a:hs.test", OLD)]).await;
     run.answers(200, &text(OLD, CAROL, "said"));
     assert!(run.turn("$a:hs.test").await);
-    shows(&run.quote("$a:hs.test"), QuoteShown::Own, Some("said"));
+    run.shows("$a:hs.test", QuoteShown::Own, Some("said")).await;
 
     // What was found is dropped with the change, and found again. The SDK
     // drops the room's messages too, so another reply answers it.
@@ -544,13 +631,12 @@ async fn an_ignored_sender_is_not_shown() {
         ("$b:hs.test", vec![CAROL], QuoteShown::Ignored, None),
         ("$c:hs.test", vec![], QuoteShown::Own, Some("said")),
     ] {
-        run.syncs.push(ignoring(&ignored));
-        run.account.settle().await;
-        run.account.open(TimelineClaims::none()).await;
+        run.ignore(&ignored).await;
         run.sync(&[reply(id, OLD)]).await;
+        run.waits_for_a_turn(id).await;
         run.answers(200, &text(OLD, CAROL, "said"));
         assert!(run.turn(id).await, "it is asked for again");
-        shows(&run.quote(id), shown, said);
+        run.shows(id, shown, said).await;
     }
     run.stop().await;
 }
@@ -586,6 +672,12 @@ async fn a_thread_shows_the_message_too() {
     let quote = quote.quoted.expect("not loaded").number;
     run.answers(200, &text(OLD, CAROL, "said"));
     assert!(run.ask(|done| QuoteCommand::Turn { quote, done }).await);
+    run.account
+        .until(|a| {
+            let quote = quote_in(&a.thread_rows, "$t:hs.test");
+            fits(&quote, QuoteShown::Own, Some("said"))
+        })
+        .await;
     let quote = quote_in(&run.account.thread_rows, "$t:hs.test");
     shows(&quote, QuoteShown::Own, Some("said"));
     run.stop().await;
@@ -603,6 +695,22 @@ async fn found(run: &mut Run) -> Option<FoundReply> {
     });
     let reply = reply.expect("a draft that answers a message is stored");
     find(run, reply).await
+}
+
+/// Asks for it until it is found as a quote that shows this.
+async fn found_as(run: &mut Run, shown: QuoteShown, said: Option<&str>) -> DraftQuote {
+    tokio::time::timeout(STEP, async {
+        loop {
+            if let Some(FoundReply::Quote(quote)) = found(run).await
+                && fits(&quote.preview, shown, said)
+            {
+                return quote;
+            }
+            run.account.settle().await;
+        }
+    })
+    .await
+    .expect("the message is found")
 }
 
 /// Asks where the message is that a stored draft answers as `reply`.
@@ -700,22 +808,14 @@ async fn a_draft_answers_a_message_that_is_not_loaded() {
         })
         .await;
     run.account.settle().await;
-    let _looked_for = found(&mut run).await;
-    run.account.settle().await;
-    let Some(FoundReply::Quote(DraftQuote { row, preview })) = found(&mut run).await else {
-        panic!("the timeline has not loaded the message");
-    };
-    shows(&preview, QuoteShown::Own, Some("kept"));
+    let row = found_as(&mut run, QuoteShown::Own, Some("kept")).await.row;
     answer(&mut run, row).await.expect("the reply is queued");
     let sent = sent(&run).await;
     assert_eq!(sent["m.relates_to"]["m.in_reply_to"]["event_id"], OLD);
     assert_eq!(sent["m.mentions"]["user_ids"], json!([CAROL]));
 
     run.sync(&[deletion("$d:hs.test", OLD)]).await;
-    let Some(FoundReply::Quote(quote)) = found(&mut run).await else {
-        panic!("the timeline has not loaded the message");
-    };
-    shows(&quote.preview, QuoteShown::Deleted, None);
+    found_as(&mut run, QuoteShown::Deleted, None).await;
     assert!(answer(&mut run, row).await.is_err());
     assert_eq!(run.asked().await, 0);
     run.stop().await;
@@ -800,7 +900,8 @@ async fn a_slow_receipt_holds_no_turn_up() {
     let asked = Instant::now();
     assert!(run.turn("$r:hs.test").await);
     assert!(asked.elapsed() < SLOW / 2, "it waited for the receipt");
-    shows(&run.quote("$r:hs.test"), QuoteShown::Own, Some("found"));
+    run.shows("$r:hs.test", QuoteShown::Own, Some("found"))
+        .await;
     run.stop().await;
 }
 
@@ -813,8 +914,7 @@ async fn a_spoiler_stays_hidden() {
     old["content"]["formatted_body"] = json!("it was <span data-mx-spoiler>the butler</span>");
     run.answers(200, &old);
     assert!(run.turn("$a:hs.test").await);
-    let quote = run.quote("$a:hs.test");
-    assert_eq!(quote_name(quote.shown), quote_name(QuoteShown::Own));
+    let quote = run.found("$a:hs.test").await;
     assert!(!matches!(&quote.text, Some(QuoteText::Said(text)) if text.contains("butler")));
     run.stop().await;
 }
@@ -827,13 +927,7 @@ async fn a_return_online_asks_once_more() {
     assert!(run.turn("$a:hs.test").await, "it answers with a failure");
     assert!(!run.turn("$a:hs.test").await);
     run.syncs.push(Value::Null);
-    tokio::time::timeout(STEP, async {
-        while run.quote("$a:hs.test").quoted.expect("not loaded").stage != Stage::NotAsked {
-            run.account.settle().await;
-        }
-    })
-    .await
-    .expect("it may be asked for again");
+    run.waits_for_a_turn("$a:hs.test").await;
     assert_eq!(run.asked().await, 1, "only its turn asks");
     assert!(run.turn("$a:hs.test").await);
     assert!(!run.turn("$a:hs.test").await);
@@ -852,13 +946,12 @@ async fn a_deletion_outlives_a_change_of_ignored_people() {
     run.account
         .command(Command::Quotes(QuoteCommand::Turn { quote, done }));
     run.sync(&[deletion("$d:hs.test", OLD)]).await;
-    run.syncs.push(ignoring(&[DAVE]));
-    run.account.settle().await;
+    run.shows("$a:hs.test", QuoteShown::Deleted, None).await;
+    run.ignore(&[DAVE]).await;
     let answered = tokio::time::timeout(STEP, answer).await.expect("in time");
     assert_eq!(answered, Ok(QuoteAnswer::Answered));
-    run.account.open(TimelineClaims::none()).await;
     run.sync(&[reply("$b:hs.test", OLD)]).await;
-    shows(&run.quote("$b:hs.test"), QuoteShown::Deleted, None);
+    run.shows("$b:hs.test", QuoteShown::Deleted, None).await;
     run.stop().await;
 }
 
@@ -868,8 +961,7 @@ async fn an_own_message_is_shown_as_any_other() {
     let mut run = Run::start("quotes-own", &[reply("$a:hs.test", OLD)]).await;
     run.answers(200, &text(OLD, ME, "mine"));
     assert!(run.turn("$a:hs.test").await);
-    let quote = run.quote("$a:hs.test");
-    assert_eq!(quote_name(quote.shown), "own");
+    let quote = run.found("$a:hs.test").await;
     assert_eq!(quote.sender_name, ME);
     run.stop().await;
 }
@@ -942,9 +1034,11 @@ async fn a_key_that_comes_later_shows_the_text() {
     let sealed = device.seals(text(OLD, CAROL, "sealed")).await;
     run.answers(200, &sealed);
     assert!(run.turn("$a:hs.test").await);
-    shows(&run.quote("$a:hs.test"), QuoteShown::Undecryptable, None);
+    run.shows("$a:hs.test", QuoteShown::Undecryptable, None)
+        .await;
     device.shares(&mut run).await;
-    shows(&run.quote("$a:hs.test"), QuoteShown::Own, Some("sealed"));
+    run.shows("$a:hs.test", QuoteShown::Own, Some("sealed"))
+        .await;
     assert_eq!(run.asked().await, 1);
     run.stop().await;
 }
@@ -967,18 +1061,22 @@ async fn a_key_that_comes_later_shows_the_edit() {
         sealed["unsigned"] = json!({ "m.relations": { "m.replace": replaced } });
         run.answers(200, &sealed);
         assert!(run.turn(id).await);
-        shows(&run.quote(id), QuoteShown::Undecryptable, None);
+        run.shows(id, QuoteShown::Undecryptable, None).await;
     }
     run.sync(&[deletion("$d:hs.test", "$e2:hs.test")]).await;
     device.shares(&mut run).await;
-    shows(&run.quote("$a:hs.test"), QuoteShown::Own, Some("second"));
-    shows(&run.quote("$b:hs.test"), QuoteShown::Own, Some("first"));
+    run.shows("$a:hs.test", QuoteShown::Own, Some("second"))
+        .await;
+    run.shows("$b:hs.test", QuoteShown::Own, Some("first"))
+        .await;
 
     device.turns_over().await;
     let third = device.seals(edit("$e3:hs.test", OLD, 3_000, "third")).await;
     run.sync(&[third]).await;
-    shows(&run.quote("$a:hs.test"), QuoteShown::Own, Some("second"));
+    run.shows("$a:hs.test", QuoteShown::Own, Some("second"))
+        .await;
     device.shares(&mut run).await;
-    shows(&run.quote("$a:hs.test"), QuoteShown::Own, Some("third"));
+    run.shows("$a:hs.test", QuoteShown::Own, Some("third"))
+        .await;
     run.stop().await;
 }
