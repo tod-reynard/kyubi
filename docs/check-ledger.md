@@ -7330,3 +7330,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test gives the draw itself. With a draw of 0 it
   fails as CI did.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, verusfmt check on the spec of several rooms at once, slip
+
+- **Check**: `fmt-check-changed` (verusfmt `--check`), lint, check run
+  51939362120, lint job 160586126761.
+- **Change under test**: `c83f6ba7`, the draft of component 175's
+  specification, pushed for CI's feedback from a container without
+  verusfmt.
+- **What failed**: `several_rooms.rs` not in verusfmt's layout, and no
+  other file.
+- **Cause**: laid out by hand after its neighbours.
+- **Bug**: none.
+- **Follow-up**: `2023ddd2`, CI's diff applied; its lint job passed.
+- **Model**: `claude-opus-5-6`, Claude Code, as the verus-specifier.
