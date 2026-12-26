@@ -1132,7 +1132,8 @@ proptest! {
 
 /// Mock-server tests of the facts the actor reports for an event the push
 /// rules flag (D62). Every identifier is synthetic.
-mod facts {
+pub(crate) mod facts {
+    use std::cell::Cell;
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -1391,6 +1392,53 @@ mod facts {
                 assert!(told.is_none(), "{gone}");
             }
             assert!(next(&mut rx).await.is_none(), "the other one does not");
+        }
+    }
+
+    /// What the inbox alone is told until a quiet while, and "notified" for
+    /// what is not told to it alone.
+    async fn unread(rx: &mut mpsc::UnboundedReceiver<AccountEvent>) -> Vec<(String, bool)> {
+        let mut all = Vec::new();
+        while let Ok(Some(event)) = tokio::time::timeout(Duration::from_secs(1), rx.recv()).await {
+            match event {
+                AccountEvent::Unread(facts) => all.push((facts.body, facts.push_highlight)),
+                AccountEvent::Notification(_) => all.push(("notified".to_owned(), false)),
+                _ => {}
+            }
+        }
+        all
+    }
+
+    /// D434: a mention that waited before the session started and comes
+    /// before its key reaches the inbox once it is decrypted, and notifies
+    /// nobody. Where the room is at "All messages" it is there before, without
+    /// its text.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_mention_that_waited_is_not_lost_for_want_of_its_key() {
+        for (level, before) in [("mentions", vec![]), ("all", vec![(String::new(), false)])] {
+            let server = Server::new().await;
+            let ids = ProfileIds::default();
+            let (states, mut told) = mpsc::unbounded_channel();
+            let states_come = futures_util::stream::poll_fn(move |cx| told.poll_recv(cx));
+            let route = Some(at_level(level));
+            let (client, mut rx) = account(&server, &ids, route, states_come).await;
+            let carol = Carol::new().await;
+            server
+                .sync_room(
+                    &client,
+                    JoinedRoomBuilder::new(room())
+                        .add_state_event(member(OWN, "Me"))
+                        .add_state_event(encryption())
+                        .add_timeline_event(carol.says("$mention:hs.test", true).await),
+                )
+                .await;
+            for state in [ListState::SettingUp, ListState::Running] {
+                states.send(state).expect("the task listens");
+            }
+            assert_eq!(unread(&mut rx).await, before, "{level}");
+            carol.gives_keys(&client).await;
+            let mention = ("$mention:hs.test".to_owned(), true);
+            assert_eq!(unread(&mut rx).await, [mention], "{level}");
         }
     }
 
@@ -1715,9 +1763,24 @@ mod facts {
         assert!(facts.thread.is_some());
     }
 
+    thread_local! {
+        /// Where the next account made on this thread hears that older
+        /// messages of a room are wanted.
+        static FURTHER: Cell<Option<mpsc::UnboundedReceiver<kyubi_matrix::account::rows::RoomKey>>> =
+            const { Cell::new(None) };
+    }
+
+    /// Has the next account made on this thread, which is the test's own,
+    /// take what the user asks for from `further`.
+    pub(crate) fn ask_next_account_through(
+        further: mpsc::UnboundedReceiver<kyubi_matrix::account::rows::RoomKey>,
+    ) {
+        FURTHER.set(Some(further));
+    }
+
     /// [`account`], for a session that started at `started`, with the
     /// threads module's answers in `threads`.
-    async fn account_from(
+    pub(crate) async fn account_from(
         server: &MatrixMockServer,
         ids: &ProfileIds,
         route: Option<RoomSettingsLookups>,
@@ -1740,6 +1803,9 @@ mod facts {
     ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
         let client = server.client_builder().build().await;
         let (events, rx) = mpsc::unbounded_channel();
+        let further = FURTHER
+            .take()
+            .unwrap_or_else(|| mpsc::unbounded_channel().1);
         let acct = AcctId::new_random();
         let task = watch_from(
             Watch {
@@ -1754,6 +1820,8 @@ mod facts {
                 threading: Threading::On {
                     subscriptions: false,
                 },
+                quiet: None,
+                further,
                 events,
             },
             states,

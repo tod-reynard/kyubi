@@ -86,7 +86,8 @@ broadcast's message in its room's send queue (component 91) is
 `exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
 Key badges (component 154) are in `keys`, in its `badges` module. The
 message a reply answers (component 139) is `replied`'s. Vim keys
-(component 123) are `vim`'s. Beyond the two crates,
+(component 123) are `vim`'s. Long messages (component 135) are
+`long_message`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -246,7 +247,7 @@ From
   (image packs), `PA-` (the palette's order), `AE-` (editing an
   account), `RX-` (reactions of one meaning; `RG-` is the registry's),
   `TB-` (the taskbar's icon). The ranges are in the
-  [summary table](../verification.md#summary).
+  [summary table](../verification.md#summary). `LM-` is long messages.
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -257,6 +258,7 @@ From
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
 - **`MX-`** is the prefix of what a file gives away (component 125).
+- **`AF-`** is the prefix of what an address says (component 167).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
   is among those that need two statements each.
@@ -1792,7 +1794,10 @@ Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
 when the homeserver is asked for it, and RP-9, what a quote may show.
 Component 124 (text files) is on it too: TF-5 to TF-9, what is fetched
 without a click, and TF-12, which characters cannot hide. So is
-component 123 (Vim keys): VI-17, what reaches the clipboard.
+component 123 (Vim keys): VI-17, what reaches the clipboard. Component
+135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
+text goes, and that a file which would show what a spoiler hides is
+never sent unasked; and of LM-12 that such a text gives no caption.
 
 ### Checking a spec by mutating it
 
