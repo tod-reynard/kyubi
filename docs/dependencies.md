@@ -909,7 +909,7 @@ or `kyubi-socks` ([kyubi-core](#kyubi-core)).
 | `mockall` | `0.15.0` | 2026-06-28 | MIT OR Apache-2.0 | 1.77.0 | dev, **candidate only**: only where the call expectations are themselves the assertion. Hand-written fakes behind kyubi-owned traits come first ([testing-and-automation.md](testing-and-automation.md)) | none (its one feature, `nightly`, stays off) | API, read 2026-11-29. No design names a use yet |
 | `matrix-sdk`, feature `testing` | `0.20.1` | 2026-12-17 | Apache-2.0 | 1.96 | dev: `kyubi-matrix` (`MatrixMockServer`), and since 2026-12-13 `kyubi-ui` (the custom-event T0 test) | `testing` = `matrix-sdk-base/testing`, `matrix-sdk-sqlite?/testing`, `matrix-sdk-indexeddb?/testing`, `wiremock`, `matrix-sdk-test`, `strass`, `dep:regex` | API |
 | `matrix-sdk-test` | `0.20.1`, through `testing` | 2026-12-17 | Apache-2.0 | 1.96 | dev: `kyubi-matrix`, and since 2026-12-13 `kyubi-ui` (the custom-event T0 test); sync-response builders, `EventFactory`, `async_test` | none | API; matrix-sdk 0.20.1 requires `^0.20.1` |
-| `wiremock` | `0.6.5`, through `testing` | 2025-08-24 | MIT/Apache-2.0 | not declared | dev: the mock server under `MatrixMockServer`, re-exported as `matrix_sdk::test_utils::wiremock` for endpoints it lacks | none | API; matrix-sdk requires `^0.6.5` |
+| `wiremock` | `0.6.5`, through `testing` | 2025-08-24 | MIT/Apache-2.0 | not declared | dev: the mock server under `MatrixMockServer`, re-exported as `matrix_sdk::test_utils::wiremock` for endpoints it lacks | none | API; matrix-sdk requires `^0.6.5`; since 2026-12-26 the copy in [crates/wiremock](../crates/wiremock/README.md), whose drop cannot hang a test (D337) |
 | `libfuzzer-sys` | `0.4.13` | 2026-06-04 | (MIT OR Apache-2.0) AND NCSA | not declared | the `fuzz/` crate only (since 2026-12-06, pinned `=0.4.13` in `fuzz/Cargo.toml`, with `html5ever` `=0.39.0` beside it for the `formatted_body` target, since 2026-12-12 `serde`, `serde_json` and `jsonschema` as the root workspace declares them, for the `helper_stdout` and settings targets, and since 2026-12-21 `comrak` `=1.4.0` and `thiserror` for `composer_markdown`) | default | API |
 
 Notes:
@@ -1382,10 +1382,11 @@ The replacement candidates and the audits this calls for are TODO items
   version in the tables above. For 0.x crates (`matrix-sdk 0.20`,
   `arti-client 0.49`, `ruma 0.18`), a caret already excludes the next
   minor, which is where those crates put breaking changes.
-- `[patch.crates-io]` and git dependencies are not used. A patch needs a
-  decision record that names the reason and the exit condition. Zed's
-  own `[patch.crates-io]` entries (for example `async-task`) do not
-  reach kyubi, which consumes published crates
+- Git dependencies are not used, and `[patch.crates-io]` has two
+  entries: `libsqlite3-sys` (D630) and, for the tests alone, `wiremock`
+  (D337). A patch needs a decision record that names the reason and the
+  exit condition. Zed's own `[patch.crates-io]` entries (for example
+  `async-task`) do not reach kyubi, which consumes published crates
   ([research/gpui.md](research/gpui.md#15-pitfalls), R).
 
 ### cargo-deny
