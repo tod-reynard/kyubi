@@ -67365,3 +67365,105 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `spec_number` of a text that is no number makes Verus warn of an
   integer out of range in `lemma_dl2_numbers_in_values`; it is asked for
   behind `spec_all_digits` only.
+
+### 2026-12-26, Deleting many messages, verified
+
+- **Component and properties**:
+  [176. Deleting many messages](verification.md#176-deleting-many-messages),
+  DL-1 to DL-9, in `kyubi-core::sweep`, against the spec frozen in
+  `c4e8251ac`. Proved: all nine, that is the whole contracts of
+  `span_ms`, `range`, `Sweep::begin`, `Sweep::look`, `Sweep::over` and
+  `delete_step`, whose bodies were stubs. The lemmas were proved before.
+  Not proved: none. The entry of the specification is
+  ["Deleting many messages, not verified"](#2026-12-26-deleting-many-messages-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that writes the shell (Claude Code harness, a cloud
+    container, Verus run there), at a reasoning-effort setting of 8. The
+    agent definition names Opus 5.5 at `high`. No switch of model; no
+    subagent was started; no escalation to the specifier.
+
+- **Size**: `sweep.rs` has 1,664 lines without blank and comment lines,
+  against 1,400 as frozen. The bodies of the ten exec functions with a
+  proof of their own, four of them private and new (`unit_at`, `digit`,
+  `number_at`, `last_count`), hold 125 lines of code and 77 of
+  invariants, `proof` blocks and ghost variables, a ratio of 0.6,
+  counted by a script outside the tree. New besides are their contracts,
+  two private lemmas (`lemma_number_grows`, `lemma_too_long`) and one
+  private specification function (`spec_in_span`).
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  runs until the module verified:
+  - run 1: 53 verified, 2 errors. One was the stub of `span_ms`. The
+    other was `delete_step`, which refused `Gone` before it called
+    `deletion`, so that nothing was known there of ME-8's closed
+    `spec_deletion`. It calls it first now.
+  - run 2: 55 verified, 1 error, the stub of `span_ms`. Committed so.
+  - run 3: no verification, an `Option<int>` where an `Option<nat>` was
+    meant in the invariant of `span_ms`.
+  - run 4: 57 verified, 1 error: that a first number too large for 64
+    bits makes the span none was missing, a product the solver does not
+    find by itself. It is `lemma_too_long`.
+  - run 5: 60 verified, 0 errors.
+  - A scripted trim took 29 hints out alone. Eight could go. With all
+    eight out `last_count` failed, and one went back into it.
+  - Clippy refused a digit test (`manual_is_ascii_check`), now `digit`,
+    and rustdoc a link that an import had made redundant.
+
+  The final version:
+  - The module, focused in the crate: 61 verified, 0 errors, in 2 min 42
+    s, nearly all of it the building of the crate.
+  - With `--no-cheating`, in a harness outside the tree of the module
+    and `message_edit`: 95 verified, 0 errors, in 14 s. The largest
+    function is `span_ms`, 2.9 million rlimit units. The module holds
+    with each of eight solver seeds.
+  - `cargo clippy -p kyubi-core --all-targets --all-features` and
+    rustdoc with warnings denied, and verusfmt 0.7.4, passed.
+    `scripts/verus-api-check.py`: 0 findings in 886 files.
+  - The gate on the whole crate was not run by the prover: the session
+    that started it runs it before landing.
+
+- **Exec bugs a failed proof exposed**: none; no failed run was about a
+  wrong answer.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above. A crate outside the
+  tree, not committed, ran 23 texts through `span_ms`, the longest spans
+  that 64 bits hold and the first that they do not among them, nine
+  cases of `range`, two short runs of a sweep, one of them ended by 200
+  old events, and three deletions on the plain build, and they passed.
+  It is the prover's own and no second check.
+
+- **Human help**: none.
+
+- **Unsupported features met**: vstd does not specify
+  `u8::is_ascii_digit`, which clippy asks for; `digit` stands in.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above; the audit (D89) read the
+  frozen commit while the proof was written, and had not reported. The
+  prover changed no specification function, `requires`, `ensures` or
+  lemma statement, and found none false or unprovable.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 176 lists under *Not proved*.
+
+- **Notes**: `span_ms` makes one pass over the pairs. Its invariant is
+  that the whole text's `spec_pairs` is what was read so far and that of
+  the rest, so each exit follows from one unfolding. It stops at the
+  first number, product or sum that a `u64` does not hold: the rest can
+  only be no span or add to it. `number_at` reads the digits for
+  `--past` and `--last` alike.

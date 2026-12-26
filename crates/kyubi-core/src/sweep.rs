@@ -24,7 +24,7 @@ use vstd::utf8::encode_utf8;
 
 #[cfg(verus_only)]
 use crate::message_edit::spec_deletion;
-use crate::message_edit::{Deletion, Standing, deletion};
+use crate::message_edit::{self, Deletion, Standing};
 
 verus! {
 
@@ -511,8 +511,95 @@ pub fn span_ms(text: &str) -> (span: Option<u64>)
                     || bytes[i] == b'd' || bytes[i] == b'h' || bytes[i] == b'm' || bytes[i] == b's')
         },
 {
-    let _ = text;
-    None
+    let bytes = text.as_bytes();
+    let mut at: usize = 0;
+    let mut next: u8 = 0;
+    let mut total: u64 = 0;
+    proof {
+        assert(bytes@.skip(0) =~= bytes@);
+    }
+    while at < bytes.len()
+        invariant
+            bytes@ == encode_utf8(text@),
+            at <= bytes@.len(),
+            spec_pairs(bytes@, 0) == match spec_pairs(bytes@.skip(at as int), next as int) {
+                Some(rest) => Some((total + rest) as nat),
+                None => None,
+            },
+            total % 1_000 == 0,
+            at == 0 ==> total == 0,
+            at > 0 ==> at >= 2 && spec_digit(bytes@[0]) && !spec_digit(bytes@[at - 1]),
+            forall|i: int| 0 <= i < at ==> spec_in_span(#[trigger] bytes@[i]),
+        decreases bytes@.len() - at,
+    {
+        let ghost rest = bytes@.skip(at as int);
+        proof {
+            if spec_number(rest.take(spec_digits(rest) as int)) > u64::MAX {
+                lemma_too_long(rest, next as int);
+            }
+        }
+        let (number, end) = number_at(bytes, at)?;
+        if end == at || end == bytes.len() {
+            return None;
+        }
+        let (unit, ms) = unit_at(bytes[end])?;
+        if unit < next {
+            return None;
+        }
+        proof {
+            let count = end - at;
+            assert(rest.skip(count + 1) =~= bytes@.skip(end + 1));
+            lemma_counted_digits(rest);
+            assert forall|i: int| at <= i < end implies spec_digit(#[trigger] bytes@[i]) by {
+                assert(rest.take(count)[i - at] == bytes@[i]);
+            }
+        }
+        total = number.checked_mul(ms)?.checked_add(total)?;
+        at = end + 1;
+        next = unit + 1;
+    }
+    if total == 0 {
+        None
+    } else {
+        Some(total)
+    }
+}
+
+/// Whether a byte may stand in a span: a digit or a unit (DL-1).
+spec fn spec_in_span(byte: u8) -> bool {
+    spec_digit(byte) || spec_unit(byte) is Some
+}
+
+/// The place of a unit among the five and its milliseconds (DL-1).
+fn unit_at(byte: u8) -> (unit: Option<(u8, u64)>)
+    ensures
+        unit is Some <==> spec_unit(byte) is Some,
+        unit matches Some((unit, ms)) ==> {
+            &&& spec_unit(byte) == Some((unit as int, ms as nat))
+            &&& ms % 1_000 == 0
+            &&& !spec_digit(byte)
+        },
+{
+    match byte {
+        b'w' => Some((0, 604_800_000)),
+        b'd' => Some((1, 86_400_000)),
+        b'h' => Some((2, 3_600_000)),
+        b'm' => Some((3, 60_000)),
+        b's' => Some((4, 1_000)),
+        _ => None,
+    }
+}
+
+/// Whether a byte is a decimal digit of ASCII (DL-1).
+#[expect(
+    clippy::manual_range_contains,
+    reason = "the comparisons are the spec function's range, written as it writes it"
+)]
+fn digit(byte: u8) -> (digit: bool)
+    ensures
+        digit == spec_digit(byte),
+{
+    b'0' <= byte && byte <= b'9'
 }
 
 /// Reads the digits from a place of a text on (DL-1, DL-2): the number they
@@ -540,7 +627,7 @@ fn number_at(text: &[u8], from: usize) -> (read: Option<(u64, usize)>)
         lemma_counted_digits(rest);
         assert(rest.skip(0) =~= rest);
     }
-    while at < text.len() && matches!(text[at], b'0'..=b'9')
+    while at < text.len() && digit(text[at])
         invariant
             from <= at <= text@.len(),
             rest == text@.skip(from as int),
@@ -575,8 +662,6 @@ fn last_count(text: &str) -> (count: Option<u64>)
     proof {
         let nothing = Seq::<u8>::empty();
         assert(bytes@.skip(0) =~= bytes@);
-        assert(bytes@.take(bytes@.len() as int) =~= bytes@);
-        assert(bytes@ + nothing =~= bytes@);
         lemma_counted_digits(bytes@);
         if spec_all_digits(bytes@) {
             lemma_digits_lead(bytes@, nothing);
@@ -789,7 +874,6 @@ impl Sweep {
     {
         proof {
             use_type_invariant(self);
-            use_type_invariant(self.range);
         }
         matches!(self.left, Some(0)) || self.old >= OLD_IN_A_ROW
     }
@@ -897,7 +981,13 @@ pub fn delete_step(
         step matches DeleteStep::Do(permit) ==> permit@ == at && permit.issued_under() == (
         DeleteFacts { own, deletable, may_redact_own, may_redact_others, agreed, yes }),
 {
-    match deletion(own, deletable, Standing::Held, may_redact_own, may_redact_others) {
+    match message_edit::deletion(
+        own,
+        deletable,
+        Standing::Held,
+        may_redact_own,
+        may_redact_others,
+    ) {
         Deletion::Redact => if agreed || yes {
             let ghost facts = DeleteFacts {
                 own,
@@ -1115,6 +1205,24 @@ proof fn lemma_number_grows(digits: Seq<u8>, n: int)
     } else {
         lemma_number_grows(digits.drop_last(), n);
         assert(digits.drop_last().take(n) =~= digits.take(n));
+    }
+}
+
+/// DL-1. A text whose first number is too large for 64 bits is no span, or a
+/// longer one than they hold.
+proof fn lemma_too_long(text: Seq<u8>, from: int)
+    requires
+        spec_number(text.take(spec_digits(text) as int)) > u64::MAX,
+    ensures
+        spec_pairs(text, from) matches Some(ms) ==> ms > u64::MAX,
+{
+    if spec_pairs(text, from) is Some && text.len() > 0 {
+        let number = spec_number(text.take(spec_digits(text) as int));
+        let ms = (spec_unit(text[spec_digits(text) as int])->0).1;
+        assert(number * ms >= number) by (nonlinear_arith)
+            requires
+                ms >= 1,
+        ;
     }
 }
 

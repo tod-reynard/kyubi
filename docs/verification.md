@@ -285,7 +285,7 @@ attempt, successful or not, is recorded in
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 164 | How a sum is spelled | `kyubi-core::sums` | SU-1 to SU-7 | Before the calculator reads a sum, a comma between two digits separates thousands in strict groups of three or refuses the text; the edits written into it are exactly the `in` that are the inch and the `fl oz`, in order, and nothing else changes; the last separator with something before it splits an amount from its target; and no offset cuts a character ([D464, D465](architecture.md#decision-records)); specified and proved 2026-12-25 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
-| 176 | Deleting many messages | `kyubi-core::sweep` | DL-1 to DL-9 | How far back `/delete` goes is one of a span, a number and everything, and leaving all three out is refused, never read as everything; of what a room holds only a message or an edit of somebody named is deleted, never a setting of the room, what is deleted already or what was sent before the span; `--last` takes exactly the newest messages that count, and a larger number takes the same ones first; a run ends once it has them or after 200 events in a row older than the span, and `--all` never by itself; and one message is deleted only by the right that fits its sender, with the user's agreement or `--yes`, under a permit that names its place in the list ([D467, D468](architecture.md#decision-records)); specified 2026-12-26, not proved yet |
+| 176 | Deleting many messages | `kyubi-core::sweep` | DL-1 to DL-9 | How far back `/delete` goes is one of a span, a number and everything, and leaving all three out is refused, never read as everything; of what a room holds only a message or an edit of somebody named is deleted, never a setting of the room, what is deleted already or what was sent before the span; `--last` takes exactly the newest messages that count, and a larger number takes the same ones first; a run ends once it has them or after 200 events in a row older than the span, and `--all` never by itself; and one message is deleted only by the right that fits its sender, with the user's agreement or `--yes`, under a permit that names its place in the list ([D467, D468](architecture.md#decision-records)); specified and proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -40638,8 +40638,11 @@ is [component 114](#114-the-command-language)'s, and how the task goes
 on is [component 138](#138-background-tasks)'s.
 
 **Status.** Specified and frozen on 2026-12-26 (ledger entry "Deleting
-many messages, not verified"). Not proved, and not audited yet (D89). It
-decides what is deleted for good, so it is on the
+many messages, not verified"). Proved the same day, DL-1 to DL-9, with
+no assumption and no change to the spec (ledger entry "Deleting many
+messages, verified"). Its audit (D89) was still going on then, its
+mutants have not run (D84) and its property test is not written (D77).
+It decides what is deleted for good, so it is on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
 *Sketch (as frozen; each function also has the clauses below):*
@@ -40784,10 +40787,10 @@ pub fn delete_step(at: usize, own: bool, deletable: bool, may_redact_own: bool,
 - DL-9. Totality. No function has a precondition, and none panics or
   overflows, whatever the text, the times and the number of events.
 
-Each contract determines its answer. Each stub of the frozen spec fails
-its own: no text is a span, every range is missing, a sweep is begun
-with nothing left to take, never over and skips everything, and every
-message is gone.
+Each contract determines its answer. Each stub of the frozen spec failed
+its own: no text was a span, every range was missing, a sweep was begun
+with nothing left to take, never over and skipped everything, and every
+message was gone.
 
 **Readings chosen**, where D467 and D468 are silent:
 
