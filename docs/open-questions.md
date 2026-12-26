@@ -6065,6 +6065,11 @@ document in brackets at the end of an entry is the one that raised it.
   itself is built (`kyubi_matrix::account::device::rename`, after the
   account manager's dialog), but there is still no OAuth login and no
   MAS in the harness to measure against.
+  *Read in MAS's source, 2026-12-26, not measured:* MAS gives Synapse a
+  device's name when the device logs in and when it is renamed on MAS's
+  own page, and at no other time, so a rename or a removal
+  ([D545](architecture.md#decision-records)) should stick, while MAS's
+  page goes on showing the name it has.
 
 - **Q13. Erased `vstd` on stable.** Does `kyubi-core` build with plain
   `cargo build` on the pinned toolchain, with ghost code erased, and do

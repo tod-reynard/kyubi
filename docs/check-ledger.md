@@ -7929,6 +7929,33 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: fixed in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, the tests of the list of devices, stale test
+
+- **Check**: the tests of `kyubi-matrix`, in a cloud container.
+- **Change under test**: a device's blank name is told from none in the
+  list (D545), before landing.
+- **What failed**: 1 of 759 beside the one that needs IPv6:
+  `a_changed_connection_takes_the_place_of_the_old_one` expects a name
+  of one space to be listed as none.
+- **Cause**: the test held the old rule. The change ran only the tests
+  of the window at first.
+- **Bug**: none.
+- **Follow-up**: the test expects the new rule, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, clippy on the proof of a device name's removal, lint
+
+- **Check**: `cargo clippy -p kyubi-core`, in a cloud container.
+- **Change under test**: the bodies and proofs of DN-18 to DN-21.
+- **What failed**: five warnings: three on the first bodies, and two
+  arguments taken by value that are not used up.
+- **Cause**: Verus accepts what clippy does not. The arguments are taken
+  by value on purpose, so that no answer is given twice.
+- **Bug**: none.
+- **Follow-up**: three mended, two expected with the reason, before the
+  proof was committed (the verification ledger has them too).
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
 ### 2026-12-26, `an_unused_account_pauses_by_itself` missed the last second, wrong check
 
 - **Check**: `kyubi-ui`'s unit tests with 50 rounds each, in the landing

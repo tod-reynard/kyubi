@@ -316,7 +316,14 @@ pub fn name_found(name: Option<&str>) -> (found: NameFound)
         found is Empty <==> (name matches Some(text) && text@.len() == 0),
         found is Named <==> (name matches Some(text) && text@.len() > 0),
 {
-    NameFound::Named
+    match name {
+        None => NameFound::Absent,
+        Some(text) => if text.is_empty() {
+            NameFound::Empty
+        } else {
+            NameFound::Named
+        },
+    }
 }
 
 /// DN-20. How a request ended. `status` is the HTTP status of the homeserver's
@@ -330,18 +337,32 @@ pub fn request_end(status: Option<u16>) -> (end: RequestEnd)
         status matches Some(code) ==> (end is Answered <==> code / 100 == 2 || code / 100 == 4 && !(
         code == 408 || code == 429)),
 {
-    RequestEnd::Unanswered
+    match status {
+        None | Some(408 | 429) => RequestEnd::Unanswered,
+        Some(code) => match code / 100 {
+            2 | 4 => RequestEnd::Answered,
+            _ => RequestEnd::Unanswered,
+        },
+    }
 }
 
 /// DN-19. Decides whether `actor` takes its device's name away, as the user
 /// answered in the dialog of the ask's account: exactly when that is the same
 /// account. The ask is used up. No precondition, no panic.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the ask is spent, so that one answer of the user gives one permit"
+)]
 pub fn removal_permit(ask: RemovalAsk, actor: AcctId) -> (answer: Option<RemovalPermit>)
     ensures
         answer is Some <==> ask.spec_acct() == actor,
         answer matches Some(permit) ==> permit.spec_acct() == actor,
 {
-    None
+    if ask.acct.same(actor) {
+        Some(RemovalPermit { _acct: Ghost(actor) })
+    } else {
+        None
+    }
 }
 
 impl RemovalPermit {
@@ -351,12 +372,16 @@ impl RemovalPermit {
     }
 
     /// DN-20. Begins the removal, with a read. The permit is used up.
+    #[expect(
+        clippy::unused_self,
+        reason = "the permit is spent, so that one permit begins one removal"
+    )]
     pub fn begin(self) -> (step: RemovalStep)
         ensures
             step is Read,
             step@ is FirstRead,
     {
-        RemovalStep::End(RemovalOutcome::Unknown)
+        RemovalStep::Read(RemovalRead { place: Place::First })
     }
 }
 
@@ -404,7 +429,24 @@ impl RemovalRead {
             next == RemovalStep::End(RemovalOutcome::Unknown) <==> !(self@ is FirstRead)
                 && found is None,
     {
-        RemovalStep::End(RemovalOutcome::Unknown)
+        let first = matches!(self.place, Place::First);
+        match found {
+            None if first => RemovalStep::End(RemovalOutcome::NotSent),
+            None => RemovalStep::End(RemovalOutcome::Unknown),
+            Some(NameFound::Absent) => RemovalStep::End(RemovalOutcome::NoName { already: first }),
+            Some(NameFound::Empty) => RemovalStep::End(
+                RemovalOutcome::EmptyName { already: first },
+            ),
+            Some(NameFound::Named) => match self.place {
+                Place::First => RemovalStep::Send(RemovalRequest { empty: false }),
+                Place::Second(RequestEnd::Answered) => RemovalStep::Send(
+                    RemovalRequest { empty: true },
+                ),
+                Place::Second(RequestEnd::Unanswered) | Place::Last => RemovalStep::End(
+                    RemovalOutcome::StillNamed,
+                ),
+            },
+        }
     }
 }
 
@@ -417,7 +459,14 @@ impl RemovalRequest {
             name is Some <==> self@ is SendEmpty,
             name matches Some(text) ==> text@.len() == 0,
     {
-        None
+        if self.empty {
+            proof {
+                reveal_strlit("");
+            }
+            Some("")
+        } else {
+            None
+        }
     }
 
     /// DN-20. The request is over, and `end` is what [`request_end`] says of
@@ -433,7 +482,12 @@ impl RemovalRequest {
             next@ matches RemovalModel::SecondRead { end: kept } ==> kept == end,
             next@ is LastRead <==> self@ is SendEmpty,
     {
-        RemovalStep::End(RemovalOutcome::Unknown)
+        let place = if self.empty {
+            Place::Last
+        } else {
+            Place::Second(end)
+        };
+        RemovalStep::Read(RemovalRead { place })
     }
 }
 
@@ -446,7 +500,7 @@ impl RemovalOutcome {
             gone == spec_name_gone(self),
             !gone <==> self is StillNamed || self is NotSent || self is Unknown,
     {
-        false
+        matches!(self, RemovalOutcome::NoName { .. } | RemovalOutcome::EmptyName { .. })
     }
 }
 
@@ -463,6 +517,7 @@ pub proof fn lemma_dn20_what_counts_as_a_name(name: Seq<char>)
         spec_name_found(Some(seq!['a'])) is Named,
         spec_blank(name) && name != Seq::<char>::empty() ==> spec_name_found(Some(name)) is Named,
 {
+    assert(name.len() == 0 ==> name =~= Seq::<char>::empty());
 }
 
 /// DN-20. What counts as an answer, in values. Done or refused is one; no
@@ -493,6 +548,37 @@ pub proof fn lemma_dn20_what_counts_as_an_answer()
         spec_request_end(Some(399)) is Unanswered,
         spec_request_end(Some(0)) is Unanswered,
 {
+}
+
+/// The steps of a removal written out, by what its reads found and how its
+/// first request ended.
+proof fn lemma_the_steps_written_out(reads: Seq<Option<NameFound>>, ends: Seq<RequestEnd>)
+    requires
+        reads.len() == 3,
+        ends.len() == 2,
+    ensures
+        ({
+            let named = Some(NameFound::Named);
+            let first = RemovalModel::FirstRead;
+            let second = RemovalModel::SecondRead { end: ends[0] };
+            let last = RemovalModel::LastRead;
+            spec_removal(reads, ends) == if reads[0] != named {
+                seq![first, spec_after_read(first, reads[0])]
+            } else if !(ends[0] is Answered && reads[1] == named) {
+                seq![first, RemovalModel::SendNoName, second, spec_after_read(second, reads[1])]
+            } else {
+                seq![
+                    first,
+                    RemovalModel::SendNoName,
+                    second,
+                    RemovalModel::SendEmpty,
+                    last,
+                    spec_after_read(last, reads[2]),
+                ]
+            }
+        }),
+{
+    reveal_with_fuel(spec_steps_from, 6);
 }
 
 /// DN-20. Everything a removal does, by place, whatever its three reads give
@@ -538,6 +624,8 @@ pub proof fn lemma_dn20_what_a_removal_sends(
             &&& spec_removal(reads, seq![ends[0], other]) == steps
         }),
 {
+    lemma_the_steps_written_out(reads, ends);
+    lemma_the_steps_written_out(reads, seq![ends[0], other]);
 }
 
 /// DN-21. What is said at the end, by what the reads gave and how the first
@@ -577,6 +665,7 @@ pub proof fn lemma_dn21_what_a_removal_says(
             &&& outcome is Unknown <==> first == named && second is None || both && third is None
         }),
 {
+    lemma_the_steps_written_out(seq![first, second, third], seq![end, last]);
 }
 
 /// DN-21. The end claims no more than the last read showed, however the
@@ -616,6 +705,7 @@ pub proof fn lemma_dn21_no_more_than_the_last_read(
             &&& outcome is Unknown || outcome is StillNamed ==> sent
         }),
 {
+    lemma_the_steps_written_out(reads, ends);
 }
 
 } // verus!

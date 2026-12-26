@@ -8766,6 +8766,42 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the limit of 30 s that `stage.rs`
   has.
 
+### B548. 2026-12-26, a device's name cannot be cleared, and the refusal does not say what to do
+
+- **Found by**: the owner, using the app.
+- **Where**: `kyubi-matrix`'s `account::device::rename_step` and the
+  account manager's rename dialog, unverified shell.
+- **What goes wrong**: "Rename" with nothing in the field answers
+  "Device not renamed: the name is empty". The rule behind it (D23) is
+  about names kyubi would send by itself; the user is given no way to do
+  what they asked for, nor told of one.
+- **Since**: 2026-12-07, the first version of the dialog.
+- **Would have caught it first**: a walk through each refusal with the
+  question "what does the user do next?", as
+  [D200](architecture.md#decision-records) asks of a UI change.
+- **Regression test**: `a_devices_name_is_taken_away_after_a_question`
+  in `kyubi-ui` and `a_name_is_taken_away_as_far_as_the_server_can` in
+  `kyubi-matrix`.
+- **Fixed by**: this entry's commit
+  ([D545](architecture.md#decision-records)).
+
+### B549. 2026-12-26, the end of a rename asks another account's homeserver for its devices
+
+- **Found by**: the `shell-reviewer`, before the landing of D545.
+- **Where**: `kyubi-ui`'s `workspace::account_manager::renamed`,
+  unverified shell.
+- **What goes wrong**: a rename is sent for one account, its dialog
+  closed, and another account's devices are opened in the same panel.
+  When the rename is over the panel asks for the list it shows, which is
+  the other account's. That homeserver gets a request right after the
+  first one's last, which ties the two accounts in time (D11).
+- **Since**: 2026-12-23, the list of devices (D543).
+- **Would have caught it first**: a random run of the window's steps
+  over two accounts that counts each account's commands: an answer for
+  one gives the other none.
+- **Regression test**: `a_rename_asks_no_other_account_for_its_list`.
+- **Fixed by**: this entry's commit.
+
 ### B550. 2026-12-23, the palette lists commands that have nothing to do with what is typed, before the one meant
 
 - **Found by**: the owner, using the app: `logs` listed "Open accounts"
@@ -12098,3 +12134,21 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `a_field_that_does_not_fit_hides_nothing`.
 - **Fixed by**: this entry's commit: a field of the wrong kind counts as
   missing.
+
+### B1140. 2026-12-26, a name typed after a removal was asked for can be wiped by it
+
+- **Found by**: the `shell-reviewer`, before the landing of D545; it
+  never reached `master`.
+- **Where**: `kyubi-matrix`'s `account::actor`, unverified shell.
+- **What goes wrong**: renames and removals each ran as a task that took
+  a lock when it began. Of two tasks begun one after the other tokio
+  often runs the second first, so a rename could overtake the removal
+  asked for before it, whose empty name then replaced the new one.
+- **Since**: the first version of the removal, the same day.
+- **Would have caught it first**: a random run of commands on an actor
+  with several threads, sent without waiting, whose requests must come
+  in the order of the commands.
+- **Regression test**: `a_name_typed_after_a_removal_stays`, which fails
+  in its first round without the fix.
+- **Fixed by**: this entry's commit: each command gets its turn where
+  the actor takes it (`device::Turns`).

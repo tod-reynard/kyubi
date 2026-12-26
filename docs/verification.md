@@ -186,7 +186,7 @@ attempt, successful or not, is recorded in
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-27 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)); a security-ordered setting that could not be read in a layer, or in a lost base profile, never resolves to a less safe value than it would have, whatever was lost (SR-23, SR-24, [D147](architecture.md#decision-records), proved 2026-12-22); no layer of another scope than `profile` and `space` has a depth, so no policy file outranks the derived values (SR-25, specified and proved 2026-12-22); a block that asks for the operating system alone sets what plain values may, and one with a condition of a room or a panel still only what a room may (SR-2, SR-14, SR-18, [D530](architecture.md#decision-records), amended and proved 2026-12-23); an edit goes to the section's block for this system where that block sets the setting, and so takes effect (SR-27, D530, specified and proved 2026-12-23) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-45 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up at its first sight in a run whose own answer is known, if it lacks a key, and never again, and a sight whose answer is not known decides nothing (KS-30, specified again on 2026-12-19); an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays, or is recorded, exactly while a permit would still be issued to its decrypter and the requester's own client is known to lack the row's key; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption, its own refusal and an answer not known since a key came come first, so a row the account refuses for sender trust is never shown from the pool (KS-33, specified again on 2026-12-19); when an account receives keys its own client is asked again about exactly its own rows of those sessions it does not show, and those whose answer is not known (KS-43, specified on 2026-12-19); an answer of the account's own client read before a key came is never kept, and no candidate is asked for a row before an answer read after it was taken (KS-44, specified on 2026-12-19); the account's own client is read again only while the pool is on for its profile, another account of that profile is registered and its room-key stream is live (KS-45, specified on 2026-12-19); the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell asks it since 2026-12-22, [D391](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
-| 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-21 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)); a typed name is sent only with the core's permit: never an empty name, a name of white space alone or one of more than 64 bytes, and a flagged name only when the user confirmed that very name (DN-9 to DN-17, proved on 2026-12-12 and 2026-12-22; `kyubi-matrix`'s `typed_name::` tests them, by neither Verus role); and a name is taken away only when the user confirmed the question about it, by a rename without a name first and the empty name only where a name still stands ([D545](architecture.md#decision-records), DN-18 to DN-21, specified on 2026-12-26 and not proved yet) |
+| 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-21 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)); a typed name is sent only with the core's permit: never an empty name, a name of white space alone or one of more than 64 bytes, and a flagged name only when the user confirmed that very name (DN-9 to DN-17, proved on 2026-12-12 and 2026-12-22; `kyubi-matrix`'s `typed_name::` tests them, by neither Verus role); and a name is taken away only when the user confirmed the question about it, by a rename without a name first and the empty name only where a name still stands ([D545](architecture.md#decision-records), DN-18 to DN-21, specified and proved on 2026-12-26) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-13 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)); a value is said to hold a secret exactly when a secret starts anywhere in it, whatever span it lies in (LR-13, [D155](architecture.md#decision-records); specified and proved 2026-12-21) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-12 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-17 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)); a room no panel of its account shows is dropped, with its watch, its hooks and its timeline (GT-14, specified and proved 2026-12-14); a status word a module's service reported counts only while the module's account-level resolution is active (GT-15, specified and proved 2026-12-15); a space browser installs an action only under its module's active account-level resolution (GT-16, specified and proved 2026-12-15); an actor's answer for a room is kept only while the account watches the room (GT-17, specified and proved 2026-12-15) |
@@ -7474,12 +7474,11 @@ proved the component and wait for the owner's review by hand
 ([TODO.md](../TODO.md)); the copy to review is
 `crates/kyubi-matrix/tests/golden/device-name-words.txt`, which a test
 holds the code's tables to. DN-9 to DN-13, whether a typed name is sent
-at all, are specified and proved since 2026-12-12 and not asked yet ("A
-typed name: whether it is sent", below). DN-14 to DN-16, the rename
-dialog's stage, were specified and proved on 2026-12-22. DN-18 to DN-21,
-taking a name away, are specified since 2026-12-26 and not proved yet
-("Taking a name away", below); the shell asks these and DN-9 to DN-17
-from the same change on
+at all, are specified and proved since 2026-12-12 ("A typed name:
+whether it is sent", below). DN-14 to DN-16, the rename dialog's stage,
+were specified and proved on 2026-12-22. DN-18 to DN-21, taking a name
+away, were specified and proved on 2026-12-26 ("Taking a name away",
+below); the shell asks these and DN-9 to DN-17 from the same change on
 ([D545](architecture.md#decision-records)).
 
 **Exec data structure.** Two word lists in `kyubi-core::device_name`,
@@ -7541,16 +7540,16 @@ crate's lack of I/O, not a proof.
 **A typed name: whether it is sent** (added 2026-12-12, ledger entry
 "Device-name generator (whether a typed name is sent)"). `check_typed`
 flags a name and decides nothing else. Whether a name is sent at all was
-the shell's: `kyubi_matrix::account::device::rename_step` refuses the
-empty name itself, sends a flagged name when its caller says the user
-confirmed, and sends a name of white space alone ([TODO.md](../TODO.md),
-the device-rename item). Specified by the verus-specifier in the
-submodule `device_name::typed` and frozen
+the shell's until 2026-12-26:
+`kyubi_matrix::account::device::rename_step` refused the empty name
+itself, sent a flagged name when its caller said the user confirmed, and
+sent a name of white space alone. Specified by the verus-specifier in
+the submodule `device_name::typed` and frozen
 ([D77](architecture.md#decision-records)), and proved against that spec
 by the verus-prover the same day without a change to it, so DN-9 to
-DN-13 are **proved**; `rename_step` does not ask it yet. The properties
-decide what is published as the name of the account's device, so they
-are on the high-stakes list
+DN-13 are **proved**; `rename_step` asks it since 2026-12-26. The
+properties decide what is published as the name of the account's device,
+so they are on the high-stakes list
 ([implementation/verus.md](implementation/verus.md#specifications-that-catch-a-wrong-rule)):
 the owner reads the function's top-level `ensures`.
 
@@ -7768,9 +7767,9 @@ where two were possible:
 device's name away"). The dialog's part is in
 `device_name::typed::dialog`, the permit and the steps in
 `device_name::typed::removal`. Specified and frozen, audited and frozen
-again the same day (how the first request ended was added), not proved
-yet: every body is a stub. The properties decide what is sent, so they
-are on the high-stakes list like DN-9 to DN-17.
+again the same day (how the first request ended was added), audited
+again for that change, and proved. The properties decide what is sent,
+so they are on the high-stakes list like DN-9 to DN-17.
 
 *Sketch*, beside the four functions of `NameDialog` above:
 
@@ -7955,24 +7954,24 @@ street) or a listed string written with other letters (case outside
 ASCII, another normalization form); that the shell sends this string and
 not another; that the homeserver keeps the name, including after OAuth
 login ([Q12](open-questions.md#settled-by-a-test-or-prototype)). For
-DN-9 to DN-13, which are proved: that `rename_step` asks `typed_permit`,
-which it does not yet; that `rename_device` is called only with the
-permit and sends `permit.name()`; that the avoid list is the one
-collected for that ask; anything about a character that cannot be seen
-and is outside `White_Space`: a name of a zero-width space or of a
-byte-order mark alone is sent; anything about a control character, a
-line break or a right-to-left override in a name; what a homeserver does
-with the name it is sent, whether it accepts one within the bound, trims
-it or shows it as typed; and that the white-space set and the bound are
-the ones the user wants ([Q261](open-questions.md#for-the-user)). For
-DN-14 to DN-16: that the warning was on the screen when the user went
-on, and the flagged entry's warning when the user chose to send anyway;
-that `go_on` and `anyway` are the user's acts; that the dialog was
-opened for the account whose device it renames, and that the actor
-passes its own account to `typed_permit` (DN-17) and sends the name for
-that account alone, since the permit names none; that the text of an ask
-is the field's at the submit; that a shown flag's text and the field's
-may differ while the user edits, which no event tells the dialog; that a
+DN-9 to DN-13, which are proved: that `rename_step` asks `typed_permit`;
+that `rename_device` is called only with the permit and sends
+`permit.name()`; that the avoid list is the one collected for that ask;
+anything about a character that cannot be seen and is outside
+`White_Space`: a name of a zero-width space or of a byte-order mark
+alone is sent; anything about a control character, a line break or a
+right-to-left override in a name; what a homeserver does with the name
+it is sent, whether it accepts one within the bound, trims it or shows
+it as typed; and that the white-space set and the bound are the ones the
+user wants ([Q261](open-questions.md#for-the-user)). For DN-14 to DN-16:
+that the warning was on the screen when the user went on, and the
+flagged entry's warning when the user chose to send anyway; that `go_on`
+and `anyway` are the user's acts; that the dialog was opened for the
+account whose device it renames, and that the actor passes its own
+account to `typed_permit` (DN-17) and sends the name for that account
+alone, since the permit names none; that the text of an ask is the
+field's at the submit; that a shown flag's text and the field's may
+differ while the user edits, which no event tells the dialog; that a
 rename dialog holds one `NameDialog` and drops it when it closes; that a
 late answer that is no flag, a success or a failure, reaches the dialog
 that asked, which is the rest of bug B62; and that every answer is
