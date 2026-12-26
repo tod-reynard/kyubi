@@ -67,8 +67,8 @@ zeroize.workspace = true
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 ashpd.workspace = true
 futures-util.workspace = true
-# logind, for the screen's lock and sleep (D636), and the signal that gives
-# the taskbar's icon its badge (D832).
+# logind, for the screen's lock and sleep (D636, D795), NetworkManager
+# (D795), and the signal that gives the taskbar's icon its badge (D832).
 zbus.workspace = true
 
 [build-dependencies]
@@ -79,3 +79,7 @@ embed-resource.workspace = true
 [target.'cfg(windows)'.dev-dependencies]
 image.workspace = true
 skrifa.workspace = true
+
+# A made-up logind and NetworkManager (`wakes/system_bus/tests.rs`).
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dev-dependencies]
+zbus = { workspace = true, features = ["p2p"] }

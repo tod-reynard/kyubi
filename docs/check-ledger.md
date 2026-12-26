@@ -7239,6 +7239,23 @@ Backfilled on 2026-12-19 (issue 2).
   pass, where three tries before had failed within 200.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-25, a test of the system bus waits for ever, wrong check
+
+- **Check**: `kyubi`'s unit tests, in a cloud container, on this change
+  merged with those that waited to land beside it.
+- **Change under test**: the reports of sleep and the network on Linux
+  (D795).
+- **What failed**: `without_either_service_nothing_is_reported` did not
+  end, in about one of 25 runs.
+- **Cause**: the test's made-up bus had no service, and `zbus` starts to
+  answer at an end of a socket only once it has one. The first question
+  could come before that and was lost, and the test's connection had no
+  limit on how long it waits, as the program's has.
+- **Bug**: none.
+- **Follow-up**: the made-up bus always has a service and the test's
+  connection the program's limit. 200 runs passed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, two tests of `quotes::` on a slow Windows machine, wrong check
 
 - **Check**: `quotes::an_ignored_sender_is_not_shown` and

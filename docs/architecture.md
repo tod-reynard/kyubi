@@ -13587,14 +13587,16 @@ or the network came back.
 - **Where neither runs** nothing is reported, as before. A computer
   whose network is kept by `systemd-networkd`, ConnMan or a script hears
   of a resume alone.
-- **Nothing is asked for** beyond these values: no route, resolver,
-  proxy or name of a network (D20), and nothing of them is logged. The
-  bus is on the computer, so nothing leaves it.
+- **Nothing is asked for** beyond these values, each by its name: no
+  route, resolver, proxy or name of a network (D20), and nothing of them
+  is logged. `NetworkManager` sends its other values along when they
+  change, and Kyubi does not read those. The bus is on the computer, so
+  nothing leaves it.
 
 Reason: both services run on nearly every Linux desktop, `zbus` is there
-already for the screen's lock (D636), and what they report is
-connectivity and not every change of an address. Other sources can be
-added where somebody needs them.
+already through `ashpd`, and what they report is connectivity and not
+every change of an address. Other sources can be added where somebody
+needs them.
 
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 
