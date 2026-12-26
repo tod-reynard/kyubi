@@ -34,13 +34,11 @@ use crate::notify::actions::{
     SplitSelected, ToggleInbox, ToggleRead, WriteSelected,
 };
 use crate::scroll::scroll_bar;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, row_height, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The height of a row, in design pixels.
-fn high() -> f32 {
-    row_height(28., 18.)
-}
+const ROW: f32 = 28.;
 /// The height of the head.
 const HEAD: f32 = 34.;
 /// How far a message stands in from its room.
@@ -181,7 +179,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .border_b(OUTLINE)
+            .border_b_1()
             .border_color(t.divider)
             .child(
                 div()
@@ -390,7 +388,7 @@ impl Workspace {
         Some(
             div()
                 .w_full()
-                .h(scaled(high()))
+                .h(scaled(ROW))
                 .px(scaled(5.))
                 .flex()
                 .flex_row()

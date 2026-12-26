@@ -193,6 +193,7 @@ impl Workspace {
             .border(px(2.))
             .border_dashed()
             .border_color(t.focus_ring)
+            .child(crate::paint::overlay_mark())
             .child(name);
         Some(deferred(frame).with_priority(100).into_any_element())
     }

@@ -340,6 +340,7 @@ pub fn open_window(
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitleBar::title_bar_options()),
             app_owns_titlebar_drag: true,
+            app_id: Some(crate::notify::DESKTOP_ID.to_owned()),
             ..WindowOptions::default()
         },
         move |window, cx| {

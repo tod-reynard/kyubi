@@ -30,6 +30,8 @@ mod config;
 mod contrast;
 mod features;
 mod folders;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod launcher;
 mod locking;
 mod log_files;
 mod logs;
@@ -1205,6 +1207,8 @@ fn main() -> ExitCode {
             })
             .detach();
         }
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        launcher::install(cx);
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));
         if let Some(user) = directories::UserDirs::new() {
             let folder = user.download_dir().unwrap_or_else(|| user.home_dir());

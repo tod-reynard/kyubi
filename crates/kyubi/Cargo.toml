@@ -70,7 +70,8 @@ ashpd.workspace = true
 futures-util.workspace = true
 # Whether the Wayland compositor blurs (D1001).
 wayland-client.workspace = true
-# logind, for the screen's lock and sleep (D636).
+# logind, for the screen's lock and sleep (D636), and the signal that gives
+# the taskbar's icon its badge (D832).
 zbus.workspace = true
 
 [build-dependencies]

@@ -499,8 +499,6 @@ pub struct Inspection {
     pub locked: bool,
     /// The default the fold started from.
     pub default: Value,
-    /// Whether that default is the theme's (D886).
-    pub themed: bool,
     /// Every layer that defines the key, in application order.
     pub layers: Vec<LayerReport>,
 }
@@ -2052,13 +2050,17 @@ impl Settings {
 impl ContextStack<'_> {
     /// A setting as the core folds it, from the theme's value where the
     /// theme gives one and else from its default (D886).
-    fn folded(&self, meta: &SettingMeta) -> Result<(core::SettingMeta, bool), SettingsError> {
+    fn folded(&self, meta: &SettingMeta) -> Result<core::SettingMeta, SettingsError> {
         let mut core_meta = convert::meta(meta)?;
-        let themed = self.themed.and_then(|t| t.get(meta.key));
-        if let Some(value) = themed {
+        if let Some(value) = self.themed.and_then(|t| t.get(meta.key)) {
             core_meta.default = convert::to_core(meta, value)?;
         }
-        Ok((core_meta, themed.is_some()))
+        Ok(core_meta)
+    }
+
+    /// Whether the theme gives the default of `key` here (D886).
+    pub fn is_themed(&self, key: &str) -> bool {
+        self.themed.is_some_and(|t| t.contains_key(key))
     }
 
     /// The effective value of a setting in this context (SR-1 to SR-22).
@@ -2068,7 +2070,7 @@ impl ContextStack<'_> {
     /// No setting has the key, or its metadata does not convert.
     pub fn get(&self, key: &str) -> Result<Resolved, SettingsError> {
         let meta = self.settings.meta_of(key)?;
-        let (core_meta, _) = self.folded(meta)?;
+        let core_meta = self.folded(meta)?;
         let r = core::resolve(&self.stack, meta.key, &core_meta, self.facts);
         Ok(Resolved {
             value: convert::from_core(meta, &r.value)?,
@@ -2084,7 +2086,7 @@ impl ContextStack<'_> {
     /// As [`ContextStack::get`].
     pub fn inspect(&self, key: &str) -> Result<Inspection, SettingsError> {
         let meta = self.settings.meta_of(key)?;
-        let (core_meta, themed) = self.folded(meta)?;
+        let core_meta = self.folded(meta)?;
         let i = core::inspect(&self.stack, meta.key, &core_meta, self.facts);
         let mut layers = Vec::new();
         for report in &i.layers {
@@ -2105,7 +2107,6 @@ impl ContextStack<'_> {
             value: convert::from_core(meta, &i.value)?,
             locked: i.locked,
             default: convert::from_core(meta, &core_meta.default)?,
-            themed,
             layers,
         })
     }
