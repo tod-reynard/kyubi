@@ -19,8 +19,11 @@
 //! receipts and typing notices (`super::receipts`), which are held back or
 //! made private and never refused.
 
+use std::collections::HashMap;
+
 use kyubi_core::send::PrivacyRead;
 use kyubi_core::wrong_account::{Act, ActAnswer, ActRefusal, act_check};
+use matrix_sdk::ruma::RoomId;
 use matrix_sdk::{Client, Room};
 
 use super::actor::{Command, SendError};
@@ -30,6 +33,7 @@ use super::broadcast::{
 use super::crypto::CryptoError;
 use super::drafts::DraftCommand;
 use super::edits::{Change, ChangeMessage};
+use super::keep_out::{Keeping, Unheard, unsure};
 use super::links::LinkCommand;
 use super::members::{ChatError, MembersCommand};
 use super::membership::MembershipAsk;
@@ -40,7 +44,7 @@ use super::pins::{PinCommand, PinError};
 use super::polls::PollCommand;
 use super::quiet::QuietCommand;
 use super::room_info::RoomInfoCommand;
-use super::room_settings::{self, LookupFor, RoomSettingsLookups};
+use super::room_settings::{self, LookupFor, ManyInputs, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use super::search::SearchCommand;
 use super::space_edits::SpaceEditError;
@@ -388,7 +392,8 @@ impl ReadOnly {
         let Some((account, lookups)) = &self.settings else {
             return;
         };
-        let spaces = room_settings::Spaces::read(&self.client).await;
+        let space_inputs = room_settings::read_space_inputs(&self.client).await;
+        let spaces = room_settings::Spaces::from(&space_inputs);
         let keys = [READ_ONLY.to_owned(), KEEP_OUT.to_owned()];
         for listed in rooms.iter_mut().filter(|r| !r.space) {
             let Some(room) = self.known(listed.room) else {
@@ -401,6 +406,32 @@ impl ReadOnly {
             let [reads, out] = [0, 1].map(|at| read_at(values.as_deref(), at));
             listed.read_only = act_check(Act::Message, reads) != ActAnswer::Allowed;
             listed.keep_out = out;
+        }
+        let keeping = match Keeping::ask(lookups, account, &space_inputs).await {
+            Ok(None) => return,
+            Ok(Some(keeping)) => Some(keeping),
+            Err(Unheard) => None,
+        };
+        let with_spaces = match keeping {
+            Some(keeping) => {
+                let inputs = ManyInputs::read(&self.client).await;
+                let mut read = HashMap::new();
+                for listed in rooms.iter() {
+                    if let Some(id) = self.keys.room_id(listed.room) {
+                        read.insert(id, listed.keep_out);
+                    }
+                }
+                let read = |room: &RoomId| read.get(room).copied().unwrap_or(PrivacyRead::Failed);
+                keeping.count(lookups, account, &inputs, read).await
+            }
+            None => HashMap::new(),
+        };
+        for listed in rooms.iter_mut().filter(|r| !r.space) {
+            let id = self.keys.room_id(listed.room);
+            // One the account joined meanwhile is not in the answer.
+            let found = id.and_then(|id| with_spaces.get(&id));
+            listed.keep_out = found.map_or_else(|| unsure(listed.keep_out), |found| found.read);
+            listed.out_by_space = found.is_some_and(|found| found.by_space);
         }
     }
 
@@ -417,9 +448,23 @@ impl ReadOnly {
         let (Some((account, lookups)), Some(room)) = (&self.settings, self.known(room)) else {
             return lets_in(PrivacyRead::Absent);
         };
-        let inputs = room_settings::read_inputs_for(&self.client, &room, LookupFor::Room).await;
+        let space_inputs = room_settings::read_space_inputs(&self.client).await;
+        let spaces = room_settings::Spaces::from(&space_inputs);
+        let inputs =
+            room_settings::read_inputs_beside(&self.client, &room, LookupFor::Room, &spaces).await;
         let values = lookups.ask(account, &inputs, &[KEEP_OUT.to_owned()]).await;
-        lets_in(read(values.as_deref()))
+        let ordinary = read(values.as_deref());
+        let with_spaces = match Keeping::ask(lookups, account, &space_inputs).await {
+            Ok(None) => return lets_in(ordinary),
+            Ok(Some(keeping)) => {
+                keeping
+                    .count(lookups, account, &inputs.into(), |_| ordinary)
+                    .await
+            }
+            Err(Unheard) => HashMap::new(),
+        };
+        let found = with_spaces.get(room.room_id());
+        lets_in(found.map_or_else(|| unsure(ordinary), |found| found.read))
     }
 
     /// Refuses `act` where it has no room, as the core answers.

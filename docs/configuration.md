@@ -767,6 +767,10 @@ candidates, because A cannot check their state.
    settings", which writes `settings_parent`
    ([Q31](open-questions.md#for-the-user), answered 2026-12-01).
 
+One setting goes further: `broadcast.keep_out` of a space holds for
+every room the space lists ([D237](architecture.md#decision-records)),
+since it can only keep more out.
+
 The walk repeats the rule from each space upward. It keeps a visited
 set, stops at a space already visited, and stops after 8 spaces. The
 chain is ordered outermost first for layering, so a nearer space
@@ -1259,7 +1263,7 @@ security-ordered, with the safe end first.
 | `composer.long_messages.characters`, `composer.long_messages.lines` | integers, default 4000 and 100; 0 for no limit | room | replace | a message with more is long ([D670](architecture.md#decision-records)) |
 | `composer.long_messages.file_type` | **`markdown`**, `text` | room | replace | `message.md`, unless the text was not read as Markdown, or always `message.txt` ([D670](architecture.md#decision-records)) |
 | `broadcast.confirm_accounts` | **`ask`**, `allow` | profile | replace | ordered `ask` ⊑ `allow`; whether a broadcast through more than one account, or by a flag through another than the composer's, asks first ([D132, D230](architecture.md#decision-records)); built 2026-12-22 |
-| `broadcast.keep_out` | `true`, **`false`** | room | replace | ordered `true` ⊑ `false`; the room gets no message, file or forward that goes to several rooms, through any account of the profile; for a space, the rooms in it. The account reads it again before each such send, for the room also where a thread is meant ([D237](architecture.md#decision-records)); built 2026-12-26 |
+| `broadcast.keep_out` | `true`, **`false`** | room | replace | ordered `true` ⊑ `false`; the room gets no message, file or forward that goes to several rooms, through any account of the profile; for a space, every room it lists and those of the spaces it lists, also where it is not their primary parent, unless a room sets it itself. The account reads it again before each such send, for the room also where a thread is meant ([D237](architecture.md#decision-records)); built 2026-12-26 |
 | `broadcast.preselect` | **`room`**, `group`, `shown`, `open` | profile | replace | what the broadcast picker starts with checked ([D132](architecture.md#decision-records)); built 2026-12-22 |
 | `composer.spellcheck.languages` | set of language tags | room | union | |
 | `composer.aliases` | map: alias to command | account | deep-merge | |

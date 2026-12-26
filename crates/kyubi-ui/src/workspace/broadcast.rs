@@ -208,6 +208,8 @@ struct Known {
     threads_read_only: bool,
     /// What the account read of `broadcast.keep_out` there (D237).
     keep_out: PrivacyRead,
+    /// Whether it is a space the room is in that keeps it out.
+    out_by_space: bool,
 }
 
 impl Known {
@@ -597,6 +599,7 @@ impl Flow {
         let target = listed.target();
         let known = self.known(target);
         let read_only = known.is_some_and(|k| k.reads_only(target));
+        let by_space = known.is_some_and(|k| k.out_by_space);
         // Another account of the profile keeps it out for this one too.
         let by_another = known.is_some_and(|k| k.keep_out != PrivacyRead::Value(true));
         Some(match why {
@@ -604,6 +607,7 @@ impl Flow {
             Barred::KeptOut(KeepsOut::Set) if by_another => {
                 "kept out by another account's settings"
             }
+            Barred::KeptOut(KeepsOut::Set) if by_space => "kept out by a space it is in",
             _ => barred_text(why),
         })
     }
@@ -1501,6 +1505,7 @@ impl Workspace {
                     read_only: r.read_only,
                     threads_read_only: self.features.read_only(account, r.room, LookupFor::Thread),
                     keep_out: r.keep_out,
+                    out_by_space: r.out_by_space,
                 };
                 (r.room.0, known)
             })

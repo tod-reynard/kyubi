@@ -1162,8 +1162,9 @@ pub struct Broadcast {
     /// # Keep messages to several rooms out
     /// Nothing that is sent to several rooms at once goes here, through any
     /// account of this profile: no message, file or forward. For a space,
-    /// this holds for the rooms in it. Writing or forwarding to one room
-    /// alone still works.
+    /// this holds for every room it lists, and for those of the spaces it
+    /// lists. A room can say otherwise for itself. Writing or forwarding to
+    /// one room alone still works.
     #[setting(safe = true, tags = ["privacy"], keywords = ["several", "rooms", "broadcast", "forbid", "never", "exclude", "forward"])]
     pub keep_out: bool,
     /// # Rooms ticked at first

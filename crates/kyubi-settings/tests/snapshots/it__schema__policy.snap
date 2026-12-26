@@ -672,8 +672,8 @@ expression: s
     "broadcast.keep_out": {
       "type": "boolean",
       "title": "Keep messages to several rooms out",
-      "description": "Nothing that is sent to several rooms at once goes here, through any\naccount of this profile: no message, file or forward. For a space,\nthis holds for the rooms in it. Writing or forwarding to one room\nalone still works.",
-      "markdownDescription": "Nothing that is sent to several rooms at once goes here, through any\naccount of this profile: no message, file or forward. For a space,\nthis holds for the rooms in it. Writing or forwarding to one room\nalone still works.",
+      "description": "Nothing that is sent to several rooms at once goes here, through any\naccount of this profile: no message, file or forward. For a space,\nthis holds for every room it lists, and for those of the spaces it\nlists. A room can say otherwise for itself. Writing or forwarding to\none room alone still works.",
+      "markdownDescription": "Nothing that is sent to several rooms at once goes here, through any\naccount of this profile: no message, file or forward. For a space,\nthis holds for every room it lists, and for those of the spaces it\nlists. A room can say otherwise for itself. Writing or forwarding to\none room alone still works.",
       "default": false,
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -3502,8 +3502,8 @@ expression: s
         "keep_out": {
           "type": "boolean",
           "title": "Keep messages to several rooms out",
-          "description": "Nothing that is sent to several rooms at once goes here, through any\naccount of this profile: no message, file or forward. For a space,\nthis holds for the rooms in it. Writing or forwarding to one room\nalone still works.",
-          "markdownDescription": "Nothing that is sent to several rooms at once goes here, through any\naccount of this profile: no message, file or forward. For a space,\nthis holds for the rooms in it. Writing or forwarding to one room\nalone still works.",
+          "description": "Nothing that is sent to several rooms at once goes here, through any\naccount of this profile: no message, file or forward. For a space,\nthis holds for every room it lists, and for those of the spaces it\nlists. A room can say otherwise for itself. Writing or forwarding to\none room alone still works.",
+          "markdownDescription": "Nothing that is sent to several rooms at once goes here, through any\naccount of this profile: no message, file or forward. For a space,\nthis holds for every room it lists, and for those of the spaces it\nlists. A room can say otherwise for itself. Writing or forwarding to\none room alone still works.",
           "default": false,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",

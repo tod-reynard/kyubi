@@ -85,6 +85,7 @@ impl Account {
                     may_notify: true,
                     read_only: false,
                     keep_out: PrivacyRead::Value(false),
+                    out_by_space: false,
                 }
             })
             .collect();
@@ -986,19 +987,25 @@ fn a_room_kept_out_is_passed_over_and_named(cx: &mut TestAppContext) {
 fn one_account_keeps_a_room_out_for_all(cx: &mut TestAppContext) {
     let mut home = Home::new(cx);
     home.two.change("kitchen", keep_out);
-    home.begin("Hello", None);
-    assert_eq!(home.accounts(), [], "not even the room written in");
     let none = "kitchen takes no messages to several rooms";
-    assert_eq!(passed(&mut home).as_deref(), Some(none));
-    home.cx.simulate_input("kitchen");
-    home.cx.run_until_parked();
-    let said = barred(&mut home);
-    let [first, second] = said[..] else {
-        panic!("one text for each account: {said:?}");
-    };
-    assert_eq!(first, "kept out by another account's settings");
-    assert_eq!(second, "kept out by its settings");
-    home.keys("escape");
+    for (by_space, why) in [
+        (false, "kept out by its settings"),
+        (true, "kept out by a space it is in"),
+    ] {
+        home.two.change("kitchen", |r| r.out_by_space = by_space);
+        home.begin("Hello", None);
+        assert_eq!(home.accounts(), [], "not even the room written in");
+        assert_eq!(passed(&mut home).as_deref(), Some(none));
+        home.cx.simulate_input("kitchen");
+        home.cx.run_until_parked();
+        let said = barred(&mut home);
+        let [first, second] = said[..] else {
+            panic!("one text for each account: {said:?}");
+        };
+        assert_eq!(first, "kept out by another account's settings");
+        assert_eq!(second, why);
+        home.keys("escape");
+    }
 
     home.begin("Hello", Some(OPEN));
     assert_eq!(home.status(), Some(format!("Refused: {none}")));

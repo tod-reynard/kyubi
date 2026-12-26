@@ -232,6 +232,9 @@ pub struct BroadcastRoom {
     /// with [`Self::read_only`]. What it means, and for which accounts, is
     /// the core's to say. A thread follows its room.
     pub keep_out: PrivacyRead,
+    /// Whether it is a space the room is in that keeps it out, and not what
+    /// the room's own settings come to (BR-21).
+    pub out_by_space: bool,
 }
 
 impl std::fmt::Debug for BroadcastRoom {
@@ -315,6 +318,7 @@ pub async fn rooms(client: &Client, keys: &Keys) -> Vec<BroadcastRoom> {
             may_notify,
             read_only: false,
             keep_out: PrivacyRead::Absent,
+            out_by_space: false,
         });
     }
     found

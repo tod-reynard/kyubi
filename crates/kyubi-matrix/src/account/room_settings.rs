@@ -723,6 +723,8 @@ struct Node {
     /// Each `m.space.parent` event: the parent, its `canonical` flag and
     /// its sender's level in the parent.
     parents: Vec<(String, bool, i64)>,
+    /// Whether the store gave both lists; one it could not give is empty.
+    whole: bool,
 }
 
 /// What a room-scope lookup of one room needs: the room's ID, its
@@ -830,6 +832,31 @@ impl ManyInputs {
         }
     }
 
+    /// Each joined space with each room or space it lists, and with each
+    /// that names it as its parent, whoever said so (BR-21).
+    pub(crate) fn listings(&self) -> impl Iterator<Item = (&str, &str)> {
+        let spaces = || self.spaces.0.iter().map(|(_, node)| node);
+        let lists = spaces().flat_map(|space| {
+            let children = space.children.iter();
+            children.map(move |child| (space.id.as_str(), child.as_str()))
+        });
+        let named = spaces()
+            .chain(self.rooms.values().map(|(_, node)| node))
+            .flat_map(|node| {
+                let parents = node.parents.iter();
+                parents.map(move |(parent, ..)| (parent.as_str(), node.id.as_str()))
+            })
+            .filter(move |(parent, _)| spaces().any(|space| space.id == *parent));
+        lists.chain(named)
+    }
+
+    /// Whether the store gave every list of children and parents.
+    pub(crate) fn whole(&self) -> bool {
+        let spaces = self.spaces.0.iter().map(|(_, node)| node);
+        let rooms = self.rooms.values().map(|(_, node)| node);
+        spaces.chain(rooms).all(|node| node.whole)
+    }
+
     /// How many rooms there are.
     pub(crate) fn len(&self) -> usize {
         self.rooms.len()
@@ -914,6 +941,13 @@ impl Spaces {
     }
 }
 
+impl From<&SpaceInputs> for Spaces {
+    fn from(inputs: &SpaceInputs) -> Self {
+        let ids = inputs.spaces.iter().map(|(id, _)| id.clone());
+        Self(ids.zip(inputs.nodes.iter().cloned()).collect())
+    }
+}
+
 /// [`read_inputs_for`] with the account's spaces read before.
 pub(crate) async fn read_inputs_beside(
     client: &Client,
@@ -984,11 +1018,13 @@ pub(super) fn join_rule(rule: Option<&SdkJoinRule>) -> JoinRule {
 
 /// The children an `m.space.child` event names in the room's state. A
 /// redacted event, or one with no `via`, is a removed edge (spec v1.19,
-/// spaces) and names nothing.
-async fn children(room: &Room) -> Vec<String> {
-    room.get_state_events_static::<SpaceChildEventContent>()
+/// spaces) and names nothing. `None` when the store could not give them.
+async fn children(room: &Room) -> Option<Vec<String>> {
+    let events = room
+        .get_state_events_static::<SpaceChildEventContent>()
         .await
-        .unwrap_or_default()
+        .ok()?;
+    let children = events
         .iter()
         .filter_map(|raw| match raw.deserialize().ok()? {
             SyncOrStrippedState::Sync(SyncStateEvent::Original(ev))
@@ -998,15 +1034,19 @@ async fn children(room: &Room) -> Vec<String> {
             }
             _ => None,
         })
-        .collect()
+        .collect();
+    Some(children)
 }
 
 /// The room's `m.space.parent` events: each parent, its `canonical` flag
 /// and its sender. A redacted event, or one with no `via`, names nothing.
-async fn parent_events(room: &Room) -> Vec<(String, bool, OwnedUserId)> {
-    room.get_state_events_static::<SpaceParentEventContent>()
+/// `None` when the store could not give them.
+async fn parent_events(room: &Room) -> Option<Vec<(String, bool, OwnedUserId)>> {
+    let events = room
+        .get_state_events_static::<SpaceParentEventContent>()
         .await
-        .unwrap_or_default()
+        .ok()?;
+    let parents = events
         .iter()
         .filter_map(|raw| match raw.deserialize().ok()? {
             SyncOrStrippedState::Sync(SyncStateEvent::Original(ev))
@@ -1016,7 +1056,8 @@ async fn parent_events(room: &Room) -> Vec<(String, bool, OwnedUserId)> {
             }
             _ => None,
         })
-        .collect()
+        .collect();
+    Some(parents)
 }
 
 /// A user's power level in a room, with a room creator's unlimited power
@@ -1050,7 +1091,9 @@ async fn node(client: &Client, room: &Room) -> Node {
             .for_state(StateEventType::SpaceChild),
     );
     let mut parents = Vec::new();
-    for (parent, canonical, sender) in parent_events(room).await {
+    let (named, children) = (parent_events(room).await, children(room).await);
+    let whole = named.is_some() && children.is_some();
+    for (parent, canonical, sender) in named.unwrap_or_default() {
         let joined = RoomId::parse(&parent)
             .ok()
             .and_then(|id| client.get_room(&id))
@@ -1064,8 +1107,9 @@ async fn node(client: &Client, room: &Room) -> Node {
     Node {
         id: room.room_id().to_string(),
         joined_space: room.is_space() && room.state() == RoomState::Joined,
-        children: children(room).await,
+        children: children.unwrap_or_default(),
         child_level,
         parents,
+        whole,
     }
 }

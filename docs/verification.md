@@ -25832,10 +25832,11 @@ written in the same milestone. The core assumes, and does not prove:
   own value is not a value of the setting has one that keeps out, as
   such a value in the room's own table reads as `true`, the setting's
   safe value.
-- When what one joined space lists cannot be read, or what the spaces
-  say, the shell gives `Failed` as `read` for every room of the account,
-  unless `own`: the core cannot tell a list that failed from an empty
-  one, and any room may have stood in it.
+- When what the spaces say cannot be read, or when one of them keeps its
+  rooms out and what a joined space lists cannot be read, the shell
+  gives `Failed` in place of `Value(false)` as `read` for every room of
+  the account whose `own` is not known to hold: the core cannot tell a
+  list that failed from an empty one, and any room may have stood in it.
 - What `keeps_out` is asked with, and so what an entry of `told` holds,
   is the `read` of `read_with_spaces`, in the picker's list and again in
   the actor before each message.
