@@ -162,6 +162,10 @@
 //! have it, what a table says of it, which word its network gets, and which
 //! networks the user marked as their home network ([`address_facts`]).
 //!
+//! For the settings of several rooms together: whether the rooms agree and
+//! which has what, the list of changes the user agrees to, and what may still
+//! be sent just before each request ([`several_rooms`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -349,6 +353,8 @@ pub mod send_queue;
 pub mod settings_search;
 
 pub mod settle;
+
+pub mod several_rooms;
 
 pub mod space;
 

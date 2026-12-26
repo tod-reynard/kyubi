@@ -10100,3 +10100,203 @@ impl fmt::Debug for crate::address_facts::HomeNetworks {
             .finish()
     }
 }
+
+// The settings of several rooms (MR-1 to MR-12): interned keys, the shell's
+// own numbers and the words of settings, never a text of a room.
+impl fmt::Debug for crate::several_rooms::Setting {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Topic => f.write_str("Topic"),
+            Self::Encryption => f.write_str("Encryption"),
+            Self::Join => f.write_str("Join"),
+            Self::History => f.write_str("History"),
+            Self::Listed => f.write_str("Listed"),
+            Self::DefaultLevel => f.write_str("DefaultLevel"),
+            Self::Level(permission) => f.debug_tuple("Level").field(permission).finish(),
+            Self::Own(setting) => f.debug_tuple("Own").field(setting).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::On(on) => f.debug_tuple("On").field(on).finish(),
+            Self::Join(rule) => f.debug_tuple("Join").field(rule).finish(),
+            Self::History(history) => f.debug_tuple("History").field(history).finish(),
+            Self::Level(level) => f.debug_tuple("Level").field(level).finish(),
+            Self::Other(value) => f.debug_tuple("Other").field(value).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::Held {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Without => f.write_str("Without"),
+            Self::Unread => f.write_str("Unread"),
+            Self::Is(value) => f.debug_tuple("Is").field(value).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::Field {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Field")
+            .field("setting", &self.setting)
+            .field("held", &self.held)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::RoomFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomFacts")
+            .field("room", &self.room)
+            .field("fields", &self.fields)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::Edited {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Edited")
+            .field("new", &self.new)
+            .field("allowed", &self.allowed)
+            .field("left_out", &self.left_out)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::Row {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Row")
+            .field("setting", &self.setting)
+            .field("edited", &self.edited)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::Agreement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Same(value) => f.debug_tuple("Same").field(value).finish(),
+            Self::Different => f.write_str("Different"),
+            Self::Unclear => f.write_str("Unclear"),
+            Self::Nowhere => f.write_str("Nowhere"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::Group {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Group")
+            .field("value", &self.value)
+            .field("rooms", &self.rooms)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::SettingState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SettingState")
+            .field("agreement", &self.agreement)
+            .field("groups", &self.groups)
+            .field("unread", &self.unread)
+            .field("without", &self.without)
+            .finish()
+    }
+}
+
+debug_variants!(crate::several_rooms::Why {
+    Unread,
+    Unsettable,
+    Forbidden
+});
+
+impl fmt::Debug for crate::several_rooms::Fate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Change => f.write_str("Change"),
+            Self::LeftOut => f.write_str("LeftOut"),
+            Self::Same => f.write_str("Same"),
+            Self::Cannot(why) => f.debug_tuple("Cannot").field(why).finish(),
+            Self::Without => f.write_str("Without"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::Pair {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Pair")
+            .field("room", &self.room)
+            .field("setting", &self.setting)
+            .field("old", &self.old)
+            .field("new", &self.new)
+            .field("fate", &self.fate)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::Line {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Line")
+            .field("room", &self.room)
+            .field("setting", &self.setting)
+            .field("old", &self.old)
+            .field("new", &self.new)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::Change {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Change").field(&self.line()).finish()
+    }
+}
+
+debug_variants!(crate::several_rooms::Stop {
+    Already,
+    Another,
+    Unread
+});
+
+impl fmt::Debug for crate::several_rooms::Check {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Go(clear) => f.debug_tuple("Go").field(clear).finish(),
+            Self::Stop(stop) => f.debug_tuple("Stop").field(stop).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::Clear {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Clear").field(&self.line()).finish()
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::Plan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Plan")
+            .field("pairs", &self.pairs())
+            .field("changes", &self.changes())
+            .field("rooms", &self.rooms())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::EditWrite {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("EditWrite").field(&self.line()).finish()
+    }
+}
+
+impl fmt::Debug for crate::several_rooms::LevelsWrite {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LevelsWrite")
+            .field("default", &self.default())
+            .field("levels", &self.levels())
+            .finish()
+    }
+}
