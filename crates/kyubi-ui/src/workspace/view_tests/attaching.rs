@@ -13,12 +13,16 @@ use gpui::{
     ClipboardEntry, ClipboardItem, Entity, ExternalPaths, FileDropEvent, Image, ImageFormat,
     Modifiers, TestAppContext, VisualTestContext,
 };
-use kyubi_core::attachment::{Finding, FindingKind, MimeKey, Sniffed, Stem, Unstrippable};
+use kyubi_core::attachment::{
+    Finding, FindingKind, MimeKey, NameMode, Sniffed, Stem, Unstrippable,
+};
 use kyubi_core::layout::{Axis, Side};
 use kyubi_matrix::account::actor::{
     AccountHandle, ActorGone, Command, PrepareOutcome, SendError, SendOutcome,
 };
-use kyubi_matrix::account::attachments::{AttachmentSend, Done, Review, RoomAttachments};
+use kyubi_matrix::account::attachments::{
+    AttachmentSend, Done, Drawn, Review, Reviewed, RoomAttachments,
+};
 use kyubi_matrix::account::previews::PreviewPixels;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
@@ -98,7 +102,6 @@ pub(super) fn picture(item: u64, name: &str, found: bool) -> Review {
             stem: Stem::Image,
             mime: Some(MimeKey::Jpeg),
         },
-        name: name.to_owned(),
         done: if found { Done::Ask } else { Done::ReEncoded },
         findings: if found {
             vec![Finding {
@@ -120,7 +123,8 @@ pub(super) fn picture(item: u64, name: &str, found: bool) -> Review {
         mime_type: "image/jpeg",
         original_quality: false,
         room: RoomAttachments::DEFAULTS,
-        reviewed: super::reviewed(),
+        drawn: Drawn::draw(),
+        reviewed: super::reviewed(name),
     }
 }
 
@@ -233,7 +237,19 @@ fn a_pasted_picture_is_reviewed_and_pasted_text_is_text(cx: &mut TestAppContext)
     assert_eq!(shown.dimensions, Some((1200, 800)));
     assert!(shown.pictured);
     assert!(drawn(cx, ".attachment.original_quality").is_some());
-    assert_eq!(drawn(cx, ".attachment.keep_name"), None, "it has no name");
+    assert!(drawn(cx, ".attachment.name.hash").is_some());
+    assert_eq!(
+        drawn(cx, ".attachment.name.original"),
+        None,
+        "it has no name of its own"
+    );
+    // The key and the setting's `original` give the neutral name instead.
+    cx.dispatch_action(review::NameOriginal);
+    settle(cx);
+    assert_eq!(
+        dialog(&workspace, cx).expect("the dialog").naming,
+        "neutral"
+    );
 
     let tiff = Image::from_bytes(ImageFormat::Tiff, vec![1]);
     cx.dispatch_action(review::Cancel);
@@ -309,14 +325,15 @@ fn the_dialog_works_by_mouse(cx: &mut TestAppContext) {
     });
     settle(cx);
     answer(&asked, cx, picture(1, "fox.jpg", true));
-    click(cx, ".attachment.keep_name");
+    click(cx, ".attachment.name.original");
     click(cx, ".attachment.confirm");
     let shown = dialog(&workspace, cx).expect("the dialog");
-    assert!(shown.keep_name && shown.confirmed);
+    assert_eq!((shown.naming, shown.confirmed), ("original", true));
     cx.simulate_keystrokes("alt-n");
     settle(cx);
-    assert!(
-        !dialog(&workspace, cx).expect("the dialog").keep_name,
+    assert_eq!(
+        dialog(&workspace, cx).expect("the dialog").naming,
+        "neutral",
         "the caption has the keys"
     );
     click(cx, ".attachment.original_quality");
@@ -325,8 +342,9 @@ fn the_dialog_works_by_mouse(cx: &mut TestAppContext) {
     click(cx, ".attachment.send");
     {
         let asked = held(&asked);
-        let sent: Vec<_> = asked.sent.iter().map(|s| (s.item, s.keep_name)).collect();
-        assert_eq!(sent, [(2, false)]);
+        let sent: Vec<_> = asked.sent.iter().map(|s| s.item).collect();
+        assert_eq!(sent, [2]);
+        assert_eq!(asked.sent[0].name, NameMode::Neutral);
         assert_eq!(asked.discarded, [1], "the first run's item");
     }
     assert_eq!(dialog(&workspace, cx), None);
@@ -339,6 +357,114 @@ fn the_dialog_works_by_mouse(cx: &mut TestAppContext) {
     click(cx, ".attachment.cancel");
     assert_eq!(dialog(&workspace, cx), None);
     assert_eq!(held(&asked).discarded, [1, 3]);
+}
+
+/// The four ways to name a file, by keys alone and by clicks alone: the
+/// name that is sent is shown for each, the step to the next one goes round,
+/// and what a hash tells is said beside it (D583).
+#[gpui::test]
+fn a_file_is_named_by_keys_or_by_clicks(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = open(cx);
+    let panel = focused(&workspace, cx);
+    attach(&workspace, cx, panel, "fox.jpg");
+    answer(&asked, cx, picture(1, "fox.jpg", false));
+    let shown = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let naming = ws.review_snap(panel, cx).expect("the dialog").naming;
+            (naming, ws.review_shown(panel).expect("a name"))
+        })
+    };
+    let hexadecimal = |name: &str| {
+        let digits = name.strip_suffix(".jpg").expect("its type");
+        digits.len() == 16 && digits.bytes().all(|b| b.is_ascii_hexdigit())
+    };
+    assert_eq!(shown(cx), ("neutral", "image.jpg".to_owned()));
+    let mut by_key = Vec::new();
+    for key in ["alt-2", "alt-3", "alt-4", "alt-1"] {
+        cx.simulate_keystrokes(key);
+        settle(cx);
+        by_key.push(shown(cx));
+    }
+    let words: Vec<_> = by_key.iter().map(|(naming, _)| *naming).collect();
+    assert_eq!(words, ["random", "hash", "original", "neutral"]);
+    let (random, hash) = (&by_key[0].1, &by_key[1].1);
+    assert!(hexadecimal(random) && hexadecimal(hash) && random != hash);
+    assert_eq!(by_key[2].1, "fox.jpg");
+
+    let mut by_step = Vec::new();
+    let mut by_click = Vec::new();
+    for _step in 0..4 {
+        cx.simulate_keystrokes("alt-n");
+        settle(cx);
+        by_step.push(shown(cx));
+    }
+    for way in ["random", "hash", "original", "neutral"] {
+        click(cx, &format!(".attachment.name.{way}"));
+        by_click.push(shown(cx));
+    }
+    assert_eq!(by_step, by_key, "a random name is drawn once for a file");
+    assert_eq!(by_click, by_key);
+
+    click(cx, ".attachment.name.random");
+    click(cx, ".attachment.send");
+    assert_eq!(held(&asked).sent[0].name, NameMode::Random);
+}
+
+/// Under a hash the dialog says what the name tells, and more where the file
+/// is sent as the user gave it: the name is then that file's own hash
+/// (Q871).
+#[gpui::test]
+fn what_a_hash_tells_is_said_beside_it(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = open(cx);
+    let panel = focused(&workspace, cx);
+    let note =
+        |cx: &mut VisualTestContext| workspace.read_with(cx, |ws, _| ws.review_name_note(panel));
+    for unchanged in [false, true] {
+        attach(&workspace, cx, panel, "fox.jpg");
+        let made = picture(1, "fox.jpg", false);
+        // The hash of the file as given: of the bytes sent, or of others.
+        let given = if unchanged { super::NOTE_HASH } else { [0; 32] };
+        let reviewed = Reviewed::new("fox.jpg", given, super::note());
+        answer(&asked, cx, Review { reviewed, ..made });
+        assert_eq!(note(cx), None, "the neutral name tells nothing");
+        cx.simulate_keystrokes("alt-3");
+        settle(cx);
+        let said = note(cx).expect("a hash tells something");
+        assert!(said.starts_with("Whoever sees this name twice"));
+        assert_eq!(said.contains("whoever has the file already"), unchanged);
+        cx.dispatch_action(review::Cancel);
+        settle(cx);
+    }
+}
+
+/// A way the system gave no random bytes for cannot be sent: nothing stands
+/// in for the name.
+#[gpui::test]
+fn a_file_without_random_bytes_is_not_sent_at_random(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = open(cx);
+    let panel = focused(&workspace, cx);
+    attach(&workspace, cx, panel, "fox.jpg");
+    let review = Review {
+        drawn: None,
+        ..picture(1, "fox.jpg", false)
+    };
+    answer(&asked, cx, review);
+    cx.dispatch_action(review::NameRandom);
+    cx.dispatch_action(review::Send);
+    settle(cx);
+    assert_eq!(held(&asked).sent.len(), 0);
+    let shown = dialog(&workspace, cx).expect("it stays");
+    assert_eq!((shown.naming, shown.sending), ("random", false));
+    let said = "Refused: the system gave no random name. Choose another way to name it";
+    let status = |cx: &mut VisualTestContext| {
+        workspace.read_with(cx, |ws, _| ws.status.as_ref().map(ToString::to_string))
+    };
+    assert_eq!(status(cx).as_deref(), Some(said));
+    cx.dispatch_action(review::NameHash);
+    cx.dispatch_action(review::Send);
+    settle(cx);
+    assert_eq!(held(&asked).sent[0].name, NameMode::Hash);
 }
 
 /// Closing the panel drops its dialog, and the account forgets the item:
@@ -423,28 +549,39 @@ fn what_waits_for_a_confirmation_is_what_the_dialog_shows(cx: &mut TestAppContex
     let panel = focused(&workspace, cx);
     attach(&workspace, cx, panel, "fox.jpg");
     answer(&asked, cx, picture(1, "fox.jpg", false));
-    cx.dispatch_action(review::ToggleKeepName);
+    cx.dispatch_action(review::NameOriginal);
     cx.dispatch_action(review::Send);
     settle(cx);
     answer_send(&asked, cx, Err(SendError::ConfirmSend));
-    click(cx, ".attachment.keep_name");
+    click(cx, ".attachment.name.hash");
     let shown = dialog(&workspace, cx).expect("the dialog");
-    assert!(shown.keep_name && shown.sending, "it cannot be changed");
+    assert_eq!(
+        (shown.naming, shown.sending),
+        ("original", true),
+        "it cannot be changed"
+    );
 
     cx.dispatch_action(crate::accounts::send_as::Cancel);
     settle(cx);
     assert!(!dialog(&workspace, cx).expect("the dialog").sending);
     cx.simulate_keystrokes("alt-n");
     settle(cx);
-    assert!(!dialog(&workspace, cx).expect("the dialog").keep_name);
+    assert_eq!(
+        dialog(&workspace, cx).expect("the dialog").naming,
+        "neutral"
+    );
     cx.dispatch_action(review::Send);
     settle(cx);
     answer_send(&asked, cx, Err(SendError::ConfirmSend));
     cx.dispatch_action(crate::accounts::send_as::Confirm);
     settle(cx);
     answer_send(&asked, cx, Ok(()));
-    let names: Vec<bool> = held(&asked).sent.iter().map(|s| s.keep_name).collect();
-    assert_eq!(names, [true, false, false]);
+    let kept: Vec<bool> = held(&asked)
+        .sent
+        .iter()
+        .map(|s| s.name == NameMode::Original)
+        .collect();
+    assert_eq!(kept, [true, false, false]);
     assert_eq!(dialog(&workspace, cx), None);
 
     attach(&workspace, cx, panel, "fox.jpg");

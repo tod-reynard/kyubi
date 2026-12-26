@@ -27,7 +27,7 @@
 //! either.
 use super::{MimeKey, extension};
 #[cfg(verus_only)]
-use super::{NameMode, Sniffed, Stem, spec_extension, spec_name_from, spec_stem};
+use super::{NameMode, Sniffed, Stem, spec_extension, spec_hex, spec_name_from, spec_stem};
 use crate::registry::same_text;
 use vstd::prelude::*;
 
@@ -975,6 +975,14 @@ pub proof fn lemma_wr4_the_name_sent_says_the_format(
     let stem = spec_stem(Stem::Image);
     lemma_neutral(stem, MimeKey::Jpeg);
     lemma_neutral(stem, MimeKey::Webp);
+    if let Some(bytes) = drawn {
+        lemma_neutral(spec_hex(bytes), MimeKey::Jpeg);
+        lemma_neutral(spec_hex(bytes), MimeKey::Webp);
+    }
+    if let Some(digest) = hash {
+        lemma_neutral(spec_hex(digest.subrange(0, 8)), MimeKey::Jpeg);
+        lemma_neutral(spec_hex(digest.subrange(0, 8)), MimeKey::Webp);
+    }
 }
 
 /// WR-4, WR-5. A name that was kept once for a type is kept as it is the
