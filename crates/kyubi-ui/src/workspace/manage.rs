@@ -43,6 +43,7 @@ use kyubi_core::membership::JoinRule;
 use kyubi_core::moderation::server_acl::EntryFault;
 use kyubi_core::moderation::{EditRefusal, History, LevelRefusal, Warning};
 use kyubi_core::navigator::Step;
+use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::moderation::{
     Failure, ModerationCommand, ModerationEvent, Stopper, stopper,
@@ -56,6 +57,7 @@ use kyubi_matrix::account::rows::RoomKey;
 use super::acting::{ROLES, counted};
 use super::people::listed;
 use super::status::StatusLine;
+use super::tasks::{About, What, failed_item, with_ways};
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::snapshot::{ManageLineSnap, ModelSnap};
@@ -607,16 +609,17 @@ pub(super) struct Saving {
     /// The changes, each with its answer. A change of another room is one
     /// of the space's rooms.
     pub(super) changes: Vec<(RoomChange, Option<EditAnswer>)>,
+    /// Ends a run that only asks what the changes would do.
     stopper: Option<Stopper>,
+    /// The background task a save goes on as (`tasks.rs`).
+    task: Option<u64>,
 }
 
 impl Saving {
     /// Stops a run that only asks what the changes would do: once nobody
     /// waits for it, the homeserver is asked no more. A save goes on.
     fn drop_check(&self) {
-        if self.stage == Stage::Checking
-            && let Some(stopper) = &self.stopper
-        {
+        if let Some(stopper) = &self.stopper {
             stopper.stop();
         }
     }
@@ -733,6 +736,22 @@ impl ManageUi {
             .is_some_and(|s| s.stage == Stage::Asked)
     }
 
+    /// Whether a panel holds what the user typed for `room`.
+    pub(super) fn holds(&self, account: usize, room: RoomKey) -> bool {
+        self.rooms.contains_key(&(account, room))
+    }
+
+    /// What panel `panel` has just begun to save or to ask about.
+    fn begun(&mut self, panel: u64) -> Option<&mut Saving> {
+        self.panels.get_mut(&panel)?.saving.as_mut()
+    }
+
+    /// The background task that panel `panel`'s save goes on as.
+    pub(super) fn task(&self, panel: u64) -> Option<u64> {
+        let saving = self.panels.get(&panel)?.saving.as_ref()?;
+        saving.task.filter(|_| saving.stage == Stage::Saving)
+    }
+
     /// Whether panel `panel` holds a question or a save under way, which a
     /// jump would drop.
     pub(super) fn busy(&self, panel: u64) -> bool {
@@ -748,10 +767,9 @@ impl ManageUi {
     }
 }
 
-/// Why something was not changed, for a line at the foot of the view.
-fn answer_text(change: &RoomChange, answer: &EditAnswer, admin: &RoomAdmin) -> Option<String> {
-    let everyone = admin.levels.users_default;
-    let what = match change.edit.kind() {
+/// What a change is about, at the start of a sentence.
+const fn setting_name(kind: EditKind) -> &'static str {
+    match kind {
         EditKind::Name => "The name",
         EditKind::Topic => "The topic",
         EditKind::Encrypt => "Encryption",
@@ -760,7 +778,13 @@ fn answer_text(change: &RoomChange, answer: &EditAnswer, admin: &RoomAdmin) -> O
         EditKind::Listed => "The public list",
         EditKind::Levels => "Permissions",
         EditKind::Servers => "The server list",
-    };
+    }
+}
+
+/// Why something was not changed, for a line at the foot of the view.
+fn answer_text(kind: EditKind, answer: &EditAnswer, admin: &RoomAdmin) -> Option<String> {
+    let everyone = admin.levels.users_default;
+    let what = setting_name(kind);
     let why = match answer {
         EditAnswer::Ready | EditAnswer::Asks(_) | EditAnswer::Done => return None,
         EditAnswer::Refused(refusal) => return refusal_text(*refusal, everyone, what),
@@ -1547,6 +1571,33 @@ impl Workspace {
         });
     }
 
+    /// How an answer to change `at` of the save of `place` leaves its step
+    /// of the background task, and why where it was not saved.
+    fn setting_step(
+        &self,
+        place: (usize, RoomKey),
+        answer: &EditAnswer,
+        kind: EditKind,
+    ) -> (Item, Option<String>) {
+        let item = match answer {
+            // Somebody else made the same change meanwhile.
+            EditAnswer::Done | EditAnswer::Refused(EditRefusal::Unchanged) => {
+                return (Item::Done, None);
+            }
+            // The room changed since the user agreed: saving again asks this.
+            EditAnswer::Ready | EditAnswer::Asks(_) => {
+                return (Item::Failed, Some("It has a question for you".to_owned()));
+            }
+            EditAnswer::Failed(failure) => failed_item(*failure),
+            _ => Item::Refused,
+        };
+        let why = match self.manage.rooms.get(&place) {
+            Some(Some(Ok(admin))) => answer_text(kind, answer, admin),
+            _ => None,
+        };
+        (item, why)
+    }
+
     /// The changes panel `panel` holds, those of a space's rooms last.
     pub(super) fn manage_changes(&self, panel: u64, cx: &gpui::App) -> Vec<RoomChange> {
         let Some(state) = self.manage.panels.get(&panel) else {
@@ -1710,8 +1761,8 @@ impl Workspace {
         };
         match state.saving.as_ref().map(|s| s.stage) {
             Some(Stage::Saving) => {
-                if let Some(stopper) = state.saving.as_ref().and_then(|s| s.stopper.as_ref()) {
-                    stopper.stop();
+                if let Some(task) = self.manage.task(panel) {
+                    self.end_task(task, cx);
                 }
             }
             Some(Stage::Checking | Stage::Asked) => {
@@ -1763,8 +1814,15 @@ impl Workspace {
         let Some(state) = self.manage.panels.get_mut(&panel) else {
             return;
         };
-        let account = state.at.0;
-        let (stopper, stop) = stopper();
+        let (account, room) = state.at;
+        let (mut stopper, stop) = stopper();
+        let mut ways = stopper.ways();
+        let kinds: Vec<EditKind> = changes.iter().map(|change| change.edit.kind()).collect();
+        let steps = changes
+            .iter()
+            .zip(&kinds)
+            .map(|(change, kind)| About::Setting(change.room, setting_name(*kind)))
+            .collect();
         let (answers, mut come) = tokio::sync::mpsc::unbounded_channel();
         let command = Command::Moderation(ModerationCommand::Edit {
             changes: changes.clone(),
@@ -1777,7 +1835,8 @@ impl Workspace {
             run,
             stage: if dry { Stage::Checking } else { Stage::Saving },
             changes: changes.into_iter().map(|change| (change, None)).collect(),
-            stopper: Some(stopper),
+            stopper: None,
+            task: None,
         });
         self.data_revision += 1;
         cx.notify();
@@ -1794,9 +1853,42 @@ impl Workspace {
             return;
         }
         self.manage.pending += 1;
+        let task = if dry {
+            if let Some(saving) = self.manage.begun(panel) {
+                saving.stopper = Some(stopper);
+            }
+            None
+        } else {
+            self.drop_ended_settings(account, room, cx);
+            let what = What::Settings(room);
+            let task = self.begin_task(Some(account), what, steps, Some(stopper), cx);
+            if let Some(saving) = self.manage.begun(panel) {
+                saving.task = Some(task);
+            }
+            Some(task)
+        };
         cx.spawn_in(window, async move |this, cx| {
             let mut undone = 0_usize;
-            while let Some((at, answer)) = come.recv().await {
+            loop {
+                let next = match (&mut ways, task) {
+                    (Some(ways), Some(task)) => {
+                        with_ways(ways, come.recv(), |new| {
+                            let _updated =
+                                this.update(cx, |this, cx| this.task_ways(task, &new, cx));
+                        })
+                        .await
+                    }
+                    _ => come.recv().await,
+                };
+                let Some((at, answer)) = next else {
+                    break;
+                };
+                if let (Some(task), Some(kind)) = (task, kinds.get(at)) {
+                    let _updated = this.update(cx, |this, cx| {
+                        let (item, why) = this.setting_step((account, room), &answer, *kind);
+                        this.task_heard(task, at, item, why, cx);
+                    });
+                }
                 undone += usize::from(answer != EditAnswer::Done);
                 let _updated = this.update(cx, |this, cx| {
                     if let Some(saving) = this.saving_of(panel, run)
@@ -1809,6 +1901,9 @@ impl Workspace {
                 });
             }
             let _updated = this.update_in(cx, |this, window, cx| {
+                if let Some(task) = task {
+                    this.task_gone(task, cx);
+                }
                 this.manage.pending = this.manage.pending.saturating_sub(1);
                 if this.saving_of(panel, run).is_some() {
                     if dry {
@@ -1865,7 +1960,11 @@ impl Workspace {
             .iter()
             .filter(|(change, _)| change.room == room)
             .filter_map(|(change, answer)| {
-                answer_text(change, answer.as_ref().unwrap_or(&unread), admin)
+                answer_text(
+                    change.edit.kind(),
+                    answer.as_ref().unwrap_or(&unread),
+                    admin,
+                )
             })
             .collect();
         if !problems.is_empty() {
@@ -1917,7 +2016,7 @@ impl Workspace {
             .changes
             .iter()
             .filter(|(change, _)| own(change))
-            .filter_map(|(change, answer)| answer_text(change, answer.as_ref()?, admin))
+            .filter_map(|(change, answer)| answer_text(change.edit.kind(), answer.as_ref()?, admin))
             .collect();
         let (mut done, mut missed) = (0_usize, 0_usize);
         for (_, answer) in saving.changes.iter().filter(|(change, _)| !own(change)) {

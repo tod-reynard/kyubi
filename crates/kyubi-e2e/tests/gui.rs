@@ -1712,7 +1712,8 @@ fn several_rooms(ctl: &Ctl, fixture: &Fixture) {
 /// A picture with a caption goes to rooms of two accounts from its review
 /// dialog (D232), account 1's `general` having the focus. The question comes
 /// first, and `peer-a` then downloads the same processed picture in each
-/// room, from the right account and under the neutral name.
+/// room, from the right account and under the neutral name. The timeline
+/// shows it, decoded in the confined process beside the app (D850).
 fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
     let within = Duration::from_secs(30);
     let staged = |s: &Value, stage: &str| {
@@ -1722,6 +1723,7 @@ fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
     let photo =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../kyubi-media/tests/corpus/photo-camera.jpg");
     let given = std::fs::metadata(&photo).expect("the photo's size").len();
+    let seen = last_log_seq(ctl);
 
     ctl.act("composer::Attach", Some(json!({ "path": photo })));
     let reviewed = ctl.until("the picture reviewed", within, |s| {
@@ -1770,6 +1772,19 @@ fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
         assert_eq!(read["name"], "image.jpg", "in {room}");
         assert_eq!(read["bytes"], reviewed, "what was reviewed, in {room}");
     }
+    // The row draws pixels only once a decoding process answered with them.
+    ctl.until("the picture shown in its room", within, |s| {
+        timeline_in(s, "acct:1", "general")?["rows"]
+            .as_array()?
+            .iter()
+            .any(|row| row["rich"]["image"] == "shown")
+            .then_some(())
+    });
+    assert_eq!(
+        log_names_since(ctl, seen, &["decoder.start_failed", "decoder.ended"]),
+        Vec::<String>::new(),
+        "every decoding process was confined and answered"
+    );
 }
 
 /// The place of the first room of the second account in a broadcast's rows
