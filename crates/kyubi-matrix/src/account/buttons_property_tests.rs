@@ -33,7 +33,7 @@ use proptest::sample::select;
 use proptest::test_runner::{RngSeed, TestRunner};
 use serde_json::{Value, json};
 
-use super::buttons::{Allowed, Buttons, Does, Icon, Style};
+use super::buttons::{Allowed, Buttons, Does, Style};
 
 /// The seed of every random test, so that each run tries the same cases.
 const SEED: u64 = 170;
@@ -1066,10 +1066,9 @@ fn the_proposal_s_example_is_read_as_it_says() {
     ];
     let icons: Vec<Option<&str>> = (buttons.drawn.iter())
         .map(|(_, button)| {
-            button.icon.as_ref().map(|icon| match icon {
-                Icon::Emoji(emoji) => &**emoji,
-                Icon::Picture => "a picture",
-            })
+            let icon = button.icon.as_ref()?;
+            let picture = icon.picture.as_ref().map(|_| "a picture");
+            picture.or(icon.emoji.as_deref())
         })
         .collect();
     for ((_, button), style) in buttons.drawn.iter().zip(styles) {
@@ -1077,10 +1076,16 @@ fn the_proposal_s_example_is_read_as_it_says() {
     }
     // "the image takes priority, but the emoji MAY be used [...] in contexts
     // where images can't be rendered."
-    assert!(matches!(icons[3], Some("🤔" | "a picture")), "{icons:?}");
+    let both = buttons.drawn[3].1.icon.as_ref().expect("an icon");
+    assert_eq!(both.emoji.as_deref(), Some("🤔"));
     assert_eq!(
-        [icons[4], icons[5], icons[6]],
-        [Some("❌️"), Some("a picture"), Some("a picture")]
+        icons[3..],
+        [
+            Some("a picture"),
+            Some("❌️"),
+            Some("a picture"),
+            Some("a picture")
+        ]
     );
     assert_eq!(icons[..3], [None; 3]);
 

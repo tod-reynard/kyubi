@@ -23,11 +23,12 @@
 //! in a label or in the snapshot (D92).
 
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
+    AnyElement, Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kyubi_core::bot_button::{Press, Why};
@@ -49,12 +50,19 @@ use super::button_form::ButtonForm;
 use super::key_tip::Words;
 use super::link_opener::LinkAsk;
 use super::messages_at::MessagesAt;
+use super::previews::Shown;
 use super::status::StatusLine;
 use super::timeline_view::{click_all, selects};
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text};
 use crate::assets::{Icon, icon};
+use crate::picture::{Cut, Picture, pictured};
 use crate::theme::{RADIUS_CONTROL, scaled};
+
+/// How high a button's picture is, in design pixels: as a line of its label.
+const PICTURE: f32 = 16.;
+/// How many times as wide as high its place is at most.
+const PICTURE_WIDTHS: f32 = 3.;
 
 /// The press of a button by its place.
 pub mod actions {
@@ -160,10 +168,47 @@ pub(super) fn name_of(button: &Button, reader: Reader) -> String {
         (Some(label), _) if reader == Reader::Eye => label.to_string(),
         (Some(label), _) => spoken(label),
         // Any short text may stand there.
-        (None, Some(Sign::Emoji(emoji))) if reader == Reader::Eye => emoji.to_string(),
-        (None, Some(Sign::Emoji(emoji))) => spoken(emoji),
+        (
+            None,
+            Some(Sign {
+                emoji: Some(emoji), ..
+            }),
+        ) if reader == Reader::Eye => emoji.to_string(),
+        (
+            None,
+            Some(Sign {
+                emoji: Some(emoji), ..
+            }),
+        ) => spoken(emoji),
         (None, _) => "a button with a picture".to_owned(),
     }
+}
+
+/// `picture` whole, or its place alone: as high as a line and as wide as the
+/// bot states its `size`, at most [`PICTURE_WIDTHS`] times that.
+fn framed(picture: Option<Rc<Picture>>, size: Option<(u32, u32)>) -> Div {
+    let place = size.map_or(1., proportion).clamp(1., PICTURE_WIDTHS);
+    div()
+        .flex_none()
+        .w(scaled(PICTURE * place))
+        .h(scaled(PICTURE))
+        .flex()
+        .items_center()
+        .justify_center()
+        .children(picture.map(|picture| {
+            // What the bot states may be wrong.
+            let own = proportion(picture.dimensions());
+            let width = own.min(place);
+            pictured(picture, Cut::Square)
+                .w(scaled(PICTURE * width))
+                .h(scaled(PICTURE * width / own))
+        }))
+}
+
+/// How many times as wide as high something of this width and height is.
+#[expect(clippy::cast_precision_loss, reason = "a proportion need not be exact")]
+fn proportion((width, height): (u32, u32)) -> f32 {
+    width.max(1) as f32 / height.max(1) as f32
 }
 
 /// The user ID of who wrote `row`, and what they are called.
@@ -514,13 +559,26 @@ impl Workspace {
             Does::Copy(_) => Some(sign(Icon::Copy)),
             _ => None,
         };
-        let before = match &button.icon {
-            Some(Sign::Emoji(emoji)) => {
-                Some(crate::emoji::text(emoji.to_string()).into_any_element())
+        let place = (at.account, at.room);
+        let before = button.icon.as_ref().map(|shown| {
+            let picture = shown.picture.as_ref();
+            let picture =
+                picture.map(|picture| (picture, self.emoji_picture(place, r, &picture.uri)));
+            // One that may not load, or did not, has the emoji or a sign in
+            // its place.
+            match (picture, &shown.emoji) {
+                (Some((stated, Some(Shown::Picture(picture)))), _) => {
+                    let id = format!("{id}.picture");
+                    let picture = framed(Some(picture), stated.size);
+                    picture.debug_selector(|| id).into_any_element()
+                }
+                (_, Some(emoji)) => crate::emoji::text(emoji.to_string()).into_any_element(),
+                (Some((stated, Some(Shown::Loading))), None) => {
+                    framed(None, stated.size).into_any_element()
+                }
+                (_, None) => sign(Icon::File).into_any_element(),
             }
-            Some(Sign::Picture) => Some(sign(Icon::File).into_any_element()),
-            None => None,
-        };
+        });
         let label = button.label.as_ref().map(|label| {
             let dots = if button.has_form() { "…" } else { "" };
             crate::emoji::text(format!("{label}{dots}"))

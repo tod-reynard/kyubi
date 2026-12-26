@@ -2573,9 +2573,10 @@ impl Workspace {
         })
     }
 
-    /// What is shown for the custom emoji at `uri` in `row`; none where the
-    /// row has no such picture.
-    fn emoji_picture(
+    /// What is shown for the custom emoji at `uri` in `row`, or for a button's
+    /// picture there; none where the row has no such picture. It is asked for
+    /// if it was not yet.
+    pub(super) fn emoji_picture(
         &self,
         (account, room): (usize, RoomKey),
         row: &TimelineRow,

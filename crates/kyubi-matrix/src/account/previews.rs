@@ -32,7 +32,7 @@ use kyubi_core::timing::delay_in;
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings};
 use matrix_sdk::ruma::events::room::MediaSource;
-use matrix_sdk::ruma::{MxcUri, OwnedMxcUri, uint};
+use matrix_sdk::ruma::{MxcUri, uint};
 use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinSet;
 use tracing::Instrument as _;
@@ -104,17 +104,22 @@ impl std::fmt::Debug for PreviewFiles {
 
 impl PreviewFiles {
     /// The small picture at `image`, of which nothing else is known or
-    /// asked: a custom emoji, a reaction or a pack's picture. One address is
+    /// asked: a custom emoji, a reaction, a pack's or a button's picture. One address is
     /// one preview wherever it is drawn.
-    pub(crate) fn small(image: OwnedMxcUri) -> Self {
+    pub(crate) fn small(image: MediaSource) -> Self {
         Self {
-            image: MediaSource::Plain(image),
+            image,
             bytes: None,
             thumbnail: None,
             thumbnail_bytes: None,
             pending: false,
             small: true,
         }
+    }
+
+    /// Whether the image is encrypted.
+    pub(crate) const fn is_encrypted(&self) -> bool {
+        matches!(self.image, MediaSource::Encrypted(_))
     }
 
     /// Everything the event says of the files, as one string: what the
@@ -136,7 +141,7 @@ impl PreviewFiles {
     fn facts(&self, learnt: Learnt, clicked: bool) -> PreviewImage {
         PreviewImage {
             pending: self.pending,
-            encrypted: matches!(self.image, MediaSource::Encrypted(_)),
+            encrypted: self.is_encrypted(),
             thumbnail: match &self.thumbnail {
                 None => SenderThumbnail::Absent,
                 Some(MediaSource::Plain(_)) => SenderThumbnail::Plain,

@@ -14103,9 +14103,8 @@ rules are component 170's (BB-1 to BB-12).
   way, though an event may still be queued (**proposed**).
 - **A bot that has left the room** still gets the command
   (**proposed**): the message is there, and the room gets the event.
-- **Pictures on buttons are not fetched** (**proposed**, until the
-  previews' rules are applied to them): a sign stands for one. An emoji
-  is drawn.
+- **Pictures on buttons are not fetched** (superseded by D923): a sign
+  stands for one. An emoji is drawn.
 - **One switch**, `features.bots`, off by default as D920 says. Off, the
   message shows its text alone.
 
@@ -14143,3 +14142,24 @@ is in [features-and-mscs.md](features-and-mscs.md#marks-of-bots).
 Reason: whom one talks to matters before one answers, and "is typing" is
 wrong of a program. A mark that a bot states itself needs a profile
 field, which is step 4.
+
+### D923. Pictures on the buttons of bots (accepted)
+
+Takes the place of what D921 says of pictures, 2026-12-26. A button's
+picture is a small picture like a custom emoji (D510) and loads by the
+same rules (D190): with its button on screen, through the account that
+shows the message, under the room's setting for previews and the limits
+of size, and decoded as every preview is. An encrypted one is fetched
+and decrypted as an encrypted image without a thumbnail is, by the size
+that it states. Only a Matrix content address or an encrypted file
+counts; a web address is no picture. While it loads its place is kept,
+and where it may not load or fails a sign stands for it. A button that
+has an emoji as well shows that until the picture is there, and where it
+does not come. The bot may state the picture's width and height, which
+only size its place, at most three times as wide as high.
+
+A button whose picture alone changes is still the same button to a form
+that is open.
+
+Reason: a second way to fetch media would need a second review, and who
+turned previews off for a room did not mean all but the buttons.

@@ -853,8 +853,9 @@ on. Reading them and answering a press are `kyubi-matrix`'s
 - **What was seen is what is pressed.** If the bot edited the message
   since it was drawn, or since a menu with its buttons was opened, the
   press is refused.
-- **Not built:** pictures on buttons, for which a sign stands (TODO.md,
-  "Pictures on the buttons of bots").
+- **A picture** on a button loads as a custom emoji does, by the room's
+  setting for previews ([D923](architecture.md#decision-records)); where
+  it may not load or fails, its emoji or a sign stands for it.
 
 `kyubi-core::bot_button`
 ([verification.md §170](verification.md#170-bot-buttons)) decides which

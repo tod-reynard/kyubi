@@ -15,10 +15,11 @@ use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 use kyubi_core::layout::OpenKind;
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::registry::Modules;
-use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
+use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, SendError};
 use kyubi_matrix::account::bots::{Argument, BotCommandSend};
+use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
 use kyubi_matrix::account::rows::{
-    RoomKey, RowKey, RowSource, RowThread, SendFailure, SendState, TimelineRow, UserKey,
+    RoomKey, RowEmoji, RowKey, RowSource, RowThread, SendFailure, SendState, TimelineRow, UserKey,
 };
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
@@ -58,6 +59,8 @@ struct Asked {
     refusals: Vec<SendError>,
     /// Whether what is queued stays on its way until the test ends it.
     held: bool,
+    /// The pictures that were asked for.
+    pictures: Vec<PreviewKey>,
     under_way: Vec<oneshot::Sender<Option<SendFailure>>>,
 }
 
@@ -67,9 +70,13 @@ struct Account {
 }
 
 impl Account {
+    fn asked(&self) -> MutexGuard<'_, Asked> {
+        self.asked.lock().expect("one test")
+    }
+
     /// Notes what is sent and answers it as the test wants.
     fn answer(&self, send: BotCommandSend) {
-        let mut asked = self.asked.lock().expect("one test");
+        let mut asked = self.asked();
         assert_eq!((send.bot, send.room), (BOT, ROOM));
         let button = send.button.expect("a button's");
         asked.sent.push(Got {
@@ -104,8 +111,13 @@ impl AccountHandle for Account {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        if let Command::SendToBot(send) = command {
-            self.answer(send);
+        match command {
+            Command::SendToBot(send) => self.answer(send),
+            Command::LoadPreviews { wants } => {
+                let wants = wants.iter().map(|want| want.preview);
+                self.asked().pictures.extend(wants);
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -874,4 +886,76 @@ fn the_hints_name_the_buttons(cx: &mut TestAppContext) {
     let shown = hints(&mut w);
     let one = ("1".to_owned(), "Press a button of the message".to_owned());
     assert_eq!(shown, [one]);
+}
+
+/// A button's picture is asked for by the key that the row has it under, only
+/// while its button is drawn; until it is there its place is kept, and one
+/// that may not load or fails has the sign (D923).
+#[gpui::test]
+fn a_picture_loads_with_its_button(cx: &mut TestAppContext) {
+    let pictured = |label: &str, uri: &str| {
+        let mut button = button(label, &command("go"));
+        button["icon"] = json!({ "url": uri, "info": { "w": 90, "h": 30 } });
+        button
+    };
+    let mut window = Window::new(cx, &json!([]));
+    let list = json!([
+        pictured("Known", "mxc://example.org/a"),
+        pictured("Unknown", "mxc://example.org/b"),
+    ]);
+    let mut value = message(5, &list);
+    let source = value.source.as_mut().and_then(Arc::get_mut);
+    source.expect("its own").emoji = Arc::from([RowEmoji {
+        uri: "mxc://example.org/a".into(),
+        preview: PreviewKey(1),
+    }]);
+    window.switch(false);
+    feed(
+        &window.ws,
+        window.cx,
+        vec![VectorDiff::Set { index: 0, value }],
+    );
+    window.settle();
+    assert_eq!(window.asked().pictures, [], "no button is drawn");
+    window.switch(true);
+    assert_eq!(window.asked().pictures, [PreviewKey(1)]);
+    let p = window
+        .ws
+        .update(window.cx, |ws, _| ws.layout.focused_panel().raw());
+    let part = |window: &mut Window<'_>, end: &str| {
+        let id = format!("kyubi.panel.timeline.{p}.row.5.button.{end}");
+        window.cx.debug_bounds(id.leak())
+    };
+    let picture = |window: &mut Window<'_>, nth: u64| {
+        let picture = part(window, &format!("{nth}.picture"))?;
+        Some((picture.size.width / picture.size.height).round())
+    };
+    let before = part(&mut window, "1").expect("the button");
+    assert_eq!(picture(&mut window, 1), None, "not there yet");
+    let comes = |window: &mut Window<'_>, answer| {
+        window.ws.update(window.cx, |ws, cx| {
+            let event = AccountEvent::Preview {
+                preview: PreviewKey(1),
+                room: ROOM,
+                answer,
+            };
+            ws.account_event(0, event, cx);
+            cx.notify();
+        });
+        window.settle();
+    };
+    let pixels = PreviewPixels {
+        width: 4,
+        height: 4,
+        rgba: vec![200; 64],
+    };
+    for none in [PreviewAnswer::Held, PreviewAnswer::Failed] {
+        comes(&mut window, none);
+        assert_eq!(picture(&mut window, 1), None);
+    }
+    comes(&mut window, PreviewAnswer::Loaded(pixels));
+    assert_eq!(picture(&mut window, 1), Some(3.), "as wide as stated");
+    assert_eq!(picture(&mut window, 2), None);
+    assert_eq!(part(&mut window, "1"), Some(before), "nothing moved");
+    assert!(!window.tree().contains("mxc://"));
 }

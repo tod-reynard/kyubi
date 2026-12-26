@@ -94,7 +94,7 @@ and Kyubi's theme says how each looks.
 - **Guards.** A read-only room refuses command buttons as it refuses a
   message ([D350](../architecture.md#decision-records)), and the check
   of the sending account applies. A button's picture follows the room's
-  setting for previews. (Until that is built a sign stands for it.)
+  setting for previews.
 - **By keyboard,** the message's actions list the buttons.
 
 ## Marks
