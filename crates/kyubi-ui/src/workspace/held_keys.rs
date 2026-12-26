@@ -219,6 +219,8 @@ fn once_a_press(action: &dyn Action) -> bool {
             facts::HideWarning::name_for_type(),
             facts::TellSender::name_for_type(),
             facts::ShowExposed::name_for_type(),
+            facts::CheckOlderPhotos::name_for_type(),
+            facts::StopCheckingPhotos::name_for_type(),
             viewer::Save::name_for_type(),
             viewer::ToggleSource::name_for_type(),
             viewer::CopyText::name_for_type(),

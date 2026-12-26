@@ -1751,6 +1751,17 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 crate::workspace::file_facts_actions::ShowExposed::default(),
                 WS,
             ),
+            // Their older photos (D584).
+            vim(
+                "space n p",
+                crate::workspace::file_facts_actions::CheckOlderPhotos::default(),
+                WS,
+            ),
+            vim(
+                "space n shift-p",
+                crate::workspace::file_facts_actions::StopCheckingPhotos::default(),
+                WS,
+            ),
             bare("j", inbox::SelectNext, IN),
             all("down", inbox::SelectNext, IN),
             bare("k", inbox::SelectPrev, IN),
