@@ -1194,12 +1194,6 @@ document in brackets at the end of an entry is the one that raised it.
   their own are not looked at one by one: closing the folder gives the
   files already in it the folder's entries.
 
-  *Decided by recommendation, 2026-12-23, open to change*
-  ([D840](architecture.md#decision-records)): the Windows check is as
-  strict. It refuses a directory whose owner is none of ST-1's trustees,
-  requires inheritable entries, and looks in the same way at each file
-  and subdirectory it is about to open.
-
 - **Q160. Which media loads without a click outside a joined room, and
   from other servers?**
   [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
