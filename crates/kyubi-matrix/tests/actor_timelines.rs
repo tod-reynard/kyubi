@@ -1827,8 +1827,8 @@ async fn a_room_kept_out_takes_only_messages_of_its_own() {
         thread: None,
         body: String::new().into(),
         file: Some(ReviewedFile {
-            item: Reviewed::new("note.txt".to_owned(), item),
-            keep_name: false,
+            item: Reviewed::new("note.txt", [7; 32], item),
+            name: NameMode::Random,
             confirmed: Vec::new(),
         }),
         again: false,
