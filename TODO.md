@@ -6155,11 +6155,11 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] Received media keeps to the rules of
       [D841](docs/architecture.md#decision-records). *Problem:* pictures
-      are decoded in kyubi's main process, and nothing checks that no
-      part of them reaches the disk unencrypted. *Outcome:* sandboxed
-      processes, one for the pictures of each profile and a fresh one
-      for each video, landed for pictures first, and the proofs and
-      tests in the table of
+      are decoded in kyubi's main process. The disk rule is done since
+      2026-12-26 ([D638](docs/architecture.md#decision-records)).
+      *Outcome:* sandboxed processes, one for the pictures of each
+      profile and a fresh one for each video, landed for pictures first,
+      and the other proofs and tests in the table of
       [privacy-and-security.md](docs/privacy-and-security.md#received-media).
       *Done when* every row of that table is proved or tested, on
       Windows, Linux and macOS, and no decoder of received media runs in
@@ -6355,15 +6355,6 @@ to a verified rule begins with the verus-specifier.
       sizes as values and are proved for each, and a test over a slow
       server shows a clicked preview arriving after more than 60
       seconds.
-
-- [ ] The Windows check of who can read a directory is as strict as the
-      Unix one (Q159). *Problem:* ST-1 reads neither the owner of a
-      directory nor whether its entries are inherited, and looks at no
-      file in it, so a directory of another user can pass. *Outcome:*
-      the check refuses an owner outside ST-1's trustees and entries
-      that are not inheritable, and looks at each file and subdirectory
-      it is about to open. *Done when* ST-1 and ST-2 say so and are
-      proved, and a test on Windows shows each case refused.
 
 - [ ] Verification while an account is locked (Q258 (2) to (4)).
       *Problem:* a locked account, and one not started yet, are left out
