@@ -53,9 +53,9 @@ fn codes(read: &kyubi_settings::read::ReadFile) -> Vec<&'static str> {
 #[test]
 fn flat_nested_and_mixed_keys_read_the_same() {
     for text in [
-        r#"{ "privacy.receipts.public": true }"#,
-        r#"{ "privacy": { "receipts": { "public": true } } }"#,
-        r#"{ "privacy": { "receipts.public": true } }"#,
+        r#"{ "privacy.typing.send": true }"#,
+        r#"{ "privacy": { "typing": { "send": true } } }"#,
+        r#"{ "privacy": { "typing.send": true } }"#,
     ] {
         let read = read_jsonc(text, FileKind::Application);
         assert!(
@@ -64,7 +64,7 @@ fn flat_nested_and_mixed_keys_read_the_same() {
             read.diagnostics
         );
         assert_eq!(
-            read.top().and_then(|t| t.get("privacy.receipts.public")),
+            read.top().and_then(|t| t.get("privacy.typing.send")),
             Some(&json!(true))
         );
     }

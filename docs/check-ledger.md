@@ -7093,6 +7093,20 @@ Backfilled on 2026-12-19 (issue 2).
   `no_keys_mean_two_things_on_a_message` compares what holds there.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, clippy on `receipt_goes`, caught a mistake before landing
+
+- **Check**: `cargo clippy -p kyubi-core`, `match_same_arms`.
+- **Change under test**: where a read receipt goes (D522, SA-9).
+- **What failed**: two warnings, for two pairs of arms with one answer
+  each.
+- **Cause**: the proved body gave each case an arm of its own. The gate
+  that proved it does not run clippy, and its entry in the verification
+  ledger says that clippy was not run.
+- **Bug**: none, the answers were right.
+- **Follow-up**: the arms are merged, in this entry's commit, and the
+  module verifies as before.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `stage_tests::a_quit_stops_each_profile_at_its_own_moment` by chance, flake
 
 - **Check**: the 50-seed view tests on Windows (`test-ui`), in a shared
@@ -7171,6 +7185,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none, nothing had landed.
 - **Follow-up**: `home` names only the views that belong in a dock, so
   features that add a view land in any order.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, tests of reads without a receipt hang now and then, wrong check
+
+- **Check**: `kyubi-matrix`'s tests, `account::own_reads::tests` and
+  `receipts::without_receipts_nothing_is_sent_and_the_room_is_read`, on
+  a busy container.
+- **Change under test**: a read that is not told (D522).
+- **What failed**: one in about three runs of all of them never ended.
+- **Cause**: wiremock waits for its own locks without tokio when a
+  server or a scoped mock is dropped (`wiremock-drop` in
+  `docs/upstream.toml`), which never ends in a poll that has used up
+  tokio's budget. Keeping a receipt and counting again is work without a
+  wait, so these polls do.
+- **Bug**: none.
+- **Follow-up**: the syncs of the one run without a budget, and the
+  other uses `mock_server::Server`; twelve runs of the first, four at a
+  time, ended.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, a proof of text files fails beside the inbox's, fragile proof
@@ -7588,6 +7620,20 @@ Backfilled on 2026-12-19 (issue 2).
   snapshot.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-25, clippy: a view calls a function only tests have, wrong code
+
+- **Check**: `cargo clippy --workspace --all-targets`, after all view
+  tests had passed.
+- **Change under test**: the arrow that points to the first unread
+  message (D521).
+- **What failed**: `TimelineLists::screen_of` exists under `cfg(test)`
+  alone, so the crate built for its tests and not for the application.
+- **Cause**: `cargo test --lib` was taken for proof that it compiles.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: none; clippy over all targets is what finds it, and
+  runs before each landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, the plain build of `kyubi-core`, slip
 
 - **Check**: `cargo build`, Clippy and `cargo doc` of `kyubi-core`, in a
@@ -7849,6 +7895,27 @@ Backfilled on 2026-12-19 (issue 2).
   so it asks nothing of a room that waits.
 - **Follow-up**: the room of the last run has its encryption known, as
   one that came through the room list has.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, a planted text never shown on Windows, cause unknown
+
+- **Check**: `kyubi-automation`'s
+  `planted_tests::no_reply_carries_planted_text_without_its_permit`, in
+  the job `test (windows-2025)` of a landing that held six features.
+- **Change under test**: rooms that open at the first unread message
+  (D520), long messages as files (D670), and four others.
+- **What failed**: "DRAFT was never seen in clear" and "MODULE was never
+  seen in clear", after 75 s where the test takes 17 to 37 s there. The
+  module's action and the composer never answered in the room; the texts
+  of its messages were seen.
+- **Cause**: not found. The next landing held D520 without D670, and the
+  test passed on Windows, as it had with D520 the day before. In a Linux
+  container it passed 32 of 32 times with both, also with 22 runs at
+  once, which took 180 s each: a slow machine alone does not explain it.
+- **Bug**: none known.
+- **Follow-up**: if it fails again, have the test say what
+  `planted_tests::Tell` was answered with, and whether the room had its
+  settings.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-26, `mark_read::the_setting_makes_the_receipts_public`, flake

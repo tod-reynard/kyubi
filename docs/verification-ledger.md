@@ -66979,6 +66979,486 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   record that answers Q386 did not exist when this was written; the code
   depends on it.
 
+### 2026-12-23, Sending-account checks (a read receipt may go nowhere), not verified
+
+- **Component and properties**:
+  [9. Sending-account checks](verification.md#9-sending-account-checks),
+  SA-9's half for read receipts, in `kyubi-core::send`, and WA-2 of
+  [102. Wrong-account guards](verification.md#102-wrong-account-guards)
+  in `kyubi-core::wrong_account`, for
+  [D522](architecture.md#decision-records): `receipt_goes` with
+  `ReceiptSetting`, `ReceiptRead` and `ReceiptGoes` takes the place of
+  `receipt_public`. Specified and frozen with a stub body in the commit
+  "Freeze the spec of where a read receipt goes". SA-10 and `act_check`
+  keep their contracts and bodies. Open: `receipt_goes` and
+  `lemma_wa2_read_only_makes_no_receipt`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `git diff --numstat` gives 175 lines added to `send.rs` and
+  19 removed, 37 and 7 in `wrong_account.rs`, and 21 of `Debug` in
+  `fmt.rs`: four specification functions, three lemmas with empty bodies
+  and one exec function, a stub.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. On the modules: `send`, 65 verified and `receipt_goes`
+  failing; `wrong_account`, 17 verified and the new lemma failing, all
+  postconditions. The plain build, clippy and rustdoc of `kyubi-core`
+  pass; `scripts/verus-api-check.py` has no findings; verusfmt passes.
+  The whole crate was not run under Verus. `kyubi-matrix` does not build
+  until the shell and `tests/send.rs` stop using `receipt_public`.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: SA-9: the three literal clauses of
+  `receipt_goes`, `lemma_sa9_receipts_in_values` and
+  `lemma_sa9_safer_never_sends_more`. The specification function takes
+  the lesser of what the setting asks and what the gate lets through;
+  the clauses give the cases. WA-2: its literal clauses in `act_check`,
+  as before, and `lemma_wa2_read_only_makes_no_receipt`.
+
+- **Mutants**: planned, for the independent mutation pass (D84).
+  Misreadings: (1) a setting that was not read gives the private
+  receipt, as SA-9 had it; (2) the gate's `Private` makes a receipt
+  where the setting is `none`; (3) a public receipt stays public in a
+  read-only room; (4) every answer of the gate but `Allowed` gives a
+  private receipt, as the shell had it. Slips, the body alone: (5)
+  `private` sent as public; (6) `Withheld` treated as `Allowed`. The
+  specifier applied (1) to (4) to the specification function and a
+  scratch body together, one at a time: clauses of `receipt_goes` failed
+  under each, `lemma_sa9_receipts_in_values` under (1) to (3), and
+  `lemma_sa9_safer_never_sends_more` under (1), (2) and (4). The slips
+  were not run.
+
+- **Second check**: missing. The row "Sending-account checks" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  says what the test covers, and `TODO.md` has the item "The test of
+  where a read receipt goes".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D522, and against
+  the shell code that decided it until now (`receipts::public_in`),
+  after the properties were written. Two differences from that code: an
+  actor without settings sends nothing, and an answer `Withheld` or
+  `Refused`, which the gate never gives a receipt, sends nothing where
+  the shell sent a private receipt. Under `private` a refused receipt
+  could not go out while a refused `public` one stayed at home, or a
+  safer setting would have sent more. Both are readings in section 9.
+  The stub, which always answers `Nowhere`, fails the contract. That the
+  contract can be met and the lemmas are true was checked with a scratch
+  proof outside the tree, not committed: `send` 66 and `wrong_account`
+  18 verified, 0 errors. Both components are on the high-stakes list;
+  the owner has not read the clauses. Not audited (D89).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the two items above, the verus-prover's; what
+  sections 9 and 102 list under *Not proved*.
+
+- **Notes**: for the prover. The lemma in `wrong_account` needs only a
+  call of `lemma_sa9_receipts_in_values`, since `spec_receipt_goes` is
+  closed there. `send` and `wrong_account` now import from each other,
+  which Rust and Verus both take.
+
+### 2026-12-23, Sending-account checks (a read receipt may go nowhere), verified
+
+- **Component and properties**:
+  [9. Sending-account checks](verification.md#9-sending-account-checks),
+  SA-9's half for read receipts, in `kyubi-core::send`, and WA-2 of
+  [102. Wrong-account guards](verification.md#102-wrong-account-guards)
+  in `kyubi-core::wrong_account`, for
+  [D522](architecture.md#decision-records), against the spec frozen in
+  the commit "Freeze the spec of where a read receipt goes" (the entry
+  of this name, "not verified", above). Proved: `receipt_goes` and
+  `lemma_wa2_read_only_makes_no_receipt`, the two items it left open.
+  Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry named above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: counted by hand in the diff: 12 lines of code, the `match`
+  that is the body of `receipt_goes`, and one line of proof, the call of
+  `lemma_sa9_receipts_in_values` in the lemma of WA-2.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. No run failed. The body was reordered once, only for
+  verusfmt. With the final text, the modules: `send`, 66 verified, and
+  `wrong_account`, 18 verified, 0 errors. The gate,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,229 verified, 0 errors, 6m 45s. `scripts/verus-api-check.py`: 0
+  findings. verusfmt changes nothing. The plain build, clippy, rustdoc
+  and the shell's tests were not run for this entry.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as the entry named above lists them; all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan in the
+  entry named above stands.
+
+- **Second check**: missing, as in the entry named above (`TODO.md`,
+  "The test of where a read receipt goes").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry named above: not audited (D89), and
+  the owner has not read the clauses. The prover changed no
+  specification function, `requires`, `ensures`, lemma statement or
+  signature, and noticed no gap in the spec.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what sections 9 and 102 list under *Not proved*.
+
+- **Notes**: `kyubi-matrix` still does not build until the shell stops
+  using `receipt_public`.
+
+### 2026-12-23, Reading a room (what a kept read says), not verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-14 to
+  RR-16, new, in a new module, `kyubi-core::kept_read` (`kept_read`),
+  for [D522](architecture.md#decision-records). Specified and frozen in
+  the commit "Freeze the spec of what a kept read says". The body is the
+  shell author's draft, without invariants, with its three sums written
+  as clippy asks. Open: `kept_read` and its four lemmas.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `git diff --numstat` gives 231 lines added to `kept_read.rs`
+  and 13 removed: six specification functions, the contract and four
+  lemmas with empty bodies.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. On the module: 4 verified, 6 errors, all of them
+  postconditions of `kept_read` and the four lemmas or the overflow of
+  the draft's three sums, which has no invariant yet. Clippy, rustdoc
+  and verusfmt have nothing to say of the module;
+  `scripts/verus-api-check.py` has no findings. The whole crate was not
+  run under Verus, and `kyubi-matrix` was not built.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 119 lists them.
+
+- **Mutants**: planned, for the independent mutation pass (D84).
+  Misreadings: (1) an own message does not read; (2) where the kept
+  event is also known or own, the other read counts; (3) the kept event
+  is counted among what is unread; (4) notifications and mentions are
+  counted among messages only; (5) a kept event that is not held is
+  `NotHeld` also where another read is held. Slips, the body alone: (6)
+  mentions counted from `notifies`; (7) the newest event left out; (8) a
+  second place of the kept event does not start the numbers anew. The
+  specifier applied each, the misreadings to the specification function
+  and the body together, to the scratch proof named below: each was
+  rejected, (1) to (5) by the literal clauses of `kept_read` and by at
+  least one lemma, though a proof that only broke would look the same.
+
+- **Second check**: missing. The row "Reading a room: what a kept read
+  says" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  says what the test covers, and `TODO.md` has the item.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D522 and then
+  against `account/own_reads.rs` and matrix-sdk 0.20.1's
+  `read_receipts.rs`. The caller and the draft body were read before the
+  properties were written, with the meaning the task gave. D522 does not
+  say that an own message reads; reading 20 of section 119 says why it
+  does here. A body that always answers `NotHeld` fails the contract.
+  That the contract can be met, by the draft body as it is, and that the
+  lemmas are true was checked with a scratch proof outside the tree, not
+  committed (14 verified, 0 errors). Not on the high-stakes list. Not
+  audited (D89).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the five items above, the verus-prover's; and
+  what section 119 lists as assumed of the shell.
+
+- **Notes**: for the prover. `lemma_rr15_an_arrival_counts_once` is the
+  loop's step, and, called for each event of an example, gives the
+  values. There `compute_only` did not end within 100 seconds, and a
+  `seq!` of two or more events is an array's view, so each step needs
+  `seq![a].push(b) =~= seq![a, b]`.
+
+### 2026-12-23, Reading a room (what a kept read says, amended after its audit), not verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-14 to
+  RR-16, in `kyubi-core::kept_read`, for
+  [D522](architecture.md#decision-records). It replaces the spec of the
+  entry "Reading a room (what a kept read says), not verified", of which
+  nothing was proved. Specified and frozen in the commit "Freeze the
+  amended spec of kept_read". Open: `kept_read` and its five lemmas. In
+  the same commit, `send::receipt_goes` (SA-9) has two pairs of equal
+  match arms merged, and a reading of SA-9 says more; its contract is as
+  it was, and stays proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: `git diff --numstat` gives 78 lines added to `kept_read.rs`
+  and 33 removed, and 4 and 4 in `send.rs`: one specification function,
+  one clause and one lemma more, and a shorter draft body.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. On the module: 4 verified, 7 errors, all of them
+  postconditions of `kept_read` and the five lemmas or the overflow of
+  the draft's sums, which has no invariant yet. `send`: 66 verified, 0
+  errors. verusfmt and `scripts/verus-api-check.py` have nothing to say,
+  and clippy no longer warns of `receipt_goes`. The whole crate was not
+  run under Verus, and `kyubi-matrix` was not built.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 119 lists them.
+
+- **Mutants**: planned, for the independent mutation pass (D84), (1) to
+  (8) of the entry named above, and three more. Misreadings: (9) where
+  none that is read is held, the numbers are 0; (10) there the oldest
+  event held is taken for the one read and is not counted. Slip, the
+  body alone: (11) `NotHeld` with zeros. The specifier applied all
+  eleven to the scratch proof named below, the misreadings to the
+  specification function and the body together: each was rejected, (1)
+  to (5), (9) and (10) by the literal clauses of `kept_read` and by at
+  least one lemma, though a proof that only broke would look the same.
+
+- **Second check**: missing, as in the entry named above. The row and
+  the `TODO.md` item now ask for the numbers of `NotHeld` too.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor audited the first freeze (D89). Its
+  report reached the specifier through the session. The auditor's model
+  was `claude-fable-5-2`, as `.claude/agents/verus-auditor.md` sets it
+  (filled in with the proof's entry below). Two findings:
+  - *Weak*: `NotHeld` had no numbers, so for a thread whose kept event
+    had left the cache the caller could only show matrix-sdk's, which do
+    not know of the mark and are too high. Changed: `NotHeld` has the
+    numbers of all events held. They are what is unread only where an
+    event was read that is not held. The function is not told, so the
+    variant's comment and reading 24 of section 119 say so, and the
+    caller uses them only where one is kept. They are the least there
+    can be, since events between the kept one and the oldest held are
+    not seen.
+  - *Doubt*, on `receipt_goes`: `Nowhere` means "kept here" also where
+    the gate refuses or withholds. The contract stands: the act that is
+    refused is the sending, and a mark on this computer tells nobody.
+    The reading in section 9 says it now.
+
+  The caller, `account/own_reads.rs`, was read again, and matrix-sdk
+  0.20.1's `compute_unread_counts`, which counts the same way where it
+  does not find its receipt's event. A body that always answers
+  `NotHeld` fails the contract, whatever its numbers. That the contract
+  can be met, by the draft body as it is, and that the lemmas are true
+  was checked with a scratch proof outside the tree, not committed (16
+  verified, 0 errors). Not on the high-stakes list. The amended spec was
+  not audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the six items above, the verus-prover's; and what
+  section 119 lists as assumed of the shell.
+
+- **Notes**: for the prover. As in the entry named above. The loop's
+  invariant ties the two locals to `spec_kept_read` of the events so
+  far, and `skip(0)` of a list needs its `=~=`.
+
+### 2026-12-23, Reading a room (what a kept read says), verified
+
+- **Component and properties**:
+  [119. Reading a room](verification.md#119-reading-a-room), RR-14 to
+  RR-16, in `kyubi-core::kept_read`, for
+  [D522](architecture.md#decision-records), against the spec frozen in
+  the commit "Freeze the amended spec of kept_read" (the entry of that
+  amendment, above). Proved: `kept_read` and its five lemmas, the six
+  items it left open. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry named above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `git diff --numstat` gives 93 lines added to `kept_read.rs`
+  and none removed, all of them proof: the loop's invariant and hints,
+  two private lemmas (`lemma_deciding`, `lemma_counts`) and the bodies
+  of the five lemmas. The exec body is the frozen draft, unchanged, of
+  about 30 lines.
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The prover had the specifier's scratch proof of this
+  contract and wrote a shorter one after it. Two runs failed, on a `nat`
+  where `skip` takes an `int`, and on the bounds of the deciding place,
+  which `unwrap_or` in a proof did not give (a `match` and one more
+  clause of `lemma_deciding` do); the third passed. Then the hints that
+  were not needed were taken out. No resource limit is raised: the
+  dearest function, `lemma_rr14_rr15_in_values`, takes 4.6 million units
+  of the default 30 million, and the module passes with each of six
+  random seeds. The module: 13 verified, 0 errors. The gate,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,397 verified, 0 errors, 7m 31s. `scripts/verus-api-check.py`: 0
+  findings. verusfmt changes nothing. Clippy and rustdoc of `kyubi-core`
+  have nothing to say. `kyubi-matrix` was not built.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 119 lists them; all proved.
+
+- **Mutants**: the task asked the prover for the planned ones that
+  change the body alone, which D84 leaves to the independent pass: (6),
+  (7), (8) and (11), each applied to a copy of the proved module. All
+  four were rejected: (11) by the equality with `spec_kept_read` and by
+  the literal clause of `NotHeld`; (6) and (8) at the loop's invariant,
+  and (7) at the hint that all events were gone through, so these three
+  show that the proof breaks and not by themselves that a clause fails.
+  The misreadings, (1) to (5), (9) and (10), were not run by the prover,
+  and the pass is still owed.
+
+- **Second check**: `kept_read_rules` in `kyubi-matrix`, written the
+  same day from the prose alone, passes on the proved body and caught
+  each of 20 mistakes planted in it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry named above. The prover changed no
+  specification function, `requires`, `ensures`, lemma statement or
+  signature, and noticed no gap in the spec.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 119 lists as assumed of the shell.
+
+- **Notes**: `reveal_with_fuel` of `spec_deciding` and `Seq::filter`
+  gives the values of a `seq!` of up to six events at once, without a
+  step for each event: both unfold along `drop_last` and read only
+  `last()`, so no extensional equality is needed.
+
+### 2026-12-25, Reading a room, the mutation pass (D84), not verified
+
+- **Component and properties**: no proof. The mutation pass
+  ([D84](architecture.md#decision-records)) over
+  [119. Reading a room](verification.md#119-reading-a-room), in
+  `kyubi-core::reading` and `kyubi-core::kept_read`: the planned mutants
+  of the entries of 2026-12-23 that nobody had run against a
+  specification or the proved bodies. They are (3), (25), (28), (29),
+  (34) to (43), (52), (55) and (56) of `reading`, and the slips (6) to
+  (8) of `kept_read`, run once more. With the plan's "or" cases apart
+  that makes 25 mutants. All 25 are rejected; none survives.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, Claude Code harness, in the
+  session that wrote the shell's side and neither the specification nor
+  the proof, at a reasoning-effort setting of 8. It read the proofs,
+  which the brief of D84 rather avoids.
+- **Size**: no line of the two modules changed. A script outside the
+  repository made each mutant in a copy of the module, a misreading in
+  the specification function and the body (and the body's invariants)
+  together, a slip in the body alone, and stopped where the text to
+  change was not found exactly as often as expected.
+- **Effort**: one session, 25 runs of 4 to 13 s, each of one module in a
+  crate of its own with the types it takes from `key_pool` and
+  `timeline_list` copied beside it. Unchanged, the two modules gave 116
+  verified and 18 verified, 0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: what rejected the misreadings. (3) a change of
+  topic is new: `lemma_rr7_an_arrival_counts_once`; (25) a mention is
+  seen only when it is new: the lemma on `spec_drawn`; (28) what was
+  seen, or is on screen, counts as new: `lemma_new_below` and
+  `lemma_rr7_an_arrival_counts_once`; (29) a mention on screen counts:
+  `lemma_waits` and the example's values; the next one is the first of
+  all: the literal clause of `next_mention` and the values; (34):
+  `spec_below`'s lemma, `lemma_rr9_a_jump_is_gone_back` and a value;
+  (35): `spec_renames` and a value of `lemma_rr9_in_values`; (36), both
+  ways: the literal cases of `entry`; (37): the literal clause of
+  `shows_newest`; (55): the literal clause of `buttons` on `first`, and
+  `lemma_rr5_a_row_named_before_it_came_brings_the_line`.
+- **Mutants**: the slips. (40), (43) and (52) break a literal clause of
+  `look`, `jumped` and `read_again`; (41) and (56) break the equality
+  with `spec_start` and `spec_mark`, and (38) in `on_screen` its own
+  contract. (38) in `shows` and `drawn`, (39), (42), and (6) to (8) of
+  `kept_read` stop at an invariant or a hint inside the body: that shows
+  that the proof breaks, not by itself that a clause fails. The poll of
+  (3) was not run. The misreadings marked T, (44) to (51), (53) and (54)
+  were tried by the specifier against the statements, and those of
+  `kept_read`, (1) to (5), (9) and (10), against the scratch proof; they
+  were not run again.
+- **Second check**: the independent tests of both modules, which caught
+  32 and 20 planted faults of the code (2026-12-23).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none beyond the entries named above. The pass found
+  no gap in the specification.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 119 lists as assumed of the shell.
+- **Notes**: a core module that needs only a few types of its siblings
+  verifies alone in seconds with `verus --crate-type=lib`, against more
+  than two minutes for `cargo verus focus` on the crate.
+
 ### 2026-12-23, Network decisions (dotted onion hosts, revocation under IPv4 only), verified
 
 - **Component and properties**: NP-10, EG-28 and EG-29 of
