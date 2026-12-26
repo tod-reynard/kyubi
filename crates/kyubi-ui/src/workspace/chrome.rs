@@ -597,7 +597,7 @@ impl Workspace {
             PanelKind::Timeline(a, r) => room(a, r),
             PanelKind::Members(a, r) => format!("Members · {}", room(a, r)),
             PanelKind::Manage(a, r) => format!("Manage · {}", room(a, r)),
-            PanelKind::Search(a, Some(r)) => format!("Search · {}", room(a, r)),
+            PanelKind::Search(..) => self.search_tab_text(panel),
             PanelKind::RoomInfo(a, r) => format!("About {}", room(a, r)),
             PanelKind::Person(a, person) => self
                 .person_name(a, person)
@@ -613,7 +613,6 @@ impl Workspace {
             PanelKind::SpaceBrowser(context) => self.browser_name(context),
             PanelKind::Settings(SettingsOf::Room(a, r)) => format!("Settings · {}", room(a, r)),
             PanelKind::Verification(_) => "Verification".to_owned(),
-            PanelKind::Search(_, None) => "Search every room".to_owned(),
             PanelKind::View(_) | PanelKind::Settings(SettingsOf::Window) | PanelKind::Kept(_) => {
                 self.title_for(Reader::Eye, panel)
             }
@@ -645,6 +644,16 @@ impl Workspace {
                         .flex_none()
                         .child(settings)
                         .debug_selector(|| format!("tab-{p}-settings")),
+                );
+            }
+            // One of all accounts is of no single one.
+            PanelKind::Search(..) if self.searches_all(panel) => {
+                let search = icon(Icon::Search, 14.).text_color(self.tokens.text_muted);
+                return Some(
+                    div()
+                        .flex_none()
+                        .child(search)
+                        .debug_selector(|| format!("tab-{p}-search")),
                 );
             }
             PanelKind::Verification(account) | PanelKind::Search(account, None) => {

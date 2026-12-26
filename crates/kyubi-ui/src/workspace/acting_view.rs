@@ -31,9 +31,12 @@ const LINE: f32 = 24.;
 /// How many lines the list shows before it scrolls.
 const LINES: usize = 7;
 
-/// What an act is called on its button.
-const fn verb(act: Act) -> &'static str {
+/// What an act is called on its button. For this and what follows, `asking`
+/// says that it is about people who ask to join.
+const fn verb(act: Act, asking: bool) -> &'static str {
     match act {
+        Act::Invite if asking => "Let in",
+        Act::Remove if asking => "Turn down",
         Act::Invite => "Invite",
         Act::Remove => "Remove",
         Act::Ban => "Ban",
@@ -43,8 +46,10 @@ const fn verb(act: Act) -> &'static str {
 }
 
 /// The question itself: `who`, in `rooms`.
-fn title(act: Act, who: &str, rooms: &str) -> String {
+fn title(act: Act, asking: bool, who: &str, rooms: &str) -> String {
     match act {
+        Act::Invite if asking => format!("Let {who} in to {rooms}?"),
+        Act::Remove if asking => format!("Turn down {who}, asking to join {rooms}?"),
         Act::Invite => format!("Invite {who} to {rooms}?"),
         Act::Remove => format!("Remove {who} from {rooms}?"),
         Act::Ban => format!("Ban {who} from {rooms}?"),
@@ -54,8 +59,9 @@ fn title(act: Act, who: &str, rooms: &str) -> String {
 }
 
 /// What the act does, and what a newcomer may not know of it.
-const fn about(act: Act) -> Option<&'static str> {
+const fn about(act: Act, asking: bool) -> Option<&'static str> {
     match act {
+        Act::Remove if asking => Some("They can ask again."),
         Act::Remove => Some("They can come back if the room lets them in."),
         Act::Ban => Some("They cannot come back until the ban is lifted."),
         Act::Invite | Act::Unban | Act::SetLevel(_) => None,
@@ -114,7 +120,7 @@ impl Workspace {
             Some(first) if rooms == 1 => room_name(&first.target),
             _ => counted(rooms, "room", "rooms"),
         };
-        let mut title = title(question.act, &who, &place);
+        let mut title = title(question.act, question.asking, &who, &place);
         if question.dry {
             title = format!("{}: a dry run", title.trim_end_matches('?'));
         } else if question.stage == Stage::Finished {
@@ -125,7 +131,7 @@ impl Workspace {
             if question.dry {
                 lines.push("Nothing is done: this only shows what would happen.".to_owned());
             }
-            lines.extend(about(question.act).map(str::to_owned));
+            lines.extend(about(question.act, question.asking).map(str::to_owned));
             if question.unshared {
                 lines.push(
                     "They will not be able to read what was written before they join.".to_owned(),
@@ -537,7 +543,7 @@ impl Workspace {
         let row = match question.stage {
             Stage::Checking => row.child(status("Checking…".to_owned())),
             Stage::Asked if question.going() > 0 && !question.dry => {
-                answers.push(confirm(verb(question.act)));
+                answers.push(confirm(verb(question.act, question.asking)));
                 row
             }
             Stage::Acting => {

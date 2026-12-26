@@ -52,6 +52,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
     use super::deed_dialog::actions as deed;
     use super::devices_sheet::actions as devices;
     use super::invites::actions as invite;
+    use super::knocking::actions::question as knock;
     use super::link_opener::actions as link;
     use super::manage::actions as manage;
     use super::members::actions as members;
@@ -144,6 +145,8 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(acting::Confirm),
         Box::new(acting::WithoutHistory),
         Box::new(acting::Cancel),
+        Box::new(knock::Confirm),
+        Box::new(knock::Cancel),
         Box::new(manage::Save),
         Box::new(manage::Discard),
         Box::new(manage::Confirm),

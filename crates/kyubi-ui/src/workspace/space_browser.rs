@@ -47,7 +47,9 @@ use gpui::{
     SharedString, Stateful, Styled, Toggled, Window, div, prelude::*,
 };
 use gpui_base::input::InputState;
+use kyubi_core::knocking::{WayIn, way_in};
 use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole};
+use kyubi_core::membership::JoinRule as CoreRule;
 use kyubi_core::navigator::Step;
 use kyubi_core::room_list::Membership as CoreMembership;
 use kyubi_core::space::{
@@ -59,14 +61,16 @@ use kyubi_core::space::{
 use kyubi_feature_api::actions::ActionEntry;
 use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::{Command, Tab};
+use kyubi_matrix::account::knocking::Place;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::spaces::{
-    ChildPreview, HierarchyError, HierarchyUpdate, LeaveRoom, Membership, Paging, SpaceChild,
-    SpaceRef, SpaceTarget, join_reply, space_reply,
+    ChildPreview, HierarchyError, HierarchyUpdate, JoinRule, LeaveRoom, Membership, Paging,
+    SpaceChild, SpaceRef, SpaceTarget, join_reply, space_reply,
 };
 use kyubi_matrix::reason::Reason;
 
 use super::key_tip::key_cap;
+use super::knocking::{From, Wish};
 use super::questions::Answer;
 use super::reason_field::{chars, reason_field, typed};
 use super::space_edit::{EditKind, EditUi};
@@ -75,6 +79,7 @@ use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::tick::{tick_box, whole};
 use super::timeline_view::click_all;
+use super::typed_in::Stand;
 use super::{PanelKind, Workspace, move_in};
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text};
@@ -90,6 +95,20 @@ const HOME_SPACE: &str = "Also make this space the room's home space";
 /// The ID of the module whose resolution enables the view.
 pub(super) const MODULE: &str = "spaces";
 
+/// A child's join rule as the core names it; `None` where the homeserver
+/// gave none that is known.
+const fn core_rule(rule: JoinRule) -> Option<CoreRule> {
+    match rule {
+        JoinRule::Public => Some(CoreRule::Public),
+        JoinRule::Invite => Some(CoreRule::Invite),
+        JoinRule::Knock => Some(CoreRule::Knock),
+        JoinRule::Restricted => Some(CoreRule::Restricted),
+        JoinRule::KnockRestricted => Some(CoreRule::KnockRestricted),
+        JoinRule::Private => Some(CoreRule::Private),
+        JoinRule::Other => None,
+    }
+}
+
 /// A child's membership as the core names it (SH-15): the variant of the
 /// same name, and none for a room the account's client does not hold.
 pub(super) const fn core_membership(membership: Membership) -> Option<CoreMembership> {
@@ -101,6 +120,15 @@ pub(super) const fn core_membership(membership: Membership) -> Option<CoreMember
         Membership::Banned => Some(CoreMembership::Banned),
         Membership::None => None,
     }
+}
+
+/// How the browser's account gets into `child`, before anything is tried.
+pub(super) fn way_of(child: &SpaceChild) -> WayIn {
+    way_in(
+        core_rule(child.join_rule),
+        core_membership(child.membership),
+        false,
+    )
 }
 
 /// The browser's absolute selects (D25): what selecting a row or a room of
@@ -731,9 +759,9 @@ impl Workspace {
                 }
                 Ok(())
             }
-            (HostRequest::JoinSpaceChild, Some(context)) => self.browser_join(context, cx),
+            (HostRequest::JoinSpaceChild, Some(context)) => self.browser_join(context, window, cx),
             (HostRequest::ConfirmJoinSpaceChild, Some(context)) => {
-                self.browser_confirm_join(context, cx)
+                self.browser_confirm_join(context, window, cx)
             }
             (HostRequest::CancelJoinSpaceChild, Some(context)) => {
                 self.browser_cancel_join(context, cx);
@@ -1484,7 +1512,7 @@ impl Workspace {
                 Ok(())
             }
             (OpenAnswer::AskJoin, Some((_, child))) => {
-                self.ask_join(context, child.room, cx);
+                self.ask_join(context, &child, window, cx);
                 Ok(())
             }
             // The core answers `NothingSelected` exactly when no row is.
@@ -1498,11 +1526,16 @@ impl Workspace {
     /// `spaces::Join`: does what the core's `join_answer` says (SH-15):
     /// asks before joining, showing the account, and refuses a room the
     /// account has joined.
-    fn browser_join(&mut self, context: u64, cx: &mut Context<'_, Self>) -> Result<(), HostError> {
+    fn browser_join(
+        &mut self,
+        context: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
         let (found, selected) = self.selected_child(context);
         match (join_answer(selected), found) {
             (JoinAnswer::AskJoin, Some((_, child))) => {
-                self.ask_join(context, child.room, cx);
+                self.ask_join(context, &child, window, cx);
                 Ok(())
             }
             (JoinAnswer::AlreadyJoined, Some(_)) => {
@@ -1517,13 +1550,74 @@ impl Workspace {
         }
     }
 
-    fn ask_join(&mut self, context: u64, room: RoomKey, cx: &mut Context<'_, Self>) {
+    /// Asks before `child` is joined; for one that lets people in on request
+    /// alone, before that request (D740). A request that waits already is
+    /// shown.
+    fn ask_join(
+        &mut self,
+        context: u64,
+        child: &SpaceChild,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let room = child.room;
+        let Some(ui) = self.browsers.get(&context) else {
+            return;
+        };
+        let (account, list) = (ui.account, ui.list_of(room));
+        match way_of(child) {
+            WayIn::Ask => {
+                return self.knock_child(context, account, (room, list), None, window, cx);
+            }
+            WayIn::Waiting => {
+                return self.open_room(account, room, OpenKind::Target, window, cx);
+            }
+            WayIn::Barred => {
+                return self.refuse("Refused: this account is banned from the room", cx);
+            }
+            WayIn::Open | WayIn::Invitation | WayIn::Join | WayIn::Closed => {}
+        }
         if let Some(ui) = self.browsers.get_mut(&context) {
             ui.confirm = Some(room);
         }
         self.status = None;
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Asks to join child `room` that `list` holds, from the browser
+    /// `context`.
+    fn knock_child(
+        &mut self,
+        context: u64,
+        account: usize,
+        (room, list): (RoomKey, HeldBy),
+        // Where the user was when they pressed Join, if a join was refused.
+        refused: Option<Stand>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let browser = match list {
+            HeldBy::Own => context,
+            HeldBy::Expansion(number) => number,
+            HeldBy::Nothing => {
+                return self.refuse("Refused: the room is no longer listed", cx);
+            }
+        };
+        let Some(panel) = self.browser_panel(context) else {
+            return;
+        };
+        let wish = Wish {
+            panel: panel.raw(),
+            account,
+            place: Place::Child { browser, room },
+            join_refused: refused.is_some(),
+            reason: String::new(),
+            from: From::Panel(Box::new(
+                refused.unwrap_or_else(|| self.stand(panel, window, cx)),
+            )),
+        };
+        self.ask_to_knock(wish, window, cx);
     }
 
     /// `spaces::CancelJoin`.
@@ -1540,6 +1634,7 @@ impl Workspace {
     fn browser_confirm_join(
         &mut self,
         context: u64,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
         let Some((account, room, list)) = self.browsers.get_mut(&context).and_then(|ui| {
@@ -1577,15 +1672,21 @@ impl Workspace {
         }
         self.data_revision += 1;
         cx.notify();
-        cx.spawn(async move |this, cx| {
+        let stand = self
+            .browser_panel(context)
+            .map(|p| self.stand(p, window, cx));
+        cx.spawn_in(window, async move |this, cx| {
             let outcome = joined.await;
-            let _updated = this.update(cx, |this, cx| {
+            let _updated = this.in_place(cx, |this, window, cx| {
                 // A join is no edit: success is a notice, and a failure
                 // the status line's refusal.
-                if matches!(outcome, Ok(Ok(()))) {
-                    this.notice = Some("Joined".into());
-                } else {
-                    this.status = Some(StatusLine::failed("Join failed"));
+                match outcome {
+                    Ok(Ok(())) => this.notice = Some("Joined".into()),
+                    // It may be a room that takes requests to join.
+                    Ok(Err(HierarchyError::Forbidden)) if stand.is_some() => {
+                        this.knock_child(context, account, (room, list), stand, window, cx);
+                    }
+                    _ => this.status = Some(StatusLine::failed("Join failed")),
                 }
                 this.data_revision += 1;
                 cx.notify();
