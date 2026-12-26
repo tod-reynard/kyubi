@@ -6583,13 +6583,21 @@ a message cannot be begun is one that none can ever reach.
 - **It is the room that is kept out, not an account** (**proposed**). A
   room that one account of the window's profile keeps out is out for all
   of them, since the people in it are the same and would get the message
-  either way. Another profile's accounts are not asked (D134), and an
-  account that has not told of its rooms says nothing about them.
+  either way. So a room of a space that is kept out is freed in each
+  account that keeps it out, and where another account does, the row
+  says that. Another profile's accounts are not asked (D134), and an
+  account that has not told of its rooms says nothing about them. Nor
+  does an account without a settings route, which only tests have.
 - **The account refuses too.** Its actor reads the setting again before
   each message of a broadcast, whatever the picker said, so a setting
   that changed after the question counts. The room is then listed among
   those not reached, with why, and is not offered to be tried again.
-  What was already handed to the room's queue still goes.
+  What was already handed to the room's queue still goes. An actor knows
+  its own account's setting alone: another account's is read when the
+  user sends and again when they answer the question, and a change of it
+  after that does not reach the messages already being sent. A room that
+  is upgraded keeps the setting or not as every other room setting does
+  ([Q423](open-questions.md#for-the-user)).
 - **Unread fails closed.** When the setting cannot be read the room is
   kept out, as with [D350](#decision-records); that one can be tried
   again.

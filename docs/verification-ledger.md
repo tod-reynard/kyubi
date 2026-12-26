@@ -66708,10 +66708,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Spec review**: the first freeze was audited by the verus-auditor
   (D89), `claude-fable-5-2`; its two points and their answers are in the
-  entry above. The audit of the second freeze, `b9aca6377`, ran beside
-  this proof, and its outcome was not known when this was written. The
-  prover found no gap in the spec. The owner has not read the clauses of
-  this component, which is on the high-stakes list.
+  entry above. The audit of the second freeze, `b9aca6377`, by the same
+  role and model, ran beside this proof and found both answered, nothing
+  wrong and nothing vacuous. What it asked of D237's words (a room freed
+  under one account alone, a setting changed under another account while
+  the message is being sent) is written into D237. The prover found no
+  gap in the spec. The owner has not read the clauses of this component,
+  which is on the high-stakes list.
 
 - **Upgrade breakage**: none yet.
 

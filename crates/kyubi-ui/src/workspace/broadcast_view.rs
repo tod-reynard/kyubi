@@ -492,6 +492,7 @@ impl Workspace {
                 false,
             ));
         }
+        notes.extend(flow.passed_text().map(|text| (format!("{text}."), true)));
         if flow.left_first > 0 {
             let n = flow.left_first;
             notes.push((
@@ -805,6 +806,7 @@ impl Workspace {
         if shares.len() > 1 {
             notes.push((links(flow), true));
         }
+        notes.extend(flow.passed_text().map(|text| (format!("{text}."), true)));
         if flow.left_out() > 0 {
             notes.push((
                 format!(

@@ -674,7 +674,8 @@ pub enum ConfirmRead {
 }
 
 /// What reading a boolean privacy setting for a room gave:
-/// `privacy.receipts.public` or `privacy.typing.send`.
+/// `privacy.receipts.public`, `privacy.typing.send` or
+/// `broadcast.keep_out`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PrivacyRead {
     /// The read succeeded: the setting's resolved value.

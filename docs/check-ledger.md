@@ -7378,3 +7378,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test gives the draw itself. With a draw of 0 it
   fails as CI did.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `a_room_kept_out_meanwhile_receives_nothing` found a crash, a bug in new code
+
+- **Check**: a new view test of `kyubi-ui`, run locally before its
+  change was committed.
+- **Change under test**: rooms kept out of messages to several rooms
+  (D237).
+- **What failed**: "attempt to subtract with overflow" in
+  `keep_offered`, after another account's setting kept out a ticked room
+  while the picker was open.
+- **Cause**: the rooms that lose their tick were counted by the rows of
+  the picker, and a room has a row in each place it is listed in, so
+  more were taken off than there were.
+- **Bug**: in code that no commit held, so it has no entry in the bug
+  ledger.
+- **Follow-up**: they are counted by the ticked targets.
+- **Model**: `claude-opus-5-6`, in Claude Code.

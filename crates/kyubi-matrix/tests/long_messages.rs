@@ -15,7 +15,7 @@ use kyubi_matrix::account::actor::{AccountHandle as _, Command, Options, SendErr
 use kyubi_matrix::account::attachments::{
     self, Attachment, AttachmentSend, Reviewed, ReviewedFile,
 };
-use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, BroadcastSend};
+use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, BroadcastSend, KEEP_OUT};
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::long_messages::{
@@ -56,6 +56,7 @@ fn settings(values: Vec<(&'static str, Value)>) -> RoomSettingsLookups {
         ("composer.markdown", json!(true)),
         ("composer.confirm_send", json!("never")),
         (READ_ONLY, json!(false)),
+        (KEEP_OUT, json!(false)),
         (attachments::STRIP, json!(true)),
         (attachments::ORIGINAL_QUALITY, json!(false)),
         (attachments::KEEP_FILENAMES, json!(false)),

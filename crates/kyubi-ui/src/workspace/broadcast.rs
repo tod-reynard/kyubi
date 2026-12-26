@@ -31,12 +31,12 @@
 //! steps from the third on are the same.
 //!
 //! Everything decided over plain data is the core's
-//! (`kyubi_core::broadcast`, BR-1 to BR-15). Nothing of a run is written to
+//! (`kyubi_core::broadcast`, BR-1 to BR-20). Nothing of a run is written to
 //! disk or logged but counts: which rooms one message reached links the
 //! accounts it went through.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,17 +48,18 @@ use gpui::{
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::broadcast::{
-    self as rules, Barred, Calls, Checks, ConfirmAccounts, Heard, Listed, Next, PanelAt, Plan,
-    Planned, Question, Refusal, Relations, Run, Selection, Target, TargetFacts,
+    self as rules, Barred, Calls, Checks, ConfirmAccounts, Heard, KeepsOut, Listed, Next, PanelAt,
+    Plan, Planned, Question, Refusal, Relations, Run, Selection, Target, TargetFacts, Told,
 };
 use kyubi_core::layout::{AcctRef, Drawn, NodeId, NodeView, PanelId, Region};
 use kyubi_core::navigator::Step;
+use kyubi_core::send::PrivacyRead;
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::host::{Broadcast, HostError};
 use kyubi_matrix::account::actor::{AccountHandle, Command, SendError};
 use kyubi_matrix::account::attachments::ReviewedFile;
 use kyubi_matrix::account::broadcast::{
-    BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend, reply,
+    BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend, KeptOut, reply,
 };
 use kyubi_matrix::account::long_messages::fits_every;
 use kyubi_matrix::account::mentions::DraftText;
@@ -205,6 +206,8 @@ struct Known {
     /// threads, whose settings may differ.
     read_only: bool,
     threads_read_only: bool,
+    /// What the account read of `broadcast.keep_out` there (D237).
+    keep_out: PrivacyRead,
 }
 
 impl Known {
@@ -314,6 +317,14 @@ pub(super) struct Flow {
     pub(super) was_reply: bool,
     stage: Stage,
     rooms: Rooms,
+    /// What each account last read of `broadcast.keep_out`, by room. It is
+    /// kept while the account is asked again, and if it does not answer.
+    told: HashMap<usize, HashMap<u64, PrivacyRead>>,
+    /// The rooms that these keep out, for every account of the profile
+    /// (D237).
+    kept_out: HashMap<u64, KeepsOut>,
+    /// Those that a tick on several rooms, a flag or a retry passed over.
+    passed: BTreeSet<u64>,
     /// Which asking of the accounts is out, and how many answers it waits
     /// for.
     round: u64,
@@ -445,9 +456,64 @@ impl Flow {
         self.file.as_ref()
     }
 
-    /// How many rooms a flag or a retry left out.
+    /// How many rooms a flag or a retry left out because they cannot
+    /// receive.
     pub(super) fn left_out(&self) -> usize {
         self.left_out
+    }
+
+    /// That the rooms passed over are kept out, by their names, if there are
+    /// any (D237).
+    pub(super) fn passed_text(&self) -> Option<String> {
+        let name = |number: &u64| {
+            let mut rooms = self.rooms.values().flat_map(HashMap::values);
+            rooms.find(|k| k.number == *number).map(|k| k.name.as_str())
+        };
+        let mut names: Vec<&str> = self.passed.iter().filter_map(name).collect();
+        names.sort_unstable();
+        passed_text(&names)
+    }
+
+    /// Notes which of `listed` are kept out and so passed over.
+    fn pass_over(&mut self, listed: &[Listed]) {
+        self.passed.extend(kept_out(listed));
+    }
+
+    /// Ticks or unticks all of `listed`, by the core's rule, and notes the
+    /// rooms that ticking them passed over.
+    fn toggle_all(&mut self, listed: &[Listed], rail: &[AcctRef]) {
+        let unticks = self.selection.checks(listed) == Checks::All;
+        self.left_first = self.selection.toggle_all(listed, self.composer, rail);
+        if unticks {
+            for room in kept_out(listed) {
+                self.passed.remove(&room);
+            }
+        } else {
+            self.pass_over(listed);
+        }
+    }
+
+    /// Ticks all of `listed` that can be.
+    fn check_all(&mut self, listed: &[Listed], rail: &[AcctRef]) {
+        self.left_first = self.selection.check_all(listed, self.composer, rail);
+        self.pass_over(listed);
+    }
+
+    /// `account` told of its rooms. Which of them are kept out follows from
+    /// what every account last said.
+    fn hear_rooms(&mut self, account: usize, rooms: HashMap<u64, Known>) {
+        let read = rooms.values().map(|k| (k.number, k.keep_out)).collect();
+        self.told.insert(account, read);
+        let mut told: HashMap<u64, Vec<Told>> = HashMap::new();
+        for (room, read) in self.told.values().flatten() {
+            let (room, read) = (*room, *read);
+            told.entry(room).or_default().push(Told { room, read });
+        }
+        self.kept_out = told
+            .iter()
+            .filter_map(|(room, told)| Some((*room, rules::room_kept_out(told, *room)?)))
+            .collect();
+        self.rooms.insert(account, rooms);
     }
 
     /// Whether saying no to the question leads back to where the rooms were
@@ -478,11 +544,16 @@ impl Flow {
     pub(super) fn barred_text(&self, listed: Listed) -> Option<&'static str> {
         let why = listed.barred()?;
         let target = listed.target();
-        let read_only = self.known(target).is_some_and(|k| k.reads_only(target));
-        Some(if why == Barred::CannotSend && read_only {
-            "read-only for this account"
-        } else {
-            barred_text(why)
+        let known = self.known(target);
+        let read_only = known.is_some_and(|k| k.reads_only(target));
+        // Another account of the profile keeps it out for this one too.
+        let by_another = known.is_some_and(|k| k.keep_out != PrivacyRead::Value(true));
+        Some(match why {
+            Barred::CannotSend if read_only => "read-only for this account",
+            Barred::KeptOut(KeepsOut::Set) if by_another => {
+                "kept out by another account's settings"
+            }
+            _ => barred_text(why),
         })
     }
 
@@ -619,6 +690,8 @@ struct Running {
     carried: Vec<Missed>,
     /// How many rooms a flag named that cannot receive.
     left_out: usize,
+    /// That others were passed over, by their names (D237).
+    passed: Option<String>,
     /// Whether the message was written as a reply, which it is not sent as.
     was_reply: bool,
 }
@@ -662,6 +735,10 @@ enum Why {
     AsksThere,
     /// The room's settings refuse a file with what was found in this one.
     RefusesFile,
+    /// Its settings keep it out of messages to several rooms (D237).
+    KeptOut,
+    /// Whether they do could not be read.
+    Unread,
     /// It was not sent, and waits in the room's queue or may, which may still
     /// send it. Sent again, the room would get it twice.
     MayStillGo,
@@ -674,6 +751,8 @@ impl Why {
             BroadcastError::StillQueued => Self::MayStillGo,
             BroadcastError::Thread(ThreadError::NeedsConfirmation) => Self::AsksThere,
             BroadcastError::Refused(SendError::NotSent(_)) => Self::RefusesFile,
+            BroadcastError::KeptOut(KeptOut::Set) => Self::KeptOut,
+            BroadcastError::KeptOut(KeptOut::Unread) => Self::Unread,
             _ => Self::NotTaken,
         }
     }
@@ -686,13 +765,18 @@ impl Why {
             Self::HeldUp => Some("an earlier message there has not gone out"),
             Self::AsksThere => Some("reply there yourself"),
             Self::RefusesFile => Some("its settings refuse what was found in the file"),
+            Self::KeptOut => Some("kept out by its settings"),
+            Self::Unread => Some("its settings could not be read"),
             Self::MayStillGo => Some("it may still go out"),
         }
     }
 
     /// Whether sending it again is offered.
     fn again(self) -> bool {
-        !matches!(self, Self::MayStillGo | Self::AsksThere | Self::RefusesFile)
+        !matches!(
+            self,
+            Self::MayStillGo | Self::AsksThere | Self::RefusesFile | Self::KeptOut
+        )
     }
 }
 
@@ -814,6 +898,8 @@ pub struct BroadcastFlowSnap {
     pub accounts: Vec<(usize, usize)>,
     /// How many rooms a flag or a retry left out.
     pub left_out: usize,
+    /// How many were passed over because they are kept out.
+    pub passed_over: usize,
     /// How many rooms the last tick left with their first account.
     pub left_first: usize,
 }
@@ -837,6 +923,8 @@ fn barred_text(why: Barred) -> &'static str {
         Barred::Upgraded => "replaced by a newer room",
         Barred::CannotSend => "you may not write here",
         Barred::NoThreads => "threads are off here",
+        Barred::KeptOut(KeepsOut::Set) => "kept out by its settings",
+        Barred::KeptOut(KeepsOut::Unread) => "its settings could not be read",
         Barred::Offline => "not connected",
     }
 }
@@ -848,6 +936,8 @@ fn barred_name(why: Barred) -> &'static str {
         Barred::Upgraded => "upgraded",
         Barred::CannotSend => "cannot_send",
         Barred::NoThreads => "no_threads",
+        Barred::KeptOut(KeepsOut::Set) => "kept_out",
+        Barred::KeptOut(KeepsOut::Unread) => "keep_out_unread",
         Barred::Offline => "offline",
     }
 }
@@ -877,6 +967,31 @@ pub(super) fn rooms_text(n: usize) -> String {
     }
 }
 
+/// The rooms of `listed` that are kept out of messages to several rooms.
+fn kept_out(listed: &[Listed]) -> impl Iterator<Item = u64> {
+    listed
+        .iter()
+        .filter(|l| matches!(l.barred(), Some(Barred::KeptOut(_))))
+        .map(|l| l.target().room)
+}
+
+/// How many of `listed` cannot receive for another reason than that.
+fn barred_else(listed: &[Listed]) -> usize {
+    listed.iter().filter(|l| l.barred().is_some()).count() - kept_out(listed).count()
+}
+
+/// That the rooms of these names were passed over, if there are any.
+fn passed_text(names: &[&str]) -> Option<String> {
+    let (rooms, takes) = match names {
+        [] => return None,
+        [one] => ((*one).to_owned(), "takes"),
+        [one, two] => (format!("{one} and {two}"), "take"),
+        [one, two, three] => (format!("{one}, {two} and {three}"), "take"),
+        [one, two, rest @ ..] => (format!("{one}, {two} and {} more", rest.len()), "take"),
+    };
+    Some(format!("{rooms} {takes} no messages to several rooms"))
+}
+
 /// The core's form of the relation an action names.
 fn relations(relation: actions::Relation) -> Relations {
     Relations {
@@ -889,7 +1004,13 @@ fn relations(relation: actions::Relation) -> Relations {
 /// What a room is to the core. `threads` says whether threads are active
 /// there, which it reads for a thread alone. In a read-only room the account
 /// may send nothing (D350).
-fn listed(known: &Known, target: Target, threads: bool, online: bool) -> Listed {
+fn listed(
+    known: &Known,
+    target: Target,
+    threads: bool,
+    kept_out: Option<KeepsOut>,
+    online: bool,
+) -> Listed {
     let writes = !known.reads_only(target);
     Listed::new(
         target,
@@ -901,6 +1022,7 @@ fn listed(known: &Known, target: Target, threads: bool, online: bool) -> Listed 
             may_send_message: writes && known.may_send_message,
             may_send_encrypted: writes && known.may_send_encrypted,
             threads_active: threads,
+            kept_out,
             online,
         },
     )
@@ -1120,6 +1242,9 @@ impl Workspace {
             pending: 0,
             quiet: HashSet::new(),
             selection: Selection::empty(),
+            told: HashMap::new(),
+            kept_out: HashMap::new(),
+            passed: BTreeSet::new(),
             left_out: 0,
             left_first: 0,
             note: None,
@@ -1296,12 +1421,13 @@ impl Workspace {
                     may_notify: r.may_notify,
                     read_only: r.read_only,
                     threads_read_only: self.features.read_only(account, r.room, LookupFor::Thread),
+                    keep_out: r.keep_out,
                 };
                 (r.room.0, known)
             })
             .collect();
         if let Some(flow) = self.flow_in(id, round) {
-            flow.rooms.insert(account, rooms);
+            flow.hear_rooms(account, rooms);
         }
         self.one_told(id, round, window, cx);
     }
@@ -1432,7 +1558,8 @@ impl Workspace {
             .accounts
             .get(account)
             .is_some_and(|m| !m.removed && m.state == AccountState::Syncing);
-        Some(listed(known, target, threads, online))
+        let kept_out = flow.kept_out.get(&target.room).copied();
+        Some(listed(known, target, threads, kept_out, online))
     }
 
     /// The targets `wanted` names now, and how many panels it names whose
@@ -1710,7 +1837,7 @@ impl Workspace {
             Stage::Picking => {}
             Stage::Reading if picker => {
                 let start = self.broadcast_start(&flow, cx);
-                flow.left_first = flow.selection.check_all(&start, flow.composer, &rail);
+                flow.check_all(&start, &rail);
                 flow.stale();
                 if let Some(at) = start.first().and_then(|l| {
                     // The room written in, where its account lists it.
@@ -1732,12 +1859,15 @@ impl Workspace {
                     }
                     Origin::Picker | Origin::List { .. } => 0,
                 };
-                let barred = offered.iter().filter(|l| l.barred().is_some()).count();
-                flow.left_out = missing + barred;
-                let _with_first = flow.selection.check_all(&offered, flow.composer, &rail);
+                flow.left_out = missing + barred_else(&offered);
+                flow.check_all(&offered, &rail);
+                flow.left_first = 0;
                 if flow.selection.targets().is_empty() {
+                    let why = flow.passed_text().filter(|_| flow.left_out == 0);
+                    let why = why
+                        .unwrap_or_else(|| "none of the rooms can receive the message".to_owned());
                     self.close_broadcast(*flow, window, cx);
-                    self.broadcast_says("Refused: none of the rooms can receive the message", cx);
+                    self.broadcast_says(format!("Refused: {why}"), cx);
                     return;
                 }
                 flow.stage = Stage::Checking;
@@ -1746,11 +1876,11 @@ impl Workspace {
                 return;
             }
             Stage::Checking => {
-                let dropped = keep_offered(&mut flow, &offered);
+                let (dropped, others) = keep_offered(&mut flow, &offered);
                 if picker && dropped > 0 {
                     flow.note = Some(dropped_text(dropped));
                 } else {
-                    flow.left_out += dropped;
+                    flow.left_out += others;
                     self.plan_broadcast(flow, &rail, window, cx);
                     return;
                 }
@@ -1760,11 +1890,11 @@ impl Workspace {
             // It notifies somebody the question did not name: it is asked
             // anew.
             Stage::Confirming(_) if flow.any_unseen() => {
-                let dropped = keep_offered(&mut flow, &offered);
+                let (dropped, others) = keep_offered(&mut flow, &offered);
                 if picker && dropped > 0 {
                     flow.note = Some(dropped_text(dropped));
                 } else {
-                    flow.left_out += dropped;
+                    flow.left_out += others;
                     self.plan_broadcast(flow, &rail, window, cx);
                     return;
                 }
@@ -1777,7 +1907,7 @@ impl Workspace {
                         return;
                     }
                     Err(why) => {
-                        let dropped = keep_offered(&mut flow, &offered);
+                        let (dropped, others) = keep_offered(&mut flow, &offered);
                         if picker {
                             flow.note = Some(if dropped > 0 {
                                 dropped_text(dropped)
@@ -1786,7 +1916,7 @@ impl Workspace {
                             });
                         } else {
                             // What is left is asked about anew.
-                            flow.left_out += dropped;
+                            flow.left_out += others;
                             self.plan_broadcast(flow, &rail, window, cx);
                             return;
                         }
@@ -1841,8 +1971,17 @@ impl Workspace {
                 places.entry(account).or_default().push(place);
             }
         }
-        let mut accounts: Vec<usize> = places.keys().copied().collect();
+        // Every account that has one of the rooms may keep it out (D237).
+        let rooms: HashSet<u64> = flow.targets().iter().map(|t| t.room).collect();
+        let mut accounts: Vec<usize> = flow
+            .rooms
+            .iter()
+            .filter(|(_, known)| known.values().any(|k| rooms.contains(&k.number)))
+            .map(|(account, _)| *account)
+            .chain(places.keys().copied())
+            .collect();
         accounts.sort_unstable();
+        accounts.dedup();
         self.ask_rooms(accounts, &places, window, cx);
     }
 
@@ -2204,7 +2343,7 @@ impl Workspace {
         if matches!(flow.stage, Stage::Picking) {
             let (related, _) = self.related(&flow, relations(relation));
             flow.note = None;
-            flow.left_first = flow.selection.check_all(&related, flow.composer, &rail);
+            flow.check_all(&related, &rail);
             flow.stale();
             self.data_revision += 1;
             cx.notify();
@@ -2298,7 +2437,12 @@ impl Workspace {
             .into_iter()
             .filter(|m| !targets.contains(&m.target))
             .map(|m| Missed {
-                why: if m.why.again() { Why::Barred } else { m.why },
+                why: match flow.kept_out.get(&m.target.room) {
+                    _ if !m.why.again() => m.why,
+                    Some(KeepsOut::Set) => Why::KeptOut,
+                    Some(KeepsOut::Unread) => Why::Unread,
+                    None => Why::Barred,
+                },
                 ..m
             })
             .collect();
@@ -2322,6 +2466,7 @@ impl Workspace {
             whys: HashMap::new(),
             carried,
             left_out: if again { 0 } else { flow.left_out },
+            passed: flow.passed_text().filter(|_| !again),
             was_reply: flow.was_reply,
         });
         self.status = None;
@@ -2494,7 +2639,9 @@ impl Workspace {
         } else {
             ""
         };
-        let said = format!("{said}{left_out}{reply}");
+        let passed = running.passed.as_ref();
+        let passed = passed.map_or_else(String::new, |text| format!(". {text}"));
+        let said = format!("{said}{left_out}{reply}{passed}");
         self.status = Some(if tally.failed > 0 {
             StatusLine::failed(said)
         } else {
@@ -2711,6 +2858,7 @@ impl Workspace {
                 .map(|(account, n)| (account + 1, n))
                 .collect(),
             left_out: flow.left_out,
+            passed_over: flow.passed.len(),
             left_first: flow.left_first,
         }
     }
@@ -2776,7 +2924,7 @@ fn pick(flow: &mut Flow, step: BroadcastStep, rail: &[AcctRef]) {
         BroadcastStep::ToggleMatches => {
             if flow.shown.filtered() {
                 let found = flow.tree.matches(&flow.shown);
-                flow.left_first = flow.selection.toggle_all(&found, flow.composer, rail);
+                flow.toggle_all(&found, rail);
                 flow.stale();
             } else {
                 flow.note = Some("Type part of a room's name first.".to_owned());
@@ -2784,6 +2932,7 @@ fn pick(flow: &mut Flow, step: BroadcastStep, rail: &[AcctRef]) {
         }
         BroadcastStep::Clear => {
             flow.selection = Selection::empty();
+            flow.passed.clear();
             flow.left_first = 0;
             flow.stale();
         }
@@ -2812,7 +2961,7 @@ fn toggle(flow: &mut Flow, rail: &[AcctRef]) {
         flow.selection.toggle_one(own);
     } else {
         let under = flow.tree.under(at, &flow.shown);
-        flow.left_first = flow.selection.toggle_all(&under, flow.composer, rail);
+        flow.toggle_all(&under, rail);
     }
     flow.stale();
 }
@@ -2835,12 +2984,22 @@ fn set_fold(flow: &mut Flow, folded: bool) {
     flow.relist();
 }
 
-/// Unticks what cannot receive any more, and says how many that were.
-fn keep_offered(flow: &mut Flow, offered: &[Listed]) -> usize {
-    let before = flow.selection.targets().len();
+/// Unticks what cannot receive any more. Says how many that were, and how
+/// many of them for another reason than being kept out: those that are kept
+/// out are noted as passed over.
+fn keep_offered(flow: &mut Flow, offered: &[Listed]) -> (usize, usize) {
+    let before = flow.selection.targets().to_vec();
     flow.selection.keep_offered(offered);
+    // By target: a room has a row in each place of the list it stands in.
+    let dropped: Vec<Listed> = before
+        .iter()
+        .filter(|t| !flow.selection.holds(**t))
+        .filter_map(|t| offered.iter().find(|l| l.target() == *t).copied())
+        .collect();
+    flow.pass_over(&dropped);
     flow.stale();
-    before - flow.selection.targets().len()
+    let all = before.len() - flow.selection.targets().len();
+    (all, all - kept_out(&dropped).count())
 }
 
 fn dropped_text(n: usize) -> String {

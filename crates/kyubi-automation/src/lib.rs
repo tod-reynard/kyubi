@@ -1412,6 +1412,7 @@ fn convert_broadcast(snap: &kyubi_ui::workspace::BroadcastSnap) -> BroadcastSnap
                 })
                 .collect(),
             left_out: flow.left_out,
+            passed_over: flow.passed_over,
             left_first: flow.left_first,
         }),
         run: snap.run.map(|run| BroadcastRunSnapshot {

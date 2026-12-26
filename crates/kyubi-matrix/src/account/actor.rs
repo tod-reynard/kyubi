@@ -5249,6 +5249,7 @@ impl Actor {
         file: Option<attachments::ReviewedFile>,
         again: bool,
     ) -> Result<Queued, BroadcastError> {
+        self.read_only.lets_broadcast_in(room).await?;
         let relation = thread.map(|_| Target {
             acct: send_as.acct,
             room,

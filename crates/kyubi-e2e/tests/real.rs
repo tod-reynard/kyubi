@@ -47,9 +47,14 @@ pub(crate) fn settings_route(
                 let found = values.iter().find(|(k, _)| k == key);
                 match found {
                     Some((_, value)) => Some(value.clone()),
-                    // Unread counts as read-only (D350), which would refuse
-                    // every test's writes.
-                    None if key == "composer.read_only" => Some(false.into()),
+                    // Unread counts as read-only (D350) and as kept out of
+                    // messages to several rooms (D237), which would refuse
+                    // the tests' writes.
+                    None if ["composer.read_only", "broadcast.keep_out"]
+                        .contains(&key.as_str()) =>
+                    {
+                        Some(false.into())
+                    }
                     None => None,
                 }
             };
