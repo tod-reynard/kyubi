@@ -3186,6 +3186,17 @@ What M6 built is under Done. What is left of the rules in
       [verification.md §49](docs/verification.md#49-sending-to-several-rooms)
       marks the property retired.
 
+- [ ] The independent test of whom a message to several rooms notifies
+      (BR-15, component 49;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::broadcast`'s specification functions (D77), written
+      from [D236](docs/architecture.md#decision-records). It takes
+      `calls_unseen` over all 20 cases, in `kyubi-ui`'s
+      `broadcast_rules_tests`. Done when it passes on the proved body,
+      fails on the frozen spec's stub, and the row "Sending to several
+      rooms" says so.
+
 - [ ] Show what a spoiler is about. `/spoiler --reason` sends a reason
       (`data-mx-spoiler="<reason>"`,
       [spec](https://spec.matrix.org/v1.19/client-server-api/#spoiler-messages)),
@@ -5103,15 +5114,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and (c) only with a message that says why the server was refused:
       today a failed handshake looks like a server out of reach.
 
-- [ ] Decide what a mention in a message to several rooms does. Q407's
-      answer and [D132](docs/architecture.md#decision-records) keep
-      mentions and `@room` as mentions in every room; D410, proposed
-      later, sends them as names that call nobody, since a link tells
-      the other rooms of a person they may not know. The code follows
-      D410, while the picker still warns that `@room` may notify a room.
-      Done when the owner has chosen, a record says so, and the picker's
-      words and the sends agree, with a test of each.
-
 - [ ] Move to matrix-sdk 0.21 ([plan](docs/plans/matrix-sdk-0.21.md)).
       *Problem:* 0.21.0 of 2026-12-17 has the login with a code that Q64
       waits for, and fixes events shown twice; the bump touches files
@@ -6214,6 +6216,21 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] A mention in a message to several rooms stays one (2026-12-25,
+      [D236](docs/architecture.md#decision-records), as Q407 was
+      answered). The composer's account makes the links, the picker and
+      the question say whom the message notifies, and what they did not
+      say asks first (BR-15, proved): after a flag, at a second try, and
+      when a room's level changed meanwhile. Evidence: `kyubi-ui`'s
+      `view_tests::broadcast`, among them
+      `a_mention_stays_one_in_the_rooms_of_two_accounts`,
+      `a_room_that_would_now_be_notified_is_asked_about`,
+      `trying_again_asks_before_it_notifies_anyone` and
+      `the_account_written_in_makes_the_links`; `kyubi-matrix`'s
+      `mentions::tests::a_key_is_only_its_accounts`, and
+      `actor_timelines::a_broadcast_replies_in_a_thread_and_writes_in_its_room`
+      for what reaches the homeserver.
 
 - [x] **The number on a room misses mentions from before the start.**
       The number is matrix-sdk's `num_unread_mentions`, which counts

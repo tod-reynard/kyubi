@@ -1048,6 +1048,9 @@ async fn every_send_goes_out_as_markdown() {
 /// thread whose panel is closed is refused and gets nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
+    use kyubi_matrix::account::mentions::{DraftMention, MentionTo};
+    use kyubi_matrix::account::rows::UserKey;
+
     let mut account = Account::start("broadcast", 3, 3).await;
     account
         .server
@@ -1127,7 +1130,38 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
     let (done, sent) = oneshot::channel();
     account.command(send_text(None, typed, done));
     account.answer(sent).await.expect("the server has it");
-    let sent: Vec<Value> = account
+    // Whom a message mentions by this account's keys becomes links, which
+    // any account can send (D236); a custom emoji becomes its name (D512).
+    let sender = account.rows.iter().find_map(|r| r.sender).expect("a key");
+    let mention = |range, to| DraftMention { range, to };
+    let draft = DraftText {
+        mentions: vec![
+            mention(4..10, MentionTo::User(sender)),
+            mention(11..18, MentionTo::Room(room)),
+            mention(19..24, MentionTo::Everyone),
+            mention(25..31, MentionTo::Emoji("mxc://hs.test/wave".to_owned())),
+            mention(32..36, MentionTo::User(UserKey(u64::MAX))),
+        ],
+        ..DraftText::from("ask @Carol #garden @room :wave: @Bob")
+    };
+    assert!(draft.has_keys() && draft.calls_room());
+    assert_eq!(draft.people(), 2);
+    let (done, carried) = oneshot::channel();
+    let asked = BroadcastCommand::Carry { draft, done };
+    account.command(Command::Broadcast(asked));
+    let carried = account.answer(carried).await;
+    assert!(!carried.has_keys() && carried.calls_room());
+    assert_eq!(carried.people(), 1);
+    // Neither the emoji nor a key the account does not know.
+    assert!(
+        carried.mentions[3..]
+            .iter()
+            .all(|m| m.to == MentionTo::Nobody)
+    );
+    let (done, sent) = oneshot::channel();
+    account.command(send_text(None, carried, done));
+    account.answer(sent).await.expect("the server has it");
+    let mut sent: Vec<Value> = account
         .server
         .server()
         .received_requests()
@@ -1137,7 +1171,22 @@ async fn a_broadcast_replies_in_a_thread_and_writes_in_its_room() {
         .filter(|r| r.url.path().contains("/send/m.room.message/"))
         .filter_map(|r| serde_json::from_slice(&r.body).ok())
         .collect();
-    assert_eq!(sent.len(), 3, "{sent:?}");
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    let calls = sent.pop().expect("the last");
+    assert_eq!(calls["body"], "ask @Carol #garden @room :wave: @Bob");
+    assert_eq!(calls["m.mentions"]["room"], true);
+    let people = calls["m.mentions"]["user_ids"].as_array().expect("people");
+    assert_eq!(people.len(), 1, "{calls}");
+    let person = people[0].as_str().expect("a user ID");
+    let html = calls["formatted_body"].as_str().expect("HTML");
+    assert!(
+        html.contains(&format!(
+            "<a href=\"https://matrix.to/#/{person}\">@Carol</a>"
+        )),
+        "{html}"
+    );
+    assert!(html.contains(">#garden</a>"), "{html}");
+    assert!(html.contains(":wave:") && !html.contains("mxc:"), "{html}");
     assert!(sent.iter().all(|c| c["body"] == "**hello**"), "{sent:?}");
     let formatted = |at: usize| sent[at].get("formatted_body").is_some();
     assert_eq!([0, 1, 2].map(formatted), [true, true, false]);
