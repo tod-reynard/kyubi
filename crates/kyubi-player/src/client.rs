@@ -31,6 +31,15 @@ pub enum NotPlayed {
     /// No process starts now. Asking later may work.
     #[error("no process starts to play it")]
     Unavailable,
+    /// It has nothing but sound, and there is nothing to play that with.
+    #[error("there are no speakers")]
+    NoSpeakers,
+    /// It does not have the hash its event gives.
+    #[error("it is not the file that was sent. It was changed on a server or on the way")]
+    Altered,
+    /// It is larger than what a confined process is given.
+    #[error("the file is too large to be played here")]
+    TooLarge,
 }
 
 /// The bytes of a file.

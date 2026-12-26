@@ -77,7 +77,7 @@ fn rest(player: &mut Player, fit: Size) -> (Vec<Picture>, Vec<Sound>) {
             Next::Picture(picture) => pictures.push(picture),
             Next::Sound(sound) => sounds.push(sound),
             Next::End => return (pictures, sounds),
-            Next::Interrupted => panic!("nobody interrupted it"),
+            Next::Interrupted => unreachable!("nobody interrupted it"),
         }
     }
 }

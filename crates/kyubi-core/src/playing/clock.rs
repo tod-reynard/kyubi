@@ -5,7 +5,7 @@
 //!
 //! Part of component 168 of
 //! [verification.md](../../../../docs/verification.md), "The playing process",
-//! properties PL-14 to PL-18, for
+//! properties PL-14 to PL-19, for
 //! [video-playback.md](../../../../docs/plans/video-playback.md#picture-sound-and-time).
 //! Moments of the file and of the system's clock are in microseconds, each
 //! from a start of its own. The shell holds the pictures and the sound that the
@@ -16,7 +16,9 @@
 //!   something to show ([`Clock::there`]).
 //! - [`due`] which of the waiting pictures is shown now. Those before it are
 //!   dropped.
-//! - [`ahead`] whether to ask the process for more.
+//! - [`asks`] whether to ask the process for more, [`goes_silent`] whether to go
+//!   on without sound, and [`is_done`] whether the file is over.
+//! - [`plays`] what the sound card gets each time it has room.
 //! - [`jump`] and [`tenth`] where a key leads.
 use vstd::prelude::*;
 
@@ -85,7 +87,7 @@ impl Clock {
     }
 
     /// A file at its start that doesn't run and of which nothing is there.
-    pub fn new() -> (r: Clock)
+    pub fn at_start() -> (r: Clock)
         ensures
             r.at() == 0,
             r.until() == 0,
@@ -187,8 +189,9 @@ impl Clock {
         *self = Clock { at, until, since };
     }
 
-    /// The sound card plays the moments from `from` to `until` now, or nothing
-    /// if the two are the same.
+    /// The sound card plays the moment `from` now, and was given everything up
+    /// to `until`. It is given sound ahead of time, so `from` is what it had
+    /// before, less what it says it is behind.
     ///
     /// - PL-15: the sound leads: the file is where it is heard, and no farther
     ///   than what the card was given.
@@ -313,35 +316,25 @@ pub fn due(times: &[i64], position: u64, shown: bool) -> (r: Option<usize>)
             return Some(i);
         }
     }
-    if !shown && times.len() > 0 {
+    if !shown && !times.is_empty() {
         Some(0)
     } else {
         None
     }
 }
 
-/// What to do about more of the file.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Ahead {
-    /// Ask the process for more.
-    Ask,
-    /// Enough waits.
-    Rest,
-    /// No sound comes although the pictures that wait are as many as there may
-    /// be. The file goes on without, until some comes.
-    Silent,
-}
-
 /// PL-17. What waits of a file.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Waiting {
+    /// Whether the process said that no more comes.
+    pub over: bool,
     /// Whether the file has pictures.
     pub video: bool,
     /// How many wait.
     pub pictures: usize,
     /// Their bytes together.
     pub picture_bytes: u64,
-    /// Whether the file has sound.
+    /// Whether the file has sound, and there is a sound card to play it.
     pub audio: bool,
     /// How much sound waits, in microseconds.
     pub sound: u64,
@@ -358,36 +351,212 @@ pub open spec fn spec_sound_enough(w: Waiting) -> bool {
 }
 
 /// Decides whether the process is asked for more. It gives pictures and sound
-/// in the order the file has them, so that wanting one brings both.
+/// in the order of their moments, so that wanting one brings both.
 ///
-/// - PL-17: it is asked while pictures or sound are short, and never once as
-///   much of either waits as may. Where that is so for the pictures and no
-///   sound waits, the file goes on without sound, since pictures that wait for
-///   sound would wait for ever if the sound is over before them.
+/// - PL-17: it is asked while pictures or sound are short, but never once as
+///   much of either waits as may, nor once the file is over.
 /// - PL-14: no precondition, never panics.
-pub fn ahead(waiting: &Waiting) -> (r: Ahead)
+pub fn asks(waiting: &Waiting) -> (r: bool)
     ensures
-        r == Ahead::Ask <==> {
+        r <==> {
+            &&& !waiting.over
             &&& !(spec_pictures_enough(*waiting) && spec_sound_enough(*waiting))
             &&& waiting.picture_bytes < 134_217_728
             &&& waiting.sound < 30_000_000
         },
-        r == Ahead::Silent <==> {
-            &&& waiting.video && waiting.picture_bytes >= 134_217_728
-            &&& waiting.audio && waiting.sound == 0
-        },
 {
-    let full = waiting.picture_bytes >= MOST_WAITING_BYTES;
-    if waiting.video && full && waiting.audio && waiting.sound == 0 {
-        return Ahead::Silent;
+    let short = waiting.video && waiting.pictures < ENOUGH_PICTURES || waiting.audio
+        && waiting.sound < ENOUGH_SOUND;
+    short && !waiting.over && waiting.picture_bytes < MOST_WAITING_BYTES && waiting.sound
+        < MOST_WAITING_SOUND
+}
+
+/// Decides whether the file goes on although no sound for it waits.
+///
+/// - PL-17: it does once no sound can come before pictures are seen: when the
+///   file is over, or as many pictures wait as may. Without that, pictures
+///   that wait for sound would wait for ever where the sound ends before them.
+/// - PL-14: no precondition, never panics.
+pub fn goes_silent(waiting: &Waiting) -> (r: bool)
+    ensures
+        r <==> waiting.sound == 0 && (waiting.over || waiting.picture_bytes >= 134_217_728),
+{
+    waiting.sound == 0 && (waiting.over || waiting.picture_bytes >= MOST_WAITING_BYTES)
+}
+
+/// Whether nothing of the file is left to see or hear.
+///
+/// - PL-17: once the process said so and nothing waits.
+pub fn is_done(waiting: &Waiting) -> (r: bool)
+    ensures
+        r <==> waiting.over && waiting.pictures == 0 && waiting.sound == 0,
+{
+    waiting.over && waiting.pictures == 0 && waiting.sound == 0
+}
+
+/// PL-19. How far sound may be from its moment before that is mended: 960
+/// moments of sound, 20 milliseconds. Moments are rounded, and to mend each
+/// rounding would be heard.
+pub const LEAST_GAP: u64 = 960;
+
+/// A piece of sound that waits, in moments of sound.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Piece {
+    /// Its first moment.
+    pub from: u64,
+    /// The moment after its last.
+    pub end: u64,
+}
+
+/// What the sound card gets next. All numbers count moments of sound, of which
+/// a second has 48000.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Played {
+    /// This much of the first piece that waits, after so much of it that is
+    /// thrown away.
+    Sound {
+        /// Thrown away.
+        skip: u64,
+        /// Given to the card.
+        len: u64,
+    },
+    /// The first piece that waits is over already, and is thrown away.
+    Late,
+    /// Silence of this length, which counts as time of the file.
+    Silence {
+        /// Its length.
+        len: u64,
+    },
+    /// Silence in which the file stands.
+    Nothing,
+}
+
+/// Decides what the sound card gets that was given everything up to the moment
+/// `at` and has room for `room`. `next` is the first piece of sound that waits,
+/// `silent` is what [`goes_silent`] says, and
+/// `until` the moment of the last picture that waits.
+///
+/// - PL-19: each piece is heard at its moment. Where the next one is later,
+///   there is silence up to it, in which pictures go on; where it is earlier,
+///   the part that is past is not heard, so that the file never goes back.
+///   Without sound the file goes on in silence as far as there are pictures,
+///   if it may, and else it stands.
+/// - PL-14: no precondition, never panics, never overflows.
+pub fn plays(at: u64, next: Option<Piece>, silent: bool, until: u64, room: u64) -> (r: Played)
+    ensures
+// What is late, or has nothing in it.
+
+        r == Played::Late <==> next is Some && (next->0.end <= at || next->0.end <= next->0.from),
+        r matches Played::Sound { skip, len } ==> {
+            &&& next is Some
+            &&& next->0.from <= at + 960
+            &&& next->0.from + skip + len <= next->0.end
+            &&& len <= room
+            &&& len == room || next->0.from + skip + len == next->0.end
+            &&& skip == (if at > next->0.from + 960 {
+                at - next->0.from
+            } else {
+                0
+            })
+        },
+        r matches Played::Silence { len } ==> {
+            &&& len <= room
+            &&& match next {
+                Some(Piece { from, .. }) => from > at + 960 && (len == room || at + len == from),
+                None => silent && until > at && (len == room || at + len == until),
+            }
+        },
+        r == Played::Nothing <==> next is None && !(silent && until > at),
+{
+    match next {
+        Some(Piece { from, end }) => if end <= at || end <= from {
+            Played::Late
+        } else if from > at && from - at > LEAST_GAP {
+            Played::Silence { len: least(from - at, room) }
+        } else {
+            let skip = if at > from && at - from > LEAST_GAP {
+                at - from
+            } else {
+                0
+            };
+            Played::Sound { skip, len: least(end - from - skip, room) }
+        },
+        None => if silent && until > at {
+            Played::Silence { len: least(until - at, room) }
+        } else {
+            Played::Nothing
+        },
     }
-    let pictures = !waiting.video || waiting.pictures >= ENOUGH_PICTURES || full;
-    let sound = !waiting.audio || waiting.sound >= ENOUGH_SOUND;
-    if (pictures && sound) || full || waiting.sound >= MOST_WAITING_SOUND {
-        Ahead::Rest
+}
+
+fn least(a: u64, b: u64) -> (r: u64)
+    ensures
+        r == (if a < b {
+            a
+        } else {
+            b
+        }),
+{
+    if a < b {
+        a
     } else {
-        Ahead::Ask
+        b
     }
+}
+
+/// PL-19. The moment of sound that a moment of the file is.
+pub open spec fn spec_sound_at(us: int) -> int {
+    us * 6 / 125
+}
+
+/// The number of moments of sound up to a moment of the file, and none for one
+/// before its start.
+///
+/// - PL-19: 48000 a second, rounded down.
+/// - PL-14: no precondition, never panics, never overflows.
+pub fn sound_at(us: i64) -> (r: u64)
+    ensures
+        us <= 0 ==> r == 0,
+        us > 0 ==> r == spec_sound_at(us as int),
+{
+    if us <= 0 {
+        0
+    } else {
+        #[expect(clippy::cast_sign_loss, reason = "it is not negative there")]
+        let us = us as u64;
+        us / 125 * 6 + us % 125 * 6 / 125
+    }
+}
+
+/// The moment of the file, in microseconds, up to which so much sound is.
+///
+/// - PL-19: 48000 a second, rounded down; the most there can be where it would
+///   be more.
+/// - PL-14: no precondition, never panics, never overflows.
+pub fn time_of(sound: u64) -> (r: u64)
+    ensures
+        r == (if sound as int * 125 / 6 > u64::MAX {
+            u64::MAX as int
+        } else {
+            sound as int * 125 / 6
+        }),
+{
+    let (whole, rest) = (sound / 6, sound % 6);
+    if whole > (u64::MAX - 105) / 125 {
+        u64::MAX
+    } else {
+        whole * 125 + rest * 125 / 6
+    }
+}
+
+/// PL-19. Moments of sound in values: 48000 for a second, and one for each 20.83
+/// microseconds.
+pub proof fn lemma_pl19_sound_in_values()
+    ensures
+        spec_sound_at(1_000_000) == 48_000,
+        spec_sound_at(20) == 0,
+        spec_sound_at(21) == 1,
+{
 }
 
 /// PL-18. The least of a moment and the file's end, where that is known.
@@ -450,7 +619,7 @@ pub fn tenth(length: u64, tenths: u8) -> (r: u64)
         requires
             tenths <= 9,
     ;
-    length / 10 * tenths as u64
+    length / 10 * u64::from(tenths)
 }
 
 /// PL-18. Jumps in values, in a file of a minute.

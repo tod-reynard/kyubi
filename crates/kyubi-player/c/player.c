@@ -15,6 +15,7 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/display.h>
+#include <libavutil/fifo.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/opt.h>
 #include <libswresample/swresample.h>
@@ -29,6 +30,11 @@
 #define MOST_PIXELS (8192LL * 8192)
 // How many damaged packets in a row end a file.
 #define MOST_ERRORS 500
+// How many bytes of packets are held to find the next of the other stream.
+#define MOST_WAITING (32LL << 20)
+// How far the sound is ahead of the pictures, in microseconds, so that slow
+// pictures don't hold it up.
+#define SOUND_AHEAD 250000
 
 struct ky_media {
     ky_read read;
@@ -57,9 +63,14 @@ struct ky_media {
     int64_t last;      // the last picture's
     int64_t from;      // nothing before it is given: where a seek went
     int errors;
-    int ended;    // no packet is left
-    int draining; // which decoder is being emptied, 2 for none
-    int pending;  // which decoder may hold more, or -1
+    // A file may have a second of pictures before their sound. Packets wait
+    // here, so that both come out in the order of their moments.
+    AVFifo *waiting[2];
+    int64_t waiting_bytes;
+    int64_t fed[2]; // the moment of the last packet each decoder got
+    int drained[2]; // whether it was told that no more come
+    int ended;      // the file has no more packets
+    int pending;    // which decoder may hold more, or -1
 };
 
 static int read_file(void *opaque, uint8_t *to, int len) {
@@ -170,8 +181,10 @@ ky_media *ky_open(ky_read read, void *context, int64_t size, int32_t threads, ky
     m->threads = threads;
     m->width = m->height = 2;
     m->from = m->last = INT64_MIN;
-    m->draining = 2;
+    m->fed[0] = m->fed[1] = INT64_MIN;
     m->pending = -1;
+    m->waiting[0] = av_fifo_alloc2(16, sizeof(AVPacket *), AV_FIFO_FLAG_AUTO_GROW);
+    m->waiting[1] = av_fifo_alloc2(16, sizeof(AVPacket *), AV_FIFO_FLAG_AUTO_GROW);
     m->packet = av_packet_alloc();
     m->frame = av_frame_alloc();
     m->scaled = av_frame_alloc();
@@ -183,7 +196,7 @@ ky_media *ky_open(ky_read read, void *context, int64_t size, int32_t threads, ky
         m->format->pb = io;
         m->format->flags |= AVFMT_FLAG_CUSTOM_IO;
     }
-    if (!m->packet || !m->frame || !m->scaled || !m->format || !io) {
+    if (!m->waiting[0] || !m->waiting[1] || !m->packet || !m->frame || !m->scaled || !m->format || !io) {
         if (!m->format && io) {
             av_freep(&io->buffer);
             avio_context_free(&io);
@@ -363,53 +376,114 @@ static int32_t received(ky_media *m, int which, ky_item *item) {
     return status == AVERROR(EAGAIN) ? KY_END : KY_REFUSED;
 }
 
+// What a waiting packet counts for.
+static int64_t weight(const AVPacket *packet) {
+    return (int64_t)sizeof *packet + packet->size;
+}
+
+// Throws away the packets that wait.
+static void forget(ky_media *m) {
+    AVPacket *packet;
+    for (int which = 0; which < 2; which++)
+        while (m->waiting[which] && av_fifo_read(m->waiting[which], &packet, 1) >= 0)
+            av_packet_free(&packet);
+    m->waiting_bytes = 0;
+}
+
+// Another error in a row: too many end the file.
+static void failed(ky_media *m) {
+    if (++m->errors >= MOST_ERRORS) {
+        forget(m);
+        m->ended = 1;
+    }
+}
+
+// Whose packet is next: the stream that is behind, or -1 when both decoders
+// were emptied.
+static int behind(const ky_media *m) {
+    int pictures = m->decoder[0] && !m->drained[0], sound = m->decoder[1] && !m->drained[1];
+    int which;
+    if (!pictures || !sound)
+        return pictures ? 0 : sound ? 1 : -1;
+    which = m->fed[1] <= av_sat_add64(m->fed[0], SOUND_AHEAD);
+    // Its next packet is too far off, or the file's moments are wrong.
+    if (m->waiting_bytes > MOST_WAITING && !av_fifo_can_read(m->waiting[which]))
+        which = !which;
+    return which;
+}
+
+// Reads one packet of the file and lets it wait. Returns whether it was
+// called off.
+static int read_ahead(ky_media *m) {
+    int which, status = av_read_frame(m->format, m->packet);
+    AVPacket *kept;
+    if (m->interrupted) {
+        av_packet_unref(m->packet);
+        m->interrupted = 0;
+        return 1;
+    }
+    if (status < 0) {
+        if (status == AVERROR_EOF)
+            m->ended = 1;
+        else
+            failed(m);
+        return 0;
+    }
+    which = m->decoder[0] && m->packet->stream_index == m->stream[0]   ? 0
+            : m->decoder[1] && m->packet->stream_index == m->stream[1] ? 1
+                                                                       : -1;
+    kept = which >= 0 ? av_packet_alloc() : NULL;
+    if (kept) {
+        av_packet_move_ref(kept, m->packet);
+        if (av_fifo_write(m->waiting[which], &kept, 1) >= 0)
+            m->waiting_bytes += weight(kept);
+        else
+            av_packet_free(&kept);
+    }
+    av_packet_unref(m->packet);
+    return 0;
+}
+
+// Gives the decoder `which` its next packet, or tells it that none come.
+static void feed(ky_media *m, int which) {
+    AVPacket *packet = NULL;
+    int64_t at;
+    m->pending = which;
+    if (av_fifo_read(m->waiting[which], &packet, 1) < 0) {
+        m->drained[which] = 1;
+        (void)avcodec_send_packet(m->decoder[which], NULL);
+        return;
+    }
+    m->waiting_bytes -= weight(packet);
+    at = packet->dts != AV_NOPTS_VALUE ? packet->dts : packet->pts;
+    if (at != AV_NOPTS_VALUE)
+        m->fed[which] = av_rescale_q(at, m->format->streams[m->stream[which]]->time_base,
+                                     AV_TIME_BASE_Q);
+    else
+        m->fed[which] = FFMAX(m->fed[0], m->fed[1]);
+    // The decoder can't be full: it was emptied after the last packet.
+    if (avcodec_send_packet(m->decoder[which], packet) < 0)
+        failed(m);
+    av_packet_free(&packet);
+}
+
 int32_t ky_next(ky_media *m, ky_item *item) {
     memset(item, 0, sizeof *item);
     for (;;) {
-        int status, which;
+        int which;
         if (m->pending >= 0) {
             int32_t got = received(m, m->pending, item);
             if (got > 0)
                 return got;
             m->pending = -1;
         }
-        if (m->ended) {
-            // Each decoder gives what it held back.
-            if (m->draining >= 2)
-                return KY_END;
-            which = m->draining++;
-            if (m->decoder[which]) {
-                (void)avcodec_send_packet(m->decoder[which], NULL);
-                m->pending = which;
-            }
-            continue;
-        }
-        status = av_read_frame(m->format, m->packet);
-        if (m->interrupted) {
-            av_packet_unref(m->packet);
-            m->interrupted = 0;
+        which = behind(m);
+        if (which < 0)
+            return KY_END;
+        if (m->ended || av_fifo_can_read(m->waiting[which]))
+            feed(m, which);
+        else if (read_ahead(m))
             return KY_INTERRUPTED;
-        }
-        if (status < 0) {
-            if (status != AVERROR_EOF && ++m->errors < MOST_ERRORS)
-                continue;
-            m->ended = 1;
-            m->draining = 0;
-            continue;
-        }
-        which = m->decoder[0] && m->packet->stream_index == m->stream[0]   ? 0
-                : m->decoder[1] && m->packet->stream_index == m->stream[1] ? 1
-                                                                           : -1;
-        if (which >= 0) {
-            // It can't be full: it was emptied after the last packet.
-            status = avcodec_send_packet(m->decoder[which], m->packet);
-            if (status < 0 && ++m->errors >= MOST_ERRORS) {
-                m->ended = 1;
-                m->draining = 0;
-            }
-            m->pending = which;
-        }
-        av_packet_unref(m->packet);
     }
 }
 
@@ -433,8 +507,10 @@ int32_t ky_seek(ky_media *m, int64_t at) {
     // A millisecond early, for a moment that was rounded.
     m->from = av_sat_sub64(at, 1000);
     m->last = INT64_MIN;
+    forget(m);
+    m->fed[0] = m->fed[1] = INT64_MIN;
+    m->drained[0] = m->drained[1] = 0;
     m->errors = m->ended = 0;
-    m->draining = 2;
     m->pending = -1;
     return 0;
 }
@@ -444,6 +520,9 @@ void ky_close(ky_media *m) {
     if (!m)
         return;
     io = m->format ? m->format->pb : NULL;
+    forget(m);
+    av_fifo_freep2(&m->waiting[0]);
+    av_fifo_freep2(&m->waiting[1]);
     avcodec_free_context(&m->decoder[0]);
     avcodec_free_context(&m->decoder[1]);
     avformat_close_input(&m->format);

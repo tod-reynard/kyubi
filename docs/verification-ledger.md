@@ -64193,3 +64193,64 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Trusted assumptions added**: none.
 
 - **Left unverified**: what section 168 lists under *Not proved*.
+
+### 2026-12-26, A file that loads while it plays, and its time, audited and proved
+
+- **Component and properties**:
+  [168. The playing process](verification.md#168-the-playing-process),
+  PL-10 to PL-19, in `kyubi-core::playing::arriving` and
+  `kyubi-core::playing::clock`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit of the frozen spec by
+  `claude-fable-5-2` (`verus-auditor`, `high`); the answers, the bodies
+  and the proofs by `claude-opus-5-6` at a reasoning-effort setting of
+  8\.
+
+- **What the audit found**, in the clock, none of it in what a hostile
+  file may reach (PL-10 to PL-13 held against its attempts):
+
+  - Nothing told PL-17 that the file had ended, so that a file whose
+    sound ends before its pictures would have stood at its last sound
+    for ever. `Waiting` has `over` now, and three functions in place of
+    one with three answers.
+  - Sound that comes later in the file than its moment took the clock
+    back, and sound that begins late, or has a gap, let the pictures
+    before it be skipped. Both are PL-19 now, which decides what the
+    card gets.
+  - A file whose rest didn't come never told the player that it ends,
+    which would have waited for more. PL-12 says so now.
+  - `Arriving` could be copied, and a copy would have gone on giving
+    bytes after the file was found altered. It can't be any more, which
+    a doctest holds.
+  - Which moment `heard` gets, and what the shell must keep in order,
+    was left open. Section 168 says it.
+
+- **Effort**: one session, four focused runs after the audit. Two
+  stopped at syntax, one at a tuple's field used in a match, and the
+  last gave 47 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: eleven slips, one in each body, and six misreadings, each
+  in the body and in the first statement of its rule together (a hash
+  asked of a file that has none, half the size limit, bytes of an
+  altered file still given, two pictures in place of four, no silence
+  before late sound, a wrong rate of sound). Verus refused all 17.
+
+- **Second check**: the tests of `kyubi_player::playback`, whose
+  expected moments come from the files and not from the rules, six of
+  them with made pictures and sound and six with real files through the
+  real process.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Left unverified**: what section 168 lists under *Not proved*.

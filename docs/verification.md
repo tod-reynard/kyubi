@@ -38722,7 +38722,7 @@ impl Arriving {
 // kyubi_core::playing::clock
 pub struct Clock { /* private: at(), until(), since() */ }
 impl Clock {
-    pub fn new() -> (r: Clock);
+    pub fn at_start() -> (r: Clock);
     pub fn position(&self, now: u64) -> (r: u64);
     pub fn runs(&self) -> (r: bool);
     pub fn run(&mut self, now: u64);
@@ -38732,8 +38732,15 @@ impl Clock {
     pub fn jumped(&mut self, to: u64, now: u64);
 }
 pub fn due(times: &[i64], position: u64, shown: bool) -> (r: Option<usize>);
-pub enum Ahead { Ask, Rest, Silent }
-pub fn ahead(waiting: &Waiting) -> (r: Ahead);
+pub struct Waiting { over, video, pictures, picture_bytes, audio, sound }
+pub fn asks(waiting: &Waiting) -> (r: bool);
+pub fn goes_silent(waiting: &Waiting) -> (r: bool);
+pub fn is_done(waiting: &Waiting) -> (r: bool);
+pub struct Piece { pub from: u64, pub end: u64 }
+pub enum Played { Sound { skip: u64, len: u64 }, Late, Silence { len: u64 }, Nothing }
+pub fn plays(at: u64, next: Option<Piece>, silent: bool, until: u64, room: u64) -> (r: Played);
+pub fn sound_at(us: i64) -> (r: u64);
+pub fn time_of(sound: u64) -> (r: u64);
 pub fn jump(position: u64, by: i64, length: Option<u64>) -> (r: u64);
 pub fn tenth(length: u64, tenths: u8) -> (r: u64);
 ```
@@ -38747,15 +38754,24 @@ clock. What the shell is to do beside that:
   away and `take` put behind what is there. A file that is asked for
   again is asked for whole.
 - **The hash is of the bytes that are there**, the ones the process got,
-  whatever answer each came with, and is compared before `ended`.
+  whatever answer each came with, and is compared before `ended`. The
+  SDK's own reader hashes each byte in the step that decrypts it.
 - **`None` from `share` ends the talk**, and the user is told why: the
   file was altered, is too large, or did not come.
 - **Nothing is written, saved, opened or sent on but under a permit** of
   [`file_permit`](#97-received-files), asked with `facts`.
-- **The sound card tells `heard`** what it was given for the moments
-  that follow, each time it takes some. A file without sound, or one for
-  which `ahead` says `Silent`, tells `there` up to which moment its
-  pictures reach.
+- **`encrypted` says how the file was sent**, by the kind of its source
+  in the event, and not whether a hash was found. A file that should
+  have a hash and has none is told `ended(false)`.
+- **The sound card asks `plays`** until its room is full or `Nothing` is
+  left, and then tells `heard` from which moment on it plays now, which
+  is what it was given before less its own delay, and up to which moment
+  it was given something. A file without sound, or without a card to
+  play it, tells `there` up to which moment its pictures reach.
+- **Nothing old comes after something new.** The clock, what waits and
+  what the card was given stand under one lock. A jump empties what
+  waits and moves the clock in one step, and an answer that was asked
+  for before it is thrown away. The same holds for `came` after `broke`.
 
 PL-11 and PL-12 are the ones for the owner to read: they are rule 4 of
 [received media](privacy-and-security.md#received-media).
@@ -38776,11 +38792,11 @@ PL-11 and PL-12 are the ones for the owner to read: they are rule 4 of
   `lemma_pl11_what_ended_stays` and the values above.
 
 - PL-12. What the process gets meanwhile. What PL-6 says, of the bytes
-  that are there, also before the hash was compared; the end only of a
-  file that counts as whole; of one whose rest won't come, what is
-  there; and nothing at all, not even what it had before, of one that
-  was altered or is too large. Second statement: the literal clauses of
-  `share`.
+  that are there, also before the hash was compared; the end of a file
+  that counts as whole, and, after what is there, of one whose rest
+  won't come, so that a player doesn't wait for it; and nothing at all,
+  not even what it had before, of one that was altered or is too large.
+  Second statement: the literal clauses of `share`.
 
 - PL-13. How much. A file has at most 512 MiB, by what its event says
   before anything is fetched, and by what arrives whatever that said
@@ -38804,13 +38820,24 @@ PL-11 and PL-12 are the ones for the owner to read: they are rule 4 of
 
 - PL-17. How far ahead the process works. It is asked for more while
   fewer than four pictures or less than half a second of sound wait, and
-  not once 128 MiB of pictures or 30 seconds of sound do. Where so many
-  pictures wait and no sound at all, the file goes on without it. Second
-  statement: the tests.
+  not once 128 MiB of pictures or 30 seconds of sound do, nor after the
+  file's end. Where no sound waits, and either the file is over or so
+  many pictures wait, it goes on in silence. It is done once it is over
+  and nothing waits. Second statement: the tests.
 
 - PL-18. Where a key leads. Exactly so far from here, and never before
   the start or past the end; a digit to its tenth. Second statement:
   `lemma_pl18_jumps_in_values`.
+
+- PL-19. What the sound card gets. Each piece at its moment: where the
+  next one is later, silence up to it, in which pictures go on; where it
+  is earlier, only what of it is not past, so that late sound never
+  takes the file back; and silence in which the file stands where
+  nothing is there and PL-17 doesn't let it go on. Up to 20 milliseconds
+  between a piece and its moment stay as they are, since moments are
+  rounded and mending each would be heard. Second statements: the
+  literal clauses of `plays`, `lemma_pl19_sound_in_values`, and the
+  tests with sound that begins late, ends early and comes late.
 
 **Readings chosen**, where D851 is silent or leaves room:
 
@@ -38822,7 +38849,9 @@ PL-11 and PL-12 are the ones for the owner to read: they are rule 4 of
 - **A refusal on the way ends the talk.** The process skips what it
   can't decode by itself, and says "refused" only when it can't go on.
 - **Sound comes without being asked for**, in answer to the question for
-  the next picture. The file decides which of the two comes next.
+  the next picture. The player sorts the two by their moments, with
+  sound a quarter of a second ahead, however far apart the file keeps
+  them, as long as no more than 32 MiB of it has to wait for that.
 - **A process that was called off must say so**, and nothing else. It
   waits for bytes when it is told, so no older answer can be under way.
 - **After the file's end it can still be asked**, to jump back.

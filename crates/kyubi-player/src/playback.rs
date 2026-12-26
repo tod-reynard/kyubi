@@ -1,0 +1,821 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A file that plays: a thread that asks the confined process for one thing
+//! after another, what waits to be seen and heard, and where it is.
+//!
+//! The file arrives through a [`Source`], which may still be fetching it. A
+//! [`Playback`] is what the interface holds: it asks for the picture of now,
+//! and pauses and jumps. A sound card asks [`Feed::fill`] for samples from a
+//! thread of its own. When what is shown, heard or asked for is
+//! `kyubi_core::playing::clock`'s to say, and which bytes the process gets
+//! `kyubi_core::playing::arriving`'s, behind the source.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use kyubi_core::playing::clock::{
+    Clock, Piece, Played, Waiting, asks, due, goes_silent, is_done, jump, plays, sound_at, tenth,
+    time_of,
+};
+
+use crate::client::{Bytes, Given, Jumped, Next, NotPlayed, Picture, Player, Players, Sound};
+use crate::wire::{About, CHANNELS, Size};
+
+/// How long a wait for bytes lasts before it is looked at whether anybody
+/// still wants them.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
+
+/// What has become of a file that is fetched while it plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// More of it may come.
+    Coming,
+    /// Nothing changes about it any more.
+    Settled,
+    /// Nothing of it is given any more, and what waits to be seen of it is not
+    /// shown either.
+    Refused(NotPlayed),
+}
+
+/// A file, of which more may arrive.
+pub trait Source: Send + Sync {
+    /// Its size in bytes, as far as anybody said.
+    fn size(&self) -> Option<u64>;
+    /// The bytes from `at`, at most `most`, as
+    /// `kyubi_core::playing::arriving::Arriving::share` has it.
+    fn part(&self, at: u64, most: u32) -> Part;
+    /// What has become of it.
+    fn standing(&self) -> Standing;
+    /// Returns once more arrived, or after `most`.
+    fn wait(&self, most: Duration);
+}
+
+/// What a [`Source`] gives.
+#[derive(Debug)]
+pub enum Part {
+    /// These, never none.
+    Bytes(Vec<u8>),
+    /// The file ends before.
+    NoMore,
+    /// They are not there yet.
+    Later,
+    /// Nothing, now or later: the file is not to be played.
+    Never,
+}
+
+/// Opens the way to the speakers for a [`Feed`], and keeps it open while it
+/// lives. `None` where there is none, and the file plays without sound.
+pub type Speakers = Box<dyn FnOnce(Feed) -> Option<Box<dyn std::any::Any + Send>> + Send>;
+
+/// What there is to show of a file now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    /// The picture on screen.
+    pub picture: Option<Arc<Picture>>,
+    /// Where the file is, in microseconds.
+    pub position: u64,
+    /// Whether it is meant to go on, though it may wait for its bytes.
+    pub plays: bool,
+    /// Whether it is over. To go on, it starts anew.
+    pub done: bool,
+    /// What is known of the file, once it is open.
+    pub about: Option<About>,
+    /// Why nothing more comes, if something went wrong.
+    pub failed: Option<NotPlayed>,
+}
+
+struct State {
+    clock: Clock,
+    fit: Size,
+    about: Option<About>,
+    on_screen: Option<Arc<Picture>>,
+    /// Whether `on_screen` is of the place the file is at.
+    shown: bool,
+    pictures: VecDeque<Picture>,
+    picture_bytes: u64,
+    sounds: VecDeque<Heard>,
+    /// How much of all sound waits, in moments of sound.
+    waiting_sound: u64,
+    /// Up to which moment of sound the card was given everything.
+    given: u64,
+    /// Whether there is a card.
+    card: bool,
+    volume: f32,
+    /// The process said that no more comes.
+    over: bool,
+    /// Where to go on.
+    jump: Option<u64>,
+    /// The place is the one the next thing comes from.
+    lost: bool,
+    failed: Option<NotPlayed>,
+    closed: bool,
+}
+
+/// A piece of sound of which the first moments may be gone.
+struct Heard {
+    sound: Sound,
+    from: u64,
+    gone: u64,
+}
+
+impl Heard {
+    fn len(&self) -> u64 {
+        (self.sound.samples.len() / CHANNELS) as u64
+    }
+
+    fn left(&self) -> u64 {
+        self.len().saturating_sub(self.gone)
+    }
+
+    fn piece(&self) -> Piece {
+        let from = self.from.saturating_add(self.gone);
+        Piece {
+            from,
+            end: from.saturating_add(self.left()),
+        }
+    }
+}
+
+impl State {
+    fn waiting(&self) -> Waiting {
+        Waiting {
+            over: self.over,
+            video: self.about.is_some_and(|a| a.picture.is_some()),
+            pictures: self.pictures.len(),
+            picture_bytes: self.picture_bytes,
+            audio: self.hears(),
+            sound: time_of(self.waiting_sound),
+        }
+    }
+
+    /// Whether the sound card leads.
+    fn hears(&self) -> bool {
+        self.card && self.about.is_some_and(|a| a.sound)
+    }
+
+    /// The moment of the last picture that waits.
+    fn until(&self) -> u64 {
+        self.pictures
+            .back()
+            .map_or(0, |p| u64::try_from(p.at).unwrap_or(0))
+    }
+
+    fn forget(&mut self) {
+        self.pictures.clear();
+        self.picture_bytes = 0;
+        self.sounds.clear();
+        self.waiting_sound = 0;
+        self.shown = false;
+        self.over = false;
+    }
+
+    /// The file is at `to` now, with nothing there yet.
+    fn placed(&mut self, to: u64, now: u64) {
+        self.clock.jumped(to, now);
+        self.given = sound_at(i64::try_from(to).unwrap_or(i64::MAX));
+    }
+
+    fn came(&mut self, next: Next, now: u64) {
+        let at = match &next {
+            Next::Picture(picture) => picture.at,
+            Next::Sound(sound) => sound.at,
+            Next::End | Next::Interrupted => 0,
+        };
+        match next {
+            Next::Picture(picture) => {
+                self.picture_bytes += picture.pixels.len() as u64;
+                self.pictures.push_back(picture);
+            }
+            // Nobody will ever take it.
+            Next::Sound(_) if !self.hears() => {}
+            Next::Sound(sound) => {
+                let heard = Heard {
+                    from: sound_at(sound.at),
+                    gone: 0,
+                    sound,
+                };
+                self.waiting_sound += heard.left();
+                self.sounds.push_back(heard);
+            }
+            Next::End => {
+                self.over = true;
+                self.lost = false;
+            }
+            // Only a jump makes that, which comes next.
+            Next::Interrupted => return,
+        }
+        if std::mem::take(&mut self.lost) {
+            self.placed(u64::try_from(at).unwrap_or(0), now);
+        }
+        if !self.hears() {
+            self.clock.there(self.until(), now);
+        }
+    }
+
+    /// Puts the picture of now on screen, and drops those before it.
+    fn show(&mut self, now: u64) {
+        let position = self.clock.position(now);
+        let times: Vec<i64> = self.pictures.iter().map(|p| p.at).collect();
+        let Some(index) = due(&times, position, self.shown) else {
+            return;
+        };
+        for picture in self.pictures.drain(..=index) {
+            self.picture_bytes -= picture.pixels.len() as u64;
+            self.on_screen = Some(Arc::new(picture));
+        }
+        self.shown = true;
+    }
+
+    /// Fills `out`, which the card plays `behind` microseconds from now.
+    fn fill(&mut self, out: &mut [f32], behind: u64, now: u64) {
+        out.fill(0.0);
+        if !self.clock.runs() || !self.hears() {
+            return;
+        }
+        let before = self.given;
+        let channels = CHANNELS;
+        let mut rest = out;
+        loop {
+            let room = (rest.len() / channels) as u64;
+            if room == 0 {
+                break;
+            }
+            let next = self.sounds.front().map(Heard::piece);
+            let silent = goes_silent(&self.waiting());
+            let until = sound_at(i64::try_from(self.until()).unwrap_or(i64::MAX));
+            match plays(self.given, next, silent, until, room) {
+                Played::Late => {
+                    if let Some(late) = self.sounds.pop_front() {
+                        self.waiting_sound -= late.left();
+                    }
+                }
+                Played::Sound { skip, len } => {
+                    let Some(first) = self.sounds.front_mut() else {
+                        break;
+                    };
+                    let from = index(first.gone + skip) * channels;
+                    let count = index(len) * channels;
+                    let (to, after) = rest.split_at_mut(count);
+                    if let Some(samples) = first.sound.samples.get(from..from + count) {
+                        for (to, sample) in to.iter_mut().zip(samples) {
+                            *to = sample * self.volume;
+                        }
+                    }
+                    rest = after;
+                    first.gone += skip + len;
+                    self.waiting_sound -= skip + len;
+                    self.given = self.given.saturating_add(len);
+                    if first.left() == 0 {
+                        self.sounds.pop_front();
+                    }
+                }
+                Played::Silence { len } => {
+                    rest = rest.split_at_mut(index(len) * channels).1;
+                    self.given = self.given.saturating_add(len);
+                }
+                Played::Nothing => break,
+            }
+        }
+        let from = time_of(before).saturating_sub(behind);
+        self.clock.heard(from, time_of(self.given), now);
+    }
+}
+
+/// A count that fits a buffer in memory.
+fn index(count: u64) -> usize {
+    usize::try_from(count).unwrap_or(usize::MAX)
+}
+
+struct Shared {
+    state: Mutex<State>,
+    /// Something changed that the thread waits for.
+    wake: Condvar,
+    since: Instant,
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The system's time, in microseconds.
+    fn now(&self) -> u64 {
+        u64::try_from(self.since.elapsed().as_micros()).unwrap_or(u64::MAX)
+    }
+
+    /// Whether the thread's question has nobody waiting any more. A jump waits
+    /// until the file is open.
+    fn called_off(&self) -> bool {
+        let state = self.state();
+        state.closed || (state.about.is_some() && state.jump.is_some())
+    }
+}
+
+/// What a sound card asks for samples.
+#[derive(Clone)]
+pub struct Feed(Arc<Shared>);
+
+impl std::fmt::Debug for Feed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Feed").finish_non_exhaustive()
+    }
+}
+
+impl Feed {
+    /// Fills `out` with left and right in turn, [`crate::wire::RATE`] times a
+    /// second. It is heard `behind` from now.
+    pub fn fill(&self, out: &mut [f32], behind: Duration) {
+        let behind = u64::try_from(behind.as_micros()).unwrap_or(u64::MAX);
+        let now = self.0.now();
+        self.0.state().fill(out, behind, now);
+        self.0.wake.notify_all();
+    }
+
+    /// The card is gone: the file goes on without it.
+    pub fn gone(&self) {
+        let now = self.0.now();
+        let mut state = self.0.state();
+        state.card = false;
+        state.sounds.clear();
+        state.waiting_sound = 0;
+        if state.about.is_some_and(|a| a.picture.is_none()) {
+            state.failed = Some(NotPlayed::NoSpeakers);
+            state.over = true;
+        }
+        let until = state.until();
+        state.clock.there(until, now);
+        drop(state);
+        self.0.wake.notify_all();
+    }
+}
+
+/// The bytes of a source for the process, until nobody waits for them.
+struct Reading {
+    source: Arc<dyn Source>,
+    shared: Arc<Shared>,
+}
+
+impl Bytes for Reading {
+    fn give(&mut self, at: u64, most: u32) -> Given {
+        loop {
+            match self.source.part(at, most) {
+                Part::Bytes(bytes) => return Given::Bytes(bytes),
+                Part::NoMore => return Given::NoMore,
+                Part::Never => return Given::Interrupted,
+                Part::Later if self.shared.called_off() => return Given::Interrupted,
+                Part::Later => self.source.wait(LOOK_AGAIN),
+            }
+        }
+    }
+}
+
+/// A file that plays. Dropping it ends its process.
+pub struct Playback(Arc<Shared>);
+
+impl std::fmt::Debug for Playback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Playback").finish_non_exhaustive()
+    }
+}
+
+impl Playback {
+    /// Plays `source` from its start, with pictures no larger than `fit`, and
+    /// calls `changed` when something is there that was not.
+    ///
+    /// # Errors
+    ///
+    /// When there is no thread for it.
+    pub fn start(
+        players: Players,
+        source: Arc<dyn Source>,
+        fit: Size,
+        speakers: Speakers,
+        changed: impl Fn() + Send + 'static,
+    ) -> std::io::Result<Self> {
+        let mut clock = Clock::at_start();
+        clock.run(0);
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                clock,
+                fit,
+                about: None,
+                on_screen: None,
+                shown: false,
+                pictures: VecDeque::new(),
+                picture_bytes: 0,
+                sounds: VecDeque::new(),
+                waiting_sound: 0,
+                given: 0,
+                card: false,
+                volume: 1.0,
+                over: false,
+                jump: None,
+                lost: false,
+                failed: None,
+                closed: false,
+            }),
+            wake: Condvar::new(),
+            since: Instant::now(),
+        });
+        let playback = Self(Arc::clone(&shared));
+        std::thread::Builder::new()
+            .name("playing".to_owned())
+            .spawn(move || {
+                if let Err(failed) = play(&players, &source, &shared, speakers, &changed) {
+                    let mut state = shared.state();
+                    state.failed = Some(failed);
+                    if matches!(failed, NotPlayed::Altered | NotPlayed::TooLarge) {
+                        state.forget();
+                    }
+                    state.over = true;
+                }
+                changed();
+            })?;
+        Ok(playback)
+    }
+
+    /// What there is to show now.
+    #[must_use]
+    pub fn shown(&self) -> Shown {
+        let now = self.0.now();
+        let mut state = self.0.state();
+        state.show(now);
+        let shown = Shown {
+            picture: state.on_screen.clone(),
+            position: state.clock.position(now),
+            plays: state.clock.runs(),
+            done: is_done(&state.waiting()),
+            about: state.about,
+            failed: state.failed,
+        };
+        drop(state);
+        self.0.wake.notify_all();
+        shown
+    }
+
+    /// Goes on, or stops where it is. A file that is over starts anew.
+    pub fn play(&self, plays: bool) {
+        let now = self.0.now();
+        let mut state = self.0.state();
+        if plays {
+            state.clock.run(now);
+        } else {
+            state.clock.pause(now);
+        }
+        let done = is_done(&state.waiting());
+        drop(state);
+        if plays && done {
+            self.jump_to(0);
+        }
+    }
+
+    /// Jumps so many microseconds forward or back.
+    pub fn jump(&self, by: i64) {
+        let now = self.0.now();
+        let state = self.0.state();
+        let from = state.clock.position(now);
+        let length = state.about.and_then(|a| a.duration);
+        drop(state);
+        self.jump_to(jump(from, by, length));
+    }
+
+    /// Jumps to so many tenths of the file, if its length is known.
+    pub fn tenth(&self, tenths: u8) {
+        let length = self.0.state().about.and_then(|a| a.duration);
+        if let Some(length) = length {
+            self.jump_to(tenth(length, tenths));
+        }
+    }
+
+    /// Jumps to a moment, in microseconds.
+    pub fn jump_to(&self, to: u64) {
+        let now = self.0.now();
+        let mut state = self.0.state();
+        if state.failed.is_some() {
+            return;
+        }
+        state.forget();
+        state.placed(to, now);
+        state.jump = Some(to);
+        drop(state);
+        self.0.wake.notify_all();
+    }
+
+    /// How loud it is, from 0 to 1.
+    pub fn volume(&self, volume: f32) {
+        self.0.state().volume = volume.clamp(0.0, 1.0);
+    }
+
+    /// The room for its pictures, from the next one on.
+    pub fn fit(&self, fit: Size) {
+        self.0.state().fit = fit;
+    }
+}
+
+impl Drop for Playback {
+    fn drop(&mut self) {
+        self.0.state().closed = true;
+        self.0.wake.notify_all();
+    }
+}
+
+/// What the thread does next.
+enum Turn {
+    Jump(u64),
+    Next(Size),
+    Stop,
+    Refused(NotPlayed),
+}
+
+/// Why the file plays no farther, where `why` is all that its process knows.
+fn refused(source: &dyn Source, why: NotPlayed) -> NotPlayed {
+    match source.standing() {
+        Standing::Refused(why) => why,
+        Standing::Coming | Standing::Settled => why,
+    }
+}
+
+/// Waits until there is something to do.
+fn turn(shared: &Shared, source: &dyn Source) -> Turn {
+    let mut state = shared.state();
+    loop {
+        if state.closed {
+            return Turn::Stop;
+        }
+        // It can turn out altered while the process wants nothing of it.
+        let standing = source.standing();
+        if let Standing::Refused(why) = standing {
+            return Turn::Refused(why);
+        }
+        if let Some(to) = state.jump.take() {
+            return Turn::Jump(to);
+        }
+        if asks(&state.waiting()) {
+            return Turn::Next(state.fit);
+        }
+        state = if standing == Standing::Coming {
+            let woken = shared.wake.wait_timeout(state, LOOK_AGAIN);
+            woken.unwrap_or_else(PoisonError::into_inner).0
+        } else {
+            let woken = shared.wake.wait(state);
+            woken.unwrap_or_else(PoisonError::into_inner)
+        };
+    }
+}
+
+/// Plays the file until nobody wants it any more.
+fn play(
+    players: &Players,
+    source: &Arc<dyn Source>,
+    shared: &Arc<Shared>,
+    speakers: Speakers,
+    changed: &dyn Fn(),
+) -> Result<(), NotPlayed> {
+    let size = source.size();
+    let reading = Reading {
+        source: Arc::clone(source),
+        shared: Arc::clone(shared),
+    };
+    let refused = |why| refused(&**source, why);
+    let (mut player, about) = open(players, reading, size, shared).map_err(refused)?;
+    let card = about.sound.then(|| speakers(Feed(Arc::clone(shared))));
+    let card = card.flatten();
+    if card.is_none() && about.picture.is_none() {
+        return Err(NotPlayed::NoSpeakers);
+    }
+    // The card plays nothing before it is told that there is something.
+    let mut state = shared.state();
+    state.card = card.is_some();
+    state.about = Some(about);
+    drop(state);
+    changed();
+    loop {
+        match turn(shared, &**source) {
+            Turn::Stop => return Ok(()),
+            Turn::Refused(why) => return Err(why),
+            Turn::Jump(to) => {
+                let jumped = player.seek(to).map_err(refused)?;
+                let mut state = shared.state();
+                if state.jump.is_none() && !state.closed {
+                    if jumped == Jumped::Interrupted {
+                        return Err(refused(NotPlayed::Refused));
+                    }
+                    state.lost = jumped == Jumped::Nowhere;
+                }
+            }
+            Turn::Next(fit) => {
+                let next = player.next(fit).map_err(refused)?;
+                let now = shared.now();
+                let mut state = shared.state();
+                if state.jump.is_none() && !state.closed {
+                    if next == Next::Interrupted {
+                        // Its bytes are not given any more.
+                        return Err(refused(NotPlayed::Refused));
+                    }
+                    state.came(next, now);
+                }
+            }
+        }
+        changed();
+    }
+}
+
+/// Opens the file. A jump meanwhile waits, and a file that is closed opens
+/// nothing.
+fn open(
+    players: &Players,
+    reading: Reading,
+    size: Option<u64>,
+    shared: &Shared,
+) -> Result<(Player, About), NotPlayed> {
+    let opened = players.open(Box::new(reading), size);
+    if shared.state().closed {
+        return Err(NotPlayed::Unavailable);
+    }
+    opened
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SECOND: u64 = 1_000_000;
+
+    fn state(card: bool) -> State {
+        let mut clock = Clock::at_start();
+        clock.run(0);
+        let size = Size {
+            width: 2,
+            height: 2,
+        };
+        State {
+            clock,
+            fit: size,
+            about: Some(About {
+                duration: None,
+                picture: Some(size),
+                sound: true,
+            }),
+            on_screen: None,
+            shown: false,
+            pictures: VecDeque::new(),
+            picture_bytes: 0,
+            sounds: VecDeque::new(),
+            waiting_sound: 0,
+            given: 0,
+            card,
+            volume: 1.0,
+            over: false,
+            jump: None,
+            lost: false,
+            failed: None,
+            closed: false,
+        }
+    }
+
+    fn picture(at: u64) -> Next {
+        Next::Picture(Picture {
+            at: i64::try_from(at).expect("small"),
+            size: Size {
+                width: 2,
+                height: 2,
+            },
+            pixels: vec![0; 16],
+        })
+    }
+
+    /// Sound of `ms` milliseconds from `at` on, each sample `value`.
+    fn sound(at: u64, ms: usize, value: f32) -> Next {
+        Next::Sound(Sound {
+            at: i64::try_from(at).expect("small"),
+            samples: vec![value; ms * 48 * CHANNELS],
+        })
+    }
+
+    /// Plays 10 milliseconds at a time until `end`, and gives what was heard
+    /// and the moments of the pictures seen, each with the time.
+    fn run(state: &mut State, end: u64) -> (Vec<f32>, Vec<(u64, i64)>) {
+        let (mut heard, mut seen) = (Vec::new(), Vec::new());
+        let mut now = 0;
+        while now < end {
+            let mut out = [9.0; 480 * CHANNELS];
+            state.fill(&mut out, 0, now);
+            heard.push(out[0]);
+            state.show(now);
+            if let Some(picture) = &state.on_screen
+                && seen.last().is_none_or(|(_, at)| *at != picture.at)
+            {
+                seen.push((now, picture.at));
+            }
+            now += 10_000;
+        }
+        (heard, seen)
+    }
+
+    /// Sound that begins half a second after the pictures, and one that ends
+    /// before them, leave no picture out: each is seen at its moment.
+    #[test]
+    fn pictures_go_on_before_and_after_the_sound() {
+        let mut state = state(true);
+        for step in 0..15 {
+            state.came(picture(step * SECOND / 10), 0);
+        }
+        state.came(sound(SECOND / 2, 500, 0.5), 0);
+        state.came(Next::End, 0);
+        let (heard, seen) = run(&mut state, 2 * SECOND);
+        // It is heard within 20 milliseconds of its moment (PL-19).
+        assert!(heard[..48].iter().all(|s| *s == 0.0));
+        assert!(
+            heard[50..98]
+                .iter()
+                .all(|s| s.to_bits() == 0.5_f32.to_bits())
+        );
+        assert!(heard[100..].iter().all(|s| *s == 0.0));
+        let moments: Vec<i64> = seen.iter().map(|(_, at)| *at).collect();
+        assert_eq!(moments, (0..15).map(|n| n * 100_000).collect::<Vec<_>>());
+        for (now, at) in seen {
+            assert!(now.abs_diff(u64::try_from(at).expect("positive")) <= 20_000);
+        }
+        assert!(is_done(&state.waiting()));
+    }
+
+    /// While sound may still come, the file waits for it, and does not make up
+    /// for that afterwards.
+    #[test]
+    fn it_stands_while_its_sound_loads() {
+        let mut state = state(true);
+        state.came(picture(0), 0);
+        state.came(picture(SECOND / 10), 0);
+        state.came(sound(0, 50, 0.5), 0);
+        run(&mut state, SECOND);
+        assert_eq!(state.clock.position(SECOND), 50_000);
+        state.came(sound(50_000, 100, 0.25), SECOND);
+        let mut out = [0.0; 480 * CHANNELS];
+        state.fill(&mut out, 0, SECOND);
+        assert_eq!(out[0].to_bits(), 0.25_f32.to_bits());
+        assert_eq!(state.clock.position(SECOND + 5_000), 55_000);
+    }
+
+    /// Sound that comes for a moment that is over is not heard, and the file
+    /// doesn't go back.
+    #[test]
+    fn late_sound_does_not_take_the_file_back() {
+        let mut state = state(true);
+        state.placed(SECOND, 0);
+        state.came(sound(0, 500, 0.1), 0);
+        state.came(sound(SECOND / 2, 1000, 0.2), 0);
+        let mut out = [0.0; 480 * CHANNELS];
+        state.fill(&mut out, 0, 0);
+        assert_eq!(out[0].to_bits(), 0.2_f32.to_bits());
+        assert_eq!(state.clock.position(10_000), SECOND + 10_000);
+        assert_eq!(state.waiting_sound, 490 * 48);
+    }
+
+    /// The card says how far it is behind, and the pictures follow what is
+    /// heard, not what it was given.
+    #[test]
+    fn a_picture_waits_for_the_speakers() {
+        let mut state = state(true);
+        state.came(sound(0, 1000, 0.5), 0);
+        let mut out = [0.0; 480 * CHANNELS];
+        for step in 0..20 {
+            state.fill(&mut out, 40_000, step * 10_000);
+        }
+        assert_eq!(state.clock.position(190_000), 150_000);
+        assert_eq!(state.clock.position(190_000 + 60_000), 200_000);
+    }
+
+    /// Without a card the pictures say how far the file goes, and its sound is
+    /// not kept.
+    #[test]
+    fn a_file_plays_without_a_card() {
+        let mut state = state(false);
+        for step in 0..4 {
+            state.came(picture(step * 100_000), 0);
+        }
+        state.came(sound(0, 1000, 0.5), 0);
+        assert_eq!(state.waiting_sound, 0);
+        assert_eq!(state.clock.position(SECOND), 300_000);
+        state.show(SECOND);
+        assert_eq!(state.on_screen.as_ref().map(|p| p.at), Some(300_000));
+        assert!(asks(&state.waiting()));
+    }
+
+    /// A pause keeps the place, and the card gets silence.
+    #[test]
+    fn a_pause_is_silent_and_stands() {
+        let mut state = state(true);
+        state.came(sound(0, 1000, 0.5), 0);
+        let mut out = [0.0; 480 * CHANNELS];
+        state.fill(&mut out, 0, 0);
+        state.clock.pause(5_000);
+        state.fill(&mut out, 0, 10_000);
+        assert!(out.iter().all(|s| *s == 0.0));
+        assert_eq!(state.clock.position(SECOND), 5_000);
+        state.clock.run(SECOND);
+        state.fill(&mut out, 0, SECOND);
+        assert_eq!(out[0].to_bits(), 0.5_f32.to_bits());
+    }
+}

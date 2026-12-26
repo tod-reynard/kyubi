@@ -10,15 +10,17 @@
 //! The program `kyubi-player` (`src/main.rs`) holds FFmpeg's libraries. It
 //! has no file and no address: kyubi hands it each range of bytes it asks for
 //! and gets back pictures and samples. [`wire`] is what the two say to each
-//! other, and [`Players`] is kyubi's side.
+//! other, and [`Players`] is kyubi's side, on which a [`Playback`] plays one file.
 
 mod client;
 pub mod log_events;
+mod playback;
 pub mod wire;
 
 use std::time::Duration;
 
 pub use client::{Bytes, Given, Jumped, Next, NotPlayed, Picture, Player, Players, Sound};
+pub use playback::{Feed, Part, Playback, Shown, Source, Speakers, Standing};
 
 /// What the process that plays a file may take. Kyubi watches how long it
 /// takes for each answer; the processor's time ends one that kyubi left

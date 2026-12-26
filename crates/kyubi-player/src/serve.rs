@@ -32,7 +32,7 @@ fn need(at: u64, most: usize) -> io::Result<Result<Vec<u8>, Interrupted>> {
     let mut input = io::stdin().lock();
     match Ask::read(&mut input)? {
         Ask::Bytes { len } => {
-            let len = usize::try_from(len).map_err(|_| io::ErrorKind::InvalidData)?;
+            let len = usize::try_from(len).map_err(|_too_long| io::ErrorKind::InvalidData)?;
             if len > most {
                 return Err(io::ErrorKind::InvalidData.into());
             }

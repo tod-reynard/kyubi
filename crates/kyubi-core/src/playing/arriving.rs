@@ -58,8 +58,16 @@ pub struct Taken {
     pub take: usize,
 }
 
-/// A file that is being fetched.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// A file that is being fetched. It can't be copied, since a copy would go on
+/// giving bytes after the file was found altered; what fetches it and what
+/// plays it share this one.
+///
+/// ```compile_fail,E0599
+/// use kyubi_core::playing::arriving::Arriving;
+/// fn copy(file: &Arriving) -> Arriving {
+///     Arriving::clone(file)
+/// }
+/// ```
 pub struct Arriving {
     encrypted: bool,
     /// How many bytes are here, from the first on.
@@ -71,9 +79,13 @@ pub struct Arriving {
 
 /// What the shell tells of a file, for what is said of a whole fetch.
 pub ghost enum News {
+    /// [`Arriving::came`].
     Came(usize),
+    /// [`Arriving::broke`].
     Broke,
+    /// [`Arriving::lost`].
     Lost,
+    /// [`Arriving::ended`].
     Ended(bool),
 }
 
@@ -306,23 +318,20 @@ impl Arriving {
         match self.loading {
             Loading::Coming => Some(spec_share(self.here, false, at, most)),
             Loading::Whole => Some(spec_share(self.here, true, at, most)),
-            Loading::Lost => if at < self.here {
-                Some(spec_share(self.here, false, at, most))
-            } else {
-                None
-            },
+            Loading::Lost => Some(spec_share(self.here, true, at, most)),
             Loading::TooLarge | Loading::Altered => None,
         }
     }
 
     /// Decides what the process gets that asked for bytes from `at` and may
-    /// have `most`. `None` is never: what it asks for won't come, or nothing
-    /// of the file is given any more, and the talk with it ends.
+    /// have `most`. `None` is never: nothing of the file is given any more, and
+    /// the talk with it ends.
     ///
     /// - PL-6: only bytes that are here, from where it asked.
     /// - PL-12: none at all of a file that was altered or is too large. Before
-    ///   the hash was compared it gets what is here, and is told of the end
-    ///   only once the file is whole.
+    ///   the hash was compared it gets what is here. It is told of the end once
+    ///   the file is whole, or once no more of it comes, so that it gives what
+    ///   it holds back.
     /// - PL-14: no precondition, never panics, never overflows.
     pub fn share(&self, at: u64, most: u32) -> (r: Option<Share>)
         ensures
@@ -331,17 +340,16 @@ impl Arriving {
             r is None <==> {
                 ||| self.loading() == Loading::Altered
                 ||| self.loading() == Loading::TooLarge
-                ||| self.loading() == Loading::Lost && at >= self.here()
             },
-            r == Some(Share::NoMore) <==> self.loading() == Loading::Whole && at >= self.here(),
+            r == Some(Share::NoMore) <==> (self.loading() == Loading::Whole || self.loading()
+                == Loading::Lost) && at >= self.here(),
             r matches Some(Share::Bytes { len }) ==> 0 < len <= most && at + len <= self.here(),
             r == Some(Share::Wait) ==> most == 0 || self.loading() == Loading::Coming && at
                 >= self.here(),
     {
         match self.loading {
             Loading::Coming => Some(share(self.here, false, at, most)),
-            Loading::Whole => Some(share(self.here, true, at, most)),
-            Loading::Lost if at < self.here => Some(share(self.here, false, at, most)),
+            Loading::Whole | Loading::Lost => Some(share(self.here, true, at, most)),
             _ => None,
         }
     }
@@ -439,7 +447,7 @@ pub proof fn lemma_pl10_a_fetch_in_values(file: Arriving, large: Arriving)
             &&& all.spec_after(News::Ended(true)).spec_share(100, 16) == Some(Share::NoMore)
             &&& all.spec_after(News::Ended(false)).spec_share(0, 16) is None
             &&& all.spec_after(News::Lost).spec_share(0, 16) == Some(Share::Bytes { len: 16 })
-            &&& all.spec_after(News::Lost).spec_share(100, 16) is None
+            &&& all.spec_after(News::Lost).spec_share(100, 16) == Some(Share::NoMore)
         }),
         large.spec_after(News::Ended(false)).loading() == Loading::Whole,
         large.spec_after(News::Came(1)).loading() == Loading::TooLarge,
