@@ -138,6 +138,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, opening a text file in the user's editor (D532), `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, starting the decoding process, confining it and trying what it can still reach (D850), reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
 | `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `kyubi-platform` (D639), `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
+| `wiremock` | lib, vendored, tests only | The mock HTTP server under matrix-sdk's `MatrixMockServer`, MIT or Apache-2.0, changed so that its drop cannot hang a test (D337) | tokio, hyper |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-slot map (a slot is an account's isolated client, or a throwaway or per-destination one) | `vstd` only |
 | `kyubi-automation` | lib, dev-only (optional dependency of `kyubi` behind feature `automation`; `compile_error!` without `debug_assertions`) | The automation endpoint (D25): local-socket server, token and discovery file, request routing onto the GPUI main thread, action listing and dispatch, keystrokes, layout and focus readout from `kyubi-core`, the semantic snapshot and idle signal, screenshots, the redacted log ring buffer, fixture-session checks | `kyubi-core`, `kyubi-ui`, `kyubi-matrix`, `kyubi-feature-api`, `kyubi-platform`, `gpui` with `test-support`, tokio, `interprocess`, `serde_json`, `schemars` |
@@ -254,9 +255,8 @@ MXID, a room ID or a homeserver name.
   keys.enc.old                   the same after a move to the keyring, for a week (D634)
   keys.enc.old.rejected-N        an earlier one that may have the only copy of a key (D634)
   keyring-id                     random id of this installation's keyring entry (D634)
-  session/windows.enc            per profile, the layout restored at start, the
-                                 layouts saved under a name (D480) and the commands
-                                 that had not ended (D682); sealed (D32)
+  session/windows.enc            per profile, the layout restored at start and the
+                                 layouts saved under a name (D480); sealed (D32)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
   kyubi.lock                     empty; the running kyubi holds its lock (D790)
   tor/state/                     arti state (guard selection)
@@ -7907,6 +7907,30 @@ like any other when its run fails, so a bad one doesn't hold the line.
 Rejected: an earlier date on the request, which goes ahead too, but
 would stand on master as a false one.
 
+### D337. The tests' mock server is patched so that its drop cannot hang (accepted)
+
+2026-12-26. `wiremock` 0.6.5, the mock HTTP server under matrix-sdk's
+`MatrixMockServer`, waits for its own locks with
+`futures::executor::block_on` when a server or a guard is dropped.
+Inside a poll that has used up tokio's budget those locks never give
+way, and the test spins for good. It stopped at least nine tests between
+2026-12-22 and 2026-12-26, one of them in a shared landing, each in one
+to thirteen of a hundred runs.
+
+- **The patch.** `[patch.crates-io]` puts `crates/wiremock`, a copy of
+  0.6.5 with both waits changed, in its place: they run under
+  `tokio::task::unconstrained`, so a lock that is free is given. The
+  program that ships has no wiremock in it, patched or not.
+- **Why not in the tests.** About 70 files start a mock server, and
+  matrix-sdk's own helpers (`sync_room`, `ok_and_run`) drop a guard
+  inside themselves, in the middle of a test, where no wrapper of ours
+  is. Each test was mended by hand until now, and each new one could
+  hang again.
+- **Leaving it.** Once a release of wiremock drops without a wait that
+  tokio's budget can stop, the copy and the entry go. `wiremock-drop` in
+  [upstream.toml](upstream.toml) watches for a release. The change has
+  not been offered upstream yet, which is the owner's to send.
+
 ### D350. A room, an account or a profile can be read-only (proposed)
 
 Built on 2026-12-22 as one of the ideas of that day's list; the owner
@@ -9789,7 +9813,7 @@ desktop notification.
   selected, nothing more is loaded, and the room sends receipts as usual
   again.
 
-### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed)
+### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed; that the log's button carries no count superseded by D814 on 2026-12-26)
 
 The owner asked for both on 2026-12-23: a click on the inbox in the
 status bar shows the inbox, also where the bottom dock shows something
@@ -12020,62 +12044,6 @@ Reason: a room that cares about this needs to find such messages without
 opening each one. Without the power to delete them, a mark would only
 point at people.
 
-### D583. What an uploaded file is called is a setting, and a choice for each send (accepted; the choices listed as proposed are proposed)
-
-Every picture kyubi sends is `image.jpg`, so whoever saves several from
-one room gets a pile of the same name. The names planned on 2026-12-09
-were never built. The owner asked for them on 2026-12-23.
-
-- **Four ways.** `privacy.attachments.filename_mode`: `neutral`, the
-  name of the type, as until now (AT-1); `random`, sixteen hexadecimal
-  digits drawn for each upload; `hash`, the first sixteen digits of the
-  SHA-256 of the file; `original`, the name the file has on the user's
-  computer. The first three never read that name. The extension is the
-  one of AT-1's list, or `bin`.
-- **The hash is of what is sent**, after the metadata is removed, the
-  picture is turned upright and written again. A hash of the original
-  would tell whoever holds the original that this is it. Now they would
-  have to put it through the same steps with the same settings first,
-  which a program that writes pictures as kyubi does allows: it is
-  harder, not impossible. A file that is sent unchanged (a PDF, a text,
-  anything while `strip` is off) has the hash of the original all the
-  same, and the review dialog says so there
-  ([Q871](open-questions.md#for-the-user)).
-- **SHA-256, and as many digits as a random name has** (**proposed**). A
-  hash that few programs use would say which client sent the file (D23),
-  to anyone who tries it on the bytes. The two kinds of name look alike,
-  so a single file does not say which was chosen, but the hash can be
-  tried here too. Sixteen digits are 64 bits: enough that two files of a
-  room do not meet by chance.
-- **Neutral stays the default.** A hash is the same wherever the same
-  file is sent, so anyone who sees the name twice can tell that it is
-  the same file, in two rooms or from two accounts, also where they see
-  only the names, in a list of saved files or a screenshot. A random
-  name does not say that. Both differ from what other clients send.
-- **In several rooms at once** (D232) the way is the one chosen for the
-  file, and with `random` each room's copy gets a name of its own. The
-  question then says that each room gets another random name, in place
-  of a name.
-- **For each send** the review dialog has the choice, and starts it at
-  the room's setting. It shows the name that will be sent.
-- **No bytes, no name.** Where the system gives no random bytes, or no
-  hash of what is sent is at hand, the core gives no name for that way,
-  and nothing is sent under a made-up one.
-- **For files from the message field.** A voice message, an avatar, a
-  sticker and a pack's image keep the names they have. So does the file
-  a long message becomes, `message.md` or `message.txt` (D670).
-- **It replaces `privacy.attachments.keep_filenames`.** That key is
-  known no longer: a file that still holds it is read as before, with a
-  note that no setting has that name, and the default is the safer of
-  its two values. Safety order: `neutral`, `random`, `hash`, `original`.
-
-The core writes the name from the way, the type and the bytes the shell
-gives it (`kyubi_core::attachment`,
-[verification.md §17](verification.md#17-attachment-decisions)).
-
-Reason: names that differ help the receiver, and which of the ways to
-pay for is the sender's choice.
-
 ### D584. The user can have older pictures downloaded and checked (accepted; the choices listed as proposed are proposed)
 
 D581 looks only at what is on this computer, so most photos sent from
@@ -13509,131 +13477,6 @@ else out of a room's timeline, and one past the hard limit could not be
 sent at all. The question by default keeps a change of form from
 happening unseen.
 
-### D680. Work that goes on by itself is listed in one view (accepted; the choices listed as proposed are proposed)
-
-The owner asked on 2026-12-23 for the
-[background tasks view](plans/background-tasks-view.md) in the bottom
-dock, with a button in the status bar: first for the commands that act
-on many people or rooms, with pause, resume and cancel, then for images
-that load slowly, and later for large downloads. This record, D681 and
-D682 replace the plan where they differ from it.
-
-- **One list for each profile.** The view `Tasks`, titled "Background
-  tasks", belongs to the profile's workspace (D240), so it can hold
-  nothing of another profile. It is a tab of the bottom dock.
-- **What is listed at once**: work on more than one person, room or
-  setting. That is inviting, removing, banning and changing roles,
-  joining, leaving, renaming, a message to several rooms, and saving
-  several settings of a room.
-- **What is listed only once it is slow** (**proposed**): work the user
-  waits for anyway, such as an image that loads, a file that is fetched
-  to be saved, or an act on one person. It stands in the list after five
-  seconds and goes when it ends, but never sooner than two seconds after
-  it came, so that nothing flashes past. The images that load in one
-  room are one line.
-- **What a line says**: the account, what is done, how many are done,
-  not done and left, and why it waits. A line of several people or rooms
-  unfolds into one line for each, with what came of it.
-- **What has ended stays** until the user clears it, fifty at most, the
-  oldest going first (**proposed**). It is in memory only. A task that
-  was cut off (D682) is not among the fifty: it stays until it is gone
-  on with or cleared.
-- **The button** is a toggle, as the inbox's and the log's are (D436).
-  It counts what goes on, and says when something ended with a part not
-  done or that it was cut off, until the view has been on screen. A task
-  the user cancelled is not counted: they were there.
-- **Nothing is said of progress to a screen reader.** The end of a
-  listed task is said once, politely, except that something the user
-  only waited for, such as an image, says nothing when all is well
-  (**proposed**, [Q970](open-questions.md#for-the-user)). The number
-  done is in the line for whoever goes there.
-- **What the server or the SDK does not tell is not made up.** An image
-  or a download has no percentage, since matrix-sdk 0.20.1 gives the
-  bytes of a download only when all are there. Such a line shows how
-  long it has gone on.
-- **In logs and snapshots** a task is its number, its kind and its
-  counts, never whom or what it is about (D22, D54).
-
-Reason: the owner's request. Bulk commands showed how far they were only
-in the panel they were typed in, which had to stay open.
-
-### D681. A bulk command can be paused and cancelled between two requests (accepted; the choices listed as proposed are proposed)
-
-- **Between two requests.** Each person, room or setting is one step,
-  sent once and answered before the next. Pausing and cancelling take
-  effect there. The request on its way is not taken back, since the
-  server may have done it: until its answer is in, the view says that
-  the task pauses, and only then that it is paused.
-- **What is done stays done.** Cancelling undoes nothing. The view says
-  so where it offers it, and shows how many were done, not done and not
-  begun, and whose outcome is not known. An invitation that shares a
-  room's history is several requests that the SDK sends by itself; three
-  seconds after a cancel it is given up, and its outcome is then not
-  known.
-- **What a person agreed to is judged again after a pause**, like after
-  a pause of the server's (D470): the room may have changed meanwhile.
-  The list never grows. A leave is judged by whether the account is
-  still in the room; what its question warned of is not compared again
-  (**proposed**). A file that is fetched to be saved can be cancelled
-  but not paused, and images that load can be neither.
-- **When the homeserver asks for a pause**, the task waits as long as it
-  asks, and the view counts down. Where the server names no time it is
-  five seconds. A step that was put off again after five such pauses, or
-  for longer than an hour, counts as not done, and the next one still
-  waits, an hour at most (**proposed**; until now a pause of more than a
-  minute gave the step up and the next was sent at once). The pause
-  holds for all bulk work of that account, and resuming a paused task
-  does not cut it short.
-- **One bulk request at a time for an account.** Two bulk commands of
-  one account take turns, step by step: what a step reads and what it
-  then sends share one turn, so neither command writes over what the
-  other wrote in between. Two accounts do not wait for each other. A
-  paused task holds up nothing, except that a paused message to several
-  rooms is still the profile's one (D132).
-- **The question goes, the work stays.** The question that was agreed to
-  shows the progress as before. It can be sent to the background, and
-  closing its panel or starting another command does that by itself.
-  Until now closing the panel stopped a command on rooms and not one on
-  people.
-- **A message to several rooms** keeps its own queue (D132, component
-  49) and its rules for a room's queue (D231, D234). It is paused there:
-  accounts finish the sends on their way and begin no other. A pause
-  does not stop the send queues, so ordinary messages go on. Only
-  what failed is offered to be sent again there, never a message
-  that may still go out by itself (D231).
-- **Trying again** asks again about those that were not done, in the
-  same question the command first had. What the rules refused is left
-  out. A step that turns out to need a question of its own, because the
-  room changed meanwhile, is not done, and trying again asks that
-  question.
-
-Reason: honest controls. A cancel that claimed to stop what the server
-has already been asked for would be believed.
-
-### D682. A bulk command that was cut off is offered again, never continued by itself (accepted; the choices listed as proposed are proposed)
-
-- **Cut off at once.** An account that stops, for "Require Tor", a
-  pause, a sign-out or its removal, ends its tasks there and then
-  (D233). What was not begun is not done, what was on its way is not
-  known, and the task says that it was cut off. Nothing of it is sent
-  when the account starts again. A message to several rooms goes on for
-  its other accounts.
-- **After a restart** (**proposed**) the view lists the commands on more
-  than one person or room that had not ended, paused ones too, as cut
-  off. "Go on" asks about those left in the command's own question,
-  which reads their rooms afresh. Only the answer to that question sends
-  anything.
-- **Where it is kept.** In the profile's entry of the sealed session
-  file (D110), with the rooms, the people and the reason, until it is
-  gone on with or cleared. A removed account's are deleted with it. What
-  has ended is not kept.
-- **A message to several rooms is not kept** (D132): which rooms it was
-  for would link the accounts it goes through.
-
-Reason: hours may lie between the two, in which a room, the user's role
-or their mind has changed. A ban that goes out at a start, unasked, is
-worse than one that has to be asked for again.
-
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that Kyubi try harder to avoid "A message
@@ -13811,6 +13654,125 @@ Reason: traffic recorded today can be read once its key exchange is
 broken, so waiting costs what is sent meanwhile. The hybrid is at least
 as strong as X25519 alone. Blending in with old versions is worth less
 than that.
+
+### D740. Asking to join a room (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for knocking: asking to be let into a room
+whose join rule is `knock` or `knock_restricted`
+([Matrix v1.18, Knocking](https://spec.matrix.org/v1.18/client-server-api/#knocking-on-rooms)).
+Until this record a request could be withdrawn (D280) and answered
+(D473), but not made.
+
+- **One path.** What an account may ask, and what each ask leads to, is
+  `kyubi_core::knocking`
+  ([verification.md §144](verification.md#144-asking-to-join)).
+  `kyubi_matrix::account::knocking` is the only place that sends a
+  request to join, and takes the core's permit, which names the room and
+  the reason.
+- **"Ask to join" stands in place of "Join"** where the room's rule is
+  known to be `knock`: in a space's browser, on a room's link or address
+  and in `/join`. For `knock_restricted` the account tries to join
+  first, since it may be in one of the rooms the rule lists. When a join
+  is refused as forbidden, kyubi reads the room's summary and opens the
+  question if the room takes requests.
+- **The question names what becomes visible**: the account it is sent
+  as, and that the room's members see its user ID, name and picture and
+  the reason, which is not encrypted and stays in the room's history
+  even if the request is withdrawn. It is asked every time. `enter`
+  alone does not send it.
+- **The reason is optional**, plain text and at most 500 characters. A
+  longer one is refused, not cut (**proposed**). Blanks at its ends are
+  dropped, and one that holds nothing else is not sent.
+- **`/knock`** takes one room, a reason and `--via`, and opens the same
+  question with the reason filled in. `--yes` answers it beforehand
+  (**proposed**).
+- **An ask ends** after two minutes (D280). Within them matrix-sdk
+  0.20.1 sends it again after a 429 or a server error: its `knock` takes
+  no request configuration, and a request of kyubi's own could not note
+  a room that is new to the client's store.
+- **It goes to the room the question was about.** An alias is looked up
+  again when the user agrees. If it leads to another room by then,
+  nothing is sent.
+- **The question opens only where the user still is.** The homeserver
+  can take seconds to answer, first to a join and then about the room.
+  Who has begun to type or gone elsewhere since they pressed the button
+  is told so in the status line, since a `y` of their text would answer
+  the question.
+- **Nothing is joined by itself.** A request that is granted comes back
+  as an invitation, which the user accepts like any other
+  (**proposed**): it may come days later, when the user no longer waits
+  for it, and joining tells the room that they are there.
+
+Reason: asking is the one way into such a room, and it shows a stranger
+who the user is before the user has seen anything of the room. So it
+says so first, and goes nowhere by itself.
+
+### D741. A request to join says what became of it (accepted; the choices listed as proposed are proposed)
+
+- A room the account has asked to join stays in the navigator, marked as
+  waiting. Its panel says that the request is waiting and has "Withdraw
+  request" (D280).
+- When the homeserver tells of an answer, the status bar says so without
+  the room's name, and the panel shows it: let in (the invitation takes
+  the panel over), turned down, with the reason given, or banned. A
+  request the user withdrew, here or on another device, is not told as
+  an answer. Which of these a change of membership is, is the core's.
+- A homeserver does not always tell: tuwunel 2.1.0 tells a new
+  connection nothing of a room the account is out of (checked on
+  2026-12-23), so a request answered while kyubi was closed would wait
+  for ever. While a request waits, kyubi therefore asks the homeserver
+  for the account's own membership too: after a start, 10 s after asking
+  and once an hour. Where it says twice, 45 s apart, that the request is
+  over and no sync has said so, the panel says that it ended, or that
+  the account is banned, without who or why, which only the sync tells
+  (**proposed**). An invitation or a join is noted in the same way: a
+  room that lets people in by itself can answer before the reply to the
+  request, which the SDK then writes over the answer.
+- A request that was turned down can be made again from that panel, by
+  the same question (**proposed**).
+
+Reason: asking and never hearing back is what makes people ask again.
+
+### D742. Those who can answer a request are told of it, once (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for requests to be answered in the inbox.
+
+- **The inbox has a tab "Requests"**, beside its notifications and
+  invitations. It lists who asks to join which room, with name, picture,
+  user ID and reason, for each room where the account may let that
+  person in, turn them down or ban them, as `kyubi_core::moderation`
+  judges it. The acts are those of the members view (D473), on one
+  person, or on several that are marked, through the same path (D470).
+  The members view keeps its list "Asking to join", which now shows the
+  reason too.
+- **Nobody else is told.** An account that could do nothing about a
+  request, for want of power or because the user keeps the room
+  read-only (D350), sees no count, no entry and no notification. The
+  desktop notification goes only to those who could also turn the
+  request down or ban who makes it (**proposed**): many rooms let every
+  member invite, and none of them asked to be the doorkeeper.
+- **A flood stays small.** At most 500 requests a room are listed, the
+  newest first, with the count of all of them (**proposed**). The
+  desktop notification names nobody and quotes nothing ("Someone asks to
+  join a room"), and comes once a room and profile until the user has
+  looked at the requests (**proposed**). Somebody seen who withdraws and
+  asks again brings no second one, before or after that look, as far as
+  those who asked are remembered, at most 2000 a room. The requests a
+  start finds bring none.
+- **It keeps to the quiet settings.** A muted room, quiet hours and "do
+  not disturb" drop the notification; the count stays.
+- **What a stranger wrote is untrusted**: plain text, at most 500
+  characters shown, and their picture only as the media settings allow
+  ([D190](#decision-records)).
+- **What is asked of the homeserver**: the list of those who ask
+  (`GET /rooms/{roomId}/members?membership=knock`), once a start for
+  each joined room that takes requests and where the account may answer
+  them, and again after a change there, at most once in ten seconds a
+  room.
+
+Reason: a request nobody sees is not answered. The person who knocks
+chooses their name and what they write, so neither may reach the desktop
+unasked, nor may their number.
 
 ### D760. One list holds what kyubi waits for in other projects, and a script checks it (accepted)
 
@@ -14142,6 +14104,39 @@ either, since only Vim's keys reached the log.
 - **The tooltip of a button that shows a view** has the toggle's key, or
   while the view is not shown the key that opens it.
 - **A test reads the sources**: every icon names its colour.
+
+### D814. The log's button counts the warnings and errors nobody has seen (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for a badge on the log's button, "for
+warnings and above". It supersedes D436's "It carries no count".
+
+- **What counts**: every record of level `warn` or `error` that was
+  stored in the log, Kyubi's own and the libraries', of every profile,
+  since the log was last on screen. The count goes on from the start of
+  the run, so what went wrong before the window opened is in it.
+- **A record the full log has dropped still counts** (**proposed**). The
+  log holds the newest 4,096 records, so the badge can say more than the
+  panel lists. The other choice lets an error nobody saw leave the count
+  by itself.
+- **What clears it**: a log panel on screen, in any window. The window
+  that shows one has no badge, and what its panel has read counts as
+  seen in every other window. What the panel's filter leaves out counts
+  as seen too (**proposed**). A window that is not drawn, as a minimized
+  one may be, shows nobody the log, so it clears nothing.
+- **An error is louder than a warning.** With warnings alone the badge
+  is as quiet as the inbox's. With an error among them it is in the
+  danger colour and has an exclamation mark before the number, so that
+  nobody needs the colour to tell (**proposed**). The number is that of
+  both together.
+- **The button says it in words** to a screen reader and in its tooltip:
+  how many errors, and how many warnings.
+- **It costs nothing at rest.** The windows wake when a warning or an
+  error is stored and when the log was seen, at most four times a
+  second, and nothing asks in between. A wake that comes too early is
+  put off, never dropped.
+- **The core decides** what counts, what is unseen and how loud the
+  badge is (`kyubi_core::log_badge`,
+  [verification.md §151](verification.md#151-the-badge-of-the-logs-button)).
 
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 

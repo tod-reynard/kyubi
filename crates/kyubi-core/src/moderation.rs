@@ -694,8 +694,7 @@ fn answered(now: ActQuestion, asked: Asked) -> (is_answered: bool)
 /// - MO-1: outside the room nothing is done, and to oneself nothing but
 ///   setting one's level.
 /// - MO-2: nothing is done to a creator, but that one who is not in the room
-///   can be invited. An invitation is never refused with `Creator`: for one
-///   who is in the room the reason is MO-3's.
+///   can be invited.
 /// - MO-3: an act with nothing to do is refused, with the reason.
 /// - MO-4: the account's power reaches the level the room asks for, for
 ///   lifting a ban both a ban's and a removal's.
@@ -2394,6 +2393,30 @@ pub proof fn lemma_mo9_agreeing_answers_what_was_asked(
             }
             &&& before is Refuse ==> step(other) == before
         }),
+{
+}
+
+/// MO-9. A refused act leads to that refusal, however the user asks and
+/// whatever they agreed to.
+pub proof fn lemma_mo9_a_refused_act_stays_refused(
+    room: u64,
+    user: u64,
+    act: Act,
+    own: Own,
+    needs: Needs,
+    person: Person,
+    asked: Asked,
+)
+    ensures
+        spec_act_refusal(act, own, needs, person) matches Some(refusal) ==> spec_act_step(
+            room,
+            user,
+            act,
+            own,
+            needs,
+            person,
+            asked,
+        ) == ActStepModel::Refuse(refusal),
 {
 }
 

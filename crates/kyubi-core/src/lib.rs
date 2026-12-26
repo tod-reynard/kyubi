@@ -42,7 +42,8 @@
 //! and the edits of the query its quick keys make ([`log_filter`]), and
 //! the order its table shows them in and the sort a press gives
 //! ([`log_order`]), and which rows a click or a key chooses
-//! ([`log_select`]). For
+//! ([`log_select`]). For the log's button: how many warnings and errors
+//! nobody has seen ([`log_badge`]). For
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
 //! For every text the window draws through its own text elements: which
@@ -83,9 +84,9 @@
 //! rendered and highlighted ([`text_file`]).
 //! For a message sent to several rooms: which rooms a flag or the picker names,
 //! through which account each goes, whether the user is asked first, and in
-//! which order they are sent, also after a pause ([`broadcast`]); and whether a
-//! room's send queue takes such a message, and what one that failed there comes
-//! to ([`broadcast_queue`]). For a room an account is invited to, has joined or
+//! which order they are sent ([`broadcast`]); and whether a room's send queue
+//! takes such a message, and what one that failed there comes to
+//! ([`broadcast_queue`]). For a room an account is invited to, has joined or
 //! has asked to join: what it may do about it, which way it is left, and what
 //! leaving it warns of ([`membership`]). Against acting as
 //! the wrong account: what an account may do where it is read-only, and when a
@@ -137,14 +138,15 @@
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
-//! ([`command_search`]). For what lies on the disk: what locks kyubi, and how
-//! long until a time without input does ([`lock`]); and what a log file is by
-//! its first bytes, which of its frames is read next, and what a run does with
-//! its own ([`log_file`]). For the background tasks view: how far a task is,
-//! what may be done to it, when its next request may begin, what of it is left,
-//! and which tasks are listed and for how long ([`tasks`]). For the reactions
-//! to a message: which keys are shown as one, who is counted for it, and what a
-//! press on one does ([`reactions`]).
+//! ([`command_search`]). For asking to join a room: whether a window offers to
+//! join, to ask or neither, what a request sends, what became of it, which
+//! requests of others are listed, how often they are read and when the desktop
+//! is told of them, and what is drawn of the reason somebody gives
+//! ([`knocking`]). For what lies on the disk: what locks kyubi, and how long
+//! until a time without input does ([`lock`]); and what a log file is by its
+//! first bytes, which of its frames is read next, and what a run does with its
+//! own ([`log_file`]). For the reactions to a message: which keys are shown as
+//! one, who is counted for it, and what a press on one does ([`reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -277,11 +279,15 @@ pub mod key_verification;
 
 pub mod keys;
 
+pub mod knocking;
+
 pub mod lock;
 
 pub mod log_file;
 
 pub mod levels;
+
+pub mod log_badge;
 
 pub mod log_filter;
 
@@ -382,8 +388,6 @@ pub mod switch;
 pub mod switcher;
 
 pub mod sync_restart;
-
-pub mod tasks;
 
 pub mod text_file;
 

@@ -44,6 +44,10 @@ pub struct WorkspaceSnap {
     pub viewer: Option<ViewerSnap>,
     /// The question before people are acted on, while it is open (D470).
     pub acting: Option<crate::workspace::ActingSnap>,
+    /// The question before a request to join, while it is open (D740).
+    pub knock: Option<crate::workspace::KnockSnap>,
+    /// The requests to join that the accounts may answer (D742).
+    pub requests: Vec<crate::workspace::RequestsSnap>,
 }
 
 /// The open media viewer.
@@ -727,8 +731,6 @@ pub enum ModelSnap {
     },
     /// The inbox (D430).
     Inbox(crate::workspace::InboxSnap),
-    /// The background tasks (D680).
-    Tasks(crate::workspace::TasksSnap),
     /// The privacy dashboard (D590).
     Privacy(crate::workspace::PrivacySnap),
     /// A source panel: which row of which room it shows and how the row

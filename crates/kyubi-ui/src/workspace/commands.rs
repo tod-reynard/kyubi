@@ -307,26 +307,6 @@ impl Workspace {
             &["notifications::LookFurther"],
         );
         needs(self.inbox.can_mark(), &["notifications::MarkAllRead"]);
-        let task = self.task_offers(None);
-        let offers = |of: fn(&kyubi_core::tasks::Offers) -> bool| {
-            task.as_ref().is_some_and(|(offers, _)| of(offers))
-        };
-        needs(offers(|o| o.hold || o.go_on), &["tasks::TogglePause"]);
-        needs(offers(|o| o.end), &["tasks::Cancel"]);
-        needs(offers(|o| o.again), &["tasks::TryAgain"]);
-        needs(task.as_ref().is_some_and(|t| t.1), &["tasks::Clear"]);
-        let row = self.tasks.selected_row().is_some();
-        needs(
-            row,
-            &["tasks::OpenSelected", "tasks::Unfold", "tasks::Fold"],
-        );
-        let (pauses, goes_on, clears) = self.tasks.offered();
-        needs(pauses || goes_on, &["tasks::TogglePauseAll"]);
-        needs(clears, &["tasks::ClearFinished"]);
-        needs(
-            self.goes_to_background(panel.raw()),
-            &["tasks::ToBackground"],
-        );
         needs(
             self.privacy_can_act(),
             &["privacy::Fix", "privacy::Dismiss"],
@@ -400,7 +380,11 @@ impl Workspace {
         );
         needs(
             self.room_acted_on().is_some(),
-            &["timeline::OpenMembers", "manage::Open"],
+            &[
+                "timeline::OpenMembers",
+                "timeline::OpenRequests",
+                "manage::Open",
+            ],
         );
         needs(
             matches!(self.nav.tab, Tab::Space(_)),
@@ -449,6 +433,7 @@ impl Workspace {
             &["room::DeclineInvitation", "room::DeclineWithReason"],
         );
         needs(offered.withdraw, &["room::WithdrawRequest"]);
+        needs(self.may_ask_again(), &["room::AskToJoin"]);
         needs(self.can_rejoin(), &["room::JoinAgain"]);
         needs(offered.leave, &["room::Leave"]);
         needs(matches!(self.nav.tab, Tab::Space(_)), &["room::LeaveSpace"]);

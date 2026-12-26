@@ -28,7 +28,6 @@ use gpui::{
 };
 use kyubi_core::layout::PanelId;
 use kyubi_core::received::{MessageFile, Opens, message_opens};
-use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::downloads::{
     FileKey, InternetMark, NotFetched, NotSaved, ReceivedFile, Writes,
@@ -44,7 +43,6 @@ use super::rich_rows::HIDDEN_LINK;
 use super::rich_rows::actions::OpenLink;
 use super::sounds::Sound;
 use super::status::StatusLine;
-use super::tasks::{About, What};
 use super::texts::claims_text;
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
@@ -170,8 +168,6 @@ struct Saving {
     step: Step,
     /// Where it is being written.
     target: Option<PathBuf>,
-    /// The background task that the fetch is listed as.
-    listed: u64,
     _task: Task<()>,
 }
 
@@ -215,7 +211,6 @@ impl MediaUi {
         let saving = Saving {
             step: Step::Writing,
             target: Some(target.to_owned()),
-            listed: 0,
             _task: Task::ready(()),
         };
         self.saves.insert(place, saving);
@@ -394,10 +389,8 @@ impl Workspace {
         match self.saving(place) {
             None => {}
             Some(Step::Fetching) => {
-                if let Some(listed) = self.media.saves.get(&place).map(|saving| saving.listed) {
-                    self.end_task(listed, cx);
-                }
-                return;
+                self.media.saves.remove(&place);
+                return self.say("The file is no longer being fetched", cx);
             }
             Some(Step::Asking | Step::Writing) => {
                 return self.say("Refused: the file is being saved already", cx);
@@ -408,7 +401,6 @@ impl Workspace {
             return self.say(text, cx);
         }
         let (account, room, file) = place;
-        let name = self.file_name(action);
         let (done, answer) = oneshot::channel();
         let fetch = Command::FetchFile { file, room, done };
         let asked = self
@@ -424,11 +416,7 @@ impl Workspace {
             let outcome = save(&this, place, answer, path, cx).await;
             // The last thing done here: it drops this task.
             let _closed = this.update(cx, |this, cx| {
-                if let Some(saving) = this.media.saves.remove(&place)
-                    && saving.step == Step::Fetching
-                {
-                    this.task_heard(saving.listed, 0, Item::Failed, None, cx);
-                }
+                this.media.saves.remove(&place);
                 this.file_came(place);
                 match outcome {
                     Some(status) => this.say(status, cx),
@@ -436,33 +424,13 @@ impl Workspace {
                 }
             });
         });
-        let what = What::Save { name };
-        let listed = self.begin_task(Some(account), what, vec![About::Unnamed], None, cx);
         let saving = Saving {
             step: Step::Fetching,
             target: None,
-            listed,
             _task: task,
         };
         self.media.saves.insert(place, saving);
         self.moved(cx);
-    }
-
-    /// Fetches the file of background task `listed` no more.
-    pub(super) fn give_up_save(&mut self, listed: u64, cx: &mut Context<'_, Self>) {
-        self.media
-            .saves
-            .retain(|_, saving| saving.listed != listed || saving.step != Step::Fetching);
-        self.task_heard(listed, 0, Item::NotSent, None, cx);
-        self.say("The file is no longer being fetched", cx);
-    }
-
-    /// The name of the file `action` saves, as its row shows it.
-    fn file_name(&self, action: &actions::Save) -> String {
-        self.find_message(action.panel, action.row)
-            .ok()
-            .and_then(|(.., row)| Some(file_of(row)?.name.to_string()))
-            .unwrap_or_else(|| "a file".to_owned())
     }
 
     /// Notes that a save goes on to its next step.
@@ -750,12 +718,7 @@ impl Workspace {
     /// Notes the step the save at `place` is at.
     fn step(&mut self, place: Place, step: Step, cx: &mut Context<'_, Self>) {
         if let Some(saving) = self.media.saves.get_mut(&place) {
-            let fetched = saving.step == Step::Fetching;
             saving.step = step;
-            let listed = saving.listed;
-            if fetched {
-                self.task_heard(listed, 0, Item::Done, None, cx);
-            }
         }
         self.moved(cx);
     }

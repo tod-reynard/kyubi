@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 78;
+pub const PROTOCOL_VERSION: u32 = 79;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -313,10 +313,44 @@ pub struct Snapshot {
     /// while it is open (D470, protocol 46).
     #[serde(default)]
     pub acting: Option<ActingSnapshot>,
+    /// The question before a request to join is sent, while it is open
+    /// (D740, protocol 71).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub knock: Option<KnockSnapshot>,
+    /// The rooms somebody asks to join whom an account may answer (D742,
+    /// protocol 71).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<RequestsSnapshot>,
     /// The message being sent to several rooms (D132) or being prepared,
     /// and how many rooms the last one did not reach.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broadcast: Option<BroadcastSnapshot>,
+}
+
+/// The question before a request to join is sent (D740).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct KnockSnapshot {
+    /// The panel it stands in.
+    pub panel: u64,
+    /// Whether it names the room.
+    pub named: bool,
+    /// Whether the request is out.
+    pub sending: bool,
+    /// The reason's length.
+    pub reason_chars: usize,
+}
+
+/// Who asks to join one room (D742): nobody by name.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RequestsSnapshot {
+    /// `acct:<n>`: the account that may answer.
+    pub account: String,
+    /// `room:<k>`.
+    pub room: String,
+    /// `user:<k>` of each who is listed, the newest first.
+    pub people: Vec<String>,
+    /// How many ask, those who are not listed included.
+    pub total: usize,
 }
 
 /// The question before people are acted on (D470): nobody by name.
@@ -492,7 +526,7 @@ pub struct ViewerSnapshot {
     pub row: Option<String>,
     /// `loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or
     /// `failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`
-    /// in place of `shown` (protocol 78).
+    /// in place of `shown` (protocol 79).
     pub image: String,
     /// What a text file is shown as (D570, protocol 61): `text`, or for a
     /// Markdown file `document` or `source`
@@ -504,16 +538,16 @@ pub struct ViewerSnapshot {
     /// while a document is shown.
     #[serde(default)]
     pub line: Option<u32>,
-    /// Where a video is, in milliseconds (protocol 78).
+    /// Where a video is, in milliseconds (protocol 79).
     #[serde(default)]
     pub position_ms: Option<u64>,
-    /// How long it is, as far as it says so (protocol 78).
+    /// How long it is, as far as it says so (protocol 79).
     #[serde(default)]
     pub length_ms: Option<u64>,
-    /// How loud videos play, in hundredths (protocol 78).
+    /// How loud videos play, in hundredths (protocol 79).
     #[serde(default)]
     pub volume: Option<u8>,
-    /// Whether they are muted (protocol 78).
+    /// Whether they are muted (protocol 79).
     #[serde(default)]
     pub muted: Option<bool>,
     /// The scale in thousandths of a device pixel for each image pixel; none
@@ -1351,19 +1385,6 @@ pub enum PanelModel {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         leaving: Option<Box<LeavingSnapshot>>,
     },
-    /// The background tasks (D680): nobody and no room by name
-    /// (protocol 74).
-    Tasks {
-        /// The tasks that are listed, in order.
-        tasks: Vec<TaskSnapshot>,
-        /// The selected row's position among the tasks and the steps that
-        /// are listed.
-        selected: Option<usize>,
-        /// How many tasks go on.
-        active: usize,
-        /// How many ended with a part not done and were not looked at since.
-        missed: usize,
-    },
     /// The privacy dashboard (D590): what it counts and offers. No name,
     /// address or identifier is in it.
     Privacy {
@@ -1512,36 +1533,6 @@ pub struct NewTabEntrySnapshot {
     pub room: Option<String>,
     /// A room's name, or a length marker; a view's title.
     pub name: String,
-}
-
-/// One background task.
-#[derive(Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskSnapshot {
-    /// Its number: what `tasks::Select` and the other actions take.
-    pub task: u64,
-    /// `acct:<n>`; none for a message that goes out through several.
-    pub account: Option<String>,
-    /// `people`, `rooms`, `settings`, `broadcast`, `save` or `images`.
-    pub kind: String,
-    /// `running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,
-    /// `cancelled` or `cut_off`.
-    pub state: String,
-    /// Whether it waits because the homeserver asked for a pause.
-    pub put_off: bool,
-    /// How many steps it has.
-    pub steps: usize,
-    /// How many were done.
-    pub done: usize,
-    /// How many were refused or failed.
-    pub not_done: usize,
-    /// How many may be done, since no answer came.
-    pub unclear: usize,
-    /// How many were never sent.
-    pub not_sent: usize,
-    /// Whether its steps are listed.
-    pub open: bool,
-    /// What it offers now: `pause`, `go_on`, `cancel` and `try_again`.
-    pub offers: Vec<String>,
 }
 
 /// One account of the privacy dashboard's table.
@@ -1783,6 +1774,10 @@ pub struct InvitationSnapshot {
     pub inviter: bool,
     /// How many characters of their reason are shown.
     pub reason_chars: usize,
+    /// What became of the account's own request to join: `let_in`, `joined`,
+    /// `turned_down`, `banned`, `withdrawn` or `ended` (D741, protocol 71).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered: Option<String>,
     /// Whether the account has verified them: `yes`, `no`, `changed` or
     /// `unknown`; none until the invitation was read.
     pub verified: Option<String>,
@@ -2458,9 +2453,8 @@ pub struct AttachmentReviewSnapshot {
     pub parse_ok: bool,
     /// Whether the user confirmed every finding.
     pub confirmed: bool,
-    /// How the file is named: `neutral`, `random`, `hash` or `original`
-    /// (D583, protocol 65).
-    pub naming: String,
+    /// Whether the original name is kept.
+    pub keep_name: bool,
     /// Whether original quality is asked for.
     pub original_quality: bool,
     /// Whether a send waits for the actor's answer.

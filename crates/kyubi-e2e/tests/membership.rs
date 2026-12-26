@@ -58,7 +58,6 @@ async fn ask_why(
             room,
             ask,
             confirmed,
-            stop: None,
             reason: why.and_then(Reason::given),
             done,
         }))

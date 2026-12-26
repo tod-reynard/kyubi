@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 78,
+  "protocol_version": 79,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2750,50 +2750,6 @@ expression: schema
             ]
           },
           {
-            "description": "The background tasks (D680): nobody and no room by name\n(protocol 74).",
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "const": "tasks"
-              },
-              "tasks": {
-                "description": "The tasks that are listed, in order.",
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/TaskSnapshot"
-                }
-              },
-              "selected": {
-                "description": "The selected row's position among the tasks and the steps that\nare listed.",
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "uint",
-                "minimum": 0
-              },
-              "active": {
-                "description": "How many tasks go on.",
-                "type": "integer",
-                "format": "uint",
-                "minimum": 0
-              },
-              "missed": {
-                "description": "How many ended with a part not done and were not looked at since.",
-                "type": "integer",
-                "format": "uint",
-                "minimum": 0
-              }
-            },
-            "required": [
-              "kind",
-              "tasks",
-              "active",
-              "missed"
-            ]
-          },
-          {
             "description": "The privacy dashboard (D590): what it counts and offers. No name,\naddress or identifier is in it.",
             "type": "object",
             "properties": {
@@ -4126,9 +4082,9 @@ expression: schema
             "description": "Whether the user confirmed every finding.",
             "type": "boolean"
           },
-          "naming": {
-            "description": "How the file is named: `neutral`, `random`, `hash` or `original`\n(D583, protocol 65).",
-            "type": "string"
+          "keep_name": {
+            "description": "Whether the original name is kept.",
+            "type": "boolean"
           },
           "original_quality": {
             "description": "Whether original quality is asked for.",
@@ -4199,7 +4155,7 @@ expression: schema
           "findings",
           "parse_ok",
           "confirmed",
-          "naming",
+          "keep_name",
           "original_quality",
           "sending",
           "animated",
@@ -4273,6 +4229,13 @@ expression: schema
             "type": "integer",
             "format": "uint",
             "minimum": 0
+          },
+          "answered": {
+            "description": "What became of the account's own request to join: `let_in`, `joined`,\n`turned_down`, `banned`, `withdrawn` or `ended` (D741, protocol 71).",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "verified": {
             "description": "Whether the account has verified them: `yes`, `no`, `changed` or\n`unknown`; none until the invitation was read.",
@@ -5668,91 +5631,6 @@ expression: schema
           "read"
         ]
       },
-      "TaskSnapshot": {
-        "description": "One background task.",
-        "type": "object",
-        "properties": {
-          "task": {
-            "description": "Its number: what `tasks::Select` and the other actions take.",
-            "type": "integer",
-            "format": "uint64",
-            "minimum": 0
-          },
-          "account": {
-            "description": "`acct:<n>`; none for a message that goes out through several.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "kind": {
-            "description": "`people`, `rooms`, `settings`, `broadcast`, `save` or `images`.",
-            "type": "string"
-          },
-          "state": {
-            "description": "`running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,\n`cancelled` or `cut_off`.",
-            "type": "string"
-          },
-          "put_off": {
-            "description": "Whether it waits because the homeserver asked for a pause.",
-            "type": "boolean"
-          },
-          "steps": {
-            "description": "How many steps it has.",
-            "type": "integer",
-            "format": "uint",
-            "minimum": 0
-          },
-          "done": {
-            "description": "How many were done.",
-            "type": "integer",
-            "format": "uint",
-            "minimum": 0
-          },
-          "not_done": {
-            "description": "How many were refused or failed.",
-            "type": "integer",
-            "format": "uint",
-            "minimum": 0
-          },
-          "unclear": {
-            "description": "How many may be done, since no answer came.",
-            "type": "integer",
-            "format": "uint",
-            "minimum": 0
-          },
-          "not_sent": {
-            "description": "How many were never sent.",
-            "type": "integer",
-            "format": "uint",
-            "minimum": 0
-          },
-          "open": {
-            "description": "Whether its steps are listed.",
-            "type": "boolean"
-          },
-          "offers": {
-            "description": "What it offers now: `pause`, `go_on`, `cancel` and `try_again`.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "task",
-          "kind",
-          "state",
-          "put_off",
-          "steps",
-          "done",
-          "not_done",
-          "unclear",
-          "not_sent",
-          "open",
-          "offers"
-        ]
-      },
       "PrivacyAccountSnapshot": {
         "description": "One account of the privacy dashboard's table.",
         "type": "object",
@@ -6172,7 +6050,7 @@ expression: schema
             ]
           },
           "image": {
-            "description": "`loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or\n`failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`\nin place of `shown` (protocol 78).",
+            "description": "`loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or\n`failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`\nin place of `shown` (protocol 79).",
             "type": "string"
           },
           "text": {
@@ -6194,7 +6072,7 @@ expression: schema
             "default": null
           },
           "position_ms": {
-            "description": "Where a video is, in milliseconds (protocol 78).",
+            "description": "Where a video is, in milliseconds (protocol 79).",
             "type": [
               "integer",
               "null"
@@ -6204,7 +6082,7 @@ expression: schema
             "default": null
           },
           "length_ms": {
-            "description": "How long it is, as far as it says so (protocol 78).",
+            "description": "How long it is, as far as it says so (protocol 79).",
             "type": [
               "integer",
               "null"
@@ -6214,7 +6092,7 @@ expression: schema
             "default": null
           },
           "volume": {
-            "description": "How loud videos play, in hundredths (protocol 78).",
+            "description": "How loud videos play, in hundredths (protocol 79).",
             "type": [
               "integer",
               "null"
@@ -6225,7 +6103,7 @@ expression: schema
             "default": null
           },
           "muted": {
-            "description": "Whether they are muted (protocol 78).",
+            "description": "Whether they are muted (protocol 79).",
             "type": [
               "boolean",
               "null"
@@ -6353,6 +6231,71 @@ expression: schema
         "required": [
           "room",
           "user"
+        ]
+      },
+      "KnockSnapshot": {
+        "description": "The question before a request to join is sent (D740).",
+        "type": "object",
+        "properties": {
+          "panel": {
+            "description": "The panel it stands in.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "named": {
+            "description": "Whether it names the room.",
+            "type": "boolean"
+          },
+          "sending": {
+            "description": "Whether the request is out.",
+            "type": "boolean"
+          },
+          "reason_chars": {
+            "description": "The reason's length.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "panel",
+          "named",
+          "sending",
+          "reason_chars"
+        ]
+      },
+      "RequestsSnapshot": {
+        "description": "Who asks to join one room (D742): nobody by name.",
+        "type": "object",
+        "properties": {
+          "account": {
+            "description": "`acct:<n>`: the account that may answer.",
+            "type": "string"
+          },
+          "room": {
+            "description": "`room:<k>`.",
+            "type": "string"
+          },
+          "people": {
+            "description": "`user:<k>` of each who is listed, the newest first.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total": {
+            "description": "How many ask, those who are not listed included.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "account",
+          "room",
+          "people",
+          "total"
         ]
       },
       "BroadcastSnapshot": {
@@ -6681,6 +6624,24 @@ expression: schema
               }
             ],
             "default": null
+          },
+          "knock": {
+            "description": "The question before a request to join is sent, while it is open\n(D740, protocol 71).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/KnockSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requests": {
+            "description": "The rooms somebody asks to join whom an account may answer (D742,\nprotocol 71).",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/RequestsSnapshot"
+            }
           },
           "broadcast": {
             "description": "The message being sent to several rooms (D132) or being prepared,\nand how many rooms the last one did not reach.",

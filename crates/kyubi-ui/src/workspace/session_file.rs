@@ -42,8 +42,7 @@
 //! layouts the profile keeps under a name ([`SavedLayouts`], D480), which are
 //! read apart from it, so that an entry that is not of the form still gives
 //! the ones that are ([`Windows::layouts`]); and, read so too, what was
-//! dismissed on its privacy dashboard ([`Dismissals`], D593), and the commands
-//! on several people or rooms that had not ended ([`KeptTasks`], D682) and the
+//! dismissed on its privacy dashboard ([`Dismissals`], D593) and the
 //! networks marked as home there ([`Homes`], D982).
 
 use std::collections::HashMap;
@@ -53,10 +52,8 @@ use kyubi_core::layout::{
     Axis, ContextKey, LayoutDesc, LinkDesc, NodeDesc, NodeRef, PanelAccounts, PanelDesc,
     PanelFacts, PanelRef, PanelRole, Region, RegionDesc, Visibility, normalize_weights,
 };
-use kyubi_core::moderation::Act;
 use kyubi_core::privacy_audit::{Kind, Mark, Severity};
 use kyubi_core::room_sidebar::SidebarList;
-use kyubi_core::tasks::Item;
 use serde::{Deserialize, Serialize};
 
 /// The form's version; a file of another is not read.
@@ -101,9 +98,6 @@ pub(crate) struct WindowFile {
     /// What the user dismissed on its privacy dashboard (D593).
     #[serde(default, skip_serializing_if = "Dismissals::is_empty")]
     pub(crate) dismissed: Dismissals,
-    /// The background tasks that had not ended, or were cut off (D682).
-    #[serde(default, skip_serializing_if = "KeptTasks::is_empty")]
-    pub(crate) tasks: KeptTasks,
     /// The networks the user marked as their home network there (D982).
     #[serde(default, skip_serializing_if = "Homes::is_empty")]
     pub(crate) homes: Homes,
@@ -164,7 +158,6 @@ impl LayoutFile {
             window: None,
             layouts: SavedLayouts::default(),
             dismissed: Dismissals::default(),
-            tasks: KeptTasks::default(),
             homes: Homes::default(),
         }
     }
@@ -214,24 +207,18 @@ impl<'de> Deserialize<'de> for Dismissals {
     /// One that this build cannot read is left out, and its finding is
     /// listed again: that errs on the side of telling.
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        readable(d).map(Self)
+        Ok(match serde_json::Value::deserialize(d)? {
+            serde_json::Value::Array(all) => {
+                let marks = all.into_iter();
+                Self(
+                    marks
+                        .filter_map(|mark| DismissedFile::deserialize(mark).ok())
+                        .collect(),
+                )
+            }
+            _ => Self::default(),
+        })
     }
-}
-
-/// Those of a list that this build can read; none of anything but a list,
-/// which must not cost the window its layout.
-fn readable<'de, T, D>(d: D) -> Result<Vec<T>, D::Error>
-where
-    T: serde::de::DeserializeOwned,
-    D: serde::Deserializer<'de>,
-{
-    Ok(match serde_json::Value::deserialize(d)? {
-        serde_json::Value::Array(all) => {
-            let all = all.into_iter();
-            all.filter_map(|one| T::deserialize(one).ok()).collect()
-        }
-        _ => Vec::new(),
-    })
 }
 
 impl Dismissals {
@@ -385,120 +372,6 @@ named_in_file! {
 named_in_file! {
     /// How serious it was.
     SeverityFile, Severity { High, Medium, Info }
-}
-
-/// The commands on several people or rooms that had not ended when they were
-/// written, or that were cut off (D682). They name people and rooms, so their
-/// `Debug` shows how many there are.
-#[derive(Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
-pub(crate) struct KeptTasks(pub(crate) Vec<TaskFile>);
-
-impl std::fmt::Debug for KeptTasks {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "KeptTasks({})", self.0.len())
-    }
-}
-
-impl<'de> Deserialize<'de> for KeptTasks {
-    /// One that this build cannot read is left out: it could not ask about
-    /// it.
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        readable(d).map(Self)
-    }
-}
-
-impl KeptTasks {
-    /// Whether there is nothing to write.
-    #[must_use]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-/// One such command.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct TaskFile {
-    /// The account it acts as, by `acct-id`.
-    pub(crate) account: String,
-    /// What it does.
-    pub(crate) act: ActFile,
-    /// The reason that was given.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) reason: Option<String>,
-    /// Whether its people came from a pattern.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) pattern: bool,
-    /// Whether it invites without the room's history.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) unshared: bool,
-    /// Its people or rooms, in order.
-    pub(crate) steps: Vec<StepFile>,
-}
-
-/// What a kept command does: to people, then to rooms.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum ActFile {
-    Invite,
-    Remove,
-    Ban,
-    Unban,
-    /// Gives this power level.
-    SetLevel(i64),
-    Join,
-    Leave,
-    /// Changes the topic to this.
-    Topic(String),
-    /// Changes the name to this.
-    Name(String),
-}
-
-impl From<Act> for ActFile {
-    fn from(act: Act) -> Self {
-        match act {
-            Act::Invite => Self::Invite,
-            Act::Remove => Self::Remove,
-            Act::Ban => Self::Ban,
-            Act::Unban => Self::Unban,
-            Act::SetLevel(level) => Self::SetLevel(level),
-        }
-    }
-}
-
-/// One person or room of a kept command.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct StepFile {
-    /// How it stood.
-    #[serde(with = "ItemFile")]
-    pub(crate) item: Item,
-    /// The room, by its ID, or by its address as it was typed.
-    pub(crate) room: Id,
-    /// The link that names the room, where the account may not have it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) link: Option<String>,
-    /// The person.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) user: Option<Id>,
-    /// What the person, or else the room, was called.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) name: Option<String>,
-    /// Why it was not done.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) why: Option<String>,
-}
-
-/// [`Item`] in the file.
-#[derive(Serialize, Deserialize)]
-#[serde(remote = "Item", rename_all = "snake_case")]
-enum ItemFile {
-    Waiting,
-    Out,
-    Done,
-    Refused,
-    Failed,
-    Unclear,
-    NotSent,
 }
 
 /// The layouts a profile keeps, each as it was read or last saved, so that
@@ -1308,15 +1181,6 @@ impl Windows {
             .marks()
     }
 
-    /// The commands that profile `profile` had not ended (D682), read as
-    /// [`Self::layouts`] is.
-    pub(crate) fn tasks(&self, profile: Option<&str>) -> KeptTasks {
-        let own = self.windows.iter().find(|e| entry_names(e, profile));
-        own.and_then(|entry| entry.get("tasks"))
-            .and_then(|tasks| KeptTasks::deserialize(tasks).ok())
-            .unwrap_or_default()
-    }
-
     /// The networks that profile `profile` has marked as home (D982), read as
     /// [`Self::layouts`] is.
     pub(crate) fn homes(&self, profile: Option<&str>) -> HomeNetworks {
@@ -1590,7 +1454,6 @@ pub(crate) fn to_file(
         window: None,
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
-        tasks: KeptTasks::default(),
         homes: Homes::default(),
     })
 }

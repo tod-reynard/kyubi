@@ -53,11 +53,10 @@ use kyubi_core::broadcast::{
 };
 use kyubi_core::layout::{AcctRef, Drawn, NodeId, NodeView, PanelId, Region};
 use kyubi_core::navigator::Step;
-use kyubi_core::tasks::Item;
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::host::{Broadcast, HostError};
 use kyubi_matrix::account::actor::{AccountHandle, Command, SendError};
-use kyubi_matrix::account::attachments::{NotSent, ReviewedFile};
+use kyubi_matrix::account::attachments::ReviewedFile;
 use kyubi_matrix::account::broadcast::{
     BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend, reply,
 };
@@ -78,7 +77,6 @@ use super::broadcast_tree::{
 use super::focused_row::PanelRow;
 use super::staged::InPlace as _;
 use super::status::{Serial, StatusLine};
-use super::tasks::{About, What};
 use super::{PanelKind, Workspace, draft_text, move_in, nav_style, slash};
 use crate::accounts::{Reader, Text};
 use crate::palette::fold;
@@ -623,9 +621,6 @@ struct Running {
     left_out: usize,
     /// Whether the message was written as a reply, which it is not sent as.
     was_reply: bool,
-    /// The background task it is listed as, and which step each room is.
-    task: u64,
-    places: HashMap<TargetKey, usize>,
 }
 
 /// The rooms that did not get a run's message, until the user has it sent
@@ -641,8 +636,6 @@ pub(super) struct Unsent {
     /// What the status bar said when the run ended. A failure stays there
     /// until it is dismissed, and goes with this.
     said: Option<Serial>,
-    /// The background task of that run.
-    task: u64,
 }
 
 /// A room or thread that did not get a run's message.
@@ -669,8 +662,6 @@ enum Why {
     AsksThere,
     /// The room's settings refuse a file with what was found in this one.
     RefusesFile,
-    /// The system gave no random bytes to name the file of this room by.
-    NoName,
     /// It was not sent, and waits in the room's queue or may, which may still
     /// send it. Sent again, the room would get it twice.
     MayStillGo,
@@ -682,7 +673,6 @@ impl Why {
             BroadcastError::HeldUp => Self::HeldUp,
             BroadcastError::StillQueued => Self::MayStillGo,
             BroadcastError::Thread(ThreadError::NeedsConfirmation) => Self::AsksThere,
-            BroadcastError::Refused(SendError::NotSent(NotSent::NoName)) => Self::NoName,
             BroadcastError::Refused(SendError::NotSent(_)) => Self::RefusesFile,
             _ => Self::NotTaken,
         }
@@ -696,7 +686,6 @@ impl Why {
             Self::HeldUp => Some("an earlier message there has not gone out"),
             Self::AsksThere => Some("reply there yourself"),
             Self::RefusesFile => Some("its settings refuse what was found in the file"),
-            Self::NoName => Some("the system gave no random name"),
             Self::MayStillGo => Some("it may still go out"),
         }
     }
@@ -2276,25 +2265,10 @@ impl Workspace {
                 .collect()
         };
         let names = known(&|k| k.name.clone());
-        let rooms: HashMap<TargetKey, RoomKey> = targets
+        let rooms = targets
             .iter()
             .filter_map(|t| Some((key(*t), flow.known(*t)?.key)))
             .collect();
-        let steps = targets
-            .iter()
-            .map(
-                |t| match (index(t.account), rooms.get(&key(*t)), names.get(&key(*t))) {
-                    (Some(account), Some(room), Some(name)) => About::Sent {
-                        account,
-                        room: *room,
-                        name: name.clone(),
-                    },
-                    _ => About::Unnamed,
-                },
-            )
-            .collect();
-        let places = targets.iter().enumerate().map(|(at, t)| (key(*t), at));
-        let places = places.collect();
         tracing::info!(
             name: log_events::BROADCAST_PLANNED,
             rooms = targets.len(),
@@ -2315,14 +2289,6 @@ impl Workspace {
         // What is sent to again leaves the list, and comes back if it fails;
         // the rest stays on it.
         let again = matches!(flow.origin, Origin::Again { .. });
-        // The run that is sent again is this task's from here on.
-        if let Some(before) = self.broadcasts.unsent.as_ref().filter(|_| again) {
-            self.drop_task(before.task, cx);
-        }
-        let what = What::Broadcast {
-            file: flow.file.is_some(),
-        };
-        let task = self.begin_task(None, what, steps, None, cx);
         let carried: Vec<Missed> = self
             .broadcasts
             .unsent
@@ -2357,8 +2323,6 @@ impl Workspace {
             carried,
             left_out: if again { 0 } else { flow.left_out },
             was_reply: flow.was_reply,
-            task,
-            places,
         });
         self.status = None;
         self.close_broadcast(flow, window, cx);
@@ -2396,12 +2360,9 @@ impl Workspace {
     fn send_to(&mut self, mut next: Vec<Target>, cx: &mut Context<'_, Self>) {
         while let Some(target) = next.pop() {
             if self.send_one(target, cx) {
-                self.broadcast_step_is(target, Item::Out, None, cx);
                 continue;
             }
             step_logged(false);
-            let why = Some("Not sent: the account has stopped");
-            self.broadcast_step_is(target, Item::Failed, why, cx);
             let Some(running) = self.broadcasts.run.as_mut() else {
                 return;
             };
@@ -2456,21 +2417,12 @@ impl Workspace {
             let gone = this
                 .update(cx, |this, cx| {
                     let running = this.broadcasts.run.as_mut().filter(|r| r.id == id);
-                    let Some(running) = running else {
-                        return;
-                    };
                     let heard = match why {
-                        None => {
-                            this.broadcast_step_is(target, Item::Done, None, cx);
-                            Heard::Sent(target)
-                        }
+                        None => Heard::Sent(target),
                         Some(why) => {
-                            running.whys.insert(key(target), why);
-                            let item = match why {
-                                Why::MayStillGo => Item::Unclear,
-                                _ => Item::Failed,
-                            };
-                            this.broadcast_step_is(target, item, why.text(), cx);
+                            if let Some(running) = running {
+                                running.whys.insert(key(target), why);
+                            }
                             Heard::Failed(target)
                         }
                     };
@@ -2489,66 +2441,6 @@ impl Workspace {
         true
     }
 
-    /// How the send to `target` stands, for the run's background task.
-    fn broadcast_step_is(
-        &mut self,
-        target: Target,
-        item: Item,
-        why: Option<&str>,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let Some(running) = self.broadcasts.run.as_ref() else {
-            return;
-        };
-        if let Some(at) = running.places.get(&key(target)) {
-            let (task, at) = (running.task, *at);
-            self.task_heard(task, at, item, why.map(super::command_line::sentence), cx);
-        }
-    }
-
-    /// The run of background task `task`, while it goes on.
-    fn run_of(&self, task: u64) -> Option<u64> {
-        let running = self.broadcasts.run.as_ref()?;
-        (running.task == task).then_some(running.id)
-    }
-
-    /// Whether what background task `task` did not send can be sent again.
-    pub(super) fn broadcast_goes_again(&self, task: u64) -> bool {
-        let unsent = self.broadcasts.unsent.as_ref();
-        unsent.is_some_and(|u| u.task == task && u.again())
-    }
-
-    /// Whether the user paused the run.
-    pub(super) fn broadcast_is_held(&self) -> bool {
-        let running = self.broadcasts.run.as_ref();
-        running.is_some_and(|running| running.run.held())
-    }
-
-    /// Begins no other send of `task`'s run until the user goes on with it.
-    /// What an account has in hand still goes out.
-    pub(super) fn hold_broadcast(&mut self, task: u64, cx: &mut Context<'_, Self>) {
-        if let Some(id) = self.run_of(task) {
-            self.broadcast_heard(id, Heard::Hold, cx);
-        }
-    }
-
-    /// Goes on with the held run of `task`.
-    pub(super) fn go_on_with_broadcast(&mut self, task: u64, cx: &mut Context<'_, Self>) {
-        if self.run_of(task).is_some()
-            && let Some(running) = self.broadcasts.run.as_mut()
-        {
-            let next = running.run.go_on();
-            self.send_to(next, cx);
-        }
-    }
-
-    /// Sends nothing more for the run of `task`.
-    pub(super) fn end_broadcast(&mut self, task: u64, cx: &mut Context<'_, Self>) {
-        if let Some(id) = self.run_of(task) {
-            self.broadcast_heard(id, Heard::Stop, cx);
-        }
-    }
-
     /// Tells the run `id` what happened, and does what follows.
     fn broadcast_heard(&mut self, id: u64, heard: Heard, cx: &mut Context<'_, Self>) {
         let Some(running) = self.broadcasts.run.as_mut().filter(|r| r.id == id) else {
@@ -2565,8 +2457,8 @@ impl Workspace {
 
     /// `broadcast::Stop`.
     pub(super) fn stop_broadcast(&mut self, cx: &mut Context<'_, Self>) {
-        match self.broadcasts.run.as_ref().map(|r| r.task) {
-            Some(task) => self.end_task(task, cx),
+        match self.broadcasts.run.as_ref().map(|r| r.id) {
+            Some(id) => self.broadcast_heard(id, Heard::Stop, cx),
             None => self.broadcast_says("Refused: nothing is being sent to several rooms", cx),
         }
     }
@@ -2576,7 +2468,6 @@ impl Workspace {
         let Some(running) = self.broadcasts.run.take() else {
             return;
         };
-        self.task_let_rest_go(running.task, cx);
         let ended = (cx.entity_id(), running.id);
         cx.default_global::<Sending>().end(&running.profile, ended);
         let tally = running.run.tally();
@@ -2643,7 +2534,6 @@ impl Workspace {
                 file: running.file,
                 missed,
                 said: self.status.as_ref().map(StatusLine::serial),
-                task: running.task,
             });
         }
         self.data_revision += 1;

@@ -1409,7 +1409,6 @@ impl World {
             "invite::Open",
             "room::Leave",
             "notifications::OpenInbox",
-            "tasks::Open",
             "workspace::OpenSettings",
             "workspace::OpenLog",
             "workspace::OpenAccountManager",

@@ -654,6 +654,8 @@ Each sanctioned function carries
   bind are sanctioned in
   [testing-and-automation.md](../testing-and-automation.md)
   ([privacy-and-security.md](../privacy-and-security.md#the-one-http-client-constructor)).
+  `crates/wiremock`, the tests' mock server (D337), is exempt as a
+  whole: the inventory test checks that only tests depend on it.
 - **Room-key export and import**: only `kyubi-matrix/src/key_export.rs`
   (proposed), whose two call sites are the user's own file export and
   import of one account. No code moves keys between accounts
@@ -669,6 +671,27 @@ Each sanctioned function carries
   (`read_quoted`, D690). `clippy.toml` holds the entry since 2026-12-02
   (path `matrix_sdk::Room::decrypt_event`), with the second use in its
   reason since D114 and the third since D690.
+- **Requests to join**: `Client::knock` only in
+  `kyubi-matrix/src/account/knocking.rs`, under the core's
+  `KnockPermit`, which names the room and the reason
+  ([D740](../architecture.md#decision-records)). The scripted peer of
+  the end-to-end tests asks as another client would.
+- **Attachment uploads** (since 2026-12-07): every SDK upload and
+  attachment method (`Timeline::send_attachment`,
+  `Timeline::edit_with_attachment`, `Room::send_attachment`,
+  `RoomSendQueue::send_attachment` and `edit_with_attachment`, the
+  gallery sends, `Media::upload` and `upload_preallocated`,
+  `Client::upload_encrypted_file`, and the account's and a room's
+  `upload_avatar`) only in `kyubi_matrix::account::attachments::upload`,
+  which takes the core's `AttachmentPermit` by value with the send-as
+  permit and the processed item
+  ([verification.md §17](../verification.md#17-attachment-decisions),
+  AT-7). It takes the processed bytes; an `AttachmentSource`, which may
+  name a path and which no lint can see, is caught by `kyubi-e2e`'s
+  inventory test (`no_upload_path_lacks_the_attachment_permit`). Two
+  dev-only exceptions upload eight bytes they made to test the
+  transport: the leak probe's `account` and `wire.rs`'s header
+  comparison.
 - **Decoding a file** (since 2026-12-25, D841, D850): the functions of
   `kyubi-media` that decode or parse one, `image`'s own and GPUI's. A
   received picture goes through `kyubi_decoder::Decoder`. The sites
@@ -691,22 +714,6 @@ Each sanctioned function carries
   that starts one holds `kyubi_platform::starting()` from before it
   makes the child's pipes until the child has started. No lint sees
   this.
-- **Attachment uploads** (since 2026-12-07): every SDK upload and
-  attachment method (`Timeline::send_attachment`,
-  `Timeline::edit_with_attachment`, `Room::send_attachment`,
-  `RoomSendQueue::send_attachment` and `edit_with_attachment`, the
-  gallery sends, `Media::upload` and `upload_preallocated`,
-  `Client::upload_encrypted_file`, and the account's and a room's
-  `upload_avatar`) only in `kyubi_matrix::account::attachments::upload`,
-  which takes the core's `AttachmentPermit` by value with the send-as
-  permit and the processed item
-  ([verification.md §17](../verification.md#17-attachment-decisions),
-  AT-7). It takes the processed bytes; an `AttachmentSource`, which may
-  name a path and which no lint can see, is caught by `kyubi-e2e`'s
-  inventory test (`no_upload_path_lacks_the_attachment_permit`). Two
-  dev-only exceptions upload eight bytes they made to test the
-  transport: the leak probe's `account` and `wire.rs`'s header
-  comparison.
 - **The OS time zone** (proposed): only `kyubi-ui`'s display formatter.
   `impl TryFrom<SystemTime> for jiff::ZonedDateTime` reads it through a
   trait impl the list cannot catch, so review does. Built 2026-12-13:

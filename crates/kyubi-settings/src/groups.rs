@@ -305,11 +305,6 @@ pub struct StatusBar {
     /// A button that shows the log and hides it again.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "log", "viewer", "button"])]
     pub log: bool,
-    /// # Show the background tasks button
-    /// A button that shows the background tasks and hides them again, with
-    /// how many go on.
-    #[setting(max_scope = "profile", keywords = ["status", "bar", "tasks", "background", "progress", "button"])]
-    pub tasks: bool,
     /// # Show accounts
     /// Each account, with its state when it is not connected.
     #[setting(max_scope = "profile", keywords = ["status", "bar", "accounts", "connection"])]
@@ -328,7 +323,6 @@ impl Default for StatusBar {
             shown: true,
             keys: true,
             log: true,
-            tasks: true,
             accounts: true,
             keep_messages: false,
         }
@@ -1451,27 +1445,6 @@ pub enum Unstrippable {
     Ask,
 }
 
-/// What a file is called when it is sent (D583). Variants are listed from the
-/// safest to the least safe.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
-)]
-#[serde(rename_all = "kebab-case")]
-pub enum FilenameMode {
-    /// By its type, such as `image.jpg`. Files of one type all have the same
-    /// name.
-    #[default]
-    Neutral,
-    /// A random name for each send, such as `3f9c07d2a41be856.jpg`.
-    Random,
-    /// The start of the SHA-256 hash of the file as it is sent. Whoever sees
-    /// two copies can tell that they are the same file, in two rooms or from
-    /// two accounts. A random name does not show that.
-    Hash,
-    /// The name it has on your computer.
-    Original,
-}
-
 /// When the pre-send review panel appears for an attachment. Variants are
 /// listed from the safest: a scope someone else shapes may ask for more
 /// reviews, never fewer (D145).
@@ -1643,12 +1616,13 @@ pub struct Attachments {
     #[setting(safe = false, tags = ["privacy"], keywords = ["quality", "resolution", "re-encode"])]
     pub original_quality: bool,
 
-    /// # File names
-    /// What a file you send is called. Its own name often holds the time,
-    /// the language or the app that made it. The review's choice changes it
-    /// for one file.
-    #[setting(safe = "variants", tags = ["privacy"], keywords = ["file name", "filename", "name", "hash", "random"])]
-    pub filename_mode: FilenameMode,
+    /// # Keep file names
+    /// Send a file under the name it has on your computer. Off, Kyubi names
+    /// it by its type, such as `image.jpg`, because names often hold the
+    /// time, the language or the app that made the file. The review panel's
+    /// toggle changes it for one file.
+    #[setting(safe = false, tags = ["privacy"], keywords = ["file name", "filename", "name"])]
+    pub keep_filenames: bool,
 
     /// # When metadata cannot be removed
     /// What happens to a file whose metadata Kyubi cannot remove. A narrower
@@ -1687,7 +1661,7 @@ impl Default for Attachments {
         Self {
             strip: true,
             original_quality: false,
-            filename_mode: FilenameMode::Neutral,
+            keep_filenames: false,
             unstrippable: Unstrippable::Ask,
             review: AttachmentReview::Always,
             max_dimension: MaxDimension::default(),

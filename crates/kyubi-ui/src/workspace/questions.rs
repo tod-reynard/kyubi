@@ -52,6 +52,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
     use super::deed_dialog::actions as deed;
     use super::devices_sheet::actions as devices;
     use super::invites::actions as invite;
+    use super::knocking::actions::question as knock;
     use super::link_opener::actions as link;
     use super::manage::actions as manage;
     use super::members::actions as members;
@@ -81,8 +82,6 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(leave::Cancel),
         Box::new(rooms::Confirm),
         Box::new(rooms::Cancel),
-        Box::new(super::tasks::actions::TogglePause::default()),
-        Box::new(super::tasks::actions::ToBackground),
         Box::new(link::Confirm),
         Box::new(link::Copy),
         Box::new(link::Cancel),
@@ -98,11 +97,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(poll::FewerSelections),
         Box::new(poll::Send),
         Box::new(poll::Cancel),
-        Box::new(review::NameByType),
-        Box::new(review::NameRandom),
-        Box::new(review::NameHash),
-        Box::new(review::NameOriginal),
-        Box::new(review::NextName),
+        Box::new(review::ToggleKeepName),
         Box::new(review::ToggleOriginalQuality),
         Box::new(review::ConfirmFindings),
         Box::new(review::Send),
@@ -150,6 +145,8 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(acting::Confirm),
         Box::new(acting::WithoutHistory),
         Box::new(acting::Cancel),
+        Box::new(knock::Confirm),
+        Box::new(knock::Cancel),
         Box::new(manage::Save),
         Box::new(manage::Discard),
         Box::new(manage::Confirm),

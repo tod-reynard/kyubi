@@ -34,16 +34,17 @@ use kyubi_automation_proto::{
     DevicesSnapshot, Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode,
     FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot,
     HintSnapshot, InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot,
-    LeavingSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot,
-    ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot,
-    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
-    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
-    PrivacyAccountSnapshot, PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot,
-    QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
-    ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot, RoomsSnapshot, RowSnapshot,
-    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
-    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot,
-    TaskSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
+    KnockSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot,
+    LongMessageSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot,
+    NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
+    PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
+    PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot, PrivacyFindingSnapshot,
+    ProfileSnapshot, PutOutSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot,
+    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, RequestsSnapshot,
+    ResetSnapshot, Response, RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
+    SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
+    ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1365,6 +1366,22 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             nth: v.nth,
             count: v.count,
         }),
+        knock: snap.knock.as_ref().map(|q| KnockSnapshot {
+            panel: q.panel,
+            named: q.named,
+            sending: q.sending,
+            reason_chars: q.reason_chars,
+        }),
+        requests: snap
+            .requests
+            .iter()
+            .map(|list| RequestsSnapshot {
+                account: format!("acct:{}", list.account),
+                room: format!("room:{}", list.room),
+                people: list.people.iter().map(|k| format!("user:{k}")).collect(),
+                total: list.total,
+            })
+            .collect(),
         acting: snap.acting.as_ref().map(|q| ActingSnapshot {
             panel: q.panel,
             act: q.act.to_owned(),
@@ -1588,6 +1605,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     space: i.space,
                     inviter: i.inviter,
                     reason_chars: i.reason_chars,
+                    answered: i.answered.map(str::to_owned),
                     verified: i.verified.map(str::to_owned),
                     encrypted: i.encrypted,
                     rooms: common_snapshot(&i.rooms),
@@ -1704,7 +1722,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     findings: a.findings.iter().map(|k| (*k).to_owned()).collect(),
                     parse_ok: a.parse_ok,
                     confirmed: a.confirmed,
-                    naming: a.naming.to_owned(),
+                    keep_name: a.keep_name,
                     original_quality: a.original_quality,
                     sending: a.sending,
                     name: a.name.clone(),
@@ -2444,29 +2462,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .leaving
                 .as_deref()
                 .map(|q| Box::new(leaving_snapshot(q))),
-        },
-        ModelSnap::Tasks(tasks) => PanelModel::Tasks {
-            tasks: tasks
-                .tasks
-                .iter()
-                .map(|task| TaskSnapshot {
-                    task: task.id,
-                    account: task.account.map(|n| format!("acct:{n}")),
-                    kind: task.kind.to_owned(),
-                    state: task.state.to_owned(),
-                    put_off: task.put_off,
-                    steps: task.steps,
-                    done: task.done,
-                    not_done: task.not_done,
-                    unclear: task.unclear,
-                    not_sent: task.not_sent,
-                    open: task.open,
-                    offers: task.offers.iter().map(|&offer| offer.to_owned()).collect(),
-                })
-                .collect(),
-            selected: tasks.selected,
-            active: tasks.active,
-            missed: tasks.missed,
         },
         ModelSnap::Privacy(privacy) => PanelModel::Privacy {
             severity: privacy.severity.to_owned(),

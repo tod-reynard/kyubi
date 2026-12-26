@@ -490,6 +490,19 @@ pub const ACCOUNT_ROOM_CREATED: &str = "account.room_created";
 /// request to join (D280); `ask` says which, `outcome` is `joined`, `left`,
 /// `asks` (the leave question) or why nothing changed.
 pub const ACCOUNT_MEMBERSHIP_CHANGED: &str = "account.membership_changed";
+/// The account's homeserver was asked about a room the account may ask to
+/// join (D740); `outcome` is how the account gets in (`ask`, `join`, `open`,
+/// `invitation`, `waiting`, `barred`, `closed`) or why that is not known.
+pub const ACCOUNT_WAY_IN_READ: &str = "account.way_in_read";
+/// The account asked to join a room (D740); `outcome` is `asked`, or why
+/// nothing was asked.
+pub const ACCOUNT_KNOCKED: &str = "account.knocked";
+/// The people who ask to join a room were read (D742); `total` counts those
+/// the account may answer and `listed` those the window gets.
+pub const ACCOUNT_REQUESTS_READ: &str = "account.requests_read";
+/// The account's own request to join a room came to an end (D741);
+/// `outcome` says how.
+pub const ACCOUNT_REQUEST_ANSWERED: &str = "account.request_answered";
 /// The user acted on a person in a room (D470); `act` says how, `outcome`
 /// is `done` or why nothing was done.
 pub const ACCOUNT_PERSON_MODERATED: &str = "account.person_moderated";
@@ -1330,6 +1343,26 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_MEMBERSHIP_CHANGED,
         level: "info|warn",
         fields: &[("ask", "string"), ("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_WAY_IN_READ,
+        level: "debug|warn",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_KNOCKED,
+        level: "info|warn",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_REQUESTS_READ,
+        level: "debug|warn",
+        fields: &[("ok", "boolean"), ("total", "number"), ("listed", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_REQUEST_ANSWERED,
+        level: "info",
+        fields: &[("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_PERSON_MODERATED,

@@ -65,9 +65,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
-use super::attachments::{
-    self, Attachment, AttachmentSend, Drawn, Items, NotSent, PrepareError, Review,
-};
+use super::attachments::{self, Attachment, AttachmentSend, Items, NotSent, PrepareError, Review};
 use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
@@ -93,6 +91,7 @@ use super::heard::Heard;
 use super::held::{self, Held, HeldSends};
 use super::identity_reset::{self, RecoveryAct, ResetMove, ResetReport};
 use super::image_packs::{ImagePack, PackImage, Packs};
+use super::knocking::{self, KnockCommand};
 use super::late;
 use super::levels::Levels;
 use super::linked::Linked;
@@ -103,7 +102,7 @@ use super::members::{Members, MembersCommand, MembersEvent};
 use super::membership::{self as room_membership, ChangeMembership, Invitation};
 use super::mentions::{self, DraftText};
 use super::message_index::MessageIndex;
-use super::moderation::{Failure, Moderation, ModerationCommand, ModerationEvent, Stop};
+use super::moderation::{Moderation, ModerationCommand, ModerationEvent};
 use super::new_room::{self, CreateRoom};
 use super::notify::{self, NotifyFacts, ProfileIds, ReadPart, ThreadsActive};
 use super::own_users::ProfileUsers;
@@ -121,6 +120,7 @@ use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
+use super::requests::{self, Answered, Requests, RoomRequests};
 use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
 use super::room_settings::{
     Discarded, LookupFor, OwnPlace, RoomChange, RoomEditKind, RoomSettingValues, RoomSettingsError,
@@ -139,9 +139,8 @@ use super::spaces::{
     self, ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, JoinedRoom, LeaveRoom,
     SpaceRef, SpaceTarget,
 };
-use super::steer::Turns;
-use super::streams::Streamed;
 use super::texts::{NoText, TextHead, TextWant, Texts, WholeText};
+use super::streams::Streamed;
 use super::threads::ThreadKeys;
 use super::threads::{
     Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads, next_generic,
@@ -882,6 +881,9 @@ pub enum Command {
     /// Accept or decline an invitation, leave a room or withdraw a request
     /// to join (`super::membership`, D280).
     ChangeMembership(ChangeMembership),
+    /// Read how the account gets into a room, or ask to join one
+    /// (`super::knocking`, D740).
+    Knock(KnockCommand),
     /// Mark rooms read without opening them (D431).
     MarkRead(MarkRead),
     /// Look further back for unread messages of a room, for the inbox
@@ -1326,6 +1328,13 @@ pub enum AccountEvent {
     Members(MembersEvent),
     /// What a followed room is set to was read (`super::moderation`).
     Moderation(ModerationEvent),
+    /// Who asks to join a room, where this account may answer them
+    /// (`super::requests`, D742): all of the room's list, each time it
+    /// changed.
+    Requests(RoomRequests),
+    /// This account's own request to join a room came to an end
+    /// (`super::requests`, D741).
+    Answered(Answered),
     /// What a followed room is changed (`super::room_info`).
     RoomInfo(RoomInfoEvent),
     /// What the account knows of a followed person changed
@@ -2280,6 +2289,23 @@ pub async fn start_prepared(
         tasks.push(tokio::spawn(reported.instrument(span.clone())));
     }
 
+    let read_only = ReadOnly::new(
+        client.clone(),
+        keys.clone(),
+        acct,
+        options.room_settings.clone(),
+    );
+    let (join_requests, watched) = Requests::start(requests::Parts {
+        acct,
+        client: client.clone(),
+        keys: keys.clone(),
+        ids: options.notify.clone(),
+        lookups: options.room_settings.clone(),
+        read_only: read_only.clone(),
+        events: events.clone(),
+    });
+    handlers.extend(watched);
+
     // Before sync starts, so that no answer is missed.
     let list_states = sync.room_list_service().state();
     let (heard, listens) = Heard::listen(&client, list_states);
@@ -2407,20 +2433,12 @@ pub async fn start_prepared(
         threaded: !matches!(options.threading, Threading::Off),
     };
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
-    let read_only = ReadOnly::new(
-        client.clone(),
-        keys.clone(),
-        acct,
-        options.room_settings.clone(),
-    );
-    let turns = Turns::default();
     let moderation = Moderation::new(
         client.clone(),
         keys.clone(),
         read_only.clone(),
         events.clone(),
         busy.clone(),
-        turns.clone(),
     );
     let pictures = Pictures::new(options.decoder.clone());
     let avatars = Avatars::new(
@@ -2523,7 +2541,7 @@ pub async fn start_prepared(
             pins,
             members,
             moderation,
-            turns,
+            join_requests,
             room_infos,
             people,
             searches,
@@ -2660,8 +2678,8 @@ struct Actor {
     /// The followed member lists.
     members: Members,
     moderation: Moderation,
-    /// The turns of what acts on many rooms or people (D681).
-    turns: Turns,
+    /// Who asks to join the account's rooms, and its own requests (D742).
+    join_requests: Requests,
     /// The rooms the room info views follow.
     room_infos: RoomInfos,
     /// The people the person panels follow.
@@ -2885,6 +2903,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 continue;
             }
             Some(()) = actor.list_loaded.recv() => {
+                actor.join_requests.loaded();
                 actor
                     .finds
                     .completed(&actor.client, &actor.keys, actor.threads.ids());
@@ -3312,10 +3331,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::DiscardRoomSettings { done } => {
                 let _busy = actor.busy.raise();
                 let result = actor.rooms.discard().await;
-                actor.gate.refresh_room_settings();
+                actor.settings_changed();
                 let _answered = done.send(result);
             }
-            Command::RefreshRoomSettings => actor.gate.refresh_room_settings(),
+            Command::RefreshRoomSettings => actor.settings_changed(),
             Command::WatchSpaceSetting { key } => actor.watch_space_setting(key),
             Command::UnwatchRoomFacts { room } => actor.gate.unwatch(room),
             Command::StartServices { module, services } => {
@@ -3713,14 +3732,6 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _busy = actor.busy.raise();
                 actor.unread(command).await;
             }
-            Command::Links(LinkCommand::Join {
-                href,
-                reason,
-                stop,
-                done,
-            }) => {
-                actor.join_listed(href, reason, stop, done);
-            }
             Command::Links(command) => {
                 let _busy = actor.busy.raise();
                 let timelines = &actor.timelines;
@@ -3745,6 +3756,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 new_room::create(&actor.client, &actor.keys, command).await;
             }
             Command::ChangeMembership(command) => actor.change_membership(command),
+            Command::Knock(command) => actor.knock(command).await,
             Command::MarkRead(command) => actor.mark_read(command),
             Command::ReadInvitation { room, done } => actor.read_invitation(room, done),
             Command::ReadKeyLoss { done } => {
@@ -3817,6 +3829,7 @@ async fn serve(mut actor: Actor) {
     actor.pins.stop();
     actor.members.stop();
     actor.moderation.stop();
+    actor.join_requests.stop();
     actor.room_infos.stop().await;
     actor.people.stop().await;
     actor.searches.stop().await;
@@ -3922,7 +3935,6 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::NotSent(NotSent::ParseFailed) => "attachment_parse_failed",
             SendError::NotSent(NotSent::Refused) => "attachment_refused",
             SendError::NotSent(NotSent::Unconfirmed) => "attachment_unconfirmed",
-            SendError::NotSent(NotSent::NoName) => "attachment_no_name",
             SendError::UnstrippableUnread => "unstrippable_unread",
             SendError::PermitMismatch => "permit_mismatch",
             SendError::Gone => "gone",
@@ -4029,6 +4041,13 @@ impl Actor {
             .ok_or(RoomSettingsError::UnknownRoom)
     }
 
+    /// A setting of the account or of its rooms changed: what depends on one
+    /// is worked out again.
+    fn settings_changed(&self) {
+        self.gate.refresh_room_settings();
+        self.join_requests.settings_changed();
+    }
+
     /// [`Command::ChangeRoomSettings`] and [`Command::ResetRoomSettings`].
     async fn edit_room_settings(
         &self,
@@ -4039,7 +4058,7 @@ impl Actor {
         self.rooms
             .edit(room.room_id().to_owned(), room.is_space(), kind)
             .await?;
-        self.gate.refresh_room_settings();
+        self.settings_changed();
         self.gate.report_levels().await;
         if room.is_space() {
             self.gate.report_spaces().await;
@@ -4292,41 +4311,40 @@ impl Actor {
     /// keeps, so a `Stop` ends it: joining a large room can take a
     /// homeserver half a minute, and the account's other commands do not
     /// wait for it.
-    fn change_membership(&mut self, mut command: ChangeMembership) {
-        command.stop = command.stop.map(|stop| stop.at(&self.turns));
+    fn change_membership(&mut self, command: ChangeMembership) {
         let client = self.client.clone();
         let keys = self.keys.clone();
+        let own = self.join_requests.own();
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
-                room_membership::run(&client, &keys, command).await;
+                room_membership::run(&client, &keys, command, |room| own.withdrew(room)).await;
                 drop(busy);
             }
             .in_current_span(),
         ));
     }
 
-    /// [`LinkCommand::Join`], on a task of its own, as a change of
-    /// membership is.
-    fn join_listed(
-        &mut self,
-        href: String,
-        reason: Option<Reason>,
-        stop: Stop,
-        done: oneshot::Sender<Result<(), Failure>>,
-    ) {
+    /// [`Command::Knock`], on a task of its own as
+    /// [`Self::change_membership`] is: another server may have to answer.
+    async fn knock(&mut self, command: KnockCommand) {
+        let place = match &command {
+            KnockCommand::Look { place, .. } | KnockCommand::Ask { place, .. } => place,
+        };
+        let target = knocking::target(&self.client, &self.keys, place, |browser, room| {
+            let (id, via) = self.hierarchies.child(&self.keys, browser, room).ok()?;
+            Some(knocking::Target { id: id.into(), via })
+        })
+        .await;
         let client = self.client.clone();
         let keys = self.keys.clone();
-        let read_only = self.read_only.clone();
-        let stop = stop.at(&self.turns);
+        let own = self.join_requests.own();
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
-                let why = reason.as_ref();
-                let joined = links::join_listed(&client, &keys, &read_only, &href, why, &stop);
-                let _gone = done.send(joined.await);
+                knocking::run(&client, &keys, target, command, |room| own.asked(room)).await;
                 drop(busy);
             }
             .in_current_span(),
@@ -5427,10 +5445,10 @@ impl Actor {
         let target = LookupFor::of(thread.as_ref());
         let unstrippable = self.unstrippable(room, target).await?;
         let permit = file.item.permit(
-            (self.send_checks.acct(), room),
+            self.send_checks.acct(),
+            room,
             Some(caption).filter(|text| !text.is_empty()),
-            // Bytes of this room's own (D583).
-            (file.name, Drawn::draw()),
+            file.keep_name,
             &file.confirmed,
             unstrippable,
         )?;

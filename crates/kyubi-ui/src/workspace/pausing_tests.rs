@@ -349,48 +349,6 @@ fn a_recovery_that_ended_holds_no_pause_back(cx: &mut TestAppContext) {
     wait_for_count(&a, 2, cx);
 }
 
-/// A command that has something left to do, be it paused, keeps its account
-/// connected: a pause of the account would cut it off (D682). The user's own
-/// pause says so first.
-#[gpui::test]
-fn a_background_task_holds_a_pause_back(cx: &mut TestAppContext) {
-    use kyubi_core::tasks::Item;
-
-    use super::room_commands::{Act, Which};
-    use super::tasks::{About, What, actions::TogglePause};
-
-    let set = [
-        (ON_DEMAND.0, json!(ON_DEMAND.1)),
-        ("accounts.idle_pause_minutes", json!(8)),
-    ];
-    let (workspace, [a, _], cx) = two(cx, AccountState::Syncing, &set);
-    open(&workspace, 0, cx);
-    open(&workspace, 1, cx);
-    let task = workspace.update(cx, |ws, cx| {
-        let what = What::Rooms {
-            act: Act::Leave,
-            reason: None,
-        };
-        let rooms = [1, 2].map(|room| About::Room(Which::Room(RoomKey(room))));
-        let task = ws.begin_task(Some(0), what, rooms.into(), None, cx);
-        ws.task_heard(task, 0, Item::Done, None, cx);
-        task
-    });
-    run(cx, TogglePause { task: Some(task) });
-    for _ in 0..12 * 60 {
-        cx.executor().advance_clock(Duration::from_secs(1));
-        cx.run_until_parked();
-    }
-    assert!(a.lock().unwrap().iter().all(|c| !is_count(c)), "it waits");
-    run(cx, account::Pause { account: Some(1) });
-    let said = status(&workspace, cx).expect("it says so");
-    assert!(said.contains("cut off"), "{said}");
-    assert_eq!(asked(&workspace, cx), []);
-
-    workspace.update(cx, |ws, cx| ws.task_gone(task, cx));
-    wait_for_count(&a, 2, cx);
-}
-
 /// A pause that could not be saved is said on the account's page, and can be
 /// made again.
 #[gpui::test]

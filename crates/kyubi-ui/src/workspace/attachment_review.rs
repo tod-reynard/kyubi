@@ -19,9 +19,9 @@
 //!
 //! The dialog opens under the panel's rows with a caption field, and shows
 //! a small picture made of the bytes that would be uploaded; the account it
-//! sends as; the name the item is sent under, the core's answer from the
-//! same inputs its permit takes, so the panel shows what the permit will
-//! carry (AT-7); the MIME type, the
+//! sends as; the name the item is sent under, read from the core's
+//! `outbound_name` with the same inputs the core's permit takes, so the
+//! panel shows what the permit will carry (AT-7); the MIME type, the
 //! dimensions and the size; what the processing step did; and each kind of
 //! thing it found in what would be uploaded. Every choice is a button and a
 //! key of the caption field, which each button's tooltip names:
@@ -29,10 +29,7 @@
 //! - `ctrl-enter` sends (`attachment_review::Send`), and `enter` starts a
 //!   new line;
 //! - `escape` drops the item (`Cancel`);
-//! - `alt-1` to `alt-4` choose how the file is named, by its type
-//!   (`NameByType`), at random (`NameRandom`), by its hash (`NameHash`) or as
-//!   on the user's computer (`NameOriginal`), and `alt-n` goes to the next
-//!   of them (`NextName`, D583);
+//! - `alt-n` keeps or drops the original name (`ToggleKeepName`);
 //! - `alt-q` asks for original quality, which runs the step again
 //!   (`ToggleOriginalQuality`);
 //! - `alt-c` confirms every finding listed (`ConfirmFindings`), the
@@ -62,7 +59,7 @@ use gpui::{
 };
 use gpui_base::input::{InputAccessibility, Textarea, TextareaState};
 use image::RgbaImage;
-use kyubi_core::attachment::{FindingKind, NameMode, Unstrippable};
+use kyubi_core::attachment::{FindingKind, Unstrippable, neutral_name, outbound_name};
 use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::attachments::{Attachment, Done, PrepareError, Review, ReviewedFile};
@@ -103,16 +100,9 @@ pub mod actions {
             SendToRooms,
             /// Drop the attachment without sending it.
             Cancel,
-            /// Name the attachment by its type, such as image.jpg.
-            NameByType,
-            /// Give the attachment a random name.
-            NameRandom,
-            /// Name the attachment by the hash of what is sent.
-            NameHash,
-            /// Send the attachment under the name it has on your computer.
-            NameOriginal,
-            /// Name the attachment in the next way.
-            NextName,
+            /// Keep the file's original name, or send it under the neutral
+            /// one.
+            ToggleKeepName,
             /// Ask for original quality, or drop the request: the file is
             /// processed again.
             ToggleOriginalQuality,
@@ -129,8 +119,7 @@ pub(super) enum ReviewStep {
     Send,
     SendToRooms,
     Cancel,
-    Name(NameMode),
-    NextName,
+    ToggleKeepName,
     ToggleOriginalQuality,
     ConfirmFindings,
 }
@@ -161,13 +150,13 @@ pub(super) struct ReviewDraft {
     /// The picture of what would be uploaded, kept while the step runs
     /// again so that the dialog does not jump.
     picture: Option<Rc<Picture>>,
-    /// How the file is named.
-    naming: NameMode,
+    /// Whether the original name is kept.
+    keep_name: bool,
     /// Whether original quality is asked for.
     pub(super) original_quality: bool,
-    /// Whether the user chose the two: until then each follows the room's
-    /// setting as the actor's answer gives it.
-    naming_set: bool,
+    /// Whether the user set the two toggles: until then each follows the
+    /// room's setting as the actor's answer gives it.
+    keep_name_set: bool,
     original_quality_set: bool,
     /// Whether the user confirmed every finding listed.
     confirmed: bool,
@@ -243,64 +232,7 @@ fn refused(review: &Review) -> bool {
         || (!review.findings.is_empty() && review.room.unstrippable == Unstrippable::Refuse)
 }
 
-/// What is said of a file that is to have a random name where the system gave
-/// no random bytes.
-const NO_NAME: &str = "Refused: the system gave no random name. Choose another way to name it";
-
-/// How a file can be named, from the safest (D583), as its button says.
-const NAMES: [(NameMode, &str); 4] = [
-    (NameMode::Neutral, "By type"),
-    (NameMode::Random, "Random"),
-    (NameMode::Hash, "Hash"),
-    (NameMode::Original, "Its own name"),
-];
-
-/// The word a way of naming is snapshotted as: the setting's.
-const fn naming_word(naming: NameMode) -> &'static str {
-    match naming {
-        NameMode::Neutral => "neutral",
-        NameMode::Random => "random",
-        NameMode::Hash => "hash",
-        NameMode::Original => "original",
-    }
-}
-
-/// The action that chooses a way of naming.
-fn naming_action(naming: NameMode) -> Box<dyn Action> {
-    match naming {
-        NameMode::Neutral => Box::new(actions::NameByType),
-        NameMode::Random => Box::new(actions::NameRandom),
-        NameMode::Hash => Box::new(actions::NameHash),
-        NameMode::Original => Box::new(actions::NameOriginal),
-    }
-}
-
-/// What the name chosen gives away, in words, if it needs saying.
-fn name_note(naming: NameMode, unchanged: bool) -> Option<&'static str> {
-    match naming {
-        NameMode::Hash if unchanged => Some(
-            "Whoever sees this name twice can tell that it is the same file. The file is sent \
-             as it is, so the name also tells whoever has the file already.",
-        ),
-        NameMode::Hash => Some("Whoever sees this name twice can tell that it is the same file."),
-        NameMode::Neutral | NameMode::Random | NameMode::Original => None,
-    }
-}
-
 impl ReviewDraft {
-    /// The ways the file can be named: its own name only where it has one.
-    fn names(&self) -> impl Iterator<Item = (NameMode, &'static str)> + '_ {
-        NAMES
-            .into_iter()
-            .filter(|(naming, _)| *naming != NameMode::Original || !self.name.is_empty())
-    }
-
-    /// `naming`, or the neutral way where the file cannot be named so.
-    fn offered(&self, naming: NameMode) -> NameMode {
-        let offered = self.names().any(|(other, _)| other == naming);
-        if offered { naming } else { NameMode::Neutral }
-    }
-
     /// The caption as the core takes it: none when the field is empty.
     fn caption(&self, cx: &gpui::App) -> Option<String> {
         let text = self.caption.read(cx).value().to_string();
@@ -355,21 +287,12 @@ impl ReviewDraft {
             if review.parse_ok && !review.findings.is_empty() && !refused(review))
     }
 
-    /// What the dialog says of the name chosen, beside it.
-    fn name_note(&self) -> Option<&'static str> {
-        match &self.stage {
-            Stage::Ready(review) => name_note(self.naming, review.unchanged()),
-            Stage::Preparing | Stage::Failed(_) => None,
-        }
-    }
-
     /// Whether a send of the item as it stands could go out.
     fn sendable(&self) -> bool {
         matches!(&self.stage, Stage::Ready(review)
             if !self.sending
                 && review.parse_ok
                 && !refused(review)
-                && review.sent_name(self.naming).is_some()
                 && (review.findings.is_empty() || self.confirmed))
     }
 }
@@ -504,9 +427,9 @@ impl Workspace {
                 name,
                 handle: account,
                 picture: None,
-                naming: NameMode::Neutral,
+                keep_name: false,
                 original_quality: false,
-                naming_set: false,
+                keep_name_set: false,
                 original_quality_set: false,
                 confirmed: false,
                 sending: false,
@@ -622,12 +545,12 @@ impl Workspace {
                     Ok(review) => {
                         // The toggles the user has not set show the room's
                         // `privacy.attachments.original_quality` and
-                        // `.filename_mode`, as the step ran under them.
+                        // `.keep_filenames`, as the step ran under them.
                         if !draft.original_quality_set {
                             draft.original_quality = review.original_quality;
                         }
-                        if !draft.naming_set {
-                            draft.naming = draft.offered(review.room.filename_mode);
+                        if !draft.keep_name_set {
+                            draft.keep_name = review.room.keep_filenames;
                         }
                         Stage::Ready(review)
                     }
@@ -687,18 +610,9 @@ impl Workspace {
             window.focus(&caption, cx);
         }
         match step {
-            ReviewStep::Name(naming) => {
-                draft.naming = draft.offered(naming);
-                draft.naming_set = true;
-            }
-            ReviewStep::NextName => {
-                let next = {
-                    let mut names = draft.names().map(|(naming, _)| naming);
-                    let _here = names.find(|naming| *naming == draft.naming);
-                    names.next().unwrap_or(NameMode::Neutral)
-                };
-                draft.naming = next;
-                draft.naming_set = true;
+            ReviewStep::ToggleKeepName => {
+                draft.keep_name = !draft.keep_name;
+                draft.keep_name_set = true;
             }
             // Only what the dialog shows can be confirmed (AT-2 of the audit
             // of 2026-12-16): not what a step still running will find.
@@ -754,10 +668,6 @@ impl Workspace {
         if draft.sending || !review.parse_ok {
             return;
         }
-        if review.sent_name(draft.naming).is_none() {
-            self.say_attaching(NO_NAME, cx);
-            return;
-        }
         let confirmed = if draft.confirmed {
             review.findings.iter().map(|f| f.id).collect()
         } else {
@@ -766,7 +676,7 @@ impl Workspace {
         let pending = PendingSend::Attachment {
             item: review.item,
             caption: draft.caption(cx),
-            name: draft.naming,
+            keep_name: draft.keep_name,
             confirmed,
         };
         draft.set_sending(true, cx);
@@ -823,7 +733,7 @@ impl Workspace {
                 let file = SeveralFile {
                     file: ReviewedFile {
                         item: review.reviewed.clone(),
-                        name: draft.naming,
+                        keep_name: draft.keep_name,
                         confirmed: if draft.confirmed {
                             review.findings.iter().map(|f| f.id).collect()
                         } else {
@@ -831,11 +741,7 @@ impl Workspace {
                         },
                     },
                     handle: review.item,
-                    name: match draft.naming {
-                        // Each room's upload draws its own.
-                        NameMode::Random => "A random name, another in each room".to_owned(),
-                        _ => review.sent_name(draft.naming).unwrap_or_default(),
-                    },
+                    name: Self::review_name(draft, review),
                     is: what_it_is(review),
                     holds: review.findings.iter().map(|f| kind_named(f.kind)).collect(),
                     picture: draft.picture.clone(),
@@ -855,7 +761,6 @@ impl Workspace {
                 }
                 return;
             }
-            Stage::Ready(review) if review.sent_name(draft.naming).is_none() => NO_NAME,
             Stage::Ready(review) if review.parse_ok && !refused(review) => {
                 "Refused: confirm what was found in the file first"
             }
@@ -932,20 +837,22 @@ impl Workspace {
         }
     }
 
+    /// The name the item is sent under, from the core's function with the
+    /// inputs the permit takes (AT-7). The event's `body` is the caption,
+    /// or this name when there is none, so the dialog shows nothing else
+    /// of either.
+    fn review_name(draft: &ReviewDraft, review: &Review) -> String {
+        outbound_name(draft.keep_name, review.sniffed, &review.name)
+    }
+
     /// The name the panel's dialog shows, once the step has run.
     #[cfg(test)]
     pub(super) fn review_shown(&self, p: u64) -> Option<String> {
         let draft = self.review_dialogs.dialogs.get(&p)?;
         match &draft.stage {
-            Stage::Ready(review) => review.sent_name(draft.naming),
+            Stage::Ready(review) => Some(Self::review_name(draft, review)),
             Stage::Preparing | Stage::Failed(_) => None,
         }
-    }
-
-    /// What the panel's dialog says of the name chosen.
-    #[cfg(test)]
-    pub(super) fn review_name_note(&self, p: u64) -> Option<&'static str> {
-        self.review_dialogs.dialogs.get(&p)?.name_note()
     }
 
     /// The panel's review dialog, while it is open.
@@ -1134,16 +1041,10 @@ impl Workspace {
             Stage::Preparing => "Processing the file…".to_owned(),
             Stage::Failed(e) => format!("Nothing can be sent: {e}"),
             Stage::Ready(review) => {
-                // The event's `body` is the caption, or this name when there
-                // is none, so the dialog shows nothing else of either.
-                let name = review.sent_name(draft.naming).map_or_else(
-                    || "The system gave no random name. Choose another.".to_owned(),
-                    |name| format!("Sent as the file {name}"),
+                let name = Self::review_name(draft, review);
+                lines.push(
+                    line("name", format!("Sent as the file {name}").into()).into_any_element(),
                 );
-                lines.push(line("name", name.into()).into_any_element());
-                if let Some(note) = draft.name_note() {
-                    lines.push(quiet("name_note", note.to_owned()));
-                }
                 lines.push(quiet("type", what_it_is(review)));
                 if let Some(note) = not_pictured(review) {
                     lines.push(quiet("picture_note", note.to_owned()));
@@ -1171,9 +1072,9 @@ impl Workspace {
         lines
     }
 
-    /// The dialog's choices: how the file is named, and as boxes to tick
-    /// original quality for a picture and the confirmation where there is
-    /// something to confirm.
+    /// The dialog's choices, each a box to tick: original quality for a
+    /// picture, the original name where the file has one, and the
+    /// confirmation where there is something to confirm.
     fn review_toggles(
         &self,
         p: u64,
@@ -1194,6 +1095,14 @@ impl Workspace {
                 Box::new(actions::ToggleOriginalQuality),
             ));
         }
+        if !draft.name.is_empty() {
+            toggles.push(toggle(
+                "keep_name",
+                "Keep the file's name",
+                draft.keep_name,
+                Box::new(actions::ToggleKeepName),
+            ));
+        }
         if draft.asks() {
             toggles.push(toggle(
                 "confirm",
@@ -1202,59 +1111,10 @@ impl Workspace {
                 Box::new(actions::ConfirmFindings),
             ));
         }
-        toggles.push(self.review_names(p, base, draft, caption));
         toggles
     }
 
-    /// The ways to name the file, one of which is chosen.
-    fn review_names(
-        &self,
-        p: u64,
-        base: &str,
-        draft: &ReviewDraft,
-        caption: &FocusHandle,
-    ) -> AnyElement {
-        let t = &self.tokens;
-        let ways = draft.names().map(|(naming, label)| {
-            let id = format!("{base}.name.{}", naming_word(naming));
-            let chosen = naming == draft.naming;
-            let tip = self.key_tip_in(
-                Words::OnButton(label.into()),
-                vec![caption.clone()],
-                move |_| vec![naming_action(naming)],
-            );
-            div()
-                .id(SharedString::from(id.clone()))
-                .role(Role::RadioButton)
-                .aria_label(label)
-                .aria_toggled(chosen.into())
-                .pressable(id, click_all(p, vec![naming_action(naming)]))
-                .tooltip(tip)
-                .cursor_pointer()
-                .px(scaled(7.))
-                .py(scaled(2.))
-                .rounded(RADIUS_CONTROL)
-                .text_color(if chosen { t.text } else { t.text_muted })
-                .when(chosen, |d| d.bg(t.selection))
-                .when(!chosen, |d| d.hover(|d| d.bg(t.hover)))
-                .child(label)
-        });
-        div()
-            .id(SharedString::from(format!("{base}.names")))
-            .role(Role::RadioGroup)
-            .aria_label("File name")
-            .accessibility_id(format!("{base}.names"))
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap(scaled(3.))
-            .child(div().pr(scaled(4.)).child("File name"))
-            .children(ways)
-            .into_any_element()
-    }
-
-    /// One of the dialog's boxes to tick.
+    /// One of the dialog's choices.
     fn review_toggle(
         &self,
         (p, id): (u64, String),
@@ -1309,7 +1169,7 @@ impl Workspace {
             findings: Vec::new(),
             parse_ok: false,
             confirmed: draft.confirmed,
-            naming: naming_word(draft.naming),
+            keep_name: draft.keep_name,
             original_quality: draft.original_quality,
             sending: draft.sending,
             name: None,
@@ -1332,11 +1192,9 @@ impl Workspace {
                 snap.len = Some(review.len);
                 snap.dimensions = review.dimensions;
                 snap.animated = review.animated;
-                // The neutral name only: an original one is the user's, and a
-                // hash says which file it is.
-                snap.name = (draft.naming == NameMode::Neutral)
-                    .then(|| review.sent_name(NameMode::Neutral))
-                    .flatten();
+                // The neutral name only: a kept original is the user's.
+                let name = outbound_name(draft.keep_name, review.sniffed, &review.name);
+                snap.name = (name == neutral_name(review.sniffed)).then_some(name);
             }
         }
         Some(snap)
@@ -1377,8 +1235,6 @@ fn review_status(draft: &ReviewDraft, review: &Review) -> String {
         "Being sent as shown"
     } else if refused(review) {
         "Metadata was found and privacy.attachments.unstrippable refuses it: nothing will be sent"
-    } else if review.sent_name(draft.naming).is_none() {
-        "Choose another way to name the file to send it"
     } else if !review.findings.is_empty() {
         if draft.confirmed {
             "You confirmed sending what was found"
@@ -1410,8 +1266,8 @@ pub struct ReviewSnap {
     pub parse_ok: bool,
     /// Whether the user confirmed every finding.
     pub confirmed: bool,
-    /// How the file is named: `neutral`, `random`, `hash` or `original`.
-    pub naming: &'static str,
+    /// Whether the original name is kept.
+    pub keep_name: bool,
     /// Whether original quality is asked for.
     pub original_quality: bool,
     /// Whether a send waits for the actor's answer.

@@ -88,6 +88,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             space_children: Vec::new(),
             told: crate::accounts::Told::default(),
             own_profile: None,
+            gone: Vec::new(),
             user_id: None,
         };
         for (key, name) in [(1, "general"), (2, "random")] {

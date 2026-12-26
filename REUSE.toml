@@ -113,7 +113,6 @@ path = [
   "crates/kyubi-ui/assets/icons/lucide/info.svg",
   "crates/kyubi-ui/assets/icons/lucide/lock.svg",
   "crates/kyubi-ui/assets/icons/lucide/minus.svg",
-  "crates/kyubi-ui/assets/icons/lucide/pause.svg",
   "crates/kyubi-ui/assets/icons/lucide/plus.svg",
   "crates/kyubi-ui/assets/icons/lucide/search.svg",
   "crates/kyubi-ui/assets/icons/lucide/square.svg",
@@ -122,3 +121,10 @@ path = [
 precedence = "override"
 SPDX-FileCopyrightText = ["2026 Lucide Icons and Contributors", "2013-present Cole Bemis"]
 SPDX-License-Identifier = "ISC AND MIT"
+
+# The vendored wiremock keeps its own (D337, crates/wiremock/README.md).
+[[annotations]]
+path = "crates/wiremock/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["The wiremock contributors", "2026 The Kyubi contributors"]
+SPDX-License-Identifier = "MIT OR Apache-2.0"

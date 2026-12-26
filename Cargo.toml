@@ -374,3 +374,7 @@ zune-jpeg = { opt-level = 3 }
 gpui = { opt-level = 1 }
 gpui-base = { opt-level = 1 }
 gpui-component = { opt-level = 1 }
+
+# A mock server that cannot hang a test as it is dropped (D337). Tests only.
+[patch.crates-io.wiremock]
+path = "crates/wiremock"

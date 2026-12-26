@@ -959,7 +959,7 @@ or `kyubi-socks` ([kyubi-core](#kyubi-core)).
 | `mockall` | `0.15.0` | 2026-06-28 | MIT OR Apache-2.0 | 1.77.0 | dev, **candidate only**: only where the call expectations are themselves the assertion. Hand-written fakes behind kyubi-owned traits come first ([testing-and-automation.md](testing-and-automation.md)) | none (its one feature, `nightly`, stays off) | API, read 2026-11-29. No design names a use yet |
 | `matrix-sdk`, feature `testing` | `0.20.1` | 2026-12-17 | Apache-2.0 | 1.96 | dev: `kyubi-matrix` (`MatrixMockServer`), and since 2026-12-13 `kyubi-ui` (the custom-event T0 test) | `testing` = `matrix-sdk-base/testing`, `matrix-sdk-sqlite?/testing`, `matrix-sdk-indexeddb?/testing`, `wiremock`, `matrix-sdk-test`, `strass`, `dep:regex` | API |
 | `matrix-sdk-test` | `0.20.1`, through `testing` | 2026-12-17 | Apache-2.0 | 1.96 | dev: `kyubi-matrix`, and since 2026-12-13 `kyubi-ui` (the custom-event T0 test); sync-response builders, `EventFactory`, `async_test` | none | API; matrix-sdk 0.20.1 requires `^0.20.1` |
-| `wiremock` | `0.6.5`, through `testing` | 2025-08-24 | MIT/Apache-2.0 | not declared | dev: the mock server under `MatrixMockServer`, re-exported as `matrix_sdk::test_utils::wiremock` for endpoints it lacks | none | API; matrix-sdk requires `^0.6.5` |
+| `wiremock` | `0.6.5`, through `testing` | 2025-08-24 | MIT/Apache-2.0 | not declared | dev: the mock server under `MatrixMockServer`, re-exported as `matrix_sdk::test_utils::wiremock` for endpoints it lacks | none | API; matrix-sdk requires `^0.6.5`; since 2026-12-26 the copy in [crates/wiremock](../crates/wiremock/README.md), whose drop cannot hang a test (D337) |
 | `libfuzzer-sys` | `0.4.13` | 2026-06-04 | (MIT OR Apache-2.0) AND NCSA | not declared | the `fuzz/` crate only (since 2026-12-06, pinned `=0.4.13` in `fuzz/Cargo.toml`, with `html5ever` `=0.39.0` beside it for the `formatted_body` target, since 2026-12-12 `serde`, `serde_json` and `jsonschema` as the root workspace declares them, for the `helper_stdout` and settings targets, and since 2026-12-21 `comrak` `=1.4.0` and `thiserror` for `composer_markdown`) | default | API |
 
 Notes:
@@ -1051,7 +1051,7 @@ Third-party crates, all API, read 2026-11-29:
 | `xa11y` | `0.16.2` | 2026-11-27 | MIT | 1.88 | `kyubi-ctl` (the `a11y` subcommand, as the crate map lists it) | default `cli`, which maps to an empty list; not `test-support` or `testing` | API. Pulls `xa11y-windows`, `xa11y-linux` or `xa11y-macos` `=0.16.2` per target. Working against kyubi: on Windows, [Q88](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-03 and 2026-12-14 (it works with a minimized window when kyubi-ctl acts on the resolved `Element`, Invoke included; a split divider's RangeValue is refused, [Q314](open-questions.md#waiting-on-upstream)); on Linux, [Q89](open-questions.md#settled-by-a-test-or-prototype), open |
 | `xcap` | `0.9.11` | 2026-11-28 | Apache-2.0 | not declared | screenshot fallback where `render_to_image` is unavailable or fails; owner not decided (`kyubi-automation`, inside the app, or `kyubi-ctl`, capturing the window from outside) | none by default; `wgc` (Windows Graphics Capture) only if the fallback needs it | API. Requires `image ^0.25` with `png`, which unifies with `kyubi-media`'s image, and on Windows `windows ^0.62`. On Linux it adds `pipewire`, `xcb` and `ashpd`, which link system libraries (inferred from the crate names). Published one day before this read |
 | `fast-socks5` | `1.0.0` | 2026-01-20 | MIT | not declared | not used: the fake SOCKS5 recorder is a small tokio server of kyubi's own in `kyubi-e2e-peer` (M4, 2026-12-01; [testing-and-automation.md](testing-and-automation.md#11-the-network-leak-harness)) | default set empty; not `socks4` | API. Depends on `thiserror ^1`, a second major beside kyubi's 2, and on `anyhow`, `socket2 ^0.5.8` and tokio |
-| `sha2` | `0.11.1` (0.11.3 is current) | 2026-10-12 | MIT OR Apache-2.0 | 1.88 | `kyubi-matrix` since 2026-12-23: the hash a sent file can be named by (D583); `kyubi-e2e`, dev-dependency: SHA-256 for the JA4 fingerprint of the ClientHello golden test | defaults | API (crates.io, read 2026-12-01). Already in the lockfile at 0.11.1 through `rust-embed-utils` and `ed25519-dalek`, so the lock gains no package; RustCrypto's implementation |
+| `sha2` | `0.11.1` (0.11.3 is current) | 2026-10-12 | MIT OR Apache-2.0 | 1.88 | `kyubi-e2e`, dev-dependency: SHA-256 for the JA4 fingerprint of the ClientHello golden test | defaults | API (crates.io, read 2026-12-01). Already in the lockfile at 0.11.1 through `rust-embed-utils` and `ed25519-dalek`, so the lock gains no package; RustCrypto's implementation |
 
 Notes:
 
@@ -1432,10 +1432,11 @@ The replacement candidates and the audits this calls for are TODO items
   version in the tables above. For 0.x crates (`matrix-sdk 0.20`,
   `arti-client 0.49`, `ruma 0.18`), a caret already excludes the next
   minor, which is where those crates put breaking changes.
-- `[patch.crates-io]` and git dependencies are not used. A patch needs a
-  decision record that names the reason and the exit condition. Zed's
-  own `[patch.crates-io]` entries (for example `async-task`) do not
-  reach kyubi, which consumes published crates
+- Git dependencies are not used, and `[patch.crates-io]` has two
+  entries: `libsqlite3-sys` (D630) and, for the tests alone, `wiremock`
+  (D337). A patch needs a decision record that names the reason and the
+  exit condition. Zed's own `[patch.crates-io]` entries (for example
+  `async-task`) do not reach kyubi, which consumes published crates
   ([research/gpui.md](research/gpui.md#15-pitfalls), R).
 
 ### cargo-deny

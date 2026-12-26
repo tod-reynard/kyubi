@@ -15,17 +15,14 @@
 //! what was shown, `moderate::Cancel` (`n`, `escape`) closes the question,
 //! and while requests go out it stops the rest. `enter` alone never acts.
 //!
-//! There is one question in a window. What was agreed to is a background
-//! task (`tasks.rs`, D680), which pauses it, cancels it and keeps what came
-//! of it: the question may go to the background, its panel may close and
-//! another command may ask meanwhile, and the work goes on.
+//! There is one question in a window. Closing its panel stops nothing that
+//! was sent for: the status bar then says how it ended.
 //!
 //! Names are other people's text and are drawn as such. A user ID is drawn
 //! and is in no label, snapshot or log (D92). The reason is the user's
 //! text: its field publishes no value, and the snapshot has its length.
 
 use std::collections::{BTreeSet, HashMap};
-use std::fmt::Write as _;
 
 use gpui::{
     Context, Entity, Focusable as _, InteractiveElement, Subscription, UniformListScrollHandle,
@@ -34,7 +31,6 @@ use gpui::{
 use gpui_base::input::{InputEvent, InputState};
 use kyubi_core::moderation::{Act, ActQuestion, Lasting};
 use kyubi_core::navigator::Step;
-use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::members::{Power, Role as MemberRole};
 use kyubi_matrix::account::moderation::{
@@ -46,7 +42,6 @@ use kyubi_matrix::account::rows::{Membership, RoomKey, UserKey};
 use super::reason_field::{one_line, reason_field, typed};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::tasks::{About, What, failed_item, with_ways};
 use super::typed_in::TypedIn;
 use super::{PanelKind, Workspace, move_in};
 use crate::views::ViewKind;
@@ -260,6 +255,9 @@ pub(super) struct Acting {
     sidebar: bool,
     pub(super) account: usize,
     pub(super) act: Act,
+    /// Whether it is about people who ask to join alone, so that it speaks
+    /// of their requests.
+    pub(super) asking: bool,
     /// Who was asked for, before the rooms of a space were taken in.
     asked_for: Vec<Target>,
     pub(super) listed: Vec<Listed>,
@@ -283,10 +281,7 @@ pub(super) struct Acting {
     typed: Option<TypedIn>,
     /// The run whose answers count.
     run: u64,
-    /// Ends a run that only asks what would happen.
     stopper: Option<Stopper>,
-    /// The background task it became, or the one it asks about again.
-    task: Option<u64>,
     pub(super) reason: Entity<InputState>,
     /// The power level as a number, for a change of role.
     pub(super) level: Entity<InputState>,
@@ -297,11 +292,6 @@ pub(super) struct Acting {
 }
 
 impl Acting {
-    /// The background task its requests go out as, while they do.
-    pub(super) fn running(&self) -> Option<u64> {
-        self.task.filter(|_| self.stage == Stage::Acting)
-    }
-
     /// How many people and how many rooms the list has.
     pub(super) fn totals(&self) -> (usize, usize) {
         totals(self.listed.iter().map(|l| &l.target))
@@ -368,7 +358,7 @@ impl Acting {
 }
 
 /// How many different people and rooms are in a list.
-pub(super) fn totals<'a>(targets: impl Iterator<Item = &'a Target>) -> (usize, usize) {
+fn totals<'a>(targets: impl Iterator<Item = &'a Target>) -> (usize, usize) {
     let (mut people, mut rooms) = (BTreeSet::new(), BTreeSet::new());
     for target in targets {
         people.insert(target.user.0);
@@ -383,10 +373,13 @@ pub(super) fn counted(n: usize, one: &str, many: &str) -> String {
 }
 
 /// What the status bar says once `act` was done to everybody: `done` of
-/// them, of `people` people in `rooms` rooms.
-fn done_text(act: Act, people: usize, rooms: usize) -> String {
+/// them, of `people` people in `rooms` rooms. `asking` says that they had
+/// asked to join.
+fn done_text(act: Act, asking: bool, people: usize, rooms: usize) -> String {
     let who = counted(people, "person", "people");
     let done = match act {
+        Act::Invite if asking => format!("Let in {who}"),
+        Act::Remove if asking => format!("Turned down {who}"),
         Act::Invite => format!("Invited {who}"),
         Act::Remove => format!("Removed {who}"),
         Act::Ban => format!("Banned {who}"),
@@ -432,8 +425,6 @@ pub(super) fn answer_text(answer: Answer) -> String {
                 "The invitation with the earlier messages did not go through"
             }
             Failure::ReasonNotSent => "Invited, but the reason could not be sent",
-            Failure::ReasonForInvitation => "An invitation is accepted without a reason",
-            Failure::ReasonForJoined => "You are in this room already",
             Failure::Stopped => "Not sent",
             Failure::HeldBack(HeldBack::ReadOnly) => "You keep this room read-only",
             Failure::HeldBack(HeldBack::Unread) => {
@@ -442,26 +433,6 @@ pub(super) fn answer_text(answer: Answer) -> String {
         }
         .to_owned(),
     }
-}
-
-/// Whether an answer says that the act was carried out.
-fn was_done(answer: Answer) -> bool {
-    step_of(answer).0 == Item::Done
-}
-
-/// How an answer leaves its step of the background task, and why where it
-/// was not done, or not all of it.
-fn step_of(answer: Answer) -> (Item, Option<String>) {
-    let item = match answer {
-        Answer::Done => Item::Done,
-        Answer::Refused(_) => Item::Refused,
-        // The room changed since the user agreed: asking again asks this.
-        Answer::Ready | Answer::Asks(_) => {
-            return (Item::Failed, Some("It has a question for you".to_owned()));
-        }
-        Answer::Failed(failure) => failed_item(failure),
-    };
-    (item, (answer != Answer::Done).then(|| answer_text(answer)))
 }
 
 /// The view model of the open question: nobody by name.
@@ -570,7 +541,19 @@ impl Workspace {
             self.status = Some(StatusLine::refused("Refused: nobody is chosen"));
             return;
         }
-        // One that is under way goes on in the background tasks.
+        if self
+            .acting
+            .question
+            .as_ref()
+            .is_some_and(|q| q.stage == Stage::Acting)
+        {
+            // One that was not drawn is now, for its count and its button.
+            self.show_acting(window, cx);
+            self.status = Some(StatusLine::refused(
+                "Refused: the last one is still under way; wait for it or stop it",
+            ));
+            return;
+        }
         self.acting.forget();
         // A dry run stays in its composer, to be run without the flag.
         let command = wanted.typed.map(|typed| {
@@ -618,6 +601,7 @@ impl Workspace {
             sidebar: self.active_sidebar(panel).is_some(),
             account: wanted.account,
             act: wanted.act,
+            asking: self.all_ask(wanted.account, &wanted.targets),
             space_rooms: self.rooms_under(wanted.account, &wanted.targets),
             with_rooms: false,
             listed: listed(&wanted.targets),
@@ -632,7 +616,6 @@ impl Workspace {
             typed: command,
             run: 0,
             stopper: None,
-            task: None,
             reason,
             level,
             everyone,
@@ -652,35 +635,12 @@ impl Workspace {
         }
     }
 
-    /// Asks again about those that the background task `task` did not reach,
-    /// which leaves the list once the user agrees. What they chose of an
-    /// invitation's history (`unshared`) stays chosen.
-    pub(super) fn act_on_the_rest(
-        &mut self,
-        task: u64,
-        (wanted, unshared): (Wanted, bool),
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        self.act_on_people(wanted, window, cx);
-        if let Some(question) = self.acting.question.as_mut() {
-            question.task = Some(task);
-            question.unshared = unshared;
-        }
-    }
-
-    /// Closes the question of panel `panel` while its requests go out, which
-    /// they do from the background tasks then.
-    pub(super) fn leave_acting(
-        &mut self,
-        panel: u64,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let question = self.acting.question(panel);
-        if question.is_some_and(|q| q.running().is_some()) {
-            self.close_acting(window, cx);
-        }
+    /// Whether each of `targets` asks to join their room, as far as the
+    /// window knows.
+    fn all_ask(&self, account: usize, targets: &[Target]) -> bool {
+        targets
+            .iter()
+            .all(|t| self.asks_to_join(account, t.room, t.user))
     }
 
     /// The rooms of the space the targets are in, those nested deeper
@@ -785,26 +745,15 @@ impl Workspace {
             })
             .collect();
         let reason = typed(&question.reason, cx);
-        let (pattern, before) = (question.pattern, question.task);
-        let unshared = question.unshared;
-        // What an earlier run did not do and this one does not try stays on
-        // the list with it.
-        let others: Vec<(Target, Answer)> = question
-            .listed
-            .iter()
-            .enumerate()
-            .filter(|(at, _)| !places.contains(at))
-            .filter_map(|(_, l)| Some((l.target.clone(), l.answer?)))
-            .collect();
         let batch = Batch {
             act: question.act,
             pairs,
-            reason: reason.clone(),
+            reason,
             pattern: question.pattern,
             yes: question.yes,
-            unshared,
+            unshared: question.unshared,
         };
-        let (mut stopper, stop) = stopper();
+        let (stopper, stop) = stopper();
         let (answers, mut come) = tokio::sync::mpsc::unbounded_channel();
         let command = Command::Moderation(if dry {
             ModerationCommand::Plan {
@@ -820,6 +769,7 @@ impl Workspace {
             }
         });
         question.run = run;
+        question.stopper = Some(stopper);
         question.stage = if dry { Stage::Checking } else { Stage::Acting };
         for at in &places {
             if let Some(listed) = question.listed.get_mut(*at) {
@@ -831,14 +781,13 @@ impl Workspace {
             .iter()
             .filter_map(|at| question.listed.get(*at).map(|l| l.target.clone()))
             .collect();
-        let mut ways = stopper.ways();
+        self.data_revision += 1;
+        cx.notify();
         let sent = self
             .accounts
             .get(account)
             .filter(|m| !m.removed)
             .is_some_and(|m| m.handle.command(command).is_ok());
-        self.data_revision += 1;
-        cx.notify();
         if !sent {
             self.acting.question = None;
             self.status = Some(StatusLine::refused("Refused: the account is not connected"));
@@ -846,68 +795,12 @@ impl Workspace {
             return;
         }
         self.acting.pending += 1;
-        let task = if dry {
-            if let Some(question) = self.acting.question.as_mut() {
-                question.stopper = Some(stopper);
-            }
-            None
-        } else {
-            let what = What::People {
-                act,
-                reason,
-                pattern,
-                unshared,
-            };
-            // What is asked about again is this task's from here on.
-            let mut left = Vec::new();
-            if let Some(before) = before {
-                left = self.people_left(before);
-                self.drop_task(before, cx);
-            }
-            let others: Vec<_> = others
-                .into_iter()
-                .filter(|(target, _)| left.contains(&(target.room, target.user)))
-                .collect();
-            let steps = targets
-                .iter()
-                .chain(others.iter().map(|(target, _)| target));
-            let steps = steps.cloned().map(About::Person).collect();
-            let task = self.begin_task(Some(account), what, steps, Some(stopper), cx);
-            for (at, (_, answer)) in others.into_iter().enumerate() {
-                let (item, why) = step_of(answer);
-                self.task_heard(task, targets.len() + at, item, why, cx);
-            }
-            if let Some(question) = self.acting.question.as_mut() {
-                question.task = Some(task);
-            }
-            Some(task)
-        };
         cx.spawn_in(window, async move |this, cx| {
             let mut told: Vec<Option<Answer>> = vec![None; targets.len()];
-            loop {
-                let next = match (&mut ways, task) {
-                    (Some(ways), Some(task)) => {
-                        with_ways(ways, come.recv(), |new| {
-                            let _updated =
-                                this.update(cx, |this, cx| this.task_ways(task, &new, cx));
-                        })
-                        .await
-                    }
-                    _ => come.recv().await,
-                };
-                let Some(first) = next else {
-                    break;
-                };
-                let mut new = vec![first];
+            while let Some((at, answer)) = come.recv().await {
+                let mut new = vec![(at, answer)];
                 while let Ok(more) = come.try_recv() {
                     new.push(more);
-                }
-                // What was reported of these came before them.
-                let mut late = Vec::new();
-                if let Some(ways) = &mut ways {
-                    while let Ok(way) = ways.try_recv() {
-                        late.push(way);
-                    }
                 }
                 for (at, answer) in &new {
                     if let Some(slot) = told.get_mut(*at) {
@@ -916,21 +809,11 @@ impl Workspace {
                 }
                 let _updated = this.update(cx, |this, cx| {
                     this.acting_answers(id, run, &places, &new);
-                    if let Some(task) = task {
-                        this.task_ways(task, &late, cx);
-                        for (at, answer) in &new {
-                            let (item, why) = step_of(*answer);
-                            this.task_heard(task, *at, item, why, cx);
-                        }
-                    }
                     cx.notify();
                 });
             }
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.acting.pending = this.acting.pending.saturating_sub(1);
-                if let Some(task) = task {
-                    this.task_gone(task, cx);
-                }
                 if !dry {
                     this.reread_members(account, &targets, &told, cx);
                 }
@@ -982,7 +865,7 @@ impl Workspace {
         let rooms: BTreeSet<u64> = targets
             .iter()
             .zip(told)
-            .filter(|(_, answer)| answer.is_some_and(was_done))
+            .filter(|(_, answer)| **answer == Some(Answer::Done))
             .map(|(target, _)| target.room.0)
             .collect();
         for room in rooms {
@@ -1004,24 +887,30 @@ impl Workspace {
             return;
         };
         question.stopper = None;
-        let task = question.task.and_then(|task| self.tasks.task(task));
-        for (at, place) in went.iter().enumerate() {
+        for listed in &mut question.listed {
             // The account stopped before it answered for this one.
-            let unsent = task.and_then(|t| t.step(at)) == Some(Item::NotSent);
-            if let Some(listed) = question.listed.get_mut(*place) {
-                listed.answer.get_or_insert(Answer::Failed(if dry {
-                    Failure::Unreadable
-                } else if unsent {
-                    Failure::Stopped
-                } else {
-                    Failure::Unclear
-                }));
-            }
+            listed.answer.get_or_insert(Answer::Failed(if dry {
+                Failure::Unreadable
+            } else {
+                Failure::Unclear
+            }));
         }
         let asks = question
             .listed
             .iter()
             .any(|l| matches!(l.answer, Some(Answer::Asks(_))));
+        // The question speaks of what each person is now, as the core judged
+        // it, and not of what the list said: somebody who has joined
+        // meanwhile would be removed, not turned down.
+        let knocks = |l: &Listed| match l.answer {
+            Some(Answer::Asks(q)) => Some(q.membership == Some(Membership::Knocked)),
+            _ => None,
+        };
+        if question.listed.iter().any(|l| knocks(l) == Some(false)) {
+            question.asking = false;
+        } else if question.listed.iter().all(|l| knocks(l) == Some(true)) {
+            question.asking = true;
+        }
         question.stage = if dry || asks {
             Stage::Asked
         } else {
@@ -1033,7 +922,7 @@ impl Workspace {
             if all.all(|l| done(&l)) {
                 let (people, rooms) =
                     totals(question.listed.iter().filter(done).map(|l| &l.target));
-                self.notice = Some(done_text(question.act, people, rooms).into());
+                self.notice = Some(done_text(question.act, question.asking, people, rooms).into());
                 self.close_acting(window, cx);
                 return;
             }
@@ -1061,30 +950,16 @@ impl Workspace {
         let done: Vec<&Target> = targets
             .iter()
             .zip(told)
-            .filter(|(_, answer)| answer.is_some_and(was_done))
+            .filter(|(_, answer)| **answer == Some(Answer::Done))
             .map(|(target, _)| target)
             .collect();
-        // What a cancel left out is not a failure of its own.
-        let unsent = Some(Answer::Failed(Failure::Stopped));
-        let unsent = told.iter().filter(|answer| **answer == unsent).count();
-        let missed = targets.len() - done.len() - unsent;
-        let unsaid = Some(Answer::Failed(Failure::ReasonNotSent));
-        let unsaid = told.iter().filter(|answer| **answer == unsaid).count();
+        let missed = targets.len() - done.len();
         let (people, rooms) = totals(done.into_iter());
-        let mut text = done_text(act, people, rooms);
-        if missed > 0 {
-            let _ok = write!(text, "; {missed} not done");
-        }
-        if unsent > 0 {
-            let _ok = write!(text, "; {unsent} not sent");
-        }
-        if unsaid > 0 {
-            let _ok = write!(text, "; the reason was not sent to {unsaid}");
-        }
-        if missed + unsent + unsaid == 0 {
+        let text = done_text(act, false, people, rooms);
+        if missed == 0 {
             self.notice = Some(text.into());
         } else {
-            self.status = Some(StatusLine::failed(text));
+            self.status = Some(StatusLine::failed(format!("{text}; {missed} not done")));
         }
     }
 
@@ -1167,8 +1042,10 @@ impl Workspace {
         let Some(question) = self.acting.question(panel) else {
             return;
         };
-        if let Some(task) = question.running() {
-            self.end_task(task, cx);
+        if question.stage == Stage::Acting {
+            if let Some(stopper) = &question.stopper {
+                stopper.stop();
+            }
         } else {
             self.close_acting(window, cx);
         }
@@ -1405,8 +1282,13 @@ mod tests {
     fn a_list_is_counted_by_people_and_by_rooms() {
         let list = [target(1, 1), target(2, 1), target(1, 2)];
         assert_eq!(totals(list.iter()), (2, 2));
-        assert_eq!(done_text(Act::Ban, 2, 2), "Banned 2 people in 2 rooms");
-        assert_eq!(done_text(Act::Remove, 1, 1), "Removed 1 person");
+        assert_eq!(
+            done_text(Act::Ban, true, 2, 2),
+            "Banned 2 people in 2 rooms"
+        );
+        assert_eq!(done_text(Act::Remove, false, 1, 1), "Removed 1 person");
+        assert_eq!(done_text(Act::Remove, true, 1, 1), "Turned down 1 person");
+        assert_eq!(done_text(Act::Invite, true, 2, 1), "Let in 2 people");
     }
 
     /// A role is called by its name only where the level is that role's own;

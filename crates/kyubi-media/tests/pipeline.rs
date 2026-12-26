@@ -21,7 +21,7 @@ use img_parts::jpeg::{Jpeg, JpegSegment};
 use img_parts::png::{Png, PngChunk};
 use img_parts::{Bytes, ImageEXIF};
 use kyubi_core::attachment::{
-    FindingKind, Inventory, MimeKey, Naming, Stem, Transform, Unstrippable, Upload, UploadDest,
+    FindingKind, Inventory, MimeKey, Stem, Transform, Unstrippable, Upload, UploadDest,
     attachment_permit, orientation_exif,
 };
 use kyubi_core::egress::NetworkPolicy;
@@ -295,7 +295,8 @@ fn a_stripped_jpeg_with_an_orientation_passes_the_permit() {
         item: 3,
         sniffed,
         caption: None,
-        naming: Naming::Neutral,
+        keep_name: false,
+        original: "IMG_0001.jpg",
     };
     let Ok(_permit) = attachment_permit(&upload, &inventory, &[], Unstrippable::Refuse) else {
         panic!("a clean re-parse gets the permit, even under refuse");

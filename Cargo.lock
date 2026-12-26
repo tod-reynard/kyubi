@@ -5233,7 +5233,6 @@ dependencies = [
  "secrecy",
  "serde",
  "serde_json",
- "sha2 0.11.1",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -11922,8 +11921,6 @@ dependencies = [
 [[package]]
 name = "wiremock"
 version = "0.6.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08db1edfb05d9b3c1542e521aea074442088292f00b5f28e435c714a98f85031"
 dependencies = [
  "assert-json-diff",
  "base64 0.22.1",
@@ -11934,7 +11931,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "log",
- "once_cell",
  "regex",
  "serde",
  "serde_json",

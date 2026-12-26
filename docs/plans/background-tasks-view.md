@@ -1,11 +1,7 @@
 # Plan: unified background tasks view
 
-Status: **superseded in part** (researched 2026-12-08). The view was
-built on 2026-12-23 after
-[D680, D681 and D682](../architecture.md#decision-records), which
-replace this plan where they differ from it; as built it is in
-[ui-and-keyboard.md](../ui-and-keyboard.md#background-tasks). What is
-left is in
+Status: **proposed** (researched 2026-12-08). No code depends on this
+plan yet. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 ## Problem and goals
