@@ -105,7 +105,7 @@ fn a_space_has_one_line_and_its_unread_message(cx: &mut TestAppContext) {
     let (handle, _) = hearing();
     let (ws, cx) = browsing(cx, handle);
     change(&ws, cx, 1, |e| {
-        e.latest = Some(wrote(LatestKind::Text, "hello"))
+        e.latest = Some(wrote(LatestKind::Text, "hello"));
     });
     let height = |cx: &mut VisualTestContext, key| {
         let row = part(&ws, cx, "row", key).expect("the row is drawn");
@@ -139,7 +139,7 @@ fn a_space_has_one_line_and_its_unread_message(cx: &mut TestAppContext) {
     assert_eq!(latest(&ws, cx), shown);
 
     change(&ws, cx, 11, |e| {
-        e.latest = Some(wrote(LatestKind::Joined, ""))
+        e.latest = Some(wrote(LatestKind::Joined, ""));
     });
     assert_eq!(latest(&ws, cx).len(), 1, "a join is no message");
     change(&ws, cx, 11, told);
