@@ -22,6 +22,11 @@
 //! points.
 use vstd::prelude::*;
 
+// Component 120, KW-1 to KW-6: what is left of a binding's condition once the
+// operating system is known.
+mod when;
+pub use when::{Settled, When, double_equals, settle};
+
 mod badges;
 mod chords;
 mod conflicts;
