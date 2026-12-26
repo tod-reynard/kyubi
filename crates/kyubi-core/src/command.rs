@@ -2650,6 +2650,41 @@ fn is_argument(arguments: Arguments, first: u8) -> (r: bool)
     }
 }
 
+/// Whether the word that starts at `at` is `*` alone, as the first person
+/// (CL-6). `count` is how many arguments stand before it.
+fn everybody(
+    arguments: Arguments,
+    text: &[u8],
+    mentions: &[Mention],
+    place: usize,
+    count: usize,
+    at: usize,
+) -> (r: bool)
+    requires
+        spec_apart(mentions@),
+        spec_passed(mentions@, place as int, at as int),
+        at < text@.len(),
+        !spec_break(text@, mentions@, at as int),
+    ensures
+        r == spec_everybody(arguments, text@, mentions@, count as int, at as int),
+{
+    let mut ahead = place;
+    proof {
+        assert(text@.len() == text.len());
+        reveal_with_fuel(spec_word_end, 3);
+        if at + 1 < text@.len() {
+            lemma_word_end(text@, mentions@, at + 2);
+        }
+    }
+    matches!(arguments, Arguments::People { .. }) && takes_more(arguments, 0) && count == 0
+        && text[at] == b'*' && !held(mentions, &mut ahead, at) && (at + 1 == text.len() || parts(
+        text,
+        mentions,
+        &mut ahead,
+        at + 1,
+    ))
+}
+
 /// Whether a command that has `count` arguments takes one more (CL-6).
 fn takes_more(arguments: Arguments, count: usize) -> (r: bool)
     ensures
@@ -2734,7 +2769,14 @@ fn word_step(
                 Some(mistake) => Step::Wrong(mistake),
             };
         }
-        if is_argument(table.arguments, text[at]) {
+        if is_argument(table.arguments, text[at]) || everybody(
+            table.arguments,
+            text,
+            mentions,
+            place,
+            state.args.len(),
+            at,
+        ) {
             let word = word_span(text, mentions, &mut place, at);
             if !takes_more(table.arguments, state.args.len()) {
                 return Step::Wrong(Mistake { kind: MistakeKind::TooMany, span: word });
@@ -3681,7 +3723,8 @@ pub fn target(word: &str) -> (r: Target)
         r is Bare ==> !user_id_acceptable(encode_utf8(word@)),
 {
     let bytes = word.as_bytes();
-    if !bytes.is_empty() && bytes[0] == b'@' && holds_star(bytes) {
+    if !bytes.is_empty() && bytes[0] == b'@' && holds_star(bytes) || bytes.len() == 1 && bytes[0]
+        == b'*' {
         Target::Pattern
     } else if UserId::parse(word).is_ok() {
         Target::User

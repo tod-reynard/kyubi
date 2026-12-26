@@ -34036,9 +34036,9 @@ that names a flag with white space that parts no words, and the lemma
 was amended the same day to leave such tables out. CL-22 was amended and
 proved again on 2026-12-26 for [D466](architecture.md#decision-records),
 which takes a pattern that names everybody, and once more the same day
-after an audit: `*` is an argument as the first person (CL-6), and only
-`*` itself is such a pattern (ledger entry "`*` as the first person, and
-the list of a deletion").
+after an audit, proved again too: `*` is an argument as the first person
+(CL-6), and only `*` itself is such a pattern (ledger entry "`*` as the
+first person, and the list of a deletion").
 
 *Sketch (as frozen):*
 
@@ -40656,10 +40656,10 @@ on is [component 138](#138-background-tasks)'s.
 many messages, not verified"). Proved the same day, DL-1 to DL-9, with
 no assumption and no change to the spec (ledger entry "Deleting many
 messages, verified"). Amended the same day after its audit (D89): DL-3,
-DL-4 and DL-7 changed and DL-10 is new (ledger entry "`*` as the first
-person, and the list of a deletion"). Its mutants have not run (D84) and
-its property test is not written (D77). It decides what is deleted for
-good, so it is on the
+DL-4 and DL-7 changed and DL-10 is new, all proved again (ledger entry
+"`*` as the first person, and the list of a deletion"). Its mutants have
+not run (D84) and its property test is not written (D77). It decides
+what is deleted for good, so it is on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
 *Sketch (as frozen; each function also has the clauses below):*

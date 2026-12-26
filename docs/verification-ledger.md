@@ -67468,7 +67468,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   only be no span or add to it. `number_at` reads the digits for
   `--past` and `--last` alike.
 
-### 2026-12-26, `*` as the first person, and the list of a deletion, not verified
+### 2026-12-26, `*` as the first person, and the list of a deletion, verified
 
 - **Component and properties**: amendments of two components proved the
   same day, after the audit of their specs (D89). CL-6, CL-7, CL-13,
@@ -67477,10 +67477,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   for [D466](architecture.md#decision-records). DL-3, DL-4 and DL-7 of
   [176. Deleting many messages](verification.md#176-deleting-many-messages),
   and DL-10, which is new (`listed`), for
-  [D467 and D468](architecture.md#decision-records). Specified and
-  frozen, every lemma proved. Not proved: `word_step`, `target`,
-  `range`, `look` and `delete_step`, whose bodies still do what they did
-  before, and `listed`, a stub.
+  [D467 and D468](architecture.md#decision-records). Specified, frozen
+  and proved.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -67490,17 +67488,27 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
   subagent of the session that writes the shell (Claude Code harness, a
   cloud container, Verus run there), at a reasoning-effort setting of 8.
-  No body is written yet. No switch of model; no subagent was started.
+  The bodies and their proofs are its own as well, since each is a line
+  or two and `listed` two loops: no verus-prover worked on them. No
+  switch of model; no subagent was started.
 
-- **Size**: see the diff of the commit; no body changed but by what the
-  new types ask for.
+- **Size**: in `sweep.rs` and `command.rs` with its modules, 800 lines
+  added and 150 taken out, comments included. New are `listed` with
+  `takes_key`, `everybody`, three lemmas in values, `lemma_places` and
+  `lemma_listed`; `all_stars` is gone.
 
 - **Effort**: one session. The frozen spec, `sweep`, `command` and nine
   of `command`'s modules in one focused run: 402 verified and 6 errors,
   the six bodies named here. One run before it also ran out of resources
   in `lemma_one_pair`, which had held until then and holds under every
   seed in a harness; it no longer unfolds the units and the numbers, and
-  takes 1.2 million rlimit units under each of four seeds.
+  takes 1.2 million rlimit units under each of four seeds. As proved:
+  415 verified, 0 errors, in about 3 min. With each of eight solver
+  seeds `sweep` held in a harness. Failed runs on the way: two of
+  `sweep`, for a slice's length and for what a place in the list says of
+  what was found; one of `command`, for the end of a word of one byte
+  (`everybody`). The lemmas of CL-14 went through as amended. The whole
+  crate was not run.
 
 - **Exec bugs a failed proof exposed**: none by a proof. The audit found
   one that every proof had passed: see *Spec review*.
@@ -67519,15 +67527,26 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and `lemma_dl8_what_a_permit_stands_for`. DL-10: the literal clauses
   of `listed` and `lemma_dl10_a_list_in_values`.
 
-- **Mutants**: the old bodies are the first of them, and each fails its
-  amended contract. Planned besides: for CL-6, `*` is an argument behind
-  somebody too, `**` is one, and one that a mention holds is one; for
-  DL-3, a span exactly as long as the clock is refused; for DL-4, an old
-  edit goes alone, or starts the count of 200 anew; for DL-7, the place
-  right behind the list is agreed to; for DL-10, an edit goes whatever
-  became of its message, edits go first, an edit of an edit goes, and an
-  edit found before its message is lost; and the slip that an edit's own
-  key is compared.
+- **Mutants**: run by the specifier on `sweep` in a copy outside the
+  repository, the misreadings in the body and the specification function
+  together but where the body is left out below; all refused. DL-3: a
+  longer span reaches back to 0, as before; one exactly as long as the
+  clock is refused (each by `range` and `lemma_dl3_ranges_in_values`).
+  DL-4: an old edit is left, as before; one goes alone (each by `look`,
+  `lemma_dl5_what_a_run_takes` and two lemmas in values). DL-6: an old
+  edit starts the count of 200 anew (`lemma_state_of_a_run`, on which
+  `lemma_dl6_when_a_run_is_over` stands). DL-7: the place right behind
+  the list is agreed to; any agreement does, as before (each by
+  `delete_step` and the lemmas of DL-7 and DL-8). DL-10: an edit goes
+  whatever became of its message (`listed`,
+  `lemma_dl10_a_list_in_values`); and, in the specification function
+  alone, edits go first, an edit of an edit that goes alone goes, and an
+  edit found before its message is lost (the same two). *Slips*: an
+  edit's own key is compared, and the first event found is passed over
+  (`listed`). For CL-6 the bodies from before this amendment failed the
+  frozen contracts of `word_step` and `target`; planned and not run: `*`
+  is an argument behind somebody too; `**` is one; one that a mention
+  holds is one.
 
 - **Second check**: missing for both, as the two rows of
   [Property tests in the shell](verification.md#property-tests-in-the-shell)
