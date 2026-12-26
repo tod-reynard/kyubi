@@ -66411,7 +66411,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `spec_covers`. `lemma_mr7_the_page_of_the_design` unfolds twelve
   pairs; row by row should do.
 
-### 2026-12-26, Several rooms at once, revised after the audit, not verified
+### 2026-12-26, Several rooms at once, revised after the audit, verified
 
 - **Component and properties**:
   [175. Several rooms at once](verification.md#175-several-rooms-at-once),
@@ -66420,7 +66420,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   MR-5 and MR-7 to MR-11 are changed, MR-13 to MR-15 are new, and MR-1
   to MR-4, MR-6 and MR-12 say what they said. Frozen again, with stub
   bodies, in the commit "Freeze the revised spec of changing several
-  rooms together (component 175)"; not proved.
+  rooms together (component 175)", and after the second and the third
+  audit in the two commits after it. MR-1 to MR-15 are proved since the
+  same day against the last of these, `3533713a`, with no clause, no
+  specification function and no statement of a lemma changed.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -66432,12 +66435,19 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the first version's (Claude Code harness, cloud container), at a
   reasoning-effort setting of 8. No switch of model; no subagent was
   started. The audit before it, `claude-fable-5-2`, as the
-  verus-auditor: see *Spec review*.
+  verus-auditor: see *Spec review*. The proof, `claude-opus-5-6`, as the
+  verus-prover, a third subagent of that session at the same setting. No
+  spec went back to the specifier.
 
 - **Size**: `several_rooms.rs` 2,985 lines, 2,115 without blank and
   comment lines: the specification functions, 26 lemmas and 29 exec
   functions. 17 of these are stubs; the others hand out what they hold
-  or call one that is. In `fmt.rs` 240 lines of `Debug`.
+  or call one that is. In `fmt.rs` 240 lines of `Debug`. The proof
+  brought `several_rooms.rs` from 2,192 lines without blank and comment
+  lines to 6,794, with 27 private exec functions, 94 private lemmas and
+  35 private specification functions. In `moderation.rs`, `same_join`
+  and `same_history` are now `pub(crate)`, so that they are used here
+  and not written twice.
 
 - **Effort**: one session. Verus ran on CI alone (`check-verus`
   51945584343, on the draft `9fba1af4`), on the whole crate with
@@ -66452,6 +66462,40 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and the API scan passed here and on CI. The frozen text differs from
   the draft only in one comment and in its layout, which is verusfmt's,
   taken from CI's format check.
+
+  The proof took one session, with Verus on CI alone (`on-ci.yml`, the
+  module by itself, 2 to 5 minutes a run with the wait). Everything was
+  written before the first run. The runs that failed, by cause:
+
+  - No trigger found, 51957610879: a quantifier over a place had it only
+    inside `allowed.contains((k + 1) as u64)`. It is over the room now.
+    Nothing was verified in that run.
+  - Missing hints, 51957920921, 208 verified and 3 errors:
+    `lemma_first_stop_push` needed the first stop of the lines without
+    the first named, `put` the facts from before its loop in the
+    invariant, and `lemma_mr13_in_values` is the next item.
+  - The order of the six changes in `lemma_mr13_in_values`, runs
+    51958270534, 51958584789 and 51958914603, 210, 210 and 211 verified
+    and 1 error each. The steps of a walk over the changes, stated for
+    every room and rank at once, did not give the list, though
+    `lemma_mr8_the_page_of_the_design_by_room` goes through with them;
+    more assertions and a lemma of its own did not help, and why is not
+    known. `lemma_ranked_places`, which gives the changes of one rank
+    from the list of their places, did (51959764471, 213 verified and 0
+    errors). Two runs between them failed on a name used twice.
+  - Clippy, once the proofs held (51960192761): two functions that take
+    `&mut Vec` and need a slice or one element of it, a `proof` block at
+    the end of a unit function or branch three times, a ghost field
+    read by its underscored name, and a number made from a `bool` by an
+    `if`. With these changed, 51960488499 has 214 verified and 0 errors,
+    and clippy and rustdoc pass (51960498004).
+
+  The module takes 33 million rlimit units in all, some 12 s of the
+  solver on CI's runner. The most one function takes is 4.5 million of
+  30, `lemma_mr9_in_values`. It verifies with four other seeds of the
+  solver too (51960906378). These runs are of the module alone; the gate
+  over the whole crate with `--no-cheating` runs on the push of the
+  commit that brings the proof.
 
 - **What changed**, and why:
   - `Change` is gone, and with it a check of one line at a time.
@@ -66481,7 +66525,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - The permits are lent by `EditWrite` and `LevelsWrite` and no longer
     given back.
 
-- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Exec bugs a failed proof exposed**: none.
 
 - **Second statements**: MR-1 to MR-4 and MR-6 as in the first entry.
   MR-5: `spec_judged`, `lemma_mr5_leaving_out_takes_one_change_away`,
@@ -66509,25 +66553,25 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_mr15_a_space_gets_nothing_that_only_rooms_have` and
   `lemma_mr15_in_values`.
 
-- **Mutants**: planned for the independent mutation pass (D84); none
-  run. (1) to (16), (20), (23) to (26) and (28) of the first entry
-  stand. Changed, applied to the specification function and the body
-  together: (17) to (19), MR-9, are of `check`'s clauses over
-  `spec_in_the_way`, and the example; (21) and (22), MR-11, of the
-  revised lemmas and example. Slips, the body alone: (27) stands, for
-  `check`; (29), the number at a place compared with the level before
-  the edit, stands beside (45); (30) is withdrawn, since a `Clear`
-  cannot have two lines of one setting. New misreadings, applied to
-  both: (31) MR-9, only the line that is another one stays out and the
-  room's others go: the clause of `check` on `Stop`, and the example;
-  (32) MR-9, only the lines of the next request are looked at, not those
-  after it: the same; (33) MR-9, a value that is the new one already
-  stops the room: the clauses on `done` and `Over`, and the example;
-  (34) MR-9, once the room is stopped, a line that is done is told as
-  not made: the clause on `done`, `lemma_mr9_every_line_is_told_once`
-  and the example; (35) MR-13, power levels go in the order of the page,
-  before the others: `spec_in_order`, the design's page by room, and the
-  example; (36) MR-13, one request for each level: `spec_one_request`,
+- **Mutants**: planned, not run by the prover (D84). (1) to (16), (20),
+  (23) to (26) and (28) of the first entry stand. Changed, applied to
+  the specification function and the body together: (17) to (19), MR-9,
+  are of `check`'s clauses over `spec_in_the_way`, and the example; (21)
+  and (22), MR-11, of the revised lemmas and example. Slips, the body
+  alone: (27) stands, for `check`; (29), the number at a place compared
+  with the level before the edit, stands beside (45); (30) is withdrawn,
+  since a `Clear` cannot have two lines of one setting. New misreadings,
+  applied to both: (31) MR-9, only the line that is another one stays
+  out and the room's others go: the clause of `check` on `Stop`, and the
+  example; (32) MR-9, only the lines of the next request are looked at,
+  not those after it: the same; (33) MR-9, a value that is the new one
+  already stops the room: the clauses on `done` and `Over`, and the
+  example; (34) MR-9, once the room is stopped, a line that is done is
+  told as not made: the clause on `done`,
+  `lemma_mr9_every_line_is_told_once` and the example; (35) MR-13, power
+  levels go in the order of the page, before the others:
+  `spec_in_order`, the design's page by room, and the example; (36)
+  MR-13, one request for each level: `spec_one_request`,
   `lemma_mr13_power_levels_go_once_and_last`, and the example; (37)
   MR-13, `over` leaves the lines that went out: the last clause of
   `Clear::over`; (38) MR-11, the levels a permit was judged from do not
@@ -66646,8 +66690,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: the bodies and the lemmas, the verus-prover's;
-  what section 175 lists under *Not here* and *Not proved*.
+- **Left unverified**: what section 175 lists under *Not here* and
+  *Not proved*.
 
 - **Notes**: for the prover. What the first entry says of the walks
   holds. `Plan` keeps the changes by room, so `plan` can make each
@@ -66656,4 +66700,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   number in the line, while `spec_standing` asks the rule: that the two
   agree follows from the list (`lemma_mr8_what_a_change_stands_for`). It
   also needs that a line in the list has different old and new values.
-  `own_write`'s second clause needs that a listed value can be set.
+  `own_write`'s second clause needs that a listed value can be set. From
+  the proof: one walk, `spec_where`, gives the places of the rooms that
+  something holds of, and each of the frozen walks over rooms is tied to
+  it once, so that counting, order and "each once" are proved once.
+  Another, `spec_sources`, gives the room and the line of the page that
+  each pair comes from. The bodies: `plan` puts each change to its room
+  as it makes the pair, so the groups take no search. What grows faster
+  than the page is the search for a room's first place, which compares
+  each room with those before it, and in `state_of` the search of the
+  groups for each room's value; and `allowed` and `left_out` are
+  searched for each pair. Not measured.

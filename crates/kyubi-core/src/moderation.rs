@@ -1081,7 +1081,7 @@ impl View for EditStep {
 }
 
 /// Whether two join rules are the same.
-fn same_join(one: JoinRule, other: JoinRule) -> (same: bool)
+pub(crate) fn same_join(one: JoinRule, other: JoinRule) -> (same: bool)
     ensures
         same == (one == other),
 {
@@ -1098,7 +1098,7 @@ fn same_join(one: JoinRule, other: JoinRule) -> (same: bool)
 }
 
 /// Whether two history settings are the same.
-fn same_history(one: History, other: History) -> (same: bool)
+pub(crate) fn same_history(one: History, other: History) -> (same: bool)
     ensures
         same == (one == other),
 {
