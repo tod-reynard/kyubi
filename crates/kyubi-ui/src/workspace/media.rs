@@ -651,12 +651,20 @@ async fn save(
         let _closed = this.update(cx, |this, _| this.media.folder = folder);
     }
     Some(match written {
-        Ok(InternetMark::Set | InternetMark::Unknown) => "File saved".into(),
-        Ok(InternetMark::Refused) => {
-            "File saved, but the disk could not mark it as coming from the internet".into()
-        }
+        Ok(mark) => saved(mark),
         Err(why) => not_saved(&why),
     })
+}
+
+/// What is said of a file that was saved. That it carries no mark of a file
+/// from the internet is said only where it could have carried one (D304).
+fn saved(mark: InternetMark) -> StatusLine {
+    match mark {
+        InternetMark::Set | InternetMark::NoRoom | InternetMark::Unknown => "File saved".into(),
+        InternetMark::Refused(_) => {
+            "File saved, but the system could not mark it as coming from the internet".into()
+        }
+    }
 }
 
 /// What is said of a file that was not saved.
@@ -682,7 +690,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileKind, RowFile, Step, card_words, for_macos};
+    use super::{FileKind, InternetMark, RowFile, Step, card_words, for_macos, saved};
     use kyubi_core::text_file::TextClaim;
     use kyubi_matrix::account::downloads::FileKey;
 
@@ -705,6 +713,21 @@ mod tests {
             assert_eq!(for_macos(name), offered);
             assert!(!shortened(offered), "{offered}");
         }
+    }
+
+    /// Only a mark that could have been set and was not is worth a word
+    /// (D304).
+    #[test]
+    fn a_disk_with_no_room_for_the_mark_is_not_warned_of() {
+        for mark in [
+            InternetMark::Set,
+            InternetMark::NoRoom,
+            InternetMark::Unknown,
+        ] {
+            assert_eq!(saved(mark).text().as_ref(), "File saved");
+        }
+        let refused = saved(InternetMark::Refused(Some(5)));
+        assert!(refused.text().contains("could not mark it"));
     }
 
     #[test]

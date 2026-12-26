@@ -451,7 +451,8 @@ impl Workspace {
     /// (BA-3). How far a message to several rooms is counts as something to
     /// say: the button that stops it is there.
     pub(super) fn render_status_bar(&self, cx: &App) -> Option<AnyElement> {
-        let message = self.message();
+        // The media viewer lies over the bar and shows the message itself.
+        let message = self.message().filter(|_| self.viewer.is_none());
         let broadcast = self.render_broadcast_status();
         if !bar_drawn(
             self.status_bar.shown,
@@ -680,6 +681,11 @@ impl Workspace {
         .max_w_full()
         .child(place)
         .into_any_element()
+    }
+
+    /// The bar's message for the media viewer, which covers the bar.
+    pub(super) fn viewer_message(&self) -> Option<AnyElement> {
+        self.message().map(|message| self.status_message(message))
     }
 
     /// What the last action said. A click dismisses it; one too long for
