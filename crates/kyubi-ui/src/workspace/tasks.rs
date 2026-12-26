@@ -49,6 +49,8 @@ use kyubi_matrix::reason::Reason;
 
 use super::acting::{Target, counted};
 use super::command_line::sentence;
+use super::deleting::{self, Message};
+use super::labels::moment;
 use super::room_commands::{self, Which};
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
@@ -245,6 +247,9 @@ pub(super) enum What {
         /// The reason that was given for a join or a leave.
         reason: Option<Reason>,
     },
+    /// It acts on messages. `events` says that types of events were named,
+    /// which may be of anything.
+    Messages { act: MessagesAct, events: bool },
     /// It saves settings of this room, and of the rooms of its space.
     Settings(RoomKey),
     /// It sends a message, or a file, to several rooms.
@@ -255,11 +260,18 @@ pub(super) enum What {
     Images(RoomKey),
 }
 
+/// What is done to messages.
+pub(super) enum MessagesAct {
+    /// They are deleted, for the reason that was given.
+    Delete { reason: Option<Reason> },
+}
+
 impl What {
     const fn kind(&self) -> Kind {
         match self {
             Self::People { .. } => Kind::People,
             Self::Rooms { .. } => Kind::Rooms,
+            Self::Messages { .. } => Kind::Messages,
             Self::Settings(_) => Kind::Settings,
             Self::Broadcast { .. } => Kind::Broadcast,
             Self::Save { .. } => Kind::Save,
@@ -273,6 +285,7 @@ const fn kind_name(kind: Kind) -> &'static str {
     match kind {
         Kind::People => "people",
         Kind::Rooms => "rooms",
+        Kind::Messages => "messages",
         Kind::Settings => "settings",
         Kind::Broadcast => "broadcast",
         Kind::Save => "save",
@@ -298,6 +311,8 @@ const fn phase_name(phase: Phase) -> &'static str {
 pub(super) enum About {
     /// Someone in a room.
     Person(Target),
+    /// A message.
+    Message(Message),
     /// A room.
     Room(Which),
     /// A setting, of this room.
@@ -857,7 +872,8 @@ pub struct TaskSnap {
     /// Its account's position, from 1; none for a message that goes through
     /// several.
     pub account: Option<usize>,
-    /// `people`, `rooms`, `settings`, `broadcast`, `save` or `images`.
+    /// `people`, `rooms`, `messages`, `settings`, `broadcast`, `save` or
+    /// `images`.
     pub kind: &'static str,
     /// `running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,
     /// `cancelled` or `cut_off`.
@@ -1150,6 +1166,7 @@ impl Workspace {
         self.room_commands
             .task(panel)
             .or_else(|| self.acting.question(panel)?.running())
+            .or_else(|| self.deleting.question(panel)?.running())
             .or_else(|| self.manage.task(panel))
     }
 
@@ -1262,7 +1279,11 @@ impl Workspace {
         match task.what {
             What::Broadcast { .. } => self.end_broadcast(id, cx),
             What::Save { .. } => self.give_up_save(id, cx),
-            What::People { .. } | What::Rooms { .. } | What::Settings(_) | What::Images(_) => {}
+            What::People { .. }
+            | What::Rooms { .. }
+            | What::Messages { .. }
+            | What::Settings(_)
+            | What::Images(_) => {}
         }
         self.task_moved(id, cx);
     }
@@ -1363,6 +1384,29 @@ impl Workspace {
                 };
                 self.ask_about_the_rest(id, account, act, rooms, window, cx);
             }
+            What::Messages {
+                act: MessagesAct::Delete { reason },
+                ..
+            } => {
+                let messages = left
+                    .filter_map(|step| match &step.about {
+                        About::Message(message) => Some(message.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                let Some(account) = task.account else {
+                    return;
+                };
+                let wanted = deleting::Wanted {
+                    account,
+                    of: deleting::Of::Listed(messages),
+                    reason: reason.as_ref().map_or("", Reason::text).to_owned(),
+                    yes: false,
+                    dry: false,
+                    typed: None,
+                };
+                self.delete_the_rest(id, wanted, window, cx);
+            }
             What::Settings(room) => {
                 // Its fields still hold what was not saved, where the view
                 // stayed open.
@@ -1417,6 +1461,7 @@ impl Workspace {
         }
         self.status = None;
         self.leave_acting(panel, window, cx);
+        self.leave_deleting(panel, window, cx);
         self.leave_rooms_question(panel, window, cx);
         self.notice = Some("It goes on in the background tasks".into());
         cx.notify();
@@ -1501,6 +1546,7 @@ impl Workspace {
                 (task.account?, *room)
             }
             (_, About::Person(target)) => (task.account?, target.room),
+            (_, About::Message(message)) => (task.account?, message.by.room),
             (_, About::Sent { account, room, .. }) => (*account, *room),
             (_, About::Room(Which::Link { .. }) | About::Kept(_) | About::Unnamed) => return None,
         };
@@ -1548,6 +1594,30 @@ impl Workspace {
                     room_commands::Act::Topic(_) => format!("Change the topic of {rooms}"),
                     room_commands::Act::Name(_) => format!("Rename {rooms}"),
                 }
+            }
+            What::Messages {
+                act: MessagesAct::Delete { .. },
+                events,
+            } => {
+                let messages = || {
+                    task.steps.iter().filter_map(|step| match &step.about {
+                        About::Message(message) => Some(message),
+                        _ => None,
+                    })
+                };
+                let edits = messages().filter(|message| message.edit).count();
+                let amount = deleting::Amount {
+                    messages: steps - edits,
+                    edits,
+                };
+                let rooms: BTreeSet<_> = messages().map(|m| m.by.room.0).collect();
+                let place = match messages().next() {
+                    Some(first) if rooms.len() == 1 => {
+                        self.task_room_name(task.account, first.by.room)
+                    }
+                    _ => counted(rooms.len(), "room", "rooms"),
+                };
+                format!("Delete {} in {place}", amount.words(*events))
             }
             What::Settings(room) => format!(
                 "Save {} of {}",
@@ -1613,6 +1683,28 @@ impl Workspace {
                     label: with_room(name.unwrap_or("Someone without a name")),
                     drawn: name.map(with_room).or_else(|| room.clone()),
                     id: target.id.clone(),
+                }
+            }
+            Some(About::Message(message)) => {
+                let name = message.by.name.as_deref();
+                let mut when =
+                    moment(message.at_ms).map_or_else(String::new, |at| format!(", {at}"));
+                if message.edit {
+                    when.push_str(", an edit");
+                }
+                let rooms = task.steps.iter().filter_map(|step| match &step.about {
+                    About::Message(message) => Some(message.by.room),
+                    _ => None,
+                });
+                if several(rooms) {
+                    let room = self.task_room_name(task.account, message.by.room);
+                    let _ok = write!(when, ", in {room}");
+                }
+                let label = format!("{}{when}", name.unwrap_or("Someone without a name"));
+                StepName {
+                    drawn: Some(label.clone()),
+                    label,
+                    id: message.by.id.clone(),
                 }
             }
             Some(About::Kept(kept)) => match (&kept.user, &kept.name) {

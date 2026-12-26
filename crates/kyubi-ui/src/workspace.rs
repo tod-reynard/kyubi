@@ -84,6 +84,11 @@ mod acting;
 mod acting_view;
 mod add_account;
 mod add_account_view;
+mod delete_command;
+mod deleting;
+mod deleting_view;
+mod own_member;
+mod whois;
 pub use add_account::AddSnap;
 #[cfg(test)]
 mod add_account_tests;
@@ -165,6 +170,8 @@ mod knocking_view;
 mod membership;
 pub use acting::ActingSnap;
 pub use acting::actions as acting_actions;
+pub use deleting::actions as deleting_actions;
+pub use deleting::{DeletedSnap, DeletingSnap};
 pub use knocking::KnockSnap;
 pub use knocking::actions as knocking_actions;
 pub use membership::actions as membership_actions;
@@ -316,6 +323,7 @@ mod start;
 mod status;
 pub(crate) mod status_bar;
 mod stickers;
+mod sums;
 pub(crate) mod switcher;
 #[cfg(test)]
 mod taskbar_tests;
@@ -655,6 +663,8 @@ pub struct Workspace {
     drafts: drafts::DraftsUi,
     /// The composers' completion menu (D410).
     completion: completion::CompletionUi,
+    /// `/calculate` and `/convert`.
+    sums: sums::Sums,
     vim: vim::VimUi,
     /// The question before rooms are joined or left, and what `/msg`
     /// carries to a chat (`room_commands.rs`).
@@ -775,6 +785,8 @@ pub struct Workspace {
     /// The question before people are removed, banned or given another
     /// role (`acting.rs`).
     acting: acting::ActingUi,
+    /// The question before several messages are deleted (`deleting.rs`).
+    deleting: deleting::DeletingUi,
     /// The question before a request to join, and what became of the
     /// accounts' own requests (`knocking.rs`).
     knocking: knocking::KnockUi,
@@ -994,6 +1006,7 @@ impl Workspace {
             composer_marks: composer_marks::ComposerMarks::default(),
             drafts: drafts::DraftsUi::default(),
             completion: completion::CompletionUi::default(),
+            sums: sums::Sums::default(),
             vim: vim::VimUi::default(),
             room_commands: room_commands::RoomCommandsUi::default(),
             people_commands: people_commands::PeopleCommandsUi::default(),
@@ -1047,6 +1060,7 @@ impl Workspace {
             membership: membership::MembershipUi::default(),
             put_out: put_out::PutOutUi::default(),
             acting: acting::ActingUi::default(),
+            deleting: deleting::DeletingUi::default(),
             knocking: knocking::KnockUi::default(),
             requests: requests::RequestsUi::default(),
             poll_dialogs: poll_dialog::PollDialogs::default(),
@@ -1409,6 +1423,7 @@ impl Workspace {
             + self.room_commands.pending()
             + self.people_commands.pending()
             + self.acting.pending()
+            + self.deleting.pending()
             + self.knocking.pending()
             + self.manage.pending()
             + self.manager.pending
@@ -2338,6 +2353,7 @@ impl Workspace {
         self.keep_membership(&live, cx);
         self.room_commands.keep(&live);
         self.acting.keep(&live);
+        self.deleting.keep(&live);
         self.knocking.keep(&live);
         self.file_facts.keep(&live);
         self.keep_poll_dialogs(&live);
@@ -2527,6 +2543,7 @@ impl Workspace {
         all.extend(self.membership.panel_keys());
         all.extend(self.room_commands.panel_keys());
         all.extend(self.acting.panel_keys());
+        all.extend(self.deleting.panel_keys());
         all.extend(self.knocking.panel_keys());
         all.extend(self.manage.panel_keys());
         all.extend(self.poll_dialogs.panel_keys());
@@ -2591,6 +2608,7 @@ impl Workspace {
             || self.membership.question(panel).is_some()
             || self.room_commands.asks(panel)
             || self.acting.question(panel).is_some()
+            || self.deleting.question(panel).is_some()
             || self.knocking.question(panel).is_some()
     }
 
@@ -2923,6 +2941,7 @@ impl Workspace {
             viewer: self.viewer_snap(cx),
             theme_fonts: self.theme_fonts_snap(),
             acting: self.acting_snap(cx),
+            deleting: self.deleting_snap(cx),
             knock: self.knock_snap(cx),
             requests: self.requests_snap(),
             notifications: {
@@ -3421,6 +3440,7 @@ impl Workspace {
                 _ if self.membership.question(panel.raw()).is_some() => "LeavingRoom",
                 _ if self.room_commands.asks(panel.raw()) => "RoomsQuestion",
                 _ if self.acting.question(panel.raw()).is_some() => "Acting",
+                _ if self.deleting.question(panel.raw()).is_some() => "DeletingMessages",
                 _ if self.knocking.question(panel.raw()).is_some() => "KnockQuestion",
                 PanelKind::Timeline(account, room) if self.request_ended(account, room) => {
                     "Invitation request_ended"
@@ -3802,7 +3822,9 @@ impl Workspace {
             // A timeline draws the question over its composer.
             let acting = match kind {
                 PanelKind::Timeline(..) => None,
-                _ => self.render_acting(panel.raw(), view, cx),
+                _ => self
+                    .render_acting(panel.raw(), view, cx)
+                    .or_else(|| self.render_deleting(panel.raw(), view, cx)),
             };
             let knock = match kind {
                 PanelKind::Timeline(..) => None,
@@ -5678,6 +5700,7 @@ impl Render for Workspace {
             .map(|d| room_commands::on_actions(d, cx))
             .map(|d| reason_field::on_actions(d, cx))
             .map(|d| acting::on_actions(d, cx))
+            .map(|d| deleting::on_actions(d, cx))
             .map(|d| knocking::on_actions(d, cx))
             .map(|d| manage::on_actions(d, cx))
             .map(|d| members::on_acts(d, cx))

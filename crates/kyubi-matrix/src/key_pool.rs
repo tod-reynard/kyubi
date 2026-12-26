@@ -1861,6 +1861,25 @@ pub(crate) async fn read_quoted(
     room.decrypt_event(raw, None).await.ok()
 }
 
+/// The type of an encrypted event that the account's own search for messages
+/// to delete read (D467), decrypted in its own client with the keys it
+/// holds. No other account has a part in it, so it takes no permit. `None`
+/// where it cannot be decrypted.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "an account's own fetched message in its own client, as read_quoted (D467)"
+)]
+pub(crate) async fn read_type(
+    room: &matrix_sdk::Room,
+    raw: &Raw<OriginalSyncRoomEncryptedEvent>,
+) -> Option<String> {
+    let event = room.decrypt_event(raw, None).await.ok()?;
+    if event.kind.is_utd() {
+        return None;
+    }
+    event.raw().get_field::<String>("type").ok().flatten()
+}
+
 /// Asks for one waiting row, of every candidate or only `only`, as the
 /// core's `RowAsk` says (KS-37): it begins from facts built now, and before
 /// each account `RowAsk::next`, given what the row holds then, names the

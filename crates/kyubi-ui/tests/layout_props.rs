@@ -51,6 +51,8 @@ mod row_readers;
 mod settings_search;
 #[path = "core/space_order.rs"]
 mod space_order;
+#[path = "core/sums.rs"]
+mod sums;
 #[path = "core/text_file.rs"]
 mod text_file;
 #[path = "layout/thread_places.rs"]

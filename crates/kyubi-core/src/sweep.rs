@@ -786,8 +786,8 @@ pub fn range(past: Option<&str>, last: Option<&str>, all: bool, now_ms: u64) -> 
     }
     let since = match past {
         Some(text) => match span_ms(text) {
-            Some(ms) => Some(now_ms.saturating_sub(ms)),
-            None => return Err(RangeProblem::BadPast),
+            Some(ms) if ms <= now_ms => Some(now_ms - ms),
+            _ => return Err(RangeProblem::BadPast),
         },
         None => None,
     };
@@ -902,11 +902,15 @@ impl Sweep {
             Some(wanted) => wanted,
             None => !matches!(fact.sort, Sort::Other),
         };
-        let look = if !fact.named || fact.state || fact.deleted || older || !wanted {
+        let look = if !fact.named || fact.state || fact.deleted || !wanted {
             Look::Skip
         } else if !matches!(fact.sort, Sort::Edit) {
-            Look::Take
-        } else if self.range.last.is_none() {
+            if older {
+                Look::Skip
+            } else {
+                Look::Take
+            }
+        } else if self.range.last.is_none() && !older {
             Look::Alone
         } else {
             Look::WithItsMessage
@@ -981,7 +985,97 @@ pub fn listed(found: &[Found]) -> (list: Vec<usize>)
                 one && !other || one == other && list@[i] < list@[j]
             },
 {
-    Vec::new()
+    let mut list = Vec::new();
+    let mut i: usize = 0;
+    while i < found.len()
+        invariant
+            i <= found@.len(),
+            list@ == spec_places(found@, i as int, true),
+        decreases found@.len() - i,
+    {
+        if matches!(found[i].look, Look::Take) {
+            list.push(i);
+        }
+        i += 1;
+    }
+    let messages = list.len();
+    let ghost taken = list@;
+    i = 0;
+    while i < found.len()
+        invariant
+            i <= found@.len(),
+            messages == taken.len(),
+            taken == spec_places(found@, found@.len() as int, true),
+            list@ == taken + spec_places(found@, i as int, false),
+        decreases found@.len() - i,
+    {
+        let goes = match (found[i].look, found[i].of) {
+            (Look::Alone, _) => true,
+            (Look::WithItsMessage, Some(key)) => {
+                proof {
+                    assert(list@.take(messages as int) =~= taken);
+                }
+                takes_key(found, list.as_slice(), messages, key)
+            },
+            _ => false,
+        };
+        if goes {
+            list.push(i);
+        }
+        i += 1;
+    }
+    proof {
+        lemma_listed(found@);
+    }
+    list
+}
+
+/// Whether the message with this key is among those taken, whose places are the
+/// first `messages` of the list (DL-10).
+fn takes_key(found: &[Found], list: &[usize], messages: usize, key: u64) -> (r: bool)
+    requires
+        messages <= list@.len(),
+        list@.take(messages as int) == spec_places(found@, found@.len() as int, true),
+    ensures
+        r == spec_takes_key(found@, key),
+{
+    let ghost taken = list@.take(messages as int);
+    proof {
+        assert(found@.len() == found.len());
+        lemma_places(found@, found@.len() as int, true);
+        assert forall|j: int| 0 <= j < taken.len() implies found@[(
+        #[trigger] taken[j]) as int].look is Take by {
+            assert(taken.contains(taken[j]));
+        }
+    }
+    let mut i: usize = 0;
+    while i < messages
+        invariant
+            i <= messages <= list@.len(),
+            taken == list@.take(messages as int),
+            forall|j: int|
+                0 <= j < taken.len() ==> (#[trigger] taken[j]) < found@.len()
+                    && found@[taken[j] as int].look is Take,
+            forall|j: int| 0 <= j < i ==> found@[(#[trigger] taken[j]) as int].key != key,
+        decreases messages - i,
+    {
+        proof {
+            assert(taken[i as int] == list@[i as int]);
+        }
+        if found[list[i]].key == key {
+            return true;
+        }
+        i += 1;
+    }
+    proof {
+        if spec_takes_key(found@, key) {
+            let at = choose|i: int|
+                0 <= i < found@.len() && (#[trigger] found@[i]).look is Take && found@[i].key
+                    == key;
+            assert(taken.contains(at as usize));
+        }
+    }
+    false
 }
 
 impl View for DeletePermit {
@@ -1094,7 +1188,10 @@ pub fn delete_step(
         may_redact_own,
         may_redact_others,
     ) {
-        Deletion::Redact => if agreed.is_some() || yes {
+        Deletion::Redact => if yes || match agreed {
+            Some(places) => at < places,
+            None => false,
+        } {
             let ghost facts = DeleteFacts {
                 own,
                 deletable,
@@ -2144,6 +2241,80 @@ pub proof fn lemma_dl6_two_hundred_in_values()
         }
     }
     assert(spec_old_stretch(range, events, 200));
+}
+
+/// DL-10. The places are those of what goes, each once and in order.
+proof fn lemma_places(found: Seq<Found>, n: int, messages: bool)
+    requires
+        0 <= n <= found.len() <= usize::MAX,
+    ensures
+        ({
+            let places = spec_places(found, n, messages);
+            &&& forall|i: int| 0 <= i < places.len() ==> (#[trigger] places[i]) < n
+            &&& forall|at: usize| #[trigger]
+                places.contains(at) <==> at < n && spec_goes(found, at as int) && (
+                found[at as int].look is Take) == messages
+            &&& forall|i: int, j: int|
+                0 <= i < j < places.len() ==> (#[trigger] places[i]) < (#[trigger] places[j])
+        }),
+    decreases n,
+{
+    if n > 0 {
+        lemma_places(found, n - 1, messages);
+        let before = spec_places(found, n - 1, messages);
+        let places = spec_places(found, n, messages);
+        let last = (n - 1) as usize;
+        if places != before {
+            assert(places[before.len() as int] == last);
+            assert forall|at: usize| #[trigger]
+                places.contains(at) <==> before.contains(at) || at == last by {
+                if before.contains(at) {
+                    let i = choose|i: int| 0 <= i < before.len() && before[i] == at;
+                    assert(places[i] == at);
+                }
+            }
+        }
+    }
+}
+
+/// DL-10. The list in plain terms.
+proof fn lemma_listed(found: Seq<Found>)
+    requires
+        found.len() <= usize::MAX,
+    ensures
+        ({
+            let list = spec_listed(found);
+            &&& forall|i: int| 0 <= i < list.len() ==> (#[trigger] list[i]) < found.len()
+            &&& forall|at: usize| #[trigger]
+                list.contains(at) <==> at < found.len() && spec_goes(found, at as int)
+            &&& forall|i: int, j: int|
+                0 <= i < j < list.len() ==> {
+                    let one = found[(#[trigger] list[i]) as int].look is Take;
+                    let other = found[(#[trigger] list[j]) as int].look is Take;
+                    one && !other || one == other && list[i] < list[j]
+                }
+        }),
+{
+    let len = found.len() as int;
+    let list = spec_listed(found);
+    let messages = spec_places(found, len, true);
+    let edits = spec_places(found, len, false);
+    lemma_places(found, len, true);
+    lemma_places(found, len, false);
+    assert forall|i: int| 0 <= i < list.len() implies if i < messages.len() {
+        #[trigger] list[i] == messages[i] && messages.contains(list[i])
+    } else {
+        list[i] == edits[i - messages.len()] && edits.contains(list[i])
+    } by {}
+    assert forall|at: usize| #[trigger]
+        list.contains(at) <==> messages.contains(at) || edits.contains(at) by {
+        if messages.contains(at) {
+            assert(list[messages.index_of(at)] == at);
+        }
+        if edits.contains(at) {
+            assert(list[messages.len() + edits.index_of(at)] == at);
+        }
+    }
 }
 
 /// What a sweep found, for the values below.

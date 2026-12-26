@@ -533,6 +533,7 @@ async fn two_changes_of_levels_keep_each_other() {
     let (events, _heard) = mpsc::unbounded_channel();
     let mut moderation = Moderation::new(
         f.client.clone(),
+        AcctId::new_random(),
         f.keys.clone(),
         f.gate.clone(),
         events,

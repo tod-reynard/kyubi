@@ -73,7 +73,7 @@ found is answered under I or V, which would have come before it.
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 21: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
-| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
+| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 9: B40, B41, B44, B45, B48, B142, B271, B326, B482 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 44: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B571, B572, B583, B585, B586, B597, B673, B674, B690, B691, B693, B695, B696, B697, B730, B815, B861, B862, B866, B900, B902, B904, B905, B1070, B1081, B1111, B1114 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 8: B58, B81, B211, B407, B474, B475, B532, B582 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 4: B65, B533, B800, B1041 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
@@ -10542,6 +10542,131 @@ found is answered under I or V, which would have come before it.
   `view_tests::log_view::the_filter_is_emptied_by_mouse`, for the
   filter, by the same target.
 - **Fixed by**: this entry's commit.
+
+### B482. 2026-12-25, a frozen spec makes inches of a percentage
+
+- **Found by**: an audit (the verus-auditor on the first frozen spec of
+  component 164, finding 1).
+- **Where**: `kyubi-core::sums` (`spec_target`), verified component,
+  frozen spec not yet proved.
+- **What goes wrong**: behind a number, an `in` was the conversion only
+  where a digit or a letter follows. `fend-core` converts to `%` and to
+  a bracketed unit as well, so `3/8 in %`, which is 37.5%, became
+  `3/8 inch %`, which is 0.00375 inches: a wrong number shown as the
+  answer.
+- **Since**: the spec's first version, the same day.
+- **Would have caught it first**: the audit that found it
+  ([A](#checks-the-entries-call-for)), which exists (D89), before any
+  proof. It compared what the library says of a million generated sums
+  before and after the edits; the independent property test
+  ([I](#checks-the-entries-call-for)) is to run the library too.
+- **Regression test**: the cases with `%` and `(` in
+  `lemma_su2_inches_by_example`, and `sums::tests::a_sum_is_worked_out`.
+- **Fixed by**: the amended spec, frozen and proved the same day.
+
+### B483. 2026-12-26, an old refusal stays beside the messages it was about
+
+- **Found by**: a view test of `/delete`, before it landed.
+- **Where**: `kyubi-ui`'s `workspace/deleting.rs`, unverified shell.
+- **What goes wrong**: a `y` pressed while the rooms are still read is
+  refused in the status bar. The refusal stayed there once the list had
+  come and the messages were deleted, in place of what was done.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: A walk over a question's stages, each
+  key at each stage: the status bar never holds a refusal the stage no
+  longer gives. ([P](#checks-the-entries-call-for)); not built.
+- **Regression test**: `the_question_says_whose_messages_go`.
+- **Fixed by**: the commit of `/delete`: a new stage of the question
+  clears the status bar.
+
+### B484. 2026-12-26, a search that the user ends deletes what it found
+
+- **Found by**: the shell review of `/delete`, before it landed.
+- **Where**: `kyubi-ui`'s `workspace/deleting.rs`, unverified shell.
+- **What goes wrong**: `s`, "Ask about what was found", after a command
+  with `--yes` ended the search, and `--yes` then had the part found by
+  then deleted without a question.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: The same walk as for B483, with and
+  without `--yes`: a key whose text says "ask" leads to a question.
+  ([P](#checks-the-entries-call-for)); not built.
+- **Regression test**: `an_ended_reading_asks_in_spite_of_yes`.
+- **Fixed by**: the commit after the review: ending the search takes
+  `--yes` back.
+
+### B485. 2026-12-26, somebody else's event goes with a deleted message
+
+- **Found by**: the shell review of `/delete`, before it landed; nothing
+  called it yet.
+- **Where**: `kyubi-matrix`'s `account::deleting`, unverified shell.
+- **What goes wrong**: the edits of a message chosen in a timeline were
+  deleted with it by their relation alone. Anybody can send an event
+  that says it edits a message, so a stranger's went too, unasked, or
+  its refusal kept the real edits behind it from being deleted. After a
+  pause an edit was sent for without a new look at the room.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: A property test of the deletion
+  against a homeserver whose events have random senders: every event
+  deleted was judged by the core, with its own sender.
+  ([P](#checks-the-entries-call-for)); not built.
+- **Regression test**: `a_row_takes_its_edits_along`.
+- **Fixed by**: the commit after the review: an edit is of the message's
+  sender, and goes the same judged way as a message.
+
+### B486. 2026-12-26, a message with an odd relation is passed over by `/delete`
+
+- **Found by**: the shell review of `/delete`, before it landed.
+- **Where**: `kyubi-matrix`'s `account::deleting`, unverified shell.
+- **What goes wrong**: a message whose `m.relates_to` has a field of the
+  wrong type was not read, and an encrypted one that refers to another
+  event in the open was taken for a vote. Both stand in the timeline,
+  and neither was deleted or counted, so spam could be sent past the
+  command.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: A property test with random JSON in
+  `content`: whatever the timeline shows as a message, the search
+  counts. ([P](#checks-the-entries-call-for)); not built.
+- **Regression tests**: `an_odd_relation_hides_no_message`,
+  `an_event_is_sorted_by_its_type_and_relation`.
+- **Fixed by**: the commit after the review: a field of the wrong shape
+  counts as missing, and an encrypted event that refers to another is
+  decrypted to see what it is.
+
+### B487. 2026-12-26, nothing is said where the system has no file dialog
+
+- **Found by**: a look at `/myroomavatar` in the running app, on a Linux
+  system without a desktop portal.
+- **Where**: `kyubi-ui`'s `workspace/own_member.rs` and
+  `workspace/attachment_review.rs`, unverified shell.
+- **What goes wrong**: the command, and the button that attaches a file,
+  did nothing and said nothing when the dialog could not open.
+- **Since**: the button since 2026-12-22; the command never landed so.
+- **Would have caught it first**: A lint for `let Ok(Ok(..)) = .. else`
+  that drops an error of the system without a word.
+  ([L](#checks-the-entries-call-for)); not built.
+- **Regression test**: none: the test platform's dialog cannot fail.
+- **Fixed by**: the commit that adds this entry: both say so in the
+  status bar.
+
+### B488. 2026-12-26, an edit that waits goes out after `/delete` deleted its message
+
+- **Found by**: the review of deleting the messages that are selected,
+  which goes the same way.
+- **Where**: `kyubi-matrix`'s `account::deleting`, unverified shell.
+- **What goes wrong**: an edit of an own message that waits in the send
+  queue, as without a connection, stayed there when `/delete` deleted
+  the message. It was sent later and brought the text back to the
+  homeserver. Deleting one message from its menu drops such edits first.
+- **Since**: the first version of the path, on its branch. It was never
+  on master.
+- **Would have caught it first**: a random walk over sending, editing
+  and deleting, with the connection cut now and then, that looks at the
+  end for the text of deleted messages in what the server got
+  ([N](#checks-the-entries-call-for)); not built.
+- **Regression test**: `an_edit_that_waits_goes_with_its_message` in
+  `crates/kyubi-matrix/tests/deleting.rs`.
+- **Fixed by**: the commit that adds this entry: the waiting edits of an
+  own message are dropped right before its deletion is sent.
 
 ### B690. 2026-12-25, `/join` on several addresses leaves an invitation's history behind
 
