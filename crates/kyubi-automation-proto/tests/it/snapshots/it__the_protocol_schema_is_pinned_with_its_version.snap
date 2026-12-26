@@ -3837,13 +3837,57 @@ expression: schema
           },
           "browser": {
             "description": "What the panel at a link shows, for `browser` and `program`\n(protocol 73, D900).",
-            "anyOf": [
-              {
-                "$ref": "#/$defs/LinkBrowserSnapshot"
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "leaves": {
+                "description": "What the link leaves behind: `nothing`, `proxy` or `tor`.",
+                "type": "string"
               },
-              {
-                "type": "null"
+              "doubtful": {
+                "description": "Whether the address passes for another site's.",
+                "type": "boolean"
+              },
+              "offers": {
+                "description": "The browsers it offers, by name and in order. `link::OpenWith`\ncounts them from 1.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "marked": {
+                "description": "The place of the marked one among them, from 1.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint",
+                "minimum": 0
+              },
+              "remember": {
+                "description": "Whether \"Don't ask again\" is ticked; none where it is not offered.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "scope": {
+                "description": "Where that holds: `this room`, `this account` or `this profile`.",
+                "type": "string"
+              },
+              "copied": {
+                "description": "Whether it says that the link was copied, since Tor Browser runs and\nmay not take it.",
+                "type": "boolean"
               }
+            },
+            "required": [
+              "leaves",
+              "doubtful",
+              "offers",
+              "scope",
+              "copied"
             ],
             "default": null
           }
@@ -3851,58 +3895,6 @@ expression: schema
         "required": [
           "ask",
           "text"
-        ]
-      },
-      "LinkBrowserSnapshot": {
-        "description": "The panel at a link (protocol 73, D900).",
-        "type": "object",
-        "properties": {
-          "leaves": {
-            "description": "What the link leaves behind: `nothing`, `proxy` or `tor`.",
-            "type": "string"
-          },
-          "doubtful": {
-            "description": "Whether the address passes for another site's.",
-            "type": "boolean"
-          },
-          "offers": {
-            "description": "The browsers it offers, by name and in order. `link::OpenWith`\ncounts them from 1.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "marked": {
-            "description": "The place of the marked one among them, from 1.",
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "uint",
-            "minimum": 0
-          },
-          "remember": {
-            "description": "Whether \"Don't ask again\" is ticked; none where it is not offered.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "scope": {
-            "description": "Where that holds: `this room`, `this account` or `this profile`.",
-            "type": "string"
-          },
-          "copied": {
-            "description": "Whether it says that the link was copied, since Tor Browser runs and\nmay not take it.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "leaves",
-          "doubtful",
-          "offers",
-          "scope",
-          "copied"
         ]
       },
       "PollDraftSnapshot": {

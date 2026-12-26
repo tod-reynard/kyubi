@@ -2588,6 +2588,7 @@ pub struct LinkAskSnapshot {
 
 /// The panel at a link (protocol 73, D900).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(inline)]
 pub struct LinkBrowserSnapshot {
     /// What the link leaves behind: `nothing`, `proxy` or `tor`.
     pub leaves: String,
