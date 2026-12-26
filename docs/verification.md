@@ -153,6 +153,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [146. When an account is connected](#146-when-an-account-is-connected)
   - [151. The badge of the log's button](#151-the-badge-of-the-logs-button)
   - [152. The taskbar's icon](#152-the-taskbars-icon)
+  - [153. The decoding process](#153-the-decoding-process)
   - [154. Key badges](#154-key-badges)
   - [157. The message index](#157-the-message-index)
   - [167. What an address says](#167-what-an-address-says)
@@ -287,6 +288,7 @@ attempt, successful or not, is recorded in
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 151 | The badge of the log's button | `kyubi-core::log_badge` | LU-1 to LU-5 | Over any run of records and looks, the badge says exactly how many warnings and errors the log stored since it was last on screen in any window, or since the start of the run, also those the full log has dropped; records of other levels count nothing; a window that shows the log has no badge, and none has one where nothing is unseen; it is loud exactly when an error is among the unseen ([D814](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-10 | A request to decode a received file is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850](architecture.md#decision-records)); specified and audited 2026-12-23, revised 2026-12-25 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
@@ -41568,6 +41570,239 @@ that is off tells the bus nothing (D832).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 153. The decoding process
+
+**Purpose.** All received media is hostile, so each file is decoded in a
+new process that can reach nothing
+([D841, D850](architecture.md#decision-records)). When a process may be
+given a file, which of its answers are believed, and what follows when
+it fails are choices over plain data, so under D15 the core makes them:
+`kyubi-core::decoding`, specified on 2026-12-23 by the verus-specifier,
+audited and revised the same day, and revised on 2026-12-25, when every
+file got a process of its own. Not proved. Streaming a video is not
+covered; its rules get properties of their own.
+
+*Sketch (as specified):*
+
+```rust
+pub const PROTOCOL: u32 = 1;
+pub const MOST_FILE_BYTES: u64 = 536_870_912;
+pub const MOST_LONGER_SIDE: u32 = 8_192;
+pub const MOST_SHORTER_SIDE: u32 = 2_896;
+pub const MOST_PIXEL_BYTES: u64 = 268_435_456;
+pub const MOST_IN_HAND: u32 = 3;
+pub struct ProcessReport { protocol: u32, reads_files: bool, writes_files: bool, network: bool,
+    programs: bool, parent: bool, new_code: bool }
+pub enum Unfit { OtherProtocol, NotConfined, NoReport }
+pub struct DecodePermit { /* private */ }
+pub enum Bound { Shorter(u32), Longer(u32) }
+pub struct Request { /* private: bound(), bytes(), again(), answer_bytes() */ }
+pub enum Unanswered { Ended, TookTooLong, Refused }
+pub struct Again { /* private */ }
+pub enum NextStep { AskAgain(Again), GiveUp }
+pub struct Starts { /* private: none(), failures() */ }
+pub fn started(starts: Starts, report: Option<ProcessReport>, now_ms: u64)
+    -> (r: (Starts, Result<DecodePermit, Unfit>));
+pub fn wait_ms(starts: Starts, now_ms: u64) -> (wait: u64);
+pub fn request(permit: DecodePermit, bound: Bound, bytes: u64) -> (r: Option<Request>);
+pub fn request_again(permit: DecodePermit, again: Again) -> (r: Request);
+impl Request { pub fn answer_bytes(&self, width: u32, height: u32) -> (r: Option<u64>); }
+pub fn after_unanswered(why: Unanswered, request: Request) -> (next: NextStep);
+```
+
+`DecodePermit`, `Request` and `Again` are tokens: each has private
+fields and no `Clone`.
+
+**The caller** is `kyubi_decoder::client`, in the same feature. It holds
+up to `MOST_IN_HAND` (3) processes that work on a file each, up to three
+that wait with their pipes and permits, and one `Starts` behind a lock.
+What the shell is to do beside that:
+
+- **Each start is counted once** with `started`, whatever became of it,
+  when it has ended. Up to four may overlap, and each result is folded
+  into the one `Starts` under its lock, with the clock read there.
+  `kyubi-decoder` confines itself, tries what must fail
+  (`kyubi_platform::reach`) and writes the version and the six flags
+  before it reads anything. The shell passes what it read, or `None`
+  when the program did not start, ended or did not report in time. A
+  flag it was not told counts as `true`.
+- **The permit stays with the process**, in the same value as its pipes,
+  until a request takes it.
+- **A waiting process that has ended is dropped with its permit**, not
+  asked. A file whose first process had ended while it waited, and whose
+  second one had too, would be given up for no fault of its own.
+- **A `Request` is sent once**, nothing else is written to the pipe, and
+  the process ends with its answer. Where `request` gives none, the
+  permit is spent all the same and the process ends unused.
+- **A size is judged before room is made for its pixels**, by the
+  request the answer belongs to. On `None` the shell ends the process,
+  and the request is then `Ended`.
+- **Each request that got no whole answer goes to `after_unanswered`.**
+  An `Again` waits there for the next process. A file that waits before
+  it has a request was not handed over, so that does not count.
+- **The clock is monotonic**, in milliseconds, and one for a `Starts`.
+
+**Properties.** DC-1, DC-3, DC-4 and DC-5 are the ones for the owner to
+read: a wrong DC-1 or DC-3 hands a hostile file to a decoder that can
+reach the user's data, and a wrong DC-4 or DC-5 believes a process that
+was taken over.
+
+- DC-1. When a permit is given. Exactly when the process reported,
+  speaks kyubi's version of the messages, and reported that none of the
+  six things it tried worked: to read a file, to make one, to use a
+  network, to start a program, to reach the process that started it, to
+  make code. Nothing else makes a permit, and it cannot be copied.
+  Second statements: the clause of `started` on `Ok`, the last clause of
+  `request` and of `request_again`, which hold of every permit there is,
+  and `lemma_dc1_each_report_in_values`.
+
+- DC-2. What the log is told when there is none: no report exactly when
+  there is none; another version exactly when the process speaks one,
+  whatever else it reported; not confined exactly when it speaks kyubi's
+  and one of the six worked. Second statements: the clauses of `started`
+  on each reason and `lemma_dc1_each_report_in_values`.
+
+- DC-3. What may be asked. For a file of at most 512 MiB (536,870,912
+  bytes), a picture whose bound is `Longer` of at most 8192 pixels or
+  `Shorter` of at most 2896; for nothing beyond either limit; with the
+  bound and the length that were given; and only under a permit, so only
+  of a process that DC-1 lets through. What is beyond them is not
+  decoded at all. Second statements: the literal clauses of `request`;
+  `Request::bound` and `Request::bytes`, which say for every request
+  that it is within the limits; and `lemma_dc5_the_most_in_values`.
+
+- DC-4. Which answers fit. Exactly those with at least one pixel each
+  way that keep the bound of the request. `Shorter(side)`, for avatars
+  and stickers: the shorter side is at most `side` and the longer at
+  most eight times `side`. `Longer(side)`, for previews, the viewer and
+  a frame of an animation: neither is over `side`. Which side is the
+  width does not matter, and what is smaller than an answer that fits,
+  and not empty, fits. Second statements: the clause of
+  `Request::answer_bytes` on `Some`, each side by itself;
+  `lemma_dc4_answers_in_values`; and `lemma_dc4_a_smaller_answer_fits`.
+
+- DC-5. How many bytes follow. Four for each pixel, without overflow,
+  and never more than 256 MiB (268,435,456). That limit refuses no
+  answer within the bound, since DC-3 lets no bound be asked for whose
+  largest picture would pass it, and 8192 and 2896 are the largest sides
+  of which that is true. Second statements: the clauses of
+  `Request::answer_bytes`, of which the one on `Some` names no limit and
+  the last gives both numbers; `lemma_dc5_the_most_in_values`; and
+  `lemma_dc5_the_most_is_out_of_the_way`.
+
+- DC-6. What follows a request without a whole answer. A second one,
+  with the same bound and length, exactly when the process ended or took
+  too long and it was a first one. After the second one, and after the
+  process itself refused the file, it is given up. The types hold this:
+  `after_unanswered` takes the request, only it makes an `Again`,
+  `request_again` takes that, and what it makes is marked as the second.
+  So one question leads to at most two requests. Second statements: the
+  clauses of `after_unanswered` on each step, those of `request` and
+  `request_again` on the mark, and
+  `lemma_dc6_a_file_is_asked_at_most_twice`, over every run of ends.
+
+- DC-7. When a process may be started. At once with no failed start;
+  after `n` in a row, once a second doubled `n - 1` times, at most 64
+  seconds, has passed since the last was counted. The answer is what is
+  left of that wait, and a time before that counts as none passed. It
+  holds for starts that ask after the failure, not for those already
+  under way. Second statements: the literal clauses of `wait_ms`,
+  `lemma_dc7_the_waits_in_values`, `lemma_dc7_the_waits_never_shrink`
+  and `lemma_dc7_the_wait_is_enough_and_needed`.
+
+- DC-8. Which failed starts count. Those in a row, in the order they
+  were counted, which is the order in which they ended: a start that got
+  a permit takes the count to none, and each other, whatever the reason,
+  adds one, up to `u32::MAX`, and is the one the wait runs from. Second
+  statements: the literal clauses of `started`, and
+  `lemma_dc8_only_failures_in_a_row_count`, over every run of starts.
+
+- DC-9. Totality. No function has a precondition, none panics or
+  overflows, and each depends on its arguments alone.
+
+- DC-10. A process is handed one file. Each permit leads to at most one
+  request, a first or a second one: `request` and `request_again` take
+  it, only `started` makes one, and there is no copy. The types hold
+  this, checked by the Rust compiler and not by the prover. A lemma
+  could only repeat it over a model with no tie to the code, so there is
+  none. Second statement: the four doctests on `DecodePermit`. One
+  passes a permit by value to each function, and three must not compile:
+  two first requests under one permit, a second one after a first, and a
+  copy.
+
+**Readings chosen**, where D850 is silent or leaves room:
+
+- **A process that speaks another version is not said to be confined or
+  not.** Its flags may mean something else, so the version is named
+  first.
+- **The version stands in the core**, so that both programs read one
+  number.
+- **A file of exactly 512 MiB is handed over, and so is an empty one**,
+  which the process then refuses. The limit is on the file, not on the
+  message round it.
+- **A larger side is refused, not lowered** to the largest that may be
+  asked for. The shell asks for a smaller picture if it wants one.
+- **A bound of 0 counts as 1**, as in `fit` and `inside` of
+  `kyubi-media`; read as "at most 0 pixels" no answer could fit, and the
+  process would end for an honest one.
+- **"At most eight times that" is eight times `side`**, not eight times
+  the shorter side of the answer, as `fit` has it.
+- **The bound is the only thing an answer is judged by.** One smaller
+  than the picture is fits, since the core is not told the picture's own
+  size, and a taken-over process can show what it likes in any case.
+- **A process the shell ended counts as one that ended**, also when it
+  gave an answer that does not fit. The rule is then one for all ends,
+  at the cost of one more process.
+- **An answer that breaks off is no answer.** The file is then asked for
+  again.
+- **A permit is spent also where there is no request**, for a file or a
+  side beyond the limits. The shell chooses the sides, and few files are
+  so large, so an unused process now and then costs less than giving the
+  permit back.
+- **Starts that overlap count one by one.** Four that fail together are
+  four in a row, so the next wait is eight seconds and not one. One that
+  got its permit takes the count to none, also if it began before the
+  failures counted ahead of it, and one that fails after that is the
+  first of a new row.
+- **A process that got its permit and ended later is no failed start**
+  ([D850](architecture.md#decision-records) says why). DC-6 bounds what
+  that costs by two starts for each file.
+- **The wait runs from the time the failure was counted**, not from when
+  the process was started. It is the time given with the last one
+  counted, so a clock read before the lock was taken could move it back.
+
+**Not proved.**
+
+- That the report is true. A process that lies here would have to be
+  taken over before it was given anything. What `reach` tries is what is
+  known: a system call it does not try is not covered.
+- That memory is limited. It is not part of the report, since macOS
+  enforces no limit; the CI test of the confined process checks it on
+  Linux and Windows.
+- That the shell uses a permit for the process it was issued for, and
+  drops it when that ends: permits are not numbered. The shell keeps
+  each in the same value as its process's pipes. Likewise that an answer
+  is judged by its own request, that each request is sent once, to the
+  process whose permit it took, and that this process then ends.
+- That a file is handed over at most twice in all. DC-6 bounds one
+  question. A later question for the same file, under another bound or
+  after it was given up, is a new one. The shell remembers the files
+  that were refused or given up for the life of the account's actor.
+- That `started` is called once for each start. A report can be copied,
+  so two calls with one would give two permits.
+- How many starts overlap, how many processes work at once and how many
+  wait. `wait_ms` keeps no start from beginning beside another, so once
+  a wait is over as many may begin as the shell lets, and a program that
+  never starts is tried that often each time.
+- That a file ended its own process. One that was ended from outside
+  twice, for want of memory say, is given up like a hostile one.
+- How long "too long" is, and what the pixels show.
+- What becomes of the files that wait while no process can be started.
+  D841 has them shown as files; nothing here says after how many starts.
+- That the pixels fit the machine's memory.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 154. Key badges
 
 **Purpose.** While a modifier is held, what is on screen shows the rest
@@ -42463,6 +42698,7 @@ island lands.
 | When an account is connected | `kyubi-matrix` for the accounts, `kyubi-ui` for the profiles | Not built: `kyubi-core::connect_when` is specified, audited and proved (2026-12-23), and the shell that calls it has tests of its own (`tests/pausing.rs`, `workspace/pausing_tests.rs`, `workspace/stage_tests/apart.rs`). An open item of [TODO.md](../TODO.md) ("The tests of when an account is connected"), by neither Verus role ([D77](architecture.md#decision-records)), written from D594 to D596 and the prose of CW-1 to CW-18 without reading the module's specification functions: `begin`, `connects`, `after_act` and `after_restart` over every input, each list built through a `match` with no wildcard, against tables written from D594, D595, D541 and component 18's edges; `idle` in every state, around its limit and a quarter more, looked at again with the same seed, with the clock put back and at the ends of the numbers; `wait_ms` over random seeds and bounds, both ways round; and `Connections` over random runs of every step with up to five profiles in random groups that overlap, against a model that keeps for each profile when it began and ended: never two of a group together but where a change of the groups found them so, no start sooner than the bound but by *Connect now*, no profile disconnected or connected that nobody asked for, never two that wait nor two starts at one moment without a wish between them, also where the clock jumps past every wait, `ends` naming every wish that is over, the disconnects of one yes once each within ten seconds with one at once, and `held` right at every step; and in the shell, with a clock that is moved by hand, that a resume acts on no two accounts and on no account and the profile that waits in one moment, and that a profile that waits is left when it is removed |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
 | Asking to join (KN-1 to KN-14) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of asking to join"), by neither Verus role ([D77](architecture.md#decision-records)), from D740 to D742: the way in for every rule and an unknown one, every membership and an unknown room, before and after a refused join, and what became of a request for every pair of memberships, made by the account, by somebody else and by nobody knows whom, as `match`es with no wildcard arm; the step for every membership, reasons around the limit, blanks of every kind and both answers to the question, with the room and the reason of its permit; whom a request is listed for and who is told, against `act_step`'s own answers, in a read-only room and outside one; which requests are listed, against a stable sort by time cut at 500, over random times with many ties; the wait before a list is read again, at the edges of the ten seconds and with a clock that went back; the watch against a naive model that remembers everybody it was handed, over random runs of lists, quiet, starts and looks by up to 2000 people, and at that limit; what is drawn of random texts, by code point; and against the mock homeserver, that nothing is sent without a permit and that the reason goes out as it is |
+| The decoding process | `kyubi-media` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of the decoding process's decisions"), by neither Verus role and by somebody who has not read `decoding`'s specification functions ([D77](architecture.md#decision-records)), from D841, D850 and the prose of DC-1 to DC-10: `started` with no report and with all 64 reports of kyubi's version and of others, built through a `match` with no wildcard arm; `request` over lengths and sides at and around each limit; `Request::answer_bytes` over sizes at and around each edge against a comparison in 128-bit numbers written from the two sentences on the bound, and over what `kyubi-media`'s own shrinking gives for random pictures and the sides kyubi asks for, all of which must fit; `after_unanswered` over every end of a first and of a second request; and random runs of starts and times against the waits of D850 written out as a table, among them starts that overlap, counted in the order they end. The doctests of DC-10 stand in `decoding` itself |
 | Key badges | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("Key badges, component 154"), by neither Verus role and by somebody who has not read the specification functions of `keys/badges.rs` ([D77](architecture.md#decision-records)), from D861 and ui-and-keyboard.md's section: `key_badge` over every set of held modifiers and every list of up to three first keystrokes from a small set (with `b`, `1`, `!`, `(` and `)`, each with and without shift, and with the function key), acting and not, against a reference that filters the list with the standard library and takes the last; and `badge_step` over every run of up to five events, the settings changing among them, against a model that holds no state but looks back over the whole run: whether one of the three modifiers has been held since, whether anything was pressed since, and how many timers were started |
 | Folders and moves of the keys (ST-23 to ST-30) | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D633 and D634 and the prose of ST-23 to ST-30 without reading `storage`'s specification functions, each list built through a `match` with no wildcard: `mode_others` over all 512 permission modes; `acl_others` over every list of up to two entries; `folder_step` over its 36 inputs, and a start's two looks on real folders of several modes; `key_storage_at_start` with `choose_secret_store` and `passphrase_start` over every start; `key_move_admitted` and `forget_in_keyring` over every input; `old_keys_file_step` over every input with 0, 6, 7, 8 days and the greatest number, and with the functions of a start on a model of a root and of a keyring that keeps, forgets or does not open on some days, day after day from a move on, with accounts added in between and a second move to a passphrase, where no registry is ever set aside, no key is lost that an old file held while the place of the keys lacks it, an account added since the move is open whenever the keyring is and has not forgotten the state key, and once a new `keys.enc` has opened that holds a key for every account no file stays that opens with an earlier passphrase; and `passphrase_wait_secs` from 0 to 20 and at the greatest number, against a written list |
 | The lock | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D636 and the prose of LK-1 to LK-6 without reading `lock`'s specification functions: every store and cause under every setting, with times on either side of 0, 1 and 15 minutes and of the greatest number, against D636's sentences; and a run of inputs at random times against a clock kept by the test, where the lock must come at the first moment that nobody was there for long enough |
