@@ -2433,6 +2433,30 @@ pub proof fn lemma_mo9_agreeing_answers_what_was_asked(
 {
 }
 
+/// MO-9. A refused act leads to that refusal, however the user asks and
+/// whatever they agreed to.
+pub proof fn lemma_mo9_a_refused_act_stays_refused(
+    room: u64,
+    user: u64,
+    act: Act,
+    own: Own,
+    needs: Needs,
+    person: Person,
+    asked: Asked,
+)
+    ensures
+        spec_act_refusal(act, own, needs, person) matches Some(refusal) ==> spec_act_step(
+            room,
+            user,
+            act,
+            own,
+            needs,
+            person,
+            asked,
+        ) == ActStepModel::Refuse(refusal),
+{
+}
+
 /// MO-9. An agreement to a question about another room, another person,
 /// another act or another membership is as good as none: it never leads to an
 /// act where something is asked.

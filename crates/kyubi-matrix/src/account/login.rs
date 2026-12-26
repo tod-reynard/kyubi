@@ -77,7 +77,9 @@ pub(super) async fn onboard(
         versions: Versions::Discover,
         ..*spec
     };
-    build_client_telling(&onboarding, tell).await
+    // It never syncs, so nothing comes to the message index.
+    let (client, _unattended) = build_client_telling(&onboarding, tell).await?;
+    Ok(client)
 }
 
 /// Sends one password login, once.

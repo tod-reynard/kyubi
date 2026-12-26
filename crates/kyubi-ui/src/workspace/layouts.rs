@@ -314,6 +314,7 @@ impl Workspace {
         self.manage.forget_panels();
         self.acting.keep(&none);
         self.deleting.keep(&none);
+        self.knocking.keep(&none);
         self.file_facts.keep(&none);
         self.end_searches(|_| false);
         self.end_landing(cx);

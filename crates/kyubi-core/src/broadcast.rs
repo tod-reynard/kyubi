@@ -5,7 +5,7 @@
 //! whether the user is asked first, and in which order the sends go.
 //!
 //! Component 49 of [verification.md](../../../docs/verification.md),
-//! properties BR-1 to BR-14 (D132;
+//! properties BR-1 to BR-15 (D132;
 //! [plans/multi-room-send.md](../../../docs/plans/multi-room-send.md)). The
 //! shell
 //!
@@ -18,7 +18,9 @@
 //!   through two accounts;
 //! - asks [`plan`] whether the selection may be sent: the answer is a [`Plan`],
 //!   a [`Question`] that gives the plan only once the user has confirmed it, or
-//!   a refusal;
+//!   a refusal; and, before that and again when the question is confirmed, asks
+//!   [`calls_unseen`] whether the message notifies somebody the user was not
+//!   shown;
 //! - starts a [`Run`] from the plan, sends to the targets it names, tells it
 //!   how each send ended, and sends to the target each answer names;
 //! - holds the run with [`Heard::Hold`], and sends to the targets that
@@ -405,6 +407,16 @@ pub closed spec fn spec_asks(
     ||| exists|i: int| 0 <= i < targets.len() && !quiet.contains(#[trigger] targets[i])
 }
 
+/// BR-15. Whether a message notifies somebody in a target that the user was not
+/// last shown there: a person when no person was shown, or everyone when that was
+/// not shown. Where nothing was shown for the target, whoever it notifies.
+pub closed spec fn spec_calls_unseen(now: Calls, shown: Option<Calls>) -> bool {
+    match shown {
+        Some(seen) => (now.people && !seen.people) || (now.everyone && !seen.everyone),
+        None => now.people || now.everyone,
+    }
+}
+
 /// BR-8. Whether every target's account is one of the profile's, which the rail
 /// names.
 pub open spec fn spec_of_profile(targets: Seq<Target>, rail: Seq<AcctRef>) -> bool {
@@ -789,6 +801,16 @@ pub enum ConfirmAccounts {
     Ask,
     /// Neither does.
     Allow,
+}
+
+/// What a message notifies in one target.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Calls {
+    /// It mentions a person.
+    pub people: bool,
+    /// It holds `@room`, and the account may notify the room. Where it is not
+    /// known whether the account may, this is true, so that a doubt asks.
+    pub everyone: bool,
 }
 
 /// Why a selection is not sent. Of two reasons the first in this order is
@@ -2546,6 +2568,34 @@ pub open spec fn spec_shares(shares: Seq<Share>, targets: Seq<Target>, rail: Seq
     &&& forall|i: int| 0 <= i < shares.len() ==> (#[trigger] shares[i]).targets > 0
 }
 
+/// Whether the message notifies somebody in a target that the user was not last
+/// shown there. `now` is what it notifies there as things stand, and `shown`
+/// what the last list or question that named the target said of it, or none when
+/// no list or question was shown for it, as after a flag and at a second try.
+///
+/// The shell leaves a target for which this is true out of [`plan`]'s `quiet`,
+/// and when a question is confirmed it asks again if this is true of any target.
+///
+/// - BR-15: true exactly when `now` holds a person or everyone and `shown` does
+///   not. Less than was shown is nothing unseen, and neither of the two stands
+///   for the other.
+/// - BR-12: the function has no precondition and never panics.
+pub fn calls_unseen(now: Calls, shown: Option<Calls>) -> (unseen: bool)
+    ensures
+        unseen == spec_calls_unseen(now, shown),
+        // BR-15. Nothing is unseen exactly when whatever the message notifies
+        // was shown.
+        !unseen <==> {
+            &&& now.people ==> (shown matches Some(seen) && seen.people)
+            &&& now.everyone ==> (shown matches Some(seen) && seen.everyone)
+        },
+{
+    match shown {
+        Some(seen) => (now.people && !seen.people) || (now.everyone && !seen.everyone),
+        None => now.people || now.everyone,
+    }
+}
+
 /// Decides whether a selection may be sent, and how.
 ///
 /// - `rail` is the profile's accounts in the rail's order.
@@ -2554,9 +2604,11 @@ pub open spec fn spec_shares(shares: Seq<Share>, targets: Seq<Target>, rail: Seq
 ///   target's account.
 /// - `confirm` is the resolved `broadcast.confirm_accounts`, and none when it
 ///   could not be read, which asks.
-/// - `quiet` holds the targets whose `composer.confirm_send` is known not to
-///   ask for this send. A target it does not hold asks: one whose setting asks,
-///   and one whose setting could not be read.
+/// - `quiet` holds the targets that do not ask for themselves: their
+///   `composer.confirm_send` is known not to ask for this send, and the message
+///   notifies nobody there whom the user was not shown ([`calls_unseen`]). A
+///   target it does not hold asks: one whose setting asks or could not be read,
+///   and one for which [`calls_unseen`] is true.
 /// - `running` says whether a run of the window's profile has not ended, in
 ///   whichever window it was started.
 ///
@@ -6403,6 +6455,56 @@ pub proof fn lemma_br13_flags_in_values()
         b'h',
         b'i',
     ]);
+}
+
+/// BR-15, in values: every case. After a flag or at a second try nothing was
+/// shown, and whoever the message notifies is unseen. When a room was said to
+/// stay quiet and its level changed since, `@room` is unseen. What was shown is
+/// not, and neither is less than that. A person is not among what `@room` was
+/// said to notify, nor the other way round.
+pub proof fn lemma_br15_whom_a_message_notifies_in_values()
+    ensures
+        ({
+            let nobody = Calls { people: false, everyone: false };
+            let person = Calls { people: true, everyone: false };
+            let room = Calls { people: false, everyone: true };
+            let both = Calls { people: true, everyone: true };
+            // Nothing was shown for the target.
+            &&& !spec_calls_unseen(nobody, None)
+            &&& spec_calls_unseen(person, None)
+            &&& spec_calls_unseen(room, None)
+            &&& spec_calls_unseen(
+                both,
+                None,
+            )
+            // It was said to stay quiet.
+            &&& !spec_calls_unseen(nobody, Some(nobody))
+            &&& spec_calls_unseen(person, Some(nobody))
+            &&& spec_calls_unseen(room, Some(nobody))
+            &&& spec_calls_unseen(
+                both,
+                Some(nobody),
+            )
+            // A person was shown.
+            &&& !spec_calls_unseen(nobody, Some(person))
+            &&& !spec_calls_unseen(person, Some(person))
+            &&& spec_calls_unseen(room, Some(person))
+            &&& spec_calls_unseen(
+                both,
+                Some(person),
+            )
+            // Everyone was shown.
+            &&& !spec_calls_unseen(nobody, Some(room))
+            &&& spec_calls_unseen(person, Some(room))
+            &&& !spec_calls_unseen(room, Some(room))
+            &&& spec_calls_unseen(both, Some(room))
+            // Both were.
+            &&& !spec_calls_unseen(nobody, Some(both))
+            &&& !spec_calls_unseen(person, Some(both))
+            &&& !spec_calls_unseen(room, Some(both))
+            &&& !spec_calls_unseen(both, Some(both))
+        }),
+{
 }
 
 } // verus!

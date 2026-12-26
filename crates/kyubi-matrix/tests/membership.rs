@@ -27,7 +27,6 @@ use kyubi_matrix::account::read_only::ReadOnly;
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
-use matrix_sdk::Client;
 use matrix_sdk::ruma::events::AnyStrippedStateEvent;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevelsEventContent;
@@ -37,6 +36,7 @@ use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, RoomVersionId, UserId, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate, matchers};
+use matrix_sdk::{Client, RoomState};
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder, KnockedRoomBuilder, LeftRoomBuilder};
 use serde_json::{Value, json};
@@ -121,7 +121,7 @@ async fn ask_why(
         reason: why.and_then(Reason::given),
         done,
     };
-    run(client, keys, command).await;
+    run(client, keys, command, |_| {}).await;
     answer.await.expect("an answer")
 }
 
@@ -455,6 +455,24 @@ async fn declining_follows_no_predecessor() {
     }
 }
 
+/// Nothing depends on the homeserver forgetting a declined room: it is asked
+/// once, and the invitation is declined whatever it answers.
+#[tokio::test]
+async fn a_room_is_asked_to_be_forgotten_once() {
+    let (server, client) = account().await;
+    let forget = Mock::given(matchers::method("POST"))
+        .and(matchers::path_regex("/forget$"))
+        .respond_with(ResponseTemplate::new(500));
+    forget.expect(1).mount(server.server()).await;
+    let keys = Keys::default();
+    invited(&server, &client, ROOM, &[create_alone()]).await;
+    assert_eq!(
+        ask(&client, &keys, ROOM, MembershipAsk::Decline, false).await,
+        Ok(MembershipChange::Left)
+    );
+    server.server().verify().await;
+}
+
 /// A room that is declined, and whose inviter asks again, is heard of as any
 /// other: the sync goes on (B753).
 #[tokio::test]
@@ -759,6 +777,9 @@ async fn a_forbidden_leave_counts_as_left() {
             ask(&client, &keys, ROOM, MembershipAsk::Leave, true).await,
             Ok(MembershipChange::Left)
         );
+        // Without waiting for a sync, which need not tell of it (B752).
+        let room = client.get_room(id(ROOM)).expect("known");
+        assert_eq!(room.state(), RoomState::Left);
     }
 }
 
@@ -838,13 +859,16 @@ async fn a_room_of_a_list_is_left_in_turn() {
             stop: Some(stop),
             done,
         };
-        run(&client, &keys, command).await;
+        run(&client, &keys, command, |_| {}).await;
         answer.await.expect("an answer")
     };
     assert_eq!(leave(stop.step(3)).await, Ok(MembershipChange::Left));
     for way in [Way::Out, Way::PutOff, Way::Out] {
         assert_eq!(ways.recv().await, Some((3, way)));
     }
+    // Without waiting for a sync, which need not tell of it (B752).
+    let room = client.get_room(id(ROOM)).expect("known");
+    assert_eq!(room.state(), RoomState::Left);
     let before = sent(&server).await;
     assert_eq!(before, [request("leave", ROOM), request("leave", ROOM)]);
     let bodies = server.server().received_requests().await.expect("kept");

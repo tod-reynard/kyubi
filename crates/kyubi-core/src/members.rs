@@ -256,75 +256,228 @@ fn matches(name: &[u32], filter: &[u32]) -> (found: bool)
     false
 }
 
-/// The list with the place `place` put in before the first place it is
-/// listed before.
-fn placed(members: &[MemberSeen], shown: &[usize], place: usize) -> (next: Vec<usize>)
+/// MB-3. Whether each place of `shown` is listed before every place after it.
+spec fn spec_in_order(members: Seq<MemberSeen>, shown: Seq<usize>) -> bool {
+    forall|j: int, k: int|
+        0 <= j < k < shown.len() ==> spec_stands_before(
+            members,
+            #[trigger] shown[j] as int,
+            #[trigger] shown[k] as int,
+        )
+}
+
+/// Merges two lists that are each in order, every place of `left` given
+/// before every place of `right`, into one in order.
+fn merged(members: &[MemberSeen], left: &[usize], right: &[usize]) -> (next: Vec<usize>)
     requires
-        place < members@.len(),
-        forall|k: int| 0 <= k < shown@.len() ==> (#[trigger] shown@[k]) < place,
+        spec_in_order(members@, left@),
+        spec_in_order(members@, right@),
+        forall|k: int| 0 <= k < left@.len() ==> (#[trigger] left@[k]) < members@.len(),
+        forall|k: int| 0 <= k < right@.len() ==> (#[trigger] right@[k]) < members@.len(),
         forall|j: int, k: int|
-            0 <= j < k < shown@.len() ==> spec_stands_before(
-                members@,
-                #[trigger] shown@[j] as int,
-                #[trigger] shown@[k] as int,
-            ),
+            0 <= j < left@.len() && 0 <= k < right@.len() ==> (#[trigger] left@[j]) < (
+            #[trigger] right@[k]),
     ensures
-        next@.len() == shown@.len() + 1,
-        next@.contains(place),
-        forall|k: int| 0 <= k < shown@.len() ==> next@.contains(#[trigger] shown@[k]),
+        spec_in_order(members@, next@),
+        next@.len() == left@.len() + right@.len(),
+        forall|k: int| 0 <= k < left@.len() ==> next@.contains(#[trigger] left@[k]),
+        forall|k: int| 0 <= k < right@.len() ==> next@.contains(#[trigger] right@[k]),
         forall|k: int|
-            0 <= k < next@.len() ==> (#[trigger] next@[k]) == place || shown@.contains(next@[k]),
-        forall|j: int, k: int|
-            0 <= j < k < next@.len() ==> spec_stands_before(
-                members@,
-                #[trigger] next@[j] as int,
-                #[trigger] next@[k] as int,
+            0 <= k < next@.len() ==> left@.contains(#[trigger] next@[k]) || right@.contains(
+                next@[k],
             ),
 {
     let mut next: Vec<usize> = Vec::new();
-    let mut k: usize = 0;
-    let mut put = false;
-    let ghost mut at: int = 0;
-    while k < shown.len()
+    let mut l: usize = 0;
+    let mut r: usize = 0;
+    while l < left.len() || r < right.len()
         invariant
-            k <= shown@.len(),
-            place < members@.len(),
-            forall|j: int| 0 <= j < shown@.len() ==> (#[trigger] shown@[j]) < place,
-            !put ==> next@ == shown@.subrange(0, k as int),
-            put ==> 0 <= at < k && next@ == shown@.subrange(0, at).push(place) + shown@.subrange(
-                at,
-                k as int,
-            ),
-            forall|j: int|
-                0 <= j < (if put {
-                    at
-                } else {
-                    k as int
-                }) ==> !spec_ranks_before(
-                    members@[place as int],
-                    members@[(#[trigger] shown@[j]) as int],
+            l <= left@.len(),
+            r <= right@.len(),
+            spec_in_order(members@, left@),
+            spec_in_order(members@, right@),
+            forall|k: int| 0 <= k < left@.len() ==> (#[trigger] left@[k]) < members@.len(),
+            forall|k: int| 0 <= k < right@.len() ==> (#[trigger] right@[k]) < members@.len(),
+            forall|j: int, k: int|
+                0 <= j < left@.len() && 0 <= k < right@.len() ==> (#[trigger] left@[j]) < (
+                #[trigger] right@[k]),
+            next@.len() == l + r,
+            spec_in_order(members@, next@),
+            forall|k: int, m: int|
+                0 <= k < next@.len() && l <= m < left@.len() ==> spec_stands_before(
+                    members@,
+                    #[trigger] next@[k] as int,
+                    #[trigger] left@[m] as int,
                 ),
-            put ==> spec_ranks_before(members@[place as int], members@[shown@[at] as int]),
-        decreases shown.len() - k,
+            forall|k: int, m: int|
+                0 <= k < next@.len() && r <= m < right@.len() ==> spec_stands_before(
+                    members@,
+                    #[trigger] next@[k] as int,
+                    #[trigger] right@[m] as int,
+                ),
+            forall|m: int| 0 <= m < l ==> next@.contains(#[trigger] left@[m]),
+            forall|m: int| 0 <= m < r ==> next@.contains(#[trigger] right@[m]),
+            forall|k: int|
+                0 <= k < next@.len() ==> left@.contains(#[trigger] next@[k]) || right@.contains(
+                    next@[k],
+                ),
+        decreases left@.len() - l + right@.len() - r,
     {
-        if !put && ranks_before(&members[place], &members[shown[k]]) {
-            proof {
-                at = k as int;
-            }
-            next.push(place);
-            put = true;
-        }
-        next.push(shown[k]);
-        k += 1;
-    }
-    if !put {
+        let from_left = if l >= left.len() {
+            false
+        } else if r >= right.len() {
+            true
+        } else {
+            !ranks_before(&members[right[r]], &members[left[l]])
+        };
+        let ghost before = next@;
+        let place = if from_left {
+            left[l]
+        } else {
+            right[r]
+        };
         proof {
-            at = shown@.len() as int;
+            // The place taken is listed before every place still waiting.
+            assert forall|m: int|
+                l <= m < left@.len() && !(from_left && m == l) implies spec_stands_before(
+                members@,
+                place as int,
+                #[trigger] left@[m] as int,
+            ) by {
+                if !from_left {
+                    assert(spec_stands_before(members@, place as int, left@[l as int] as int));
+                    if m > l {
+                        lemma_stands_before_carries(
+                            members@,
+                            place as int,
+                            left@[l as int] as int,
+                            left@[m] as int,
+                        );
+                    }
+                }
+            }
+            assert forall|m: int|
+                r <= m < right@.len() && !(!from_left && m == r) implies spec_stands_before(
+                members@,
+                place as int,
+                #[trigger] right@[m] as int,
+            ) by {
+                if from_left {
+                    assert(spec_stands_before(members@, place as int, right@[r as int] as int));
+                    if m > r {
+                        lemma_stands_before_carries(
+                            members@,
+                            place as int,
+                            right@[r as int] as int,
+                            right@[m] as int,
+                        );
+                    }
+                }
+            }
         }
         next.push(place);
+        proof {
+            assert(next@[before.len() as int] == place);
+            assert forall|x: usize| #[trigger] before.contains(x) implies next@.contains(x) by {
+                let k = choose|k: int| 0 <= k < before.len() && before[k] == x;
+                assert(next@[k] == x);
+            }
+            assert(next@.contains(place));
+        }
+        if from_left {
+            l += 1;
+        } else {
+            r += 1;
+        }
     }
+    next
+}
+
+/// The places `kept[from..to]`, which are given in rising order, in the order
+/// the members are listed: each half sorted, and the two merged.
+fn sorted(members: &[MemberSeen], kept: &[usize], from: usize, to: usize) -> (shown: Vec<usize>)
+    requires
+        from <= to <= kept@.len(),
+        forall|k: int| 0 <= k < kept@.len() ==> (#[trigger] kept@[k]) < members@.len(),
+        forall|j: int, k: int|
+            0 <= j < k < kept@.len() ==> (#[trigger] kept@[j]) < (#[trigger] kept@[k]),
+    ensures
+        spec_in_order(members@, shown@),
+        shown@.len() == to - from,
+        forall|k: int| from <= k < to ==> shown@.contains(#[trigger] kept@[k]),
+        forall|k: int|
+            0 <= k < shown@.len() ==> kept@.subrange(from as int, to as int).contains(
+                #[trigger] shown@[k],
+            ),
+    decreases to - from,
+{
+    let mut shown: Vec<usize> = Vec::new();
+    if from == to {
+        return shown;
+    }
+    if to - from == 1 {
+        shown.push(kept[from]);
+        proof {
+            assert(shown@[0] == kept@[from as int]);
+            assert(kept@.subrange(from as int, to as int)[0] == kept@[from as int]);
+        }
+        return shown;
+    }
+    let half = from + (to - from) / 2;
+    let left = sorted(members, kept, from, half);
+    let right = sorted(members, kept, half, to);
+    let ghost first = kept@.subrange(from as int, half as int);
+    let ghost second = kept@.subrange(half as int, to as int);
     proof {
-        lemma_placed(members@, shown@, place, at, next@);
+        assert forall|j: int, k: int| 0 <= j < left@.len() && 0 <= k < right@.len() implies (
+        #[trigger] left@[j]) < (#[trigger] right@[k]) by {
+            assert(first.contains(left@[j]));
+            assert(second.contains(right@[k]));
+            let a = choose|a: int| 0 <= a < first.len() && first[a] == left@[j];
+            let b = choose|b: int| 0 <= b < second.len() && second[b] == right@[k];
+            assert(kept@[from + a] < kept@[half + b]);
+        }
+        assert forall|j: int| 0 <= j < left@.len() implies (#[trigger] left@[j])
+            < members@.len() by {
+            assert(first.contains(left@[j]));
+            let a = choose|a: int| 0 <= a < first.len() && first[a] == left@[j];
+            assert(kept@[from + a] < members@.len());
+        }
+        assert forall|j: int| 0 <= j < right@.len() implies (#[trigger] right@[j])
+            < members@.len() by {
+            assert(second.contains(right@[j]));
+            let b = choose|b: int| 0 <= b < second.len() && second[b] == right@[j];
+            assert(kept@[half + b] < members@.len());
+        }
+    }
+    let next = merged(members, left.as_slice(), right.as_slice());
+    proof {
+        let whole = kept@.subrange(from as int, to as int);
+        assert forall|k: int| from <= k < to implies next@.contains(#[trigger] kept@[k]) by {
+            if k < half {
+                assert(left@.contains(kept@[k]));
+                let a = choose|a: int| 0 <= a < left@.len() && left@[a] == kept@[k];
+                assert(next@.contains(left@[a]));
+            } else {
+                assert(right@.contains(kept@[k]));
+                let b = choose|b: int| 0 <= b < right@.len() && right@[b] == kept@[k];
+                assert(next@.contains(right@[b]));
+            }
+        }
+        assert forall|k: int| 0 <= k < next@.len() implies whole.contains(#[trigger] next@[k]) by {
+            if left@.contains(next@[k]) {
+                let j = choose|j: int| 0 <= j < left@.len() && left@[j] == next@[k];
+                assert(first.contains(left@[j]));
+                let a = choose|a: int| 0 <= a < first.len() && first[a] == left@[j];
+                assert(whole[a] == next@[k]);
+            } else {
+                assert(right@.contains(next@[k]));
+                let j = choose|j: int| 0 <= j < right@.len() && right@[j] == next@[k];
+                assert(second.contains(right@[j]));
+                let b = choose|b: int| 0 <= b < second.len() && second[b] == right@[j];
+                assert(whole[half - from + b] == next@[k]);
+            }
+        }
     }
     next
 }
@@ -350,27 +503,23 @@ pub fn member_order(members: &[MemberSeen], filter: &[u32]) -> (shown: Vec<usize
         shown@.len() <= members@.len(),
         filter@.len() == 0 ==> shown@.len() == members@.len(),
 {
-    let mut shown: Vec<usize> = Vec::new();
+    let mut kept: Vec<usize> = Vec::new();
     let mut place: usize = 0;
     while place < members.len()
         invariant
             place <= members@.len(),
             forall|k: int|
-                0 <= k < shown@.len() ==> (#[trigger] shown@[k]) < place && spec_matches(
-                    members@[shown@[k] as int].name@,
+                0 <= k < kept@.len() ==> (#[trigger] kept@[k]) < place && spec_matches(
+                    members@[kept@[k] as int].name@,
                     filter@,
                 ),
             forall|i: int|
                 0 <= i < place && spec_matches((#[trigger] members@[i]).name@, filter@)
-                    ==> shown@.contains(i as usize),
+                    ==> kept@.contains(i as usize),
             forall|j: int, k: int|
-                0 <= j < k < shown@.len() ==> spec_stands_before(
-                    members@,
-                    #[trigger] shown@[j] as int,
-                    #[trigger] shown@[k] as int,
-                ),
-            shown@.len() <= place,
-            filter@.len() == 0 ==> shown@.len() == place,
+                0 <= j < k < kept@.len() ==> (#[trigger] kept@[j]) < (#[trigger] kept@[k]),
+            kept@.len() <= place,
+            filter@.len() == 0 ==> kept@.len() == place,
         decreases members.len() - place,
     {
         proof {
@@ -379,11 +528,36 @@ pub fn member_order(members: &[MemberSeen], filter: &[u32]) -> (shown: Vec<usize
             }
         }
         if matches(members[place].name.as_slice(), filter) {
-            shown = placed(members, shown.as_slice(), place);
+            proof {
+                let next = kept@.push(place);
+                assert(next[kept@.len() as int] == place);
+                assert forall|x: usize| #[trigger] kept@.contains(x) implies next.contains(x) by {
+                    let k = choose|k: int| 0 <= k < kept@.len() && kept@[k] == x;
+                    assert(next[k] == x);
+                }
+            }
+            kept.push(place);
         }
         place += 1;
     }
+    let shown = sorted(members, kept.as_slice(), 0, kept.len());
     proof {
+        assert(kept@.subrange(0, kept@.len() as int) =~= kept@);
+        assert forall|k: int| 0 <= k < shown@.len() implies (#[trigger] shown@[k]) < members@.len()
+            && spec_matches(members@[shown@[k] as int].name@, filter@) by {
+            assert(kept@.contains(shown@[k]));
+            let a = choose|a: int| 0 <= a < kept@.len() && kept@[a] == shown@[k];
+            assert(kept@[a] < place);
+        }
+        assert forall|i: int|
+            0 <= i < members@.len() && spec_matches(
+                (#[trigger] members@[i]).name@,
+                filter@,
+            ) implies shown@.contains(i as usize) by {
+            assert(kept@.contains(i as usize));
+            let a = choose|a: int| 0 <= a < kept@.len() && kept@[a] == i as usize;
+            assert(shown@.contains(kept@[a]));
+        }
         lemma_in_order_once(members@, shown@);
     }
     shown
@@ -939,71 +1113,17 @@ proof fn lemma_places_fit(shown: Seq<usize>, n: int)
     }
 }
 
-/// The list with a place put in before the first place it is listed
-/// before: each place listed before every later one, the new place among
-/// them and nothing else new.
-proof fn lemma_placed(
-    members: Seq<MemberSeen>,
-    shown: Seq<usize>,
-    place: usize,
-    at: int,
-    next: Seq<usize>,
-)
+/// Being listed before carries over a place in between.
+proof fn lemma_stands_before_carries(members: Seq<MemberSeen>, p: int, q: int, r: int)
     requires
-        place < members.len(),
-        forall|k: int| 0 <= k < shown.len() ==> (#[trigger] shown[k]) < place,
-        forall|j: int, k: int|
-            0 <= j < k < shown.len() ==> spec_stands_before(
-                members,
-                #[trigger] shown[j] as int,
-                #[trigger] shown[k] as int,
-            ),
-        0 <= at <= shown.len(),
-        next == shown.subrange(0, at).push(place) + shown.subrange(at, shown.len() as int),
-        forall|j: int|
-            0 <= j < at ==> !spec_ranks_before(
-                members[place as int],
-                members[(#[trigger] shown[j]) as int],
-            ),
-        at < shown.len() ==> spec_ranks_before(members[place as int], members[shown[at] as int]),
+        spec_stands_before(members, p, q),
+        spec_stands_before(members, q, r),
     ensures
-        next.len() == shown.len() + 1,
-        next.contains(place),
-        forall|k: int| 0 <= k < shown.len() ==> next.contains(#[trigger] shown[k]),
-        forall|k: int|
-            0 <= k < next.len() ==> (#[trigger] next[k]) == place || shown.contains(next[k]),
-        forall|j: int, k: int|
-            0 <= j < k < next.len() ==> spec_stands_before(
-                members,
-                #[trigger] next[j] as int,
-                #[trigger] next[k] as int,
-            ),
+        spec_stands_before(members, p, r),
 {
-    assert forall|k: int| 0 <= k < at implies #[trigger] next[k] == shown[k] by {}
-    assert(next[at] == place);
-    assert forall|k: int| at < k < next.len() implies #[trigger] next[k] == shown[k - 1] by {}
-    assert forall|k: int| 0 <= k < shown.len() implies next.contains(#[trigger] shown[k]) by {
-        if k < at {
-            assert(next[k] == shown[k]);
-        } else {
-            assert(next[k + 1] == shown[k]);
-        }
-    }
-    assert forall|k: int| 0 <= k < next.len() implies (#[trigger] next[k]) == place
-        || shown.contains(next[k]) by {}
-    let new = members[place as int];
-    assert forall|j: int, k: int| 0 <= j < k < next.len() implies spec_stands_before(
-        members,
-        #[trigger] next[j] as int,
-        #[trigger] next[k] as int,
-    ) by {
-        if j == at && k - 1 > at {
-            let first = members[shown[at] as int];
-            let later = members[shown[k - 1] as int];
-            lemma_rank_order(new, first, later);
-            lemma_rank_order(first, later, new);
-        }
-    }
+    lemma_rank_order(members[p], members[q], members[r]);
+    lemma_rank_order(members[q], members[r], members[p]);
+    lemma_rank_order(members[p], members[r], members[q]);
 }
 
 /// Two lists of the same places, each in the order of

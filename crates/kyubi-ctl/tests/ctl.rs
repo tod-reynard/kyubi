@@ -270,6 +270,8 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         viewer: None,
         acting: None,
         deleting: None,
+        knock: None,
+        requests: Vec::new(),
     }
 }
 

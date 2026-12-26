@@ -127,6 +127,7 @@ impl Workspace {
             || self.room_commands.asks(panel)
             || self.acting.question(panel).is_some()
             || self.deleting.question(panel).is_some()
+            || self.knocking.question(panel).is_some()
             || self.manage.busy(panel)
             || (self.inbox.asking.is_some()
                 && self.panel_kind(self.layout.focused_panel())
