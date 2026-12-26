@@ -3829,7 +3829,12 @@ also leaves out the directories of test modules
 (`crates/*/src/**/*_tests/**`) and the scripts' tests
 (`scripts/*-test.py`). So a new test file under `src/` has to be called
 `tests.rs` or `*_tests.rs`, or lie in a directory `*_tests/`; under any
-other name it is scanned. No rule was switched off.
+other name it is scanned. No rule was switched off. Shipped code marked
+`cfg(any(windows, test))`, today the taskbar badge's picture, is now
+read as other code for Windows alone is: the scan runs on Linux, so it
+leaves out such items and reads such files without type information.
+Checked on the branch before landing (run 51961783271): 750 of the 774
+Rust files were scanned, and none of the 14 alerts came back.
 
 GitHub's Windows runners allow `auditpol` and firewall changes, and
 Filtering Platform event 5156 records loopback connections; a firewall
