@@ -549,7 +549,7 @@ impl Workspace {
         }
         self.show_vim(field, window, cx);
         if done.changed {
-            self.keep_preview(panel.raw(), cx);
+            self.keep_used(panel.raw(), cx);
         }
         match done.then {
             // A message's text ends in no messages above it, and `escape`
@@ -635,6 +635,32 @@ impl Workspace {
             modal.write();
             self.show_vim(&spot.field, window, cx);
         }
+    }
+
+    /// `panel`'s composer got the keys where they were commands before: it
+    /// goes to Normal, so that they still are.
+    pub(super) fn vim_rests(
+        &mut self,
+        panel: PanelId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(spot) = self.vim_composer(panel).filter(|_| Self::has_modes(cx)) else {
+            return;
+        };
+        self.follow_field(&spot, window, cx);
+        if let Some(modal) = self.vim.texts.get_mut(&spot.field.entity_id()) {
+            modal.rest();
+            self.show_vim(&spot.field, window, cx);
+        }
+    }
+
+    /// Whether the keys are commands in `composer`.
+    pub(super) fn vim_commands(&self, composer: &Entity<TextareaState>) -> bool {
+        self.vim
+            .texts
+            .get(&composer.entity_id())
+            .is_some_and(|modal| !modal.types())
     }
 
     /// Whether completion may offer something in `composer`: not where keys

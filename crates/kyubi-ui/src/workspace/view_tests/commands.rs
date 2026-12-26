@@ -32,6 +32,7 @@ use kyubi_matrix::storage::AcctId;
 
 use super::super::link_opener::actions as link;
 use super::super::{CommandSnap, RoomsSnap, Workspace};
+use super::message_edit::own;
 use super::{draft, workspace};
 use crate::accounts::composer;
 use crate::snapshot::ModelSnap;
@@ -914,6 +915,48 @@ fn a_message_is_carried_to_the_chat(cx: &mut TestAppContext) {
     w.keys("enter");
     let sent = w.asked().sent.pop().expect("a message");
     assert_eq!(sent.mentions[0].to, MentionTo::User(UserKey(1)));
+}
+
+/// A message carried to a chat where a message is edited goes to the draft
+/// behind the edit, and never into the edit (B990).
+#[gpui::test]
+fn a_message_is_carried_behind_an_edit(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.workspace.update_in(w.cx, |ws, window, cx| {
+        ws.open_room(0, GARDEN, OpenKind::Target, window, cx);
+        let model = ws.accounts.first_mut().expect("one account");
+        let values = std::iter::once(own(1)).collect();
+        let batch = model.apply_timeline(GARDEN, vec![VectorDiff::Reset { values }], &[]);
+        ws.timeline_batch(0, GARDEN, &batch, cx);
+    });
+    w.write();
+    w.typed("draft");
+    w.keys("escape up e");
+    w.typed("!");
+    let edited = w.text();
+    let garden = w.focused();
+    let editing = |w: &mut Window<'_>| {
+        let workspace = &w.workspace;
+        w.cx.update(|_, cx| workspace.read(cx).is_editing(garden.raw()))
+    };
+    assert!(editing(&mut w));
+
+    w.workspace.update_in(w.cx, |ws, window, cx| {
+        ws.open_room(0, HOME, OpenKind::Target, window, cx);
+    });
+    w.write();
+    w.asked().opens = VecDeque::from([Ok(LinkTarget::Room {
+        room: GARDEN,
+        event: None,
+    })]);
+    w.typed("/msg @carol:example.org are you there?");
+    w.keys("enter");
+    assert_eq!(w.focused(), garden);
+    assert!(editing(&mut w));
+    assert_eq!(w.text(), edited, "the edit is as it was");
+    w.keys("escape escape");
+    assert!(!editing(&mut w));
+    assert_eq!(w.text(), "draft\nare you there?");
 }
 
 /// The two actions: `/` in an empty composer opens the list, and a line is

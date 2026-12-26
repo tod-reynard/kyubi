@@ -8324,3 +8324,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test waits for the reading that shows the act, and
   fails if none comes: 400 runs with forty at a time pass.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `the_selection_shows_only_while_the_list_has_the_keys`, wrong check
+
+- **Check**: a view test of `kyubi-ui` (`view_tests/timeline_look.rs`),
+  in a cloud container.
+- **Change under test**: another tab gets the keys where the one before
+  had them (D964).
+- **What failed**: "back again": after the navigator, the room's row was
+  not drawn as selected.
+- **Cause**: the test came back to the room by its tab. From the
+  navigator that now gives the keys to the composer, as a click on the
+  room does (D200).
+- **Bug**: none.
+- **Follow-up**: the test goes back with `ToggleDockFocus`, which leaves
+  the keys on the messages.
+- **Model**: `claude-opus-5-6`, in Claude Code.

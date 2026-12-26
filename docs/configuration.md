@@ -1327,6 +1327,7 @@ security-ordered, with the safe end first.
 | `threads.notify` | **`subscribed`**, `all`, `mentions` | room | replace | which thread replies may notify: the core's `ThreadNotify` (TH-8, [verification.md](verification.md#27-thread-rules)). No desktop notification path exists yet ([TODO.md](../TODO.md), the threads module) |
 | `application.start_profile` | **`last`**, `ask`, or a profile's name | application | replace | which profile launch activates ([D241](architecture.md#decision-records)) |
 | `profile.label` | text, default empty | profile | replace | what the switcher calls the profile; empty shows its name (D241) |
+| `tabs.keep_previews` | **`when-used`**, `when-asked` | profile | replace | what makes a preview a tab: using it, such as writing in it ([D99](architecture.md#decision-records)), or only asking for a tab, with what was written waiting in its room ([D960](architecture.md#decision-records)); built 2026-12-25 |
 | `window.restore_layout` | **`true`**, `false` | profile | replace | |
 | `settings.new_file_format` | **`toml`**, `jsonc`, `yaml` | application | replace | format of files kyubi creates; not registered yet, so it is always `toml` ([D532](architecture.md#decision-records)) |
 
@@ -1360,8 +1361,8 @@ document):
 - A module ID may not equal a core group name (`appearance`, `keymap`,
   `keyboard`, `ui`, `network`, `privacy`, `notifications`, `timeline`,
   `composer`, `accounts`, `encryption`, `key_pool`, `room_list`,
-  `features`, `window`, `settings`) or a reserved top-level key. The
-  registry test fails otherwise.
+  `features`, `tabs`, `window`, `settings`) or a reserved top-level key.
+  The registry test fails otherwise.
 - A path that sends data off the machine is switched by one setting. If
   a feature module owns the path, that setting is the module's flag
   (`features.gifs`) or, when the module has several paths, a key under

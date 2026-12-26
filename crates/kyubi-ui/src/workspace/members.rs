@@ -1617,7 +1617,7 @@ impl Workspace {
                     Ok(Ok(_)) if !this.still_asking(asked) => {}
                     Ok(Ok(room)) => {
                         this.status = None;
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.show_room(account, room, window, cx);
                     }
                     // The question is of the panel's account.
                     Ok(Err(ChatError::NoChat)) if !this.still_shows(asked.at, cx) => {}
@@ -1743,7 +1743,7 @@ impl Workspace {
                     }
                     Ok(Ok(room)) => {
                         this.status = None;
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.show_room(account, room, window, cx);
                     }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => {

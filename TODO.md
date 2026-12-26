@@ -210,6 +210,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Workspace
 
+- [ ] Views beside a room make no tabs under `tabs.keep_previews`
+      ([D960](docs/architecture.md#decision-records)). With
+      `when-asked`, room info, a search, members, a person, a thread
+      list or a message's source open in a split beside the room, and a
+      second one there is a tab nobody asked for. Intended: it takes the
+      first one's place, until the user keeps that one. The core knows a
+      preview only as the navigator's (LT-20), so it needs one for each
+      split, with its specification. Done when opening room info and
+      then a person from a room leaves one panel beside it, and
+      `panel::KeepOpen` keeps each.
+
 - [ ] Finish the move to `gpui` 0.3.0 (D137, landed 2026-12-21). The move
   type-checked, passed clippy and the GPUI-facing tests on Linux; what
   it left:
@@ -6450,6 +6461,24 @@ to a verified rule begins with the verus-specifier.
       in `kyubi-core` (NV-8 to NV-13); tested in `kyubi-ui`'s
       `workspace::view_tests::follow` and
       `an_answer_never_goes_to_an_invitation_that_moved_in`.
+
+- [x] Another tab has the keys where the one before had them
+      ([D964](docs/architecture.md#decision-records)). Done 2026-12-26:
+      a click on a tab, the keys to one, the list of places and a close
+      keep the composer, the messages or the list at the side, with
+      Vim's Insert and Normal. Evidence: `kyubi-ui`'s
+      `workspace::tab_focus_tests`, and component 178 proved.
+
+- [x] A setting for what makes a preview a tab
+      ([D960](docs/architecture.md#decision-records)). Done 2026-12-25:
+      with `tabs.keep_previews = "when-asked"` only asking makes a tab,
+      and an unsent edit, unsaved room settings and a shown recovery key
+      wait for their next panel. Evidence: `kyubi-ui`'s
+      `workspace::one_place_tests`,
+      `view_tests::message_edit::an_edit_waits_in_its_room` and
+      `an_edit_left_on_its_way_ends_with_its_answer`, and
+      `view_tests::moderation::changes_wait_for_the_next_manage_view`
+      and `a_save_ends_in_the_next_manage_view`.
 
 - [x] **The number on a room misses mentions from before the start.**
       The number is matrix-sdk's `num_unread_mentions`, which counts

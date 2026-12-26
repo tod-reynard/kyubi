@@ -1993,6 +1993,28 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "tabs.keep_previews": {
+      "description": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
+      "type": "string",
+      "enum": [
+        "when-used",
+        "when-asked"
+      ],
+      "enumDescriptions": [
+        "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
+        "Only asking for it: a double click, the pin, \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
+      ],
+      "markdownEnumDescriptions": [
+        "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
+        "Only asking for it: a double click, the pin, \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
+      ],
+      "title": "When a preview becomes a tab",
+      "markdownDescription": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
+      "default": "when-used",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "timeline.event_visibility": {
       "type": "object",
       "additionalProperties": {
@@ -5145,6 +5167,34 @@ expression: s
           "description": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
           "markdownDescription": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
           "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
+    "tabs": {
+      "type": "object",
+      "properties": {
+        "keep_previews": {
+          "description": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
+          "type": "string",
+          "enum": [
+            "when-used",
+            "when-asked"
+          ],
+          "enumDescriptions": [
+            "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
+            "Only asking for it: a double click, the pin, \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
+          ],
+          "markdownEnumDescriptions": [
+            "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
+            "Only asking for it: a double click, the pin, \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
+          ],
+          "title": "When a preview becomes a tab",
+          "markdownDescription": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
+          "default": "when-used",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
