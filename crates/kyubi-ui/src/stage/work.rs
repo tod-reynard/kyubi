@@ -16,7 +16,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use gpui::{App, BorrowAppContext as _, Context, SharedString, Window};
-use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::ProfileRef;
 use kyubi_core::profiles::{
     self, AccountFate, DeletionFacts, LeavingAccount, Phase, RenameFacts, RenameStart, StepEnd,
@@ -25,6 +24,7 @@ use kyubi_core::profiles::{
 use kyubi_core::settings::DEFAULT_PROFILE;
 use kyubi_matrix::account::manager::WindowsRead;
 use kyubi_matrix::account::profile_work::Written;
+use kyubi_matrix::account::removal::KeyLossFacts;
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::store::AccountInfo;
 use tokio::sync::oneshot;
@@ -86,6 +86,8 @@ pub(super) struct Renaming {
     to: String,
     /// What it is called from then on, where its name does not say it.
     label: Option<String>,
+    /// The label its file had.
+    old_label: Option<String>,
     /// Whether what stands under the new name is this rename's own copy.
     copied: bool,
     /// Whether the registry may name either: then nothing is deleted.
@@ -117,8 +119,7 @@ pub(super) enum Keys {
 /// One account of a profile to be deleted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct LeavingRow {
-    acct: AcctId,
-    network: NetworkPolicy,
+    pub(super) acct: AcctId,
     /// What the user calls it.
     pub(super) drawn: String,
     /// What accessible labels call it.
@@ -143,16 +144,25 @@ pub(super) struct Leaving {
     title: String,
     /// Its accounts; none until they were read.
     pub(super) rows: Option<Vec<LeavingRow>>,
-    /// Whether the loss of keys was put to the user, who answers by choosing
-    /// "Delete" once more.
+    /// Whether the loss of keys was put to the user, who answers with a key
+    /// and a row of its own.
     pub(super) warned: bool,
     /// Whether the deletion runs.
     pub(super) running: bool,
+    /// How often an answer changed, so that keys read for earlier ones begin
+    /// nothing.
+    answers: u64,
+    /// Why a step was not even tried, where more can be said than which.
+    why: Option<&'static str>,
 }
 
 impl Leaving {
     fn row(&mut self, at: usize) -> Option<&mut LeavingRow> {
         self.rows.as_mut()?.get_mut(at)
+    }
+
+    fn of(&mut self, acct: AcctId) -> Option<&mut LeavingRow> {
+        self.rows.as_mut()?.iter_mut().find(|row| row.acct == acct)
     }
 }
 
@@ -165,7 +175,7 @@ fn refused(why: WorkRefusal) -> String {
         }
         WorkRefusal::Extended => {
             "another profile's settings are built on this one's, or could not be read. Change \
-             `extends` in its settings file first"
+             `extends` in its settings file, then start Kyubi again"
         }
         WorkRefusal::Stopping => "the profile is still disconnecting",
         WorkRefusal::AccountsBusy => {
@@ -278,6 +288,13 @@ impl Stage {
             name_changes,
             accounts_busy: self.accounts_busy(p, cx),
         };
+        if name_changes && self.layouts_unread() {
+            return self.say(
+                "Refused: the saved layouts could not be read, so this profile's could not \
+                 follow its name. Start Kyubi again",
+                cx,
+            );
+        }
         // Asked before the work begins, from which there is no way back.
         if name_changes
             && Work::idle().begin_rename(&self.table, p, facts).is_ok()
@@ -299,11 +316,15 @@ impl Stage {
                 self.settled(window, cx);
             }
             Ok(RenameStart::Do(ticket)) => {
+                let old_label = cx
+                    .try_global::<SettingsGlobal>()
+                    .and_then(|g| g.0.profile_label(&name).map(str::to_owned));
                 self.doing = Some(Doing::Rename(Renaming {
                     profile: p,
                     from: name,
                     to,
                     label,
+                    old_label,
                     copied: false,
                     unknown: false,
                     why: None,
@@ -374,6 +395,13 @@ impl Stage {
         if let Err(why) = Work::idle().begin_deletion(&self.table, p, facts, &[]) {
             return Err(refused(why));
         }
+        if self.layouts_unread() {
+            return Err(
+                "Refused: the saved layouts could not be read, so this profile's could not be \
+                 deleted. Start Kyubi again"
+                    .to_owned(),
+            );
+        }
         let title = title(name, cx);
         self.leaving = Some(Leaving {
             profile: p,
@@ -382,6 +410,8 @@ impl Stage {
             rows: None,
             warned: false,
             running: false,
+            answers: self.switches,
+            why: None,
         });
         self.read_leaving(p, name, cx);
         Ok(Leaves {
@@ -439,7 +469,6 @@ impl Stage {
     /// calls it.
     fn take_leaving(&mut self, p: ProfileRef, of: Vec<(AcctId, Text)>, cx: &mut Context<'_, Self>) {
         let seat = self.seats.get(&p.raw()).cloned();
-        let settings = cx.try_global::<SettingsGlobal>().map(|g| &g.0);
         let Some(leaving) = self
             .leaving
             .as_mut()
@@ -452,17 +481,12 @@ impl Stage {
             if let Some(known) = before.iter().find(|row| row.acct == acct) {
                 return known.clone();
             }
-            let id = acct.to_string();
-            let network = settings
-                .and_then(|s| s.accounts().find(|(other, _)| *other == id))
-                .map_or(NetworkPolicy::Direct, |(_, info)| info.network);
             let text = seat
                 .as_ref()
                 .and_then(|ws| ws.read(cx).title_of_account(acct))
                 .unwrap_or(text);
             LeavingRow {
                 acct,
-                network,
                 drawn: text.drawn,
                 label: text.label,
                 fate: None,
@@ -496,49 +520,62 @@ impl Stage {
         }
     }
 
-    /// Takes what is to become of the account at place `at` of the question.
+    /// Takes what is to become of account `acct` of the question.
     /// For one that is to be signed out its actor is asked whether its keys
     /// would be lost; for no other account, and not before.
-    pub(super) fn choose(&mut self, at: usize, fate: Fate, cx: &mut Context<'_, Self>) {
+    pub(super) fn choose(&mut self, acct: AcctId, fate: Fate, cx: &mut Context<'_, Self>) {
         let Some(leaving) = self.leaving.as_mut().filter(|l| !l.running) else {
             return;
         };
         let p = leaving.profile;
         leaving.warned = false;
-        let Some(row) = leaving.row(at) else {
+        leaving.answers += 1;
+        let Some(row) = leaving.of(acct) else {
             return;
         };
-        let acct = row.acct;
         row.told = false;
         if fate != Fate::Remove {
             row.fate = Some(fate);
             row.keys = Keys::Safe;
             return self.redraw(cx);
         }
-        let seat = self
-            .seats
-            .get(&p.raw())
-            .filter(|_| self.table.phase(p) == Phase::Active);
-        let Some(answer) = seat.and_then(|ws| ws.read(cx).read_key_loss(acct)) else {
+        let Some(answer) = self.ask_keys(p, acct, cx) else {
             return self.say("Refused: the account is not connected yet", cx);
         };
-        row.fate = Some(fate);
-        row.keys = Keys::Reading;
+        if let Some(row) = self.leaving.as_mut().and_then(|l| l.of(acct)) {
+            row.fate = Some(fate);
+            row.keys = Keys::Reading;
+        }
         self.redraw(cx);
         cx.spawn(async move |this, cx| {
             // No answer counts as the worse case.
             let stake = keys_at_stake(answer.await.unwrap_or_default());
-            let _gone = this.update(cx, |this, cx| {
-                let rows = this.leaving.as_mut().and_then(|l| l.rows.as_mut());
-                if let Some(row) = rows.and_then(|rows| rows.iter_mut().find(|r| r.acct == acct))
-                    && row.fate == Some(Fate::Remove)
-                {
-                    row.keys = if stake { Keys::AtStake } else { Keys::Safe };
-                }
-                this.redraw(cx);
-            });
+            let _gone = this.update(cx, |this, cx| this.take_keys(acct, stake, cx));
         })
         .detach();
+    }
+
+    /// Asks the actor of `acct`, of the connected profile `p`, whether its
+    /// keys would be lost.
+    fn ask_keys(
+        &self,
+        p: ProfileRef,
+        acct: AcctId,
+        cx: &App,
+    ) -> Option<oneshot::Receiver<KeyLossFacts>> {
+        let seat = self
+            .seats
+            .get(&p.raw())
+            .filter(|_| self.table.phase(p) == Phase::Active);
+        seat.and_then(|ws| ws.read(cx).read_key_loss(acct))
+    }
+
+    fn take_keys(&mut self, acct: AcctId, stake: bool, cx: &mut Context<'_, Self>) {
+        let row = self.leaving.as_mut().and_then(|l| l.of(acct));
+        if let Some(row) = row.filter(|row| row.fate == Some(Fate::Remove)) {
+            row.keys = if stake { Keys::AtStake } else { Keys::Safe };
+        }
+        self.redraw(cx);
     }
 
     /// Connects the profile the question is about, so that its accounts can
@@ -558,9 +595,11 @@ impl Stage {
         }
     }
 
-    /// "Delete profile" was chosen: the deletion begins, unless something is
-    /// left to be answered.
-    pub(super) fn go(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// "Delete profile" was chosen, or, with `confirmed`, the answer to the
+    /// warning that keys may be lost: the deletion begins, unless something
+    /// is left to be answered. Whether keys would be lost is read again
+    /// first, account after account, since that may have changed.
+    pub(super) fn go(&mut self, confirmed: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
         if !self.work.may_start_or_stop() {
             return self.say(self.at_work(), cx);
         }
@@ -574,7 +613,7 @@ impl Stage {
         let Some(rows) = rows else {
             return self.say("Refused: the profile's accounts are still being read", cx);
         };
-        if Self::count(&name, cx) != Some(rows.len()) {
+        if !Self::are_all(&name, &rows, cx) {
             self.read_leaving(p, &name, cx);
             return self.say(
                 "Refused: the profile's accounts have changed. Look at them again",
@@ -587,8 +626,80 @@ impl Stage {
                 cx,
             );
         }
+        // What refuses it whatever is read of the keys.
+        let facts = self.deletion_facts(p, &name, cx);
+        let accounts = self.fates(&rows, confirmed, cx);
+        match Work::idle().begin_deletion(&self.table, p, facts, &accounts) {
+            Ok(_) | Err(WorkRefusal::KeyLossUnconfirmed) => {}
+            Err(why) => return self.say(refused(why), cx),
+        }
+        let leave: Vec<AcctId> = rows
+            .iter()
+            .filter(|row| row.fate == Some(Fate::Remove))
+            .map(|row| row.acct)
+            .collect();
+        if leave.is_empty() {
+            return self.begin(confirmed, window, cx);
+        }
+        let seat = self.seats.get(&p.raw());
+        let removes = cx
+            .try_global::<AccountsGlobal>()
+            .is_some_and(|manager| manager.0.removing().is_some());
+        if removes || !seat.is_some_and(|ws| leave.iter().all(|a| ws.read(cx).may_leave(*a))) {
+            return self.say(
+                "Refused: an account is being removed, or something else is asked about one that \
+                 is to be signed out",
+                cx,
+            );
+        }
+        let Some(leaving) = &mut self.leaving else {
+            return;
+        };
+        let answers = leaving.answers;
+        for acct in &leave {
+            if let Some(row) = leaving.of(*acct) {
+                row.keys = Keys::Reading;
+            }
+        }
+        self.redraw(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            for acct in leave {
+                let asked = this.update(cx, |this, cx| this.ask_keys(p, acct, cx));
+                let facts = match asked {
+                    Ok(Some(answer)) => answer.await.unwrap_or_default(),
+                    _ => KeyLossFacts::default(),
+                };
+                let stake = keys_at_stake(facts);
+                let _gone = this.update(cx, |this, cx| this.take_keys(acct, stake, cx));
+            }
+            let _gone = this.update_in(cx, |this, window, cx| {
+                // The question is still open, and answered as it was.
+                let same = |l: &Leaving| l.profile == p && l.answers == answers;
+                if this.leaving.as_ref().is_some_and(same) {
+                    this.begin(confirmed, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Whether `rows` are the accounts the registry names for profile `name`,
+    /// all of them and no other.
+    fn are_all(name: &str, rows: &[LeavingRow], cx: &App) -> bool {
+        let Some(manager) = cx.try_global::<AccountsGlobal>() else {
+            return Self::count(name, cx) == Some(rows.len());
+        };
+        let members = manager.0.members(name);
+        members.is_some_and(|members| {
+            members.len() == rows.len() && rows.iter().all(|row| members.contains(&row.acct))
+        })
+    }
+
+    /// What is to become of each account, for the core; `loss_confirmed`
+    /// where the loss was named and is `confirmed`.
+    fn fates(&mut self, rows: &[LeavingRow], confirmed: bool, cx: &App) -> Vec<LeavingAccount> {
         let mut accounts = Vec::with_capacity(rows.len());
-        for row in &rows {
+        for row in rows {
             let fate = match &row.fate {
                 None => AccountFate::Unchosen,
                 Some(Fate::Remove) => AccountFate::Remove,
@@ -600,10 +711,34 @@ impl Stage {
             accounts.push(LeavingAccount {
                 fate,
                 keys_at_stake: row.keys == Keys::AtStake,
-                loss_confirmed: row.told,
+                loss_confirmed: row.told && confirmed,
             });
         }
+        accounts
+    }
+
+    /// Everything is answered and read: the deletion begins, or the loss of
+    /// keys is asked about.
+    fn begin(&mut self, confirmed: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some((p, name, rows)) = self
+            .leaving
+            .as_ref()
+            .filter(|l| !l.running)
+            .and_then(|l| Some((l.profile, l.name.clone(), l.rows.clone()?)))
+        else {
+            return;
+        };
+        if !self.work.may_start_or_stop() {
+            return self.say(self.at_work(), cx);
+        }
+        if !Self::are_all(&name, &rows, cx) {
+            return self.say(
+                "Refused: the profile's accounts have changed. Look at them again",
+                cx,
+            );
+        }
         let facts = self.deletion_facts(p, &name, cx);
+        let accounts = self.fates(&rows, confirmed, cx);
         match Work::idle().begin_deletion(&self.table, p, facts, &accounts) {
             Ok(_would_begin) => {}
             Err(WorkRefusal::KeyLossUnconfirmed) => return self.warn_of_loss(cx),
@@ -627,8 +762,9 @@ impl Stage {
         }
     }
 
-    /// Tells the user which accounts may lose their keys; "Delete" chosen
-    /// again is the answer, for those alone.
+    /// Tells the user which accounts may lose their keys. The answer, for
+    /// those alone, is a row and a key of its own (`profile::ConfirmKeyLoss`),
+    /// so that a double click or a held key is none.
     fn warn_of_loss(&mut self, cx: &mut Context<'_, Self>) {
         if let Some(leaving) = &mut self.leaving {
             leaving.warned = true;
@@ -657,6 +793,14 @@ impl Stage {
             WorkStep::Disconnect => {
                 let seat = self.seats.get(&p.raw()).cloned();
                 match seat.filter(|_| self.table.phase(p) == Phase::Active) {
+                    // As when the user disconnects it: a login that runs
+                    // would outlive the profile.
+                    Some(_) if self.accounts_busy(p, cx) => {
+                        if let Some(leaving) = &mut self.leaving {
+                            leaving.why = Some("An account of it is still being added or changed");
+                        }
+                        now(false)
+                    }
                     // `rested` hands it back.
                     Some(workspace) => {
                         self.waiting = Some(ticket);
@@ -757,14 +901,19 @@ impl Stage {
         }
     }
 
+    /// Whether the file of the saved layouts could not be read.
+    const fn layouts_unread(&self) -> bool {
+        matches!(
+            self.read,
+            Some(WindowsRead::Failed | WindowsRead::NoRegistry)
+        )
+    }
+
     /// Writes the layouts of every profile as this process holds them now,
     /// after an entry was copied or taken out. A file that could not be read
     /// is not written over.
     fn save_layouts(&mut self, cx: &App) -> Ends {
-        if matches!(
-            self.read,
-            Some(WindowsRead::Failed | WindowsRead::NoRegistry)
-        ) {
+        if self.layouts_unread() {
             return now(false);
         }
         let Some(manager) = cx.try_global::<AccountsGlobal>() else {
@@ -873,7 +1022,7 @@ impl Stage {
 
     /// `DropOld`: the old folder and the layout's old entry. They stay while
     /// another profile's settings are still built on the old name, whose
-    /// values it would lose.
+    /// values it would lose, or may be, for all that can be read.
     fn drop_old(&mut self, cx: &mut Context<'_, Self>) -> Ends {
         let Some(Doing::Rename(renaming)) = &self.doing else {
             return now(false);
@@ -881,7 +1030,7 @@ impl Stage {
         let from = renaming.from.clone();
         let kept = cx
             .try_global::<SettingsGlobal>()
-            .is_some_and(|g| !g.0.built_on(&from).is_empty());
+            .is_some_and(|g| g.0.is_base(&from));
         if kept {
             return now(false);
         }
@@ -915,7 +1064,10 @@ impl Stage {
         if !renaming.copied {
             return now(true);
         }
-        let to = renaming.to.clone();
+        let (to, label) = (renaming.to.clone(), renaming.old_label.clone());
+        // Where the folder or the file is a link, the label was written to
+        // the one file that both names lead to.
+        let _undone = write_label(&to, label.as_deref(), cx);
         self.erase(&to, cx)
     }
 
@@ -1011,6 +1163,9 @@ impl Stage {
         let Some(name) = self.leaving.as_ref().map(|l| l.name.clone()) else {
             return now(false);
         };
+        if self.layouts_unread() {
+            return now(false);
+        }
         let mut windows = self.windows.borrow_mut();
         let mut changed = windows.drop_entry(&name);
         if windows.last == LastShown::Profile(name) {
@@ -1056,8 +1211,7 @@ impl Stage {
     fn ended(&mut self, end: WorkEnd, window: &mut Window, cx: &mut Context<'_, Self>) {
         let doing = self.doing.take();
         let moves = self.moves();
-        let leaving = self.leaving.take();
-        let what = leaving.map_or_default(|l| l.title);
+        let (what, untried) = self.leaving.take().map_or_default(|l| (l.title, l.why));
         let (renamed, why) = match doing {
             Some(Doing::Rename(r)) => (title(&r.to, cx), r.why),
             _ => (String::new(), None),
@@ -1109,7 +1263,7 @@ impl Stage {
             }
             WorkEnd::NotDeleted { why, moved: done } => {
                 moved = done;
-                troubles.push(halted(why).into());
+                troubles.push(untried.unwrap_or_else(|| halted(why)).into());
                 format!("{what} was not deleted")
             }
             // Of a move of one account, or of a ticket that was lost, which

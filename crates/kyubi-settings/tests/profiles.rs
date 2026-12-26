@@ -208,6 +208,66 @@ fn what_is_built_on_a_profile_follows_its_name_in_every_format() {
     }
 }
 
+/// Kyubi reads the files when it starts, and what was written in one since
+/// then counts as well as what it read.
+#[test]
+fn what_a_file_says_since_the_start_counts_too() {
+    let dir = config("edited");
+    write(&dir, "profiles/work/settings.jsonc", WORK);
+    write(&dir, "profiles/late/settings.jsonc", "{}");
+    let mut settings = load(&dir);
+    assert!(!settings.is_base("work"));
+    let on_work = "{ \"extends\": \"work\" }";
+    for file in ["late", "new"] {
+        write(&dir, &format!("profiles/{file}/settings.jsonc"), on_work);
+    }
+    assert!(settings.is_base("work"));
+    assert_eq!(settings.built_on("work"), ["late", "new"]);
+    settings.copy_profile("work", "clients").expect("copied");
+    for file in ["late", "new"] {
+        settings
+            .change_base(file, "work", "clients")
+            .expect("changed");
+    }
+    assert!(!settings.is_base("work"));
+
+    let mut settings = load(&dir);
+    write(&dir, "profiles/late/settings.jsonc", "{}");
+    settings
+        .change_base("new", "clients", "late")
+        .expect("changed");
+    assert!(
+        settings.is_base("clients"),
+        "it is used until the next start"
+    );
+}
+
+/// A copy that cannot be read is not left behind, and nobody may look into
+/// one who could not look into the folder.
+#[cfg(unix)]
+#[test]
+fn a_copy_is_closed_as_the_folder_is_and_goes_if_it_cannot_be_read() {
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+    let dir = config("closed");
+    write(&dir, "profiles/work/settings.jsonc", WORK);
+    let folder = dir.join("profiles/work");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).expect("closed");
+    let mut settings = load(&dir);
+    settings.copy_profile("work", "clients").expect("copied");
+    let copy = fs::metadata(dir.join("profiles/clients")).expect("the copy");
+    assert_eq!(copy.permissions().mode() & 0o777, 0o700);
+
+    let file = folder.join("settings.jsonc");
+    fs::remove_file(&file).expect("deleted");
+    symlink("settings.jsonc", &file).expect("a link to itself");
+    if settings.copy_profile("work", "studio").is_err() {
+        assert!(!dir.join("profiles/studio").exists());
+        assert_eq!(settings.profiles(), ["default", "clients", "work"]);
+    } else {
+        panic!("such a file was read");
+    }
+}
+
 #[test]
 fn a_file_that_cannot_be_read_may_be_built_on_any_profile() {
     let dir = config("unread");

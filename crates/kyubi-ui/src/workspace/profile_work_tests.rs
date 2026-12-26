@@ -13,7 +13,7 @@ use std::sync::atomic::Ordering;
 use gpui::{BorrowAppContext as _, Entity, TestAppContext, VisualTestContext};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::actor::AccountHandle as _;
-use kyubi_matrix::account::manager::{Manager, WindowsRead};
+use kyubi_matrix::account::manager::{Manager, RestoreInputs, WindowsRead};
 use kyubi_matrix::account::removal::KeyLossFacts;
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::store::AccountInfo;
@@ -105,6 +105,8 @@ fn managed(
     let temp = Temp::new();
     temp.register(accounts);
     let manager = temp.manager(&runtime);
+    // Its own list of the profiles that are connected.
+    let _listing = manager.restore_with("default", RestoreInputs::default(), Box::new(|| Ok(1)));
     let global = Arc::clone(&manager);
     cx.update(|_, cx| cx.set_global(AccountsGlobal(global)));
     (temp, manager, runtime)
@@ -272,6 +274,9 @@ fn a_registry_that_cannot_be_written_keeps_the_old_name(cx: &mut TestAppContext)
         told.starts_with("The profile was not renamed. The list of accounts"),
         "{told}"
     );
+    // It cannot be read back either, so the registry may name both.
+    assert!(told.ends_with("A copy of its settings is left under the new name"));
+    assert_ne!(config.read("profiles/clients/settings.jsonc"), "");
     assert_eq!(names(&stage, cx)[1], pair("work", "Work"));
     assert_eq!(profile_of(cx, acct).as_deref(), Some("work"));
     assert_ne!(config.read("profiles/work/settings.jsonc"), "");
@@ -286,11 +291,29 @@ fn a_registry_that_cannot_be_written_keeps_the_old_name(cx: &mut TestAppContext)
     no_saves(&[&default], cx);
 }
 
-/// Runs the window until no work on a profile is under way.
-fn ended(stage: &Entity<Stage>, cx: &mut VisualTestContext) {
+/// Runs the window until the accounts of the profile to be deleted are
+/// listed.
+fn wait_for_choice(stage: &Entity<Stage>, cx: &mut VisualTestContext) {
     for _ in 0..500 {
         cx.run_until_parked();
-        if stage.read_with(cx, |stage, cx| stage.busy_and_data_revision(cx).0) == 0 {
+        if stage.read_with(cx, |stage, cx| stage.switcher(cx).and_then(|(_, at)| at)) == Some(1) {
+            return;
+        }
+        std::thread::park_timeout(std::time::Duration::from_millis(10));
+    }
+    panic!("timed out");
+}
+
+/// Runs the window until no work on a profile is under way.
+fn ended(stage: &Entity<Stage>, cx: &mut VisualTestContext) {
+    ended_but(stage, cx, 0);
+}
+
+/// As [`ended`], with `left` operations of the test's own still running.
+fn ended_but(stage: &Entity<Stage>, cx: &mut VisualTestContext, left: usize) {
+    for _ in 0..500 {
+        cx.run_until_parked();
+        if stage.read_with(cx, |stage, cx| stage.busy_and_data_revision(cx).0) <= left {
             return;
         }
         std::thread::park_timeout(std::time::Duration::from_millis(10));
@@ -453,23 +476,20 @@ fn an_account_that_stays_keeps_the_profile(cx: &mut TestAppContext) {
 
     let choose = |cx: &mut VisualTestContext| {
         dispatch(cx, profile::Delete { name: None });
-        for _ in 0..500 {
-            cx.run_until_parked();
-            let rows = stage.read_with(cx, |stage, cx| stage.switcher(cx).and_then(|(_, at)| at));
-            if rows == Some(1) {
-                break;
-            }
-            std::thread::park_timeout(std::time::Duration::from_millis(10));
-        }
+        wait_for_choice(&stage, cx);
         // The last row of the first signs it out; the first of the second
         // moves it to the default profile.
         cx.simulate_keystrokes("enter up enter enter enter");
         cx.run_until_parked();
         assert_eq!(asks(&stage, cx), Some("delete"));
-        cx.simulate_keystrokes("enter");
-        cx.run_until_parked();
+        // No key pressed again and again is the answer, only its own.
+        for _ in 0..3 {
+            cx.simulate_keystrokes("enter");
+            cx.run_until_parked();
+        }
+        assert_eq!(asks(&stage, cx), Some("delete"));
         assert_eq!(goes.stops() + moves.stops(), 0, "the loss is asked about");
-        cx.simulate_keystrokes("enter");
+        cx.simulate_keystrokes("ctrl-enter");
         ended(&stage, cx);
     };
     choose(cx);
@@ -491,6 +511,15 @@ fn an_account_that_stays_keeps_the_profile(cx: &mut TestAppContext) {
     assert_eq!((goes.stops(), moves.stops()), (1, 1));
     assert_eq!(manager.accounts_in("work"), Some(0));
     assert_eq!(manager.accounts_in("default"), Some(1), "one moved");
+    let there = |cx: &mut VisualTestContext| default.read_with(cx, |ws, _| ws.live_accounts());
+    for _ in 0..500 {
+        cx.run_until_parked();
+        if !there(cx).is_empty() {
+            break;
+        }
+        std::thread::park_timeout(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(there(cx), [0], "and started where it is now");
     assert!(!has_layout(&stage, cx, "work"));
     assert_eq!(config.read("profiles/work/settings.jsonc"), "");
     no_saves(&[&default, &work], cx);
@@ -512,5 +541,48 @@ fn signing_out_needs_the_profile_connected(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     assert_eq!(asks(&stage, cx), None);
     let work = stage.read_with(cx, |stage, _| stage.workspace().clone());
+    no_saves(&[&default, &work], cx);
+}
+
+/// A profile is not disconnected under a login that still runs, which would
+/// outlive it: the deletion ends there, with what was signed out until then.
+#[gpui::test]
+fn a_login_that_runs_keeps_the_profile(cx: &mut TestAppContext) {
+    let config = Config::new(&[("work", "{}")]);
+    let (stage, cx) = staged(cx, &config, None);
+    let (default, _) = connected(&stage, cx, "default", &[]);
+    let goes = Actor::new(true);
+    let (work, _) = connected(&stage, cx, "work", &[&goes]);
+    let of = [(goes.acct(), "work")];
+    put(cx, goes.acct(), "work");
+    let (_temp, manager, _runtime) = managed(cx, &of);
+    *goes.keys.lock().expect("one thread") = KeyLossFacts {
+        last_device: Some(false),
+        recovery_set_up: Some(true),
+    };
+    dispatch(cx, profile::Delete { name: None });
+    wait_for_choice(&stage, cx);
+    cx.simulate_keystrokes("enter up enter");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        goes.stops(),
+        1,
+        "it is being removed: {}",
+        status(&work, cx)
+    );
+    work.update(cx, |ws, _| ws.pending_logins += 1);
+    goes.end();
+    ended_but(&stage, cx, 1);
+    let told = status(&work, cx);
+    assert_eq!(
+        told,
+        "Work was not deleted. An account of it is still being added or changed"
+    );
+    assert_eq!(in_window(&stage, cx).as_deref(), Some("work"));
+    assert_eq!(manager.accounts_in("work"), Some(0));
+    assert_ne!(config.read("profiles/work/settings.jsonc"), "");
+    work.update(cx, |ws, _| ws.pending_logins -= 1);
     no_saves(&[&default, &work], cx);
 }

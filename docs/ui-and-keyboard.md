@@ -1588,6 +1588,7 @@ when the choice would show one address to the servers of two profiles
 | `profile::Create` | the switcher's last row, "New profile" | asks for a name, then shows the new profile, empty |
 | `profile::Rename {name, label}` | `f2` in the switcher; the pencil on the row, and the chip's right-click menu | asks for a name and renames the profile, its folder included; one that is connected disconnects for it and connects again |
 | `profile::Delete {name}` | `ctrl-shift-d` in the switcher; the bin on the row, and "Delete profile" in the chip's right-click menu | asks what becomes of each account, then deletes the profile |
+| `profile::ConfirmKeyLoss` | `ctrl-enter` in the switcher while it warns; the last row | deletes the profile although accounts that are signed out may lose their encrypted history |
 | `profile::MoveAccount {account, to, new}` | `m` in the account manager; "Move to another profile" in the right-click menu of an account on the rail | asks for the profile, or makes a new one, and moves the account there |
 
 All of them are in the palette, which also offers each profile by what
@@ -1621,12 +1622,13 @@ and "Sign out and remove" after them, which a profile that is not
 connected offers as "Connect Work to sign it out". An account whose keys
 would be lost says so on its row. "Delete profile" does nothing until
 every account has its row settled, and says how many are left; where
-keys would be lost it asks once more. A profile without accounts has the
-last row alone. `escape` goes back to the list, and nothing has
-happened. While it runs the rows say what is being done. A deletion
-asked for in the list goes back to it when the profile is gone; one of
-the profile shown closes the switcher when that disconnects, and the
-status line says how it ended.
+keys would be lost it says for which accounts, and a second row, "Delete
+profile and lose that history" (`ctrl-enter`), is the answer. A profile
+without accounts has the last row alone. `escape` goes back to the list,
+and nothing has happened. While it runs the rows say what is being done.
+A deletion asked for in the list goes back to it when the profile is
+gone; one of the profile shown closes the switcher when that
+disconnects, and the status line says how it ended.
 
 A notification from a profile in the background names no profile, and
 choosing it switches to that profile first. The log viewer shows the
@@ -1640,10 +1642,10 @@ whose options are `kyubi.switcher.profile.<n>` and `kyubi.switcher.new`;
 a row's buttons are `kyubi.switcher.rename.<n>`,
 `kyubi.switcher.delete.<n>` and `kyubi.switcher.unload.<n>`, an account
 of a profile being deleted is `kyubi.switcher.account.<k>` by its place
-from 1, the last rows are `kyubi.switcher.remove` and
-`kyubi.switcher.delete`, and the chip is `kyubi.bar.profile`. `<n>` is
-the profile's number in this process: no ID and no snapshot has its name
-in it
+from 1, the last rows are `kyubi.switcher.remove`,
+`kyubi.switcher.delete` and `kyubi.switcher.lose_history`, and the chip
+is `kyubi.bar.profile`. `<n>` is the profile's number in this process:
+no ID and no snapshot has its name in it
 ([The semantic snapshot](testing-and-automation.md#the-semantic-snapshot)).
 
 ## Views

@@ -49,6 +49,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("profile::UnloadSelected", &["profile::Unload"]),
     ("profile::RenameSelected", &["profile::Rename"]),
     ("profile::DeleteSelected", &["profile::Delete"]),
+    ("profile::ConfirmKeyLoss", &["profile::Delete"]),
     ("workspace::RenameLayout", &["workspace::OpenLayout"]),
     ("workspace::DeleteLayout", &["workspace::OpenLayout"]),
     ("layouts::SaveNew", &["workspace::SaveLayout"]),

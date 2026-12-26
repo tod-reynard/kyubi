@@ -66,9 +66,18 @@ impl Manager {
     /// cannot be read.
     #[must_use]
     pub fn accounts_in(&self, profile: &str) -> Option<usize> {
+        self.members(profile).map(|accounts| accounts.len())
+    }
+
+    /// The accounts the registry names for `profile` now, in no order; none
+    /// when it cannot be read.
+    #[must_use]
+    pub fn members(&self, profile: &str) -> Option<Vec<AcctId>> {
         let registry = self.shared.book.registry().ok()?;
-        let of = |entry: &&crate::storage::registry::RegistryEntry| entry.profile == profile;
-        Some(registry.accounts.iter().filter(of).count())
+        let of = |entry: &crate::storage::registry::RegistryEntry| {
+            (entry.profile == profile).then_some(entry.acct)
+        };
+        Some(registry.accounts.iter().filter_map(of).collect())
     }
 
     /// Who the accounts of `profile` are, in their order, whether or not it

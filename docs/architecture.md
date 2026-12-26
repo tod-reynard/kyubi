@@ -6679,7 +6679,15 @@ D242 only allowed one without accounts to be deleted.
   device without recovery, or where that could not be checked, is marked
   in the dialog, and the removal goes on only after a second
   confirmation that says what is lost (ST-16) and counts only for the
-  accounts it named.
+  accounts it named. It is a row and a key (`ctrl-enter`) of its own, as
+  in the dialog that removes one account, so that a double click or a
+  held key is no answer. The keys are read again when "Delete profile"
+  is chosen, account after account.
+- **A sign-out counts as a stop**: the accounts of one profile are
+  signed out one after the other without the random gaps that other
+  actions on several accounts keep (D11), as disconnecting the profile
+  stops them together (D134). Moved accounts start as their new
+  profile's settings say.
 - **The order.** The removals, one at a time; then the profile is
   disconnected; then the accounts that move are written to the registry
   together; and only when no account belongs to the profile any more
@@ -6695,9 +6703,11 @@ D242 only allowed one without accounts to be deleted.
   so, the profile stays with its settings and the accounts it still has,
   and the dialog can be opened again.
 - **Refused**: for `default`; for a profile that another's `extends`
-  names, whose settings, "require Tor" among them, would go with it; and
-  as disconnecting is, while an account is being added, read, removed or
-  moved.
+  names, whose settings, "require Tor" among them, would go with it, as
+  Kyubi read them or as the files say now; while the file of the saved
+  layouts could not be read; and as disconnecting is, while an account
+  is being added, read, removed or moved, which is asked again before
+  the profile is disconnected.
 - **Nothing is left to come back.** A new profile of the same name
   starts empty. A folder that is a link loses the link and not what it
   leads to.

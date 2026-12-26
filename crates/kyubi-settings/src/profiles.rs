@@ -65,6 +65,9 @@ fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
 /// Links are copied as links.
 fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir(to)?;
+    // Before anything is in it, so that nobody reads what they could not.
+    #[cfg(unix)]
+    fs::set_permissions(to, fs::metadata(from)?.permissions())?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let (old, new) = (entry.path(), to.join(entry.file_name()));
@@ -148,17 +151,24 @@ impl Settings {
             } else {
                 copy_folder(&old, &half)?;
             }
-            fs::rename(&half, &new)?;
-            new.parent().map_or(Ok(()), sync_folder)
+            fs::rename(&half, &new)
         });
         if let Err(e) = copied {
-            // It is this function's own, and so is what has the new name.
+            // The half is this function's own; what may have the new name by
+            // now is not.
             let _tidied = delete(&half);
-            let _tidied = delete(&new);
             return Err(failed("profile copy")(e));
         }
-        self.read_profile(to)?;
-        Ok(())
+        let read = new
+            .parent()
+            .map_or(Ok(()), sync_folder)
+            .map_err(failed("profile copy"))
+            .and_then(|()| self.read_profile(to).map_err(WriteError::from));
+        if read.is_err() {
+            let _tidied = delete(&new);
+            self.files.remove(&FileId::Profile(to.to_owned()));
+        }
+        read
     }
 
     /// Deletes the settings folder of profile `name` for good, or only the
@@ -181,28 +191,44 @@ impl Settings {
     }
 
     /// Whether another profile's settings may be built on `name`'s: they say
-    /// so (`extends`), or what they say could not be read.
+    /// so (`extends`), or what they say could not be read. Both what Kyubi
+    /// read, which it uses until it starts again, and what the files say now
+    /// count.
     #[must_use]
     pub fn is_base(&self, name: &str) -> bool {
-        self.others(name)
-            .any(|(_, read)| read.unread.file || read.unread.extends || extends(read, name))
+        let built =
+            |read: &ReadFile| read.unread.file || read.unread.extends || extends(read, name);
+        self.others(name).iter().any(|other| {
+            let id = FileId::Profile(other.clone());
+            self.file(&id).is_some_and(|file| built(&file.read))
+                || self.read_file(&id).map_or(true, |file| built(&file.read))
+        })
     }
 
     /// The profiles other than `name` whose settings are built on its by
-    /// name (`extends`).
+    /// name (`extends`), as Kyubi read them or as the files say now.
     #[must_use]
     pub fn built_on(&self, name: &str) -> Vec<String> {
-        self.others(name)
-            .filter(|(_, read)| extends(read, name))
-            .map(|(other, _)| other.to_owned())
-            .collect()
+        let mut others = self.others(name);
+        others.retain(|other| {
+            let id = FileId::Profile(other.clone());
+            self.file(&id).is_some_and(|file| extends(&file.read, name))
+                || self
+                    .read_file(&id)
+                    .is_ok_and(|file| extends(&file.read, name))
+        });
+        others
     }
 
-    fn others<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a str, &'a ReadFile)> {
-        self.files().filter_map(move |file| match &file.id {
-            FileId::Profile(other) if other != name => Some((other.as_str(), &file.read)),
-            _ => None,
-        })
+    /// Every profile but `name` that has a settings folder, one made since
+    /// Kyubi started among them.
+    fn others(&self, name: &str) -> Vec<String> {
+        let mut others = self.profiles();
+        others.extend(self.profile_entries());
+        others.retain(|other| other != name && valid_profile_name(other));
+        others.sort();
+        others.dedup();
+        others
     }
 
     /// Has the settings of `profile` built on `to` where they were built on

@@ -240,6 +240,16 @@ impl Workspace {
         self.pending_logins > 0 || self.removal.pending > 0 || self.reroutes.any()
     }
 
+    /// Whether account `acct` can be signed out and removed now: nothing
+    /// else is asked about it or done with it that would refuse that.
+    pub(crate) fn may_leave(&self, acct: AcctId) -> bool {
+        let at = |a: &crate::accounts::AccountModel| !a.removed && a.acct == acct;
+        self.accounts
+            .iter()
+            .position(at)
+            .is_some_and(|index| !self.reroutes.runs(index) && !self.deed_of(index))
+    }
+
     /// The theme's colours it draws with.
     pub(crate) fn tokens(&self) -> crate::theme::Tokens {
         self.tokens.clone()

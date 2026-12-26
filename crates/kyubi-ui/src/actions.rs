@@ -265,6 +265,8 @@ pub mod profile {
             RenameSelected,
             /// Ask what becomes of the accounts of the profile selected in the switcher, then delete it.
             DeleteSelected,
+            /// Delete the profile although accounts to be signed out may lose their encrypted history.
+            ConfirmKeyLoss,
         ]
     );
 
