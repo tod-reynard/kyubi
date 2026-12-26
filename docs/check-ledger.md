@@ -7255,6 +7255,22 @@ Backfilled on 2026-12-19 (issue 2).
   every contract stay as they were.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, fuzz target `attachment`, bug
+
+- **Check**: the fuzzer `attachment`, the nightly `fuzz` run 51889575749
+  (job 160427598818) on master at `987af2bb8`.
+- **Change under test**: master; the target, `image` 0.25.10 and
+  `image-webp` 0.2.4 had been in it unchanged.
+- **What failed**: "out-of-memory (malloc(3841982632))" on a synthetic
+  WebP of 1,534 bytes, now the seed `exif-past-the-end.webp`, rebuilt
+  from the run's log.
+- **Cause**: the file's EXIF chunk claims 3.8 GB, and the decoder takes
+  that much memory before it reads the chunk.
+- **Bug**: B688.
+- **Follow-up**: a WebP whose colour profile or EXIF block runs past the
+  file's end is refused before the decoder is asked for them.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, `jumps::back_and_forward_follow_the_rooms_looked_at`, wrong check
 
 - **Check**: the property test of `kyubi-ui`'s `layout_props`, in a
