@@ -1064,7 +1064,7 @@ fn an_account_that_answers_late_is_asked_again(cx: &mut TestAppContext) {
     home.keys("ctrl-enter");
     let none = "Refused: kitchen takes no messages to several rooms";
     assert_eq!(home.status().as_deref(), Some(none));
-    assert!(home.one.out().is_empty());
+    assert_eq!(home.one.out(), Vec::<String>::new());
 }
 
 /// What an account said before does not count as its answer now: one that
@@ -1164,7 +1164,7 @@ fn a_room_kept_out_meanwhile_receives_nothing(cx: &mut TestAppContext) {
     assert_eq!(home.accounts(), [(1, 1)], "garden alone");
     let none = "kitchen takes no messages to several rooms";
     assert_eq!(passed(&mut home).as_deref(), Some(none));
-    assert!(home.one.out().is_empty());
+    assert_eq!(home.one.out(), Vec::<String>::new());
     home.keys("escape");
 
     home.two
