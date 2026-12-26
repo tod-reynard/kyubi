@@ -1337,10 +1337,30 @@ What M6 built is under Done. What is left of the rules in
       ledger says whether the owner has read the statements, and the
       mutation pass has run with each survivor fixed or explained.
 
+- [ ] Person panel, blocking one device (component 111, PV-9 and PV-16
+      as amended and PV-30 to PV-38;
+      [verification.md §111](docs/verification.md#111-person-panel),
+      [D444](docs/architecture.md#decision-records)): the spec of
+      `block_button`, `block_covers` and `block_step`, and what the
+      patched matrix-sdk-crypto changes for `device_reads`, was frozen
+      on 2026-12-23 over stubs (ledger entry "Person panel (blocking one
+      device), not verified"). Audited
+      ([D89](docs/architecture.md#decision-records)) and amended the
+      same day; the verus-prover proved the bodies and every lemma that
+      day (ledger entry "Person panel (blocking one device), verified").
+      The shell's side landed with it. PV-30 was amended and frozen
+      again after that proof ([B388](docs/bug-ledger.md#entries)),
+      audited and proved the same day (ledger entry "Person panel (a
+      block on a device of the user's own), verified"). Left: the
+      owner's reading of the top-level statements (the component is on
+      the high-stakes list); and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)), of which the
+      prover ran mutants 124 and 129 to 133. Done when all are, and the
+      ledger says so.
+
 - [ ] What the profile view leaves out
-      ([D440 to D443](docs/architecture.md#decision-records), built
+      ([D440 to D444](docs/architecture.md#decision-records), built
       2026-12-22 and 2026-12-23). Proposed, each on its own:
-  - blocking one device ([Q740](docs/open-questions.md#for-the-user));
   - the person's permalink, and moderation (kick, ban, change of role)
     where the account may;
   - the profile from a mention in a message, a reader's avatar, a
@@ -1354,12 +1374,13 @@ What M6 built is under Done. What is left of the rules in
     profiles.
 
 - [ ] The person panel's property test (PV-1 to PV-14, PV-16 to PV-26,
-      PV-28, PV-29;
+      PV-28 to PV-36;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
       for neither Verus role (D77), in `kyubi-matrix`, written from
-      D440, D441, D442 and matrix-sdk-crypto's source without reading
-      `person`'s specification functions, as the row "Person panel" of
-      verification.md's *Property tests in the shell* describes it;
+      D440, D441, D442, D444 and the source of kyubi's copy of
+      matrix-sdk-crypto without reading `person`'s specification
+      functions, as the rows "Person panel" and "Blocked devices" of
+      verification.md's *Property tests in the shell* describe it;
       `device_reads` is compared with whom the library itself gives a
       room key, with a message and on request, through the shell's own
       conversion. Done when the test exists, fails on the frozen spec's
@@ -6721,6 +6742,16 @@ to a verified rule begins with the verus-specifier.
       and `emoji::faces::tests`, and on Windows
       `a_typed_emoji_is_drawn_from_the_setting_s_face` in
       `crates/kyubi/tests/faces.rs`.
+
+- [x] One device of a person can be blocked (2026-12-23,
+      [D444](docs/architecture.md#decision-records), Q740). The profile
+      view's *Block* button and `shift-b` ask first, for one account or
+      for all of the profile's that share a room with the person, and
+      the device gets no key from the next message on under every value
+      of `encryption.send_to`, for which `crates/matrix-sdk-crypto`
+      patches upstream. Evidence: `kyubi-matrix`'s `device_block` tests
+      with real keys and the four of `person` that block a device, and
+      `kyubi-ui`'s `view_tests::device_blocks`.
 
 - [x] Late answers that move the focus (2026-12-23, B301 and B801 in
       [docs/bug-ledger.md](docs/bug-ledger.md)). An answer opens a room,

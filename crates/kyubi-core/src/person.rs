@@ -3430,13 +3430,13 @@ pub fn block_button(accounts: &[Local], device: PersonDevice) -> (button: Option
             && !device.this && forall|i: int|
             0 <= i < accounts@.len() ==> (#[trigger] accounts@[i]).gone || !accounts@[i].itself,
 {
-    if device.this || device.own_user || is_us(accounts) {
-        None
-    } else {
-        match device.trust {
-            Trust::Blocked => Some(BlockAct::Lift),
-            _ => Some(BlockAct::Set),
-        }
+    if device.this || device.own_user {
+        return None;
+    }
+    match device.trust {
+        Trust::Blocked => Some(BlockAct::Lift),
+        _ if is_us(accounts) => None,
+        _ => Some(BlockAct::Set),
     }
 }
 

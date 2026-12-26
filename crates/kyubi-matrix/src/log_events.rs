@@ -276,6 +276,10 @@ pub const ACCOUNT_PERSON_LOOKED: &str = "account.person_looked";
 /// One of the person panel's requests ended; `what` is `profile`,
 /// `mutual_rooms`, `devices` or `device_names`, `outcome` how.
 pub const ACCOUNT_PERSON_ANSWERED: &str = "account.person_answered";
+/// The account blocked a device of a person, or lifted its block (D444), or
+/// could not; `act` is `block` or `unblock`, `outcome` is `done`,
+/// `needs_turn` or why not.
+pub const ACCOUNT_PERSON_BLOCKED: &str = "account.person_blocked";
 /// A search ended a run; `scope` is `room` or `account`, `looked` counts the
 /// messages looked through, `found` those found and `unreadable` those the
 /// account could not decrypt. The query is never logged.
@@ -751,6 +755,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_DEVICE_CHANGED,
         level: "info",
         fields: &[("state", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_PERSON_BLOCKED,
+        level: "info|warn",
+        fields: &[("act", "string"), ("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_IDENTITY_RESET,

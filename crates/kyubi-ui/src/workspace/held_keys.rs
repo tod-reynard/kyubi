@@ -33,8 +33,9 @@ use super::{
     link_actions as link, manage_actions as manage, media_actions as media,
     media_viewer_actions as viewer, members_actions as members,
     membership_actions::leave_question as leave, message_edit_actions as edits,
-    poll_dialog_actions as poll, quiet_actions as quiet, report_dialog_actions as report,
-    room_commands_actions as rooms, unsent_actions as unsent, verification_actions as verification,
+    person_actions as person, poll_dialog_actions as poll, quiet_actions as quiet,
+    report_dialog_actions as report, room_commands_actions as rooms, unsent_actions as unsent,
+    verification_actions as verification,
 };
 use crate::accounts::{self, composer, long_message, paste, pooled_row, send_as};
 use crate::actions::{palette, switcher};
@@ -213,6 +214,10 @@ fn once_a_press(action: &dyn Action) -> bool {
             broadcast::Send::name_for_type(),
             broadcast::Confirm::name_for_type(),
             members::StartDm::name_for_type(),
+            person::StartChat::name_for_type(),
+            person::BlockHere::name_for_type(),
+            person::BlockForAll::name_for_type(),
+            person::BlockForOthers::name_for_type(),
             verification::Confirm::name_for_type(),
             verification::ConfirmQuestion::name_for_type(),
             verification::SubmitResetPassword::name_for_type(),

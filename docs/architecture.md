@@ -9996,15 +9996,16 @@ of (account, room, person), a navigation panel like the member list.
   HTML may name remote images. Long texts are cut (**proposed**: a bio
   at 4,000 characters and 60 lines, any other field at 256 characters
   and one line).
-- **No blocking of single devices yet.** The panel says which devices
-  get the account's keys, and offers no button to block one: matrix-sdk
-  0.20.1 passes over its own local block under
-  `encryption.send_to = cross-signed-devices`, which is the default
-  (`IdentityBasedStrategy`, `share_strategy.rs`), so a blocked device
-  would go on reading ([Q740](open-questions.md#for-the-user)). The
-  account's own other devices are a second case: one the account holds
-  as verified gets any key it asks for, blocked or not
-  (`should_share_key`, `gossiping/machine.rs`), and the panel says so.
+- **No blocking of single devices yet.** (superseded by D444 on
+  2026-12-23) The panel says which devices get the account's keys, and
+  offers no button to block one: matrix-sdk 0.20.1 passes over its own
+  local block under `encryption.send_to = cross-signed-devices`, which
+  is the default (`IdentityBasedStrategy`, `share_strategy.rs`), so a
+  blocked device would go on reading
+  ([Q740](open-questions.md#for-the-user)). The account's own other
+  devices are a second case: one the account holds as verified gets any
+  key it asks for, blocked or not (`should_share_key`,
+  `gossiping/machine.rs`), and the panel says so.
 
 The user ID and the device IDs are drawn and copied and are in no label,
 accessibility ID or snapshot (D92).
@@ -10158,6 +10159,107 @@ the role in the room.
 
 Reason: a role, a nickname and a membership are facts of one room. Shown
 once for the whole panel, they read as facts of the person.
+
+### D444. One device of a person can be blocked, and matrix-sdk-crypto is patched for it (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for a way to block a single device of a
+person, as other clients have. The coordinator settled how: with a small
+patch, or another way that keeps the promise under every value of
+`encryption.send_to`. It answers Q740 with its choice (c) and replaces
+D440's *No blocking of single devices yet*.
+
+- **What a block promises.** From the next message on, the device is
+  given no key of the account that blocks it, in any room, whatever
+  `send_to` says. It keeps what it could already read, and the person's
+  other devices, or anybody else in the room, can still pass on what
+  they read. Some apps do so by themselves: a client built on matrix-sdk
+  gives a key its user received to that user's other verified devices
+  when they ask, and puts it in the user's key backup, which those
+  devices read. The question says so in plain words, and that the block
+  is no secret: the device is told that it was blocked
+  (`m.room_key.withheld` with the code `m.blacklisted`), as every client
+  with such a block does.
+- **The key changes first.** A room key the device already has is not
+  used again: before the next message in each room it was shared in, the
+  account makes a new one and gives it to everyone else.
+- **Every way a key goes out keeps to it**: with a message; when the
+  device asks for a key, one it once had included; and with the shared
+  history of a room (MSC4268, Q70).
+- **A block stays** until the user lifts it. Verifying the person does
+  not lift it, and neither does a homeserver that leaves the device out
+  of an answer and names it again later: a blocked device stays listed,
+  signed out or not. A device the person signs in later is a new one and
+  is not blocked.
+- **A block is one account's** (D11), kept in that account's own crypto
+  store with the device's other trust. In a profile with several
+  accounts the question names the panel's account and offers a second
+  answer: all of the profile's accounts that share a room with the
+  person, those that do not know it themselves included, and do not
+  block the device yet. Each of them sets its own block, at once. One
+  whose store does not have the device asks its homeserver for the
+  person's devices first, at a turn of its own (D332), and the panel
+  says for which accounts the block could not be set and why. An account
+  that still waits when the user presses again for the same device, or
+  that leaves the profile, does nothing more. The person can see that
+  each of these accounts blocked the device, and the question says that
+  too.
+- **Lifting a block** is the same button and key. Its second answer is
+  every account of the profile that blocks the device, whether or not it
+  still shares a room with the person. A device whose block is lifted
+  has no trust set by hand; one the user had marked as verified by hand
+  before the block is not so marked again. The keys go to it from the
+  next message on. One that its homeserver stopped listing while it was
+  blocked stays in the list until the account next asks for the person's
+  devices.
+- **The accounts can differ**: the panel's account blocks and another
+  one that shares a room does not, or the other way round. The question
+  then has a third answer that does the reverse for the others alone: to
+  lift their blocks where the panel's account has none, or to set theirs
+  where it has one. So no block is out of reach, and none has to be set
+  first to be lifted.
+- **The user's own devices are not blocked**, nor are those of a person
+  who is another account of the same profile. Signing one out is the way
+  to stop it. Who the person is counts when the answer is given, too, as
+  an account may say it while the question stands. An account that is
+  locked or paused may not have said who it is, and one can join the
+  profile later, so such a block can come to be. It is shown like any
+  other, and the panel of each account that set one has the button that
+  lifts it. The panel of an account that does not block the device names
+  the one that does and has no button, as there is nothing it could set
+  for itself. An account never blocks a device of its own user, since it
+  says who it is together with the rooms it shares.
+- **The panel shows** a blocked device as blocked by its own account
+  and, where another account of the profile blocks it, says so.
+- **The patch.** `[patch.crates-io]` replaces `matrix-sdk-crypto` 0.20.1
+  in the root workspace by `crates/matrix-sdk-crypto`, a copy with five
+  changes, each marked "Kyubi (D444)":
+  1. `IdentityBasedStrategy`, which `cross-signed-devices` is, withholds
+     keys from a blocked device as the other strategies do. Upstream
+     looks at the owner's signature alone, in 0.21.0 too (read
+     2026-12-23).
+  2. A blocked device that asks for a key gets none.
+  3. An interactive verification does not turn a block into trust.
+  4. A blocked device that a homeserver no longer lists is kept.
+  5. Only the call that sets a device's trust by hand sets or lifts a
+     block. Upstream saves a device whole from a copy it read before, so
+     an answer about the person's devices could undo a block set
+     meanwhile.
+- **Advisories.** cargo-deny skips a crate that is a copy, so
+  `just deny` asks for advisories on the vendored crates by itself
+  (`scripts/patched-advisories.py`).
+- **Its end.** The copy goes when an upstream release keeps all five.
+  Until then a new matrix-sdk version copies the crate again with the
+  same five changes, and the tests of `kyubi-matrix` that block a device
+  with real keys fail if one is forgotten.
+- **The core decides** which device may be blocked, which accounts the
+  second answer covers, and whether a device can read
+  (`kyubi-core::person`, verification.md section 111).
+
+Reason: a button that promises to stop a device from reading must always
+do so. Not chosen: offering it only under the two values matrix-sdk
+honours it for, since the default is the third; and sending under
+another strategy while somebody is blocked, which would change who else
+can read.
 
 ### D450. A space may have a room order of its own, kept sealed (accepted; the choices listed as proposed are proposed)
 
