@@ -782,4 +782,16 @@ pub proof fn lemma_nl5_a_space_in_values(a: RoomBadge, b: RoomBadge)
     assert(ab[0] == ba[1] && ab[1] == ba[0]);
 }
 
+/// NL-6 in literal terms, for the callers of [`notifying`] in other modules.
+/// At `all` the larger of the two counts notifies, whichever that is.
+pub proof fn lemma_nl6_what_notifies(messages: u64, mentions: u64)
+    ensures
+        messages >= mentions ==> spec_notifying(Level::All, messages, mentions) == messages,
+        messages <= mentions ==> spec_notifying(Level::All, messages, mentions) == mentions,
+        spec_notifying(Level::Mentions, messages, mentions) == mentions,
+        spec_notifying(Level::Quiet, messages, mentions) == mentions,
+        spec_notifying(Level::Mute, messages, mentions) == 0,
+{
+}
+
 } // verus!

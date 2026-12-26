@@ -100,6 +100,9 @@
 //! For a room's notifications: which level applies in it, which messages that
 //! lets through, and which unread marks the room and its space show under it
 //! ([`levels`]).
+//! For kyubi's icon in the taskbar: how many unread messages that notify there
+//! are over accounts and profiles, what the icon shows of that, and when it
+//! flashes ([`taskbar`]).
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
@@ -350,6 +353,8 @@ pub mod switcher;
 pub mod sync_restart;
 
 pub mod text_file;
+
+pub mod taskbar;
 
 pub mod theme;
 
