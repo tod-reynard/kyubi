@@ -25786,7 +25786,9 @@ written in the same milestone. The core assumes, and does not prove:
   ([D134, D240](architecture.md#decision-records)). An entry's `read` is
   what the account's read of `broadcast.keep_out` gave, and a read that
   failed is an entry too, `Failed`: the core cannot tell an entry that
-  was dropped from an account that has not told.
+  was dropped from an account that has not told. An account that was
+  asked and has not answered in time has a `Failed` entry for each room
+  it is known to have joined, unless it had said `true` before.
 - The setting is the room's, also where a thread is meant: `read` is of
   the room, and what a `[thread]` block says is not asked.
 - The `kept_out` of a target's facts is `room_kept_out`'s answer for the

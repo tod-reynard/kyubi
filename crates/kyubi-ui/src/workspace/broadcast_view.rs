@@ -477,6 +477,22 @@ impl Workspace {
         Some(self.held_room_avatar(account, entry.face, name, 18., Element::OnScreenAvatar))
     }
 
+    /// That accounts have not said which rooms they keep out (D237), if
+    /// there are any. By their labels, since the line is read out too.
+    pub(super) fn silent_text(&self, flow: &Flow) -> Option<String> {
+        let names: Vec<String> = flow
+            .silent
+            .iter()
+            .map(|at| self.account_name(*at, crate::accounts::Reader::Tree))
+            .collect();
+        (!names.is_empty()).then(|| {
+            format!(
+                "{} did not answer, so a room kept out there may not be shown as such.",
+                names.join(", ")
+            )
+        })
+    }
+
     /// What the ticked rooms come to, what to know of it, and the buttons.
     fn render_summary(&self, flow: &Flow, cx: &Context<'_, Self>) -> AnyElement {
         let t = &self.tokens;
@@ -493,6 +509,7 @@ impl Workspace {
             ));
         }
         notes.extend(flow.passed_text().map(|text| (format!("{text}."), true)));
+        notes.extend(self.silent_text(flow).map(|text| (text, true)));
         if flow.left_first > 0 {
             let n = flow.left_first;
             notes.push((
@@ -807,6 +824,7 @@ impl Workspace {
             notes.push((links(flow), true));
         }
         notes.extend(flow.passed_text().map(|text| (format!("{text}."), true)));
+        notes.extend(self.silent_text(flow).map(|text| (text, true)));
         if flow.left_out() > 0 {
             notes.push((
                 format!(

@@ -168,8 +168,8 @@ pub mod actions {
 }
 
 /// How long the accounts have to name their rooms. The answer is read from
-/// the local store, so an account that has not given one by then is stuck,
-/// and the others do not wait for it.
+/// the local store, so an account that has not given one by then is starting,
+/// or busy with its homeserver, and the others do not wait for it.
 const ANSWER_WAIT: Duration = Duration::from_secs(3);
 
 /// The profiles with a run that has not ended, across every window.
@@ -318,8 +318,11 @@ pub(super) struct Flow {
     stage: Stage,
     rooms: Rooms,
     /// What each account last read of `broadcast.keep_out`, by room. It is
-    /// kept while the account is asked again, and if it does not answer.
+    /// kept while the account is asked again.
     told: HashMap<usize, HashMap<u64, PrivacyRead>>,
+    /// The accounts that were asked for that and have not answered (D237).
+    /// They are asked again with every later asking.
+    pub(super) silent: BTreeSet<usize>,
     /// The rooms that these keep out, for every account of the profile
     /// (D237).
     kept_out: HashMap<u64, KeepsOut>,
@@ -465,13 +468,29 @@ impl Flow {
     /// That the rooms passed over are kept out, by their names, if there are
     /// any (D237).
     pub(super) fn passed_text(&self) -> Option<String> {
-        let name = |number: &u64| {
-            let mut rooms = self.rooms.values().flat_map(HashMap::values);
-            rooms.find(|k| k.number == *number).map(|k| k.name.as_str())
-        };
-        let mut names: Vec<&str> = self.passed.iter().filter_map(name).collect();
-        names.sort_unstable();
-        passed_text(&names)
+        passed_text(&self.passed_rooms())
+    }
+
+    /// The rooms passed over, each with the accounts that name it.
+    fn passed_rooms(&self) -> Vec<Passed> {
+        let mut passed: Vec<Passed> = Vec::new();
+        for number in &self.passed {
+            let mut accounts: Vec<(usize, &str)> = self
+                .rooms
+                .iter()
+                .filter_map(|(at, rooms)| {
+                    let room = rooms.values().find(|k| k.number == *number)?;
+                    Some((*at, room.name.as_str()))
+                })
+                .collect();
+            accounts.sort_unstable();
+            passed.extend(accounts.first().map(|(_, name)| Passed {
+                name: (*name).to_owned(),
+                accounts: accounts.iter().map(|(at, _)| *at).collect(),
+            }));
+        }
+        passed.sort_by(|a, b| a.name.cmp(&b.name));
+        passed
     }
 
     /// Notes which of `listed` are kept out and so passed over.
@@ -499,11 +518,24 @@ impl Flow {
         self.pass_over(listed);
     }
 
-    /// `account` told of its rooms. Which of them are kept out follows from
-    /// what every account last said.
+    /// `account` told of its rooms.
     fn hear_rooms(&mut self, account: usize, rooms: HashMap<u64, Known>) {
-        let read = rooms.values().map(|k| (k.number, k.keep_out)).collect();
+        self.hear_reads(
+            account,
+            rooms.values().map(|k| (k.number, k.keep_out)).collect(),
+        );
+        self.rooms.insert(account, rooms);
+    }
+
+    /// `account` told what it read of `broadcast.keep_out`.
+    fn hear_reads(&mut self, account: usize, read: HashMap<u64, PrivacyRead>) {
+        self.silent.remove(&account);
         self.told.insert(account, read);
+        self.find_kept_out();
+    }
+
+    /// Which rooms are kept out follows from what every account last said.
+    fn find_kept_out(&mut self) {
         let mut told: HashMap<u64, Vec<Told>> = HashMap::new();
         for (room, read) in self.told.values().flatten() {
             let (room, read) = (*room, *read);
@@ -513,7 +545,26 @@ impl Flow {
             .iter()
             .filter_map(|(room, told)| Some((*room, rules::room_kept_out(told, *room)?)))
             .collect();
-        self.rooms.insert(account, rooms);
+        let kept_out = &self.kept_out;
+        self.passed.retain(|room| kept_out.contains_key(room));
+    }
+
+    /// The asking is over, and `account` has not answered. What it says of
+    /// its rooms, those it told of and `joined`, could not be read, but for
+    /// one it had said is kept out. Since others may be, every room asks
+    /// before the send.
+    fn stays_silent(&mut self, account: usize, joined: &[u64]) {
+        let told = self.told.entry(account).or_default();
+        for room in joined {
+            told.entry(*room).or_insert(PrivacyRead::Failed);
+        }
+        for read in told.values_mut() {
+            if *read != PrivacyRead::Value(true) {
+                *read = PrivacyRead::Failed;
+            }
+        }
+        self.quiet.clear();
+        self.find_kept_out();
     }
 
     /// Whether saying no to the question leads back to where the rooms were
@@ -691,7 +742,7 @@ struct Running {
     /// How many rooms a flag named that cannot receive.
     left_out: usize,
     /// That others were passed over, by their names (D237).
-    passed: Option<String>,
+    passed: Vec<Passed>,
     /// Whether the message was written as a reply, which it is not sent as.
     was_reply: bool,
 }
@@ -980,14 +1031,21 @@ fn barred_else(listed: &[Listed]) -> usize {
     listed.iter().filter(|l| l.barred().is_some()).count() - kept_out(listed).count()
 }
 
-/// That the rooms of these names were passed over, if there are any.
-fn passed_text(names: &[&str]) -> Option<String> {
-    let (rooms, takes) = match names {
+/// A room that was passed over, and the accounts that name it.
+struct Passed {
+    name: String,
+    accounts: Vec<usize>,
+}
+
+/// That these rooms were passed over, if there are any.
+fn passed_text(passed: &[Passed]) -> Option<String> {
+    let names: Vec<&str> = passed.iter().map(|p| p.name.as_str()).collect();
+    let (rooms, takes) = match names[..] {
         [] => return None,
-        [one] => ((*one).to_owned(), "takes"),
+        [one] => (one.to_owned(), "takes"),
         [one, two] => (format!("{one} and {two}"), "take"),
         [one, two, three] => (format!("{one}, {two} and {three}"), "take"),
-        [one, two, rest @ ..] => (format!("{one}, {two} and {} more", rest.len()), "take"),
+        [one, two, ref rest @ ..] => (format!("{one}, {two} and {} more", rest.len()), "take"),
     };
     Some(format!("{rooms} {takes} no messages to several rooms"))
 }
@@ -1243,6 +1301,7 @@ impl Workspace {
             quiet: HashSet::new(),
             selection: Selection::empty(),
             told: HashMap::new(),
+            silent: BTreeSet::new(),
             kept_out: HashMap::new(),
             passed: BTreeSet::new(),
             left_out: 0,
@@ -1295,7 +1354,7 @@ impl Workspace {
     /// Asks `accounts` for their rooms, and which of `quiet`'s do not ask
     /// before a send. The next step follows when all have answered, or
     /// without those that have not in [`ANSWER_WAIT`].
-    fn ask_rooms(
+    pub(super) fn ask_rooms(
         &mut self,
         accounts: Vec<usize>,
         quiet: &HashMap<usize, Vec<(RoomKey, LookupFor)>>,
@@ -1313,6 +1372,7 @@ impl Workspace {
             // Whatever it said before does not count: an account that does
             // not answer now has no rooms.
             flow.rooms.remove(&account);
+            flow.silent.remove(&account);
             let Some(model) = self.accounts.get(account).filter(|m| !m.removed) else {
                 continue;
             };
@@ -1320,8 +1380,10 @@ impl Workspace {
             let asked = Command::Broadcast(BroadcastCommand::Rooms { done });
             if model.handle.command(asked).is_ok() {
                 flow.pending += 1;
+                flow.silent.insert(account);
                 cx.spawn_in(window, async move |this, cx| {
-                    let rooms = answer.await.unwrap_or_default();
+                    // None from an account that stopped first.
+                    let rooms = answer.await.ok();
                     let _gone = this.in_place(cx, |this, window, cx| {
                         this.rooms_told(id, round, account, rooms, window, cx);
                     });
@@ -1397,11 +1459,28 @@ impl Workspace {
         id: u64,
         round: u64,
         account: usize,
-        rooms: Vec<BroadcastRoom>,
+        rooms: Option<Vec<BroadcastRoom>>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.flow_in(id, round).is_none_or(|f| f.pending == 0) {
+        let Some(late) = self.flow_in(id, round).map(|f| f.pending == 0) else {
+            return;
+        };
+        let Some(rooms) = rooms else {
+            self.one_told(id, round, window, cx);
+            return;
+        };
+        if late {
+            // The others did not wait for it. What it says counts from now on,
+            // and it is asked again before anything goes.
+            let read = |r: BroadcastRoom| (self.joined.rooms.id(&r.handle), r.keep_out);
+            let read = rooms.into_iter().map(read).collect();
+            if let Some(flow) = self.flow_in(id, round) {
+                flow.hear_reads(account, read);
+                flow.silent.insert(account);
+                self.data_revision += 1;
+                cx.notify();
+            }
             return;
         }
         let rooms: HashMap<u64, Known> = rooms
@@ -1799,6 +1878,9 @@ impl Workspace {
         let Some(mut flow) = self.broadcasts.flow.take() else {
             return;
         };
+        for account in flow.silent.clone() {
+            flow.stays_silent(account, self.joined.of(account));
+        }
         if flow.profile != self.window_profile() {
             // The window shows another profile now, where these accounts
             // are not.
@@ -1863,11 +1945,7 @@ impl Workspace {
                 flow.check_all(&offered, &rail);
                 flow.left_first = 0;
                 if flow.selection.targets().is_empty() {
-                    let why = flow.passed_text().filter(|_| flow.left_out == 0);
-                    let why = why
-                        .unwrap_or_else(|| "none of the rooms can receive the message".to_owned());
-                    self.close_broadcast(*flow, window, cx);
-                    self.broadcast_says(format!("Refused: {why}"), cx);
+                    self.refuse_empty(*flow, window, cx);
                     return;
                 }
                 flow.stage = Stage::Checking;
@@ -1971,18 +2049,28 @@ impl Workspace {
                 places.entry(account).or_default().push(place);
             }
         }
-        // Every account that has one of the rooms may keep it out (D237).
-        let rooms: HashSet<u64> = flow.targets().iter().map(|t| t.room).collect();
+        // Every account that has one of the rooms may keep it out, and one
+        // that has not answered may have any (D237).
         let mut accounts: Vec<usize> = flow
-            .rooms
+            .told
             .iter()
-            .filter(|(_, known)| known.values().any(|k| rooms.contains(&k.number)))
+            .filter(|(_, told)| flow.targets().iter().any(|t| told.contains_key(&t.room)))
             .map(|(account, _)| *account)
             .chain(places.keys().copied())
+            .chain(flow.silent.iter().copied())
             .collect();
         accounts.sort_unstable();
         accounts.dedup();
         self.ask_rooms(accounts, &places, window, cx);
+    }
+
+    /// None of the rooms that a flag, a forward or a retry named is left:
+    /// says why, without the picker to say it in.
+    fn refuse_empty(&mut self, flow: Flow, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let why = flow.passed_text().filter(|_| flow.left_out == 0);
+        let why = why.unwrap_or_else(|| "none of the rooms can receive the message".to_owned());
+        self.close_broadcast(flow, window, cx);
+        self.broadcast_says(format!("Refused: {why}"), cx);
     }
 
     /// Asks the core whether the ticked rooms may be sent to.
@@ -1993,6 +2081,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let picker = matches!(flow.origin, Origin::Picker);
+        if !picker && flow.selection.targets().is_empty() {
+            self.refuse_empty(*flow, window, cx);
+            return;
+        }
         // Before the first room, so that none gets what another cannot
         // (D670).
         let clear = |target: &Target| flow.known(*target).is_some_and(|room| room.clear);
@@ -2466,7 +2559,11 @@ impl Workspace {
             whys: HashMap::new(),
             carried,
             left_out: if again { 0 } else { flow.left_out },
-            passed: flow.passed_text().filter(|_| !again),
+            passed: if again {
+                Vec::new()
+            } else {
+                flow.passed_rooms()
+            },
             was_reply: flow.was_reply,
         });
         self.status = None;
@@ -2639,7 +2736,7 @@ impl Workspace {
         } else {
             ""
         };
-        let passed = running.passed.as_ref();
+        let passed = passed_text(&running.passed);
         let passed = passed.map_or_else(String::new, |text| format!(". {text}"));
         let said = format!("{said}{left_out}{reply}{passed}");
         self.status = Some(if tally.failed > 0 {
@@ -2741,9 +2838,21 @@ impl Workspace {
     /// The account at `account` was removed: nothing of its rooms is kept,
     /// and a message written in it that has not gone out keeps the names it
     /// mentions, without the links (D236). A run goes on, and its sends
-    /// through the account fail.
+    /// through the account fail. No room is kept out by it any more (D237).
     pub(super) fn forget_broadcast_account(&mut self, account: usize) {
         let of = |m: &Missed| index(m.target.account) != Some(account);
+        if let Some(flow) = self.broadcasts.flow.as_deref_mut() {
+            flow.rooms.remove(&account);
+            flow.told.remove(&account);
+            flow.silent.remove(&account);
+            flow.find_kept_out();
+        }
+        if let Some(running) = self.broadcasts.run.as_mut() {
+            for passed in &mut running.passed {
+                passed.accounts.retain(|at| *at != account);
+            }
+            running.passed.retain(|p| !p.accounts.is_empty());
+        }
         let flow = self.broadcasts.flow.as_deref_mut();
         let unsent = self.broadcasts.unsent.as_mut();
         let texts = [

@@ -1782,6 +1782,32 @@ async fn a_room_kept_out_takes_only_messages_of_its_own() {
         }
     }
 
+    // A file is refused before any of it is uploaded.
+    *keep_out.lock().expect("the setting") = Some(true);
+    let policy = kyubi_core::egress::NetworkPolicy::Direct;
+    let step = attachments::settings(RoomAttachments::DEFAULTS, None, policy);
+    let item = Prepared::new(b"A note.\n".to_vec(), &step).expect("a text file");
+    let (done, sent) = oneshot::channel();
+    account.command(Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
+        send_as,
+        room,
+        thread: None,
+        body: String::new().into(),
+        file: Some(ReviewedFile {
+            item: Reviewed::new("note.txt".to_owned(), item),
+            keep_name: false,
+            confirmed: Vec::new(),
+        }),
+        again: false,
+        done,
+    })));
+    let refused = account.answer(sent).await;
+    assert!(
+        matches!(refused, Err(BroadcastError::KeptOut(KeptOut::Set))),
+        "{refused:?}"
+    );
+    assert_eq!(account.asked("/media/").await, 0, "nothing was uploaded");
+
     let before = account.sends().await;
     let (done, alone) = oneshot::channel();
     account.command(Command::SendText {

@@ -6323,8 +6323,10 @@ ticked and says "kept out by its settings", or by another account's: a
 room that one account of the profile keeps out is out for all. A tick on
 several rooms at once, by a flag, a key or a parent's checkbox, passes
 over it, and the picker, the question and the status bar at the end name
-the rooms that were passed over. Forwarding to that room alone still
-works.
+the rooms that were passed over. When an account of the profile does not
+answer in time, the message always asks first, and the question says
+that a room kept out there may not be shown as such. Forwarding to that
+room alone still works.
 
 A press on a row ticks it, and a press on its triangle folds it. The
 summary names each account that would send, with its number of rooms.

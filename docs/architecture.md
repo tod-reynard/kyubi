@@ -6585,9 +6585,13 @@ a message cannot be begun is one that none can ever reach.
   of them, since the people in it are the same and would get the message
   either way. So a room of a space that is kept out is freed in each
   account that keeps it out, and where another account does, the row
-  says that. Another profile's accounts are not asked (D134), and an
-  account that has not told of its rooms says nothing about them. Nor
-  does an account without a settings route, which only tests have.
+  says that. Another profile's accounts are not asked (D134). An account
+  that is asked and has not answered within three seconds, because it is
+  starting or waits for its homeserver, keeps out the rooms it is known
+  to have joined; since there may be more, the message is asked about
+  whatever the settings say, the question names the account, and it is
+  asked again at each step. One that is not running, or has no settings
+  route, which only tests have, says nothing about its rooms.
 - **The account refuses too.** Its actor reads the setting again before
   each message of a broadcast, whatever the picker said, so a setting
   that changed after the question counts. The room is then listed among
