@@ -890,6 +890,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         crate::workspace::rich_text_actions::ToggleDetails::default(),
         MESSAGES,
     ));
+    // The code of the selected message's drawings, or the drawings again
+    // (ui-and-keyboard.md, Drawings, D932).
+    rows.push(bare(
+        "g k",
+        crate::workspace::drawing_actions::ToggleDrawing::default(),
+        MESSAGES,
+    ));
     // The selected message's image, where its preview was held back or did
     // not load (ui-and-keyboard.md, Image previews, D190).
     rows.push(bare(

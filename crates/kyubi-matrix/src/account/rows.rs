@@ -1686,8 +1686,21 @@ fn names(html: &str, name: &str) -> bool {
         .any(|w| w.eq_ignore_ascii_case(name.as_bytes()))
 }
 
+/// A message's plain `body` where it stands as a line of text: with the word
+/// "Drawing" for each code block tagged `svg`, whose markup says nothing there
+/// (D932). Most bodies hold nothing like it, and are not read for one.
+#[must_use]
+pub fn body_as_line(body: &str) -> String {
+    if names(body, "svg") {
+        kyubi_core::decoding::code_block::without_drawings(body)
+    } else {
+        body.to_owned()
+    }
+}
+
 /// A message's text for a view that quotes it and cannot reveal a spoiler,
 /// such as the quote over a reply and a thread's summary: its plain `body`,
+/// as [`body_as_line`] reads it,
 /// or [`SPOILER_TEXT`] when its formatted body or caption may hold a
 /// spoiler, whose text `body` gives in the clear.
 pub(crate) fn quoted_text(message: &MessageType) -> String {
@@ -1695,7 +1708,7 @@ pub(crate) fn quoted_text(message: &MessageType) -> String {
     if html.as_deref().is_some_and(may_hold_spoiler) {
         SPOILER_TEXT.to_owned()
     } else {
-        message.body().to_owned()
+        body_as_line(message.body())
     }
 }
 

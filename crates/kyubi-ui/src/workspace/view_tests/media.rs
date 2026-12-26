@@ -95,6 +95,7 @@ pub(super) fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
             bytes: Some(2_000_000),
             captioned: false,
             sticker: false,
+            drawing: false,
         });
     }
     row
@@ -412,6 +413,7 @@ fn opening_a_message_does_what_it_holds(cx: &mut TestAppContext) {
     shown.run(Open {
         panel: None,
         row: Some(5),
+        drawing: None,
     });
     assert_eq!(
         shown.status().as_deref(),
@@ -420,6 +422,7 @@ fn opening_a_message_does_what_it_holds(cx: &mut TestAppContext) {
     shown.run(Open {
         panel: Some(shown.panel),
         row: Some(6),
+        drawing: None,
     });
     let links = shown.asked.lock().map_or(0, |asked| asked.links.len());
     assert_eq!((shown.status(), links), (None, 1), "the account is asked");
@@ -427,6 +430,7 @@ fn opening_a_message_does_what_it_holds(cx: &mut TestAppContext) {
     shown.run(Open {
         panel: None,
         row: Some(3),
+        drawing: None,
     });
     assert_eq!(shown.images(), [3]);
     assert!(shown.viewer().is_some());
@@ -664,6 +668,7 @@ fn the_viewer_closes_with_its_image(cx: &mut TestAppContext) {
     shown.run(Open {
         panel: None,
         row: Some(7),
+        drawing: None,
     });
     assert!(shown.viewer().is_some());
     shown.run(crate::actions::SplitRight);
@@ -684,6 +689,7 @@ fn nothing_under_the_viewer_takes_the_keys(cx: &mut TestAppContext) {
     let open = Open {
         panel: None,
         row: Some(3),
+        drawing: None,
     };
     shown.run(open.clone());
     shown.keys("shift-f10");
@@ -734,6 +740,7 @@ fn a_jump_by_mouse_waits_for_the_viewer(cx: &mut TestAppContext) {
     shown.run(Open {
         panel: None,
         row: Some(3),
+        drawing: None,
     });
     side_button(shown.cx, FORWARD);
     assert!(shown.viewer().is_some());

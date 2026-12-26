@@ -66,6 +66,9 @@ pub(super) struct TimelineUi {
     /// The `details` blocks shown open, by row and place among the row's
     /// `details` (`timeline::ToggleDetails`, D139).
     pub(super) details: std::collections::HashSet<(RowKey, usize)>,
+    /// The drawings whose code is shown in their place, by row and place among
+    /// the row's (`timeline::ToggleDrawing`, D932).
+    pub(super) codes: std::collections::HashSet<(RowKey, usize)>,
 }
 
 impl TimelineUi {

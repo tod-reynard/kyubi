@@ -707,6 +707,12 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ToggleDetails",
         "Open or close the selected message's details",
     ),
+    one(
+        MESSAGE,
+        IN_MESSAGES,
+        "timeline::ToggleDrawing",
+        "Show the code of the selected message's drawings, or the drawings",
+    ),
     on_message(
         "timeline::SelectThreadRoot",
         "Go to the start of the selected message's thread",

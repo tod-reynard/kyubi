@@ -94,9 +94,9 @@ pub mod actions {
         }
     }
 
-    /// Open what a message holds: its image or its text file in the media
-    /// viewer; or else save
-    /// its file; or else open its first link. With no arguments, the selected
+    /// Open what a message holds: its image, its text file or the first
+    /// drawing in its text in the media viewer; or else save its file; or
+    /// else open its first link. With no arguments, the selected
     /// message's.
     #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = media)]
@@ -109,6 +109,10 @@ pub mod actions {
         /// absent.
         #[serde(default)]
         pub row: Option<u64>,
+        /// The place of a drawing among those in the message's text, from 0,
+        /// to open it and nothing else (D932).
+        #[serde(default)]
+        pub drawing: Option<usize>,
     }
 }
 
@@ -278,8 +282,10 @@ impl Workspace {
     }
 
     /// What `media::Open` does with the selected message.
-    fn opens(&self, panel: PanelId, row: &TimelineRow) -> Opens {
+    fn opens(&self, panel: PanelId, place: (usize, RoomKey), row: &TimelineRow) -> Opens {
         let file = match file_of(row) {
+            // A drawing opens as an image does (D932).
+            None if self.opens_drawing(panel, place, row) => MessageFile::Image,
             None => MessageFile::None,
             Some(file) if file.kind == FileKind::Image => MessageFile::Image,
             Some(file) if claims_text(file) => MessageFile::Text,
@@ -292,8 +298,8 @@ impl Workspace {
     /// anything `media::Open` opens.
     pub(super) fn media_offered(&self) -> (bool, bool) {
         self.find_message(None, None)
-            .map_or((false, false), |(panel, _, _, row)| {
-                let opens = self.opens(panel, row) != Opens::Nothing;
+            .map_or((false, false), |(panel, account, room, row)| {
+                let opens = self.opens(panel, (account, room), row) != Opens::Nothing;
                 (file_of(row).is_some(), opens)
             })
     }
@@ -309,14 +315,18 @@ impl Workspace {
             Ok((panel, account, room, row)) => {
                 let saving = file_of(row).and_then(|f| self.saving((account, room, f.file)));
                 let fetching = saving == Some(Step::Fetching);
-                (panel, row.key, self.opens(panel, row), fetching)
+                let opens = match action.drawing {
+                    Some(_) => Opens::Viewer,
+                    None => self.opens(panel, (account, room), row),
+                };
+                (panel, row.key, opens, fetching)
             }
             Err(why) => return self.say(why, cx),
         };
         let (raw, key) = (Some(panel.raw()), Some(row.0));
         self.status = None;
         match opens {
-            Opens::Viewer => self.open_viewer(panel, row, window, cx),
+            Opens::Viewer => self.open_viewer(panel, (row, action.drawing), window, cx),
             // Opening does not give up what an earlier press began.
             Opens::Save if fetching => self.say("The file is being fetched already", cx),
             Opens::Save => {
@@ -495,6 +505,7 @@ impl Workspace {
             let open = actions::Open {
                 panel: Some(p),
                 row: Some(key.0),
+                drawing: None,
             };
             let hover = t.border;
             card.role(Role::Button)

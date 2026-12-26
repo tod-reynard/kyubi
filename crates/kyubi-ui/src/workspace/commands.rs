@@ -20,6 +20,7 @@ use kyubi_settings::write::{Edit as SettingsEdit, Target};
 
 use super::Workspace;
 use super::completion;
+use super::drawings::actions::ToggleDrawing;
 use super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
 use super::status::StatusLine;
 use super::switcher::Places;
@@ -449,6 +450,10 @@ impl Workspace {
         needs(
             self.find_details(&ToggleDetails::default()).is_ok(),
             &["timeline::ToggleDetails"],
+        );
+        needs(
+            self.find_drawings(&ToggleDrawing::default()).is_ok(),
+            &["timeline::ToggleDrawing"],
         );
         needs(
             self.selected_row()

@@ -1152,6 +1152,7 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
         shortened: r.shortened,
         spoilers: r.spoilers.map(str::to_owned),
         details: r.details.iter().map(|d| (*d).to_owned()).collect(),
+        drawings: r.drawings.iter().map(|d| (*d).to_owned()).collect(),
         image: r.image.map(str::to_owned),
         file: r.file.map(str::to_owned),
         text: r.text.map(str::to_owned),

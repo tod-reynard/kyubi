@@ -771,6 +771,7 @@ fn a_drag_selects_of_a_text_file(cx: &mut TestAppContext) {
     cx.dispatch_action(super::media::actions::Open {
         panel: None,
         row: Some(3),
+        drawing: None,
     });
     settle(cx);
     let text = format!("a\t\u{202e}b\r\n{}\nend\n", "word ".repeat(400));
