@@ -75,20 +75,20 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, `knocking`, `taskbar`, plus `trusted`. The
-names for components 8 to 18 are **proposed**. A new decision gets its
-own module, or a fold into an existing one as verification.md proposes,
-never a helper in the shell crate that needed it. Kept sends (component
-99) are `send_queue`'s. Message edits and forwarding (component 93) are
-`message_edit`'s, completion (component 108) is `completion`'s, and a
-broadcast's message in its room's send queue (component 91) is
-`broadcast_queue`'s. What a file gives away (component 125) is
-`exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
-Key badges (component 154) are in `keys`, in its `badges` module. The
-message a reply answers (component 139) is `replied`'s. Vim keys
-(component 123) are `vim`'s. Long messages (component 135) are
-`long_message`'s. The message index (component 157) is
-`message_index`'s. Beyond the two crates,
+`account_edit`, `reactions`, `knocking`, `taskbar`, `log_badge`, plus
+`trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it. Kept sends (component 99) are `send_queue`'s. Message edits and
+forwarding (component 93) are `message_edit`'s, completion (component
+108) is `completion`'s, and a broadcast's message in its room's send
+queue (component 91) is `broadcast_queue`'s. What a file gives away
+(component 125) is `exposure`'s. Sealed settings (component 129) are
+`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
+`badges` module. The message a reply answers (component 139) is
+`replied`'s. Vim keys (component 123) are `vim`'s. Long messages
+(component 135) are `long_message`'s. The message index (component 157)
+is `message_index`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -271,15 +271,19 @@ From
   CW-1, CW-3 to CW-5, CW-9 to CW-15, CW-17 and CW-18.
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
+- **`KW-`** is the prefix of the operating system in a key binding's
+  `when`, in `keys` (component 120).
 - **`SD-`** is the prefix of sealed settings (component 129).
+- **`PO-`** is the prefix of the poll form (component 181, in `poll`'s
+  `form` module).
 - **`KB-`** is the prefix of key badges (component 154).
+- **`LU-`** is the prefix of the badge of the log's button (component
+  151).
 - **`VI-`** is the prefix of Vim keys (component 123).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **`MI-`** is the prefix of the message index (component 157).
 - **`TF-`** is the prefix of text files (component 124).
-- **`PO-`** is the prefix of the poll form (component 181, in `poll`'s
-  `form` module).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -1419,6 +1423,25 @@ the ledger entry is "What a file gives away, verified".
   written out between them (`exposure::lemma_mx10_a_queue_in_values`,
   3.7 million rlimit units).
 
+### Findings of 2026-12-26, the poll form
+
+Found by the verus-prover's run on PO-1 to PO-10, at the pinned release;
+the ledger entry is "The poll form, verified".
+
+- **`by (compute)` needs its values inside the `assert`.** A `let`
+  before the `assert` is a symbol to it. A recursive specification
+  function over a list that is only a symbol unfolds without end:
+  `rust_verify` itself, not `z3`, ran for ten minutes with no message
+  and took 4.5 GB. Put the `let` into the block that is asserted,
+  `assert({ let form = ..; .. }) by (compute)`, and the same statement
+  takes a moment.
+- **A type whose invariant refuses an empty list** does not let its list
+  be swapped out against an empty one
+  ([above](#findings-of-2026-12-23-what-a-file-gives-away)). Swap the
+  whole value against a new one, change the fields that were moved out,
+  and assign the finished value to `*self`
+  (`poll::form::PollForm::write`).
+
 ### Findings of 2026-12-23
 
 Found by the verus-prover's run on MT-9 to MT-16, at the pinned release;
@@ -1469,6 +1492,31 @@ the ledger entry is "The command language, verified".
   premises and calls the frozen one verifies by itself, whether or not
   the frozen one does. It is the evidence to send to the specifier, and
   is not committed.
+
+### Findings of 2026-12-23, conditions on the operating system
+
+Found by the verus-specifier's run on component 120 and on D530's
+amendment of component 2, at the pinned release; both are in their
+ledger entries.
+
+- **`when` is a keyword too.** A variable named `when` before
+  `decreases` or in it is a syntax error, "expected an expression"
+  (`decreases x when y via z` is Verus's grammar). A module, an enum's
+  variant and an enum may keep the name in other cases of letters; the
+  parameter is `cond` in `keys::when`.
+- **A recursive specification function may call itself under a
+  quantifier**, and over a tree of `Box`es: `spec_holds` recurs inside a
+  `forall` over depths and an `exists` over places, with
+  `decreases cond` alone, and `Box::new` builds a tree in a
+  specification function.
+- **A struct pattern without `..` works in a specification function**,
+  and makes the compiler ask about a field added later (E0027, in a run
+  of Verus and not in a plain build, which erases the function). Use it
+  where a flag left out of a list would fail open, as in
+  `settings::layer`'s `asks_room`.
+- **A stub that takes an owned tree must use it.** Clippy's
+  `needless_pass_by_value` refuses one that ignores or only borrows it,
+  and `let_underscore_drop` a `let _ =` of it. Return it in one case.
 
 ### Findings of 2026-12-23, editing an account
 
@@ -1556,25 +1604,6 @@ pinned release.
   `take(i)`.** Each step needs one hint,
   `s.take(i + 1).drop_last() =~= s.take(i)`, and the end one,
   `s.take(s.len()) =~= s`.
-
-### Findings of 2026-12-26, the poll form
-
-Found by the verus-prover's run on PO-1 to PO-10, at the pinned release;
-the ledger entry is "The poll form, verified".
-
-- **`by (compute)` needs its values inside the `assert`.** A `let`
-  before the `assert` is a symbol to it. A recursive specification
-  function over a list that is only a symbol unfolds without end:
-  `rust_verify` itself, not `z3`, ran for ten minutes with no message
-  and took 4.5 GB. Put the `let` into the block that is asserted,
-  `assert({ let form = ..; .. }) by (compute)`, and the same statement
-  takes a moment.
-- **A type whose invariant refuses an empty list** does not let its list
-  be swapped out against an empty one
-  ([above](#findings-of-2026-12-23-what-a-file-gives-away)). Swap the
-  whole value against a new one, change the fields that were moved out,
-  and assign the finished value to `*self`
-  (`poll::form::PollForm::write`).
 
 ### The rustc argument file on Windows (2026-12-13)
 

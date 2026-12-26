@@ -147,9 +147,12 @@ change.
 - **Three formats (`kyubi-settings`).** JSONC, TOML, and YAML files with
   lossless UI editing, JSON Schema validation, file watching, and
   security-ordered tightening rules enforced by `kyubi-core::settings`.
+- **One configuration for every system.** A block such as
+  `"[os=windows]"` holds settings for one system, and `os=macos` in
+  `when` does the same for an entry of your keyboard shortcuts file.
 - **CLI inspection.** `kyubi config check`, `path`, `defaults`,
-  `schema`, and `get <key> [--explain] [--profile <name>]` read and
-  validate settings without starting the GUI or network.
+  `schema`, `convert` and `get <key> [--explain] [--profile <name>]`
+  read and validate settings without starting the GUI or network.
 
 ### Modular features and MSCs
 
