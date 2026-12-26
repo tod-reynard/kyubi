@@ -30,9 +30,9 @@ use crate::a11y::Pressable as _;
 use crate::assets::{Icon, MONO, icon};
 use crate::scroll::scrolled;
 use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::workspace::Workspace;
 use crate::workspace::identity::Element;
 use crate::workspace::navigator_view::tip;
-use crate::workspace::{Workspace, account_page};
 
 /// How wide the panel's text runs.
 const MEASURE: f32 = 520.;
@@ -297,7 +297,7 @@ impl Workspace {
                         part(p, "replaced.devices"),
                         "Look at its devices",
                         true,
-                        Box::new(account_page::actions::Devices {
+                        Box::new(crate::workspace::account_page::actions::Devices {
                             account: Some(account + 1),
                             device: None,
                         }),
