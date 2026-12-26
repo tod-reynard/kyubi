@@ -690,7 +690,7 @@ impl Task {
                     .room_id(key)
                     .and_then(|id| self.client.get_room(&id));
                 let Some(room) = room else {
-                    tracing::warn!(name: log_events::ACCOUNT_SEARCH_FAILED, stage = "room");
+                    tracing::warn!(name: log_events::ACCOUNT_SEARCH_FAILED, stage = "room", why = "unknown_room");
                     let run = Run {
                         failed: true,
                         ..Run::default()
@@ -823,14 +823,20 @@ impl Task {
     /// while the page is on its way.
     async fn load_older(&mut self, room: &Room, asks: &mut mpsc::UnboundedReceiver<Asked>) {
         let opened = match self.client.event_cache() {
-            Some(cache) => cache.room(room.room_id()).await.ok(),
-            None => None,
+            Some(cache) => cache
+                .room(room.room_id())
+                .await
+                .map_err(|error| Fault::of(&error).why),
+            None => Err("event_cache"),
         };
-        let Some((cache, _drop_handles)) = opened else {
-            self.older = Older::Failed;
-            tracing::warn!(name: log_events::ACCOUNT_SEARCH_FAILED, stage = "older");
-            self.search_room(room, asks).await;
-            return;
+        let (cache, _drop_handles) = match opened {
+            Ok(opened) => opened,
+            Err(why) => {
+                self.older = Older::Failed;
+                tracing::warn!(name: log_events::ACCOUNT_SEARCH_FAILED, stage = "older", why);
+                self.search_room(room, asks).await;
+                return;
+            }
         };
         self.index.settle().await;
         let before = self.index.added(room.room_id());
@@ -859,6 +865,7 @@ impl Task {
             let outcome = match outcome {
                 Ok(outcome) => outcome,
                 Err(error) => {
+                    let key = self.keys.room(room.room_id());
                     fault::failed_in("search_older", key.0, Fault::of(&error));
                     failed = true;
                     continue;
@@ -918,7 +925,7 @@ impl Task {
     ) -> Option<Run> {
         let looked = self.try_look(rooms, asks).await;
         if looked.is_err() {
-            tracing::warn!(name: log_events::ACCOUNT_SEARCH_FAILED, stage = "read");
+            tracing::warn!(name: log_events::ACCOUNT_SEARCH_FAILED, stage = "read", why = "index");
         }
         looked.unwrap_or_else(|IndexError| {
             Some(Run {

@@ -709,4 +709,16 @@ mod tests {
             Fault::plain("does_not_open")
         );
     }
+
+    /// A real answer of SQLite's, about a file that is no database.
+    #[test]
+    fn a_file_that_is_no_database_does_not_open() {
+        let path = std::env::temp_dir().join(format!("kyubi-fault-{}", std::process::id()));
+        std::fs::write(&path, [b'x'; 4096]).expect("a file");
+        let read = rusqlite::Connection::open(&path)
+            .and_then(|db| db.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(())));
+        std::fs::remove_file(&path).expect("the file goes");
+        let error = read.expect_err("no database");
+        assert_eq!(Fault::of(&error), Fault::plain("does_not_open"));
+    }
 }

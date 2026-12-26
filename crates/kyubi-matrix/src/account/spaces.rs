@@ -394,6 +394,7 @@ impl HierarchyError {
             Self::UnknownChild => "unknown_child",
             Self::NotJoined => "not_joined",
             Self::NoLeave => "no_leave",
+            Self::Forbidden => "forbidden",
             Self::Failed => "request",
         }
     }

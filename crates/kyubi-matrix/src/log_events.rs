@@ -333,7 +333,8 @@ pub const ACCOUNT_SEARCH_RUN: &str = "account.search_run";
 /// search, and `ok` whether none failed.
 pub const ACCOUNT_SEARCH_OLDER: &str = "account.search_older";
 /// A search could not go on; `stage` is `room` (the account knows no such
-/// room), `read` (the event cache's store) or `older`.
+/// room), `read` (the message index, which logs what was wrong with it) or
+/// `older`, and `why` as in [`ACCOUNT_COMMAND_FAILED`].
 pub const ACCOUNT_SEARCH_FAILED: &str = "account.search_failed";
 /// The message index was opened (D890); `outcome` is `kept`, `new` for the
 /// account's first, or `anew` where the one kept was of another version or
@@ -1141,7 +1142,7 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_SEARCH_FAILED,
         level: "warn",
-        fields: &[("stage", "string")],
+        fields: &[("stage", "string"), ("why", "string")],
     },
     EventDecl {
         name: ACCOUNT_FOCUS_OPENED,
