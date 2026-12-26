@@ -281,7 +281,7 @@ mod tests {
                         assert_eq!(asked.key, KEEP_OUT);
                         let found = |space: &str| {
                             let own = says.spaces.iter().find(|(id, _)| *id == space);
-                            own.map(|(_, own)| own.clone()).unwrap_or_default()
+                            own.map_or_default(|(_, own)| own.clone())
                         };
                         let found = asked.spaces.iter().map(|(id, _)| found(id.as_str()));
                         let _gone = asked.reply.send(found.collect());

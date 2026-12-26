@@ -7805,6 +7805,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: it takes a slice.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, clippy on the tests of rooms kept out, style
+
+- **Check**: `check`'s `clippy` job, on two pushes of the working
+  branch.
+- **Change under test**: rooms kept out of messages to several rooms
+  (D237), and those a space keeps out (BR-21).
+- **What failed**: `clippy::assert_is_empty` on two assertions of
+  `kyubi-ui`'s `view_tests/broadcast.rs`, then `clippy::map_unwrap_or`
+  in the tests of `kyubi-matrix`'s `account/keep_out.rs`.
+- **Cause**: neither was linted before the push.
+- **Bug**: none.
+- **Follow-up**: written as clippy asks.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, clippy on the proof of the rooms a space keeps out, slip
 
 - **Check**: clippy (`cargo clippy --workspace --all-targets`), the
