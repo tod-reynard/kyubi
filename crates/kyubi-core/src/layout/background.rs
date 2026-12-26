@@ -503,7 +503,7 @@ proof fn lemma_least_showing_exists(m: LayoutModel, key: ContextKey, q: PanelId)
 }
 
 /// LT-19: no panel shows a context that `found` does not find.
-proof fn lemma_found_none(m: LayoutModel, key: ContextKey)
+pub(crate) proof fn lemma_found_none(m: LayoutModel, key: ContextKey)
     requires
         found(m, key) is None,
     ensures

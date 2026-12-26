@@ -14634,6 +14634,227 @@ Reason: the owner's choice for `ctrl-up`. For `escape`, a selection that
 jumps out of sight is what they called annoying, and one that scrolls
 away from what is being read would be as well.
 
+### D960. A setting has previews become tabs only when that is asked for (accepted; the choices listed as proposed are proposed; its last point superseded by D961)
+
+Under [D99](#decision-records) writing in a preview makes it a tab. The
+owner asked on 2026-12-25 for an option without that: a mode in which a
+preview never becomes an ordinary tab by itself, not even by typing in
+the composer, so that there are no tabs but those the user asks for. It
+is a choice beside D99, which stays the default, and beside the answer
+to [Q500](open-questions.md#for-the-user).
+
+- **`tabs.keep_previews`** is `when-used`, the default and D99's rules,
+  or `when-asked`. It is the profile's at the narrowest, since the
+  preview is the window's.
+- **What asks for a tab** is a double click, "Open in new tab",
+  `navigator::OpenTab`, `panel::KeepOpen` with its pin, a split, moving
+  or dragging the panel, and changing the navigator's target link.
+  Nothing else does with `when-asked`: no draft, message, reaction, edit
+  or sticker, no change in a room's Manage view, and nothing done in a
+  verification ([D811](#decision-records)).
+- **What leads to a room leads to the one place** (**proposed**). A
+  link, a notification, a search result, the inbox, a new chat or a
+  joined room would open a tab under the usual rules. With `when-asked`
+  it takes the place of the navigator's preview, and a list of rooms
+  other than the navigator has no preview of its own. A room that is
+  open in a tab is gone to there.
+- **Nothing that was written is lost.** A draft is its room's already
+  (D412). An edit that was not sent, and the changes in a Manage view
+  that were not saved, wait in memory and go on in the next panel of
+  their room, or at once in a tab that shows the room too. A save that
+  is under way goes on, and what it did is no change any more there. An
+  edit can be sent only once its message is loaded again, as in any
+  panel; its text stays until then. A recovery key that is shown waits
+  for the account's next verification panel, and the notice says so,
+  because nothing could show it again. When the user closes the panel,
+  all three end as they do in a tab. An open question, an open field for
+  a recovery key and a dialog end with the preview, as they did
+  (**proposed**).
+- **A request to verify that arrives opens no panel** behind the room
+  with `when-asked`: the notice alone says it (**proposed**).
+- **Views beside a room are as before.** Room info, a search, members, a
+  person, a thread or a message's source open from a room in a split
+  beside it. A second one there is another tab of that split, also with
+  `when-asked`. To have it replace the first, the core would need a
+  preview for each split ([TODO.md](../TODO.md)).
+
+Reason: someone who comes from an app without tabs never wants one to
+appear, and D99's rule makes one the first time they write in two rooms.
+D99 made a tab because the preview could not keep what was in it. Where
+the content waits with its room instead, that reason is gone.
+
+### D961. With `when-asked`, a room has one view beside it (accepted; the choices listed as proposed are proposed)
+
+This supersedes D960's last point ("Views beside a room are as before");
+the rest of D960 stands. The owner's mode is that a tab appears only
+when it is asked for, and a second view beside a room was one that
+nobody asked for. It holds only with
+`tabs.keep_previews = "when-asked"`: with `when-used` every open lands
+as before, threads by
+[D615](#decision-records).
+
+- **One place beside a room.** Room info, a search, the members, a
+  person, the thread list, a message's source and a thread share the
+  room's thread place. Each that is opened takes the place of the one
+  before it, whichever of these it was, until the user keeps that one
+  with `panel::KeepOpen`, its pin, or a move. In the core each of them
+  carries the mark a thread panel has, so that WF-12 allows one for each
+  timeline and D615 hands it on to the next room.
+- **An open from such a view is the room's.** A person opened from the
+  members takes the members' place, and room info opened from a thread
+  takes the thread's. An open from any other panel, such as a search
+  that was kept, belongs to the timeline used last in the centre.
+- **Rooms side by side share a place** (proposed). Where the view lands
+  in a group that holds another room's view of this kind, not kept, it
+  replaces that one, where a thread under D615 is a tab next to it.
+- **Beside a room and another panel that are both kept, the first view
+  is a tab** (proposed), in front of the other panel as under D615,
+  since a third column is what D615 did away with. The views after it
+  take its place, so a group holds one such tab and no more. Two rooms
+  alone side by side each have their view in front of the other, as with
+  threads.
+- **From the navigator, and where no room is on screen,** the view takes
+  the navigator's preview place, as the settings and the members from
+  the navigator do.
+- **A view whose room goes** (proposed) becomes the navigator's preview
+  when the navigator has none then, so that the next room takes its
+  place: the usual case, as the room was the preview. When it has one,
+  such as the settings that took the room's place, the view closes with
+  its room: left there, it would be a tab nobody asked for. What was not
+  saved in it waits as D960 says.
+- **The room and its view go in one step** (proposed): one undo brings
+  both back.
+- **Back leads to the views too, beside the room** (proposed). From a
+  person, back brings the members again in the person's place, and the
+  room stays where it is. Only a room that back leads to takes the
+  preview's place ([D205](#decision-records)).
+- **What asks for a split or a tab still makes one:** a person "to the
+  right", a split, `threads.open_in = "tab"`, and the new-tab panel. The
+  log opens in the bottom dock as before. With `threads.open_in = "tab"`
+  the room still has one view, and the first decides where it stands: a
+  thread that is first is a tab of the room's own group, and later views
+  take its place there. With `threads.tab_replaces` off, each thread is
+  one more tab, as that setting says.
+
+Reason: D960 with a tab bar that fills beside the room is half of what
+was asked. The thread place is the place beside a room already, and a
+second kind of place next to it would put two columns beside one room.
+
+### D962. A setting says what tabs do when they don't fit (accepted; the choices listed as proposed are proposed)
+
+Until now a tab bar with more tabs than fit scrolled sideways, and
+nothing said that there were more. The owner asked on 2026-12-26 for an
+option for it.
+
+- **`tabs.overflow`**, the profile's at the narrowest, is `scroll`, the
+  default and what Kyubi did: one row that scrolls. With `shrink` the
+  tabs get narrower first, down to their avatar and a few letters, and
+  the row scrolls once that isn't enough; the tab that is shown keeps
+  its name. With `wrap` the tabs go on in up to three rows, which then
+  scroll.
+- **Whichever it is, the shown tab is in view**, and while others are
+  out of it a button at the end of the row says how many, with what is
+  unread in them: "6 more". It opens a list of all the group's tabs,
+  each with its avatar, name and mark. A cut tab counts, except the
+  shown one. The core says which tabs are out of view and whether the
+  button is needed (component 169), so the button never decides by its
+  own width whether it stands there.
+- **The list opens by key too**, `tab_group::ListTabs`, also where all
+  tabs fit (**proposed**: `P-t`, and `space t l` in the `vim` preset).
+- **A wider choice stays out** (**proposed**): no setting for the number
+  of rows or the narrowest width.
+
+Reason: people differ in this, as browsers and editors do: some never
+want to scroll, some never want a second row. The three choices are the
+ones other programs have, and the list covers what each hides.
+
+### D963. Pinned tabs, and "Keep open" for a preview (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for tabs that sort first, show their icon
+only and don't close easily.
+
+- **`panel::TogglePin`** pins a tab of the centre or unpins it; the
+  tab's menu says "Pin tab" or "Unpin tab". Pinned tabs stand before the
+  others of their group, in the order the user gives them. Pinning a
+  preview keeps it open. A panel in a dock is not pinned: a dock's
+  panels stay anyway. The start panel cannot be pinned either.
+- **It shows its avatar only**, with its unread mark, and its name as
+  its tooltip and to a screen reader. `tabs.pinned_names`, off by
+  default, shows the name too (**proposed**).
+- **It does not close easily.** The close key and a middle click leave
+  it and say so, and it has no X. "Close other tabs", "Close other
+  groups" and "Close group" leave it as well (the last is **proposed**).
+  "Close" in its own menu closes it, and so does the close key after
+  unpinning. What Kyubi itself closes, such as a room that was left,
+  goes as before.
+- **It stays pinned** through moves between groups, a restart and a
+  layout saved with its rooms, and what opens in its place is pinned. A
+  tab that is closed and opened again is an ordinary one (**proposed**).
+- **While tabs don't fit** pinned ones stay before the row that scrolls.
+  They scroll too only once the others are down to a width of about one
+  tab (**proposed**); with `wrap` they are the first of the rows.
+- **The layout knows no pins.** The shell keeps the pinned panels beside
+  it and hands them to the core, as it does the docks a closed panel
+  goes back to ([D780](#decision-records)): `settle_pins` puts them
+  first and is no step to undo, and `close_unpinned` closes the rest
+  (component 169, TO-4 to TO-7). A panel's number is never used again in
+  one layout, so the pin of a panel that closed names nothing, and the
+  shell forgets it.
+- **"Pin" means this only.** What makes a preview an ordinary tab was
+  called "the pin" in places; it is "Keep open" everywhere, as its
+  action already was.
+
+Reason: what stays open for days, such as one's team's room, should
+neither move nor close by accident, and take little room. A mark in
+every panel of the layout would have changed the contract of each edit
+that makes a panel, to say what two edits and a list say.
+
+### D964. Another tab gets the keys where the one before had them (accepted; the choices listed as proposed are proposed)
+
+Going to another tab put the keys on its messages, whatever had them
+before: whoever was writing in one room and stepped to the next typed
+into nothing, or ran the commands of bare keys. The owner asked on
+2026-12-26 that a tab switch gives the keys to the composer or keeps the
+focus of the view before in the new one.
+
+- **It keeps the place.** The composer hands them to the composer, the
+  messages to the messages, and the list at the side, of members or
+  threads, to the one the new tab shows, whichever it is.
+- **The composer is the fallback**, where nothing of a conversation had
+  the keys before, or the new tab has no list at its side. Where a tab
+  may not be written in, its messages have them.
+- **Every way to another tab does so**: a click on it, the keys that
+  step through tabs and those with a number, the list of places, and a
+  close, which shows another tab. A close of a tab behind the shown one
+  leaves the keys where they are, in an open field too.
+- **A tab between changes nothing** (**proposed**). From a composer
+  through the settings, or through a room that is read only, to a third
+  tab the keys are in that one's composer. In such a tab only going to
+  its list counts as something the user did. A tab that lacks only the
+  list is no such tab: its composer has the keys, and whoever goes on
+  from there may have written in it, so the next one has them in its
+  composer too.
+- **With Vim's keys the mode goes along** (**proposed**): from Insert or
+  Replace to Insert, from any other mode to Normal, and the fallback is
+  Normal, so that `g t` can be pressed again. The mode a composer was
+  left in counts only for a way back through panels
+  ([D494](#decision-records)).
+- **A question or dialog** that is open in the tab gone to has the keys,
+  as before.
+- **Not touched**: moving between splits, back and forward, and what
+  leads to a certain message or view, each of which says itself what has
+  the keys. A click on a message still goes to the messages
+  ([D200](#decision-records)).
+
+Which part gets the keys is `kyubi-core`'s
+([component 178](verification.md#178-the-keys-when-another-tab-is-shown)).
+
+Reason: what somebody does stays the same when they change the room, and
+the two kinds of keys do very different things: text typed on the
+messages runs commands. Always giving them to the composer was the other
+way the owner named; it would take whoever reads through tabs with bare
+keys out of the messages at each step.
+
 ### D890. Kyubi keeps an encrypted index of messages, and fetches old ones once the user has said how far back (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-25 for a fast search over all past messages,

@@ -18,6 +18,8 @@ use super::open::*;
 use super::ops::*;
 #[cfg(verus_only)]
 use super::repair::*;
+#[cfg(verus_only)]
+use super::side::*;
 use super::util::get;
 #[cfg(verus_only)]
 use super::*;
@@ -520,6 +522,107 @@ pub proof fn lemma_sb3_a_thread_place_is_never_the_sidebar(
         && !left_group(m2, t) by {
         assert(!m.links.contains(Link::Target { from, to: t }));
     }
+}
+
+/// SB-3, LT-62, LT-64: a view opened beside a room, or brought there by back or
+/// forward, leaves the sidebar as it was, so the shell asks
+/// [`Layout::sidebar_answer`] nothing before `open_side` and `jump_beside`, as
+/// before a thread open. Timeline `t`'s target link does not name the sidebar's
+/// group, which SB-3 refuses when the link is made. The view is not in the left
+/// dock, and no link made for it names a group there.
+pub proof fn lemma_sb3_a_view_beside_a_room_is_never_in_the_sidebar(
+    m: LayoutModel,
+    m2: LayoutModel,
+    navigator: ContextKey,
+    t: PanelId,
+    facts: PanelFacts,
+    place: SidePlace,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        is_timeline(m, t),
+        spec_sidebar(m, navigator) is Some,
+        forall|g: NodeId| m.links.contains(Link::Target { from: t, to: g }) ==> !left_group(m, g),
+        found(m, facts.context) is None,
+        open_side_post(m, m2, t, facts, place, p, next),
+    ensures
+        spec_sidebar(m2, navigator) == spec_sidebar(m, navigator),
+        !left_panel(m2, p),
+        forall|g: NodeId| #[trigger]
+            m2.links.contains(Link::Target { from: t, to: g }) ==> !left_group(m2, g),
+{
+    lemma_the_sidebar_fills_the_dock(m, navigator);
+    let s = spec_sidebar(m, navigator).unwrap();
+    m.lemma_tab(s, 0);
+    m.lemma_panel(t);
+    let p0 = m.tabs(s)[0];
+    assert(left_panel(m, p0));
+    if link_target(m, t) is Some {
+        let g = link_target(m, t).unwrap();
+        assert(m.links.contains(Link::Target { from: t, to: g }));
+        lemma_links_ok(m);
+        assert(m.is_group(g));
+        assert(!left_group(m, g));
+        assert(m.nodes[g].region !is Left);
+    }
+    assert(m2.panel_region(p) !is Left);
+    if let OpenPlan::Replace(u) = side_plan(m, t, place) {
+        assert(m.panel_region(u) !is Left);
+    }
+    assert(m2.info.dom().contains(p0));
+    assert(spec_sidebar(m2, navigator) == spec_sidebar(m, navigator));
+    lemma_the_sidebar_fills_the_dock(m2, navigator);
+    let kept = repaired_links(m2, m.links, None, None, false);
+    assert forall|g: NodeId| #[trigger]
+        m2.links.contains(Link::Target { from: t, to: g }) implies !left_group(m2, g) by {
+        let l = Link::Target { from: t, to: g };
+        if kept.contains(l) {
+            let l1 = choose|l1: Link|
+                m.links.contains(l1) && #[trigger] repaired_link(m2, l1, None, None, false) == Some(
+                    l,
+                );
+            assert(l1 == l);
+            assert(!left_group(m, g));
+        }
+    }
+}
+
+/// SB-6, LT-63: to settle a view leaves the sidebar as it was, so the shell asks
+/// nothing before `settle_side` either. A view is never in the left dock
+/// ([`lemma_sb3_a_view_beside_a_room_is_never_in_the_sidebar`]).
+pub proof fn lemma_sb6_a_settled_view_leaves_the_sidebar(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    navigator: ContextKey,
+    room: PanelId,
+    view: PanelId,
+    nav: Option<PanelId>,
+    s: Settled,
+)
+    requires
+        w.wf(),
+        w2.wf(),
+        spec_sidebar(w.now, navigator) is Some,
+        !left_panel(w.now, view),
+        settle_side_contract(w, w2, room, view, nav, s),
+    ensures
+        spec_sidebar(w2.now, navigator) == spec_sidebar(w.now, navigator),
+{
+    let m = w.now;
+    let m2 = w2.now;
+    lemma_the_sidebar_fills_the_dock(m, navigator);
+    lemma_the_sidebar_fills_the_dock(m2, navigator);
+    let g = spec_sidebar(m, navigator)->0;
+    let p0 = m.tabs(g)[0];
+    m.lemma_tab(g, 0);
+    assert(left_group(m, g));
+    if m.info.contains_key(view) {
+        m.lemma_panel(view);
+    }
+    assert(m2.info.dom().contains(p0));
 }
 
 } // verus!
