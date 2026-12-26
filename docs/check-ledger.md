@@ -7696,6 +7696,20 @@ Backfilled on 2026-12-19 (issue 2).
   headers.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, the sanctioned sites with the font cleaner, slip
+
+- **Check**: `inventory::every_lint_exception_is_a_sanctioned_site`, in
+  `check.yml` on the pushed branch.
+- **Change under test**: the cleaner of a theme's font files (D1005).
+- **What failed**: `kyubi_decoder::clean_font` and the tests of
+  `kyubi-fonts` call a refused function and were not on the list.
+- **Cause**: the sites were added without the list, and the tests run
+  before the push did not hold the inventory.
+- **Bug**: none.
+- **Follow-up**: both are listed, and docs/implementation/rust.md names
+  the cleaner. The test now runs beside the small checks.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, the list of permitted system calls with the themes' folder, slip
 
 - **Check**: `inventory::every_lint_exception_is_a_sanctioned_site`, run
