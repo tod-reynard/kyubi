@@ -3410,6 +3410,25 @@ What M6 built is under Done. What is left of the rules in
       panel goes, not verified" plans. Done when both have run with each
       survivor fixed or explained.
 
+- [ ] The property test of how a sum is spelled, component 164 (SU-1 to
+      SU-7;
+      [verification.md §164](docs/verification.md#164-how-a-sum-is-spelled),
+      [D464, D465](docs/architecture.md#decision-records)), by neither
+      Verus role and by an agent that has not read the specification
+      functions of `kyubi-core::sums` (D77). What it covers is in the
+      row "How a sum is spelled" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell).
+      Done when it stands in `kyubi-ui` and passes on the proved bodies.
+
+- [ ] Mutate the spec of how a sum is spelled, component 164 (SU-1 to
+      SU-7;
+      [verification.md §164](docs/verification.md#164-how-a-sum-is-spelled)).
+      It was audited ([D89](docs/architecture.md#decision-records)) and
+      proved on 2026-12-25, ledger entry "How a sum is spelled,
+      verified"; the entry before it, "not verified", holds the plan of
+      25 mutants. What remains is the independent mutation pass (D84).
+      Done when it has run with each survivor fixed or explained.
+
 - [ ] One layout edit for a panel that goes back to its dock
       ([D780](docs/architecture.md#decision-records)). The shell moves
       it with several of the layout's edits, so the undo stack gets

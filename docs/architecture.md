@@ -10480,6 +10480,64 @@ time. Two invitations are the price of keeping the earlier messages
 readable for the person invited; both say the same, and a client shows
 the newer.
 
+### D464. `/calculate` and `/convert` answer in the composer and send nothing (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 for a command that converts units and one
+that does sums.
+
+- **What they take.** `/calculate <sum>`, also `/calc`, takes brackets,
+  the usual functions and units: `2*(3+4)`, `sqrt 2`, `5 ft + 3 in`.
+  `/convert <amount> to <unit>` takes `in` and `as` for `to` too.
+- **The answers stand in the completion menu** (D410) while the command
+  is typed. `enter`, `tab` or a click puts one in the composer in the
+  command's place, and one undo brings the command back. The first is
+  the sum with its answer, `5 ft = 1.524 m`, since whoever reads the
+  message has not seen the question, and behind it stands the answer
+  alone (**proposed**).
+- **Nothing is sent.** The answer is a draft like any other, and the
+  next `enter` sends it. So a sum done for oneself stays with oneself,
+  and nothing new leaves the machine.
+- **Where no unit is named yet**, `/convert` offers the ones people
+  convert that unit to, metric ones first where the amount is not metric
+  (**proposed**): `/convert 5 miles` is enough.
+- **A rounded answer says so**: `1/3 ≈ 0.3333333333`.
+- **A number that may mean another is refused.** A comma only groups
+  thousands, so `1,5` and `0,125` have no answer but a hint to write a
+  point. What cannot be put right by typing on is said while typing, and
+  the rest at `enter`.
+- **No currencies.** Rates would have to come from a server, which is an
+  egress decision of its own (D16).
+
+Reason: a calculator that sends its answer would publish every slip, and
+one that answers in a bubble of its own makes the user copy it.
+
+### D465. The arithmetic and the units are `fend-core`'s, and how a sum is spelled is the core's (accepted)
+
+[`fend-core`](https://crates.io/crates/fend-core) 1.5.9 (2026-10-21,
+MIT, no dependencies, `forbid(unsafe_code)`, read 2026-12-25) computes
+with exact fractions and knows the units people use. It has no I/O:
+random numbers and exchange rates come from handlers, and Kyubi gives it
+none. Alternatives read the same day: `numbat` 1.24.0 has a language and
+modules of its own around the same task, `rink-core` 0.9.0 is under
+MPL-2.0 and brings seven crates, and `evalexpr` 14.0.0 knows no units.
+
+- **A library, not the core** (D15, EX-3): roots, logarithms and unit
+  tables proved anew would be a project of their own.
+- **What it reads wrongly is settled first, in the core** (component
+  164,
+  [verification.md §164](verification.md#164-how-a-sum-is-spelled)): it
+  drops a comma between any two digits, so that `1,5 + 1` is 16; it
+  reads `in` only as "convert to", so that `5 in to cm` is an error; and
+  it does not know `fl oz`. The core also says where the amount ends and
+  the target starts.
+- **It cannot hold the app up or take it down.** It nests one call for
+  each bracket and may compute for minutes (`100000!`). So a sum has at
+  most 256 bytes and is worked out off the main thread, on a thread of
+  its own with a 16 MiB stack, and is given up after half a second.
+- **Its errors are words**, which may repeat what was typed. Kyubi says
+  its own in their place (D92), and a test holds the ones it tells apart
+  to the version in the lockfile.
+
 ### D470. One checked path for moderation, in the core, one act or many (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for an interface for the administrators

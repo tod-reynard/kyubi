@@ -161,6 +161,9 @@
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
+//! For `/calculate` and `/convert`: which commas a sum may hold, which `in` is
+//! the inch, and where the amount of a conversion ends ([`sums`]).
+//!
 //! For a long message: whether it goes as a message or as a file or is asked
 //! about first, what of the answer is remembered and where, and the file's
 //! kind and caption ([`long_message`]).
@@ -372,6 +375,8 @@ pub mod space_order;
 pub mod status_bar;
 
 pub mod storage;
+
+pub mod sums;
 
 pub mod switch;
 

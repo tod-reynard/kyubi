@@ -86,10 +86,10 @@ broadcast's message in its room's send queue (component 91) is
 `exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
 Key badges (component 154) are in `keys`, in its `badges` module. The
 message a reply answers (component 139) is `replied`'s. Vim keys
-(component 123) are `vim`'s. Long messages (component 135) are
-`long_message`'s. The message index (component 157) is
-`message_index`'s. Beyond the two crates,
-[D18](../architecture.md#decision-records) has agents also try
+(component 123) are `vim`'s. How a sum is spelled (component 164) is
+`sums`'s. Long messages (component 135) are `long_message`'s. The
+message index (component 157) is `message_index`'s. Beyond the two
+crates, [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
 candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
@@ -285,6 +285,7 @@ From
   forwarding (component 93).
 - **`MI-`** is the prefix of the message index (component 157).
 - **`TF-`** is the prefix of text files (component 124).
+- **`SU-`** is the prefix of how a sum is spelled (component 164).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -1561,6 +1562,23 @@ pinned release.
   `take(i)`.** Each step needs one hint,
   `s.take(i + 1).drop_last() =~= s.take(i)`, and the end one,
   `s.take(s.len()) =~= s`.
+
+### Findings of 2026-12-25, how a sum is spelled
+
+Found by the verus-prover's run on SU-1 to SU-7, at the pinned release;
+the ledger entry is "How a sum is spelled, verified".
+
+- **A function's value at every place of a text is one computed
+  assertion.** `(0..12int).all_spec(|at: int| p(at))` of
+  `vstd::compute::RangeAll`, by `compute_only`, gives a
+  `forall|at: int| 0 <= at < 12 ==> p(at)` through its broadcast lemma,
+  once the proof names the closure's value at `at`
+  (`sums::lemma_su4_values`). The text is a hidden specification
+  function without arguments, not a literal.
+- **`hide` is taken only at the start of a body.** Behind a `let` or an
+  `assert` Verus stops with "this Verus builtin header should go at the
+  beginning of the function body", which it calls a likely bug of its
+  own.
 
 ### The rustc argument file on Windows (2026-12-13)
 

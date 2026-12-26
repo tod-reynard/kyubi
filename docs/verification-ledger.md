@@ -60524,6 +60524,291 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Left unverified**: what section 59 lists under *Not proved*.
 
+### 2026-12-25, How a sum is spelled, not verified
+
+- **Component and properties**:
+  [164. How a sum is spelled](verification.md#164-how-a-sum-is-spelled),
+  a new component, SU-1 to SU-7, in a new module, `kyubi-core::sums`
+  (`spelled`, `asked`), for
+  [D464 and D465](architecture.md#decision-records). Specified with stub
+  bodies, audited, amended and frozen in the commit that adds this
+  entry; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the two
+  commands (Claude Code harness, cloud container), at a reasoning-effort
+  setting of 8, and so the amendments after the audit. No switch of
+  model; no subagent was started. The audit: Claude Fable 5.2, as the
+  verus-auditor.
+
+- **Size**: `sums.rs` 613 lines, 429 without blank and comment lines: 21
+  specification functions, 7 lemmas with empty bodies and two exec
+  functions, both stubs. In `fmt.rs` 31 lines of `Debug`.
+
+- **Effort**: one session, and a second for the amendments. The module
+  was well formed at its first run, in the container
+  (`cargo verus focus`, `--verify-module sums`, under 3 min cold), and
+  again as amended. As frozen: 11 verified and 9 errors, which are the
+  two stubs and the seven empty lemmas, as expected. `cargo clippy` of
+  `kyubi-core`, rustdoc, `scripts/verus-api-check.py` and verusfmt 0.7.4
+  passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: SU-1: `lemma_su1_a_comma_by_its_neighbours`,
+  the clause of `spelled` on what is refused, and
+  `lemma_su1_commas_by_example`. SU-2: `lemma_su2_inches_by_example`,
+  and the clause on an edit's bytes. SU-3:
+  `lemma_su3_fluid_ounces_by_example`, and the same clause. SU-4: the
+  same clause, and `lemma_su4_edits_by_example`. SU-5: the clauses of
+  `asked` on what splits the text and on the spaces at the cut, and
+  `lemma_su5_asked_by_example`. SU-6:
+  `lemma_su6_an_edge_cuts_no_character`. SU-7: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  on the module but the stubs, which Verus refused. Misreadings, applied
+  to the specification function and the body together:
+  1. SU-1, a group is three digits or more (`spec_digits_from` at least
+     3): the neighbours, and `1,2345`;
+  2. SU-1, the first group may have any length: the neighbours, and
+     `1234,567`;
+  3. SU-1, a comma behind the full stop separates thousands: the
+     neighbours, and `0.1,234`;
+  4. SU-1, any group between commas may have one to three digits: the
+     neighbours;
+  5. SU-2, an `in` behind a number is always the inch: `9 in hex` and
+     `(5) in m`;
+  6. SU-2, an `in` behind a number is the inch only at the end or before
+     an operator, so `to` counts as a target: `5 in to m`;
+  7. SU-2, an `in` behind any `in` is the inch: `5in in m`;
+  8. SU-2, an `in` behind an operator or a bracket is a separator:
+     `5 lb/in^2`;
+  9. SU-2, of `in in` the first is always the inch behind a number:
+     `5 m^2 in in^2`, and `5 in in`;
+  10. SU-3, no space is needed between `fl` and `oz`: the clause on its
+      length, and `5 floz`;
+  11. SU-4, an inch behind a separator gets no edit (completeness left
+      out for it in `spec_edits`): `5fl oz to in`, whose edits are both
+      and no fewer;
+  12. SU-5, the first separator splits the text: the clause that nothing
+      splits it behind the target's start, and `5 m to g to kg`;
+  13. SU-5, a separator with nothing before it splits too: `to m`, and
+      the clause that the amount is not empty;
+  14. SU-5, there is no target until something of it is written:
+      `5 m to`;
+  15. SU-2, a target starts with a number or a word only, so that `%`,
+      `(`, `'` and `"` start none, all or one of them (the audit's first
+      finding): `3/8 in %`, `5 m^2 in (cm^2)`, `(5) in "` and
+      `(5) in '`, and `3/8 in %` and `(5) in (m)` for `asked`;
+  16. SU-1, a first group may start with a `0`: the neighbours, and
+      `0,125`;
+  17. SU-2, an `in` that ends the text is no target: `5 in in` and
+      `(5) in in`, and `5 in in` for `asked`;
+  18. SU-2, `per` is no operator before an `in`: `5 per in`.
+
+  Slips, the body alone: (19) SU-1, the last wrong comma given and not
+  the first; (20) SU-2, the word behind `in` looked at without its
+  spaces; (21) SU-3, the edit ends behind `fl`; (22) SU-4, a fluid ounce
+  right behind an inch left out; (23) SU-5, the spaces before the
+  separator counted to the amount; (24) SU-6, the scan leaves an offset
+  one byte behind a space; (25) SU-7, `text.len() - 1` for an empty
+  text.
+
+  Misreadings 15 to 18, applied to the specification functions in a
+  scratch copy with the examples proved, each made one of the examples
+  fail.
+
+- **Second check**: missing. The row "How a sum is spelled" of
+  verification.md's *Property tests in the shell* says what is owed, for
+  neither Verus role (D77); an open item of [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against the rules and
+  examples of the session that plans D464 and D465, which stood in no
+  record yet, and against the lexer and the unit table of `fend-core`
+  1.5.9, which gave section 164 `in2`, `per` and the signs outside
+  ASCII. A small program outside the tree ran the library on some twenty
+  of the sums named there, with and without the edits: without them each
+  error the section names came, and with them the answer meant. Its
+  shell caller is not written yet; the signatures are the ones it was
+  planned with. A script outside the tree, not committed, held a
+  transcription of the specification functions to the planned examples,
+  to `lemma_su1_a_comma_by_its_neighbours` and a regular expression over
+  all texts of up to twelve of `1`, `,` and `.`, and to the literal
+  clauses on SU-4 and SU-5 over all texts of up to five of sixteen
+  tokens. In a scratch copy the examples verified, by
+  `by (compute_only)`, and the lemma on neighbours, by unfolding. Both
+  are the specifier's own and no second check. The stubs do not meet the
+  contracts: no edits at all fails for a wrong comma and for an inch,
+  always a comma fails without one, and the whole text as the amount
+  fails for a text that converts. Not on the high-stakes list: it
+  decides nothing that leaves the machine or is kept secret. Not
+  reviewed by a person.
+
+  The verus-auditor (D89; Claude Fable 5.2) audited the first freeze on
+  2026-12-25, before any proof, with a transcription of the
+  specification functions run against `fend-core` 1.5.9. The specifier
+  had its findings, all accepted, from the session that started both,
+  not the auditor's report. One WRONG, two in doubt, one weak, answered
+  in this freeze: (1) `%`, `(`, `'` and `"` behind an `in` started no
+  target, so that `3/8 in %`, which the library answers with 37.5%,
+  became 0.00375 inches, and `(10 m/s) in (km/h)` and `(5 ft) in "` were
+  spelled wrong too: they start one, in `spec_target`, with examples for
+  SU-2 and SU-5; (2) `0,125` passed as grouped thousands, so that
+  `0,125 l to ml` gave 125000 ml: a first group that starts with `0`
+  groups nothing, in `spec_thousands`, the lemma on neighbours and the
+  examples; (3) in `(1 m + 5 cm) in in` the first `in` was the inch and
+  the target empty: at the end of the text the second is the inch, for a
+  number and a bracket alike; (4) the `in` of `300 dots per in` and
+  `30 lb per in^2 to psi` was a separator: `per` counts as an operator
+  before it too.
+
+  The auditor's transcription and comparison were run again with the
+  amended rules, over texts of up to four of 30 tokens, of five and six
+  of twelve, and of five of two other sets of ten and twelve: about 1.1
+  million texts that get an edit. The library's own answer now stands
+  for every text of finding 1. Outside quotation marks 461 texts that it
+  reads alone still get another answer or an error, all of them with an
+  `in` behind a value and an operator or `per` behind that (`5 in / %`,
+  `5 in + %`), which section 164 lists as a reading; all of them did
+  before the audit too. Inside quotation marks another 184 do, by the
+  reading on quoted texts; those with `per` before the `in` are new with
+  (4). The lemma on neighbours was held to the transcription over all
+  texts of up to ten of `1`, `0`, `,` and `.`, and it and the examples
+  of SU-1, SU-2, SU-3 and SU-5 verified again in a scratch copy, as
+  above.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the two bodies and the lemmas, the
+  verus-prover's; what section 164 lists under *Not proved*.
+
+- **Notes**: for the prover. `reveal_with_fuel` of 5 for
+  `spec_digits_before` and `spec_digits_from`, and that neither is
+  negative at `at - 4` and `at + 5`, were enough for the lemma on
+  neighbours. For SU-6, `vstd::utf8` has
+  `is_char_boundary_start_end_of_seq` and
+  `is_char_boundary_iff_not_is_continuation_byte`; what is left is that
+  a character starts behind each byte of ASCII. `spec_inch` looks back
+  through the separator before it, so a loop from the start carries
+  whether the last word was one. The lemma on SU-4 ran out of its
+  resource limit when the text stood in the proof as its bytes; it went
+  through over a hidden function that gives the text, with `spec_inch`
+  and `spec_ounce` hidden too and their value at each of the twelve
+  places by `by (compute_only)`.
+
+### 2026-12-25, How a sum is spelled, verified
+
+- **Component and properties**:
+  [164. How a sum is spelled](verification.md#164-how-a-sum-is-spelled),
+  SU-1 to SU-7, in `kyubi-core::sums`, against the spec frozen in
+  `e6c524981`. Proved: all seven, that is the whole contracts of
+  `spelled` and `asked`, whose bodies were stubs, and the seven lemmas
+  that failed with empty bodies. Not proved: none. The entry of the
+  specification is
+  ["How a sum is spelled, not verified"](#2026-12-25-how-a-sum-is-spelled-not-verified).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the two commands (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: `sums.rs` has 1,074 lines without blank and comment lines,
+  against 429 as frozen. The bodies of the 15 exec functions, 13 of them
+  private, hold 145 lines of code and 70 of invariants, `proof` blocks
+  and assertions, counted by a script outside the tree. The rest of what
+  was added is contracts of the private functions, ten private lemmas,
+  four private specification functions, and the worked examples, one
+  `compute_only` assertion a clause.
+
+- **Effort**: one session, all runs in the container, none on CI. Each
+  body and each lemma went through at the first run that reached the
+  solver:
+  - run 1, no verification: `hide` stood behind another statement, and
+    Verus takes it only at the start of a body.
+  - run 2: the module verified, 48 of 48. `spelled` took 9.0 million
+    rlimit units, near a third of the limit, so what an edit covers
+    became a lemma of its own.
+  - A scripted trim took each of 58 hints out alone. Twelve could go,
+    ten of them `hide`. With all of those out,
+    `lemma_su4_edits_by_example` ran out of its rlimit with one solver
+    seed of three; the `hide` of `spec_inch` and `spec_ounce` went back
+    into it.
+  - Clippy then refused a digit test (`manual_is_ascii_check`), now
+    `ids::digit`, and an `if let` (`manual_map`).
+
+  The final version:
+  - The module: 47 verified, 0 errors, 9.4 million rlimit units, the
+    largest function 2.3 million (`asked`); the same with each of eight
+    solver seeds.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,892 verified, 0 errors, in 9 min 35 s.
+  - `cargo clippy -p kyubi-core --all-targets --locked` with warnings
+    denied, rustdoc with warnings denied, `cargo fmt --check` and
+    verusfmt 0.7.4 passed. `scripts/verus-api-check.py`: 0 findings in
+    801 files.
+
+- **Exec bugs a failed proof exposed**: none; no failed run was about an
+  exec body.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above; the `TODO.md` item
+  "The property test of how a sum is spelled" stays open. `kyubi-core`
+  holds no tests, so the worked examples through the exec functions
+  belong with it in `kyubi-ui`. A crate outside the tree, not committed,
+  ran them on the plain build, and they passed: every example of the
+  frozen lemmas, with the edits written in; and the two functions over
+  all 161,051 texts of five of eleven tokens, one of them no UTF-8,
+  without a panic. It is the prover's own and no second check.
+
+- **Human help**: none.
+
+- **Unsupported features met**: vstd specifies `char::is_ascii_digit`
+  and not that of `u8`, which clippy asks for; `ids::digit` stands in.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The prover changed no
+  specification function, `requires`, `ensures` or lemma statement, and
+  found none false or unprovable.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 164 lists under *Not proved*.
+
+- **Notes**: both functions make one pass that carries the end of what
+  stands before the place, without spaces, and the end of the last
+  separator (`spec_behind`). An `in` behind a separator is then one
+  whose two ends are equal, and the two mutually recursive specification
+  functions unfold once a step. The commas are a pass of their own, each
+  decided by the bytes around it through
+  `lemma_su1_a_comma_by_its_neighbours`, so SU-1's second statement is
+  also what the body rests on. All of it is linear in the text: a
+  megabyte of `5 in` repeated took both functions 19 ms together in a
+  release build.
+
 ### 2026-12-23, Workspace and layout tree (a press on a dock's button), not verified
 
 - **Component and properties**:

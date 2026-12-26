@@ -10299,6 +10299,37 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
     }
 }
 
+// How a sum is spelled (SU-1 to SU-7): places in a text, never the text.
+debug_variants!(crate::sums::Put { Inch, FluidOunce });
+
+impl fmt::Debug for crate::sums::Edit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Edit")
+            .field("start", &self.start)
+            .field("end", &self.end)
+            .field("put", &self.put)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::sums::Spelled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Comma { at } => f.debug_struct("Comma").field("at", at).finish(),
+            Self::Sum { edits } => f.debug_struct("Sum").field("edits", edits).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::sums::Asked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Asked")
+            .field("amount_end", &self.amount_end)
+            .field("target", &self.target)
+            .finish()
+    }
+}
+
 // What an address says (AF-1 to AF-11). An address and a network's number are
 // not printed (D22, D980), only what kind each is.
 debug_variants!(crate::address_facts::NetworkKind {
