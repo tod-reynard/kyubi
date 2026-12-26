@@ -529,9 +529,21 @@ pub struct NotificationsSnapshot {
     /// Whether "do not disturb" is on.
     #[serde(default)]
     pub do_not_disturb: bool,
-    /// The highlight total the window title shows.
+    /// How many unread messages notify, over the profiles that
+    /// `notifications.badge_profiles` counts: what the window title shows
+    /// (since protocol 66; the shown profile's mentions before, D830).
     #[serde(default)]
     pub badge: u64,
+    /// What the taskbar's icon shows of them, or would where the session
+    /// withholds it: `none`, `dot` or `number` (protocol 66, D830).
+    #[serde(default)]
+    pub icon_badge: String,
+    /// Whether the icon asks for attention, or would (protocol 66, D831).
+    #[serde(default)]
+    pub icon_flashing: bool,
+    /// How many times it has started to (protocol 66, D831).
+    #[serde(default)]
+    pub icon_flashes: u64,
     /// The latest notification's title, posted or withheld, or a length
     /// marker.
     #[serde(default)]

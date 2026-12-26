@@ -73,12 +73,12 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `switch`, `levels`, `database`,
+`message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, plus `trusted`. The names for components 8
-to 18 are **proposed**. A new decision gets its own module, or a fold
-into an existing one as verification.md proposes, never a helper in the
-shell crate that needed it. Kept sends (component 99) are
+`account_edit`, `reactions`, `taskbar`, plus `trusted`. The names for
+components 8 to 18 are **proposed**. A new decision gets its own module,
+or a fold into an existing one as verification.md proposes, never a
+helper in the shell crate that needed it. Kept sends (component 99) are
 `send_queue`'s. Message edits and forwarding (component 93) are
 `message_edit`'s, completion (component 108) is `completion`'s, and a
 broadcast's message in its room's send queue (component 91) is
@@ -240,12 +240,13 @@ From
   picture is written with, in `attachment`), `CM-` (completion, the
   emoji grid and stored drafts), `SV-` (names of saved layouts), `WA-`
   (wrong-account guards), `MH-` (message heads), `MT-` (message text),
-  `CL-` (the command language), `SW-` (feature switches), `NL-`
-  (notification levels), `DB-` (encrypted databases), `RB-` (the room's
-  sidebar), `LK-` (the lock), `LE-` (log files), `IP-` (image packs),
-  `PA-` (the palette's order), `AE-` (editing an account), `RX-`
-  (reactions of one meaning; `RG-` is the registry's). The ranges are in
-  the [summary table](../verification.md#summary).
+  `CL-` (the command language), `RR-` (reading a room), `SW-` (feature
+  switches), `NL-` (notification levels), `DB-` (encrypted databases),
+  `RB-` (the room's sidebar), `LK-` (the lock), `LE-` (log files), `IP-`
+  (image packs), `PA-` (the palette's order), `AE-` (editing an
+  account), `RX-` (reactions of one meaning; `RG-` is the registry's),
+  `TB-` (the taskbar's icon). The ranges are in the
+  [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -1550,32 +1551,6 @@ pinned release.
   `s.take(i + 1).drop_last() =~= s.take(i)`, and the end one,
   `s.take(s.len()) =~= s`.
 
-### Findings of 2026-12-25, renaming and deleting a profile
-
-Found while PF-17 to PF-24 (component 92) were proved, at the pinned
-release.
-
-- **`==` between two values of a derived enum whose variants have fields
-  proved nothing in exec code.** `ticket.step == run.current()` left a
-  contract that needs the equality open; a private function that matches
-  the pair, with `r == (a == b)`, closed it
-  (`profiles::work::same_step`).
-- **`let Some(Run { profile, task }) = .. else` is refused by the plain
-  build's lints.** `verus!` writes the shorthand out, and
-  `non_shorthand_field_patterns` fires. Bind the struct and read its
-  fields.
-- **`by (compute)` on a recursive function over `Seq` literals ran for
-  minutes** and was stopped. A specification function that walks the
-  lists by index, unfolded with `reveal_with_fuel`, and a lemma that
-  ties it to the recursive one, proved 14 runs in one function
-  (`profiles::work::lemma_pf23_renames_in_values`).
-- **A state machine with one step function takes one lemma for an
-  event.** `lemma_event` says that the state and the answer after event
-  `n` are `spec_work` of the state before it. Each statement about whole
-  runs is then an induction that returns the place where the run began,
-  one for each kind of run (`profiles::work::lemma_deletion_so_far`,
-  `lemma_rename_steps`).
-
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job
@@ -1689,6 +1664,32 @@ Workaround: `__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1`, cargo
 1.100's private opt-out of the new layout, shortens the command line
 to one `-L dependency=`.
 ```
+
+### Findings of 2026-12-25, renaming and deleting a profile
+
+Found while PF-17 to PF-24 (component 92) were proved, at the pinned
+release.
+
+- **`==` between two values of a derived enum whose variants have fields
+  proved nothing in exec code.** `ticket.step == run.current()` left a
+  contract that needs the equality open; a private function that matches
+  the pair, with `r == (a == b)`, closed it
+  (`profiles::work::same_step`).
+- **`let Some(Run { profile, task }) = .. else` is refused by the plain
+  build's lints.** `verus!` writes the shorthand out, and
+  `non_shorthand_field_patterns` fires. Bind the struct and read its
+  fields.
+- **`by (compute)` on a recursive function over `Seq` literals ran for
+  minutes** and was stopped. A specification function that walks the
+  lists by index, unfolded with `reveal_with_fuel`, and a lemma that
+  ties it to the recursive one, proved 14 runs in one function
+  (`profiles::work::lemma_pf23_renames_in_values`).
+- **A state machine with one step function takes one lemma for an
+  event.** `lemma_event` says that the state and the answer after event
+  `n` are `spec_work` of the state before it. Each statement about whole
+  runs is then an induction that returns the place where the run began,
+  one for each kind of run (`profiles::work::lemma_deletion_so_far`,
+  `lemma_rename_steps`).
 
 ## Limits and attributes
 
