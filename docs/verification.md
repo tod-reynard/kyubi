@@ -153,6 +153,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [154. Key badges](#154-key-badges)
   - [157. The message index](#157-the-message-index)
   - [167. What an address says](#167-what-an-address-says)
+  - [184. A message on one line](#184-a-message-on-one-line)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -284,6 +285,7 @@ attempt, successful or not, is recorded in
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
 | 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
+| 184 | A message on one line | `kyubi-core::rich_line` | OL-1 to OL-8 | Of a sanitized message the line over a reply holds the text and the images in their order, each covered exactly when a spoiler node holds it; nothing of a quotation or a table and of a `details` only its `summary`; one space exactly where a block or a line ends between two parts; of a code block its first line; and at most 512 bytes and 128 parts, with nothing missing before a cut and every cut said ([D696](architecture.md#decision-records)); specified 2026-12-26, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -40856,6 +40858,190 @@ registry needs a new freeze of AF-2, and no table depends on it.
 **Effort.** The ledger entry gives what the specification and the proof
 took.
 
+### 184. A message on one line
+
+**Purpose.** The line over a reply shows what it answers, with what of
+that message's formatting fits on a line
+([D696](architecture.md#decision-records)): emoji as pictures, bold,
+italic, struck-through text, code and mentions, and spoilers that stay
+covered. Which parts of a message are on the line, how they are drawn,
+what is covered and where the line is cut are choices over plain data,
+so under D15 the core makes them: `kyubi-core::rich_line`. It decides
+what is shown in clear, so it belongs on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
+
+Its input is the sanitizer's answer
+([component 16](#16-rich-text-sanitizer)) and never the message's HTML.
+The answer is a list of parts, each of which names the token it comes
+from.
+
+**Status.** Specified and frozen on 2026-12-26 (ledger entry "A message
+on one line, not verified"), with the bodies written. Nothing is proved:
+Verus has not run on it.
+
+*Sketch (as frozen):*
+
+```rust
+pub const LINE_MAX_TEXT: usize = 512;             // proposed (D696)
+pub const LINE_MAX_PARTS: usize = 128;            // proposed (D696)
+pub struct LineStyle {
+    pub bold: bool, pub italic: bool, pub strike: bool, pub code: bool,
+    pub mention: bool, pub spoiler: bool,
+}
+pub enum LinePart {
+    Text { source: usize, len: usize, style: LineStyle },
+    Image { at: usize, style: LineStyle },
+    Table { style: LineStyle },
+    Space { spoiler: bool },
+}
+pub struct RichLine { parts: Vec<LinePart>, cut: bool, blank: bool }  // private
+
+impl RichLine {
+    pub fn parts(&self) -> (parts: &[LinePart]);
+    pub fn cut(&self) -> (cut: bool);
+    pub fn is_empty(&self) -> (empty: bool);
+}
+pub fn rich_line(input: &[HtmlToken], rich: &RichText) -> (line: RichLine)
+    ensures line.listed() == spec_line(input@, rich.models()),
+            line.limited() == (!spec_fits(spec_whole(input@, rich.models()))
+                || rich.cut_short()),
+            line.shows_nothing() == spec_blank(input@, line.listed()), ..;
+```
+
+`HtmlToken` and `RichText` are component 16's.
+
+The specification has no run over the tokens. `spec_nodes` says which
+nodes hold a position; `spec_part` what the token there gives, if
+nothing is in its way; `spec_row` those parts one after another with
+their spaces; and `spec_line` as much of them as the limits let through.
+
+**Properties to prove** (proposed, D696).
+
+- OL-1. What a part is. A text part is a start of what the sanitizer
+  kept of one input text: at least one byte, at most the token's `len`,
+  ending on a character boundary. An image part names an `Image` token.
+  The parts are in the message's order, and no token gives two.
+
+- OL-2. Spoilers. A part is marked as inside a spoiler exactly when a
+  spoiler node holds its token, however many nodes in that spoiler have
+  begun and ended before it. A space is marked exactly when the parts on
+  both sides of it are. With HS-9, all that comes from inside a spoiler
+  element of the message is covered on the line. The other styles
+  likewise: bold, italic, struck through, code (a code block's too) and
+  mention, each exactly when such a node holds the token.
+
+- OL-3. What is left out. Nothing comes from inside a quotation or a
+  table, nor from inside a `details` but for what a `summary` that is
+  its child holds; and such a `summary` shows only where its `details`
+  itself is not left out.
+
+- OL-4. Bounds. At most 512 bytes of text and at most 128 parts, spaces
+  included.
+
+- OL-5. Nothing is missing unsaid. Unless `cut` says so, every text and
+  image that OL-3 and OL-8 do not leave out is on the line, a text with
+  all that the sanitizer kept of it, and every such table as one part.
+  `cut` is true exactly when all of that does not fit OL-4, or the
+  sanitizer itself had shortened the message. What is there of a message
+  that does not fit is what stands before the cut: whole parts, and then
+  the start of the text that did not fit, up to the last character
+  boundary there is room for.
+
+- OL-6. Spaces. Between two parts, one after the other, there is exactly
+  one space when a block, a table's cell or a line starts or ends
+  between them, by a line break and a rule too, and none otherwise. A
+  table is itself a block, so there is a space on each side of it. No
+  space is first or last, also at a cut, and none follows another.
+
+- OL-7. `is_empty` is true exactly when no part shows anything: no
+  image, no table, and no text with a byte other than ASCII white space.
+
+- OL-8. Code blocks. Of a code block there is what stands before the
+  first line break, a line feed in a text or a `br`, that follows
+  something shown: an image, a table, or a byte other than white space.
+  The rest of the block is left out, a table and an image in it too.
+
+Second statements (D77), each apart from the specification function that
+the contract names:
+
+- OL-1: the fourth clause of `rich_line`, in the words that the shell
+  relies on; the clauses on places in `spec_placed`;
+  `lemma_ol1_what_the_sanitizer_kept`.
+- OL-2: `lemma_ol2_covered_as_the_sanitizer_says`, which reads the open
+  nodes with HS-9's own `spec_output_open`, as `spec_placed` does of the
+  finished line; `lemma_ol2_what_a_spoiler_element_holds_is_covered`,
+  from the message's markup to the line;
+  `lemma_ol2_the_styles_of_the_nodes_around`, by the levels between a
+  node's start and the token; `lemma_ol2_by_example`, a node that ends
+  inside a spoiler.
+- OL-3: `lemma_ol3_what_is_left_out`, by levels;
+  `lemma_ol3_ol6_by_example`.
+- OL-4: the two clauses with 128 and 512;
+  `lemma_ol4_a_text_is_cut_as_late_as_it_can`.
+- OL-5: the two clauses of `spec_placed` on what has a place and what is
+  whole; `lemma_ol5_all_the_rest_is_there`;
+  `lemma_ol5_a_cut_is_at_a_limit`; `lemma_ol4_ol5_by_example`, a cut in
+  a letter of two bytes.
+- OL-6: `spec_spaced` within `spec_placed`, over `spec_parted`, which
+  asks which blocks hold one part and not the other, and
+  `lemma_ol6_what_divides_two_parts`, which ties it to the contract's;
+  `lemma_ol6_blocks_are_not_inlines`, against HS-5's list;
+  `lemma_ol3_ol6_by_example`.
+- OL-7: `lemma_ol7_by_bytes`, with the five bytes written out;
+  `lemma_ol7_nothing_to_draw_shows_nothing`, against HS-8.
+- OL-8: `lemma_ol8_where_the_first_line_ends`, of one text in values;
+  `lemma_ol8_nothing_after_the_first_line`, of a block, both ways;
+  `lemma_ol8_by_example`.
+
+Readings chosen, where D696 is silent:
+
+1. **White space between blocks is a text like any other.** `<p>a</p>`,
+   a line feed and `<p>b</p>` give `a`, a space, the line feed, a space
+   and `b`: OL-5 keeps every text. The shell makes one space of a run of
+   white space, and such a run goes over the ends of parts, a `Space`
+   included. It is what the shell has to do in any case, since a text
+   may itself begin or end with a blank.
+2. **A table has a space before it** where text stands directly before
+   it, as in `Here:<table>`.
+3. **What is left out counts for nothing in a code block**: a quotation
+   in it neither shows something nor ends its first line. A block inside
+   a code block, or a rule, brings a space and does not end its line.
+4. **A code block in a code block** is part of the outer one's line.
+5. **The space between two different spoilers is covered**, like one
+   inside a spoiler.
+6. **Every `summary` that is a child of a `details` is shown**, also a
+   second one, as the timeline draws them. One further in, as inside a
+   `b`, is not; the timeline shows it (D139).
+7. **An empty table is a table on the line**, though the sanitizer
+   counts it as nothing to draw (HS-8). A rule shows nothing on a line,
+   though it draws something in a message.
+8. **128 parts count the spaces**, and a part whose space has no room is
+   not there either, so a line may be cut at 127.
+9. **A text token that does not fit its input**, longer than the text or
+   ending inside a character, shows nothing, as in the timeline. The
+   sanitizer writes none; it would mean that the shell gave another
+   message's `input`.
+10. **After a cut nothing follows**, also where a later part would fit.
+
+**What the shell relies on.** `kyubi-matrix` is to call `rich_line` with
+the list it gave to `sanitize`, while it makes the row, and to slice
+each text at `len`. The callers are being written with this
+specification, and it could not be checked against them.
+
+**Not proved.** That `input` and `rich` belong together. That the window
+covers a part marked as inside a spoiler, in its label, its tooltip, its
+snapshot and its copied text too, and fetches no picture for a covered
+image. That it says what D696 says for a table and for another image
+than an emoji. That runs of white space over several parts become one
+space (reading 1). That a quotation or a `details` that the sanitizer
+flattened at its nesting limit (HS-4) is left out: its node is gone, so
+its words are on the line, as they are in the message.
+
+**Effort.** Medium: one loop with a stack, whose invariant ties each
+frame to a prefix of `spec_nodes`, and three states of the code block to
+`spec_shown_since` and `spec_line_over`; inductions over `spec_row`; and
+four worked examples.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -41103,6 +41289,7 @@ island lands.
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
 | The message a reply answers | `kyubi-matrix`; `kyubi-ui` (the callers) | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the message a reply answers"), for neither Verus role ([D77](architecture.md#decision-records)), from D690 to D692 and the prose of RP-1 to RP-12 and not from the specification functions. Random runs of every input at every moment against a model that keeps the whole list of what happened and works out from it, each time, what is known of the message and which requests are allowed, with the requests counted; runs as a homeserver would make them, an answer for each request and none without; every stage under every input, each list built through a `match` with no wildcard; random rows with few numbers, screens that end before they begin or past the list, and numbers that wait, against a walk with the standard library's sets; `quote_shown` over every input against D691's table, and `draft_step` over every input against D692's sentences. In the shell: one request goes for a reply on screen and none for one scrolled past; a redaction that comes while the request is out; the network lost and back; an answer that is another event counts as a failure |
 | What an address says | `kyubi-ui` | Built 2026-12-26 in `tests/core/address_facts.rs` by the shell's author, by neither Verus role, from D980 to D982, IANA's registries and the format of a table; the author had seen the interface with its contracts, so only partly independent ([D77](architecture.md#decision-records)). Both ends of every block that is not public and the addresses beside them, as IPv4 and written as IPv6; 300 pairs of random tables, one for each kind of address, against a search through the list of ranges they were made of, whole and broken off at every byte; 2,000 tables of random bytes; every kind over every route and value of `privacy.expect_vpn`; random runs of marks against a list kept by hand. PD-19: 20,000 random dismissals, findings and sets of checked accounts against its prose. The five tests of AF-1 to AF-11 fail on the frozen spec's stub bodies (2026-12-26). PD-17 to PD-19 are also tested through the dashboard, in `view_tests/privacy.rs`: the finding dismissed, seen again from the same network, after an answer without a list of devices, from another network, and again from the first |
+| A message on one line (OL-1 to OL-8) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a message on one line"), by neither Verus role and by somebody who has not read `rich_line`'s specification functions ([D77](architecture.md#decision-records)), from D696 and the prose of OL-1 to OL-8: random trees of every kind of element, spoilers in and around everything, through the real parser and `sanitize`, against a reference that walks the tree and not the tokens, hands each child what is around it and knows no stack; every text inside a spoiler element covered; code blocks with line feeds and `br`s in every place; and texts of characters of one to four bytes around 512 bytes, and parts around 128 |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

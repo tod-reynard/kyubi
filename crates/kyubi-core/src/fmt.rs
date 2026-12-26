@@ -4068,7 +4068,7 @@ impl fmt::Debug for crate::rich_text::RichText {
     }
 }
 
-// A line's parts (RL-1 to RL-8): positions, lengths and styles, no text.
+// A line's parts (OL-1 to OL-8): positions, lengths and styles, no text.
 impl fmt::Debug for crate::rich_line::LineStyle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LineStyle")

@@ -37220,6 +37220,104 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
       `deep_nesting_costs_no_stack` and `rich_rows.rs`'s tests are not
       affected as far as their assertions read.
 
+### 2026-12-26, A message on one line, not verified
+
+- **Component and properties**:
+  [184. A message on one line](verification.md#184-a-message-on-one-line),
+  OL-1 to OL-8, new properties for
+  [D696](architecture.md#decision-records), in `kyubi-core::rich_line`:
+  `rich_line`, the three readers of `RichLine`, nine private functions
+  and nineteen lemmas. Attempted: none. This is the frozen
+  specification, with the bodies.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes D696 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8.
+  The bodies are not stubs, as the brief asked: the session that writes
+  D696 had written them before the specification, and the specifier
+  changed them where they broke a rule (below). So the specifier had
+  read the code when it wrote the properties, which D71 means to avoid;
+  it took them from D696 and the brief.
+
+- **Size**: the module has some 1,750 lines, comments included, about
+  400 of them exec. In `rich_text`, eleven specification functions and
+  two `View`s are open instead of closed, so that this module can read a
+  token, and one lemma is new; no contract there changed.
+
+- **Effort**: one session. Verus has not run: running it on the machine
+  was not permitted. `cargo check` passes, which reads the syntax of the
+  specifications and does not type-check them, so a first run may find
+  type errors in the ghost code. In its place the body, the
+  specification functions and the statements of the lemmas were written
+  again as a small Python model and compared on 160,000 random messages,
+  a fifth of them with ends without starts and texts that do not fit
+  their input, under limits from 1 part and 3 bytes up; the model is not
+  committed. It showed one lemma false as drafted: that a message with
+  nothing to draw has an empty line, which an empty table is not.
+
+- **Exec bugs a failed proof exposed**: none by a proof. Writing the
+  rules down showed three in the body as it was handed over: (1) a table
+  after the first line of a code block was on the line, against OL-8;
+  (2) a table directly after a text had no space before it, against
+  OL-6; (3) a line break inside a left-out quotation in a code block
+  ended the block's first line. The body also cut at 127 parts where a
+  part without a space still fitted, and did not check that a text token
+  ends on a character boundary of the text it is given with, which only
+  another message's input could break.
+
+- **Second statements**: as listed in the component's section, one or
+  more for each property.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  against Verus. Misreadings, applied to the specification function and
+  the body together: (1) OL-2, the spoiler is the innermost node's
+  alone, so that a node that begins or ends in it uncovers what follows:
+  `lemma_ol2_covered_as_the_sanitizer_says`; (2) OL-2, a space is
+  covered when either side is: `spec_spaced`; (3) OL-3, any `summary`
+  further inside a `details` shows: `lemma_ol3_what_is_left_out`; (4)
+  OL-3, a `details` folds nothing: the same; (5) OL-6, a table's cell
+  ends no line: `lemma_ol6_blocks_are_not_inlines`; (6) OL-6, no space
+  before a table: `lemma_ol6_what_divides_two_parts`; (7) OL-8, a
+  leading line feed ends the first line:
+  `lemma_ol8_where_the_first_line_ends`; (8) OL-8, a table stays after
+  the first line, and (9) OL-8, a left-out line break ends it:
+  `lemma_ol8_nothing_after_the_first_line`; (10) OL-5, a text that does
+  not fit is dropped whole: `lemma_ol4_ol5_by_example`; (11) OL-6, a
+  space stays at the cut: `spec_spaced`; (12) OL-7, a table shows
+  nothing: `lemma_ol7_by_bytes`. Eight of these, all but (2), (10), (11)
+  and (12), were tried on the Python model, and the statement named
+  failed for each. Slips, the body alone: (13) `Close` restores the
+  style without the spoiler; (14) `last_spoiler` not set; (15) `cut`
+  without `shortened`; (16) `keep` steps forward to a boundary; (17)
+  `frame.out` not restored.
+
+- **Second check**: missing; the `TODO.md` item "The property test of a
+  message on one line".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D696, D139, HS-1 to
+  HS-9 and `prepare_tokens` in `kyubi-ui`'s `rich_rows.rs`, which draws
+  the same tokens in a message. Bodies that always answer an empty line,
+  with or without `cut`, contradict the first two clauses of
+  `rich_line`. Not audited (D89), and the owner has not read the
+  top-level statements, which this component needs, being on the
+  high-stakes list. The callers did not exist to read.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: all of OL-1 to OL-8, until the proof; and what
+  section 184 lists under *Not proved*.
+
 ### 2026-12-19, Account state (a stop keeps a pause, a Tor outage ends in a start), verified
 
 - **Component and properties**:

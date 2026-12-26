@@ -258,6 +258,8 @@ From
   ([Verified components](../verification.md#verified-components)).
 - **`RP-`** is the prefix of the message a reply answers (component
   139).
+- **`OL-`** is the prefix of a message on one line (component 184); the
+  room list has `RL-` (component 14).
 - **`SQ-`** is the prefix of kept sends (component 99).
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **`AF-`** is the prefix of what an address says (component 167).
@@ -1807,6 +1809,9 @@ component 123 (Vim keys): VI-17, what reaches the clipboard. Component
 135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
 text goes, and that a file which would show what a spoiler hides is
 never sent unasked; and of LM-12 that such a text gives no caption.
+
+Component 184 (a message on one line) is on it too: OL-2, what is
+covered on the line over a reply, and OL-3, what is left out of it.
 
 ### Checking a spec by mutating it
 

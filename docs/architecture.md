@@ -13502,7 +13502,7 @@ the same words, without pictures. The room list's and the inbox's lines
 still show the plain text.
 
 Which parts of a message are on the line, how they are drawn and what is
-covered are one function of the core (component 184, RL-1 to RL-8),
+covered are one function of the core (component 184, OL-1 to OL-8),
 `rich_line`.
 
 Reason: the line stands for a message that somebody may not remember, so

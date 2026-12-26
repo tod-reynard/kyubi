@@ -3039,6 +3039,24 @@ What M6 built is under Done. What is left of the rules in
       and passes on the proved bodies, and the shell's part stands
       beside the callers.
 
+- [ ] The property test of a message on one line
+      ([verification.md](docs/verification.md#184-a-message-on-one-line),
+      OL-1 to OL-8 of component 184, D696), by neither Verus role and by
+      somebody who has not read `rich_line`'s specification functions
+      (D77). What it covers is in verification.md,
+      *Property tests in the shell*, "A message on one line". Done when
+      it stands in `kyubi-matrix` and passes.
+
+- [ ] Prove and mutate the spec of a message on one line, component 184
+      ([verification.md](docs/verification.md#184-a-message-on-one-line)).
+      It is specified (2026-12-26, ledger entry "A message on one line,
+      not verified") with its bodies and without its proofs. Done when
+      it was audited (D89) and `kyubi-core` verifies with it, the
+      mutation pass (D84) has run with each survivor fixed or explained,
+      and the owner has read its top-level statements, since it is on
+      the high-stakes list of
+      [the companion](docs/implementation/verus.md).
+
 - [ ] Mutate the spec of the message a reply answers, component 139
       ([verification.md](docs/verification.md#139-the-message-a-reply-answers),
       RP-1 to RP-14). It was audited
