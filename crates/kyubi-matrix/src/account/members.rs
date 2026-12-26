@@ -760,7 +760,12 @@ pub(super) fn membership(state: &MembershipState) -> Option<Membership> {
 /// A member's power level as the SDK reads it. ruma's `Int` is the
 /// canonical JSON range, which fits an `i64`.
 pub(super) fn power(member: &RoomMember) -> Power {
-    match member.power_level() {
+    power_of(member.power_level())
+}
+
+/// The view's power level of ruma's.
+pub(super) fn power_of(level: UserPowerLevel) -> Power {
+    match level {
         UserPowerLevel::Int(level) => Power::Level(i64::from(level)),
         // `Infinite`, and any variant a later ruma adds, which is above
         // every number as `Infinite` is.

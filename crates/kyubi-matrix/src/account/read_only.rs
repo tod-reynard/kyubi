@@ -181,7 +181,10 @@ fn asks(command: &Command) -> Asks<'_> {
         // thread and for rooms that are marked read. Where a message is,
         // is read from the account's own store.
         Command::Links(
-            LinkCommand::Open { .. } | LinkCommand::Permalink { .. } | LinkCommand::Locate { .. },
+            LinkCommand::Open { .. }
+            | LinkCommand::Permalink { .. }
+            | LinkCommand::Locate { .. }
+            | LinkCommand::Replied { .. },
         )
         | Command::Receipts(_)
         | Command::MarkRead(_)
@@ -216,6 +219,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::BrowseTab { .. }
         | Command::IdentityStatus { .. }
         | Command::RefreshServerFacts { .. }
+        | Command::CountWaiting { .. }
         | Command::WatchRoomFacts { .. }
         | Command::RefreshRoomSettings
         | Command::WatchSpaceSetting { .. }
@@ -257,7 +261,12 @@ fn asks(command: &Command) -> Asks<'_> {
         )
         | Command::RoomInfo(RoomInfoCommand::Open { .. } | RoomInfoCommand::Close { .. })
         | Command::Person(
-            PersonCommand::Open { .. } | PersonCommand::Ask { .. } | PersonCommand::Close { .. },
+            PersonCommand::Open { .. }
+            | PersonCommand::Ask { .. }
+            | PersonCommand::Close { .. }
+            | PersonCommand::Look { .. }
+            | PersonCommand::LookAsk { .. }
+            | PersonCommand::EndLook { .. },
         )
         | Command::Search(
             SearchCommand::Open { .. }

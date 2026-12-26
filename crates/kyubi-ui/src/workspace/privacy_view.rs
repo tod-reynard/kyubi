@@ -3,7 +3,7 @@
 
 //! How the privacy dashboard is drawn (`privacy.rs`, D590;
 //! [ui-and-keyboard.md, The privacy dashboard](../../../../docs/ui-and-keyboard.md#the-privacy-dashboard)),
-//! and its button in the status bar.
+//! and its button in the window bar.
 //!
 //! Addresses and device names are drawn and in no label (D591): what a
 //! screen reader hears of a finding is made with [`Reader::Tree`].
@@ -708,34 +708,50 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The status bar's button, while a High finding is open (D590). It
-    /// opens the dashboard at what it counts.
-    pub(super) fn render_privacy_button(&self) -> Option<AnyElement> {
+    /// The window bar's button (D599). While a High finding is open it
+    /// counts those, and a click opens the dashboard at them.
+    pub(super) fn render_privacy_button(&self) -> AnyElement {
         let high = self.privacy.report.high;
+        let id = "kyubi.bar.privacy".to_owned();
+        let action = Box::new(OpenDashboard);
         if high == 0 {
-            return None;
+            let label = "Privacy dashboard";
+            return self
+                .icon_button(id, Icon::Shield, label, false, None, action)
+                .into_any_element();
         }
         let t = &self.tokens;
-        let label = format!(
-            "Privacy, {}",
-            counted(high, "serious finding", "serious findings")
-        );
-        Some(
-            self.status_button("privacy", label, |_, window, cx| {
+        let serious = counted(high, "serious finding", "serious findings");
+        div()
+            .id("kyubi.bar.privacy")
+            .role(Role::Button)
+            .aria_label(format!("Privacy dashboard, {serious}"))
+            .debug_selector(|| id.clone())
+            .pressable(id, |_, window, cx| {
                 window.dispatch_action(Box::new(OpenDashboard), cx);
                 window.dispatch_action(Box::new(ShowAccount { account: None }), cx);
                 let severity = SeverityArg::High;
                 window.dispatch_action(Box::new(SetFilter { severity }), cx);
             })
             .tooltip(self.key_tip(
-                Words::say("Privacy dashboard"),
+                Words::say(format!("Privacy dashboard, {serious}")),
                 None,
-                Box::new(OpenDashboard),
+                action,
             ))
-            .child(icon(Icon::ShieldWarning, 13.).text_color(t.warning))
+            .cursor_pointer()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(scaled(3.))
+            .h(scaled(26.))
+            .px(scaled(5.))
+            .rounded(RADIUS_CONTROL)
+            .text_size(scaled(12.))
+            .text_color(t.text)
+            .hover(|d| d.bg(t.hover))
+            .child(icon(Icon::ShieldWarning, 15.).text_color(t.warning))
             .child(high.to_string())
-            .into_any_element(),
-        )
+            .into_any_element()
     }
 }
 
@@ -758,5 +774,6 @@ const fn way_name(way: WayArg) -> &'static str {
         WayArg::TimeZone => "time_zone",
         WayArg::Account => "account",
         WayArg::DirectChats => "direct_chats",
+        WayArg::Pause => "pause",
     }
 }

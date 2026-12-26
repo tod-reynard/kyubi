@@ -307,10 +307,11 @@ implementing D10.
 
 ```rust
 move |ev: &AnySyncTimelineEvent, rules: &RoomVersionRules| {
-    default_event_filter(ev, rules)              // 1. what the SDK shows anyway
-        || kyubi_core::timeline::admits(         // 2 and 3, decided in the core
-               &EventFacts::from(ev),            // kind, type string, msgtype
-               &claims)                          // Item types of modules active here
+    !joined(ev, rules)                           // the SDK gives it no row
+        && (default_event_filter(ev, rules)      // 1. what the SDK shows anyway
+            || kyubi_core::timeline::admits(     // 2 and 3, decided in the core
+                   &EventFacts::from(ev),        // kind, type string, msgtype
+                   &claims))                     // Item types of modules active here
 }
 ```
 
@@ -352,7 +353,16 @@ edits, responses and ends, beacon updates, RTC declines), it applies the
 aggregation whatever the filter returned
 ([state_transaction.rs L564–L577](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-ui/src/timeline/controller/state_transaction.rs#L564-L577);
 [event_handler.rs L668–L681](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-ui/src/timeline/event_handler.rs#L668-L681)).
-Those types need no deny entry. The deny list covers the ruma-known
+Those types need no deny entry. The answer still counts for more than
+the row: the SDK takes a yes for "this event has a row" and draws the
+readers whose receipt stands on it there. While term 3 admitted
+reactions and edits, whoever reacted to a message, or had read an edit,
+stood at no message at all (B1000, 2026-12-25). So the closure first
+answers no for every event the SDK joins onto another item
+(`kyubi_matrix::account::filter::joined`, read from the SDK's
+`TimelineAction`), before any term, and their readers stand at the last
+message before. A type the SDK joins is never an item, so a module
+cannot claim one either. The deny list covers the ruma-known
 message-like types that would otherwise become `Other` items although
 they are protocol traffic. The classification below is from ruma-events
 0.36.0's message-like event table

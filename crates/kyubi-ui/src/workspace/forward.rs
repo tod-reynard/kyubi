@@ -660,7 +660,7 @@ impl Workspace {
                 model.handle.command(fetch).is_ok()
             });
         if !asked {
-            return self.say("Refused: the account has stopped", cx);
+            return self.say("Refused: the account is not connected", cx);
         }
         let task = cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
@@ -698,7 +698,7 @@ impl Workspace {
         let file = match answer {
             Ok(Ok(file)) => file,
             Ok(Err(why)) => return self.say(failed(&why), cx),
-            Err(_stopped) => return self.say(failed(&"the account has stopped"), cx),
+            Err(_stopped) => return self.say(failed(&"the account is not connected"), cx),
         };
         if !self.still_at(to) {
             return self.say(failed(&"its room is no longer open"), cx);
@@ -713,7 +713,10 @@ impl Workspace {
             Placed::Review => {}
             refused => return self.say_not_placed(refused, cx),
         }
-        let (bytes, name) = file.into_parts();
+        let (bytes, name) = match file.into_parts() {
+            Ok(parts) => parts,
+            Err(why) => return self.say(failed(&why), cx),
+        };
         self.open_review(to.panel, bytes, name, window, cx);
         let review = self.review_dialogs.dialogs.get_mut(&to.panel);
         if let Some(review) = review {

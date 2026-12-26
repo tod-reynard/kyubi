@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 71;
+pub const PROTOCOL_VERSION: u32 = 73;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -286,7 +286,8 @@ pub struct Snapshot {
     pub unredacted: bool,
     /// The accounts, as `acct:<n>` in the order they were added.
     pub accounts: Vec<AccountSnapshot>,
-    /// The labels hint mode shows, while it runs.
+    /// The labels hint mode shows, while it runs, and the key badges on screen
+    /// while a modifier is held (D861).
     #[serde(default)]
     pub hints: Vec<HintSnapshot>,
     /// What the live-region announcer says now, if anything: display
@@ -453,7 +454,9 @@ pub struct ProfileSnapshot {
     pub reference: u32,
     /// What it is called, or a length marker.
     pub label: String,
-    /// `shown`, `background`, `stopping` or `inactive`.
+    /// `shown`, `background`, `stopping`, `inactive` or `waiting`: to be
+    /// connected once a profile it never runs together with has been gone
+    /// for a while.
     pub state: String,
     /// How many accounts it has, whether they run or not.
     pub accounts: usize,
@@ -470,7 +473,9 @@ pub struct ProfileSnapshot {
 pub struct SwitcherSnapshot {
     /// What it asks for: `profile`, or the name of a new one (`new_label`)
     /// or of one there is (`label`), or where an account moves to
-    /// (`move_to`, and `new_for` for the name of a new one).
+    /// (`move_to`, and `new_for` for the name of a new one), or whether to
+    /// disconnect others for a profile (`disconnect`) or to leave out the
+    /// rest of its wait (`connect_now`).
     pub asking: String,
     /// The number of the profile selected in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -522,9 +527,21 @@ pub struct NotificationsSnapshot {
     /// Whether "do not disturb" is on.
     #[serde(default)]
     pub do_not_disturb: bool,
-    /// The highlight total the window title shows.
+    /// How many unread messages notify, over the profiles that
+    /// `notifications.badge_profiles` counts: what the window title shows
+    /// (since protocol 66; the shown profile's mentions before, D830).
     #[serde(default)]
     pub badge: u64,
+    /// What the taskbar's icon shows of them, or would where the session
+    /// withholds it: `none`, `dot` or `number` (protocol 66, D830).
+    #[serde(default)]
+    pub icon_badge: String,
+    /// Whether the icon asks for attention, or would (protocol 66, D831).
+    #[serde(default)]
+    pub icon_flashing: bool,
+    /// How many times it has started to (protocol 66, D831).
+    #[serde(default)]
+    pub icon_flashes: u64,
     /// The latest notification's title, posted or withheld, or a length
     /// marker.
     #[serde(default)]
@@ -1089,8 +1106,6 @@ pub enum PanelModel {
         verified: Option<String>,
         /// Their membership of the room, as a member's.
         membership: Option<String>,
-        /// Their role in it, as a member's.
-        role: Option<String>,
         /// How far asking for the profile got: `no`, `running`,
         /// `answered`, `missing` or `failed`.
         profile: Option<String>,
@@ -1115,11 +1130,19 @@ pub enum PanelModel {
         devices_followed: bool,
         /// How far asking for the devices got, as `profile`.
         devices_asked: Option<String>,
-        /// The rooms both are in.
+        /// `acct:<n>`: the account the names of devices came through, where
+        /// the panel's own has none (protocol 64).
+        names_through: Option<String>,
+        /// The rooms the person shares with the profile's accounts.
         rooms: Vec<PersonRoomSnapshot>,
-        /// How far asking for those got, as `profile`.
+        /// The spaces (protocol 64).
+        spaces: Vec<PersonRoomSnapshot>,
+        /// How far the panel's account got asking for those, as `profile`.
         rooms_asked: Option<String>,
-        /// `room:<k>`: the selected one of them.
+        /// What the panel says of asking for them through all accounts, or a
+        /// length marker (protocol 64).
+        rooms_note: Option<String>,
+        /// `shared:<k>`: the selected one of them.
         selected: Option<String>,
         /// The question before a new direct chat, while it waits.
         chat: Option<ChatAskSnapshot>,
@@ -2514,14 +2537,26 @@ pub struct PersonDeviceSnapshot {
     pub this: bool,
 }
 
-/// A room in a person view, which both are in (protocol 51).
+/// A room or a space in a person view, which the person and accounts of the
+/// profile are in (protocol 51; the accounts and the role since 64).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PersonRoomSnapshot {
-    /// `room:<k>`.
+    /// `shared:<k>`: `k` is what `person::OpenRoom` takes, and no account's
+    /// key for the room.
     #[serde(rename = "ref")]
     pub reference: String,
-    /// The room's name, or a length marker.
+    /// Its name, or a length marker.
     pub name: String,
+    /// `acct:<n>`: the account it opens as.
+    pub account: String,
+    /// The accounts in it.
+    pub accounts: Vec<String>,
+    /// The person's name in it where that is another, or a length marker.
+    pub nick: Option<String>,
+    /// The person's role in it, as a member's.
+    pub role: Option<String>,
+    /// Their power level; none for a creator, or where it is not known.
+    pub power: Option<i64>,
 }
 
 /// A members view's question before a new direct chat (protocol 23): the

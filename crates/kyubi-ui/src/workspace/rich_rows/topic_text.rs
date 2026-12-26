@@ -201,7 +201,7 @@ impl Workspace {
                     self.activate_panel(panel, window, cx);
                 }
                 self.data_revision += 1;
-                self.act_on_link(panel, account, href, window, cx);
+                self.act_on_link((panel, None), account, href, window, cx);
             }
             Err(why) => self.refuse(why, cx),
         }

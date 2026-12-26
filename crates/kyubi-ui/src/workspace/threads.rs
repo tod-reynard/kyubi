@@ -37,7 +37,7 @@ use kyubi_core::thread_rules::{
     self, RoomBadge, Subscription, ThreadBadge, ThreadFilter, ThreadListFacts, ThreadMark,
     UnreadCounts, UnreadDrop, UnreadLook, UnreadMove, UnreadPress, UnreadWait,
 };
-use kyubi_core::timeline_list::{ListCall, ListRow, list_call, selection_place};
+use kyubi_core::timeline_list::{ListCall, ListRow, Screen, list_call, selection_place};
 use kyubi_feature_api::actions::ActionCx;
 use kyubi_feature_api::host::{
     Broadcast, HeldSend, HostError, HostRequest, PanelPlace, ViewHost, ViewHostGlobal,
@@ -65,6 +65,7 @@ use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::stickers::Sticker;
 use super::thread_reactions::{Asks, ThreadReaction};
+use super::timeline_list::{EARLIER_ROW_GONE, NO_EARLIER_ROW, RowMove};
 use super::timeline_view::RowFrame;
 use super::who_reacted::Card;
 use super::{PanelKind, Workspace, move_in, row_readers};
@@ -240,6 +241,9 @@ const NO_UNREAD_THREAD: &str = "No other unread thread";
 struct PanelUi {
     /// A thread panel's selected row.
     row: Option<RowKey>,
+    /// The row that was selected before the keys came from the composer,
+    /// for `timeline::ReturnToRow` (D863).
+    earlier: Option<RowKey>,
     /// Where the pointer is among a thread panel's rows.
     pointed: Pointed,
     /// A thread panel's open card about the selected row (`who_reacted.rs`,
@@ -263,6 +267,7 @@ impl Default for PanelUi {
     fn default() -> Self {
         Self {
             row: None,
+            earlier: None,
             pointed: Pointed::default(),
             card: None,
             send_confirm: None,
@@ -374,6 +379,27 @@ struct ShownThread {
 /// rows, as a timeline panel's does.
 const OVERDRAW: f32 = 400.;
 
+/// The rows of `list` in view, or none where the list stands at its end:
+/// GPUI names no row on screen there (verification.md §36, reading 38), and
+/// from there the newest row is the one the core answers.
+fn rows_in_view(list: &ListState) -> Option<Screen> {
+    if list.is_following_tail() || list.is_scrolled_to_end() != Some(false) {
+        return None;
+    }
+    let view = list.viewport_bounds();
+    let first = list.logical_scroll_top().item_ix;
+    let seen = (first..list.item_count())
+        .take_while(|place| {
+            let bounds = list.bounds_for_item(*place);
+            bounds.is_some_and(|bounds| bounds.intersects(&view))
+        })
+        .count();
+    Some(Screen {
+        first,
+        end: first + seen,
+    })
+}
+
 /// Carries out one call of the core's on a thread panel's list (TL-1), as
 /// a timeline panel's list does.
 fn carry_out(list: &ListState, call: ListCall) {
@@ -459,7 +485,9 @@ impl ThreadsUi {
         let Some(rows) = self.rows(account, room, thread) else {
             return Vec::new();
         };
-        let runs = runs::runs(rows, |ix, _| places.get(ix).copied().flatten().is_some());
+        let runs = runs::runs(rows, None, |ix, _| {
+            places.get(ix).copied().flatten().is_some()
+        });
         shown.runs.settle(&shown.list, rows, &runs);
         runs
     }
@@ -1320,8 +1348,59 @@ impl Workspace {
             list.set_follow_mode(FollowMode::Tail);
         } else {
             list.pause_following_tail();
-            list.scroll_to_reveal_item(at.place);
+            super::timeline_list::reveal_row(list, at.place);
         }
+    }
+
+    /// Moves the selection of thread panel `panel`, whose composer the keys
+    /// have just left, by `step`, as a timeline panel's (D863).
+    pub(super) fn move_thread_row(
+        &mut self,
+        panel: PanelId,
+        step: RowMove,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let PanelKind::Thread(account, room, thread) = self.panel_kind(panel) else {
+            return;
+        };
+        let rows = self.thread_list_rows(account, room, thread, cx);
+        let screen = self.threads.list_of(panel.raw()).and_then(rows_in_view);
+        let ui = self.threads.panels.entry(panel.raw()).or_default();
+        let before = ui.row;
+        let to = step.to(&rows, before.map(|key| key.0), screen);
+        ui.row = to.and_then(|to| rows.get(to.place)).map(|r| RowKey(r.key));
+        if before.is_some() && before != ui.row {
+            ui.earlier = before;
+        }
+        if step != RowMove::FromComposer {
+            self.reveal_thread_row(panel.raw(), account, room, thread, cx);
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `timeline::ReturnToRow` in thread panel `panel`.
+    pub(super) fn return_to_thread_row(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) {
+        let PanelKind::Thread(account, room, thread) = self.panel_kind(panel) else {
+            return;
+        };
+        let ui = self.threads.panels.entry(panel.raw()).or_default();
+        let Some(earlier) = ui.earlier else {
+            self.status = Some(NO_EARLIER_ROW.into());
+            cx.notify();
+            return;
+        };
+        let before = ui.row;
+        let rows = self.thread_list_rows(account, room, thread, cx);
+        if selection_place(&rows, Some(earlier.0)).is_none() {
+            self.refuse(EARLIER_ROW_GONE, cx);
+            return;
+        }
+        let ui = self.threads.panels.entry(panel.raw()).or_default();
+        (ui.row, ui.earlier) = (Some(earlier), before.or(ui.earlier));
+        self.reveal_thread_row(panel.raw(), account, room, thread, cx);
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// Selects row `key` of `thread` in the thread panel of `at` and shows
@@ -2364,7 +2443,7 @@ impl Workspace {
             }))
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
