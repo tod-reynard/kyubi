@@ -118,6 +118,7 @@ mod drag_tests;
 mod drift_tests;
 mod emoji_large;
 mod emoji_picker;
+mod emoji_search;
 #[cfg(test)]
 mod extents_tests;
 mod file_facts;

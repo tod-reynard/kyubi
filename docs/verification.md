@@ -41041,10 +41041,11 @@ with more words, or a pack's description. What the shell is to do:
   | 15 | the name has the letters over more |
   | 16 | the other text has the letters over more |
 
-  The list holds exactly the entries with a step, each once, and those
-  of 15 and 16 only where no entry has a better one. Second statement:
-  `lemma_es5_in_values`, an entry for each step and some that are not
-  found.
+  The list holds each entry once. Those of the first nine steps always
+  stand in it, those of 10 to 14 only where no entry has the query in
+  one piece, and those of 15 and 16 only where no entry has a better
+  step. Second statement: `lemma_es5_in_values`, an entry for each step
+  and some that are not found.
 
 - ES-6. The order. By the step, in the steps with letters left out but
   the near one by how few code points they take, and then as given. It
@@ -41059,6 +41060,8 @@ with more words, or a pack's description. What the shell is to do:
 
 - A letter too few has no step of its own: with the first letter there,
   the others stand over one code point more, which is a letter left out.
+- Beside a piece only near ones are listed (added after the audit, when
+  the menu was first tried): `wave` listed "wales" and six more.
 - Near ones are equals (changed after the audit, which found that `lgh`
   then gave "light rail" before a "laughing" used every day): one or two
   letters between say little, and the order given says what is used.

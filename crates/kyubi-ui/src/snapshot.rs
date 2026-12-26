@@ -1343,7 +1343,7 @@ pub struct CompletionSnap {
     pub kind: &'static str,
     /// The entries' labels, which hold no user ID.
     pub entries: Vec<String>,
-    /// The selected entry's place, from 1.
+    /// The selected entry's place, from 1; 0 while none is.
     pub selected: usize,
 }
 

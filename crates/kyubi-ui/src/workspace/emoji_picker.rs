@@ -32,12 +32,12 @@ use gpui::{
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::completion::{GridPlace, GridStep, MenuStep, grid_move, menu_move};
 use kyubi_matrix::account::image_packs::{ImagePack, PackImage};
-use kyubi_matrix::account::reactions::unicode_emoji;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::Workspace;
-use super::custom_emoji::{self, from_pack, pack_name, placed, written};
+use super::custom_emoji::{from_pack, pack_name, placed, written};
 use super::emoji_large::Large;
+use super::emoji_search::{Found, Search};
 use super::key_tip::plain_tip;
 use super::messages_at::MessagesAt;
 use super::who_reacted::{LARGE, key_drawn};
@@ -179,6 +179,8 @@ struct Offered {
     /// The first category's heading and emoji, as they were when the picker
     /// opened, so that nothing moves under the pointer.
     first: (&'static str, Vec<&'static Emoji>),
+    /// What was used, which stands first among equals (D517).
+    used: Vec<SharedString>,
     packs: Arc<[ImagePack]>,
     /// Whether it lists the stickers.
     stickers: bool,
@@ -265,20 +267,23 @@ impl Listed {
         all
     }
 
-    /// What the filter finds for `query`: Unicode's, and then the packs', but
-    /// one of these called exactly that first.
+    /// What the filter finds for `query`, the best first (D517).
     fn found(query: &str, of: &Offered) -> Self {
-        let mut first = custom_emoji::found(&of.packs, of.takes(), query.trim(), true);
-        let named = custom_emoji::before_unicode(&of.packs, &first, query.trim());
-        let behind = first.split_off(named);
-        let cells = |found: Vec<_>| found.into_iter().map(|(n, at)| Cell::Picture(n, at));
-        let known = if of.stickers {
-            Vec::new()
-        } else {
-            emoji_table::by_any_name(query)
+        let search = Search {
+            unicode: !of.stickers,
+            packs: &of.packs,
+            takes: of.takes(),
+            words: true,
+            used: &of.used,
         };
-        let known = known.into_iter().map(Cell::Emoji);
-        let found: Vec<Cell> = cells(first).chain(known).chain(cells(behind)).collect();
+        let found: Vec<Cell> = search
+            .found(query)
+            .into_iter()
+            .map(|(one, _)| match one {
+                Found::Emoji(emoji) => Cell::Emoji(emoji),
+                Found::Picture(n, at) => Cell::Picture(n, at),
+            })
+            .collect();
         let mut all = Self::default();
         if !found.is_empty() {
             let columns = if of.stickers {
@@ -410,7 +415,7 @@ impl EmojiPicker {
     fn new(
         workspace: WeakEntity<Workspace>,
         (at, of): (MessagesAt, For),
-        (recent, tone): (&[&'static Emoji], usize),
+        (used, tone): (Vec<SharedString>, usize),
         (packs, encrypted): (Arc<[ImagePack]>, bool),
         tokens: Tokens,
         window: &mut Window,
@@ -427,6 +432,7 @@ impl EmojiPicker {
                     this.list(cx);
                 }
             });
+        let recent: Vec<_> = used.iter().filter_map(|key| emojis::get(key)).collect();
         // The common ones stay in reach behind the recent ones.
         let common = emoji_table::common();
         let name = match recent.len() {
@@ -434,11 +440,12 @@ impl EmojiPicker {
             RECENT.. => "Recent",
             _ => "Recent and common",
         };
-        let mut listed = recent.to_vec();
-        listed.extend(common.into_iter().filter(|e| !recent.contains(e)));
+        let common = common.into_iter().filter(|e| !recent.contains(e));
+        let mut listed: Vec<_> = recent.iter().copied().chain(common).collect();
         listed.truncate(RECENT);
         let offered = Offered {
             first: (name, listed),
+            used,
             packs,
             stickers: false,
         };
@@ -1229,14 +1236,7 @@ impl Workspace {
         let workspace = cx.entity().downgrade();
         // Behind what was picked in this window, what the account sends most
         // (D515).
-        let mut recent = self.recent_emoji.clone();
-        let used = self.accounts.get(at.account).map(|m| m.most_used.iter());
-        for emoji in used.into_iter().flatten().filter_map(|k| unicode_emoji(k)) {
-            let plain = emoji_table::toned(emoji, 0);
-            if !recent.contains(&plain) {
-                recent.push(plain);
-            }
-        }
+        let used = self.used_emoji(at.account);
         let tone = self.emoji_tone;
         let tokens = self.tokens.clone();
         // The packs known by now are listed at once, and the picker gets the
@@ -1249,15 +1249,7 @@ impl Workspace {
         let packs = (self.image_packs(at.account, at.room), encrypted);
         self.load_packs((at.account, at.room), false);
         let picker = cx.new(|cx| {
-            EmojiPicker::new(
-                workspace,
-                (at, of),
-                (&recent, tone),
-                packs,
-                tokens,
-                window,
-                cx,
-            )
+            EmojiPicker::new(workspace, (at, of), (used, tone), packs, tokens, window, cx)
         });
         let filter = picker.read(cx).filter.clone();
         window.focus(&filter.read(cx).focus_handle(cx), cx);

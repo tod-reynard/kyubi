@@ -213,12 +213,15 @@ pub open spec fn spec_spread(query: Seq<u32>, name: Seq<u32>, other: Seq<u32>) -
     }
 }
 
-/// ES-5. Whether the entry `i` is listed: it is in one of the first fourteen
-/// steps, or in one of the last two while no entry is in the first fourteen.
+/// ES-5. Whether the entry `i` is listed. The near ones always are, those in
+/// steps 10 to 14 while no entry has the query in one piece, and those in the
+/// last two while no entry is in a better one.
 pub open spec fn spec_listed(query: Seq<u32>, texts: Seq<(Seq<u32>, Seq<u32>)>, i: int) -> bool {
     &&& 0 <= i < texts.len()
     &&& {
-        ||| spec_step(query, texts[i].0, texts[i].1) <= 14
+        ||| spec_step(query, texts[i].0, texts[i].1) <= 9
+        ||| spec_step(query, texts[i].0, texts[i].1) <= 14 && forall|j: int|
+            0 <= j < texts.len() ==> spec_step(query, (#[trigger] texts[j]).0, texts[j].1) > 8
         ||| spec_step(query, texts[i].0, texts[i].1) <= 16 && forall|j: int|
             0 <= j < texts.len() ==> spec_step(query, (#[trigger] texts[j]).0, texts[j].1) > 14
     }
@@ -336,9 +339,10 @@ impl Leads for Stands {
 /// - ES-5: behind the pieces, the best first: the letters from the name's first
 ///   on, with at most two others between; a name that is one slip away; the
 ///   letters in the name over at most twice their number; a word of the name
-///   one slip away; the same two of the other text; and only where there is
-///   none of all these, the letters over more, in the name and then in the
-///   other text.
+///   one slip away; the same two of the other text; the letters over more, in
+///   the name and then in the other text. All but the first of these are
+///   listed only where nothing has the query in one piece, and the last two
+///   only where nothing has a better step.
 /// - ES-6: near ones are equals; of others with letters left out those come
 ///   first whose letters take fewer code points; and then the index decides.
 /// - ES-7: `near` are the pieces and the first of these.
@@ -355,16 +359,24 @@ pub fn emoji_found(query: &[u32], entries: &[Named]) -> (found: Vec<Match>)
         forall|a: int, b: int|
             0 <= a < b < found@.len() && (#[trigger] found@[b]).near ==> (
             #[trigger] found@[a]).near,
+        // ES-5 and ES-7. Beside a piece there are only near ones.
+        (exists|j: int|
+            0 <= j < entries@.len() && spec_step(
+                query@,
+                (#[trigger] entries@[j]).name@,
+                entries@[j].other@,
+            ) <= 8) ==> forall|a: int| 0 <= a < found@.len() ==> (#[trigger] found@[a]).near,
 {
     let mut stands: Vec<Stands> = Vec::with_capacity(entries.len());
-    let mut some = false;
+    let mut best: u8 = 17;
     let mut i: usize = 0;
     while i < entries.len()
         invariant
             i <= entries@.len(),
             stands@.len() == i,
             forall|k: int| 0 <= k < i ==> spec_stands(query@, entries@, #[trigger] stands@[k], k),
-            some == exists|k: int| 0 <= k < i && (#[trigger] stands@[k]).step <= 14,
+            forall|k: int| 0 <= k < i ==> best <= (#[trigger] stands@[k]).step,
+            best == 17 || exists|k: int| 0 <= k < i && (#[trigger] stands@[k]).step == best,
         decreases entries@.len() - i,
     {
         let (step, spread) = step_of(
@@ -377,15 +389,19 @@ pub fn emoji_found(query: &[u32], entries: &[Named]) -> (found: Vec<Match>)
         proof {
             assert(forall|k: int| 0 <= k < i ==> stands@[k] == before[k]);
             assert(stands@[i as int].step == step);
-            if some {
-                let k = choose|k: int| 0 <= k < i && (#[trigger] before[k]).step <= 14;
-                assert(stands@[k].step <= 14);
+            if best != 17 {
+                let k = choose|k: int| 0 <= k < i && (#[trigger] before[k]).step == best;
+                assert(stands@[k].step == best);
             }
         }
-        some = some || step <= 14;
+        if step < best {
+            best = step;
+        }
         i += 1;
     }
-    let last: u8 = if some {
+    let last: u8 = if best <= 8 {
+        9
+    } else if best <= 14 {
         14
     } else {
         16
@@ -399,12 +415,7 @@ pub fn emoji_found(query: &[u32], entries: &[Named]) -> (found: Vec<Match>)
             found@.len() == at,
             spec_sorted(stands@, 0, stands@.len() as int, sorted@),
             forall|k: int| 0 <= k < stands@.len() ==> (#[trigger] stands@[k]).entry == k,
-            forall|k: int|
-                0 <= k < at ==> {
-                    &&& (#[trigger] found@[k]).entry == sorted@[k]
-                    &&& found@[k].near == (stands@[sorted@[k] as int].step <= 9)
-                    &&& stands@[sorted@[k] as int].step <= last
-                },
+            spec_taken_over(stands@, sorted@, last, found@),
         ensures
             at == sorted@.len() || stands@[sorted@[at as int] as int].step > last,
         decreases sorted@.len() - at,
@@ -414,7 +425,7 @@ pub fn emoji_found(query: &[u32], entries: &[Named]) -> (found: Vec<Match>)
         at += 1;
     }
     proof {
-        lemma_the_answer(query@, entries@, stands@, last, sorted@, found@);
+        lemma_the_answer(query@, entries@, stands@, best, last, sorted@, found@);
     }
     found
 }
@@ -426,11 +437,28 @@ spec fn spec_stands(query: Seq<u32>, entries: Seq<Named>, one: Stands, k: int) -
     &&& one.spread == spec_spread(query, entries[k].name@, entries[k].other@)
 }
 
+/// Whether `found` says of the first of the sorted entries what they are, none
+/// of them in a step behind `last`.
+spec fn spec_taken_over(
+    stands: Seq<Stands>,
+    sorted: Seq<usize>,
+    last: u8,
+    found: Seq<Match>,
+) -> bool {
+    forall|k: int|
+        0 <= k < found.len() ==> {
+            &&& (#[trigger] found[k]).entry == sorted[k]
+            &&& found[k].near == (stands[sorted[k] as int].step <= 9)
+            &&& stands[sorted[k] as int].step <= last
+        }
+}
+
 /// The sorted entries up to the last step that is listed are the answer.
 proof fn lemma_the_answer(
     query: Seq<u32>,
     entries: Seq<Named>,
     stands: Seq<Stands>,
+    best: u8,
     last: u8,
     sorted: Seq<usize>,
     found: Seq<Match>,
@@ -439,7 +467,11 @@ proof fn lemma_the_answer(
         stands.len() == entries.len() <= usize::MAX,
         forall|k: int|
             0 <= k < entries.len() ==> spec_stands(query, entries, #[trigger] stands[k], k),
-        last == if exists|k: int| 0 <= k < stands.len() && (#[trigger] stands[k]).step <= 14 {
+        forall|k: int| 0 <= k < stands.len() ==> best <= (#[trigger] stands[k]).step,
+        best == 17 || exists|k: int| 0 <= k < stands.len() && (#[trigger] stands[k]).step == best,
+        last == if best <= 8 {
+            9u8
+        } else if best <= 14 {
             14u8
         } else {
             16u8
@@ -447,20 +479,33 @@ proof fn lemma_the_answer(
         spec_sorted(stands, 0, stands.len() as int, sorted),
         found.len() <= sorted.len(),
         found.len() == sorted.len() || stands[sorted[found.len() as int] as int].step > last,
-        forall|k: int|
-            0 <= k < found.len() ==> {
-                &&& (#[trigger] found[k]).entry == sorted[k]
-                &&& found[k].near == (stands[sorted[k] as int].step <= 9)
-                &&& stands[sorted[k] as int].step <= last
-            },
+        spec_taken_over(stands, sorted, last, found),
     ensures
         spec_found(query, spec_named(entries), found),
         forall|a: int, b: int|
             0 <= a < b < found.len() ==> (#[trigger] found[a]).entry != (#[trigger] found[b]).entry,
         forall|a: int, b: int|
             0 <= a < b < found.len() && (#[trigger] found[b]).near ==> (#[trigger] found[a]).near,
+        (exists|j: int|
+            0 <= j < entries.len() && spec_step(
+                query,
+                (#[trigger] entries[j]).name@,
+                entries[j].other@,
+            ) <= 8) ==> forall|a: int| 0 <= a < found.len() ==> (#[trigger] found[a]).near,
 {
     let texts = spec_named(entries);
+    if exists|j: int|
+        0 <= j < entries.len() && spec_step(query, (#[trigger] entries[j]).name@, entries[j].other@)
+            <= 8 {
+        let j = choose|j: int|
+            0 <= j < entries.len() && spec_step(
+                query,
+                (#[trigger] entries[j]).name@,
+                entries[j].other@,
+            ) <= 8;
+        assert(spec_stands(query, entries, stands[j], j));
+        assert(best <= stands[j].step);
+    }
     assert forall|a: int, b: int| 0 <= a < b < found.len() implies {
         &&& spec_before(
             query,
@@ -498,22 +543,20 @@ proof fn lemma_the_answer(
             let a = choose|a: int| 0 <= a < found.len() && (#[trigger] found[a]).entry == i;
             assert(texts[i].0 == entries[i].name@);
             assert(stands[sorted[a] as int].step <= last);
-            if last == 16 {
-                assert forall|j: int| 0 <= j < texts.len() implies spec_step(
-                    query,
-                    (#[trigger] texts[j]).0,
-                    texts[j].1,
-                ) > 14 by {
-                    assert(stands[j].step > 14);
-                }
+            assert forall|j: int| 0 <= j < texts.len() implies spec_step(
+                query,
+                (#[trigger] texts[j]).0,
+                texts[j].1,
+            ) >= best by {
+                assert(stands[j].step >= best);
             }
         }
         if spec_listed(query, texts, i) {
             assert(texts[i].0 == entries[i].name@);
             assert(stands[i].step <= last) by {
-                if exists|k: int| 0 <= k < stands.len() && (#[trigger] stands[k]).step <= 14 {
+                if best != 17 {
                     let k = choose|k: int|
-                        0 <= k < stands.len() && (#[trigger] stands[k]).step <= 14;
+                        0 <= k < stands.len() && (#[trigger] stands[k]).step == best;
                     assert(texts[k].0 == entries[k].name@);
                 }
             }

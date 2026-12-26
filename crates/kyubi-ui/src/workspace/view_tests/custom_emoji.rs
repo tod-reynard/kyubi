@@ -575,7 +575,7 @@ fn packs_come_to_an_open_picker(cx: &mut TestAppContext) {
     assert_eq!(w.picked().2.as_deref(), Some(":fox:"));
 }
 
-/// The `:` menu offers a pack's emoji behind Unicode's, with its pack; a
+/// The `:` menu offers a pack's emoji behind Unicode's as good, with its pack; a
 /// code typed whole is Unicode's first, and then a pack's.
 #[gpui::test]
 fn a_short_code_completes_a_custom_emoji(cx: &mut TestAppContext) {
@@ -583,12 +583,11 @@ fn a_short_code_completes_a_custom_emoji(cx: &mut TestAppContext) {
     w.write();
     w.typed(":tad");
     assert_eq!(w.asked().packs, [RoomKey(1)], "the menu asks for news");
-    // Unicode has a stadium too.
-    assert_eq!(
-        w.offered().last().map(String::as_str),
-        Some(":tada:, Foxes")
-    );
-    w.keys("up enter");
+    // Unicode has a stadium too, which only has it inside.
+    let offered = w.offered();
+    assert_eq!(offered[..2], ["🎉, tada", ":tada:, Foxes"]);
+    assert_eq!(offered.len(), 3);
+    w.keys("down enter");
     assert_eq!(w.text(), ":tada: ");
     w.typed(":tada:");
     assert_eq!(w.text(), ":tada: 🎉");

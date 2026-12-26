@@ -12,7 +12,8 @@
 //! CM-6) and whether a space follows an entry (`space_after`, CM-7). What
 //! `enter` and `escape` do while the menu is open is `enter_step`'s and
 //! `escape_step`'s. The entries for a query are in the order of the core's
-//! `keys::rank_named` (D551). This file gathers what there is to offer,
+//! `keys::rank_named` (D551), and the emoji in that of its `emoji_search`
+//! (D517). This file gathers what there is to offer,
 //! shows it, and puts an entry in the draft.
 //!
 //! A person or a room goes in as one inline token (`draft_text.rs`). The
@@ -46,8 +47,9 @@ use tokio::sync::oneshot;
 use super::Workspace;
 use super::command_line::{self, Offers};
 use super::command_table::{Does, IN};
-use super::custom_emoji::{self, pack_name, placed, written};
+use super::custom_emoji::{pack_name, placed, written};
 use super::draft_text;
+use super::emoji_search::{self, Found, Search};
 use super::identity::Element;
 use super::messages_at::MessagesAt;
 use super::navigator_view::id_text;
@@ -220,7 +222,9 @@ struct Menu {
     /// What was typed of the entry.
     query: String,
     entries: Vec<Choice>,
-    selected: usize,
+    /// The selected entry's place; none while the best match is too far from
+    /// what was typed for `enter` to take it (D517).
+    selected: Option<usize>,
 }
 
 /// The members a composer may mention, as far as they are known.
@@ -298,7 +302,7 @@ impl CompletionUi {
         let menu = self.menu.as_ref().filter(|menu| menu.panel == panel)?;
         Some(CompletionMenu {
             entries: menu.entries.len(),
-            selected: Some(menu.selected),
+            selected: menu.selected,
         })
     }
 
@@ -409,9 +413,14 @@ impl Workspace {
         // An answer that comes while the menu is open keeps the selection.
         let selected = open
             .filter(|menu| menu.panel == panel && menu.trigger == trigger && menu.query == query)
-            .map_or(0, |menu| menu.selected);
+            .map(|menu| menu.selected);
         self.completion.made_with = self.completion.answers;
-        let entries = self.choices(at, trigger.kind, query, caret, cx);
+        let (entries, near) = match trigger.kind {
+            Kind::Message(Completes::Emoji) => self.emoji_for(at, query),
+            kind => (self.choices(at, kind, query, caret, cx), true),
+        };
+        let selected = selected.unwrap_or(near.then_some(0));
+        let selected = selected.map(|entry| entry.min(entries.len().saturating_sub(1)));
         self.completion.nothing = entries
             .is_empty()
             .then(|| (at, trigger, caret, query.to_owned()));
@@ -420,10 +429,10 @@ impl Workspace {
             trigger,
             caret,
             query: query.to_owned(),
-            selected: selected.min(entries.len() - 1),
+            selected,
             entries,
         });
-        self.completion.scroll.scroll_to_item(selected);
+        self.completion.scroll.scroll_to_item(selected.unwrap_or(0));
         self.data_revision += 1;
     }
 
@@ -713,7 +722,7 @@ impl Workspace {
                 rooms.truncate(SHOWN.into());
                 rooms
             }
-            Kind::Message(Completes::Emoji) => self.emoji_for(at, query),
+            Kind::Message(Completes::Emoji) => self.emoji_for(at, query).0,
             Kind::Message(Completes::Command) => {
                 let mut commands: Vec<CommandSpec> = self
                     .commands_at(at.account, at.room, cx)
@@ -744,28 +753,33 @@ impl Workspace {
         }
     }
 
-    /// The emoji whose code `query` stands in: Unicode's, and behind them the
-    /// packs', which have half of the menu where both would fill it. One of
-    /// theirs called exactly that comes first.
-    fn emoji_for(&self, at: MessagesAt, query: &str) -> Vec<Choice> {
+    /// The emoji whose code `query` finds, Unicode's and the packs' in one
+    /// order (D517), and whether the first of them is near what was typed.
+    fn emoji_for(&self, at: MessagesAt, query: &str) -> (Vec<Choice>, bool) {
         let packs = self.image_packs(at.account, at.room);
-        let custom = custom_emoji::found(&packs, |image| image.emoji, query, false);
-        let named = custom_emoji::before_unicode(&packs, &custom, query);
-        let known = crate::emoji_table::by_code(query);
-        let shown = usize::from(SHOWN);
-        let known = known.into_iter().take(shown - custom.len().min(shown / 2));
-        let known = known.map(|emoji| crate::emoji_table::toned(emoji, self.emoji_tone));
-        let mut custom = custom.into_iter().filter_map(|(n, image)| {
-            let pack = packs.get(n)?;
-            Some(Choice::Picture {
-                image: pack.images.get(image)?.clone(),
-                pack: pack_name(pack),
-            })
-        });
-        let mut all: Vec<Choice> = custom.by_ref().take(named.min(shown)).collect();
-        all.extend(known.map(Choice::Emoji).chain(custom));
-        all.truncate(shown);
-        all
+        let search = Search {
+            unicode: true,
+            packs: &packs,
+            takes: |image| image.emoji,
+            words: false,
+            used: &self.used_emoji(at.account),
+        };
+        let found = emoji_search::shared(search.found(query), SHOWN.into());
+        let near = found.first().is_some_and(|(_, near)| *near);
+        let choice = |(one, _)| match one {
+            Found::Emoji(emoji) => {
+                let emoji = crate::emoji_table::toned(emoji, self.emoji_tone);
+                Some(Choice::Emoji(emoji))
+            }
+            Found::Picture(n, image) => {
+                let pack = packs.get(n)?;
+                Some(Choice::Picture {
+                    image: pack.images.get(image)?.clone(),
+                    pack: pack_name(pack),
+                })
+            }
+        };
+        (found.into_iter().filter_map(choice).collect(), near)
     }
 
     /// The people to mention for `query`, and `@room`, by how well it fits
@@ -900,8 +914,11 @@ impl Workspace {
     /// entry of the menu.
     pub(super) fn step_completion(&mut self, step: MenuStep, cx: &mut Context<'_, Self>) {
         if let Some(menu) = &mut self.completion.menu {
-            menu.selected = menu_move(menu.entries.len(), menu.selected, step);
-            self.completion.scroll.scroll_to_item(menu.selected);
+            // No selection is one the menu does not hold (CM-6).
+            let from = menu.selected.unwrap_or(usize::MAX);
+            let to = menu_move(menu.entries.len(), from, step);
+            menu.selected = Some(to);
+            self.completion.scroll.scroll_to_item(to);
             self.data_revision += 1;
             cx.notify();
         }
@@ -947,8 +964,8 @@ impl Workspace {
         }
     }
 
-    /// Puts the menu's entry at place `entry`, from 0, in the draft of its
-    /// composer, and a space behind it where the core says so.
+    /// Puts the menu's entry at place `entry`, from 0, or the selected one,
+    /// or the first where none is, in the draft of its composer, and a space behind it where the core says so.
     pub(super) fn accept_completion(
         &mut self,
         entry: Option<usize>,
@@ -960,7 +977,7 @@ impl Workspace {
         };
         let Some(put) = menu
             .entries
-            .get(entry.unwrap_or(menu.selected))
+            .get(entry.or(menu.selected).unwrap_or(0))
             .map(Choice::put)
         else {
             self.completion.menu = Some(menu);
@@ -1254,15 +1271,16 @@ impl Workspace {
         };
         let count = menu.entries.len();
         // The keys stay in the composer, so what they chose is spoken here.
-        let chosen = menu.entries.get(menu.selected).map(Choice::label);
+        let selected = menu.selected.and_then(|at| menu.entries.get(at));
+        let chosen = selected.map(Choice::label);
         let chosen = live_region::selection(
             "kyubi.completion.selection",
             chosen.as_deref(),
-            menu.selected,
+            menu.selected.unwrap_or(0),
             count,
         );
         let rows = menu.entries.iter().enumerate().map(|(n, choice)| {
-            let selected = n == menu.selected;
+            let selected = Some(n) == menu.selected;
             let (mark, name, note) = self.completion_row(at, choice);
             div()
                 .id(SharedString::from(format!("completion-{p}-{n}")))
@@ -1474,7 +1492,7 @@ impl Workspace {
                 Kind::Command(Offers::Values(_)) => "values",
             },
             entries: menu.entries.iter().map(Choice::label).collect(),
-            selected: menu.selected + 1,
+            selected: menu.selected.map_or(0, |entry| entry + 1),
         })
     }
 }

@@ -11235,6 +11235,11 @@ D551's rule.
   slip away; and the last two in the other text. Behind the near ones,
   letters that stand closer together come first. Letters further apart
   are shown only where nothing else is found.
+- **What is typed right lists nothing mistaken** (**proposed**). Where
+  any emoji holds what is typed in one piece, only those that do and the
+  near ones are listed. The first tests of the menu had `:wave` list
+  "wales" and six more behind the waving hand, one slip away or with
+  letters scattered.
 - **Equal matches** (**proposed**), all near ones among them: what was
   picked in this window, then what the account sends most as a reaction
   (D516), then the shorter name, then the order of the table. An emoji
@@ -11251,8 +11256,9 @@ D551's rule.
   nothing selected unless it is near.
 - **Custom and Unicode's emoji stand in one order** (**proposed**).
   Until now the custom ones stood behind all of Unicode's, which would
-  put a custom emoji that starts with what is typed behind a slip. They
-  still have half of the composer's menu where both would fill it.
+  put a custom emoji that starts with what is typed behind a slip. The
+  near ones still have half of the composer's menu where both would fill
+  it.
 - **A code closed by its second colon** must be right to the letter, as
   before: nobody saw what it would become.
 
