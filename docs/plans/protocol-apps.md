@@ -6,7 +6,7 @@ start after the first release. It rests on the research record
 which holds the sources. The two choices that code would depend on are
 [D1070 and D1071](../architecture.md#decision-records), both
 **proposed**; the questions are
-[Q1320 to Q1326](../open-questions.md#for-the-user). Tracked in
+[Q1320 to Q1327](../open-questions.md#for-the-user). Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 ## In short
@@ -27,8 +27,9 @@ which holds the sources. The two choices that code would depend on are
 - **The large cost is that split, and IRC only the reason for it.** 144
   of the 221 source files of `kyubi-ui` name the Matrix crate today.
 - **A second protocol is chosen when IRC is in use.** Delta Chat leads
-  today, XMPP waits for a reviewed OMEMO library in Rust, and Nostr for
-  Marmot to settle.
+  today, XMPP needs an OMEMO library first, which
+  [kyubi could write with proved rules](#an-omemo-library-of-kyubis-own),
+  and Nostr for Marmot to settle.
 
 ## Should kyubi do this at all?
 
@@ -294,7 +295,7 @@ would need, as of 2026-12-26:
 | Candidate | For | What has to be true first |
 |---|---|---|
 | **Delta Chat** | encrypted by default; its core is Rust and runs as a program with a JSON-RPC interface; MPL-2.0; a proxy for each profile; other clients are welcome | tests show that it never connects past a dead proxy; its peer-to-peer parts can be switched off; its database is encrypted, or can be |
-| **XMPP** | federated rooms like Matrix's; a good library that takes kyubi's own connection | an OMEMO library in Rust that somebody has reviewed. Without it, kyubi would offer unencrypted private messages, or write cryptography itself, which D842 rules out |
+| **XMPP** | federated rooms like Matrix's; a good library that takes kyubi's own connection | an OMEMO library in Rust that somebody has reviewed: somebody else's, or [kyubi's own](#an-omemo-library-of-kyubis-own). Without one, kyubi would offer unencrypted private messages |
 | **Nostr** | the best kept library of all; private messages (NIP-17) and relay groups (NIP-29) work between several clients | Marmot, the encrypted groups, stays compatible for half a year, and its current version is on crates.io and audited. NIP-17 alone gives no forward secrecy, and messages still get lost where a recipient names no relays |
 | **SimpleX** | no identifiers, forward secrecy, Tor | its Haskell core runs as a helper program on all three systems |
 
@@ -303,6 +304,62 @@ process, encryption that isn't Matrix's. Signal, Telegram, Discord,
 WhatsApp, Slack, Zulip, Mattermost, Tox, Briar and Mumble are ruled out
 in the research record, and Session waits for its second protocol
 version.
+
+### An OMEMO library of kyubi's own
+
+**Proposed as an option, not planned work**
+([Q1327](../open-questions.md#for-the-user)). No trustworthy OMEMO
+library for Rust was found, and most of what such a library must get
+right is rules about state, which is what Verus proves well. It would be
+a crate of its own, without I/O, that other clients could use too. The
+sources are in
+[the research record](../research/2026-12-26-other-protocols.md#an-omemo-library-with-proved-rules).
+
+| Verus would prove | Something else has to show |
+|---|---|
+| no message key is used twice, and the ratchet only moves forward | that the protocol keeps secrets: published analyses of the Double Ratchet, and a model of what OMEMO adds |
+| skipped keys stay under a limit, and a used key leaves the state | that the bytes of a deleted key have left memory: a wiping type, and review |
+| a one-time key serves one session and is then replaced | that the primitives are right: verified or widely reviewed crates, never kyubi's own |
+| the parsers never panic and accept exactly the format | that other clients read the format the same way: test vectors, and exchanges with Conversations and Dino |
+| a text is encrypted to exactly the devices the user trusts, and never sent plain instead | that timing gives nothing away: constant-time primitives, and review |
+
+The proofs would follow a specification, and the specification can be
+wrong. An analysis of 2026 found an attack in the Double Ratchet's own
+text, so the library starts from the corrected one.
+
+[D842](../architecture.md#decision-records) doesn't forbid this. It
+keeps kyubi from writing Matrix's cryptography, and it prefers kyubi's
+own verified code to a small crate that few people use. Its caution
+carries over to the primitives, so those stay with other projects.
+
+**Compared with building on `libsignal`.** Its licence, AGPL-3.0, is
+allowed by [D21](../architecture.md#decision-records), and it has the
+strongest evidence of all: a paper of December 2026 proves security
+properties of its compiled code. But that covers sessions between two
+devices and not OMEMO's several, Signal doesn't support use by others,
+it isn't on crates.io, and it may no longer open the older kind of
+session OMEMO needs. OMEMO's own layer (device lists, trust, key
+bundles, the text's encryption) would be kyubi's to write either way,
+and the one audit of OMEMO drew its main conclusion there.
+
+So the order would be:
+
+1. Specify and prove OMEMO's own layer, which every route needs.
+2. Try `libsignal` for the sessions below it, in a throwaway test. If it
+   opens them, compare the upkeep of a git dependency with that of a
+   ratchet of kyubi's own.
+3. If it doesn't, write the ratchet too, with its specification frozen
+   first ([D71](../architecture.md#decision-records)).
+4. Test against the vectors and both clients, in OMEMO's older version
+   and its current one. Most clients speak the older one.
+5. Have somebody outside the project review it before anybody relies on
+   it. Until then it stays behind a switch in labs that says so.
+
+**Size:** a guess of 3,000 to 5,000 lines of code for both versions, and
+several times that in specifications and proofs, beside the XMPP app
+itself and the cost of a review. That makes XMPP possible, not cheap.
+Delta Chat stays the smaller second protocol, since its encryption comes
+with its core.
 
 ## What the user decides
 
@@ -315,5 +372,6 @@ version.
 | [Q1324](../open-questions.md#for-the-user): does kyubi keep IRC history on disk? | yes, sealed, for 90 days, to be changed for each account |
 | [Q1325](../open-questions.md#for-the-user): one process or several? | IRC in kyubi's, foreign cores in their own |
 | [Q1326](../open-questions.md#for-the-user): is the space rail shared or Matrix's own? | shared, as groups; what a space means stays with Matrix |
+| [Q1327](../open-questions.md#for-the-user): write an OMEMO library with proved rules? | yes if XMPP is wanted, after IRC, with its own layer first |
 
 None of them has to be answered before the first release.

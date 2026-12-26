@@ -34,7 +34,10 @@ Nothing here was compiled against kyubi, and no library was run.
    users meet most** in free-software projects. It has no end-to-end
    encryption and, on the large networks, no history without a bouncer.
 5. **XMPP has a good Rust library for everything but OMEMO.** The only
-   Rust OMEMO found is a 0.0.3 with 144 downloads and no audit.
+   Rust OMEMO found is a 0.0.3 with 144 downloads and no audit. Its
+   rules for sessions and keys are the kind Verus can prove, so a
+   library of kyubi's own is
+   [an option](#an-omemo-library-with-proved-rules).
 6. **Delta Chat is the encrypted protocol that is readiest to embed**:
    its core is Rust and ships as a program that speaks JSON-RPC over
    standard input and output, with a proxy per profile.
@@ -495,10 +498,76 @@ app for a long time.
 XMPP would use what matrix-sdk gives Matrix today only up to the
 parsers. Sessions, group chats, archives, device lists and encryption
 would be kyubi's to write. A client that says OMEMO needs a library that
-somebody has reviewed, and D842 rules out writing the cryptography
-itself. Signal's `libsignal` and the C library `libomemo-c` were not
-examined. The Prose project has an XMPP core in Rust (0.1.111, November
-2025) that isn't on crates.io and couldn't be read that day.
+somebody has reviewed. The Prose project has an XMPP core in Rust
+(0.1.111, November 2025) that isn't on crates.io and couldn't be read
+that day.
+
+### An OMEMO library with proved rules
+
+Could kyubi write the missing library, with its rules proved in Verus?
+
+**What OMEMO consists of.** The current text, XEP-0384 0.9.1
+(`urn:xmpp:omemo:2`), takes X3DH for the first message to a device and
+the Double Ratchet after it, with HKDF and HMAC over SHA-256,
+AES-256-CBC and protobuf messages ([XEP-0384][x384]) **[R]**. Around
+that stand rules about state: a one-time key that was used is replaced,
+message keys that were skipped are kept up to a limit of about 1,000 and
+not for ever, a new session takes the old one's place, and nothing is
+encrypted to a device that isn't trusted. The older version, which most
+clients speak, uses the namespace `eu.siacs.conversations.axolotl`,
+Signal's own message format of that time and AES-128-GCM for the text. A
+library that is to reach people needs both.
+
+**What others have proved**, all read on 2026-12-26:
+
+- Signal's newest ratchet part, SPQR, has three separate layers of
+  evidence: a model of the protocol in ProVerif, primitives from the
+  verified library libcrux, and the Rust code translated to F\* and
+  checked for panics and some of its correctness. Its authors say that
+  the proofs cover only the core of the new code
+  ([Cryspen, October 2025][spqr]) **[R]**.
+- A paper of 16 December 2026 proves security properties of a compiled
+  `libsignal` in Lean, down to Arm machine code: about 4.0 million lines
+  of proofs that a machine wrote, on about 15,000 lines of specification that people reviewed and as many that describe the processor and Linux. It covers sessions between two parties, not several
+  devices, and leaves out timing ([arXiv 2612.26424][sigmc]) **[R]**.
+- The first formal analysis of the Double Ratchet with all its features,
+  messages out of order included, found three attacks that weaken
+  forward secrecy, two in the main implementation and one in the
+  specification. All are fixed ([ePrint 2026/727][dr727]) **[R]**, its
+  abstract only. A proof that code follows its specification can't find an attack that is in the specification.
+- Owl's compiler turns a protocol that was proved secret into a verified
+  Rust library; WireGuard and HPKE were done that way ([OwlC][owlc])
+  **[R]**. It is the nearest thing to a bridge between Verus code and a
+  proof of secrecy.
+
+The one audit of OMEMO that was found is of 2016 and of the first
+version, with a brief look at Conversations' code
+([Radically Open Security][omaudit]) **[R]**. Its main conclusion is about devices, not about the ratchet: one malicious device that a user accepts
+breaks the authentication of all messages.
+
+**What exists to build on:**
+
+| Route | State on 2026-12-26 | For and against |
+|---|---|---|
+| `libsignal` | Rust, AGPL-3.0-only, 0.110.0; not on crates.io | The most examined code there is. Its README says that use outside Signal isn't supported ([mirror of the README][lsreadme]) **[R]**. Whether it still opens the X3DH sessions OMEMO needs, now that Signal has moved to PQXDH, was not checked. It has nothing of OMEMO's own layer: device lists, bundles, the text's encryption |
+| `libomemo-c` | C, 0.5.1, GPL-3.0-or-later; Dino uses it | Made for OMEMO and in use. C code that reads what strangers send, so it belongs in a process of its own **[I]**. Its source was not read |
+| `vodozemac` | 0.12.0 of 2 December 2026, Apache-2.0; audited in 2022 | Kyubi has it already, for Matrix. It speaks Olm, a sibling of Signal's protocol with another first message, so `dziber-omemo` carries a ratchet module of its own beside it **[C]** |
+| Primitives for a library of kyubi's own | `libcrux-curve25519` and `libcrux-hkdf` 0.0.11, `libcrux-aesgcm` 0.0.8; `x25519-dalek` 3.0.0, `aes` 0.9.4, `hmac` 0.13.0; `xeddsa` 1.1.0 | libcrux is verified and calls itself not ready for production; the others are widely used and not verified. Verified AES-CBC was not looked for |
+| Tests | `twomemo` 2.1.0 (MIT) and `oldmemo` 2.1.0 (AGPL-3.0-only), both of 29 January 2026 | Python implementations of the two versions, to exchange messages with |
+
+**What Verus would and wouldn't show** **[I]**. It can prove how the
+state moves: no message key used twice, a limit on skipped keys, a key
+gone from the state once it is used, parsers that accept exactly the
+format, and a text encrypted to exactly the devices the user trusts. It
+can't show by itself that the protocol keeps secrets, that the
+primitives are right, that a deleted key has left memory, or that timing
+gives nothing away.
+
+**Size** **[I]**. `dziber-omemo` has 3,610 lines for the older version
+alone, 1,520 of them the ratchet. Both versions would be about 3,000 to
+5,000 lines, and by `kyubi-core`'s own ratio (1,381 public functions
+beside 9,361 of specification and proof) several times that in Verus.
+This is a guess from two numbers, not an estimate from a design.
 
 ### For Nostr and Delta Chat
 
@@ -557,6 +626,8 @@ starting inside kyubi doesn't close the door to separate apps.
 - `kyubi-tor` with a port other than 443.
 - Text of soju's network extension; Halloy's source; Prose's source;
   `libomemo-c`; Session's rules for other clients.
+- Whether `libsignal` still opens X3DH sessions, and which OMEMO version
+  each client speaks today.
 - Reliable numbers of users for XMPP, Delta Chat, SimpleX and Nostr
   chat. The order above rests on fit and effort, and on IRC's numbers
   alone where use is concerned.
@@ -571,6 +642,7 @@ starting inside kyubi doesn't close the door to separate apps.
 [dcnov]: https://delta.chat/en/2026-11-07-pin-messages-and-multi-relay-onboarding
 [dcru]: https://riposte.levelflow.org/2026/07/deltachat/
 [dctor]: https://support.delta.chat/t/kernel-level-tor-isolation/3790/3
+[dr727]: https://eprint.iacr.org/2026/727
 [erk]: https://erkstats.info/motd/state-of-irc-september-2026
 [gaj1]: https://dev.gajim.org/gajim/gajim/issues/8538
 [gaj2]: https://dev.gajim.org/gajim/gajim/issues/9573
@@ -582,6 +654,7 @@ starting inside kyubi doesn't close the door to separate apps.
 [lbridge]: https://libera.chat/news/matrix-bridge-disabled-retrospective
 [lconnect]: https://libera.chat/guides/connect
 [lmatrix]: https://libera.chat/guides/matrix
+[lsreadme]: https://git.tjdev.de/mirror/libsignal/src/branch/main/README.md
 [lwn]: https://lwn.net/Articles/1058319/
 [marmots]: https://github.com/marmot-protocol/awesome-marmot
 [mcq]: https://lists.gnome.org/archives/desktop-devel-list/2017-September/msg00047.html
@@ -599,15 +672,19 @@ starting inside kyubi doesn't close the door to separate apps.
 [nostrord]: https://nostrord.com/blog/introducing-nostrord.html
 [oftclim]: https://oftc.net/LimitExceptions/
 [oftctor]: https://oftc.net/Tor
+[omaudit]: https://conversations.im/omemo/audit.pdf
 [osats]: https://opensats.org/topics/private-dms
+[owlc]: https://www.usenix.org/system/files/usenixsecurity25-singh.pdf
 [pidgin]: https://discourse.imfreedom.org/t/state-of-the-bird-february-2026/364
 [sessblog]: https://getsession.org/blog
 [sessclose]: https://cyberinsider.com/session-avoids-shutdown-as-community-donations-save-the-project/
 [sessv2]: https://getsession.org/blog/session-protocol-v2-update
+[sigmc]: https://arxiv.org/html/2612.26424v1
 [sigterms]: https://signal.org/legal/
 [sigwiki]: https://en.wikipedia.org/wiki/Signal_(software)
 [slackterms]: https://slack.com/terms-of-service/api
 [soju]: https://soju.im/doc/soju.1.html
+[spqr]: https://cryspen.com/post/signal-spqr-verification/
 [sxprof]: https://simplex.chat/docs/guide/chat-profiles.html
 [tbchat]: https://developer.thunderbird.net/thunderbird-development/codebase-overview/chat
 [tgterms]: https://core.telegram.org/api/terms
@@ -616,6 +693,7 @@ starting inside kyubi doesn't close the door to separate apps.
 [vscext]: https://code.visualstudio.com/api/advanced-topics/extension-host
 [waterms]: https://www.whatsapp.com/legal/terms-of-service
 [whonix]: https://www.whonix.org/wiki/Chat
+[x384]: https://xmpp.org/extensions/xep-0384.html
 [x503]: https://xmpp.org/extensions/xep-0503.html
 [xnews]: https://xmpp.org/2025/11/the-xmpp-newsletter-october-2025/
 [zedext]: https://zed.dev/blog/zed-decoded-extensions

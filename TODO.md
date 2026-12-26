@@ -5119,7 +5119,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 - [ ] Other protocols as apps inside the window, IRC first
       ([plan](docs/plans/protocol-apps.md),
       [research](docs/research/2026-12-26-other-protocols.md), D1070 and
-      D1071, proposed; Q1320 to Q1326). *Problem:* people who use Matrix
+      D1071, proposed; Q1320 to Q1327). *Problem:* people who use Matrix
       for some projects need a second program for those on IRC, and the
       window's shell can't hold another protocol, since 144 of the 221
       source files of `kyubi-ui` name the Matrix crate.
