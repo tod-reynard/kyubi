@@ -12,17 +12,20 @@ use std::sync::{Arc, Mutex};
 
 use eyeball_im::VectorDiff;
 use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
-use kyubi_core::membership::{LeaveNotice, Return};
+use kyubi_core::account_state::AccountState;
+use kyubi_core::membership::{JoinRule, LeaveNotice, Return};
 use kyubi_core::person::Cause;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, Tab};
-use kyubi_matrix::account::avatars::Face;
+use kyubi_matrix::account::avatars::{AvatarKey, Face};
 use kyubi_matrix::account::members::MembersEvent;
 use kyubi_matrix::account::membership::{
-    ChangeMembership, CommonRoom, InCommon, Invitation, MembershipAsk, MembershipChange,
-    MembershipError,
+    ChangeMembership, InCommon, Invitation, MembershipAsk, MembershipChange, MembershipError,
 };
-use kyubi_matrix::account::person::{CutText, PersonCommand, Verified};
+use kyubi_matrix::account::person::{
+    Asked as Request, CutText, PersonCommand, PersonDetails, PersonEvent, PersonIn, PersonRef,
+    Seen, SeenRoom, Verified,
+};
 use kyubi_matrix::account::rows::{Membership, Person, RoomEntry, RoomKey, SpaceTab, UserKey};
 use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
@@ -32,10 +35,15 @@ use tokio::sync::oneshot;
 use super::context_menu_tests::{bounds, click};
 use super::membership::actions as room;
 use super::open_by_mouse_tests::{BACK, side_button};
+use super::view_tests::person::{details, seen};
 use super::view_tests::workspace_in;
-use super::{InvitationSnap, LeavingSnap, PanelKind, Workspace, context_menu, sender_facts};
+use super::{
+    CommonSnap, InvitationSnap, LeavingSnap, PanelKind, Workspace, context_menu, reroute,
+    sender_facts,
+};
 use crate::a11y::Pressables;
 use crate::accounts::navigator;
+use crate::notify::actions::{SetTab, TabArg};
 use crate::snapshot::ModelSnap;
 
 /// What a fake account was asked that these tests are about.
@@ -43,7 +51,7 @@ enum Asked {
     Change(ChangeMembership),
     Read(RoomKey, oneshot::Sender<Option<Invitation>>),
     Timeline(RoomKey),
-    Opened(Cause),
+    Person(PersonCommand),
     /// Anything else, as `Command` prints it.
     Other(String),
 }
@@ -65,7 +73,7 @@ impl AccountHandle for Keeping {
             Command::ChangeMembership(change) => Asked::Change(change),
             Command::ReadInvitation { room, done } => Asked::Read(room, done),
             Command::OpenTimeline { room, .. } => Asked::Timeline(room),
-            Command::Person(PersonCommand::Open { cause, .. }) => Asked::Opened(cause),
+            Command::Person(command) => Asked::Person(command),
             other => Asked::Other(format!("{other:?}")),
         };
         if let Ok(mut inbox) = self.inbox.lock() {
@@ -168,8 +176,19 @@ fn take_all(inbox: &Inbox) -> Vec<Asked> {
 /// about.
 fn take(inbox: &Inbox) -> Vec<Asked> {
     let mut asked = take_all(inbox);
-    asked.retain(|asked| !matches!(asked, Asked::Other(_)));
+    asked.retain(|asked| !matches!(asked, Asked::Other(_) | Asked::Person(_)));
     asked
+}
+
+/// Takes what the account was asked about people since the last call.
+fn of_people(inbox: &Inbox) -> Vec<PersonCommand> {
+    let asked = take_all(inbox).into_iter();
+    asked
+        .filter_map(|asked| match asked {
+            Asked::Person(command) => Some(command),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Takes the one read of the invitation asked for since the last call.
@@ -312,14 +331,72 @@ fn cut(text: &str) -> CutText {
     }
 }
 
-/// A room or a space both are in.
-fn common(room: RoomKey, name: &str, public: bool) -> CommonRoom {
-    CommonRoom {
-        room,
-        name: name.to_owned(),
-        face: Face::default(),
-        public,
+/// Ada, who sent the invitation, in the first account's eyes.
+const ADA: PersonIn = PersonIn {
+    room: INVITED,
+    user: UserKey(9),
+};
+
+fn ada() -> PersonRef {
+    PersonRef::of("@ada:example.org").expect("a user ID")
+}
+
+/// Room `!<name>:example.org`, which Ada is in too and anybody can join where
+/// it is `public`.
+fn met(name: &str, room: u64, public: bool) -> SeenRoom {
+    SeenRoom {
+        rule: if public {
+            JoinRule::Public
+        } else {
+            JoinRule::Invite
+        },
+        ..seen(name, room, name)
     }
+}
+
+/// The first account says that it shares `rooms` with Ada; its server was
+/// asked for others or not.
+fn knows(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    rooms: Vec<SeenRoom>,
+    mutual_asked: Request,
+) {
+    let read = PersonEvent::Read {
+        person: ADA,
+        details: Some(Box::new(PersonDetails {
+            who: ada(),
+            user_id: "@ada:example.org".to_owned(),
+            profile: None,
+            profile_asked: mutual_asked,
+            rooms: Arc::new(rooms),
+            mutual_asked,
+            ..details()
+        })),
+    };
+    workspace.update(cx, |ws, cx| {
+        ws.account_event(0, AccountEvent::Person(read), cx);
+    });
+    cx.run_until_parked();
+}
+
+/// The second account says that it is in `rooms`.
+fn looks(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, rooms: Vec<SeenRoom>) {
+    let looked = PersonEvent::Looked {
+        who: ada(),
+        seen: Box::new(Seen {
+            own: false,
+            rooms: Arc::new(rooms),
+            rooms_asked: Request::No,
+            follows: false,
+            names: Arc::default(),
+            names_asked: Request::No,
+        }),
+    };
+    workspace.update(cx, |ws, cx| {
+        ws.account_event(1, AccountEvent::Person(looked), cx);
+    });
+    cx.run_until_parked();
 }
 
 /// Opens the page of the invited room and answers its read with `read`.
@@ -339,14 +416,22 @@ fn page_of(
 
 /// The facts the page states of `read`, by name.
 fn said(read: &Invitation) -> Vec<(&'static str, String)> {
-    let facts = sender_facts::facts(read).into_iter();
+    let facts = sender_facts::facts(read, None).into_iter();
     facts.map(|fact| (fact.name, fact.words)).collect()
 }
 
-/// Whether the page draws the shared room `room`.
-fn draws(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, room: u64) -> bool {
+/// What the page says of how much is known of the rooms in common.
+fn note(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
+    workspace.update(cx, |ws, _| {
+        let common = ws.common_with_sender((0, INVITED))?;
+        common.note
+    })
+}
+
+/// Whether the page draws `part` of the shared room `room`.
+fn draws(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, part: &str, room: u64) -> bool {
     let panel = workspace.update(cx, |ws, _| ws.layout.focused_panel().raw());
-    let name = format!("invitation-{panel}-common-{room}");
+    let name = format!("invitation-{panel}-{part}-{room}");
     // `debug_bounds` takes a `&'static str`; a test leaks a few bytes.
     cx.debug_bounds(Box::leak(name.into_boxed_str())).is_some()
 }
@@ -420,60 +505,282 @@ fn an_invited_room_shows_its_invitation_until_it_is_joined(cx: &mut TestAppConte
 /// names. Where it knows nothing it says that, and not that there is nothing.
 #[gpui::test]
 fn an_invitation_shows_what_the_device_knows_of_its_sender(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
     page_of(&workspace, &inbox, cx, invitation("Join us"));
     let page = focused(&workspace, cx).0.expect("the page");
     assert_eq!((page.verified, page.encrypted), (Some("no"), false));
-    assert_eq!((page.rooms.0, page.spaces.0), (0, 0));
-    assert!(!draws(&workspace, cx, HOME.0));
+    assert_eq!((page.rooms.all, page.spaces.all), (0, 0));
+    assert_eq!(note(&workspace, cx), None, "nothing is said before");
+    knows(&workspace, cx, Vec::new(), Request::No);
+    let known = note(&workspace, cx).expect("it says how much is known");
+    assert!(!known.starts_with("This device knows"), "{known}");
+}
+
+/// What the page says takes in every account of the profile: the rooms and
+/// spaces any of them shares with the sender, each once and with the accounts
+/// in it. Where they know of nothing it says that. No account asks its server
+/// for any of it, and none follows the sender once the page is closed.
+#[gpui::test]
+fn an_invitation_shows_what_every_account_shares_with_its_sender(cx: &mut TestAppContext) {
+    let (workspace, inbox, other, cx) = window(cx, KeymapPreset::Standard);
+    open(&workspace, cx, INVITED);
+    let done = read_out(&inbox).expect("the invitation is read");
+    let known = Invitation {
+        verified: Verified::Yes,
+        encrypted: true,
+        ..invitation("Join us")
+    };
+    done.send(Some(known)).expect("it waits");
+    cx.run_until_parked();
+    let follow = PersonCommand::Open {
+        person: ADA,
+        cause: Cause::Restored,
+    };
+    assert_eq!(of_people(&inbox), [follow], "the store is read");
+    let page = focused(&workspace, cx).0.expect("the page");
+    assert_eq!((page.verified, page.encrypted), (Some("yes"), true));
+    assert_eq!(note(&workspace, cx), None, "nothing is said before");
+
+    knows(&workspace, cx, Vec::new(), Request::No);
+    assert_eq!(of_people(&other), [PersonCommand::Look { who: ada() }]);
+    let page = focused(&workspace, cx).0.expect("the page");
+    assert_eq!((page.rooms.all, page.spaces.all), (0, 0));
     assert_eq!(
-        said(&invitation("Join us")),
-        [
-            (
-                "encryption",
-                "The invitation does not say whether this room is encrypted".to_owned()
-            ),
-            (
-                "common",
-                "This device knows of no room or space you share with them. Opening their profile asks your server".to_owned()
-            ),
-        ]
+        note(&workspace, cx).as_deref(),
+        Some(
+            "No room or space you share with them is known so far. One of your accounts has not \
+             been read, so there may be more"
+        )
+    );
+    looks(&workspace, cx, Vec::new());
+    assert_eq!(
+        note(&workspace, cx).as_deref(),
+        Some(
+            "This device knows of no room or space you share with them. Opening their profile \
+             asks your servers"
+        )
     );
 
-    // The rooms changed, so it is read again.
+    let first = vec![
+        met("Atlas", 11, true),
+        met("Beacon", 12, false),
+        SeenRoom {
+            space: true,
+            ..met("Club", 13, false)
+        },
+    ];
+    knows(&workspace, cx, first, Request::No);
+    // The second account knows of one more, and is in the first's as well,
+    // without knowing that Ada is.
+    let unmet = SeenRoom {
+        person: false,
+        ..met("Beacon", 22, false)
+    };
+    looks(&workspace, cx, vec![unmet, met("Delta", 21, false)]);
+    let page = focused(&workspace, cx).0.expect("the page");
+    let listed = |common: &CommonSnap| -> Vec<Vec<usize>> {
+        let listed = common.listed.iter();
+        listed.map(|(_, accounts)| accounts.clone()).collect()
+    };
+    assert_eq!(page.rooms.all, 3);
+    // Beacon and Delta take only people somebody let in, so they come before
+    // Atlas.
+    assert_eq!(listed(&page.rooms), [vec![1, 2], vec![2], vec![1]]);
+    assert_eq!((page.spaces.all, listed(&page.spaces)), (1, vec![vec![1]]));
+    for (room, _) in page.rooms.listed.iter().chain(&page.spaces.listed) {
+        assert!(draws(&workspace, cx, "common", *room), "{room}");
+        assert!(draws(&workspace, cx, "accounts", *room), "{room}");
+    }
+    assert_eq!(
+        note(&workspace, cx).as_deref(),
+        Some("Those this device has read; there may be more")
+    );
+    let more = (of_people(&inbox), of_people(&other));
+    assert!(more.0.is_empty() && more.1.is_empty(), "{more:?}");
+
+    cx.dispatch_action(crate::actions::Close);
+    cx.run_until_parked();
+    assert_eq!(of_people(&inbox), [PersonCommand::Close { person: ADA }]);
+    assert_eq!(of_people(&other), [PersonCommand::EndLook { who: ada() }]);
+}
+
+/// Another account's actor that was replaced, as after a pause or a change of
+/// its connection, reads its store for the sender again, and what the old one
+/// said stays until then (B228).
+#[gpui::test]
+fn an_account_with_a_new_actor_is_read_again(cx: &mut TestAppContext) {
+    let (workspace, inbox, other, cx) = window(cx, KeymapPreset::Standard);
+    page_of(&workspace, &inbox, cx, invitation("Join us"));
+    knows(&workspace, cx, Vec::new(), Request::No);
+    looks(&workspace, cx, vec![met("Delta", 21, false)]);
+    take_all(&other);
+    let next = Inbox::default();
+    workspace.update(cx, |ws, cx| {
+        let handle = Arc::new(Keeping {
+            acct: ws.accounts[1].acct,
+            inbox: Arc::clone(&next),
+        });
+        let next = reroute::Next {
+            why: reroute::For::Change,
+            handle,
+            policy: ws.accounts[1].policy,
+            state: AccountState::Starting,
+            enabled: true,
+            held: false,
+            unsaved: false,
+        };
+        ws.take_over(1, next, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(of_people(&next), [PersonCommand::Look { who: ada() }]);
+    let rooms = |cx: &mut VisualTestContext| focused(&workspace, cx).0.expect("the page").rooms;
+    assert_eq!(rooms(cx).all, 1, "what was known stays");
+    looks(
+        &workspace,
+        cx,
+        vec![met("Delta", 21, false), met("Echo", 23, false)],
+    );
+    assert_eq!(rooms(cx).all, 2);
+}
+
+/// Opening the sender's profile asks the servers, also a second time while
+/// the page stays open, and closing it leaves the page with what they said.
+#[gpui::test]
+fn a_profile_opened_over_the_page_asks_each_time(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Standard);
+    page_of(&workspace, &inbox, cx, invitation("Join us"));
+    take_all(&inbox);
+    let asks = |inbox: &Inbox| {
+        let ask = PersonCommand::Ask {
+            person: ADA,
+            cause: Cause::Opened,
+        };
+        of_people(inbox)
+            .into_iter()
+            .filter(|told| *told == ask)
+            .count()
+    };
+    let profile = |cx: &mut VisualTestContext| {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.open_person((None, None), false, window, cx);
+        });
+        cx.run_until_parked();
+    };
+    // The account has not even answered what its store has.
+    profile(cx);
+    assert_eq!(asks(&inbox), 1, "it was only to read its store");
+    let found = vec![met("Atlas", 11, true)];
+    knows(&workspace, cx, found.clone(), Request::Answered);
+    for _ in 0..2 {
+        cx.dispatch_action(crate::actions::Close);
+        cx.run_until_parked();
+        assert!(of_people(&inbox).is_empty(), "the page still shows them");
+        let page = focused(&workspace, cx).0.expect("the page");
+        assert_eq!(page.rooms.all, 1);
+        profile(cx);
+        assert_eq!(asks(&inbox), 1);
+    }
+}
+
+/// An invitation that somebody else sent meanwhile has the page follow them,
+/// and nobody the first one any more.
+#[gpui::test]
+fn another_sender_is_followed_in_place_of_the_first(cx: &mut TestAppContext) {
+    let (workspace, inbox, other, cx) = window(cx, KeymapPreset::Standard);
+    page_of(&workspace, &inbox, cx, invitation("Join us"));
+    knows(&workspace, cx, vec![met("Atlas", 11, true)], Request::No);
+    let _before = (take_all(&inbox), take_all(&other));
     list(
         &workspace,
         cx,
         vec![
             entry(HOME, Membership::Joined),
-            entry(INVITED, Membership::Invited),
+            RoomEntry {
+                name: "renamed".to_owned(),
+                ..entry(INVITED, Membership::Invited)
+            },
         ],
     );
-    let Some(Asked::Read(INVITED, done)) = take(&inbox).pop() else {
-        panic!("the invitation is read again");
+    let mut asked = take_all(&inbox);
+    let read = asked
+        .iter()
+        .position(|asked| matches!(asked, Asked::Read(..)));
+    let Asked::Read(INVITED, done) = asked.remove(read.expect("it is read again")) else {
+        unreachable!("the position of a read");
     };
-    let known = Invitation {
-        verified: Verified::Yes,
-        encrypted: true,
-        rooms: InCommon {
-            listed: vec![common(HOME, "Home", false), common(OTHER, "Square", true)],
-            all: 7,
-        },
-        spaces: InCommon {
-            listed: vec![common(RoomKey(8), "Club", false)],
-            all: 1,
-        },
-        ..invitation("Join us")
+    let mut from_bo = invitation("Join us");
+    from_bo.inviter.user = UserKey(10);
+    from_bo.inviter.id = Some("@bo:example.org".to_owned());
+    done.send(Some(from_bo)).expect("it waits");
+    cx.run_until_parked();
+    let bo = PersonIn {
+        room: INVITED,
+        user: UserKey(10),
     };
-    done.send(Some(known)).expect("it waits");
+    let told = of_people(&inbox);
+    assert!(
+        told.contains(&PersonCommand::Close { person: ADA }),
+        "{told:?}"
+    );
+    let open = PersonCommand::Open {
+        person: bo,
+        cause: Cause::Restored,
+    };
+    assert!(told.contains(&open), "{told:?}");
+    assert_eq!(of_people(&other), [PersonCommand::EndLook { who: ada() }]);
+    assert_eq!(note(&workspace, cx), None, "nothing of the first is shown");
+}
+
+/// A shared room looks and is described as the account it opens as has it: a
+/// picture only another account knows stays undrawn unless it is held, and
+/// asks nobody (D442). An account that leaves takes its rooms along.
+#[gpui::test]
+fn a_room_of_another_account_asks_for_no_picture(cx: &mut TestAppContext) {
+    let (workspace, inbox, other, cx) = window(cx, KeymapPreset::Standard);
+    page_of(&workspace, &inbox, cx, invitation("Join us"));
+    knows(&workspace, cx, vec![met("Atlas", 11, true)], Request::No);
+    take_all(&other);
+    let pictured = SeenRoom {
+        face: Face {
+            avatar: Some(AvatarKey(17)),
+            ..Face::default()
+        },
+        ..met("Delta", 21, false)
+    };
+    let theirs = SeenRoom {
+        person: false,
+        ..met("Atlas", 22, false)
+    };
+    looks(&workspace, cx, vec![pictured, theirs]);
+    assert!(
+        !take_all(&other)
+            .iter()
+            .any(|asked| matches!(asked, Asked::Other(asked) if asked.contains("Avatars"))),
+        "the second account is asked for no picture"
+    );
+    // The first account opens Atlas, and says that anybody can join it.
+    let public = workspace.update(cx, |ws, _| {
+        let with = ws.shared_with((0, ADA)).expect("they are listed");
+        let rules = with.rooms.iter().map(sender_facts::rule_of);
+        rules.filter(|rule| *rule == JoinRule::Public).count()
+    });
+    assert_eq!(public, 1);
+
+    workspace.update(cx, |ws, cx| ws.account_removed(1, cx));
     cx.run_until_parked();
     let page = focused(&workspace, cx).0.expect("the page");
-    assert_eq!((page.verified, page.encrypted), (Some("yes"), true));
-    assert_eq!(page.rooms, (7, vec![HOME.0, OTHER.0]));
-    assert_eq!(page.spaces, (1, vec![8]));
-    for room in [HOME.0, OTHER.0, 8] {
-        assert!(draws(&workspace, cx, room), "{room}");
-    }
+    assert_eq!(page.rooms.all, 1);
+}
+
+/// Of many shared rooms the page lists five and says how many there are.
+#[gpui::test]
+fn a_page_lists_five_shared_rooms_and_counts_the_rest(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Standard);
+    page_of(&workspace, &inbox, cx, invitation("Join us"));
+    let rooms = (1..=7).map(|n| met(&format!("r{n}"), 10 + n, n < 4));
+    knows(&workspace, cx, rooms.collect(), Request::No);
+    let rooms = focused(&workspace, cx).0.expect("the page").rooms;
+    assert_eq!((rooms.all, rooms.listed.len()), (7, 5));
 }
 
 /// What is known of a sender in words: a verification that was lost is said
@@ -484,10 +791,6 @@ fn a_senders_verification_and_a_space_are_put_in_words() {
         verified,
         space,
         encrypted: true,
-        spaces: InCommon {
-            listed: Vec::new(),
-            all: 1,
-        },
         ..invitation("Join us")
     };
     let encrypted = "The invitation says that this room is encrypted";
@@ -510,19 +813,9 @@ fn a_senders_verification_and_a_space_are_put_in_words() {
 #[gpui::test]
 fn a_long_invitation_scrolls_by_key(cx: &mut TestAppContext) {
     let (workspace, inbox, _, cx) = window(cx, KeymapPreset::Kyubi);
-    let rooms = (10..15).map(|key| common(RoomKey(key), "A room", false));
-    page_of(
-        &workspace,
-        &inbox,
-        cx,
-        Invitation {
-            rooms: InCommon {
-                listed: rooms.collect(),
-                all: 5,
-            },
-            ..invitation(&"line\n".repeat(60))
-        },
-    );
+    page_of(&workspace, &inbox, cx, invitation(&"line\n".repeat(60)));
+    let rooms = (10..15).map(|key| met(&format!("r{key}"), key, false));
+    knows(&workspace, cx, rooms.collect(), Request::No);
     let at = |cx: &mut VisualTestContext| {
         workspace.update(cx, |ws, _| {
             let panel = ws.layout.focused_panel().raw();
@@ -554,7 +847,7 @@ fn a_long_invitation_scrolls_by_key(cx: &mut TestAppContext) {
 /// identity is one of them.
 #[gpui::test]
 fn changes_during_a_read_are_read_once_after_it(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
     open(&workspace, cx, INVITED);
     let first = read_out(&inbox).expect("the invitation is read");
     let rooms = vec![
@@ -591,11 +884,131 @@ fn changes_during_a_read_are_read_once_after_it(cx: &mut TestAppContext) {
     assert_eq!(page.verified, Some("changed"));
 }
 
+/// The inbox's list of invitations reads each once, one after another, from
+/// its own account, and reads a row again when somebody's identity changed.
+/// A row says in short what the page does.
+#[gpui::test]
+fn a_list_of_invitations_reads_one_after_another(cx: &mut TestAppContext) {
+    const SECOND: RoomKey = RoomKey(7);
+    let (workspace, inbox, other, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let rooms = vec![
+        entry(HOME, Membership::Joined),
+        entry(INVITED, Membership::Invited),
+        entry(KNOCKED, Membership::Knocked),
+        entry(SECOND, Membership::Invited),
+    ];
+    list(&workspace, cx, rooms.clone());
+    let reads = |inbox: &Inbox| -> Vec<_> {
+        let asked = take(inbox).into_iter();
+        asked
+            .filter_map(|asked| match asked {
+                Asked::Read(room, done) => Some((room, done)),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(reads(&inbox).is_empty(), "nothing is read for no list");
+    let known = Invitation {
+        verified: Verified::Yes,
+        encrypted: true,
+        rooms: InCommon {
+            listed: Vec::new(),
+            all: 3,
+        },
+        spaces: InCommon {
+            listed: Vec::new(),
+            all: 1,
+        },
+        ..invitation("Join us")
+    };
+    let tab = TabArg::Invites;
+    cx.dispatch_action(SetTab { tab });
+    cx.run_until_parked();
+    for room in [INVITED, SECOND] {
+        let (asked, done) = reads(&inbox).pop().expect("one read");
+        assert_eq!(asked, room);
+        list(&workspace, cx, rooms.clone());
+        assert!(reads(&inbox).is_empty(), "one at a time");
+        done.send(Some(known.clone())).expect("it waits");
+        cx.run_until_parked();
+    }
+    list(&workspace, cx, rooms);
+    assert!(reads(&inbox).is_empty(), "each is read once");
+    let words = |cx: &mut VisualTestContext| {
+        workspace.update(cx, |ws, _| {
+            let words = ws.invitation_words(0, SECOND).expect("it was read");
+            (words.sender, words.known, words.reason)
+        })
+    };
+    let known_words = "Verified · 3 rooms in common · 1 space in common · Encrypted";
+    assert_eq!(
+        words(cx),
+        (
+            "Ada".to_owned(),
+            known_words.to_owned(),
+            Some("Join us".to_owned())
+        )
+    );
+
+    workspace.update(cx, |ws, cx| {
+        ws.account_event(0, AccountEvent::Identities, cx);
+    });
+    for _ in 0..2 {
+        let (_, done) = reads(&inbox).pop().expect("read again");
+        let changed = Invitation {
+            verified: Verified::Changed,
+            ..invitation("Join us")
+        };
+        done.send(Some(changed)).expect("it waits");
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        words(cx).1,
+        "Verified before, and their identity changed · This account knows of no room in common"
+    );
+
+    let tab = TabArg::Notifications;
+    cx.dispatch_action(SetTab { tab });
+    cx.run_until_parked();
+    workspace.update(cx, |ws, _| {
+        assert!(ws.invitation_words(0, SECOND).is_none(), "nothing is kept");
+    });
+    assert!(take(&other).is_empty(), "no other account is asked");
+}
+
+/// The list may name an invitation before the account's store has it. One
+/// of which nothing was found is read again at the next change of the list,
+/// whether that comes during the read or after it.
+#[gpui::test]
+fn a_listed_invitation_not_stored_yet_is_read_again(cx: &mut TestAppContext) {
+    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
+    let rooms = vec![entry(INVITED, Membership::Invited)];
+    let tab = TabArg::Invites;
+    cx.dispatch_action(SetTab { tab });
+    list(&workspace, cx, rooms.clone());
+    let first = read_out(&inbox).expect("it is read");
+    list(&workspace, cx, rooms.clone());
+    first.send(None).expect("it waits");
+    cx.run_until_parked();
+    let second = read_out(&inbox).expect("the list changed during the read");
+    second.send(None).expect("it waits");
+    cx.run_until_parked();
+    assert!(read_out(&inbox).is_none(), "nothing changed since");
+    list(&workspace, cx, rooms.clone());
+    let third = read_out(&inbox).expect("the list changed after the read");
+    third.send(Some(invitation("Join us"))).expect("it waits");
+    cx.run_until_parked();
+    let known = workspace.update(cx, |ws, _| ws.invitation_words(0, INVITED));
+    assert_eq!(known.expect("it was read").sender, "Ada");
+    list(&workspace, cx, rooms);
+    assert!(read_out(&inbox).is_none(), "each is read once");
+}
+
 /// A member list opened beside an invitation knows only whom the invitation
 /// names, so it is read whole once the account has joined.
 #[gpui::test]
 fn the_members_are_read_whole_after_joining(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
     open(&workspace, cx, INVITED);
     let event = AccountEvent::Members(MembersEvent::List {
         room: INVITED,
@@ -627,7 +1040,7 @@ fn the_members_are_read_whole_after_joining(cx: &mut TestAppContext) {
 /// page opened since.
 #[gpui::test]
 fn an_answer_to_a_closed_page_is_dropped(cx: &mut TestAppContext) {
-    let (workspace, inbox, _, cx) = window(cx, KeymapPreset::VimLike);
+    let (workspace, inbox, _, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
     open(&workspace, cx, INVITED);
     let older = read_out(&inbox).expect("the invitation is read");
     cx.dispatch_action(crate::actions::Close);
@@ -652,7 +1065,7 @@ fn an_answer_to_a_closed_page_is_dropped(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_profile_of_who_invited_is_one_press_away(cx: &mut TestAppContext) {
     for by_key in [true, false] {
-        let (workspace, inbox, other, cx) = window(cx, KeymapPreset::VimLike);
+        let (workspace, inbox, other, cx) = window(cx, Keymap::vim(KeymapPreset::Standard));
         open(&workspace, cx, INVITED);
         // Nobody is named before the invitation was read.
         press(cx, "u");
@@ -665,14 +1078,13 @@ fn the_profile_of_who_invited_is_one_press_away(cx: &mut TestAppContext) {
         };
         done.send(Some(invitation("Join us"))).expect("it waits");
         cx.run_until_parked();
-        let more: Vec<String> = take_all(&inbox)
-            .into_iter()
-            .map(|asked| match asked {
-                Asked::Other(command) => command,
-                _ => "one of those above".to_owned(),
-            })
-            .collect();
-        assert!(more.is_empty(), "the page asks for more: {more:?}");
+        // The first account reads its store for the page, and nothing else.
+        let more = take_all(&inbox);
+        let [Asked::Person(command)] = more.as_slice() else {
+            panic!("the page asks for more");
+        };
+        let cause = Cause::Restored;
+        assert_eq!(*command, PersonCommand::Open { person: ADA, cause });
         if by_key {
             press(cx, "u");
         } else {
@@ -685,9 +1097,12 @@ fn the_profile_of_who_invited_is_one_press_away(cx: &mut TestAppContext) {
             panic!("the sender's profile");
         };
         assert_eq!((person.room, person.user), (INVITED, UserKey(9)));
-        let asked = take(&inbox);
-        assert!(matches!(asked.as_slice(), [Asked::Opened(Cause::Opened)]));
-        assert!(take(&other).is_empty(), "no other account is asked");
+        let cause = Cause::Opened;
+        assert_eq!(
+            of_people(&inbox),
+            [PersonCommand::Ask { person: ADA, cause }]
+        );
+        assert!(of_people(&other).is_empty(), "no other account is asked");
     }
 }
 

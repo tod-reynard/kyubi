@@ -26,8 +26,8 @@ use kyubi_settings::store::AccountInfo;
 use tokio::sync::oneshot;
 
 use super::super::privacy::actions::{
-    Check, CheckAll, Dismiss, Fix, OpenDashboard, Select, SetFilter, SeverityArg, ShowAccount,
-    ToggleAddresses, ToggleDismissed, WayArg,
+    Check, CheckAll, Dismiss, Fix, MarkHomeNetwork, OpenDashboard, Select, SetFilter, SeverityArg,
+    ShowAccount, ToggleAddress, ToggleAddresses, ToggleDismissed, WayArg,
 };
 use super::super::privacy::{PrivacySnap, account_number};
 use super::super::session_file::Dismissals;
@@ -287,6 +287,59 @@ fn opening_it_asks_no_homeserver(cx: &mut TestAppContext) {
     let shown = snap(&workspace, cx);
     assert_eq!((shown.severity, shown.account), ("high", None));
     assert_eq!(found(&workspace, cx), ["High name [1, 2]"]);
+}
+
+/// The hidden address says what it is, and a press on it or `v` shows the
+/// one of that account alone, and hides it again.
+#[gpui::test]
+fn a_press_on_the_dots_shows_that_address(cx: &mut TestAppContext) {
+    let (workspace, logs, cx) = window(cx, links(2, false));
+    act(cx, ToggleAddress { account: Some(2) });
+    assert_eq!(
+        status(&workspace, cx),
+        "Refused: no address of this account is known"
+    );
+    for (account, log) in [(1, &logs[0]), (2, &logs[1])] {
+        act(
+            cx,
+            Check {
+                account: Some(account),
+            },
+        );
+        answer(log, nothing(), cx);
+    }
+    let shown = |cx: &mut VisualTestContext| {
+        let accounts = snap(&workspace, cx).accounts;
+        accounts.iter().map(|a| a.shows_address).collect::<Vec<_>>()
+    };
+    let panel = workspace.read_with(cx, |ws, _| ws.layout.focused_panel().raw());
+    let press = |cx: &mut VisualTestContext| {
+        // The name of an element's selector lives as long as the program.
+        let id = format!("kyubi.panel.privacy_dashboard.{panel}.address.2");
+        let dots = cx.debug_bounds(String::leak(id)).expect("it is drawn");
+        cx.simulate_click(dots.center(), Modifiers::none());
+        cx.run_until_parked();
+    };
+    let tree = |cx: &mut VisualTestContext| {
+        let tree = cx.update(|window, _| window.debug_a11y_tree_json());
+        tree.expect("a tree")
+    };
+    assert!(tree(cx).contains("Show the IP address"));
+    press(cx);
+    assert_eq!(shown(cx), [false, true]);
+    assert!(tree(cx).contains("Hide the IP address"));
+    assert!(
+        !snap(&workspace, cx).shows_addresses,
+        "not of every account"
+    );
+    cx.simulate_keystrokes("v");
+    cx.run_until_parked();
+    assert_eq!(shown(cx), [false, false]);
+    cx.simulate_keystrokes("shift-v");
+    cx.run_until_parked();
+    assert_eq!(shown(cx), [true, true]);
+    press(cx);
+    assert_eq!(shown(cx), [true, false]);
 }
 
 /// What one account shares with another profile shows less while it is
@@ -818,6 +871,191 @@ fn a_room_that_was_joined_is_compared(cx: &mut TestAppContext) {
     assert_eq!(rooms(changed(room)), 1);
 }
 
+/// An address of a public service, whose network sells no VPN or hosting.
+const ELSEWHERE: &str = "9.9.9.9";
+/// One whose network does.
+const HOSTED: &str = "8.8.8.8";
+
+/// What a homeserver answers that saw the account at `address`.
+fn seen_at(address: &str) -> Checked {
+    Checked {
+        devices: Some(vec![OwnDevice {
+            seen: Some(NOON),
+            address: Some(address.to_owned()),
+            ..device(1)
+        }]),
+        ..nothing()
+    }
+}
+
+/// Checks the first account, whose homeserver saw it at `address`.
+fn check_at(log: &Log, address: &str, cx: &mut VisualTestContext) {
+    act(cx, Check { account: Some(1) });
+    answer(log, seen_at(address), cx);
+}
+
+fn network(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<&'static str> {
+    snap(workspace, cx).accounts[0].network
+}
+
+/// The user marks the network an account was seen from as their home: that
+/// is a High finding, whose dismissal ends with the sighting, and which goes
+/// with the mark (D982).
+#[gpui::test]
+fn a_home_network_is_a_finding(cx: &mut TestAppContext) {
+    let (workspace, logs, cx) = window(cx, links(1, false));
+    let log = &logs[0];
+    act(
+        cx,
+        MarkHomeNetwork {
+            account: Some(1),
+            home: None,
+        },
+    );
+    assert_eq!(status(&workspace, cx), "Refused: check the account first");
+    check_at(log, "192.168.0.7", cx);
+    assert_eq!(network(&workspace, cx), Some("Not a public address"));
+    act(
+        cx,
+        MarkHomeNetwork {
+            account: Some(1),
+            home: None,
+        },
+    );
+    assert!(status(&workspace, cx).starts_with("Refused: it is not known"));
+
+    check_at(log, ELSEWHERE, cx);
+    let word = Some("No known VPN or hosting network");
+    assert_eq!(network(&workspace, cx), word);
+    assert!(found(&workspace, cx).is_empty(), "no VPN is expected");
+    act(
+        cx,
+        Select {
+            account: Some(1),
+            finding: None,
+        },
+    );
+    let mark = |home| MarkHomeNetwork {
+        account: Some(1),
+        home,
+    };
+    act(cx, mark(Some(false)));
+    assert!(status(&workspace, cx).starts_with("Refused: the network is not"));
+    cx.simulate_keystrokes("h");
+    cx.run_until_parked();
+    assert_eq!(network(&workspace, cx), Some("Home network"));
+    act(cx, mark(Some(true)));
+    assert!(status(&workspace, cx).starts_with("Refused: the network is marked"));
+    assert_eq!(found(&workspace, cx), ["High home_network [1]"]);
+    let ways = snap(&workspace, cx).findings[0].ways.clone();
+    assert!(ways.contains(&"Not my home network"));
+
+    pick(&workspace, cx, "home_network");
+    act(cx, Dismiss::default());
+    assert_eq!(found(&workspace, cx), [""; 0]);
+    // An answer without a list of devices does not say where it was seen.
+    act(cx, Check { account: Some(1) });
+    let silent = Checked {
+        devices: None,
+        ..nothing()
+    };
+    answer(log, silent, cx);
+    assert_eq!(snap(&workspace, cx).dismissed, 1);
+    check_at(log, ELSEWHERE, cx);
+    assert_eq!(snap(&workspace, cx).dismissed, 1, "it is the same sighting");
+    check_at(log, HOSTED, cx);
+    assert_eq!(network(&workspace, cx), Some("Hosting network"));
+    assert_eq!(found(&workspace, cx), [""; 0]);
+    check_at(log, ELSEWHERE, cx);
+    assert_eq!(found(&workspace, cx), ["High home_network [1]"]);
+
+    let number = number(&workspace, cx, "home_network");
+    act(
+        cx,
+        Fix {
+            finding: Some(number),
+            way: Some(WayArg::HomeNetwork),
+        },
+    );
+    assert_eq!(found(&workspace, cx), [""; 0]);
+    assert_eq!(network(&workspace, cx), word);
+}
+
+/// With `privacy.expect_vpn` a network that is no known VPN is the finding,
+/// but for an account over Tor.
+#[gpui::test]
+fn an_expected_vpn_is_missed(cx: &mut TestAppContext) {
+    let config = Config::new(&[("default", r#"{ "privacy.expect_vpn": true }"#)]);
+    let settings = config.load();
+    cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
+    let (workspace, logs, cx) = window(cx, links(1, false));
+    let acct = workspace.read_with(cx, |ws, _| ws.accounts[0].acct.to_string());
+    cx.update(|_, cx| {
+        gpui::BorrowAppContext::update_global::<SettingsGlobal, _>(cx, |g, _| {
+            let info = AccountInfo {
+                profile: "default".to_owned(),
+                network: NetworkPolicy::Direct,
+            };
+            g.0.set_account(&acct, info);
+        });
+    });
+    check_at(&logs[0], ELSEWHERE, cx);
+    assert_eq!(found(&workspace, cx), ["High home_network [1]"]);
+    let ways = snap(&workspace, cx).findings[0].ways.clone();
+    assert!(ways.contains(&"It is my home network") && ways.contains(&"Open the setting"));
+    check_at(&logs[0], HOSTED, cx);
+    assert_eq!(found(&workspace, cx), [""; 0]);
+
+    check_at(&logs[0], ELSEWHERE, cx);
+    workspace.update(cx, |ws, cx| {
+        ws.accounts[0].policy = NetworkPolicy::Tor;
+        ws.privacy_changed(cx);
+    });
+    settle(cx);
+    // The homeserver still has the address from before the move.
+    assert_eq!(found(&workspace, cx), ["High home_network [1]"]);
+    let tree = tree(cx);
+    assert!(tree.contains("hosting network, before its connection changed"));
+    assert!(!tree.contains("Tor exit"));
+    check_at(&logs[0], ELSEWHERE, cx);
+    assert!(found(&workspace, cx).is_empty(), "it fails closed there");
+    assert!(self::tree(cx).contains("Tor exit: No known VPN or hosting network"));
+}
+
+/// What a screen reader is given of the window.
+fn tree(cx: &mut VisualTestContext) -> String {
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json());
+    tree.expect("a tree")
+}
+
+/// The country and the network's owner are drawn while the address is shown,
+/// and are in nothing a screen reader or a snapshot is given; the word for
+/// the network is.
+#[gpui::test]
+fn where_an_address_is_from_is_in_no_label(cx: &mut TestAppContext) {
+    let (workspace, logs, cx) = window(cx, links(1, false));
+    check_at(&logs[0], HOSTED, cx);
+    // Neither is drawn before the address is, nor once it is hidden again.
+    let panel = workspace.read_with(cx, |ws, _| ws.layout.focused_panel().raw());
+    let place: &str = format!("kyubi.panel.privacy_dashboard.{panel}.place.1").leak();
+    assert!(cx.debug_bounds(place).is_none());
+    act(cx, ToggleAddress { account: Some(1) });
+    act(cx, ToggleAddress { account: Some(1) });
+    assert!(cx.debug_bounds(place).is_none());
+    act(cx, ToggleAddress { account: Some(1) });
+    assert!(cx.debug_bounds(place).is_some());
+    let origin = workspace.read_with(cx, |ws, _| ws.privacy.known(0)?.origin.clone());
+    let origin = origin.expect("it was looked up");
+    let country = origin.country().expect("it has a country");
+    let owner = origin.name.expect("the network has a name");
+    let shown = format!("{:?}", snap(&workspace, cx));
+    let tree = tree(cx);
+    assert!(tree.contains("Hosting network"));
+    for text in [tree, shown] {
+        assert!(!text.contains(&country) && !text.contains(&owner) && !text.contains("15169"));
+    }
+}
+
 /// What is drawn of a device, an address or a bound address is in nothing a
 /// screen reader is given, while the user has the addresses shown.
 #[gpui::test]
@@ -848,7 +1086,7 @@ fn what_is_drawn_is_in_no_label(cx: &mut TestAppContext) {
     // The contract is judged by the same tree (`contract_tests.rs`).
     let tree = cx.update(|window, _| window.debug_a11y_tree_json());
     let tree = tree.expect("a tree");
-    assert!(tree.contains("Address shown"), "the dashboard is in it");
+    assert!(tree.contains("IP address shown"), "the dashboard is in it");
     for secret in [ADDRESS, "Laptop", "kit@example"] {
         assert!(!tree.contains(secret), "{secret}");
     }

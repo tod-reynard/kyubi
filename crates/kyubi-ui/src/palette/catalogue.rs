@@ -85,7 +85,9 @@ const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
 const IN_MANAGE: &str = "Manage";
 /// Where a room the account is not in is shown or selected.
-const NOT_JOINED: &str = "Invitation || Navigator";
+const NOT_JOINED: &str = "Invitation || Navigator || Invites";
+/// Where a room the account was put out of is shown or selected (D438).
+const WAS_PUT_OUT: &str = "Timeline || ThreadPanel || Notifications";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
 const IN_DEVICES: &str = "AccountManager && devices";
@@ -333,13 +335,13 @@ pub(crate) const ROWS: &[Row] = &[
         INBOX,
         IN_INBOX,
         "notifications::WriteSelected",
-        "Open the selected room and write in it",
+        "Open the selected message or room and write there",
     ),
     one(
         INBOX,
         IN_INBOX,
         "notifications::PreviewSelected",
-        "Show the selected room and stay in the inbox",
+        "Show the selected message or room and stay in the inbox",
     ),
     each(
         INBOX,
@@ -365,6 +367,19 @@ pub(crate) const ROWS: &[Row] = &[
         "notifications::ToggleRead",
         "Show or hide the messages already read",
     ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::ShowMore",
+        "Show all messages of the selected room, or fewer",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::LookFurther",
+        "Look for older unread messages of the selected room",
+    ),
+    each(GO, ANYWHERE, "notifications::SetTab", inbox_tabs),
     each(INBOX, IN_INBOX, "notifications::SetFilter", inbox_filters),
     found_by(
         GO,
@@ -395,8 +410,20 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         PRIVACY,
         IN_PRIVACY,
+        "privacy::ToggleAddress",
+        "Show or hide the selected account's IP address",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
         "privacy::ToggleAddresses",
-        "Show or hide the addresses",
+        "Show or hide the addresses of every account",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::MarkHomeNetwork",
+        "Mark the selected account's network as my home network, or take the mark off",
     ),
     one(
         PRIVACY,
@@ -653,6 +680,20 @@ pub(crate) const ROWS: &[Row] = &[
         "Go to your newest file that gives something away",
         "metadata exif location own privacy",
     ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "media::CheckOlderPhotos",
+        "Download and check your older photos for what they give away",
+        "metadata exif location own privacy pictures scan",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "media::StopCheckingPhotos",
+        "Stop checking your older photos",
+        "metadata exif cancel download pictures scan",
+    ),
     one(
         MESSAGE,
         IN_MESSAGES,
@@ -769,6 +810,13 @@ pub(crate) const ROWS: &[Row] = &[
         "room::AcceptInvitation",
         "Accept the invitation",
         "join room",
+    ),
+    found_by(
+        ROOM,
+        WAS_PUT_OUT,
+        "room::JoinAgain",
+        "Join the room again",
+        "rejoin removed kicked",
     ),
     found_by(
         ROOM,
@@ -1869,14 +1917,24 @@ fn split_from_inbox(_: &Offer) -> Vec<Filled> {
     .collect()
 }
 
+fn inbox_tabs(_: &Offer) -> Vec<Filled> {
+    use crate::notify::actions::{SetTab, TabArg};
+    [
+        (TabArg::Notifications, "Show the inbox's notifications"),
+        (TabArg::Invites, "Show the invitations in the inbox"),
+    ]
+    .into_iter()
+    .map(|(tab, title)| filled(SetTab { tab }, title))
+    .collect()
+}
+
 fn inbox_filters(_: &Offer) -> Vec<Filled> {
     use crate::notify::actions::{FilterArg, SetFilter};
     [
-        (FilterArg::All, "List everything in the inbox"),
+        (FilterArg::All, "List every message in the inbox"),
         (FilterArg::Mentions, "List only mentions in the inbox"),
         (FilterArg::Direct, "List only direct messages in the inbox"),
         (FilterArg::Threads, "List only thread replies in the inbox"),
-        (FilterArg::Invites, "List only invitations in the inbox"),
     ]
     .into_iter()
     .map(|(filter, title)| filled(SetFilter { filter }, title))

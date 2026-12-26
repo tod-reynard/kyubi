@@ -17,7 +17,9 @@ use kyubi_core::exposure::{CheckOwn, OWN_FETCH_BYTES, TraceKind};
 use kyubi_matrix::account::actor::{AccountEvent, Busy};
 use kyubi_matrix::account::avatars::AuthenticatedMedia;
 use kyubi_matrix::account::downloads::{Downloads, FileKey, SentFile};
-use kyubi_matrix::account::file_facts::{FileAnswer, FileFacts, FileLooks, FileWant};
+use kyubi_matrix::account::file_facts::{
+    FileAnswer, FileFacts, FileLooks, FileWant, OlderPhotos, OlderPhotosAsk,
+};
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::storage::AcctId;
@@ -54,7 +56,20 @@ struct Settings {
     autoload: Value,
 }
 
+/// A second room of the account, once it was joined.
+fn other() -> &'static RoomId {
+    room_id!("!other:example.org")
+}
+
+/// A room's ID without its marks, for the event IDs of a test.
+fn local(room: &RoomId) -> &str {
+    let room = room.as_str().trim_start_matches('!');
+    room.split(':').next().expect("it has a first part")
+}
+
 struct Account {
+    /// Whether the account may delete others' messages.
+    moderator: bool,
     server: Server,
     client: Client,
     keys: Keys,
@@ -82,29 +97,8 @@ impl Account {
         client
             .set_media_fetcher(Arc::new(AuthenticatedMedia::default()))
             .await;
-        let own = client.user_id().expect("it is signed in").to_string();
-        let level = if moderator { 50 } else { 0 };
-        let levels = json!({
-            "type": "m.room.power_levels",
-            "event_id": "$levels:example.org",
-            "sender": "@admin:example.org",
-            "origin_server_ts": 1,
-            "state_key": "",
-            "content": { "redact": 50, "users": { "@admin:example.org": 100, own: level } },
-        });
-        // Without its first event a room has no power levels to the SDK.
-        let create = json!({
-            "type": "m.room.create",
-            "event_id": "$create:example.org",
-            "sender": "@admin:example.org",
-            "origin_server_ts": 0,
-            "state_key": "",
-            "content": { "room_version": "11" },
-        });
-        let state =
-            [create, levels].map(|event| Raw::new(&event).expect("it serialises").cast_unchecked());
-        let room = JoinedRoomBuilder::new(joined()).add_state_bulk(state);
-        server.sync_room(&client, room).await;
+        let room = with_levels(joined(), &client, moderator);
+        sync(&server, &client, room).await;
         let (route, mut asked) = RoomSettingsLookups::channel();
         let served = Arc::clone(&settings);
         tokio::spawn(async move {
@@ -149,6 +143,7 @@ impl Account {
         )
         .waiting(wait_ms);
         Self {
+            moderator,
             server,
             client,
             keys,
@@ -196,15 +191,110 @@ impl Account {
         self.looks.look(vec![FileWant { file, room, asked }]);
     }
 
+    /// The next answer. A count of the older photos may still come before
+    /// it, also after a stop.
     #[expect(clippy::panic, reason = "a test helper that fails the test")]
     async fn answer(&mut self) -> FileAnswer {
-        let event = tokio::time::timeout(Duration::from_secs(20), self.events.recv())
-            .await
-            .expect("an answer comes in time")
-            .expect("the looks go on");
-        match event {
-            AccountEvent::FileFacts { answer, .. } => answer,
-            other => panic!("not an answer: {other:?}"),
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(20), self.events.recv())
+                .await
+                .expect("an answer comes in time")
+                .expect("the looks go on");
+            match event {
+                AccountEvent::FileFacts { answer, .. } => return answer,
+                AccountEvent::OlderPhotos(_) => {}
+                other => panic!("not an answer: {other:?}"),
+            }
+        }
+    }
+
+    /// Has the event cache keep a message for each of `pictures`, the newest
+    /// last: whether the account sent it, the file's name on the server, and
+    /// the size it declares.
+    async fn posted(&self, pictures: &[(bool, &str, u64)]) {
+        self.posted_in(joined(), pictures).await;
+    }
+
+    /// The same in `room`, which the account joins with it.
+    async fn posted_in(&self, room: &RoomId, pictures: &[(bool, &str, u64)]) {
+        self.client.event_cache().expect("the cache is there");
+        let own = self.client.user_id().expect("it is signed in");
+        let name = local(room);
+        let mut room = with_levels(room, &self.client, self.moderator);
+        for (at, (mine, id, bytes)) in pictures.iter().enumerate() {
+            let event = json!({
+                "type": "m.room.message",
+                "event_id": format!("${id}-{name}:example.org"),
+                "sender": if *mine { own.as_str() } else { "@fox:example.org" },
+                "origin_server_ts": 10 + at,
+                "content": {
+                    "msgtype": "m.image",
+                    "body": "photo.jpg",
+                    "url": format!("mxc://example.org/{id}"),
+                    "info": { "size": bytes, "mimetype": "image/jpeg" },
+                },
+            });
+            let event = Raw::new(&event).expect("it serialises").cast_unchecked();
+            room = room.add_timeline_event(event);
+        }
+        sync(&self.server, &self.client, room).await;
+    }
+
+    /// Has the message of [`Self::posted_in`] with the picture `id` deleted.
+    async fn deleted_in(&self, room: &RoomId, id: &str) {
+        let own = self.client.user_id().expect("it is signed in");
+        let name = local(room);
+        let message = format!("${id}-{name}:example.org");
+        let redaction = json!({
+            "type": "m.room.redaction",
+            "event_id": format!("$no-{id}-{name}:example.org"),
+            "sender": own,
+            "origin_server_ts": 100,
+            "redacts": message,
+            "content": { "redacts": message },
+        });
+        let event = Raw::new(&redaction)
+            .expect("it serialises")
+            .cast_unchecked();
+        let room = JoinedRoomBuilder::new(room).add_timeline_event(event);
+        sync(&self.server, &self.client, room).await;
+    }
+
+    /// Waits until the homeserver was asked for `count` files.
+    async fn asked_for(&self, count: usize) {
+        for _ in 0..1000 {
+            if self.requests().await.len() == count {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(self.requests().await.len(), count);
+    }
+
+    /// Counts or checks the older pictures, and waits until no check runs.
+    /// Every report until then, and what was said of files meanwhile.
+    async fn older(&mut self, ask: OlderPhotosAsk) -> (Vec<OlderPhotos>, Vec<FileAnswer>) {
+        self.looks.older(ask);
+        self.until(|older| !older.running).await
+    }
+
+    async fn until(
+        &mut self,
+        done: impl Fn(OlderPhotos) -> bool,
+    ) -> (Vec<OlderPhotos>, Vec<FileAnswer>) {
+        let (mut reports, mut answers) = (Vec::new(), Vec::new());
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(20), self.events.recv());
+            match event.await.expect("a report comes").expect("it runs") {
+                AccountEvent::OlderPhotos(older) => {
+                    reports.push(older);
+                    if done(older) {
+                        return (reports, answers);
+                    }
+                }
+                AccountEvent::FileFacts { answer, .. } => answers.push(answer),
+                _ => {}
+            }
         }
     }
 
@@ -225,6 +315,40 @@ impl Account {
             .filter(|path| path.contains("/media/"))
             .collect()
     }
+}
+
+/// The first events of `room`, in which the account may delete others'
+/// messages or not.
+fn with_levels(room: &RoomId, client: &Client, moderator: bool) -> JoinedRoomBuilder {
+    let own = client.user_id().expect("it is signed in").to_string();
+    let level = if moderator { 50 } else { 0 };
+    let levels = json!({
+        "type": "m.room.power_levels",
+        "event_id": "$levels:example.org",
+        "sender": "@admin:example.org",
+        "origin_server_ts": 1,
+        "state_key": "",
+        "content": { "redact": 50, "users": { "@admin:example.org": 100, own: level } },
+    });
+    // Without its first event a room has no power levels to the SDK.
+    let create = json!({
+        "type": "m.room.create",
+        "event_id": "$create:example.org",
+        "sender": "@admin:example.org",
+        "origin_server_ts": 0,
+        "state_key": "",
+        "content": { "room_version": "11" },
+    });
+    let state =
+        [create, levels].map(|event| Raw::new(&event).expect("it serialises").cast_unchecked());
+    JoinedRoomBuilder::new(room).add_state_bulk(state)
+}
+
+/// Has the account hear of `room`. Unconstrained, or the mock that is dropped
+/// after it can spin for ever: it waits for its lock inside this poll, which
+/// tokio stops serving once the poll has used its budget up.
+async fn sync(server: &Server, client: &Client, room: JoinedRoomBuilder) {
+    tokio::task::unconstrained(server.sync_room(client, room)).await;
 }
 
 fn plain(id: &str) -> MediaSource {
@@ -582,12 +706,11 @@ async fn a_deleted_picture_is_not_downloaded() {
             let event = Raw::new(&event).expect("it serialises").cast_unchecked();
             JoinedRoomBuilder::new(joined()).add_timeline_event(event)
         };
-        account
-            .server
-            .sync_room(&account.client, synced(event))
-            .await;
+        sync(&account.server, &account.client, synced(event)).await;
         let mine = account.keys.file(photo("mine", true));
-        account.keys.holds(event_id!("$picture:example.org"), mine);
+        account
+            .keys
+            .holds(event_id!("$picture:example.org"), mine, 2);
         assert_eq!(
             account.ask(mine, false).await,
             FileAnswer::NotHere { waits: true }
@@ -601,10 +724,7 @@ async fn a_deleted_picture_is_not_downloaded() {
                 "redacts": "$picture:example.org",
                 "content": { "redacts": "$picture:example.org" },
             });
-            account
-                .server
-                .sync_room(&account.client, synced(redaction))
-                .await;
+            sync(&account.server, &account.client, synced(redaction)).await;
         }
         let answer = account.answer().await;
         assert_eq!(matches!(answer, FileAnswer::Facts(_)), !deleted);
@@ -677,4 +797,279 @@ async fn settings_that_cannot_be_read_download_and_mark_nothing() {
     assert_eq!(account.ask(theirs, false).await, FileAnswer::NotLooked);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(account.requests().await, Vec::<String>::new());
+}
+
+const fn counted(missing: usize) -> OlderPhotos {
+    OlderPhotos {
+        missing: Some(missing),
+        left: 0,
+        running: false,
+    }
+}
+
+/// The check the user starts downloads their own older pictures, where a
+/// drawn message would not (`downloaded`, media on a click), the newest
+/// first and each once; it reads what is here, and leaves out other
+/// people's, too large ones and those without a size. Counting downloads
+/// nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_downloads_the_older_pictures_that_are_missing() {
+    let mut account = Account::new("downloaded", false, false, at_once).await;
+    account.set(|now| now.autoload = json!("never"));
+    account.has("here", PHOTO).await;
+    for id in ["old", "new", "theirs", "large"] {
+        account.serves(id, ok()).await;
+    }
+    account
+        .posted(&[
+            (true, "old", 100_000),
+            (true, "here", 100_000),
+            (false, "theirs", 100_000),
+            (true, "large", OWN_FETCH_BYTES + 1),
+            (true, "new", 100_000),
+        ])
+        .await;
+    let (reports, _) = account.older(OlderPhotosAsk::Count).await;
+    assert_eq!(reports, [counted(2)]);
+    assert_eq!(account.requests().await, Vec::<String>::new());
+
+    let (reports, answers) = account.older(OlderPhotosAsk::Check).await;
+    let left: Vec<_> = reports.iter().map(|older| older.left).collect();
+    assert_eq!(left, [0, 2, 1, 0, 0]);
+    let read = answers.iter().filter(|a| matches!(a, FileAnswer::Facts(_)));
+    assert_eq!((read.count(), answers.len()), (3, 3));
+    let asked = account.requests().await;
+    assert!(asked.len() == 2 && asked[0].ends_with("/new") && asked[1].ends_with("/old"));
+    assert_eq!(reports.last(), Some(&counted(0)), "it counts at the end");
+    let running = &reports[..reports.len() - 1];
+    assert!(running.iter().all(|older| older.missing.is_none()));
+
+    let (reports, answers) = account.older(OlderPhotosAsk::Check).await;
+    assert!(reports.iter().all(|older| older.left == 0) && answers.is_empty());
+    assert_eq!(account.requests().await.len(), 2);
+}
+
+/// A room whose setting is `never`, or cannot be read, has nothing
+/// downloaded, also when the user starts a check.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_leaves_out_the_rooms_that_say_never() {
+    for check_own in ["never", "often"] {
+        let mut account = Account::new(check_own, false, false, at_once).await;
+        account.serves("mine", ok()).await;
+        account.posted(&[(true, "mine", 100_000)]).await;
+        let (reports, _) = account.older(OlderPhotosAsk::Check).await;
+        assert_eq!(reports.last(), Some(&counted(0)));
+        assert_eq!(account.requests().await, Vec::<String>::new());
+    }
+}
+
+/// A stop starts no further download, also where a drawn message would, and
+/// a second press while a check runs starts no second one. A picture posted
+/// meanwhile is not covered.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_ends_when_the_user_stops_it() {
+    let mut account = Account::new("fetch", false, false, soon).await;
+    for id in ["one", "two", "three", "late"] {
+        account.serves(id, ok()).await;
+    }
+    let posted = ["three", "two", "one"].map(|id| (true, id, 100_000));
+    account.posted(&posted).await;
+    account.looks.older(OlderPhotosAsk::Check);
+    account.until(|older| older.left == 3).await;
+    account.looks.older(OlderPhotosAsk::Check);
+    account.posted(&[(true, "late", 100_000)]).await;
+    account.until(|older| older.left == 2).await;
+    assert_eq!(account.requests().await.len(), 1);
+    let (reports, _) = account.older(OlderPhotosAsk::Stop).await;
+    // The three that are left: the late one as well.
+    assert_eq!(reports.last(), Some(&counted(3)));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(account.requests().await.len(), 1);
+}
+
+/// A download that failed is tried again by the next check alone: not by the
+/// one it failed in, and not when its message is drawn, also after a check
+/// that was stopped before it came to it. One that is too large never is.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_another_check_tries_a_failed_picture_again() {
+    let mut account = Account::new("fetch", false, false, soon).await;
+    account.serves("mine", ResponseTemplate::new(404)).await;
+    let large = vec![0; usize::try_from(OWN_FETCH_BYTES).expect("it fits") + 1];
+    let large = ResponseTemplate::new(200).set_body_raw(large, "image/jpeg");
+    account.serves("large", large).await;
+    let pictures = [(true, "mine", 100_000), (true, "large", 100_000)];
+    account.posted(&pictures).await;
+    let (reports, _) = account.older(OlderPhotosAsk::Check).await;
+    assert_eq!(reports.last(), Some(&counted(1)));
+    assert_eq!(account.requests().await.len(), 2);
+
+    account.looks.older(OlderPhotosAsk::Check);
+    account.until(|older| older.left == 1).await;
+    let (reports, _) = account.older(OlderPhotosAsk::Stop).await;
+    assert_eq!(reports.last(), Some(&counted(1)));
+    let mine = account.keys.file(photo("mine", true));
+    assert_eq!(
+        account.ask(mine, false).await,
+        FileAnswer::NotHere { waits: false }
+    );
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(account.requests().await.len(), 2);
+
+    account.older(OlderPhotosAsk::Check).await;
+    let asked = account.requests().await;
+    assert!(asked.len() == 3 && asked[2].ends_with("/mine"));
+}
+
+/// Both lists together download one picture at a time, and one that is in
+/// both once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_and_a_drawn_message_share_one_download_at_a_time() {
+    let mut account = Account::new("fetch", false, false, at_once).await;
+    let slow = || ok().set_delay(Duration::from_millis(600));
+    account.serves("drawn", slow()).await;
+    account.serves("old", slow()).await;
+    let pictures = [(true, "old", 100_000), (true, "drawn", 100_000)];
+    account.posted(&pictures).await;
+    let began = std::time::Instant::now();
+    let drawn = account.keys.file(photo("drawn", true));
+    account.look(drawn, false);
+    account.older(OlderPhotosAsk::Check).await;
+    assert_eq!(account.requests().await.len(), 2);
+    assert!(began.elapsed() >= Duration::from_millis(1200));
+}
+
+/// A picture that waits in a check's list is judged anew when its turn
+/// comes: not downloaded where the setting became `never` or its message
+/// was deleted meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_goes_by_the_rules_at_a_pictures_turn() {
+    for deleted in [false, true] {
+        let mut account = Account::new("downloaded", false, false, soon).await;
+        account.serves("mine", ok()).await;
+        account.posted(&[(true, "mine", 100_000)]).await;
+        account.looks.older(OlderPhotosAsk::Check);
+        account.until(|older| older.left == 1).await;
+        if deleted {
+            account.deleted_in(joined(), "mine").await;
+        } else {
+            account.set(|now| now.check_own = json!("never"));
+        }
+        let (reports, _) = account.until(|older| !older.running).await;
+        assert_eq!(reports.last(), Some(&counted(0)));
+        assert_eq!(account.requests().await, Vec::<String>::new());
+    }
+}
+
+/// A picture sent to two rooms is downloaded once, for whichever still has
+/// it, and not when it was deleted in both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_deleted_in_one_room_counts_for_the_other() {
+    for (deleted, downloads) in [
+        (vec![], 1),
+        (vec![joined()], 1),
+        (vec![other()], 1),
+        (vec![joined(), other()], 0),
+    ] {
+        let mut account = Account::new("downloaded", false, false, soon).await;
+        account.serves("mine", ok()).await;
+        for room in [joined(), other()] {
+            account.posted_in(room, &[(true, "mine", 100_000)]).await;
+        }
+        account.looks.older(OlderPhotosAsk::Check);
+        account.until(|older| older.left == 1).await;
+        for room in deleted {
+            account.deleted_in(room, "mine").await;
+        }
+        let (_, answers) = account.until(|older| !older.running).await;
+        assert_eq!(answers.len(), 2, "each room is told");
+        assert_eq!(account.requests().await.len(), downloads);
+    }
+}
+
+/// Drawn in a room where its message was deleted, a picture is not
+/// downloaded, although another room still has it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_deleted_where_it_is_drawn_is_not_downloaded() {
+    let mut account = Account::new("fetch", false, false, soon).await;
+    account.serves("mine", ok()).await;
+    for room in [joined(), other()] {
+        account.posted_in(room, &[(true, "mine", 100_000)]).await;
+    }
+    account.older(OlderPhotosAsk::Count).await;
+    let mine = account.keys.file(photo("mine", true));
+    assert_eq!(
+        account.ask(mine, false).await,
+        FileAnswer::NotHere { waits: true }
+    );
+    account.deleted_in(joined(), "mine").await;
+    account.answer().await;
+    assert_eq!(account.requests().await, Vec::<String>::new());
+}
+
+/// Stopped while a download runs, a check keeps that one and starts no
+/// other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_lets_the_download_that_runs_end() {
+    let mut account = Account::new("downloaded", false, false, at_once).await;
+    let slow = ok().set_delay(Duration::from_millis(600));
+    for id in ["one", "two"] {
+        account.serves(id, slow.clone()).await;
+    }
+    let pictures = [(true, "one", 100_000), (true, "two", 100_000)];
+    account.posted(&pictures).await;
+    account.looks.older(OlderPhotosAsk::Check);
+    account.asked_for(1).await;
+    let (reports, answers) = account.older(OlderPhotosAsk::Stop).await;
+    assert_eq!(reports.last(), Some(&counted(1)));
+    assert!(matches!(answers[..], [FileAnswer::Facts(_)]));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(account.requests().await.len(), 1);
+}
+
+/// A message drawn while a check waits for its picture is told that it will
+/// come. After a stop the room's own setting decides alone: with
+/// `downloaded` it does not come, with `fetch` it does.
+#[tokio::test(flavor = "multi_thread")]
+async fn after_a_stop_the_rooms_setting_decides_for_a_drawn_message() {
+    for check_own in ["downloaded", "fetch"] {
+        let mut account = Account::new(check_own, false, false, soon).await;
+        account.serves("mine", ok()).await;
+        account.posted(&[(true, "mine", 100_000)]).await;
+        account.looks.older(OlderPhotosAsk::Check);
+        account.until(|older| older.left == 1).await;
+        let mine = account.keys.file(photo("mine", true));
+        assert_eq!(
+            account.ask(mine, false).await,
+            FileAnswer::NotHere { waits: true }
+        );
+        let (_, answers) = account.older(OlderPhotosAsk::Stop).await;
+        let waits = check_own == "fetch";
+        assert_eq!(answers, [FileAnswer::NotHere { waits }]);
+        if waits {
+            facts(account.answer().await);
+        } else {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+        assert_eq!(account.requests().await.len(), usize::from(waits));
+    }
+}
+
+/// A check that waits for the download of a drawn message ends as soon as
+/// the user stops it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_does_not_wait_for_a_drawn_messages_download() {
+    let mut account = Account::new("fetch", false, false, at_once).await;
+    let slow = ok().set_delay(Duration::from_secs(5));
+    account.serves("drawn", slow).await;
+    account.serves("old", ok()).await;
+    let drawn = account.keys.file(photo("drawn", true));
+    account.look(drawn, false);
+    account.asked_for(1).await;
+    account.posted(&[(true, "old", 100_000)]).await;
+    account.looks.older(OlderPhotosAsk::Check);
+    account.until(|older| older.left == 1).await;
+    let began = std::time::Instant::now();
+    account.older(OlderPhotosAsk::Stop).await;
+    assert!(began.elapsed() < Duration::from_secs(3));
+    assert_eq!(account.requests().await.len(), 1);
 }

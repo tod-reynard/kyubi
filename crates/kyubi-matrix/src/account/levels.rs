@@ -186,7 +186,7 @@ impl Levels {
 }
 
 /// The room a condition is about, if it is `room_id` alone.
-fn only_room(conditions: &[PushCondition]) -> Option<OwnedRoomId> {
+pub(super) fn only_room(conditions: &[PushCondition]) -> Option<OwnedRoomId> {
     match conditions {
         [PushCondition::EventMatch(data)] if data.key == "room_id" => {
             OwnedRoomId::try_from(data.pattern.as_str()).ok()
@@ -226,7 +226,7 @@ fn room_modes(rules: &Ruleset) -> HashMap<OwnedRoomId, RoomMode> {
 /// The account's rules as a level asks them: without those for one room
 /// alone, and with the default rules for ordinary messages on and notifying,
 /// whatever another client made of them.
-fn without_modes(mut rules: Ruleset) -> Ruleset {
+pub(super) fn without_modes(mut rules: Ruleset) -> Ruleset {
     rules.room.clear();
     rules
         .override_
@@ -326,6 +326,10 @@ struct State {
     memo: SettingsMemo,
     /// What was told last; `None` before the first report.
     told: Option<BTreeMap<OwnedRoomId, RoomLevel>>,
+    /// What was told last of whether the account's own level mutes it;
+    /// `None` before the first report, since the UI may still know the last
+    /// session's.
+    told_muted: Option<bool>,
 }
 
 /// What may have changed since the last report.
@@ -368,6 +372,13 @@ impl Reporter {
         let (Some(answer), Some(asked)) = (&state.answer, &state.asked) else {
             return !self.events.is_closed();
         };
+        if state.told_muted != Some(answer.muted) {
+            state.told_muted = Some(answer.muted);
+            let muted = AccountEvent::AccountMuted(answer.muted);
+            if self.events.send(muted).is_err() {
+                return false;
+            }
+        }
         let levels: BTreeMap<OwnedRoomId, RoomLevel> = asked
             .rooms()
             .zip(&answer.rooms)
@@ -389,7 +400,7 @@ impl Reporter {
             .map(|(room, level)| (self.keys.room(room), *level))
             .collect();
         state.told = Some(levels);
-        tracing::info!(name: log_events::ACCOUNT_LEVELS_REPORTED, rooms = told.len());
+        tracing::debug!(name: log_events::ACCOUNT_LEVELS_REPORTED, rooms = told.len());
         self.events.send(AccountEvent::Levels(told)).is_ok()
     }
 }
@@ -437,6 +448,7 @@ impl LevelWatch {
                 asked: None,
                 memo: SettingsMemo::unasked(),
                 told: None,
+                told_muted: None,
             }),
         });
         let watching = Arc::clone(&reporter);
@@ -604,10 +616,20 @@ mod tests {
         )
     }
 
+    /// What the watch says next of whether the account itself is muted;
+    /// `None` if that is something else or nothing.
+    async fn account_muted(rx: &mut mpsc::UnboundedReceiver<AccountEvent>) -> Option<bool> {
+        match tokio::time::timeout(Duration::from_secs(2), rx.recv()).await {
+            Ok(Some(AccountEvent::AccountMuted(muted))) => Some(muted),
+            _ => None,
+        }
+    }
+
     /// The watch of a client's levels reports them when it starts, after a
     /// change of the settings and before that is answered, and when a sync
     /// brings a room, a rule for one, a direct room or a space above one. It
-    /// says nothing where no level changed. The store here gives a room the
+    /// says nothing where no level changed, and whether the account itself is
+    /// muted only when that changes. The store here gives a room the
     /// level of `outer`, and "Mute" to one with a parent that counts.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_watch_reports_the_levels_as_they_change() {
@@ -663,6 +685,8 @@ mod tests {
         let at = |level, from| RoomLevel { level, from };
         let mentions = at(Level::Mentions, LevelFrom::Outer);
         let all = at(Level::All, LevelFrom::Outer);
+        // The UI may still know what a session before this one said.
+        assert_eq!(account_muted(&mut rx).await, Some(false));
         assert_eq!(
             told(&mut rx, &keys).await,
             Some(vec![(one.to_owned(), mentions)])
@@ -719,6 +743,7 @@ mod tests {
         // rule on the homeserver is spared (D504).
         *outer.lock().unwrap() = "mute";
         generation.send_modify(|at| *at += 1);
+        assert_eq!(account_muted(&mut rx).await, Some(true));
         let silent = vec![(one.to_owned(), muted), (two.to_owned(), muted)];
         assert_eq!(told(&mut rx, &keys).await, Some(silent));
         watch.stop().await;

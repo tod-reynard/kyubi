@@ -35,6 +35,9 @@ pub(super) struct Late {
     pub(super) event: OwnedEventId,
     /// The root of the thread it replies in, which it says in the clear.
     root: Option<OwnedEventId>,
+    /// Whether only the inbox hears of it: it waited before the session
+    /// started, or was notified of already without its text.
+    pub(super) quietly: bool,
 }
 
 /// The messages that wait, oldest first.
@@ -43,7 +46,7 @@ pub(super) struct LateKeys(VecDeque<Late>);
 
 impl LateKeys {
     /// Keeps a message until its key is here.
-    pub(super) fn hold(&mut self, room: &Room, event: &Raw<AnySyncTimelineEvent>) {
+    pub(super) fn hold(&mut self, room: &Room, event: &Raw<AnySyncTimelineEvent>, quietly: bool) {
         let Some(id) = id_of(event) else { return };
         if self.0.len() == MOST {
             self.0.pop_front();
@@ -52,6 +55,7 @@ impl LateKeys {
             room: room.clone(),
             event: id,
             root: thread_root(event),
+            quietly,
         });
     }
 
