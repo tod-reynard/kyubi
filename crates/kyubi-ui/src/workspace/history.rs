@@ -13,7 +13,7 @@ use gpui::{
     Context, IntoElement, MouseButton, MouseDownEvent, NavigationDirection, Styled as _, Window,
     canvas,
 };
-use kyubi_core::layout::{EditError, Layout, PanelId, Region};
+use kyubi_core::layout::{EditError, Layout, NodeId, OpenTarget, PanelId, Region};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::threads::ThreadCommand;
@@ -263,17 +263,49 @@ impl Workspace {
         self.edit(window, cx, |l| l.focus_group(group));
     }
 
-    /// `tab_group::ActivateTab`: brings forward the focused group's tab at
-    /// place `nth`, from 1. The core's `activate` refuses a place the group
-    /// does not have, 0 included (LT-2).
+    /// The tab group whose tabs the tab keys choose among: the focused one,
+    /// or from the navigator, which is alone in its dock (D94), the one its
+    /// rooms open in (D860).
+    pub(super) fn group_of_tabs(&self) -> NodeId {
+        let panel = self.layout.focused_panel();
+        let target = (self.panel_kind(panel) == PanelKind::View(ViewKind::Navigator))
+            .then(|| self.layout.default_target(panel))
+            .flatten();
+        match target {
+            Some(OpenTarget::Group(group) | OpenTarget::RightOf(group)) => group,
+            None => self.layout.focus(),
+        }
+    }
+
+    /// `tab_group::NextTab` and `PrevTab`: brings forward the tab after or
+    /// before the active one of [`Self::group_of_tabs`], and focuses it.
+    pub(super) fn step_tab_in_view(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let group = self.group_of_tabs();
+        self.edit(window, cx, |l| {
+            l.activate_relative(group, forward)?;
+            l.focus_group(group)
+        });
+    }
+
+    /// `tab_group::ActivateTab`: brings forward the tab at place `nth`, from
+    /// 1, of [`Self::group_of_tabs`], and focuses it. The core's `activate`
+    /// refuses a place the group does not have, 0 included (LT-2).
     pub(super) fn activate_nth_tab(
         &mut self,
         nth: usize,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let group = self.layout.focus();
+        let group = self.group_of_tabs();
         let index = nth.checked_sub(1).unwrap_or(usize::MAX);
-        self.edit(window, cx, |l| l.activate(group, index));
+        self.edit(window, cx, |l| {
+            l.activate(group, index)?;
+            l.focus_group(group)
+        });
     }
 }

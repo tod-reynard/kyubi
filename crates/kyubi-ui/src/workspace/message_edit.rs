@@ -826,7 +826,7 @@ impl Workspace {
             done,
         });
         if model.handle.command(command).is_err() {
-            return self.refuse("Refused: the account has stopped", cx);
+            return self.refuse("Refused: the account is not connected", cx);
         }
         let mut number = None;
         if let Change::Edit { text, .. } = &change

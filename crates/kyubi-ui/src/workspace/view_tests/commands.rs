@@ -68,7 +68,7 @@ struct Asked {
 
 /// The rights of an account that may do anything below its own power of
 /// 100, in rooms where everyone has none.
-fn rights() -> Rights {
+pub(super) fn rights() -> Rights {
     Rights {
         own: Own {
             joined: true,
@@ -82,6 +82,13 @@ fn rights() -> Rights {
         },
         users_default: 0,
     }
+}
+
+/// What an ordinary member may do in the same room.
+pub(crate) fn ordinary() -> Rights {
+    let mut rights = rights();
+    rights.own.power = moderation::Power::Level(0);
+    rights
 }
 
 fn member(user: u64, id: &str, membership: members::Membership) -> Member {

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 71,
+  "protocol_version": 72,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2043,13 +2043,6 @@ expression: schema
                   "null"
                 ]
               },
-              "role": {
-                "description": "Their role in it, as a member's.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
               "profile": {
                 "description": "How far asking for the profile got: `no`, `running`,\n`answered`, `missing` or `failed`.",
                 "type": [
@@ -2120,22 +2113,43 @@ expression: schema
                   "null"
                 ]
               },
+              "names_through": {
+                "description": "`acct:<n>`: the account the names of devices came through, where\nthe panel's own has none (protocol 64).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "rooms": {
-                "description": "The rooms both are in.",
+                "description": "The rooms the person shares with the profile's accounts.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/PersonRoomSnapshot"
+                }
+              },
+              "spaces": {
+                "description": "The spaces (protocol 64).",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/PersonRoomSnapshot"
                 }
               },
               "rooms_asked": {
-                "description": "How far asking for those got, as `profile`.",
+                "description": "How far the panel's account got asking for those, as `profile`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rooms_note": {
+                "description": "What the panel says of asking for them through all accounts, or a\nlength marker (protocol 64).",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "selected": {
-                "description": "`room:<k>`: the selected one of them.",
+                "description": "`shared:<k>`: the selected one of them.",
                 "type": [
                   "string",
                   "null"
@@ -2177,7 +2191,8 @@ expression: schema
               "fields_open",
               "devices",
               "devices_followed",
-              "rooms"
+              "rooms",
+              "spaces"
             ]
           },
           {
@@ -4664,21 +4679,56 @@ expression: schema
         ]
       },
       "PersonRoomSnapshot": {
-        "description": "A room in a person view, which both are in (protocol 51).",
+        "description": "A room or a space in a person view, which the person and accounts of the\nprofile are in (protocol 51; the accounts and the role since 64).",
         "type": "object",
         "properties": {
           "ref": {
-            "description": "`room:<k>`.",
+            "description": "`shared:<k>`: `k` is what `person::OpenRoom` takes, and no account's\nkey for the room.",
             "type": "string"
           },
           "name": {
-            "description": "The room's name, or a length marker.",
+            "description": "Its name, or a length marker.",
             "type": "string"
+          },
+          "account": {
+            "description": "`acct:<n>`: the account it opens as.",
+            "type": "string"
+          },
+          "accounts": {
+            "description": "The accounts in it.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "nick": {
+            "description": "The person's name in it where that is another, or a length marker.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "description": "The person's role in it, as a member's.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "power": {
+            "description": "Their power level; none for a creator, or where it is not known.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           }
         },
         "required": [
           "ref",
-          "name"
+          "name",
+          "account",
+          "accounts"
         ]
       },
       "ThreadEntrySnapshot": {
@@ -5699,7 +5749,7 @@ expression: schema
             "type": "string"
           },
           "state": {
-            "description": "`shown`, `background`, `stopping` or `inactive`.",
+            "description": "`shown`, `background`, `stopping`, `inactive` or `waiting`: to be\nconnected once a profile it never runs together with has been gone\nfor a while.",
             "type": "string"
           },
           "accounts": {
@@ -5735,7 +5785,7 @@ expression: schema
         "type": "object",
         "properties": {
           "asking": {
-            "description": "What it asks for: `profile`, or the name of a new one (`new_label`)\nor of one there is (`label`), or where an account moves to\n(`move_to`, and `new_for` for the name of a new one).",
+            "description": "What it asks for: `profile`, or the name of a new one (`new_label`)\nor of one there is (`label`), or where an account moves to\n(`move_to`, and `new_for` for the name of a new one), or whether to\ndisconnect others for a profile (`disconnect`) or to leave out the\nrest of its wait (`connect_now`).",
             "type": "string"
           },
           "selected": {
@@ -6165,7 +6215,7 @@ expression: schema
             }
           },
           "hints": {
-            "description": "The labels hint mode shows, while it runs.",
+            "description": "The labels hint mode shows, while it runs, and the key badges on screen\nwhile a modifier is held (D861).",
             "type": "array",
             "items": {
               "$ref": "#/$defs/HintSnapshot"

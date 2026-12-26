@@ -359,6 +359,22 @@ impl VerificationUi {
             .map(|a| PanelKind::Verification(*a))
     }
 
+    /// Whether account `account` is verifying a device or a person.
+    pub(super) fn under_way(&self, account: usize) -> bool {
+        self.accounts.get(&account).is_some_and(|state| {
+            state.flows.iter().any(|flow| {
+                flow.step.as_ref().is_some_and(|step| {
+                    !matches!(
+                        step,
+                        VerificationStep::SasDone { .. }
+                            | VerificationStep::Done
+                            | VerificationStep::Cancelled { .. }
+                    )
+                })
+            })
+        })
+    }
+
     /// Commands in flight.
     pub(super) fn pending(&self) -> usize {
         self.pending
@@ -899,7 +915,7 @@ impl Workspace {
             FlowAction::Cancel => Command::CancelVerification { flow, done },
         };
         if model.handle.command(command).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -911,7 +927,7 @@ impl Workspace {
                 match outcome {
                     Ok(Ok(())) => {}
                     Ok(Err(e)) => this.command_failed(account, &format!("Refused: {e}")),
-                    Err(_) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_) => this.status = Some("Refused: the account is not connected".into()),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -966,7 +982,7 @@ impl Workspace {
             .command(Command::RequestMemberVerification { user, done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1003,7 +1019,7 @@ impl Workspace {
             .command(Command::RequestOwnVerification { done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1036,7 +1052,7 @@ impl Workspace {
                         this.notice = Some("Verification requested".into());
                     }
                     Ok(Err(e)) => this.command_failed(account, &format!("Request failed: {e}")),
-                    Err(_) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_) => this.status = Some("Refused: the account is not connected".into()),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -1071,7 +1087,7 @@ impl Workspace {
             .command(Command::EnableRecovery { done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1100,7 +1116,7 @@ impl Workspace {
         let why = match outcome {
             Ok(Ok(key)) => return self.recovery_key_came(account, key),
             Ok(Err(e)) => format!("{failed}: {e}"),
-            Err(_) => "Refused: the account has stopped".to_owned(),
+            Err(_) => "Refused: the account is not connected".to_owned(),
         };
         self.verification.accounts.entry(account).or_default().task = Some("setup_failed");
         self.command_failed(account, &why);
@@ -1260,7 +1276,7 @@ impl Workspace {
             .command(Command::Recover { key, done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1279,7 +1295,7 @@ impl Workspace {
                 } else {
                     let why = match outcome {
                         Ok(Err(e)) => e.to_string(),
-                        _ => "the account has stopped".to_owned(),
+                        _ => "the account is not connected".to_owned(),
                     };
                     this.command_failed(account, &format!("Recovery failed: {why}"));
                 }

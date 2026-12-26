@@ -406,7 +406,9 @@ impl Workspace {
             cx.notify();
             return;
         };
-        self.show_room(account, room, window, cx);
+        self.for_a_notification(|this| {
+            this.show_room(account, room, window, cx);
+        });
         self.data_revision += 1;
         cx.notify();
     }

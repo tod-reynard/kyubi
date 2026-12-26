@@ -86,6 +86,25 @@ pub mod actions {
         pub account: Option<usize>,
     }
 
+    /// Pause an account: end its connection until you connect it again.
+    /// Nothing is fetched or sent for it meanwhile, and nothing notifies.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = account)]
+    pub struct Pause {
+        /// The account, as in `account::Edit`.
+        #[serde(default)]
+        pub account: Option<usize>,
+    }
+
+    /// Connect an account that is paused.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = account)]
+    pub struct Resume {
+        /// The account, as in `account::Edit`.
+        #[serde(default)]
+        pub account: Option<usize>,
+    }
+
     /// Ask an account's homeserver for the account's devices, and show
     /// them.
     #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
@@ -539,6 +558,23 @@ impl Workspace {
                 super::add_account::actions::Restart,
             ));
         }
+        let rests = self.rest_words(account, cx);
+        let at_rest = self.rests(account);
+        if at_rest {
+            answers.push(Answer::strong(
+                "resume",
+                "Connect".to_owned(),
+                actions::Resume::default(),
+            ));
+        }
+        // One that rests by the user's hand is paused again only to save it.
+        if self.can_pause(account) && (!at_rest || self.rests.by_hand(account)) {
+            answers.push(Answer::plain(
+                "pause",
+                "Pause".to_owned(),
+                actions::Pause::default(),
+            ));
+        }
         answers.push(Answer::plain(
             "connection",
             "Change the connection".to_owned(),
@@ -556,6 +592,8 @@ impl Workspace {
             note("state", Role::Status, "Reconnecting…")
         } else if stopped {
             note("state", Role::Alert, LEFT_STOPPED)
+        } else if let Some(rests) = rests {
+            note("state", Role::Status, rests)
         } else if no_tor {
             note("state", Role::Alert, NO_TOR)
         } else {
