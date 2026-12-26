@@ -343,7 +343,11 @@ impl Quiet {
                 .is_ok(),
             None => false,
         };
-        tracing::info!(name: log_events::ACCOUNT_MUTES_KEPT, written);
+        log_events::ended!(
+            written, info | warn,
+            name: log_events::ACCOUNT_MUTES_KEPT,
+            written
+        );
         if written {
             self.tell(&next);
             *stored = next;

@@ -212,7 +212,7 @@ impl GateInputs {
                 let _asked = service.stop.send(true);
                 service.task.abort();
             }
-            tracing::info!(name: log_events::ACCOUNT_SERVICES_STOPPED, module);
+            tracing::debug!(name: log_events::ACCOUNT_SERVICES_STOPPED, module);
         }
     }
 
@@ -253,7 +253,7 @@ impl Actor {
         if self.gate.last_facts.as_ref() == Some(&read) {
             return;
         }
-        tracing::info!(
+        tracing::debug!(
             name: log_events::ACCOUNT_SERVER_FACTS,
             versions = read.versions.len(),
             flags = read.flags.len(),
@@ -386,7 +386,7 @@ impl Actor {
                 Running { stop, task }
             })
             .collect();
-        tracing::info!(
+        tracing::debug!(
             name: log_events::ACCOUNT_SERVICES_STARTED,
             module,
             services = running.len()
@@ -430,7 +430,7 @@ impl SettingsWatch {
         self.memo.after_lookup(answer.is_some(), generation);
         let (values, in_thread) = answer?;
         self.last = Some(inputs);
-        tracing::info!(
+        tracing::debug!(
             name: log_events::ACCOUNT_ROOM_SETTINGS,
             keys = self.keys.len()
         );

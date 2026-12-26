@@ -232,13 +232,16 @@ impl StateCell {
     }
 
     /// One step: the state is read, the core is asked, and its answer is
-    /// kept, logged and published before another step can read the state.
+    /// kept, logged where it is another state, and published before another
+    /// step can read the state.
     fn step(&self, ask: impl FnOnce(AccountState) -> AccountState) -> Stepped {
         let mut state = self.state.lock().unwrap();
         let last = *state;
         let next = ask(last);
         *state = next;
-        tracing::info!(name: log_events::ACCOUNT_STATE_CHANGED, state = state_name(next));
+        if next != last {
+            tracing::info!(name: log_events::ACCOUNT_STATE_CHANGED, state = state_name(next));
+        }
         let heard = self.events.send(AccountEvent::State(next)).is_ok();
         Stepped {
             next,

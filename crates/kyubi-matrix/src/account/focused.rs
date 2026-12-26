@@ -223,7 +223,7 @@ impl Focused {
             events: self.events.clone(),
         };
         let task = tokio::spawn(forward.run(items, stream).in_current_span());
-        tracing::info!(
+        tracing::debug!(
             name: log_events::ACCOUNT_FOCUS_OPENED,
             context = u64::from(CONTEXT_EVENTS)
         );

@@ -966,7 +966,7 @@ impl KeyPool {
                 continue;
             }
             let events = inner.reread(acct, &[], true);
-            tracing::info!(name: log_events::KEY_POOL_LAG, permit = now, rows = events.len());
+            tracing::debug!(name: log_events::KEY_POOL_LAG, permit = now, rows = events.len());
             if now {
                 opened.push((acct, events));
             }
@@ -1560,7 +1560,11 @@ impl Fetches {
             // The fetcher ends only with the account's other tasks.
             return std::future::pending().await;
         };
-        tracing::info!(name: log_events::BACKUP_KEY_FETCHED, outcome = outcome_name(outcome));
+        log_events::ended!(
+            !matches!(outcome, policy::FetchOutcome::Failed), debug | warn,
+            name: log_events::BACKUP_KEY_FETCHED,
+            outcome = outcome_name(outcome)
+        );
         if let Some(record) = self.records.get_mut(&of) {
             *record = record.answered(outcome);
         }
@@ -1668,7 +1672,7 @@ async fn sight(
         Some(session) => sight_answer(seat, client, &row, session).await,
     };
     let taken = seen.sight(row.event.as_str(), own);
-    tracing::info!(name: log_events::KEY_POOL_ROW_SEEN, eligible = taken);
+    tracing::debug!(name: log_events::KEY_POOL_ROW_SEEN, eligible = taken);
     if let (policy::OwnDecryption::Failed(reason), Some(session)) = (own, &row.session) {
         fetches.row_seen(&row.room, session, reason, taken);
     }
@@ -1723,7 +1727,7 @@ async fn sight_answer(
             false,
         ),
     };
-    tracing::info!(
+    tracing::debug!(
         name: log_events::KEY_POOL_OWN_READ,
         permit = permitted,
         answer = answer_name(own)
@@ -1797,7 +1801,7 @@ where
             continue;
         };
         let own = read(permit, raw).await;
-        tracing::info!(name: log_events::KEY_POOL_OWN_READ, permit = true, answer = answer_name(own));
+        tracing::debug!(name: log_events::KEY_POOL_OWN_READ, permit = true, answer = answer_name(own));
         if seat.pool.answered(seat.acct, event, own, started) {
             asked.push(event.clone());
         }
@@ -1886,7 +1890,7 @@ async fn ask_row(seat: &Seat, event: &EventId, only: Option<AcctId>) {
             match ask.next(row.record.own(), row.held.result()) {
                 policy::AskStep::Ended(end) => {
                     if end == policy::AskEnd::Exhausted {
-                        tracing::info!(name: log_events::KEY_POOL_UNANSWERED, asked);
+                        tracing::debug!(name: log_events::KEY_POOL_UNANSWERED, asked);
                     }
                     return;
                 }
@@ -1912,7 +1916,7 @@ async fn ask_row(seat: &Seat, event: &EventId, only: Option<AcctId>) {
         let Ok(answer) = answer.await else {
             continue;
         };
-        tracing::info!(name: log_events::KEY_POOL_ANSWERED, answer = answer.name());
+        tracing::debug!(name: log_events::KEY_POOL_ANSWERED, answer = answer.name());
         answered = Some((candidate, answer));
     }
 }
@@ -1990,7 +1994,7 @@ fn settle(inner: &mut Inner, requester: AcctId, event: &EventId, by: AcctId, ans
     };
     let room = row.room.clone();
     inner.notify(requester, &room);
-    tracing::info!(name: log_events::KEY_POOL_SETTLED, shown);
+    tracing::debug!(name: log_events::KEY_POOL_SETTLED, shown);
 }
 
 /// Serves the decrypting side of an account's seat: every request another
@@ -2108,7 +2112,7 @@ async fn watch_keys(seat: Seat, keys: Option<BoxStream<'static, KeyBatch>>) {
             let reads = inner.reread(seat.acct, &[], true);
             (0, reads, inner.retry_all(seat.acct))
         };
-        tracing::info!(
+        tracing::debug!(
             name: log_events::KEY_POOL_KEYS_RECEIVED,
             keys = count,
             retried = targets.len()

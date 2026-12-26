@@ -104,7 +104,7 @@ impl Resend {
         match plan {
             ResendPlan::Keep => {}
             ResendPlan::After { ms } => {
-                tracing::info!(name: log_events::ACCOUNT_RESEND_ARMED, ms, failures = self.resends.failures());
+                tracing::debug!(name: log_events::ACCOUNT_RESEND_ARMED, ms, failures = self.resends.failures());
                 self.timer = Some(Box::pin(tokio::time::sleep(Duration::from_millis(
                     u64::from(ms),
                 ))));
@@ -130,7 +130,7 @@ impl super::Actor {
         }
         let state = self.state.get();
         if switch_due(state) {
-            tracing::info!(name: log_events::ACCOUNT_SEND_QUEUE_ENABLED, state = super::state_name(state));
+            tracing::debug!(name: log_events::ACCOUNT_SEND_QUEUE_ENABLED, state = super::state_name(state));
             self.client.send_queue().set_enabled(true).await;
         }
     }

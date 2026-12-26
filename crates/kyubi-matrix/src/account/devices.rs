@@ -131,7 +131,8 @@ pub(super) async fn command(client: Client, keys: Keys, resetting: bool, command
             let list = timeout(LIMIT, list(&client, &keys, resetting))
                 .await
                 .unwrap_or(Err(NoAnswer));
-            tracing::info!(
+            log_events::ended!(
+                list.is_ok(), debug | warn,
                 name: log_events::ACCOUNT_DEVICES_LISTED,
                 ok = list.is_ok(),
                 devices = list.as_ref().map_or(0, |list| list.devices.len())

@@ -1047,7 +1047,7 @@ impl Runner {
         let changed = held.replied.stage() != before;
         drop(inner);
         if asks {
-            tracing::info!(name: log_events::ACCOUNT_QUOTE_ASKED, by);
+            tracing::debug!(name: log_events::ACCOUNT_QUOTE_ASKED, by);
             let sdk_room = self
                 .keys
                 .room_id(room)
@@ -1092,7 +1092,11 @@ impl Runner {
                 }
             }
         };
-        tracing::info!(name: log_events::ACCOUNT_QUOTE_ANSWERED, answer);
+        log_events::ended!(
+            answer != "failed", debug | warn,
+            name: log_events::ACCOUNT_QUOTE_ANSWERED,
+            answer
+        );
         self.found(quote, input, read);
         // A key that came while the request was out was for no message that
         // was held then.

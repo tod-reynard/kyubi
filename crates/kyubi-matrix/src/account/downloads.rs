@@ -207,7 +207,11 @@ impl ReceivedFile {
             Ok(InternetMark::Set | InternetMark::Unknown) => "saved",
             Err(why) => why.name(),
         };
-        tracing::debug!(name: log_events::ACCOUNT_FILE_SAVED, outcome);
+        log_events::ended!(
+            saved.is_ok(), info | warn,
+            name: log_events::ACCOUNT_FILE_SAVED,
+            outcome
+        );
         saved
     }
 }
@@ -362,7 +366,11 @@ impl Downloads {
         let loader = self.loader.clone();
         self.run(done, async move {
             let answer = loader.for_viewing(file, room).await;
-            tracing::debug!(name: log_events::ACCOUNT_FILE_VIEWED, outcome = answer.name());
+            log_events::ended!(
+                !matches!(answer, PreviewAnswer::Failed), debug | warn,
+                name: log_events::ACCOUNT_FILE_VIEWED,
+                outcome = answer.name()
+            );
             answer
         });
     }

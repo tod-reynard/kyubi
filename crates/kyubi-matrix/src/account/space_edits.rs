@@ -187,7 +187,11 @@ pub async fn edit(
         SpaceEdit::Add(permit) => (true, add_child(client, &space, child, permit).await),
         SpaceEdit::Remove(permit) => (false, remove_child(&space, child, permit).await),
     };
-    tracing::info!(name: log_events::ACCOUNT_SPACE_EDITED, add, ok = result.is_ok());
+    log_events::ended!(
+        result.is_ok(), info | warn,
+        name: log_events::ACCOUNT_SPACE_EDITED,
+        add, ok = result.is_ok()
+    );
     result
 }
 

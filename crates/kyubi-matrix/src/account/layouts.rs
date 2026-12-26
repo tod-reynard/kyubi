@@ -143,7 +143,11 @@ impl WindowsWriter {
             ReadPlan::Off if !listed => WindowsRead::NoRegistry,
             ReadPlan::Off => WindowsRead::Failed,
         };
-        tracing::info!(name: log_events::LAYOUT_READ, outcome = answer.name());
+        log_events::ended!(
+            matches!(answer, WindowsRead::None | WindowsRead::Read(_)), debug | warn,
+            name: log_events::LAYOUT_READ,
+            outcome = answer.name()
+        );
         answer
     }
 
@@ -182,7 +186,8 @@ impl WindowsWriter {
                                 }
                             }
                         };
-                        tracing::info!(
+                        log_events::ended!(
+                            ok, debug | warn,
                             name: log_events::LAYOUT_WRITTEN,
                             outcome,
                             superseded = riders.len()
@@ -199,7 +204,8 @@ impl WindowsWriter {
                     }
                     Op::ClearRejected => {
                         let cleared = book.clear_windows_rejected();
-                        tracing::info!(
+                        log_events::ended!(
+                            cleared.is_ok(), debug | warn,
                             name: log_events::LAYOUT_REJECTED_CLEARED,
                             ok = cleared.is_ok(),
                             copies = cleared.as_ref().map_or(0, |n| *n)
@@ -221,7 +227,7 @@ impl WindowsWriter {
 /// Answers whether the file is out of the way.
 fn set_aside(book: &AccountBook, reason: &'static str) -> bool {
     let result = book.set_windows_aside();
-    tracing::info!(
+    tracing::warn!(
         name: log_events::LAYOUT_SET_ASIDE,
         reason,
         ok = result.is_ok(),

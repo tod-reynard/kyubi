@@ -389,7 +389,7 @@ impl Reporter {
             .map(|(room, level)| (self.keys.room(room), *level))
             .collect();
         state.told = Some(levels);
-        tracing::info!(name: log_events::ACCOUNT_LEVELS_REPORTED, rooms = told.len());
+        tracing::debug!(name: log_events::ACCOUNT_LEVELS_REPORTED, rooms = told.len());
         self.events.send(AccountEvent::Levels(told)).is_ok()
     }
 }

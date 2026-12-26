@@ -327,7 +327,12 @@ impl Running {
 
     fn tell(&self) {
         let stage = self.course.stage();
-        tracing::info!(
+        let failed = matches!(
+            stage,
+            DeedStage::Ended(DeedOutcome::Refused | DeedOutcome::NoWay | DeedOutcome::Unknown)
+        );
+        log_events::ended!(
+            !failed, info | warn,
             name: log_events::ACCOUNT_DEED,
             deed = deed_name(self.course.deed()),
             stage = stage_name(stage)

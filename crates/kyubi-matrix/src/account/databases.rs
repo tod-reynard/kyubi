@@ -70,12 +70,13 @@ fn tell(moved: &Moved) {
         Outcome::Kept(e) => ("kept", Some(e)),
         Outcome::Shut(e) => ("shut", e),
     };
-    tracing::info!(
+    log_events::ended!(
+        matches!(moved.outcome, Outcome::Encrypted), info | warn,
         name: log_events::ACCOUNT_DATABASE_MOVED,
         store = store_name(&moved.file),
         outcome,
         reason = error.map_or("none", |e| e.word()),
-        code = error.map_or(0, |e| e.code()),
+        code = error.map_or(0, |e| e.code())
     );
 }
 

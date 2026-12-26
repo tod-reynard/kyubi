@@ -76,7 +76,7 @@ impl Reporter {
             .zip(values)
             .collect();
         last.inputs = Some(inputs);
-        tracing::info!(name: log_events::ACCOUNT_ROOM_SETTINGS, keys = 1_usize);
+        tracing::debug!(name: log_events::ACCOUNT_ROOM_SETTINGS, keys = 1_usize);
         self.events
             .send(AccountEvent::SpaceSettings {
                 key: self.key.clone(),
