@@ -2788,15 +2788,38 @@ proof fn lemma_placed_push(
     let more = spec_with(parts, part, divided);
     let spots = spec_places_with(places, at, divided);
     let n = parts.len() as int;
+    let last = more.len() - 1;
+    assert(more.len() == spots.len());
+    assert(more[last] == part);
+    assert(spots[last] == at);
+    assert forall|i: int| 0 <= i < n implies #[trigger] more[i] == parts[i] by {}
+    assert forall|i: int| 0 <= i < n implies #[trigger] spots[i] == places[i] by {}
+    assert forall|i: int| n <= i < more.len() implies #[trigger] spots[i] == at by {}
+    assert forall|i: int| n <= i < last implies (#[trigger] more[i]) is Space by {}
     assert forall|i: int, j: int|
         #![trigger spots[i], spots[j]]
         0 <= i < j < spots.len() implies spots[i] < spots[j] || (more[i] is Space && j == i + 1
-        && spots[i] == spots[j]) by {}
+        && spots[i] == spots[j]) by {
+        if j < n {
+            assert(places[i] < places[j] || (parts[i] is Space && j == i + 1 && places[i]
+                == places[j]));
+        } else if i < n {
+            assert(places[i] < at);
+        } else {
+            assert(more[i] is Space);
+        }
+    }
     assert forall|i: int| 0 <= i < more.len() && !((#[trigger] more[i]) is Space) implies spec_part(
         input,
         tokens,
         spots[i],
-    ) == Some(more[i]) by {}
+    ) == Some(more[i]) by {
+        if i < n {
+            assert(more[i] == parts[i]);
+        } else {
+            assert(i == last);
+        }
+    }
     assert forall|i: int| 0 <= i < more.len() implies #[trigger] spec_spaced(
         tokens,
         more,
@@ -2805,7 +2828,22 @@ proof fn lemma_placed_push(
     ) by {
         if i < n {
             assert(spec_spaced(tokens, parts, places, i));
+            assert(more[i] == parts[i]);
+            if 0 < i {
+                assert(more[i - 1] == parts[i - 1]);
+                assert(spots[i - 1] == places[i - 1]);
+            }
+            if i + 1 < n {
+                assert(more[i + 1] == parts[i + 1]);
+                assert(spots[i + 1] == places[i + 1]);
+            }
         } else if n > 0 {
+            assert(more[n - 1] == parts[n - 1]);
+            assert(spots[n - 1] == places[n - 1]);
+            if i < last {
+                assert(more[i + 1] == part);
+                assert(spots[i + 1] == at);
+            }
         }
     }
     assert forall|k: int|
@@ -2813,8 +2851,11 @@ proof fn lemma_placed_push(
         k,
     ) by {
         if k < at {
+            assert(places.contains(k));
             let i = choose|i: int| 0 <= i < places.len() && places[i] == k;
             assert(spots[i] == k);
+        } else {
+            assert(spots[last] == k);
         }
     }
 }
@@ -2898,8 +2939,7 @@ proof fn lemma_row_prefix(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, a:
         ),
     decreases b,
 {
-    if a == b {
-    } else {
+    if a < b {
         lemma_row_prefix(input, tokens, a, b - 1);
     }
 }
@@ -2963,8 +3003,7 @@ proof fn lemma_most_fits(row: Seq<LinePartModel>, n: int)
         spec_most(row, n) < n ==> !spec_fits(row.take(spec_most(row, n) + 1)),
     decreases n,
 {
-    if n <= 0 {
-    } else if !spec_fits(row.take(n)) {
+    if n > 0 && !spec_fits(row.take(n)) {
         lemma_most_fits(row, n - 1);
     }
 }
@@ -3102,30 +3141,47 @@ proof fn lemma_start_placed(
 {
     let n = line.len() as int;
     let spots = places.take(n);
+    assert forall|i: int| 0 <= i < n implies #[trigger] spots[i] == places[i] by {}
+    assert forall|i: int| 0 <= i < n implies ((#[trigger] line[i]) is Space) == (row[i] is Space)
+        && spec_part_covered(line[i]) == spec_part_covered(row[i]) by {}
     assert forall|i: int| 0 <= i < n implies spec_part_from(
         tokens,
         #[trigger] line[i],
         spots[i],
     ) by {
         if !(row[i] is Space) {
+            assert(0 <= places[i] < tokens.len());
             lemma_part(input, tokens, places[i]);
         }
     }
     assert forall|i: int| 0 <= i < n implies #[trigger] spec_spaced(tokens, line, spots, i) by {
         assert(spec_spaced(tokens, row, places, i));
+        assert(spots[i] == places[i]);
         assert((line[i] is Space) == (row[i] is Space));
         if 0 < i {
             assert(spots[i - 1] == places[i - 1]);
+            assert((line[i - 1] is Space) == (row[i - 1] is Space));
+        }
+        if i + 1 < n {
+            assert(spots[i + 1] == places[i + 1]);
+            assert((line[i + 1] is Space) == (row[i + 1] is Space));
         }
     }
     assert forall|i: int| 0 <= i < n && !((#[trigger] line[i]) is Space) implies {
         let given = spec_part(input, tokens, spots[i]);
         given is Some && (whole || i + 1 < n ==> given == Some(line[i]))
-    } by {}
+    } by {
+        assert(!(row[i] is Space));
+    }
     assert forall|k: int|
         0 <= k < tokens.len() && #[trigger] spec_part(input, tokens, k) is Some && (whole || (
         spots.len() > 0 && k <= spots.last())) implies spots.contains(k) by {
+        assert(places.contains(k));
         let i = choose|i: int| 0 <= i < places.len() && places[i] == k;
+        if i >= n {
+            assert(places[n - 1] < places[i] || (row[n - 1] is Space && i == n && places[n - 1]
+                == places[i]));
+        }
         assert(spots[i] == k);
     }
 }
@@ -4379,6 +4435,7 @@ pub proof fn lemma_ol3_its_own_summary_by_example(input: Seq<HtmlToken>, plain: 
             LinePartModel::Text { source: 2, len: 1, style: plain },
         ],
 {
+    hide(spec_line);
     assert(plain == spec_plain());
     lemma_own_summary_second(input, plain);
     lemma_own_summary_nested(input, plain);
