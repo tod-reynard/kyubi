@@ -82,6 +82,8 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(leave::Cancel),
         Box::new(rooms::Confirm),
         Box::new(rooms::Cancel),
+        Box::new(super::tasks::actions::TogglePause::default()),
+        Box::new(super::tasks::actions::ToBackground),
         Box::new(link::Confirm),
         Box::new(link::Copy),
         Box::new(link::Cancel),
