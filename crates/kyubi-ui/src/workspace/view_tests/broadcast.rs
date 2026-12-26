@@ -9,6 +9,7 @@
 //! run, the flags that need no picker, a room that stops receiving while
 //! the picker is open, and a file sent from its review dialog.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -17,12 +18,13 @@ use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext}
 use kyubi_core::broadcast::Relations;
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 use kyubi_core::layout::{OpenKind, PanelId};
+use kyubi_core::send::PrivacyRead;
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::host::Broadcast;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
 use kyubi_matrix::account::attachments::NotSent;
 use kyubi_matrix::account::broadcast::{
-    BroadcastCommand, BroadcastError, BroadcastOutcome, BroadcastRoom, BroadcastSend,
+    BroadcastCommand, BroadcastError, BroadcastOutcome, BroadcastRoom, BroadcastSend, KeptOut,
 };
 use kyubi_matrix::account::downloads::ReceivedFile;
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
@@ -50,6 +52,9 @@ pub(super) struct Account {
     /// for it.
     silent: AtomicBool,
     waiting: Mutex<Vec<oneshot::Sender<DraftText>>>,
+    /// Whether it is too busy to name its rooms, and who waits for them.
+    busy: AtomicBool,
+    unnamed: Mutex<Vec<oneshot::Sender<Vec<BroadcastRoom>>>>,
     /// The rooms that ask before a send.
     asks: Mutex<Vec<RoomKey>>,
     /// Whether something is found in the files it is given.
@@ -79,6 +84,8 @@ impl Account {
                     may_send_encrypted: true,
                     may_notify: true,
                     read_only: false,
+                    keep_out: PrivacyRead::Value(false),
+                    out_by_space: false,
                 }
             })
             .collect();
@@ -89,6 +96,8 @@ impl Account {
             sends: Mutex::new(Vec::new()),
             silent: AtomicBool::new(false),
             waiting: Mutex::new(Vec::new()),
+            busy: AtomicBool::new(false),
+            unnamed: Mutex::new(Vec::new()),
             asks: Mutex::new(Vec::new()),
             finds: AtomicBool::new(false),
             forgotten: Mutex::new(Vec::new()),
@@ -162,9 +171,22 @@ impl Account {
         self.forgotten.lock().expect("the items").push(item);
     }
 
+    /// Answers, late, those that wait for its rooms.
+    fn name_rooms(&self, cx: &mut VisualTestContext) {
+        self.busy.store(false, Ordering::SeqCst);
+        let waiting = std::mem::take(&mut *self.unnamed.lock().expect("who waits"));
+        for done in waiting {
+            self.take(BroadcastCommand::Rooms { done });
+        }
+        cx.run_until_parked();
+    }
+
     /// Answers `command`, but keeps a send for the test to answer.
     fn take(&self, command: BroadcastCommand) {
         match command {
+            BroadcastCommand::Rooms { done } if self.busy.load(Ordering::SeqCst) => {
+                self.unnamed.lock().expect("who waits").push(done);
+            }
             BroadcastCommand::Rooms { done } => {
                 let _told = done.send(self.rooms.lock().expect("the rooms").clone());
             }
@@ -889,6 +911,334 @@ fn a_read_only_room_receives_nothing(cx: &mut TestAppContext) {
     );
 }
 
+/// Keeps a room out of messages to several rooms.
+pub(super) fn keep_out(room: &mut BroadcastRoom) {
+    room.keep_out = PrivacyRead::Value(true);
+}
+
+/// What the picker says of the rows its filter shows, each text once.
+fn barred(home: &mut Home<'_>) -> Vec<&'static str> {
+    let mut said = home.workspace.read_with(home.cx, |ws, _| {
+        let flow = ws.broadcasts.flow.as_ref().expect("the picker");
+        let rooms = flow.shown.rows.iter().map(|at| &flow.tree.nodes[*at]);
+        rooms
+            .filter_map(|n| n.own.and_then(|l| flow.barred_text(l)))
+            .collect::<Vec<_>>()
+    });
+    said.dedup();
+    said
+}
+
+/// What the picker or the question says of the rooms passed over.
+fn passed(home: &mut Home<'_>) -> Option<String> {
+    home.workspace.read_with(home.cx, |ws, _| {
+        ws.broadcasts.flow.as_ref().and_then(|f| f.passed_text())
+    })
+}
+
+const GARDEN_TAKES_NONE: &str = "garden takes no messages to several rooms";
+
+/// A room its settings keep out (D237) cannot be ticked and says why. A
+/// tick on several rooms and a flag pass over it, and the picker, the
+/// question and the status line name it.
+#[gpui::test]
+fn a_room_kept_out_is_passed_over_and_named(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.one.change("garden", keep_out);
+    home.begin("Hello", None);
+    assert_eq!(passed(&mut home), None, "nothing was asked of it");
+    home.cx.simulate_input("garden");
+    home.keys("tab");
+    assert_eq!(home.accounts(), [(1, 1)], "the room written in alone");
+    assert_eq!(barred(&mut home), ["kept out by its settings"]);
+    home.keys("alt-a");
+    assert_eq!(home.accounts(), [(1, 1)]);
+    assert_eq!(passed(&mut home).as_deref(), Some(GARDEN_TAKES_NONE));
+
+    // The first account's row ticks the rooms that take the message, and
+    // unticks them again.
+    home.keys("escape");
+    home.begin("Hello", None);
+    home.click("broadcast-row-4");
+    assert_eq!(home.accounts(), [(1, 2)]);
+    let flow = home.snap().and_then(|s| s.flow).expect("the picker");
+    assert_eq!((flow.left_out, flow.passed_over), (0, 1));
+    home.click("broadcast-row-4");
+    assert_eq!((home.accounts(), passed(&mut home)), (vec![], None));
+    home.keys("escape");
+
+    // A flag that needs no question, and one that asks.
+    home.open(0, "garden");
+    home.begin("Hello", Some(OPEN));
+    assert_eq!(home.one.out(), ["kitchen"]);
+    home.one.end(home.cx, true);
+    let said = format!("Sent to 1 room. {GARDEN_TAKES_NONE}");
+    assert_eq!(home.status(), Some(said));
+    home.open(1, "attic");
+    home.begin("Hello", Some(OPEN));
+    assert_eq!(home.stage(), Some("asking"));
+    assert_eq!(home.accounts(), [(1, 1), (2, 1)]);
+    assert_eq!(passed(&mut home).as_deref(), Some(GARDEN_TAKES_NONE));
+}
+
+/// The room is out for every account of the profile, whichever of them has
+/// the setting (D237), and the row in the other says that it is not its own.
+#[gpui::test]
+fn one_account_keeps_a_room_out_for_all(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.two.change("kitchen", keep_out);
+    let none = "kitchen takes no messages to several rooms";
+    for (by_space, why) in [
+        (false, "kept out by its settings"),
+        (true, "kept out by a space it is in"),
+    ] {
+        home.two.change("kitchen", |r| r.out_by_space = by_space);
+        home.begin("Hello", None);
+        assert_eq!(home.accounts(), [], "not even the room written in");
+        assert_eq!(passed(&mut home).as_deref(), Some(none));
+        home.cx.simulate_input("kitchen");
+        home.cx.run_until_parked();
+        let said = barred(&mut home);
+        let [first, second] = said[..] else {
+            panic!("one text for each account: {said:?}");
+        };
+        assert_eq!(first, "kept out by another account's settings");
+        assert_eq!(second, why);
+        home.keys("escape");
+    }
+
+    home.begin("Hello", Some(OPEN));
+    assert_eq!(home.status(), Some(format!("Refused: {none}")));
+    assert_eq!(home.draft(), "Hello", "a refused message is kept");
+    assert!(home.one.out().is_empty() && home.two.out().is_empty());
+}
+
+/// An account that is too busy to name its rooms in time is asked again
+/// before anything goes, and what it said late counts. Until it has said
+/// which rooms it keeps out, the question comes and says so.
+#[gpui::test]
+fn an_account_that_answers_late_is_asked_again(cx: &mut TestAppContext) {
+    const WAIT: Duration = Duration::from_secs(4);
+    const NOTE: &str = "did not answer, so a room kept out there may not be shown as such.";
+    let silent = |home: &mut Home<'_>| {
+        home.workspace.read_with(home.cx, |ws, _| {
+            let flow = ws.broadcasts.flow.as_ref().expect("the flow");
+            ws.silent_text(flow)
+                .is_some_and(|text| text.ends_with(NOTE))
+        })
+    };
+    let wait = |home: &mut Home<'_>| {
+        home.cx.executor().advance_clock(WAIT);
+        home.cx.run_until_parked();
+    };
+    let mut home = Home::new(cx);
+    home.two.change("kitchen", keep_out);
+
+    // Asked again at the send, it answers.
+    home.two.busy.store(true, Ordering::SeqCst);
+    home.begin("Hello", None);
+    wait(&mut home);
+    assert_eq!(home.accounts(), [(1, 1)], "nothing is known of it yet");
+    assert!(silent(&mut home));
+    home.two.busy.store(false, Ordering::SeqCst);
+    home.keys("secondary-enter");
+    assert_eq!((home.stage(), home.accounts()), (Some("picking"), vec![]));
+    assert!(!silent(&mut home) && home.one.out().is_empty());
+    home.keys("escape");
+
+    // It answers once the others have been waited for, and is too busy at
+    // the send.
+    home.two.unnamed.lock().expect("who waits").clear();
+    home.two.busy.store(true, Ordering::SeqCst);
+    home.begin("Hello", None);
+    wait(&mut home);
+    assert_eq!(home.accounts(), [(1, 1)]);
+    home.two.name_rooms(home.cx);
+    home.two.busy.store(true, Ordering::SeqCst);
+    home.keys("secondary-enter");
+    wait(&mut home);
+    assert_eq!((home.stage(), home.accounts()), (Some("picking"), vec![]));
+    home.keys("escape");
+
+    // It never answers: a flag of one account asks, and says why.
+    home.begin("Hello", Some(OPEN));
+    wait(&mut home);
+    wait(&mut home);
+    assert_eq!(home.stage(), Some("asking"));
+    assert!(silent(&mut home) && home.one.out().is_empty());
+    // It does before the user says yes.
+    home.two.busy.store(false, Ordering::SeqCst);
+    home.keys("ctrl-enter");
+    let none = "Refused: kitchen takes no messages to several rooms";
+    assert_eq!(home.status().as_deref(), Some(none));
+    assert_eq!(home.one.out(), Vec::<String>::new());
+}
+
+/// What an account said before does not count as its answer now: one that
+/// stops, or is too busy, when it is asked again could not be read, and one
+/// that kept a room out still does.
+#[gpui::test]
+fn an_account_that_stops_keeps_its_rooms_out(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.open(0, "garden");
+    for (keeps, said) in [
+        (true, "kept out by another account's settings"),
+        (false, "its settings could not be read"),
+    ] {
+        let read = PrivacyRead::Value(keeps);
+        home.two.change("kitchen", |r| r.keep_out = read);
+        home.begin("Hello", None);
+        home.cx.simulate_input("garden");
+        home.keys("tab");
+        home.two.busy.store(true, Ordering::SeqCst);
+        let kitchen = if keeps { vec![(1, 1)] } else { vec![(1, 2)] };
+        assert_eq!(
+            home.accounts(),
+            kitchen,
+            "garden, and the kitchen if it may"
+        );
+        if keeps {
+            // The room both are in is not ticked, so the second is not asked.
+            home.workspace.update_in(home.cx, |ws, window, cx| {
+                ws.ask_rooms(vec![1], &HashMap::new(), window, cx);
+            });
+        } else {
+            home.keys("secondary-enter");
+        }
+        home.two.unnamed.lock().expect("who waits").clear();
+        home.cx.run_until_parked();
+        assert_eq!(home.stage(), Some("picking"));
+        assert_eq!(home.accounts(), [(1, 1)], "garden alone");
+        home.keys("backspace backspace backspace backspace backspace backspace");
+        home.cx.simulate_input("kitchen");
+        home.cx.run_until_parked();
+        assert_eq!(barred(&mut home), [said]);
+        home.two.busy.store(false, Ordering::SeqCst);
+        home.keys("escape");
+    }
+}
+
+/// A removed account keeps no room out any more, and leaves no name of its
+/// rooms behind.
+#[gpui::test]
+fn a_removed_account_keeps_nothing_out(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    for name in ["kitchen", "attic"] {
+        home.two.change(name, keep_out);
+    }
+    home.open(0, "garden");
+    home.open(1, "attic");
+    home.begin("Hello", Some(OPEN));
+    assert_eq!(home.one.out(), ["garden"]);
+    home.workspace
+        .update(home.cx, |ws, cx| ws.account_removed(1, cx));
+    home.one.end(home.cx, true);
+    let kitchen = "Sent to 1 room. kitchen takes no messages to several rooms";
+    assert_eq!(home.status().as_deref(), Some(kitchen), "not the attic");
+}
+
+/// A setting that cannot be read keeps the room out, and says that, also
+/// where another account could not read it.
+#[gpui::test]
+fn a_room_whose_setting_is_unread_is_kept_out(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.one
+        .change("garden", |r| r.keep_out = PrivacyRead::Failed);
+    home.begin("Hello", None);
+    home.cx.simulate_input("garden");
+    home.keys("tab");
+    assert_eq!(home.accounts(), [(1, 1)]);
+    assert_eq!(barred(&mut home), ["its settings could not be read"]);
+    home.keys("escape");
+    home.two
+        .change("kitchen", |r| r.keep_out = PrivacyRead::Failed);
+    home.begin("Hello", None);
+    assert_eq!(home.accounts(), [], "not even the room written in");
+}
+
+/// A setting changed while the picker or the question is open counts, also
+/// where another account has it: what was ticked is unticked and named, and
+/// nothing goes before the user has sent again or been asked anew.
+#[gpui::test]
+fn a_room_kept_out_meanwhile_receives_nothing(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.begin("Hello", None);
+    home.cx.simulate_input("garden");
+    home.keys("tab");
+    home.two.change("kitchen", keep_out);
+    home.keys("secondary-enter");
+    assert_eq!(home.stage(), Some("picking"));
+    assert_eq!(home.accounts(), [(1, 1)], "garden alone");
+    let none = "kitchen takes no messages to several rooms";
+    assert_eq!(passed(&mut home).as_deref(), Some(none));
+    assert_eq!(home.one.out(), Vec::<String>::new());
+    home.keys("escape");
+
+    home.two
+        .change("kitchen", |r| r.keep_out = PrivacyRead::Value(false));
+    home.open(0, "garden");
+    home.open(1, "attic");
+    home.begin("Hello", Some(OPEN));
+    assert_eq!((home.stage(), passed(&mut home)), (Some("asking"), None));
+    home.one.change("garden", keep_out);
+    home.keys("ctrl-enter");
+    assert_eq!(home.stage(), Some("asking"), "about what is left");
+    assert_eq!(home.accounts(), [(1, 1), (2, 1)]);
+    assert_eq!(passed(&mut home).as_deref(), Some(GARDEN_TAKES_NONE));
+    assert!(home.one.out().is_empty() && home.two.out().is_empty());
+    let flow = home.snap().and_then(|s| s.flow).expect("the question");
+    assert_eq!(flow.left_out, 0, "it is named, not counted too");
+    home.keys("ctrl-enter");
+    assert_eq!(home.one.out(), ["kitchen"]);
+    assert_eq!(home.two.out(), ["attic"]);
+}
+
+/// The account refuses a room whose setting changed once the message was on
+/// its way. It is said so and not tried again, unless the setting could not
+/// be read.
+#[gpui::test]
+fn a_room_the_account_keeps_out_is_not_tried_again(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    for (why, said, again) in [
+        (KeptOut::Set, "kept out by its settings", false),
+        (KeptOut::Unread, "its settings could not be read", true),
+    ] {
+        home.begin("Hello", Some(OPEN));
+        home.one
+            .end_with(home.cx, Err(BroadcastError::KeptOut(why)));
+        let text = format!("Not sent to kitchen ({said})");
+        assert_eq!(home.unsent(), Some(text));
+        home.cx.dispatch_action(actions::RetryFailed);
+        home.cx.run_until_parked();
+        assert_eq!(!home.one.out().is_empty(), again, "{said}");
+        if again {
+            home.one.end(home.cx, true);
+        } else {
+            home.cx.dispatch_action(actions::DismissFailed);
+            home.cx.run_until_parked();
+        }
+        assert_eq!(home.snap(), None);
+    }
+
+    // A room that failed for another reason and is kept out by now.
+    home.open(1, "attic");
+    home.begin("Hello", Some(OPEN));
+    home.keys("ctrl-enter");
+    home.one.end(home.cx, false);
+    home.two.end(home.cx, false);
+    home.two.change("attic", keep_out);
+    home.cx.dispatch_action(actions::RetryFailed);
+    home.cx.run_until_parked();
+    assert_eq!(home.one.out(), ["kitchen"]);
+    assert_eq!(home.two.out(), Vec::<String>::new());
+    home.one.end(home.cx, true);
+    assert_eq!(home.status().as_deref(), Some("Sent to 1 room"));
+    assert_eq!(
+        home.unsent().as_deref(),
+        Some("Not sent to attic (kept out by its settings)")
+    );
+}
+
 /// A failed send does not end the run. What failed is kept, named in the
 /// status line, and sent again alone when the user asks.
 #[gpui::test]
@@ -1206,6 +1556,15 @@ fn a_reviewed_file_goes_to_rooms_of_two_accounts(cx: &mut TestAppContext) {
     home.keys("escape");
     assert_eq!(home.dialog(), (true, true), "nothing was lost");
     assert_eq!(home.snap(), None);
+
+    home.two.change("attic", keep_out);
+    home.keys("ctrl-shift-enter");
+    home.cx.simulate_input("attic");
+    home.keys("tab");
+    assert_eq!(home.accounts(), [(1, 1)], "kept out for a file too");
+    home.keys("escape");
+    home.two
+        .change("attic", |r| r.keep_out = PrivacyRead::Value(false));
 
     home.keys("ctrl-shift-enter");
     home.cx.simulate_input("attic");

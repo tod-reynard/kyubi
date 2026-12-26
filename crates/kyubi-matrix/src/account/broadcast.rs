@@ -25,6 +25,7 @@
 use std::time::Duration;
 
 use kyubi_core::attachment::AttachmentPermit;
+use kyubi_core::broadcast::{KeepsOut, keeps_out};
 use kyubi_core::broadcast_queue::{
     Admission, End, Failure, Heard, Refusal, Step, Taken, Unsent, Waiting, admit, hear, look,
 };
@@ -32,7 +33,7 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{
     CoreGate, RoomPredicate, SendLevel, ServerFacts, ServerRequirement, TransportNeeds, resolve,
 };
-use kyubi_core::send::SendPermit;
+use kyubi_core::send::{PrivacyRead, SendPermit};
 use kyubi_media::Prepared;
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
@@ -134,6 +135,10 @@ pub enum BroadcastError {
     /// The thread refused it.
     #[error(transparent)]
     Thread(#[from] ThreadError),
+    /// The room is kept out of messages to several rooms (D237), or whether
+    /// it is could not be read.
+    #[error(transparent)]
+    KeptOut(#[from] KeptOut),
     /// An earlier failure stopped the room's queue.
     #[error("the room's queue is stopped")]
     Stopped,
@@ -157,6 +162,40 @@ pub enum BroadcastError {
     /// failed and could not be taken out, or its account was told to stop.
     #[error("the message is still queued")]
     StillQueued,
+}
+
+/// The setting that keeps a room out of messages to several rooms (D237).
+pub const KEEP_OUT: &str = "broadcast.keep_out";
+
+/// Why the account sends none of a broadcast to a room. The messages name no
+/// identifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum KeptOut {
+    /// The setting is on.
+    #[error("the room takes no message to several rooms (broadcast.keep_out)")]
+    Set,
+    /// The setting could not be read; nothing was sent.
+    #[error("broadcast.keep_out could not be read")]
+    Unread,
+}
+
+impl From<KeepsOut> for KeptOut {
+    fn from(why: KeepsOut) -> Self {
+        match why {
+            KeepsOut::Set => Self::Set,
+            KeepsOut::Unread => Self::Unread,
+        }
+    }
+}
+
+/// Whether what reading [`KEEP_OUT`] gave lets a broadcast into the room, as
+/// the core reads it (BR-19).
+///
+/// # Errors
+///
+/// Why it does not.
+pub fn lets_in(read: PrivacyRead) -> Result<(), KeptOut> {
+    keeps_out(read).map_or(Ok(()), |why| Err(why.into()))
 }
 
 /// A joined room as the picker is told of it. `Debug` prints no name.
@@ -189,6 +228,13 @@ pub struct BroadcastRoom {
     /// on for the room, or cannot be read (D350). [`rooms`] leaves it off;
     /// the account's gate fills it in. A thread may have its own value.
     pub read_only: bool,
+    /// What reading `broadcast.keep_out` for the room gave (D237), filled in
+    /// with [`Self::read_only`]. What it means, and for which accounts, is
+    /// the core's to say. A thread follows its room.
+    pub keep_out: PrivacyRead,
+    /// Whether it is a space the room is in that keeps it out, and not what
+    /// the room's own settings come to (BR-21).
+    pub out_by_space: bool,
 }
 
 impl std::fmt::Debug for BroadcastRoom {
@@ -271,6 +317,8 @@ pub async fn rooms(client: &Client, keys: &Keys) -> Vec<BroadcastRoom> {
             may_send_encrypted,
             may_notify,
             read_only: false,
+            keep_out: PrivacyRead::Absent,
+            out_by_space: false,
         });
     }
     found

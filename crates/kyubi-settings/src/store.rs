@@ -1817,6 +1817,35 @@ impl Settings {
             .collect()
     }
 
+    /// What the table of `space`, a space of `account`, holds for `key`
+    /// beside a plain value, sealed or in the account's file: each value
+    /// under a condition, whether or not it holds, and `None` for each part
+    /// where one may have stood that could not be read. For a reader who may
+    /// not miss a value ([`Self::in_spaces`] tells of plain ones that apply).
+    #[must_use]
+    pub fn beside_in_space(&self, account: &str, space: &str, key: &str) -> Vec<Option<Value>> {
+        let table = Table::Space(space.to_owned());
+        let plain = self.files.get(&FileId::Account(account.to_owned()));
+        let mut found = Vec::new();
+        for file in [self.rooms.get(account), plain].into_iter().flatten() {
+            let of_space = |section: &&Section| section.table == table;
+            let sections = file.read.sections.iter();
+            found.extend(
+                sections
+                    .filter(|(section, _)| of_space(section) && section.condition.is_some())
+                    .filter_map(|(_, values)| Some(Some(values.get(key)?.clone()))),
+            );
+            let unread = &file.read.unread;
+            let lost = unread.file
+                || unread.spaces
+                || unread.tables.contains(&table)
+                || unread.blocks.iter().any(|block| of_space(&block))
+                || unread.keys.iter().any(|(s, k)| of_space(&s) && *k == key);
+            found.extend(lost.then_some(None));
+        }
+        found
+    }
+
     /// One space of [`Self::in_spaces`].
     fn in_space(
         &self,

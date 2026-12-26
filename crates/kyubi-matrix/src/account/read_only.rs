@@ -19,15 +19,21 @@
 //! receipts and typing notices (`super::receipts`), which are held back or
 //! made private and never refused.
 
+use std::collections::HashMap;
+
 use kyubi_core::send::PrivacyRead;
 use kyubi_core::wrong_account::{Act, ActAnswer, ActRefusal, act_check};
+use matrix_sdk::ruma::RoomId;
 use matrix_sdk::{Client, Room};
 
 use super::actor::{Command, SendError};
-use super::broadcast::{BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend};
+use super::broadcast::{
+    BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend, KEEP_OUT, KeptOut, lets_in,
+};
 use super::crypto::CryptoError;
 use super::drafts::DraftCommand;
 use super::edits::{Change, ChangeMessage};
+use super::keep_out::{Keeping, Unheard, unsure};
 use super::knocking::{KnockCommand, KnockError};
 use super::links::LinkCommand;
 use super::members::{ChatError, MembersCommand};
@@ -39,7 +45,7 @@ use super::pins::{PinCommand, PinError};
 use super::polls::PollCommand;
 use super::quiet::QuietCommand;
 use super::room_info::RoomInfoCommand;
-use super::room_settings::{self, LookupFor, RoomSettingsLookups};
+use super::room_settings::{self, LookupFor, ManyInputs, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use super::search::SearchCommand;
 use super::space_edits::SpaceEditError;
@@ -381,19 +387,23 @@ impl ReadOnly {
             return act_check(act, PrivacyRead::Absent);
         };
         let values = lookups.ask_account(account, &[READ_ONLY.to_owned()]).await;
-        act_check(act, read(values))
+        act_check(act, read(values.as_deref()))
     }
 
-    /// Notes on each of `rooms` whether a message is refused there now, so
-    /// that a list of rooms to send to can say so. The guard is
-    /// [`Self::admit`], which asks again for each message. A space is passed
-    /// over: no message goes to one.
+    /// Notes on each of `rooms` whether a message is refused there now, and
+    /// whether one to several rooms is kept out (D237), so that a list of
+    /// rooms to send to can say so. The guards are [`Self::admit`] and
+    /// [`Self::lets_broadcast_in`], which ask again for each message. A space
+    /// is passed over: no message goes to one.
     pub(super) async fn note(&self, rooms: &mut [BroadcastRoom]) {
         let Some((account, lookups)) = &self.settings else {
             return;
         };
-        let spaces = room_settings::Spaces::read(&self.client).await;
-        let keys = [READ_ONLY.to_owned()];
+        let space_inputs = room_settings::read_space_inputs(&self.client).await;
+        let spaces = room_settings::Spaces::from(&space_inputs);
+        let keys = [READ_ONLY.to_owned(), KEEP_OUT.to_owned()];
+        let mut own = Vec::new();
+        let mut ordinary = HashMap::new();
         for listed in rooms.iter_mut().filter(|r| !r.space) {
             let Some(room) = self.known(listed.room) else {
                 continue;
@@ -402,7 +412,34 @@ impl ReadOnly {
                 room_settings::read_inputs_beside(&self.client, &room, LookupFor::Room, &spaces)
                     .await;
             let values = lookups.ask(account, &inputs, &keys).await;
-            listed.read_only = act_check(Act::Message, read(values)) != ActAnswer::Allowed;
+            let [reads, out] = [0, 1].map(|at| read_at(values.as_deref(), at));
+            listed.read_only = act_check(Act::Message, reads) != ActAnswer::Allowed;
+            listed.keep_out = out;
+            ordinary.insert(room.room_id().to_owned(), out);
+            own.push(inputs.into_own());
+        }
+        let keeping = match Keeping::ask(lookups, account, &space_inputs).await {
+            Ok(None) => return,
+            Ok(Some(keeping)) => Some(keeping),
+            Err(Unheard) => None,
+        };
+        let with_spaces = match keeping {
+            Some(keeping) => {
+                let inputs = ManyInputs::of(own, spaces);
+                let read = |room: &RoomId| {
+                    let read = ordinary.get(room).copied();
+                    read.unwrap_or(PrivacyRead::Failed)
+                };
+                keeping.count(lookups, account, &inputs, read).await
+            }
+            None => HashMap::new(),
+        };
+        for listed in rooms.iter_mut().filter(|r| !r.space) {
+            let id = self.keys.room_id(listed.room);
+            // One the client did not know is not in the answer.
+            let found = id.and_then(|id| with_spaces.get(&id));
+            listed.keep_out = found.map_or_else(|| unsure(listed.keep_out), |found| found.read);
+            listed.out_by_space = found.is_some_and(|found| found.by_space);
         }
     }
 
@@ -411,6 +448,38 @@ impl ReadOnly {
     /// as the core answers it.
     pub(super) async fn holds(&self, room: &Room) -> bool {
         self.in_room(Act::Invite, room, LookupFor::Room).await != ActAnswer::Allowed
+    }
+
+    /// Whether a message to several rooms may go to `room` now, or to a
+    /// thread of it: the setting is the room's own whichever is meant (D237).
+    /// Read again before each such message, since it may have changed after
+    /// the user chose the rooms. A room the client does not know is not asked
+    /// about, as in [`Self::admit`].
+    ///
+    /// # Errors
+    ///
+    /// Why the room is kept out.
+    pub(super) async fn lets_broadcast_in(&self, room: RoomKey) -> Result<(), KeptOut> {
+        let (Some((account, lookups)), Some(room)) = (&self.settings, self.known(room)) else {
+            return lets_in(PrivacyRead::Absent);
+        };
+        let space_inputs = room_settings::read_space_inputs(&self.client).await;
+        let spaces = room_settings::Spaces::from(&space_inputs);
+        let inputs =
+            room_settings::read_inputs_beside(&self.client, &room, LookupFor::Room, &spaces).await;
+        let values = lookups.ask(account, &inputs, &[KEEP_OUT.to_owned()]).await;
+        let ordinary = read(values.as_deref());
+        let with_spaces = match Keeping::ask(lookups, account, &space_inputs).await {
+            Ok(None) => return lets_in(ordinary),
+            Ok(Some(keeping)) => {
+                keeping
+                    .count(lookups, account, &inputs.into(), |_| ordinary)
+                    .await
+            }
+            Err(Unheard) => HashMap::new(),
+        };
+        let found = with_spaces.get(room.room_id());
+        lets_in(found.map_or_else(|| unsure(ordinary), |found| found.read))
     }
 
     /// Refuses `act` where it has no room, as the core answers.
@@ -515,19 +584,29 @@ pub(super) async fn in_room(
     };
     let inputs = room_settings::read_inputs_for(client, room, target).await;
     let keys = [READ_ONLY.to_owned()];
-    let as_room = act_check(act, read(lookups.ask(account, &inputs, &keys).await));
+    let as_room = act_check(
+        act,
+        read(lookups.ask(account, &inputs, &keys).await.as_deref()),
+    );
     if !room.is_space() || !matches!(as_room, ActAnswer::Allowed) {
         return as_room;
     }
-    act_check(act, read(lookups.ask_space(account, &inputs, &keys).await))
+    act_check(
+        act,
+        read(lookups.ask_space(account, &inputs, &keys).await.as_deref()),
+    )
 }
 
 /// What a lookup of the one setting gave: its value, or a read that failed
 /// when nothing answers or the value is no boolean.
-fn read(values: Option<Vec<Option<serde_json::Value>>>) -> PrivacyRead {
+fn read(values: Option<&[Option<serde_json::Value>]>) -> PrivacyRead {
+    read_at(values, 0)
+}
+
+/// The same of the setting at `at` in a lookup of several.
+fn read_at(values: Option<&[Option<serde_json::Value>]>, at: usize) -> PrivacyRead {
     values
-        .and_then(|values| values.into_iter().next().flatten())
-        .and_then(|value| value.as_bool())
+        .and_then(|values| values.get(at)?.as_ref()?.as_bool())
         .map_or(PrivacyRead::Failed, PrivacyRead::Value)
 }
 
