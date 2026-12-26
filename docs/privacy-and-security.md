@@ -1693,7 +1693,8 @@ links.
   ([D902](architecture.md#decision-records)). A link whose text names
   another site, or whose address has a user name or password in it,
   always asks. "Don't ask again" gives that consent for a room or an
-  account, never for a profile where the panel warned.
+  account, never for a profile where the panel warned, and not while the
+  connection is not known (D904).
 - **The browsers** are found from what the system and the user's folders
   have registered, without starting any and without a request
   ([D901](architecture.md#decision-records)). Kyubi starts the chosen

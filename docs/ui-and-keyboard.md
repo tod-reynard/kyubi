@@ -5728,10 +5728,12 @@ handling, and stable accessibility IDs.
   `links.open_with`, and where the panel warned `links.leave_unasked`
   too, for the place that is chosen; what a narrower place had of its
   own changes with it, so that the room it was said in does not go on
-  asking. *Ask again* in the status line, or `link::AskAgain` from the
-  palette, takes both back. `shift-o` on a message (`shift-enter` in the
-  standard preset), `secondary` with a click on the link, and "Open link
-  with…" in its context menu bring the panel whatever is set.
+  asking. While Kyubi cannot tell how the account connects, it is not
+  offered (D904). *Ask again* in the status line, or `link::AskAgain`
+  from the palette, takes both back. `shift-o` on a message
+  (`shift-enter` in the standard preset), `secondary` with a click on
+  the link, and "Open link with…" in its context menu bring the panel
+  whatever is set.
 
   A Tor Browser that already runs and was not started to take links gets
   none: the link is copied, the panel says so, and `backspace`

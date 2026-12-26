@@ -13364,3 +13364,21 @@ only of the one it started itself, by the time the lock was made.
 
 Found by the review of the finished shell (2026-12-26). It takes the
 place of D902's "where Kyubi cannot tell" for Windows alone.
+
+### D904. No lasting choice while the connection is not known (accepted)
+
+D902 has "Don't ask again" raise the consent to what the panel warned
+of, and a connection that is not known counts as Tor. An account that
+connects directly and was left stopped by a change of its connection is
+in that state until it connects again. "Don't ask again" would then
+store consent for Tor, though the panel said only that Kyubi cannot tell
+how the account connects.
+
+- **The panel does not offer "Don't ask again"** while the connection is
+  not known. The link opens in any browser the user presses, as before.
+- **Consent for Tor that was given earlier** still counts then, as D902
+  says.
+
+Found by the audit of the last additions to
+[component 158](verification.md#158-which-browser-a-link-opens-in)
+(2026-12-26). It narrows D902 for this one case.

@@ -63545,7 +63545,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   was changed. The doc comment of `consent_after` said that `agreed` is
   resolved in the panel's room; it now says for the account or room that
   is set, as reading 14 has it since `e277e76`, after the entry above
-  was written. The additions have not been audited, and the owner has
+  was written. The additions were audited after the proof, on 2026-12-26
+  (`claude-fable-5-2`, as the verus-auditor): none is wrong or weak. The
+  audit found three places where the shell and section 158 differed, and
+  asked whether a warning of an unknown connection should store consent;
+  D904, B1100 and the section's steps 4 and 7 answer them. The owner has
   not read the component's top-level statements.
 
 - **Upgrade breakage**: none yet.

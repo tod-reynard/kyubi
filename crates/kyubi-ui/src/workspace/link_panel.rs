@@ -637,7 +637,7 @@ impl Workspace {
         });
         let file = File::Profile(self.window_profile().to_owned());
         let value = serde_json::to_value(list).unwrap_or_default();
-        self.status = Some(match write(file, BROWSERS, value, cx) {
+        self.status = Some(match write(file, BROWSERS, EditOp::Set(value), cx) {
             Ok(()) => format!("{name} is offered for links now").into(),
             Err(why) => StatusLine::failed(why),
         });
@@ -764,7 +764,9 @@ impl Workspace {
             marked: marked.and_then(|marked| panel.offers.iter().position(|o| *o == marked)),
             leaves,
             program,
-            may_remember: panel.may_remember && !program,
+            // What the connection is by the next click, nobody knows, so
+            // no lasting consent is taken for it (D904).
+            may_remember: panel.may_remember && !program && !panel.unknown,
             ..panel
         });
         self.status = None;
@@ -965,9 +967,11 @@ impl Workspace {
 
     /// Writes what "Don't ask again" says: `links.open_with`, and the consent
     /// it takes (LB-14). Where a narrower place, such as the room of an
-    /// account that is set, already had something of its own, it gets the
-    /// same, or the user would be asked on in the very room they said this
-    /// in. `opened` is what the status line says already.
+    /// account that is set, already had something else, it gets the same,
+    /// or the user would be asked on in the very room they said this in. A
+    /// value of its own that equals the wider one does not show, so there it
+    /// is taken away in any case. `opened` is what the status line says
+    /// already.
     fn remember(
         &mut self,
         from: &Followed,
@@ -984,25 +988,28 @@ impl Workspace {
             let now = consent_after(had, what.warned, what.tor);
             (now != had).then(|| leave_value(consent(now)))
         };
-        let with = || serde_json::Value::from(what.with.clone());
+        let with = || EditOp::Set(what.with.clone().into());
+        // A narrower place follows the wider one, or gets the same.
+        let below = |follows: bool| if follows { EditOp::Remove } else { with() };
         let mut written = Ok(());
         if what.scope == Scope::Profile {
             let file = File::Profile(self.window_profile().to_owned());
             written = write(file, OPEN_WITH, with(), cx);
         }
         let own = self.accounts.get(from.account).map(|m| m.acct.to_string());
-        let in_account = what.scope == Scope::Account
-            || (what.scope == Scope::Profile && account.with != profile.with);
+        let in_account = what.scope != Scope::Room;
         if let (true, true, Some(own)) = (written.is_ok(), in_account, own) {
             // The consent first: without it the browser would not open
             // unasked, and with it alone nothing changes.
             if what.scope == Scope::Account
                 && let Some(leave) = raised(&account)
             {
+                let leave = EditOp::Set(leave);
                 written = write(File::Account(own.clone()), LEAVE_UNASKED, leave, cx);
             }
             if written.is_ok() {
-                written = write(File::Account(own), OPEN_WITH, with(), cx);
+                let follows = what.scope == Scope::Profile && account.with == profile.with;
+                written = write(File::Account(own), OPEN_WITH, below(follows), cx);
             }
         }
         if what.scope != Scope::Room {
@@ -1014,14 +1021,13 @@ impl Workspace {
             return;
         }
         let whole = what.scope == Scope::Room;
-        let mut changes = Vec::new();
-        if whole || room.with != account.with {
-            changes.push((OPEN_WITH, with()));
-        }
-        if (whole || (what.scope == Scope::Account && room.leave != account.leave))
+        let mut changes = vec![(OPEN_WITH, below(!whole && room.with == account.with))];
+        if what.scope == Scope::Account && room.leave == account.leave {
+            changes.push((LEAVE_UNASKED, EditOp::Remove));
+        } else if what.scope != Scope::Profile
             && let Some(leave) = raised(&room)
         {
-            changes.push((LEAVE_UNASKED, leave));
+            changes.push((LEAVE_UNASKED, EditOp::Set(leave)));
         }
         let scope = what.scope.says();
         let says = match opened {
@@ -1031,25 +1037,27 @@ impl Workspace {
         self.write_room_rules((from.account, from.room), changes, says, window, cx);
     }
 
-    /// Has the account write `changes` for a room, and says `says` once that
-    /// is done; at once where there are none.
+    /// Has the account make `changes` for a room, and says `says` once that
+    /// is done.
     fn write_room_rules(
         &mut self,
         (account, room): (usize, RoomKey),
-        changes: Vec<(&'static str, serde_json::Value)>,
+        changes: Vec<(&'static str, EditOp)>,
         says: String,
         window: &Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if changes.is_empty() {
-            self.status = Some(says.into());
-            return self.changed_links(cx);
-        }
+        // Where the room only follows what is written by now, an account that
+        // cannot be asked takes nothing from what `says` says.
+        let follows = changes.iter().all(|(_, op)| *op == EditOp::Remove);
         let changes = changes
             .into_iter()
-            .map(|(key, value)| RoomChange {
+            .map(|(key, op)| RoomChange {
                 key: key.to_owned(),
-                value: Some(value),
+                value: match op {
+                    EditOp::Set(value) => Some(value),
+                    EditOp::Remove => None,
+                },
             })
             .collect();
         let answer = self.ask_room(account, |done| Command::ChangeRoomSettings {
@@ -1061,8 +1069,8 @@ impl Workspace {
             let answer = in_words(answer.await);
             let _updated = this.update(cx, |this, cx| {
                 this.status = Some(match answer {
-                    Ok(()) => says.into(),
-                    Err(why) => StatusLine::failed(why),
+                    Err(why) if !follows => StatusLine::failed(why),
+                    Ok(()) | Err(_) => says.into(),
                 });
                 this.changed_links(cx);
             });
@@ -1096,14 +1104,15 @@ impl Workspace {
             Scope::Profile
         };
         self.links.unasked = None;
-        let never = leave_value(LeaveUnasked::Never);
+        let ask = EditOp::Set(ask.into());
+        let never = EditOp::Set(leave_value(LeaveUnasked::Never));
         let says = format!(
             "Links in {} ask again which browser opens them.",
             scope.says()
         );
         let file = match scope {
             Scope::Room => {
-                let changes = vec![(OPEN_WITH, ask.into()), (LEAVE_UNASKED, never)];
+                let changes = vec![(OPEN_WITH, ask), (LEAVE_UNASKED, never)];
                 return self.write_room_rules((at.account, at.room), changes, says, window, cx);
             }
             Scope::Account => {
@@ -1114,7 +1123,7 @@ impl Workspace {
             }
             Scope::Profile => File::Profile(self.window_profile().to_owned()),
         };
-        let written = write(file.clone(), OPEN_WITH, ask.into(), cx)
+        let written = write(file.clone(), OPEN_WITH, ask, cx)
             .and_then(|()| write(file, LEAVE_UNASKED, never, cx));
         self.settings_written(window, cx);
         self.status = Some(match written {
@@ -1578,8 +1587,8 @@ impl Workspace {
     }
 }
 
-/// Writes one setting, or says why it was not saved.
-fn write(target: File, key: &str, value: serde_json::Value, cx: &mut App) -> Result<(), String> {
+/// Writes one setting or takes it away, or says why it was not saved.
+fn write(target: File, key: &str, op: EditOp, cx: &mut App) -> Result<(), String> {
     if !cx.has_global::<SettingsGlobal>() {
         return Err("Not saved: the settings are not loaded".to_owned());
     }
@@ -1587,7 +1596,7 @@ fn write(target: File, key: &str, value: serde_json::Value, cx: &mut App) -> Res
         target,
         condition: None,
         key: key.to_owned(),
-        op: EditOp::Set(value),
+        op,
     };
     cx.update_global::<SettingsGlobal, _>(|g, _| g.0.write(&edit))
         .map_err(|e| format!("Not saved: {e}"))

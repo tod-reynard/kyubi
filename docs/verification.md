@@ -38419,10 +38419,11 @@ feature. What it is to do:
 4. On `Ask` and `AskSystem` it draws the panel: what `offered` lists, or
    the system's program alone; what is marked; and the warning of
    `leaves`, which it keeps with the panel. When the user presses, it
-   asks `may_open` with the warning the panel showed, the browsers and
-   the policy as they are then, and `pooled` as it is then for the
-   message. On `true` it goes on to step 6 with the link the panel
-   showed.
+   asks `may_open` with the warning the panel showed, the browsers it
+   was drawn with, the policy as it is then, and `pooled` as it is then
+   for the message. A browser that was removed since then does not
+   start, and the shell says so. On `true` it goes on to step 6 with the
+   link the panel showed.
 5. Where `may_open` says no, it opens nothing and calls `decide` anew
    with `ask` set, so that the panel says what is so now.
 6. It asks `start` with whether the target is a Tor Browser among those
@@ -38441,9 +38442,15 @@ feature. What it is to do:
    resolved for the account or room that is being set, `warned` what the
    panel warned of, and `tor` whether the browser that was chosen is a
    Tor Browser among those found. For the profile the answer is always
-   `agreed`, since the panel did not warn. The panel for `mailto` and
-   `ftp` does not offer "Don't ask again": such a link is asked about at
-   every click (LB-3).
+   `agreed`, since the panel did not warn. A narrower place, which is
+   the panel's room for the account, and the account and the room for
+   the profile, would hide the choice with a value of its own: one that
+   resolves to something else gets the same browser, and for the account
+   the consent that `consent_after` answers for the room; any other
+   loses its own value and follows. The panel for `mailto` and `ftp`
+   does not offer "Don't ask again", since such a link is asked about at
+   every click (LB-3), nor does any panel while the policy is `Unknown`
+   (D904).
 
 **Properties to prove** (proposed, D900, D901 and D902).
 

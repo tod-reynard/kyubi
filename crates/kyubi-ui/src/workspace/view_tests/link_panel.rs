@@ -520,7 +520,8 @@ fn a_choice_is_remembered_more_widely(cx: &mut TestAppContext) {
     assert_eq!(t.account_has(OPEN_WITH), json!("fox"));
     assert_eq!(t.account_has(LEAVE_UNASKED), json!("proxy"));
     assert_eq!(t.profile_has(OPEN_WITH), json!("ask"));
-    assert_eq!(t.changes(), [], "the room had nothing of its own");
+    let follows = [OPEN_WITH, LEAVE_UNASKED].map(|key| (key.to_owned(), Value::Null));
+    assert_eq!(t.changes(), follows, "the room has nothing of its own");
     let refreshed = t.refreshed.load(Ordering::Relaxed);
     assert!(refreshed > 0, "its rooms are to know (B931)");
 
@@ -809,7 +810,43 @@ fn a_choice_for_the_account_holds_in_a_room_with_its_own(cx: &mut TestAppContext
     t.keys("2");
     assert_eq!(t.account_has(OPEN_WITH), json!("wolf"));
     assert_eq!(t.account_has(LEAVE_UNASKED), json!("proxy"));
-    assert_eq!(t.changes(), [(OPEN_WITH.to_owned(), json!("wolf"))]);
+    let changes = [
+        (OPEN_WITH.to_owned(), json!("wolf")),
+        (LEAVE_UNASKED.to_owned(), Value::Null),
+    ];
+    assert_eq!(t.changes(), changes);
+}
+
+/// What "Ask again" left in an account's own settings does not outlast a
+/// choice for the profile, though it showed no difference to it (B1100).
+#[gpui::test]
+fn a_choice_for_the_profile_outlasts_ask_again(cx: &mut TestAppContext) {
+    let mut t = test(cx, "again", NetworkPolicy::Direct, HREF);
+    let account = Target::Account(t.acct.to_string());
+    t.write(account, OPEN_WITH, json!("ask"));
+    t.room_has("ask", "never");
+    t.ask();
+    t.keys("a");
+    t.run(link::NextScope);
+    t.run(link::NextScope);
+    assert_eq!(t.panel().scope, "this profile");
+    t.keys("2");
+    assert_eq!(t.account_has(OPEN_WITH), json!("wolf"));
+    assert_eq!(t.changes(), [(OPEN_WITH.to_owned(), Value::Null)]);
+}
+
+/// While the connection is not known nothing lasting is agreed to (D904):
+/// the link opens, and the next one asks.
+#[gpui::test]
+fn an_unknown_connection_takes_no_lasting_choice(cx: &mut TestAppContext) {
+    let mut t = test(cx, "unknown", NetworkPolicy::Direct, HREF);
+    t.workspace.update(t.cx, |ws, _| ws.reroutes.hold(0));
+    t.ask();
+    assert_eq!(t.panel().leaves, "tor");
+    assert_eq!(t.panel().remember, None);
+    t.keys("a 1");
+    assert_eq!(t.browsers.opened()[0], page(false));
+    assert_eq!(t.changes(), []);
 }
 
 /// The first link waits until the browsers are known, and is dropped where
