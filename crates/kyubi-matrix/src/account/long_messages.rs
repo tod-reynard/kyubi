@@ -288,25 +288,31 @@ pub(crate) fn edit_fits(room: &Room, message: &Message) -> bool {
 }
 
 /// Whether one message to several rooms fits into an event of each, which is
-/// asked before the first gets it: `draft`, going out with no formatting, as
-/// a text too long for it does; or a file of the name `file`, with the text
-/// beside it. `clear` says that no room of them is encrypted, or may be. The
+/// asked before the first gets it: `draft` with whom it mentions, as it was
+/// typed and as each room's `composer.markdown` may format it; or a file of
+/// the name `file`, with the text beside it, which mentions nobody. `clear` says that no room of them is encrypted, or may be. The
 /// account's actor measures the same for each room.
 #[must_use]
 pub fn fits_every(draft: &DraftText, file: Option<&str>, clear: bool) -> bool {
     let text = draft.text.as_str();
-    let nobody = Mentions::new();
-    let len = match file {
-        Some(name) if text.is_empty() => file_len(name, name, &nobody),
-        Some(name) => file_len(name, text, &nobody),
-        None => message_len(
-            &Message {
-                text: Outgoing::plain(text),
-                mentions: nobody,
-                sent_as: draft.sent_as,
-            }
-            .into(),
-        ),
+    let len = if let Some(name) = file {
+        let body = if text.is_empty() { name } else { text };
+        file_len(name, body, &Mentions::new())
+    } else {
+        let to = mentions::linked(draft);
+        let ways = [false, true]
+            .into_iter()
+            .filter_map(|markdown| text_as(markdown, draft, &to.named).ok());
+        ways.chain([Outgoing::plain(text)])
+            .map(|text| {
+                let message = Message {
+                    text,
+                    mentions: to.mentions.clone(),
+                    sent_as: draft.sent_as,
+                };
+                message_len(&message.into())
+            })
+            .fold(0, usize::max)
     };
     let encryption = if clear {
         Encryption::Clear

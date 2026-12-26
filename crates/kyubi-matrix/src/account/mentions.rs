@@ -236,6 +236,37 @@ pub(crate) struct Resolved {
     pub(crate) mentions: Mentions,
 }
 
+/// What a mention that names nothing by an account's key is sent as: its link,
+/// and whom it notifies is added to `mentions`.
+fn keyless(to: &MentionTo, mentions: &mut Mentions) -> Option<String> {
+    match to {
+        MentionTo::Everyone => {
+            mentions.room = true;
+            None
+        }
+        MentionTo::Link(href) => {
+            mentions.user_ids.extend(linked_user(href));
+            MatrixUri::parse_link(href).map(|_read| href.clone())
+        }
+        MentionTo::User(_) | MentionTo::Room(_) | MentionTo::Nobody | MentionTo::Emoji(_) => None,
+    }
+}
+
+/// Whom `draft` mentions without an account's keys, as a draft for several
+/// rooms does ([`carried`]). An account that sends it and is mentioned leaves
+/// itself out, so its message mentions no more than this.
+pub(crate) fn linked(draft: &DraftText) -> Resolved {
+    let mut mentions = Mentions::new();
+    let named = draft.mentions.iter().map(|mention| Named {
+        range: mention.range.clone(),
+        href: keyless(&mention.to, &mut mentions),
+    });
+    Resolved {
+        named: named.collect(),
+        mentions,
+    }
+}
+
 /// Finds whom `draft` mentions. A person or a room whose identifier the core
 /// does not take, or that the account does not know, is sent as text.
 pub(crate) async fn resolve(client: &Client, keys: &Keys, draft: &DraftText) -> Resolved {
@@ -251,15 +282,9 @@ pub(crate) async fn resolve(client: &Client, keys: &Keys, draft: &DraftText) -> 
                 href
             }),
             MentionTo::Room(key) => joined_link(client, keys, *key).await,
-            MentionTo::Everyone => {
-                resolved.mentions.room = true;
-                None
+            to @ (MentionTo::Everyone | MentionTo::Link(_) | MentionTo::Nobody) => {
+                keyless(to, &mut resolved.mentions)
             }
-            MentionTo::Link(href) => {
-                resolved.mentions.user_ids.extend(linked_user(href));
-                MatrixUri::parse_link(href).map(|_read| href.clone())
-            }
-            MentionTo::Nobody => None,
             MentionTo::Emoji(uri) => core_ids::MxcUri::parse(uri).ok().map(|_read| uri.clone()),
         };
         resolved.named.push(Named {

@@ -7773,3 +7773,52 @@ Backfilled on 2026-12-19 (issue 2).
   that opens the store of received files, and that nothing uses the
   SDK's shorter way.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `a_room_kept_out_meanwhile_receives_nothing` found a crash, a bug in new code
+
+- **Check**: a new view test of `kyubi-ui`, run locally before its
+  change was committed.
+- **Change under test**: rooms kept out of messages to several rooms
+  (D237).
+- **What failed**: "attempt to subtract with overflow" in
+  `keep_offered`, after another account's setting kept out a ticked room
+  while the picker was open.
+- **Cause**: the rooms that lose their tick were counted by the rows of
+  the picker, and a room has a row in each place it is listed in, so
+  more were taken off than there were.
+- **Bug**: in code that no commit held, so it has no entry in the bug
+  ledger.
+- **Follow-up**: they are counted by the ticked targets.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, clippy on a value that is only read, style
+
+- **Check**: `check`'s `clippy` job, on a push of the working branch.
+- **Change under test**: rooms kept out of messages to several rooms
+  (D237).
+- **What failed**: `clippy::needless_pass_by_value` on `read` in
+  `kyubi-matrix`'s `account/read_only.rs`.
+- **Cause**: the function came to hand its argument on by reference when
+  a lookup of two settings was added. Clippy had not run locally: the
+  tests had, on the author's word that the push would lint it.
+- **Bug**: none.
+- **Follow-up**: it takes a slice.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, clippy on the proof of the rooms a space keeps out, slip
+
+- **Check**: clippy (`cargo clippy --workspace --all-targets`), the
+  `clippy` job of `check`, CI run 51965080304, job 160666852712.
+- **Change under test**: `fcf91794a`, the body and proofs of BR-21 in
+  `kyubi-core::broadcast_spaces`.
+- **What failed**: `semicolon_if_nothing_returned` on a `proof` block
+  that is the last statement of an `if` without a value, in
+  `kept_out_by_a_space`.
+- **Cause**: once the proof is erased, clippy takes the block for the
+  value of the `if`. docs/implementation/verus.md has the same of a
+  `proof` block at the end of a unit function.
+- **Bug**: none.
+- **Follow-up**: this commit proves the step over the longer list first
+  and then does the `push`, which is the last statement now.
+- **Model**: `claude-opus-5-6`, as the verus-prover (Claude Code, cloud
+  container).

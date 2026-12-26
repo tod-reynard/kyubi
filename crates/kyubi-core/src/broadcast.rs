@@ -2202,6 +2202,8 @@ pub fn barred(target: Target, facts: TargetFacts) -> (reason: Option<Barred>)
         Some(Barred::CannotSend)
     } else if target.thread.is_some() && !facts.threads_active {
         Some(Barred::NoThreads)
+    } else if let Some(why) = facts.kept_out {
+        Some(Barred::KeptOut(why))
     } else if !facts.online {
         Some(Barred::Offline)
     } else {
@@ -2223,8 +2225,11 @@ pub fn keeps_out(read: PrivacyRead) -> (why: Option<KeepsOut>)
         why == Some(KeepsOut::Unread) <==> read is Failed,
         why is None <==> read == PrivacyRead::Value(false) || read is Absent,
 {
-    let _ = read;
-    Some(KeepsOut::Unread)
+    match read {
+        PrivacyRead::Value(true) => Some(KeepsOut::Set),
+        PrivacyRead::Failed => Some(KeepsOut::Unread),
+        PrivacyRead::Value(false) | PrivacyRead::Absent => None,
+    }
 }
 
 /// Says whether a room is kept out of messages to several rooms, and why, by what
@@ -2254,8 +2259,32 @@ pub fn room_kept_out(told: &[Told], room: u64) -> (why: Option<KeepsOut>)
             0 <= i < told@.len() && (#[trigger] told@[i]).room == room ==> told@[i].read
                 == PrivacyRead::Value(false) || told@[i].read is Absent,
 {
-    let _ = (told, room);
-    Some(KeepsOut::Unread)
+    let mut why: Option<KeepsOut> = None;
+    let mut at: usize = 0;
+    while at < told.len()
+        invariant
+            at <= told@.len(),
+            why == spec_room_kept_out(told@.take(at as int), room),
+        decreases told.len() - at,
+    {
+        let entry = told[at];
+        proof {
+            assert(told@.take(at + 1) =~= told@.take(at as int).push(entry));
+            lemma_told_next(told@.take(at as int), entry, room);
+        }
+        if entry.room == room && !matches!(why, Some(KeepsOut::Set)) {
+            let found = keeps_out(entry.read);
+            if found.is_some() {
+                why = found;
+            }
+        }
+        at += 1;
+    }
+    proof {
+        assert(told@.take(at as int) =~= told@);
+        lemma_room_kept_out(told@, room);
+    }
+    why
 }
 
 impl Listed {
@@ -5912,6 +5941,154 @@ pub proof fn lemma_br15_whom_a_message_notifies_in_values()
 {
 }
 
+/// What one entry more makes of the answer that the ones before it gave.
+spec fn spec_told_next(before: Option<KeepsOut>, next: Told, room: u64) -> Option<KeepsOut> {
+    if next.room != room || before == Some(KeepsOut::Set) {
+        before
+    } else {
+        match spec_keeps_out(next.read) {
+            Some(why) => Some(why),
+            None => before,
+        }
+    }
+}
+
+/// An entry after a list changes its answer as [`spec_told_next`] says.
+proof fn lemma_told_next(told: Seq<Told>, next: Told, room: u64)
+    ensures
+        spec_room_kept_out(told.push(next), room) == spec_told_next(
+            spec_room_kept_out(told, room),
+            next,
+            room,
+        ),
+{
+    let all = told.push(next);
+    assert(all.len() > 0);
+    assert(all.last() == next);
+    assert(all.drop_last() =~= told);
+}
+
+/// The answer for a list of two entries.
+proof fn lemma_told_two(first: Told, second: Told, room: u64)
+    ensures
+        spec_room_kept_out(seq![first, second], room) == spec_told_next(
+            spec_told_next(None, first, room),
+            second,
+            room,
+        ),
+{
+    let none = Seq::<Told>::empty();
+    let one = none.push(first);
+    assert(spec_room_kept_out(none, room) is None);
+    lemma_told_next(none, first, room);
+    lemma_told_next(one, second, room);
+    assert(seq![first, second] =~= one.push(second));
+}
+
+/// BR-20. What one entry for the room does wherever it stands: a `true` makes
+/// the answer `Set`, and a failed read gives some reason.
+proof fn lemma_told_counts(told: Seq<Told>, room: u64, i: int)
+    requires
+        0 <= i < told.len(),
+        told[i].room == room,
+    ensures
+        told[i].read == PrivacyRead::Value(true) ==> spec_room_kept_out(told, room) == Some(
+            KeepsOut::Set,
+        ),
+        told[i].read is Failed ==> spec_room_kept_out(told, room) is Some,
+    decreases told.len(),
+{
+    let front = told.drop_last();
+    let before = spec_room_kept_out(front, room);
+    assert(spec_room_kept_out(told, room) == spec_told_next(before, told.last(), room));
+    if i < front.len() {
+        assert(front[i] == told[i]);
+        lemma_told_counts(front, room, i);
+    } else {
+        assert(told.last() == told[i]);
+    }
+}
+
+/// BR-20. The entry an answer rests on: for the room, and one that read `true`
+/// where the answer is `Set`, one whose read failed where it is `Unread`.
+proof fn lemma_told_reason(told: Seq<Told>, room: u64) -> (i: int)
+    ensures
+        spec_room_kept_out(told, room) is Some ==> 0 <= i < told.len() && told[i].room == room,
+        spec_room_kept_out(told, room) == Some(KeepsOut::Set) ==> told[i].read
+            == PrivacyRead::Value(true),
+        spec_room_kept_out(told, room) == Some(KeepsOut::Unread) ==> told[i].read is Failed,
+    decreases told.len(),
+{
+    if told.len() == 0 {
+        0
+    } else {
+        let front = told.drop_last();
+        let last = told.last();
+        let before = spec_room_kept_out(front, room);
+        let i = lemma_told_reason(front, room);
+        assert(spec_room_kept_out(told, room) == spec_told_next(before, last, room));
+        if last.room != room || before == Some(KeepsOut::Set) || spec_keeps_out(last.read) is None {
+            assert(spec_room_kept_out(told, room) == before);
+            if before is Some {
+                assert(front[i] == told[i]);
+            }
+            i
+        } else {
+            assert(spec_room_kept_out(told, room) == spec_keeps_out(last.read));
+            assert(told[told.len() - 1] == last);
+            told.len() - 1
+        }
+    }
+}
+
+/// BR-20. Each answer for a room, exactly when, by the entries' own reads.
+proof fn lemma_room_kept_out(told: Seq<Told>, room: u64)
+    ensures
+        spec_room_kept_out(told, room) == Some(KeepsOut::Set) <==> exists|i: int|
+            0 <= i < told.len() && (#[trigger] told[i]).room == room && told[i].read
+                == PrivacyRead::Value(true),
+        spec_room_kept_out(told, room) == Some(KeepsOut::Unread) <==> {
+            &&& exists|i: int|
+                0 <= i < told.len() && (#[trigger] told[i]).room == room && told[i].read is Failed
+            &&& forall|i: int|
+                0 <= i < told.len() && (#[trigger] told[i]).room == room ==> told[i].read
+                    != PrivacyRead::Value(true)
+        },
+        spec_room_kept_out(told, room) is None <==> forall|i: int|
+            0 <= i < told.len() && (#[trigger] told[i]).room == room ==> told[i].read
+                == PrivacyRead::Value(false) || told[i].read is Absent,
+{
+    let why = spec_room_kept_out(told, room);
+    assert forall|i: int| 0 <= i < told.len() && (#[trigger] told[i]).room == room implies {
+        &&& told[i].read == PrivacyRead::Value(true) ==> why == Some(KeepsOut::Set)
+        &&& told[i].read is Failed ==> why is Some
+    } by {
+        lemma_told_counts(told, room, i);
+    }
+    let from = lemma_told_reason(told, room);
+    match why {
+        Some(KeepsOut::Set) => {
+            assert(told[from].room == room && told[from].read == PrivacyRead::Value(true));
+        },
+        Some(KeepsOut::Unread) => {
+            assert(told[from].room == room && told[from].read is Failed);
+        },
+        None => {
+            assert forall|i: int|
+                0 <= i < told.len() && (#[trigger] told[i]).room == room implies told[i].read
+                == PrivacyRead::Value(false) || told[i].read is Absent by {
+                match told[i].read {
+                    PrivacyRead::Value(on) => {
+                        assert(!on);
+                    },
+                    PrivacyRead::Failed => {},
+                    PrivacyRead::Absent => {},
+                }
+            }
+        },
+    }
+}
+
 /// BR-20, in values, for room 1. One account's `true` keeps it out before and
 /// after another's `false`, and before and after a read that failed, which it
 /// outweighs. A failed read keeps it out beside a `false` and beside an account
@@ -5940,6 +6117,25 @@ pub proof fn lemma_br20_room_kept_out_in_values()
             &&& spec_room_kept_out(seq![failed, other_on], 1) == Some(KeepsOut::Unread)
         }),
 {
+    let on = Told { room: 1, read: PrivacyRead::Value(true) };
+    let off = Told { room: 1, read: PrivacyRead::Value(false) };
+    let failed = Told { room: 1, read: PrivacyRead::Failed };
+    let absent = Told { room: 1, read: PrivacyRead::Absent };
+    let other_on = Told { room: 2, read: PrivacyRead::Value(true) };
+    let other_failed = Told { room: 2, read: PrivacyRead::Failed };
+    lemma_told_two(off, absent, 1);
+    lemma_told_two(other_on, off, 1);
+    lemma_told_next(seq![other_on, off], other_failed, 1);
+    assert(seq![other_on, off, other_failed] =~= seq![other_on, off].push(other_failed));
+    lemma_told_two(on, off, 1);
+    lemma_told_two(off, on, 1);
+    lemma_told_two(on, failed, 1);
+    lemma_told_two(failed, on, 1);
+    lemma_told_two(failed, off, 1);
+    lemma_told_two(off, failed, 1);
+    lemma_told_two(failed, absent, 1);
+    lemma_told_two(other_on, failed, 1);
+    lemma_told_two(failed, other_on, 1);
 }
 
 /// BR-3 and BR-20 together, from an account's read to the picker's row. When one
@@ -5966,6 +6162,19 @@ pub proof fn lemma_br20_one_read_bars_the_room_for_all(
                 && told[i].read is Failed
         },
 {
+    lemma_told_counts(told, target.room, i);
+    assert(facts.kept_out is Some);
+    let free = TargetFacts { kept_out: None, ..facts };
+    assert(spec_may_send(free) == spec_may_send(facts));
+    if spec_barred(target, free) is None {
+        assert(spec_barred(target, facts) == Some(Barred::KeptOut(facts.kept_out->0)));
+        match facts.kept_out->0 {
+            KeepsOut::Set => {},
+            KeepsOut::Unread => {
+                assert(told[i].read != PrivacyRead::Value(true));
+            },
+        }
+    }
 }
 
 } // verus!

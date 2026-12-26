@@ -6582,7 +6582,11 @@ a message cannot be begun is one that none can ever reach.
   way up through that space, and not through another one the room is in.
   So what a space's admins list can only keep more rooms out. An account
   speaks for the rooms it is in: one that only another account of the
-  profile has joined follows that account's settings.
+  profile has joined follows that account's settings. A value in a block
+  of the space's table, such as `[encrypted]`, counts for every room of
+  the space where it keeps rooms out, since which rooms it means is
+  known only for those that name the space as their parent. A space's
+  own `settings_parent` is not followed here.
 - **What it covers.** Everything that sends one thing to several rooms:
   a message (D132), a file (D232) and a forwarded message (D235). What
   goes to that room alone is not touched: writing there, attaching a
@@ -6597,13 +6601,25 @@ a message cannot be begun is one that none can ever reach.
 - **It is the room that is kept out, not an account** (**proposed**). A
   room that one account of the window's profile keeps out is out for all
   of them, since the people in it are the same and would get the message
-  either way. Another profile's accounts are not asked (D134), and an
-  account that has not told of its rooms says nothing about them.
+  either way. So a room of a space that is kept out is freed in each
+  account that keeps it out, and where another account does, the row
+  says that. Another profile's accounts are not asked (D134). An account
+  that is asked and has not answered within three seconds, because it is
+  starting or waits for its homeserver, keeps out the rooms it is known
+  to have joined; since there may be more, the message is asked about
+  whatever the settings say, the question names the account, and it is
+  asked again at each step. One that is not running, or has no settings
+  route, which only tests have, says nothing about its rooms.
 - **The account refuses too.** Its actor reads the setting again before
   each message of a broadcast, whatever the picker said, so a setting
   that changed after the question counts. The room is then listed among
   those not reached, with why, and is not offered to be tried again.
-  What was already handed to the room's queue still goes.
+  What was already handed to the room's queue still goes. An actor knows
+  its own account's setting alone: another account's is read when the
+  user sends and again when they answer the question, and a change of it
+  after that does not reach the messages already being sent. A room that
+  is upgraded keeps the setting or not as every other room setting does
+  ([Q423](open-questions.md#for-the-user)).
 - **Unread fails closed.** When the setting cannot be read the room is
   kept out, as with [D350](#decision-records); that one can be tried
   again.
@@ -13253,10 +13269,11 @@ in the queue all the same, and the server refused it there.
   edit cannot turn a message into a file. An edit carries its content
   twice; one past the hard limit is refused with that reason, and the
   text stays.
-- **Several rooms** (**proposed**). The comfort limit is not applied. A
-  message past the hard limit in any of the rooms is refused before the
-  first one is sent, and the reason names the way that works: attach a
-  file and choose *Send to several rooms…* (D232).
+- **Several rooms** (**proposed**). The comfort limit is not applied.
+  Whom the message mentions counts, as for one room (D236). A message
+  past the hard limit in any of the rooms is refused before the first
+  one is sent, and the reason names the way that works: attach a file
+  and choose *Send to several rooms…* (D232).
 - **Egress (D16).** No new host and no new content: the text goes to the
   same server and the same room. In a room without encryption the server
   now keeps it as a media file too, which deleting the message need not
