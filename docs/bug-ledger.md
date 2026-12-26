@@ -85,6 +85,7 @@ found is answered under I or V, which would have come before it.
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 3: B95, B171, B172 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 6: B178, B340, B341, B342, B343, B348 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
+| H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 1: B1030 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
 | J. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 2: B98, B651 | no; `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
@@ -10748,6 +10749,31 @@ found is answered under I or V, which would have come before it.
   steps.
 - **Fixed by**: this entry's commit: the store's part is taken when the
   answer comes, and only the address waits.
+
+### B1030. 2026-12-25, the member list of a very large room freezes the window
+
+- **Found by**: the owner using the app: it froze once for no reason
+  they could name, and again when they opened the member list of a room
+  of some 150,000 members. Reading the code had named the cause on
+  2026-12-09 ([plan](plans/performance-and-responsiveness.md)).
+- **Where**: `kyubi-core`'s `members::member_order`, verified, and
+  `kyubi-ui`'s `workspace/members.rs`, unverified shell, which called it
+  on the window's thread.
+- **What goes wrong**: the sort copied the list so far for each member,
+  some 11 billion copies for that room, while the window waited. The
+  actor sent the whole list again after every change of membership, so a
+  busy room froze the window again and again, in a tab that is not shown
+  too, and in another profile's window. Whether the first freeze was
+  this one is not known.
+- **Since**: the members view, 2026-12-07.
+- **Would have caught it first**: a load run
+  ([H](#checks-the-entries-call-for)).
+- **Regression test**:
+  `member_order_tests::a_very_large_room_is_put_in_order_soon` and
+  `view_tests::members::a_large_list_is_put_in_order_beside_the_window`.
+- **Fixed by**: this entry's commit: a merge sort, proved against the
+  same contract, beside the window's thread for more than 2,000 members;
+  and changes are gathered before the list is read again.
 
 ### B1080. 2026-12-26, a shared room keeps its old name and picture
 
