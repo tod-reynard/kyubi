@@ -8591,6 +8591,23 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit
   ([D545](architecture.md#decision-records)).
 
+### B549. 2026-12-26, the end of a rename asks another account's homeserver for its devices
+
+- **Found by**: the `shell-reviewer`, before the landing of D545.
+- **Where**: `kyubi-ui`'s `workspace::account_manager::renamed`,
+  unverified shell.
+- **What goes wrong**: a rename is sent for one account, its dialog
+  closed, and another account's devices are opened in the same panel.
+  When the rename is over the panel asks for the list it shows, which is
+  the other account's. That homeserver gets a request right after the
+  first one's last, which ties the two accounts in time (D11).
+- **Since**: 2026-12-23, the list of devices (D543).
+- **Would have caught it first**: a random run of the window's steps
+  over two accounts that counts each account's commands: an answer for
+  one gives the other none.
+- **Regression test**: `a_rename_asks_no_other_account_for_its_list`.
+- **Fixed by**: this entry's commit.
+
 ### B550. 2026-12-23, the palette lists commands that have nothing to do with what is typed, before the one meant
 
 - **Found by**: the owner, using the app: `logs` listed "Open accounts"
@@ -10432,3 +10449,21 @@ found is answered under I or V, which would have come before it.
   `the_bars_field_covers_nothing_in_a_narrow_window` at 640 pixels, with
   the new button.
 - **Fixed by**: this entry's commit: the shadow is taken off first.
+
+### B1100. 2026-12-26, a name typed after a removal was asked for can be wiped by it
+
+- **Found by**: the `shell-reviewer`, before the landing of D545; it
+  never reached `master`.
+- **Where**: `kyubi-matrix`'s `account::actor`, unverified shell.
+- **What goes wrong**: renames and removals each ran as a task that took
+  a lock when it began. Of two tasks begun one after the other tokio
+  often runs the second first, so a rename could overtake the removal
+  asked for before it, whose empty name then replaced the new one.
+- **Since**: the first version of the removal, the same day.
+- **Would have caught it first**: a random run of commands on an actor
+  with several threads, sent without waiting, whose requests must come
+  in the order of the commands.
+- **Regression test**: `a_name_typed_after_a_removal_stays`, which fails
+  in its first round without the fix.
+- **Fixed by**: this entry's commit: each command gets its turn where
+  the actor takes it (`device::Turns`).

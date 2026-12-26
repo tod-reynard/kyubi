@@ -193,6 +193,16 @@ struct RenameDialog {
     name: Option<Entity<InputState>>,
 }
 
+/// A request that a rename dialog made.
+#[derive(Clone, Copy)]
+struct Asked {
+    panel: u64,
+    /// The account it was made of, by its index in the window's accounts.
+    account: usize,
+    /// Its number ([`ManagerUi::asked`]).
+    number: u64,
+}
+
 impl RenameDialog {
     /// The field, where the dialog shows it: past the warning, and not at
     /// the question whether to take the name away.
@@ -553,15 +563,16 @@ impl Workspace {
     }
 
     /// Sends the command of panel `panel`'s dialog to its account's actor
-    /// and answers the request's number, or says why it could not.
+    /// and answers which request it is, or says why it could not.
     fn ask_naming(
         &mut self,
         panel: u64,
         command: impl FnOnce(Option<DeviceKey>) -> Command,
         cx: &mut Context<'_, Self>,
-    ) -> Option<u64> {
+    ) -> Option<Asked> {
         let dialog = self.manager.dialogs.get(&panel)?;
-        let refused = match self.accounts.get(dialog.account) {
+        let account = dialog.account;
+        let refused = match self.accounts.get(account) {
             None => Some("Refused: no such account"),
             Some(model) => model
                 .handle
@@ -577,11 +588,25 @@ impl Workspace {
         }
         self.manager.asked += 1;
         self.manager.pending += 1;
-        let asked = self.manager.asked;
+        let number = self.manager.asked;
         if let Some(dialog) = self.manager.dialogs.get_mut(&panel) {
-            dialog.asked = asked;
+            dialog.asked = number;
         }
-        Some(asked)
+        Some(Asked {
+            panel,
+            account,
+            number,
+        })
+    }
+
+    /// Asks for the list of devices again that the panel shows, where it is
+    /// still the one of the account whose device was renamed. Another
+    /// account's homeserver hears nothing of it (D11).
+    fn list_again(&mut self, asked: Asked, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let sheet = self.account_page.devices.get(&asked.panel);
+        if sheet.is_some_and(|sheet| sheet.account == asked.account) {
+            self.ask_devices(asked.panel, window, cx);
+        }
     }
 
     /// Asks the actor of panel `panel`'s dialog for the rename, and carries
@@ -605,7 +630,7 @@ impl Workspace {
             let outcome = answer.await.unwrap_or(Err(RenameError::NoSession));
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.manager.pending = this.manager.pending.saturating_sub(1);
-                this.renamed((panel, asked), outcome, window, cx);
+                this.renamed(asked, outcome, window, cx);
             });
         })
         .detach();
@@ -633,21 +658,21 @@ impl Workspace {
             let outcome = answer.await.unwrap_or(RemovalOutcome::Unknown);
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.manager.pending = this.manager.pending.saturating_sub(1);
-                this.name_removed((panel, asked), outcome, window, cx);
+                this.name_removed(asked, outcome, window, cx);
             });
         })
         .detach();
     }
 
-    /// The dialog of panel `panel` that waits for the answer to the request
-    /// `asked`. It may be gone, the panel's number another's, or another
-    /// dialog open in its place (B62).
-    fn waiting_dialog(&mut self, panel: u64, asked: u64) -> Option<&mut RenameDialog> {
+    /// The dialog that waits for the answer to the request `asked`. It may
+    /// be gone, the panel's number another's, or another dialog open in its
+    /// place (B62).
+    fn waiting_dialog(&mut self, asked: Asked) -> Option<&mut RenameDialog> {
         let waits = |d: &&mut RenameDialog| {
             let stage = d.core.stage();
-            d.asked == asked && matches!(stage, DialogStage::Sending | DialogStage::Removing)
+            d.asked == asked.number && matches!(stage, DialogStage::Sending | DialogStage::Removing)
         };
-        self.manager.dialogs.get_mut(&panel).filter(waits)
+        self.manager.dialogs.get_mut(&asked.panel).filter(waits)
     }
 
     /// Carries out the actor's answer to a rename: closes the dialog once
@@ -655,12 +680,13 @@ impl Workspace {
     /// failed, with the field kept.
     fn renamed(
         &mut self,
-        (panel, asked): (u64, u64),
+        asked: Asked,
         outcome: Result<(), RenameError>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let dialog = self.waiting_dialog(panel, asked);
+        let panel = asked.panel;
+        let dialog = self.waiting_dialog(asked);
         match outcome {
             Ok(()) => {
                 if dialog.is_some() {
@@ -669,7 +695,7 @@ impl Workspace {
                 }
                 self.notice = Some("Device renamed".into());
                 // Its list, where one is open, has the name it had.
-                self.ask_devices(panel, window, cx);
+                self.list_again(asked, window, cx);
             }
             Err(RenameError::Flagged(flag)) => {
                 if let Some(dialog) = dialog {
@@ -694,14 +720,15 @@ impl Workspace {
     /// the name is gone, and otherwise goes back to the field. Says either.
     fn name_removed(
         &mut self,
-        (panel, asked): (u64, u64),
+        asked: Asked,
         outcome: RemovalOutcome,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let panel = asked.panel;
         let text = removal_text(outcome);
         let held = self.holds_focus(panel, window, cx);
-        let dialog = self.waiting_dialog(panel, asked);
+        let dialog = self.waiting_dialog(asked);
         if outcome.name_gone() {
             if dialog.is_some() {
                 self.manager.dialogs.remove(&panel);
@@ -718,7 +745,12 @@ impl Workspace {
             self.status = Some(StatusLine::failed(text));
         }
         // Its list, where one is open, may have the name it had.
-        self.ask_devices(panel, window, cx);
+        if !matches!(
+            outcome,
+            RemovalOutcome::NotSent | RemovalOutcome::StillNamed
+        ) {
+            self.list_again(asked, window, cx);
+        }
         self.data_revision += 1;
         cx.notify();
     }

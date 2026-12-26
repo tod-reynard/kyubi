@@ -1748,13 +1748,13 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   ([D545](architecture.md#decision-records)): `alt-r` or the button
   "Remove the name" (`RemoveName`), or `enter` in the empty field, opens
   a question (`.rename.question`) that says what will be left.
-  `ctrl-enter` takes the name away (`ConfirmRemoval`); `enter` does
-  nothing there, so that pressing it twice in an empty field sends
-  nothing; `escape` goes back to the field with what was typed. The
-  status bar says whether the device now has no name or a blank one, or
-  what to do if it has the old one still. The account's own actor checks
-  the name; the chosen name is not kept as `privacy.device_name` yet
-  ([TODO.md](../TODO.md)).
+  `alt-enter` takes the name away (`ConfirmRemoval`); `enter` and
+  `ctrl-enter` do nothing there, so that pressing either twice in an
+  empty field sends nothing; `escape` goes back to the field with what
+  was typed. The status bar says whether the device now has no name or a
+  blank one, or what to do if it has the old one still. The account's
+  own actor checks the name; the chosen name is not kept as
+  `privacy.device_name` yet ([TODO.md](../TODO.md)).
 
 - **Adding an account** happens in the account manager
   ([accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account)).
@@ -2850,7 +2850,7 @@ the account's page, 2026-12-23.
 | `r` | rename the selected account's device (`account_manager::RenameDevice`): the dialog shows the public-name warning first | yes |
 | `enter` / `escape` while `renaming` | go on past the warning to the name field (`device_rename::Continue`) / close the dialog (`device_rename::Cancel`) | yes |
 | `alt-g` / `alt-r` in the name field | offer a generated name (`device_rename::Generate`) / ask whether to take the name away (`device_rename::RemoveName`) | |
-| `ctrl-enter` / `escape` at that question | take the name away (`device_rename::ConfirmRemoval`) / go back to the name field (`device_rename::Cancel`) | |
+| `alt-enter` / `escape` at that question | take the name away (`device_rename::ConfirmRemoval`) / go back to the name field (`device_rename::Cancel`) | |
 | `enter` / `ctrl-enter` / `escape` in the name field | rename, or with an empty field ask whether to take the name away (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `c` / `t` / `d` | the selected account's connection (`account::Connection`) / new Tor circuit (`account::NewTorCircuit`) / devices (`account::Devices`) | yes |
 | `p` / `shift-p` | pause the selected account (`account::Pause`) / connect it again (`account::Resume`) | yes |

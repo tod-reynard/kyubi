@@ -196,6 +196,45 @@ pub struct RemoveNameCommand {
     pub done: oneshot::Sender<RemovalOutcome>,
 }
 
+/// The turns of an account's renames and removals: each waits for the one
+/// asked for before it, so that a removal's last step can't meet a newer
+/// name of the user's (D545). A turn is given out where the command is
+/// taken, since two tasks may begin in either order.
+#[derive(Debug, Default)]
+pub struct Turns {
+    /// Dropped by the last turn given out when it is over.
+    last: Option<oneshot::Receiver<()>>,
+}
+
+/// One turn of [`Turns`].
+#[derive(Debug)]
+pub struct Turn {
+    before: Option<oneshot::Receiver<()>>,
+    over: oneshot::Sender<()>,
+}
+
+impl Turns {
+    /// The turn after all those given out so far.
+    pub fn next(&mut self) -> Turn {
+        let (over, ends) = oneshot::channel();
+        Turn {
+            before: self.last.replace(ends),
+            over,
+        }
+    }
+}
+
+impl Turn {
+    /// Waits for the turn before this one to end. This one lasts until the
+    /// answer is dropped.
+    pub async fn come(self) -> oneshot::Sender<()> {
+        if let Some(before) = self.before {
+            let _dropped = before.await;
+        }
+        self.over
+    }
+}
+
 /// The account as the core's permits know it.
 fn core_acct(acct: AcctId) -> kyubi_core::key_pool::AcctId {
     kyubi_core::key_pool::AcctId::new(acct.as_u128())

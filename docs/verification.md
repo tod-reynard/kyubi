@@ -7254,12 +7254,11 @@ proved the component and wait for the owner's review by hand
 ([TODO.md](../TODO.md)); the copy to review is
 `crates/kyubi-matrix/tests/golden/device-name-words.txt`, which a test
 holds the code's tables to. DN-9 to DN-13, whether a typed name is sent
-at all, are specified and proved since 2026-12-12 and not asked yet ("A
-typed name: whether it is sent", below). DN-14 to DN-16, the rename
-dialog's stage, were specified and proved on 2026-12-22. DN-18 to DN-21,
-taking a name away, were specified and proved on 2026-12-26 ("Taking a
-name away", below); the shell asks these and DN-9 to DN-17 from the same
-change on
+at all, are specified and proved since 2026-12-12 ("A typed name:
+whether it is sent", below). DN-14 to DN-16, the rename dialog's stage,
+were specified and proved on 2026-12-22. DN-18 to DN-21, taking a name
+away, were specified and proved on 2026-12-26 ("Taking a name away",
+below); the shell asks these and DN-9 to DN-17 from the same change on
 ([D545](architecture.md#decision-records)).
 
 **Exec data structure.** Two word lists in `kyubi-core::device_name`,
@@ -7321,16 +7320,16 @@ crate's lack of I/O, not a proof.
 **A typed name: whether it is sent** (added 2026-12-12, ledger entry
 "Device-name generator (whether a typed name is sent)"). `check_typed`
 flags a name and decides nothing else. Whether a name is sent at all was
-the shell's: `kyubi_matrix::account::device::rename_step` refuses the
-empty name itself, sends a flagged name when its caller says the user
-confirmed, and sends a name of white space alone ([TODO.md](../TODO.md),
-the device-rename item). Specified by the verus-specifier in the
-submodule `device_name::typed` and frozen
+the shell's until 2026-12-26:
+`kyubi_matrix::account::device::rename_step` refused the empty name
+itself, sent a flagged name when its caller said the user confirmed, and
+sent a name of white space alone. Specified by the verus-specifier in
+the submodule `device_name::typed` and frozen
 ([D77](architecture.md#decision-records)), and proved against that spec
 by the verus-prover the same day without a change to it, so DN-9 to
-DN-13 are **proved**; `rename_step` does not ask it yet. The properties
-decide what is published as the name of the account's device, so they
-are on the high-stakes list
+DN-13 are **proved**; `rename_step` asks it since 2026-12-26. The
+properties decide what is published as the name of the account's device,
+so they are on the high-stakes list
 ([implementation/verus.md](implementation/verus.md#specifications-that-catch-a-wrong-rule)):
 the owner reads the function's top-level `ensures`.
 
@@ -7735,24 +7734,24 @@ street) or a listed string written with other letters (case outside
 ASCII, another normalization form); that the shell sends this string and
 not another; that the homeserver keeps the name, including after OAuth
 login ([Q12](open-questions.md#settled-by-a-test-or-prototype)). For
-DN-9 to DN-13, which are proved: that `rename_step` asks `typed_permit`,
-which it does not yet; that `rename_device` is called only with the
-permit and sends `permit.name()`; that the avoid list is the one
-collected for that ask; anything about a character that cannot be seen
-and is outside `White_Space`: a name of a zero-width space or of a
-byte-order mark alone is sent; anything about a control character, a
-line break or a right-to-left override in a name; what a homeserver does
-with the name it is sent, whether it accepts one within the bound, trims
-it or shows it as typed; and that the white-space set and the bound are
-the ones the user wants ([Q261](open-questions.md#for-the-user)). For
-DN-14 to DN-16: that the warning was on the screen when the user went
-on, and the flagged entry's warning when the user chose to send anyway;
-that `go_on` and `anyway` are the user's acts; that the dialog was
-opened for the account whose device it renames, and that the actor
-passes its own account to `typed_permit` (DN-17) and sends the name for
-that account alone, since the permit names none; that the text of an ask
-is the field's at the submit; that a shown flag's text and the field's
-may differ while the user edits, which no event tells the dialog; that a
+DN-9 to DN-13, which are proved: that `rename_step` asks `typed_permit`;
+that `rename_device` is called only with the permit and sends
+`permit.name()`; that the avoid list is the one collected for that ask;
+anything about a character that cannot be seen and is outside
+`White_Space`: a name of a zero-width space or of a byte-order mark
+alone is sent; anything about a control character, a line break or a
+right-to-left override in a name; what a homeserver does with the name
+it is sent, whether it accepts one within the bound, trims it or shows
+it as typed; and that the white-space set and the bound are the ones the
+user wants ([Q261](open-questions.md#for-the-user)). For DN-14 to DN-16:
+that the warning was on the screen when the user went on, and the
+flagged entry's warning when the user chose to send anyway; that `go_on`
+and `anyway` are the user's acts; that the dialog was opened for the
+account whose device it renames, and that the actor passes its own
+account to `typed_permit` (DN-17) and sends the name for that account
+alone, since the permit names none; that the text of an ask is the
+field's at the submit; that a shown flag's text and the field's may
+differ while the user edits, which no event tells the dialog; that a
 rename dialog holds one `NameDialog` and drops it when it closes; that a
 late answer that is no flag, a success or a failure, reaches the dialog
 that asked, which is the rest of bug B62; and that every answer is

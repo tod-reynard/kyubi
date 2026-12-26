@@ -2359,7 +2359,7 @@ pub async fn start_prepared(
             settled,
             keys,
             acct,
-            naming: Arc::default(),
+            naming: device::Turns::default(),
             busy,
             events,
             timelines: HashMap::new(),
@@ -2485,9 +2485,8 @@ struct Actor {
     keys: Keys,
     /// The account, for the core's permits on a device's name.
     acct: AcctId,
-    /// Held while a device's name is changed or taken away, so that a
-    /// removal's last step can't meet a newer name of the user's (D545).
-    naming: Arc<tokio::sync::Mutex<()>>,
+    /// Whose turn it is to change a device's name or take it away.
+    naming: device::Turns,
     busy: Busy,
     events: mpsc::UnboundedSender<AccountEvent>,
     timelines: HashMap<RoomKey, OpenTimeline>,
@@ -3474,17 +3473,17 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::Exposure(command) => actor.exposure(command),
             Command::RenameDevice(command) => {
                 let (client, keys) = (actor.client.clone(), actor.keys.clone());
-                let (acct, naming) = (actor.acct, Arc::clone(&actor.naming));
+                let (acct, turn) = (actor.acct, actor.naming.next());
                 actor.start(async move {
-                    let _turn = naming.lock().await;
+                    let _over = turn.come().await;
                     device::rename(&client, acct, &keys, command, device::local_names()).await;
                 });
             }
             Command::RemoveDeviceName(command) => {
                 let (client, keys) = (actor.client.clone(), actor.keys.clone());
-                let (acct, naming) = (actor.acct, Arc::clone(&actor.naming));
+                let (acct, turn) = (actor.acct, actor.naming.next());
                 actor.start(async move {
-                    let _turn = naming.lock().await;
+                    let _over = turn.come().await;
                     device::remove_name(&client, acct, &keys, command).await;
                 });
             }

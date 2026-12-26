@@ -8,7 +8,7 @@
 //! and a confirmed one each make one `PUT /devices/{deviceId}`, and a name
 //! of spaces alone makes none. Taking a name away (D545) is tried against
 //! servers that keep the name, drop it, refuse the request without one, are
-//! too busy, or do not answer, with each request counted. Asks are made by
+//! too busy, or stand behind a proxy, with each request counted. Asks are made by
 //! the core's dialog, as the window makes them. The host and user names are
 //! passed in, so the tests do not depend on the machine. Every identifier is
 //! synthetic.
@@ -16,6 +16,7 @@
 use std::sync::{Arc, LazyLock, Mutex};
 
 use kyubi_core::device_name::{NameAsk, NameDialog, NameFlag, RemovalOutcome};
+use kyubi_matrix::account::actor::{self, AccountHandle as _, Command};
 use kyubi_matrix::account::device::{
     Avoided, RemoveNameCommand, RenameCommand, RenameError, RenameOutcome, local_names,
     name_dialog, offered_name, remove_name, rename, rename_reply, rename_step,
@@ -422,4 +423,74 @@ async fn another_accounts_answer_takes_no_name_away() {
     };
     remove_name(&client, AcctId::new_random(), &Keys::default(), command).await;
     assert_eq!(answer.await, Ok(RemovalOutcome::NotSent));
+}
+
+/// An account's actor carries out removals and renames in the order they
+/// were asked for, though each runs beside its other work: a name typed
+/// after a removal was asked for is the one that stays (D545). Several
+/// rounds, since tasks that began in either order would often do it right.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_name_typed_after_a_removal_stays() {
+    let server = MatrixMockServer::new().await;
+    server
+        .mock_versions()
+        .with_simplified_sliding_sync()
+        .ok()
+        .mount()
+        .await;
+    server
+        .mock_sliding_sync()
+        .ok_json(json!({ "pos": "0" }))
+        .mount()
+        .await;
+    let device = Arc::new(OneDevice {
+        without: Without::Keeps,
+        name: Mutex::new(Some("old-laptop".to_owned())),
+        reads: Mutex::new(usize::MAX),
+        seen: Mutex::default(),
+    });
+    let answers = Arc::clone(&device);
+    Mock::given(path_regex(r"/devices/ALICEDEV$"))
+        .respond_with(move |request: &Request| answers.answer(request))
+        .mount(server.server())
+        .await;
+    let (client, writer, dir) = super::own_accounts::alice(&server).await;
+    let acct = writer.acct;
+    let (handle, _events) = actor::start(acct, client, writer)
+        .await
+        .expect("the actor starts");
+    let mut removals = name_dialog(acct);
+    assert!(removals.go_on());
+    for round in 0..20 {
+        assert!(removals.propose_removal());
+        let (done, removed) = oneshot::channel();
+        let remove = RemoveNameCommand {
+            device: None,
+            ask: removals.confirm_removal().expect("the question was open"),
+            done,
+        };
+        let mut naming = name_dialog(acct);
+        assert!(naming.go_on());
+        let name = format!("calm-owl-{round}");
+        let (done, renamed) = rename_reply();
+        let rename = RenameCommand {
+            device: None,
+            ask: naming.ask(name.clone(), false).expect("an ask"),
+            done,
+        };
+        handle
+            .command(Command::RemoveDeviceName(remove))
+            .and_then(|()| handle.command(Command::RenameDevice(rename)))
+            .expect("the actor runs");
+        assert_eq!(
+            removed.await,
+            Ok(RemovalOutcome::EmptyName { already: false }),
+            "round {round}"
+        );
+        assert!(matches!(renamed.await, Ok(Ok(()))), "round {round}");
+        assert_eq!(*device.name.lock().unwrap(), Some(name), "round {round}");
+        assert!(removals.removal_failed(), "ready for the next round");
+    }
+    drop(handle);
+    let _removed = std::fs::remove_dir_all(dir);
 }

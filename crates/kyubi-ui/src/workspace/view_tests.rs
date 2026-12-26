@@ -3578,14 +3578,16 @@ fn a_devices_name_is_taken_away_after_a_question(cx: &mut TestAppContext) {
     assert_eq!(stage(cx), Some("question"));
     cx.simulate_keystrokes("enter enter");
     assert_eq!((stage(cx), removals()), (Some("question"), 0));
+    cx.simulate_keystrokes("escape ctrl-enter ctrl-enter");
+    assert_eq!((stage(cx), removals()), (Some("question"), 0));
     cx.simulate_keystrokes("escape");
     assert_eq!(stage(cx), Some("naming"), "back at the field");
     // The field has the keys again.
     cx.simulate_keystrokes("enter");
     assert_eq!(stage(cx), Some("question"));
-    cx.simulate_keystrokes("ctrl-enter");
+    cx.simulate_keystrokes("alt-enter");
     assert_eq!((stage(cx), removals()), (Some("removing"), 1));
-    cx.simulate_keystrokes("ctrl-enter");
+    cx.simulate_keystrokes("alt-enter");
     assert_eq!(removals(), 1, "asked once");
     answer(cx, RemovalOutcome::EmptyName { already: false });
     assert_eq!(stage(cx), None);
@@ -3610,9 +3612,9 @@ fn a_devices_name_is_taken_away_after_a_question(cx: &mut TestAppContext) {
     assert!(failed.is_some_and(|text| text.contains("Try again")));
 
     // The answer of a dialog that was closed leaves a later one alone.
-    cx.simulate_keystrokes("alt-r ctrl-enter escape");
+    cx.simulate_keystrokes("alt-r alt-enter escape");
     assert_eq!((stage(cx), removals()), (None, 1));
-    cx.simulate_keystrokes("r enter alt-r ctrl-enter");
+    cx.simulate_keystrokes("r enter alt-r alt-enter");
     answer(cx, RemovalOutcome::NoName { already: false });
     assert_eq!((stage(cx), removals()), (Some("removing"), 1));
     answer(cx, RemovalOutcome::NoName { already: true });
