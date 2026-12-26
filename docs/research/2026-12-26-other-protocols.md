@@ -528,13 +528,16 @@ library that is to reach people needs both.
   ([Cryspen, October 2025][spqr]) **[R]**.
 - A paper of 16 December 2026 proves security properties of a compiled
   `libsignal` in Lean, down to Arm machine code: about 4.0 million lines
-  of proofs that a machine wrote, on about 15,000 lines of specification that people reviewed and as many that describe the processor and Linux. It covers sessions between two parties, not several
-  devices, and leaves out timing ([arXiv 2612.26424][sigmc]) **[R]**.
+  of proofs that a machine wrote, on about 15,000 lines of specification
+  that people reviewed and as many that describe the processor and
+  Linux. It covers sessions between two parties, not several devices,
+  and leaves out timing ([arXiv 2612.26424][sigmc]) **[R]**.
 - The first formal analysis of the Double Ratchet with all its features,
   messages out of order included, found three attacks that weaken
   forward secrecy, two in the main implementation and one in the
   specification. All are fixed ([ePrint 2026/727][dr727]) **[R]**, its
-  abstract only. A proof that code follows its specification can't find an attack that is in the specification.
+  abstract only. A proof that code follows its specification can't find
+  an attack that is in the specification.
 - Owl's compiler turns a protocol that was proved secret into a verified
   Rust library; WireGuard and HPKE were done that way ([OwlC][owlc])
   **[R]**. It is the nearest thing to a bridge between Verus code and a
@@ -542,8 +545,9 @@ library that is to reach people needs both.
 
 The one audit of OMEMO that was found is of 2016 and of the first
 version, with a brief look at Conversations' code
-([Radically Open Security][omaudit]) **[R]**. Its main conclusion is about devices, not about the ratchet: one malicious device that a user accepts
-breaks the authentication of all messages.
+([Radically Open Security][omaudit]) **[R]**. Its main conclusion is
+about devices, not about the ratchet: one malicious device that a user
+accepts breaks the authentication of all messages.
 
 **What exists to build on:**
 
