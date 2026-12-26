@@ -121,9 +121,13 @@
 //! which message it opens and how long that one is looked for, where the line
 //! over the new ones stands, when its panel may count as showing the newest,
 //! and what the buttons over the messages show and lead to ([`reading`]). For
-//! the feature modules' switches: whether a module without one or with one
-//! runs, whether what it shows in a room is offered there, and that an event of
-//! a module that is not active leaves a trace ([`switch`]). For the privacy
+//! the commands bots describe in a room: which are offered, which one a name
+//! means, and which parameter each word behind it is for ([`bot_command`]). For
+//! the buttons under a bot's message: which are shown and in which rows, what a
+//! press does, and what the form of a command sends ([`bot_button`]). For the
+//! feature modules' switches: whether a module without one or with one runs,
+//! whether what it shows in a room is offered there, and that an event of a
+//! module that is not active leaves a trace ([`switch`]). For the privacy
 //! dashboard: what the accounts of a profile expose and how serious that is,
 //! what a device's name gives away, how a setting's default is restored, and
 //! what a dismissal covers ([`privacy_audit`]). For the sidebar of a timeline
@@ -199,6 +203,10 @@ pub mod announce;
 pub mod appearance;
 
 pub mod attachment;
+
+pub mod bot_button;
+
+pub mod bot_command;
 
 pub mod broadcast;
 

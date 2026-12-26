@@ -150,6 +150,8 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [146. When an account is connected](#146-when-an-account-is-connected)
   - [152. The taskbar's icon](#152-the-taskbars-icon)
   - [154. Key badges](#154-key-badges)
+  - [160. Bot commands](#160-bot-commands)
+  - [170. Bot buttons](#170-bot-buttons)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -278,6 +280,8 @@ attempt, successful or not, is recorded in
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
+| 160 | Bot commands | `kyubi-core::bot_command` | BO-1 to BO-15 | A bot's command never takes a name of Kyubi's own, two bots' commands of one name are never guessed between, and each command offered can be run by naming its bot, which the menu does in the shortest form that means it, and no name holds a character that is not seen; the words behind the name are shared among the required parameters in order, all of them and each at least one, or the command is refused with the first parameter without a word or the first word too many, and what the hint says of a word, now and at the earliest once more words follow, is what running does with it; any text can be given as a value; and what a mention says is never read as a number, a boolean, a server or a fixed value ([D920](architecture.md#decision-records)); specified and audited twice 2026-12-25, not proved |
+| 170 | Bot buttons | `kyubi-core::bot_button` | BB-1 to BB-12 | Of the buttons under a bot's message the first 50 that have an ID of their own and something to show are drawn, in the bot's rows if those hold and else in one; a press on one does nothing for exactly the first of eleven reasons that holds, and else opens an address that is `https`, `http` or a Matrix link, asks before it copies, shows a form or sends a command; no command is sent without a value for each required parameter, or while the send queue still has the last one, a link and a copy ask nothing of the room, and a form is sent only with every field in order, or names the first that is not ([D921](architecture.md#decision-records)); specified 2026-12-26 and changed after its audit; not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -597,6 +601,8 @@ existing one:
 | How long a message stays in the status bar, whether the bar is drawn, how an account's state counts in it, whether the accounts' routes are said, which accounts are drawn, and what a press on a button that shows a view does | [109. The status bar](#109-the-status-bar) | [D420, D436](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar) |
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
+| Which commands of a room's bots are offered and with which of their parameters; which command a name means, and the shortest form that means one; which required parameters each word behind it may be for, and which variant of its type a word is; what is a whole number; which names and keys can be typed, and how many values a parameter takes | [160. Bot commands](#160-bot-commands) | [D920](architecture.md#decision-records) |
+| Which buttons of a bot's message are drawn and in which rows; what a press on one does, or why it does nothing, for the view and again before a command is sent; which addresses a button may open; whether a form comes first, and which of its fields are sent or which one is in the way; when a command that was sent is no longer on its way | [170. Bot buttons](#170-bot-buttons) | [D921](architecture.md#decision-records) |
 | Which panels go back to the dock their view belongs in when they would be closed | [148. Where a closed panel goes](#148-where-a-closed-panel-goes) | [D780](architecture.md#decision-records) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
 | Which file an image message's preview is made from, whether it waits for a click because of its size, how many bytes of it are accepted, and what it is when its body has more | [82. Image previews](#82-image-previews) | [plans/media.md](plans/media.md#1-image-previews), [Q355](open-questions.md#for-the-user) |
@@ -39706,6 +39712,692 @@ timer) fail both contracts.
 
 **Effort.** The ledger entry gives it.
 
+### 160. Bot commands
+
+**Purpose.** MSC4391 lets a bot describe its commands as state of a
+room: a name, and parameters with a key, a type, a mark that one is
+optional and maybe a default. Kyubi offers them in the composer's menu
+beside its own and sends them with typed arguments
+([D920](architecture.md#decision-records)). Optional parameters are
+flags, which [component 114](#114-the-command-language) reads first,
+with a table made of them and `Follows::Reason { needed, flag: None }`.
+Everything else is decided here, in `kyubi-core::bot_command`: which
+names and keys can be typed, which commands are offered, which one a
+name means and how the menu writes it, which words belong to which
+required parameter and what a word is. But for a name and a key as they
+are typed, the bots' strings, which are a stranger's, stay in the shell,
+which gives each bot, localpart, name and key a number; and for a
+localpart, which is typed too, and a word that may be a boolean.
+
+**Status.** Specified and frozen on 2026-12-25 with stub bodies (ledger
+entry "Bot commands, not verified"), audited by the verus-auditor the
+same day, and frozen again with what followed from its nine findings;
+audited a second time, and frozen a third time with what followed from
+nine more. Not proved. It decides which command runs and what is sent to
+whom, so it belongs on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
+
+*Sketch (as frozen):*
+
+```rust
+pub enum BrokenWords { Malformed, Unclosed { before: usize, start: usize },
+    Behind { before: usize, start: usize, at: usize } }
+pub enum Fill { One, Many, Text }
+pub struct Share { pub from: usize, pub to: usize }
+pub enum Misfit { Missing { parameter: usize }, TooMany { word: usize } }
+pub const LARGEST_WHOLE: i64 = 9_007_199_254_740_991;
+pub struct Reach { pub first: usize, pub last: usize }
+pub enum Kind { Literal { equal: bool, text: bool }, Integer, Boolean, User, RoomAlias, Room,
+    Event, ServerName, Text }
+pub struct WordFacts { pub quoted: bool, pub mentioned: bool, pub mixed: bool, pub integer: bool,
+    pub boolean: bool, pub user: bool, pub room_alias: bool, pub room: bool, pub event: bool,
+    pub server_name: bool }
+pub struct ParameterFacts { pub key: u64, pub optional: bool, pub readable: bool,
+    pub default_fits: bool, pub typable: bool }
+pub struct Shape { pub array: bool, pub boolean: bool, pub text: bool, pub default_true: bool }
+pub struct BotCommand { pub bot: u64, pub local: u64, pub name: u64 }
+pub struct Described { pub command: BotCommand, pub joined: bool, pub usable: bool }
+pub enum Asked { Plain, Local(u64), Bot(u64), Nobody }
+pub enum Resolved { Own, Bot(usize), Ambiguous, Unknown }
+pub enum Written { Name, Local, Whole }
+pub fn value_words(text: &[u8], mentions: &[Mention], from: usize)
+    -> Result<Vec<Span>, BrokenWords>;
+pub fn share(words: usize, parameters: &[Fill]) -> Result<Vec<Share>, Misfit>;
+pub fn parameter_at(word: usize, words: usize, parameters: &[Fill]) -> Option<Reach>;
+pub fn whole_number(bytes: &[u8]) -> Option<i64>;
+pub fn truth(word: &[u8]) -> Option<bool>;
+pub fn fit(kinds: &[Kind], word: WordFacts) -> Option<usize>;
+pub fn kept(parameters: &[ParameterFacts]) -> Option<Vec<usize>>;
+pub fn offered(described: &[Described]) -> Vec<usize>;
+pub fn resolve(own: bool, asked: Asked, name: u64, described: &[Described]) -> Resolved;
+pub fn written(own: bool, at: usize, described: &[Described]) -> Option<Written>;
+pub fn key_typable(key: &[u8]) -> bool;
+pub fn name_typable(name: &[u8]) -> bool;
+pub fn takes(shape: Shape) -> command::Takes;
+pub fn fill(shape: Shape) -> Fill;
+```
+
+`Span` is component 114's and `Mention` component 32's.
+
+**The callers** come in the same milestone: the menu, the hint and the
+send path in `kyubi-ui`'s `workspace/slash.rs`, `command_line.rs` and
+`completion.rs`, and `kyubi-matrix`'s `account/bots.rs`. What the shell
+is to do:
+
+- **Numbers are handed out one by one and never hashed**: one for each
+  bot's user ID, for each localpart, for each name and for each key.
+  With a hash, two bots could be one.
+- **Names and keys are numbered as they are typed.** White space in a
+  name becomes a hyphen, so "rooms add" and "rooms-add" are one name. In
+  a key every byte that is no letter, no digit and no `-` of ASCII
+  becomes a `-`, and then those in front are dropped: `a_b` and `a.b`
+  are both typed `--a-b`, one key twice, which hides the command. Two
+  names that differ in the case of a letter are two names.
+- **What was typed behind an `@`**, from the first one on, is
+  `Asked::Local` where it is a localpart of a bot of the room,
+  `Asked::Bot` where it is such a bot's whole ID, and else
+  `Asked::Nobody`. Never `Asked::Plain`, with which `/ban@nobody` would
+  run Kyubi's own `/ban`.
+- **`own` is of every command Kyubi and its modules have**, also one
+  that is switched off or cannot be used in this room, and is asked of
+  the name with its letters of ASCII in lower case. So a bot's `Ban`
+  never looks like Kyubi's `/ban`: the menu writes `/Ban@bot`.
+- **One list.** `offered`, `resolve` and `written` get the same
+  `described`, whole, with the descriptions that are not offered too,
+  and each place they give is one in it.
+- **`usable`** is `kept(..).is_some()`, `name_typable` of the typed name
+  and `name_typable` of the bot's localpart. A bot whose localpart fails
+  has no command here, so what `written` says always reads back
+  (`lemma_bo12_a_handle_reads_back`; the server's name, by its grammar,
+  has only seen characters of ASCII and no `@`).
+- **The menu writes what `written` says**, for the description that was
+  chosen, and shows a name that is `Ambiguous` as one that needs a bot.
+- **The command's table.** The flags are the optional parameters of
+  `kept`'s list, by their typed keys and what `takes` says of each, with
+  no argument (`Arguments::None`) and
+  `Follows::Reason { needed, flag: None }`, never `Follows::Message`.
+  Component 114 then refuses a word that looks like a flag behind the
+  first value (CL-8), and `--` ends the flags also where there is none
+  (`lemma_cl8_no_flags_in_values`). With `needed: false` the answer to a
+  missing value is `share`'s, which names the parameter.
+- **The descriptions come in a fixed order**, never that of arrival. The
+  state key is one; the first description of a command wins.
+- **`from` is the `rest` of `read`'s answer**, or the draft's length
+  where it is `None`. For the hint it is the `start` of `place_at`'s
+  `Place::Rest`, which there is before the command can be read whole, or
+  the caret where `Place::Between` says that no value stands before it.
+- **`parameters` are the required ones of `kept`'s list**, in order, by
+  `fill`.
+- **`words` of `parameter_at` is the number of all words there are**,
+  also those behind the caret, from `value_words` over the whole draft.
+  A caret between two words, or behind the last one, asks for the new
+  word that would start there: `words + 1`, and `word` counts those
+  before it.
+- **A draft that cannot be cut whole** is cut into words from `from` as
+  far as it goes. For `BrokenWords::Unclosed` and `Behind`, a caret at
+  or behind `start` is in the word `before` of `before + 1`, and in
+  front of `start` the words before the break are all there are.
+- **The hint shows the parameters from `first` to `last`**, and
+  completes for every parameter from `first` to `last`.
+- **The bytes of a parameter.** A word stands for what `unquote` gives.
+  A `Text` that got several words is the draft as written, from the
+  first word's start to the last one's end, quotation marks included, as
+  D460 treats a message. A `Text` of one word is what `unquote` gives.
+- **The facts of a word** are of the bytes `unquote` gives. A word that
+  is exactly one mention (`Holds::Mention`) is what that mention names.
+  `quoted` is set only where the span holds text (`Holds::Text`), never
+  for a mention or `Holds::Mixed`. `boolean` is `truth(..).is_some()`,
+  and the value sent is `truth`'s. A word that is a part of a mention,
+  or holds one with something beside it (`Holds::Mixed`), sets `mixed`.
+  A link to an event sets `event` and not `room`.
+- **A literal's `text`** is whether the bot's fixed value is a JSON
+  string, and `equal` is by the bytes for a string, by `whole_number`
+  for a number and by `truth` for a boolean.
+- **A description that cannot be read at all** is left out before.
+
+**Properties.**
+
+- BO-1. Words. The draft from `from` on is parted by CL-1's four bytes
+  of white space, and not in a mention or a quotation. A word that
+  starts with a quotation mark is a quotation by CL-5's rules, up to its
+  closing mark; a mark within a word is an ordinary character. A word
+  that starts with a dash is a word. Second statements: `spec_parted` in
+  the contract, in terms of the bytes;
+  `lemma_bo1_any_text_can_be_a_word`, with `unquote`;
+  `lemma_bo1_no_character_is_cut`; and `lemma_bo1_words_in_values` and
+  `lemma_bo1_mentions_in_values`.
+- BO-2. Broken words. A quotation without an end, and one with something
+  right behind it, are refused, the first from the left, with how many
+  words stand before it. So are an offset past the end and mentions that
+  are not the draft's. Second statements: the literal clauses of
+  `value_words`, and `lemma_bo2_broken_words_in_values`.
+- BO-3. Sharing. The required parameters get the words in their order,
+  each at least one, and no word is left. Only one parameter gets more
+  than one: the first array, or, where there is none, the last one if it
+  is a free string. Second statements: `spec_dealt` in the contract,
+  which says it of the shares and leaves one answer, beside the formula
+  of `spec_share`; and `lemma_bo3_shares_in_values`.
+- BO-4. Misfits. With fewer words than parameters the answer is the
+  first parameter without a word; with more, and no parameter that takes
+  them, the first word too many. Second statements: the literal clauses
+  of `share`, and `lemma_bo4_misfits_in_values`.
+- BO-5. The hint. As things stand, `last`, a word is for the parameter
+  that `share` gives it to, among all words there are. Where the words
+  do not go round, each word is for the parameter of its place, and a
+  word too many is for none. `first` is the earliest parameter that the
+  word may still come to when more words are typed: the first array,
+  where that stands at or before `last`, and else `last`. With any
+  number of words from now on for which `share` succeeds, the word's
+  parameter lies between the two. Both ends are reached where the words
+  can still go round: where there are no more of them than parameters,
+  or `share` succeeds as things stand. Second statements:
+  `lemma_bo5_the_range_is_where_it_may_come_to` and
+  `lemma_bo5_the_hint_is_what_runs`, relations with `share`; the literal
+  clauses of `parameter_at`; and `lemma_bo5_ranges_in_values` and
+  `lemma_bo5_places_in_values`.
+- BO-6. Whole numbers. A `-` or none and then digits of ASCII, nothing
+  else, from -(2^53 - 1) to 2^53 - 1. Second statements: the literal
+  clauses of `whole_number`; `lemma_bo6_what_is_written_is_read`, a
+  round trip for every number; and `lemma_bo6_numbers_in_values`.
+- BO-7. Variants. A word is the first of these that it can be read as
+  and the type has: a fixed value it equals, a whole number, a boolean,
+  a user, a room alias, a room, an event, a server name, a text; of two
+  alike, the first listed. In quotation marks a word is a fixed value
+  only if that is a text, and a text goes before all else. A mention is
+  no fixed value, number, boolean or server name. A word that is a part
+  of a mention, or holds one with something beside it, is a text or
+  nothing. None where nothing fits. Second statements: the quantified
+  clauses of `fit` beside the walk of `spec_fit`; the literal clauses on
+  a fixed value, quotation marks, a mention and a mixed word; and
+  `lemma_bo7_variants_in_values`, for the order, and
+  `lemma_bo7_marks_and_mentions_in_values`.
+- BO-8. Parameters. A command is hidden where two parameters have one
+  key, a required one is of a type Kyubi does not know, or a default is
+  not of its parameter's type. Else the parameters of a known type are
+  kept, in order, but for optional ones whose key cannot be typed; so
+  only optional ones are left out. Second statements: the literal
+  clauses of `kept` beside a walk, and `lemma_bo8_kept_in_values`.
+- BO-9. Offered. Of each command, which is a bot and a name, the first
+  description that is usable and whose bot is in the room, and no other,
+  in the order given. Second statements: `spec_is_offered` in the
+  contract beside a walk, and `lemma_bo9_offered_in_values`.
+- BO-10. Names. Without a bot, a name is Kyubi's own command wherever
+  Kyubi has one, else the only bot's command of that name. With a
+  localpart it is the command of the only bot with that localpart that
+  has one, and with a whole ID that bot's; never Kyubi's. Where two bots
+  have one, nothing is guessed. A bot that is not in the room has no
+  command. Only what is offered can be meant: any other description is
+  neither answered nor in another's way. Second statements: literal
+  clauses of `resolve` for each answer, over `spec_is_offered`, beside
+  the walk over what is offered;
+  `lemma_bo10_only_what_is_offered_in_values`, a bot with two numbers
+  for its localpart; `lemma_bo10_no_bot_stands_in_the_way`, that no list
+  of commands changes what Kyubi's own name means and that every command
+  offered can be run by its bot's whole ID; and
+  `lemma_bo10_names_in_values`.
+- BO-11. Totality. The fourteen functions have no precondition and never
+  panic. The signatures carry it.
+- BO-12. Forms. The menu writes a command that is offered in the
+  shortest of the three forms that means it, and gives none for any
+  other. Second statements: the relation with `resolve` in `written`'s
+  contract, that this form gives `Bot(at)` and no shorter one does,
+  beside the walks of `spec_form`, which look for the bots in the way;
+  `lemma_bo12_a_handle_reads_back`, in the strings, that a handle of a
+  name and a localpart that can be typed is one word with one `@`; and
+  `lemma_bo12_forms_in_values`.
+- BO-13. Typed. A key can be typed as a flag if it is letters, digits
+  and `-` of ASCII, at least one, with no `-` in front. A command's name
+  and a bot's localpart can be typed if they are not empty, do not start
+  with `/`, and hold no `@`, no white space of CL-1 or CL-8, no control,
+  and none of these characters, which are not seen or turn the direction
+  of the text about them: U+0080 to U+009F, U+00AD, U+061C, U+180E,
+  U+200B to U+200F, U+2028 to U+202E, U+2060 to U+206F, U+FE00 to
+  U+FE0F, U+FEFF, and U+E0000 to U+E0FFF. Second statements: the
+  quantified clauses of the two contracts, for a name by the numbers of
+  its characters (`spec_character`, `spec_not_in_a_name`) beside a walk
+  that goes by their bytes in UTF-8 (`spec_hides`);
+  `lemma_bo13_what_is_typable_is_found`, that such a key is a long name
+  by CL-2 and hides no flag, and such a name one word; and
+  `lemma_bo13_typable_in_values`.
+- BO-14. Shapes. As a flag an array takes a value each time, a boolean
+  whose default is not `true` none, and everything else one. As a
+  required parameter an array takes one word or more, a free string one
+  or all that are left, and everything else one. Second statements: one
+  literal clause for each answer of `takes` and `fill`, which cover all
+  sixteen shapes.
+- BO-15. Booleans. A word is true if it is `true` or `yes` and false if
+  it is `false` or `no`, with its letters of ASCII in any case, and
+  nothing else is a boolean. Second statements: the literal clauses of
+  `truth`, letter by letter, beside a walk that compares with the word
+  in lower case; and `lemma_bo15_booleans_in_values`.
+
+Each contract determines its answer, and each stub of the frozen spec
+fails it.
+
+**Readings chosen**, where D920 and MSC4391 are silent:
+
+- **A second array gets one word.** With two arrays the user cannot give
+  the second more, since nothing tells where the first ends. MSC4391
+  says that a client that reads text may need a syntax of its own for
+  this; Kyubi has none.
+- **An array before a free string takes what is left over.** For users
+  and then a reason, `@a @b two words` makes "two" a user, which `fit`
+  refuses. The reason goes into quotation marks. Where the array is of
+  strings, nothing refuses it, and the hint alone shows it.
+- **An empty array cannot be typed** for a required parameter. MSC4391
+  does not say that one may be empty.
+- **A default does not stand in for a required word.** MSC4391 has
+  clients fill it in where the user sees it, and a command that sends
+  what was not typed would hide it.
+- **Every word is held to the quotation rules**, also in a free string
+  at the end: `'tis enough` and `"yes", he said` are refused, with the
+  place. In quotation marks any text goes. 114 is laxer in a reason,
+  where a quotation only shields flags.
+- **A flag behind the first value is refused**, as in the reason of
+  Kyubi's own `/ban`: `/remind tea --at 5` is not sent with the string
+  `tea --at 5`. In quotation marks or behind `--` it is a word. This is
+  the shell's table and CL-8; `value_words` itself takes any word.
+- **A last free text of several words goes out as written**, marks
+  included, and one word without its marks. It is how D460 treats a
+  message, and without them a person's own quotation marks would be
+  eaten: `she said "no" twice`.
+- **The place of a word counts the words behind it**, so that editing in
+  the middle completes what will be sent. While words are still to come,
+  the range says how far the word may move: of `/ban-many #room @a @b`,
+  with users and then a number, `@b` is the number as things stand and a
+  user once the number follows.
+- **Quotation marks mean text**, so that a type of a number or a string
+  can be given the string `42`, and a fixed value `42` that is a number
+  is not it. A type without a string reads the quoted word like any
+  other, but for such a fixed value.
+- **A server name stands behind the IDs**, last before text: `42` and
+  `true` are server names by their grammar. Of the others no word can be
+  two.
+- **Zeros in front and `-0` are read by their value**: `007` is 7, also
+  where 7 is a fixed value that the bot lists. `+5` is no number.
+- **`yes` and `no` are booleans**, in any case, also where the bot lists
+  a fixed `true` or `false`; `1`, `on` and `y` are not.
+- **A key given twice hides the command also where one of the two would
+  be left out**, as MSC4391 calls such a description invalid. Two keys
+  are the same if they are typed alike, although the bot can tell them
+  apart, and also where one of them is required and so never typed: a
+  hint that shows one key for two parameters says nothing.
+- **The default of a parameter whose type is not known is not judged.**
+  That of an optional one whose key cannot be typed is, as its type is
+  known.
+- **A required parameter whose key cannot be typed is kept**, since its
+  key is never typed.
+- **A union with a free string takes one word**, also where it is last:
+  only a type that is a free string and nothing else takes more.
+- **A boolean flag takes no value**, and gives `true`. Only where `true`
+  is the default does it take one, since nothing else could say `false`.
+- **The bot is the user ID's number, and its localpart follows from
+  it.** Two descriptions are of one command if the bots and the names
+  are the same; `local` is not compared.
+- **A localpart is asked together with the name.** `/name@localpart` is
+  refused as ambiguous where two bots have both that localpart and a
+  command of that name. Where only one of the two has the name, it is
+  meant, and the menu writes no server.
+- **Letters that look alike are not looked for.** Every script may stand
+  in a name, so a bot's `ban` with a Cyrillic letter in it is a command
+  of its own. The menu shows it under the bot's name.
+- **A joiner or a variation selector hides the command**, also where a
+  script or an emoji needs it (U+200C, U+200D, U+FE0F): a name with one
+  looks like the name without it.
+- **The list of characters that are not seen is the one in BO-13.** It
+  is shorter than the one of [TF-12](#124-text-files): U+034F, U+115F,
+  U+1160, U+17B4, U+17B5, U+180B to U+180D, U+180F, U+3164, U+FFA0,
+  U+FFF0 to U+FFFB, U+1BCA0 to U+1BCA3 and U+1D173 to U+1D17A may stand
+  in a name.
+- **A hidden description does not stand in the way** of a usable one of
+  the same command.
+- **Two commands of one bot that are typed alike**: the first is offered
+  and the other is not, since it could not be run. `resolve` answers the
+  first and `written` has no form for the other.
+
+**What the contracts rest on.** `value_words` runs on every key press
+over drafts of up to 64 KiB; its rule reads the text once from the left,
+as 114's helpers do. `kept` and `offered` run when a room's state
+changes, over as many entries as a bot or a server sends.
+
+**Not proved.** What the shell owes, above; that the numbers tell bots,
+localparts, names and keys apart; that `readable`, `default_fits`, a
+`Shape` and the facts of a word are true; that a server's name has only
+seen characters of ASCII; that what is sent is what the shares say; and
+the time the functions take.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 170. Bot buttons
+
+**Purpose.** MSC4604 lets a message carry buttons: each has an ID, a
+label or a picture, maybe a row, and an action, which opens a link,
+copies a text or sends a command of [component 160](#160-bot-commands)'s
+kind
+([D921](architecture.md#decision-records),
+its plan). What a bot writes there is a stranger's, and a press may send
+an event as the user. Decided here, in `kyubi-core::bot_button`: which
+buttons are drawn and in which rows, what a press does or why it does
+nothing, whether a form comes first, which addresses may be opened, what
+a form sends, and when a command that was sent stands in the way no
+more. The labels, IDs and texts stay in the shell, which gives each ID
+of a message a number.
+
+**Status.** Specified and frozen on 2026-12-26 with stub bodies, audited
+the same day, and frozen again after the audit (ledger entry "Bot
+buttons, not verified"); not proved. D921 was being written at the same
+time, so the spec was checked against its brief, the plan and the text
+of
+[MSC4604](https://github.com/matrix-org/matrix-spec-proposals/pull/4604)
+(its diff, read 2026-12-26). A press decides what leaves the machine, so
+the component is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
+
+*Sketch (as frozen):*
+
+```rust
+pub const MOST_BUTTONS: usize = 50;
+pub struct ButtonFacts { pub id: Option<u64>, pub label: bool, pub icon: bool, pub row: Option<u64> }
+pub struct Place { pub at: usize, pub row: usize }
+pub struct Placed { pub buttons: Vec<Place>, pub more: usize }
+pub enum Deed<'a> { Nothing, Unknown, Link { opens: bool }, Copy,
+    Command { parameters: Option<&'a [ParameterFacts]>, given: &'a [Given], hidden: bool } }
+pub enum Audience { Everybody, Named { me: bool } }
+pub struct PressFacts { pub audience: Audience, pub pooled: bool, pub latest: bool,
+    pub deleted: bool, pub same_button: bool, pub same_revision: bool, pub on_server: bool,
+    pub joined: bool, pub may_send: bool, pub read_only: PrivacyRead, pub under_way: bool }
+pub enum Why { NoAction, UnknownAction, ForOthers, Shared, Outdated, Changed, Address,
+    Unreadable, NotOnServer, CannotWrite, UnderWay }
+pub enum Press { Off(Why), Open, Copy, Form, Send { hidden: bool } }
+pub enum Given { Nothing, Fits, Misfit }
+pub enum Gap { NoSuchForm, Missing { field: usize }, Misfit { field: usize } }
+pub enum Report { Waits, Failed { recoverable: bool }, Sent, Gone }
+pub enum Stand { OnItsWay, TakeOut, Over }
+pub fn placed(buttons: &[ButtonFacts]) -> Placed;
+pub fn address_opens(link: &LinkFacts) -> bool;
+pub fn press(deed: Deed<'_>, facts: PressFacts) -> Press;
+pub fn has_form(deed: Deed<'_>) -> bool;
+pub fn filled(parameters: &[ParameterFacts], given: &[Given]) -> Result<Vec<usize>, Gap>;
+pub fn reported(report: Report) -> Stand;
+```
+
+`LinkFacts` is component 13's ([Link actions](#link-actions)),
+`ParameterFacts` component 160's, and `PrivacyRead` the one that
+`act_check` takes ([component 102](#102-wrong-account-guards)).
+
+**The callers** come in the same milestone: `kyubi-matrix`'s
+`account/buttons.rs`, which reads a message's buttons and answers
+`Command::PressButton`, and `kyubi-ui`'s `workspace/buttons.rs` and
+`workspace/button_form.rs`. What the shell is to do:
+
+- **`placed` gets the whole list as the bot sent it**, one entry for
+  each element, also for one that is no object, which has no ID, nothing
+  to show and no row. The places in the answer are places in that list.
+- **Numbers are handed out one by one and never hashed**, by the bytes
+  of the ID, within one message. An ID is a text of 1 to 255 bytes;
+  anything else is none.
+- **`label`** is whether something is left of the label once it is made
+  one line and the characters that are not drawn as themselves are taken
+  out: `clean` in `account/bots.rs`, which asks TF-12's `char_shown` of
+  each. That takes out U+3164, the Hangul filler. It keeps U+2800, the
+  blank Braille pattern, so a label of nothing but that and spaces is
+  none. **`icon`** is whether the bot gave a picture or an emoji that
+  Kyubi can read. A button whose picture is not drawn, as the room's
+  setting for previews says no, has one all the same, and is drawn with
+  something in its place.
+- **Where buttons are drawn**: in the timeline of a room and of a
+  thread, under anybody's message, as MSC4604 does not limit who sends
+  them. Not in search results, among pinned messages, in a quote or in
+  the edit history. With `features.bots` off none are drawn.
+- **`row`** is none also where the bot's row is no whole number from 0
+  on, such as a text or `-1`.
+- **`Deed::Unknown`** is an action that is there and cannot be read: of
+  another type, no object, or without its address, text or command. So
+  is one that copies a text of more than 4,000 characters. An action
+  that is not there, or is null, is `Nothing`.
+- **`parameters`** are those in the button's own command, whatever the
+  bot describes in the room: an empty list where it names none, and none
+  where one of them cannot be read at all. Their keys are numbered by
+  their bytes as sent and `typable` is true: a form types no key, so
+  `a_b` and `a.b` are two parameters here and one in the `/` menu.
+- **`given`** is empty unless the press comes from an open form. Then it
+  has one entry for each field, and the fields are those of the
+  parameters the form was opened on.
+- **`opens`** is `address_opens` of the address, with the facts that any
+  link in a message has (`link_opener::facts`). The press then goes the
+  way of such a link, through `link_action_for`, which may still ask or
+  only copy.
+- **`audience`** is `Everybody` only where the bot sends no
+  `target_users`. One that is no list names nobody.
+- **`pooled`** is whether the key pool decrypted the row: its `pool` is
+  set, as `find_link` asks before it follows a link in such a message.
+- **`latest`** is true in the timeline, whose item has the latest
+  revision, and false wherever older ones are shown.
+- **`may_send`** is of the type of event that goes on the wire: in an
+  encrypted room `m.room.encrypted`, and else a message or, where
+  `hidden`, the event of its own. The types may need different power
+  levels. Where the levels cannot be read it is true: the homeserver
+  decides, and its refusal is reported.
+- **`read_only`** is what the gate of D350 reads, for the place that the
+  event goes to: in a thread with the thread's own setting. Where it
+  could not be read, the tooltip says so.
+- **`same_button`** is whether the button now has the label, the picture
+  and the action that the press was made on. The view keeps them from
+  the moment a form was opened, so a form that was opened on one command
+  is not sent for another that took its place. For a button that is only
+  drawn it is true. **`same_revision`** is whether the message is still
+  of the revision, by its event ID, that was drawn when the button was
+  pressed: always true for the view, and in the actor by the ID that the
+  press carries.
+- **The view asks `press`** for each button that is drawn. `Off` is a
+  disabled button with its reason in the tooltip. While a form is open
+  its button to send asks again with what stands in the fields, and
+  `Form` means that something is in the way, which `filled` names.
+- **The tooltip** of a command button names the command and who gets it,
+  since the bot may label it as it likes, and says of a hidden one that
+  an event is sent all the same.
+- **The question before copying** shows the text whole and names the
+  characters in it that are not seen.
+- **The actor asks again before it sends**, from what it knows then and
+  not from the view: it reads the buttons of the message's content anew,
+  runs `placed`, and finds the button by its ID among those drawn. Where
+  it is not there, or the account cannot read the message any more,
+  `same_button` is false and the deed is the one that was pressed. It
+  sends only on `Send`, with `Send`'s `hidden` and with the values of
+  the fields that `filled` gives for the same lists.
+- **`Send` then goes the way of a command** of component 160: the
+  read-only gate, the pool's question about the root of a thread, and
+  the check of the sending account. `press` stands in place of none of
+  them.
+- **`under_way`** is set before the event goes to the send queue, by
+  account, message and button ID. `reported` is asked of each update for
+  that transaction; the mark goes on `Over` alone. On `TakeOut` the
+  shell aborts the send, whether it has a message or not, and tells the
+  user what the homeserver refused. After a gap in the updates
+  (`Lagged`) it looks whether the transaction is still in the queue.
+- **Each field of the form** is a parameter of `kept`'s list, in its
+  order. What stands in it is a `Misfit` or `Fits` by component 160's
+  `fit`, `whole_number` and `truth`. It is `Nothing` where the field is
+  empty, where no choice was made, which is not the same as `false`, and
+  for a list where it has no value. A list is a `Misfit` if one of its
+  values is. A default counts only where the form shows it in the field.
+
+**What the library delivers** (matrix-sdk and matrix-sdk-ui 0.20.1, read
+in their source). A `SendError` leaves the event in the queue
+(`send_queue/mod.rs`): one that may pass switches the room's queue off,
+which Kyubi switches on again by itself
+([component 99](#99-kept-sends)), and any other parks the event and all
+behind it. Either may still go out, so a failure is no end.
+`SendHandle::abort` takes it out and is reported as
+`CancelledLocalEvent`; it says no where the event was sent meanwhile,
+which `SentEvent` reports. The timeline applies edits by itself:
+`EventTimelineItem::latest_edit_json` is the event of the newest edit,
+and its buttons are those in its `m.new_content`, never beside it; an
+edit without buttons takes them away. Without an edit `original_json`
+has them. Both are `None` once the message was redacted, also while the
+user's own redaction is on its way, and for an own message that has not
+come back from the homeserver. `event_id` may answer for such a message
+already, from the answer to the request that sent it, which is an ID of
+the homeserver's and enough for `on_server`.
+
+**Properties.**
+
+- BB-1. Drawn. A button is drawn if it has an ID and a label or a
+  picture, and no button before it has the same ID and a label or a
+  picture. They stand in the bot's order. Second statements: the clause
+  of `placed` that button `k` is one that can be drawn with `k` such
+  before it (`spec_stands`, `spec_standing`), beside a walk; and
+  `lemma_bb1_drawn_in_values`.
+- BB-2. At most 50. Of those the first 50 are drawn, and `more` is how
+  many there are beyond. Second statements: the literal clauses of
+  `placed`, with the number written out, and
+  `lemma_bb2_fifty_are_drawn`.
+- BB-3. Rows. The bot's rows hold if every entry of the list has one,
+  the first is 1, and each later one is that of the entry before it or
+  one more; entries that are not drawn count. Then two buttons that are
+  drawn stand in one row exactly if the bot put them in one, and rows in
+  which nothing is drawn take no place. Else all stand in one row. Rows
+  are numbered from 0 without a gap. Second statements: the clauses of
+  `placed` over `spec_in_rows`, which says it with quantifiers, beside a
+  walk; `lemma_bb3_the_rows_are_the_bots`, a relation with the bot's
+  numbers; and `lemma_bb3_rows_in_values`.
+- BB-4. Reasons. A press does nothing for the first of these that holds:
+  no action; an action Kyubi does not know; a button for others; one of
+  a message that another account's keys opened; one that is not of the
+  latest revision, or of a deleted message; one that is no longer what
+  the user saw; an address that is not opened; parameters that cannot be
+  read; a message that has not reached the homeserver; a room the user
+  cannot write in, being not in it, without the right, or with the place
+  set to read only or that setting unread; the last press still on its
+  way. A button is no longer what the user saw if it is another one; if
+  its message is of another revision, unless the press comes from an
+  open form; or if the form has more or fewer fields than the command
+  keeps parameters. Second statements: the clauses of `press`, one for
+  each reason, that say exactly when it is given; and
+  `lemma_bb4_the_order_of_the_reasons_in_values` and
+  `lemma_bb4_each_reason_alone_in_values`.
+- BB-5. Links and copies. What a press on one does depends on none of
+  the message's way to the homeserver, the right to write and the last
+  press. Second statements: the clauses of `press` on `Open` and `Copy`;
+  `lemma_bb5_a_link_and_a_copy_ask_nothing_of_the_room`; and
+  `lemma_bb4_each_reason_alone_in_values`.
+- BB-6. Commands. With nothing in its way a press on a command sends it,
+  with a message or without one as the bot asks, if what is given fills
+  the parameters it keeps in (BB-9), which is nothing where it keeps
+  none; else it shows the form. No command is sent without a value that
+  fits for each required parameter. Second statements: the clauses of
+  `press` on `Form` and `Send`; `lemma_bb6_what_is_required_is_given`,
+  over the parameters as the bot describes them;
+  `lemma_bb6_a_form_only_turns_into_sending`, that a filled form changes
+  nothing else; and `lemma_bb6_commands_in_values`.
+- BB-7. The label. It ends in "…" exactly if the command keeps a
+  parameter, whether the button is on or not. Second statements: the
+  literal clause of `has_form`; `lemma_bb7_the_label_says_what_follows`,
+  a relation with `press`; and `lemma_bb6_commands_in_values`.
+- BB-8. Addresses. A button opens an address that Kyubi reads as a
+  Matrix link, or whose scheme is `https` or `http`, in any case of its
+  letters, and no other. Second statements: the clause of
+  `address_opens`, letter by letter;
+  `lemma_bb8_what_opens_is_not_refused`, a relation with component 13's
+  `link_action`; and `lemma_bb8_addresses_in_values`.
+- BB-9. Filled in. A form has one field for each parameter of the
+  command that `kept` keeps, in that order. It is sent if each field has
+  a value that fits, or is empty and its parameter optional. What is
+  sent are the fields with a value, in their order. Second statements:
+  the quantified clauses of `filled` (`spec_is_filled`) beside a walk,
+  and `lemma_bb9_forms_in_values`.
+- BB-10. In the way. Else nothing is sent. Where the parameters cannot
+  be read, or there are more or fewer values than fields, there is no
+  such form; else the first field that is required and empty, or holds
+  what does not fit, is named with which of the two it is. Second
+  statements: the literal clauses of `filled`, and
+  `lemma_bb9_forms_in_values`.
+- BB-11. Totality. The six functions have no precondition and never
+  panic. The signatures carry it.
+- BB-12. On its way. A command that was sent stands in the way of the
+  next press until the queue has sent it or has it no more. A failure
+  that may pass changes nothing, and one that does not says to take the
+  command out of the queue. Second statements: the clauses of
+  `reported`, one for each answer, and
+  `lemma_bb12_none_is_sent_while_one_is_queued`, a relation with
+  `press`.
+
+Each contract determines its answer, and each stub of the frozen spec
+fails it.
+
+**Readings chosen**, where the brief for D921 and MSC4604 are silent or
+say two things:
+
+- **An ignored button does not stand in the way.** Of two buttons with
+  one ID, of which the first has nothing to show, the second is drawn:
+  nothing else can be pressed under that ID.
+- **A button that is off takes its place all the same**: it counts among
+  the 50 and holds its ID against a later one.
+- **An entry of the list that is no object breaks the rows**, as it has
+  none, and is not counted in `more`.
+- **The rule on rows is judged over the whole list**, also behind the
+  50th button.
+- **An ID may hold any character.** MSC4604 makes it an opaque
+  identifier, which has 1 to 255 characters, all of them letters, digits
+  or `-._~` of ASCII. Kyubi holds bots to the length alone, as an ID is
+  only compared and sent back.
+- **Whom a button is for is asked of each button.** MSC4604 lists
+  `target_users` among a button's fields, and says of a user who is not
+  listed that "all buttons in the message" should be hidden or disabled.
+- **A `target_users` that cannot be read is for nobody**, so the button
+  is off and says that it is for other people. Taken as missing, it
+  would let everybody press what the bot meant for some.
+- **A `matrix:` address that Kyubi cannot read is not opened**, since a
+  click on it would do nothing (LA-5). `ftp` and `mailto`, which a link
+  in a text may have, are refused in a button, as the plan says.
+- **A deleted message and an older revision give one reason**, and so do
+  the things for which the user cannot write.
+- **A message that another account's keys opened has all its buttons
+  off**, links and copies too, and no confirmation turns them on. A
+  press would tell the bot that this account read what only another
+  could, and a page would open by this account's route (D46). A copy
+  tells nobody; it is off with the rest, which can be loosened later.
+- **An open form asks for its button and not for the message's text**,
+  so that a message whose text a bot keeps editing can still be
+  answered. A press on the button itself asks for both.
+- **After a restart no press is under way**, though the queue may still
+  hold one and send it: the user can press again and send it twice.
+- **A bot that has left the room gets the command all the same.**
+  Nothing is refused; the message stands in the room and says what it
+  says.
+- **An error that may pass keeps its button waiting**, for as long as
+  the account is offline.
+- **What the bot did wrong is said before what is wrong at the moment**:
+  a command whose parameters cannot be read says so also where the user
+  cannot write.
+- **A command of which only unknown optional parameters are left out**
+  is sent without a form, since there is nothing to ask for. This
+  departs from the letter of MSC4604, by which a client "MUST prompt" if
+  the description has any parameters. Component 160 leaves such
+  parameters out in the menu in the same way.
+- **A form comes also where every parameter is optional**, and can be
+  sent as it stands, with nothing.
+- **The label keeps its "…" while the button is off**, so that it does
+  not change its width while a command is on its way.
+- **A second press waits for the first one of the same button only.**
+  Other buttons of the message can be pressed meanwhile.
+- **An empty field is nothing**, so a required text cannot be sent
+  empty. White space alone is a value.
+- **An optional field with something in it that does not fit is in the
+  way.** Leaving it out would send another command than the form shows.
+
+**What the contracts rest on.** `placed` runs when a message's content
+changes, over as many entries as fit into an event of 64 KiB. It
+compares each ID with those before it, so its time grows with the square
+of their number.
+
+**Not proved.** What the shell owes, above: that the facts are true,
+that the actor asks at all and sends only on `Send`, and that what it
+sends is the button's command with the values of the fields that
+`filled` named.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -39945,6 +40637,8 @@ island lands.
 | Log files | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D635, the format and the prose of LE-1 to LE-10 without reading `log_file`'s specification functions: files of random frames read back whole; each cut at every byte; each with one byte of a head changed, two frames swapped, one left out or doubled, and something behind the last; the writer's step over its sixteen inputs and random runs of the setting and the key that end at some moment, after which no file is begun; the kind of a file for a header cut at every byte and with each of its first eight bytes changed to every other value, for lines of JSON and for random bytes, against the standard library's `starts_with`; and the two limits on either side |
 | Where a closed panel goes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of where a closed panel goes"), by neither Verus role ([D77](architecture.md#decision-records)). `workspace/home_tests.rs` holds what the shell does with the answer |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
+| Bot commands | `kyubi-ui`, or `kyubi-matrix` for what it calls | Not built: an open item of [TODO.md](../TODO.md) ("The property test of bot commands"), by neither Verus role ([D77](architecture.md#decision-records)), from D920, MSC4391 and the prose of BO-1 to BO-15 and not from the specification functions: `value_words` against a second reader that goes over the draft's characters, each of which knows its mention, on every line of a few pieces and on random drafts; `share` against every way to part up to seven words among up to four parameters, of which it must pick the one the prose names, and `parameter_at` for every word of each, with `share` asked again for up to seven words more; `whole_number` against `str::parse::<i128>` on text of digits and `-`; `fit` for every pair and triple of kinds and each combination of facts, through a `match` with no wildcard; `kept` and `offered` against `HashSet`-based models; `resolve` over all lists of up to four descriptions of three bots, two of one localpart, and two names, hidden ones among them, and `written` for each of these by typing its three forms, also as a string that is parted at its `@`; `key_typable` on every byte, and `name_typable` on every character there is, against the list in BO-13 as ranges of `char`; `truth` on every way to write its four words and on every text of up to three letters beside; `takes` and `fill` on all sixteen shapes; a command's draft through `read` and then `share`, with something like a flag at each place; and arbitrary bytes, offsets and mention lists for the absence of a panic |
+| Bot buttons | `kyubi-matrix` for the buttons and the press, `kyubi-ui` for the form | Not built: an open item of [TODO.md](../TODO.md) ("The property test of bot buttons"), by neither Verus role ([D77](architecture.md#decision-records)), from D921, MSC4604 and the prose of BB-1 to BB-12 and not from the specification functions. `placed` over every list of up to four entries with few IDs, with and without a label and a picture, and rows from none to 4, and over random lists of up to 120, against a model that keeps the drawn IDs in a set and groups by the bot's rows; `press` over every deed, with parameters that cannot be read, none, one and several, with and without what fills them, and every combination of the facts, the inputs built through a `match` with no wildcard, against a table written from D921 in which each reason has its place; the buttons of MSC4604's own example; `has_form` over the same deeds; `address_opens` over the schemes of LA-1 to LA-5 in every case of their letters, beside `link_action_for`; `filled` over every list of up to four parameters and what is given for them, of another length too, against a loop; `reported` over every update of the SDK's queue; and in the actor, that a press whose message was edited, deleted or has lost the button in the meantime sends nothing, that one from a form is sent when only the message's text was edited, that a pooled row sends nothing, and that a second press is refused after an error that may pass |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Long messages | `kyubi-matrix`; `kyubi-ui` (the question and `/paste`) | Not built: owed by neither Verus role and by somebody who has not read `kyubi-core::long_message`'s specification functions ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md). From D670's words: `step` for every setting, a setting that cannot be read, every answer, `fits` and `loses`, each list built through a `match` with no wildcard, with counts one below, at and one above each limit and with limits of 0; `event_fits` at 65,536 bytes for a room that is encrypted, one that is not and one of which that is not known, and against the size of an event that matrix-sdk really encrypts, with the longest room ID and a reply in a thread; `keep_in` against the layer order of configuration.md, with the settings resolver: written there, the value is the one that holds, and where it names no place, written in none of the three would it hold; `kept`, `file_kind`, `kind_of` and `extension_ok` over every small input; captions of at most 100 characters of random lines with white space of several kinds against a reference of its own, and none where the text hides something, on its first line or a later one; that *Cancel* sends nothing though the setting has become `automatic` or `off`; and that a file whose own event is too large, by a long `--caption` or by many mentions, is refused with the text kept |
