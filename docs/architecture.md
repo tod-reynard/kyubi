@@ -136,6 +136,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
 | `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, opening a text file in the user's editor (D532), `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, starting the decoding process, confining it and trying what it can still reach (D850), reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
 | `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `kyubi-platform` (D639), `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
+| `ashpd`, `zbus-secret-service-keyring-store` | lib, vendored | The calls of the desktop portal that GPUI and kyubi make, and the keyring of Linux and the BSDs, over a connection kyubi gives them (D990); copied from the releases in use, with a function added to each | `zbus` and what upstream uses |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
 | `wiremock` | lib, vendored, tests only | The mock HTTP server under matrix-sdk's `MatrixMockServer`, MIT or Apache-2.0, changed so that its drop cannot hang a test (D337) | tokio, hyper |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
@@ -13339,7 +13340,8 @@ refused stops a start.
   ignores a limit of zero where a program such as systemd-coredump takes
   the dumps and gives up a dump whose limit is one (`fs/coredump.c`,
   read at v6.12). The limit passes to the programs Kyubi starts.
-- **`kyubi-tor` alone is not dumpable on Linux.** The plan wanted it for
+- **`kyubi-tor` alone is not dumpable on Linux** (superseded on
+  2026-12-26 by D990: `kyubi` is not either). The plan wanted it for
   `kyubi` too. The desktop portal opens `/proc/<pid>/root` of its caller
   to tell a sandboxed program from others and refuses the call where it
   cannot (`open_flatpak_info`, xdg-desktop-portal 1.20.3), and nobody
@@ -13415,10 +13417,17 @@ decides (`folder_step`, ST-23).
   **A keyring that does not open changes nothing**: accounts that were
   added since the move have their keys in the keyring alone, so going
   back to the file for one bad start would shut them out. The window
-  says what is wrong, and that renaming the file by hand is the way back
-  if the keyring is gone for good. The file is no more than the disk
-  held all the time. The move is refused where the keyring holds another
-  state key.
+  says what is wrong, and lets the user go back to the file if the
+  keyring is gone for good
+  (*since 2026-12-25; before, they had to rename it by hand*). Only once
+  the earlier passphrase has opened the file does it take the key file's
+  name, since from then on nothing else opens the accounts. The
+  keyring's copies of its keys go as after any move, if it ever opens
+  again; the key of an account that was added since stays there. A
+  keyring that opens and does not answer, a locked one for example,
+  counts as one that does not open here. The file is no more than the
+  disk held all the time. The move is refused where the keyring holds
+  another state key.
 - **After a second move to a passphrase** the first one's file may open
   with a passphrase that was given up. It goes at the first start in
   which the new `keys.enc` has opened and holds every key on the disk,
@@ -15891,6 +15900,68 @@ showed every address and went unseen.
 - **Every account's at once** is still there with several accounts:
   "Show all addresses", or `shift-v`.
 - All are hidden again when the window loses the focus, as D591 says.
+
+### D990. On Linux kyubi's memory is closed too, and a second process connects it to the message bus (accepted; supersedes the part of D632 on `kyubi` and dumpability)
+
+D632 left `kyubi` dumpable, so that on a system without Yama's
+`ptrace_scope` any program of the user could read its keys and messages
+from its memory. The reason was the desktop portal, which has the file
+dialogs and the system's dark mode and contrast: it opens
+`/proc/<pid>/root` of its caller and refuses a call where it cannot. The
+owner asked on 2026-12-26 whether that can be had all the same.
+
+The process the portal looks at is the one that called `connect` on the
+socket to the message bus, whoever uses the socket later (`SO_PEERCRED`,
+[unix(7)](https://man7.org/linux/man-pages/man7/unix.7.html)). Tried
+that day with xdg-desktop-portal 1.18.4 on Linux 6.18: a call from a
+closed process is refused, and one from the same process over a socket
+that another process had connected is answered.
+
+- **`kyubi` closes its memory first thing**, as `kyubi-tor` does, and
+  never opens it again. Whoever opened `/proc/<pid>/mem` earlier goes on
+  reading there, so nothing may come before it (tried 2026-12-26).
+- **The caller.** When the bus is first needed `kyubi` starts itself a
+  second time with `--bus-caller`. That process connects to the user's
+  bus, hands the socket over, closes its copy and waits. It holds no
+  secret, its memory stays open, and nothing said on the bus passes
+  through it. It ends when `kyubi` does, however that ends.
+- **The portal's calls and the keyring's** go over that one connection.
+  KeePassXC as the keyring reads `/proc/<pid>/exe` of whoever connected,
+  to name the program that asks, and warns where it cannot (read in its
+  source, 2026-12-26).
+- **A missing caller is replaced.** The portal looks at the process when
+  it first meets a connection, and again after its own restart. So each
+  call of the portal first sees whether the caller is still there, and
+  has a new one started where it is not, or where there was no bus
+  before. A program that ends callers keeps the file dialogs away for as
+  long as it does so, and never opens the memory.
+- **Where no caller comes up,** a portal call fails like one without a
+  portal, and the keyring is reached over a connection of kyubi's own:
+  the keys matter more than the name in KeePassXC's question.
+- **Two copied crates**, patched in by `[patch.crates-io]`, since
+  neither can be given a connection: `ashpd`, whose calls GPUI makes
+  too, without the portals nobody here uses, and
+  `zbus-secret-service-keyring-store`.
+- Development builds stay open, so that a debugger reaches them, and
+  start no caller.
+
+Checked on 2026-12-26 in a container, as a user without rights, with the
+real portal and its GTK dialogs, gnome-keyring and an X server: another
+program of the user is refused `/proc/<pid>/environ` of `kyubi`; a key
+file is chosen in the portal's dialog, also right after the caller was
+killed; dark and light follow the system while kyubi runs; keys go into
+the keyring and come back; the screen reader's tree is there; the
+restart that sets a passphrase works; the caller is gone after `kyubi`.
+The caller answers after 12 to 14 ms, in a development build, and has
+about 12 MB of memory of its own. Not tried: GNOME, KDE and KeePassXC as
+they run on a real desktop.
+
+Not closed by this: a program of the user that starts kyubi itself,
+changes its files, or gets hold of the process in the moment between its
+start and its first instruction; one that reads the keyring; and root.
+
+Reason: the owner's question. The memory of a running kyubi holds every
+key that the rest of the at-rest plan protects.
 
 ### D1000. How see-through a part of the window is, is decided by what has to be read on it (accepted; the choices listed as proposed are proposed)
 

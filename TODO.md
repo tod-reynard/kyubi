@@ -3502,7 +3502,8 @@ What M6 built is under Done. What is left of the rules in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read the
       specification functions of `kyubi-core`'s `storage`, `lock` and
-      `log_file` (D77), written from
+      `log_file` (D77). They stand since 2026-12-26 and are under Done;
+      left is to take this item out. Written from
       [D633 to D636](docs/architecture.md#decision-records) and the
       prose of the properties. What they cover is in the three rows
       "Folders and moves of the keys", "The lock" and "Log files". Done
@@ -5888,13 +5889,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] On-device data security, what is left
       ([plan](docs/plans/on-device-data-security.md),
-      [D630 to D639](docs/architecture.md#decision-records)).
+      [D630 to D639, D990](docs/architecture.md#decision-records)).
       *Built 2026-12-23:* encrypted databases, hardened processes, a
       passphrase that can be chosen, changed and given up, the lock,
       encrypted log files with `kyubi logs`, the check of the data
       folders, and received media kept off the disk. *Built 2026-12-25:*
       a permit of the core for each use of a received file (D638), and
-      keys in locked memory (D639). Left:
+      keys in locked memory (D639), and a button for the way back to an
+      old key file (D634). *Built 2026-12-26:* kyubi's memory closed to
+      the user's other programs on Linux (D990). Left:
 
       - **Keyrings.** Windows Credential Manager and Secret Service
         outside a sandbox let every program of the user read the keys;
@@ -5907,13 +5910,14 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
         matrix-sdk-sqlite and a SQLite3MultipleCiphers feature in
         `libsqlite3-sys`, offered upstream, which would replace the
         vendored crate (upstream wait `sdk-sqlite-page-key`).
+      - D990 looked at on a real GNOME and KDE desktop, and with
+        KeePassXC as the keyring; and a way to hand a connection to
+        `ashpd` (upstream wait `ashpd-own-connection`) and to the
+        keyring's crate (upstream wait `zbus-keyring-own-connection`),
+        which would replace the vendored copies.
       - The lock and sleep reports of Windows and macOS looked at on
         such a machine; and whether a screen reader reaches a kyubi
         whose access list keeps other programs out, on Windows.
-
-      - A button for the way back to an old key file, where the keyring
-        is gone for good; the window only says which file to rename
-        (D634).
 
       Done when each is built or ruled out.
 
@@ -5921,8 +5925,10 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       in GPUI's source and not looked at on a Mac: its quit ends the
       process before `run` returns, so `Manager::end` in `kyubi`'s
       `main.rs`, which waits for writes that have begun, never runs
-      there. An on-quit hook has 200 ms. Done when the accounts end
-      there as elsewhere, seen on macOS.
+      there. *Built 2026-12-25*, read and type-checked only: an on-quit
+      hook ends them after 150 of GPUI's 200 ms, in which the last
+      drafts are written, and one poll of it is never cut short. Done
+      when that is seen on macOS.
 
 - [ ] Search over all past messages
       ([plan](docs/plans/message-search-index.md),
@@ -6628,6 +6634,16 @@ to a verified rule begins with the verus-specifier.
       one that others can still write to. The folders in them are not
       looked at one by one, since nobody else gets through a closed one.
       Tested: `kyubi`'s `folders` tests, on Linux and Windows.
+
+- [x] The tests of folders, moves of the keys, the lock and log files
+      (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10), and of the
+      permit for received files (RF-12 to RF-17). *Done 2026-12-25* by
+      an agent that read no specification function
+      ([D77](docs/architecture.md#decision-records)): 27 tests in
+      `kyubi`'s `core_rules_tests` and two in `kyubi-ui`'s
+      `tests/core/received.rs`. All 29 pass on the proved functions and
+      fail on the frozen spec's stub bodies. They disagreed with the
+      proofs nowhere.
 
 - [x] Onion addresses that end in a dot, and certificate checks under
       "IPv4 only" (2026-12-23, B802 and B803 in
