@@ -11584,9 +11584,11 @@ bare keys stay.
 - **The keys of a browser** where Kyubi has the thing: `ctrl-t`,
   `ctrl-w`, `ctrl-f`, `f6`. What lost its key stays in the menus, on
   buttons and in the palette.
-- **To follow**: a letter typed outside a field goes to the composer,
-  the arrow keys go between composer and messages, and every key is held
-  against what browsers and desktop apps share.
+- **To follow** (it did:
+  [D1060](#d1060-in-standard-what-is-typed-outside-a-field-goes-into-the-composer-and-browsers-keys-do-what-they-do-there-accepted-the-keys-chosen-are-proposed)):
+  a letter typed outside a field goes to the composer, the arrow keys go
+  between composer and messages, and every key is held against what
+  browsers and desktop apps share.
 
 ### D569. `ctrl-c` is `escape` in the `vim` preset, and in `kyubi` where nothing is selected (accepted as a feature; the choices listed as proposed are proposed)
 
@@ -14291,3 +14293,31 @@ showed every address and went unseen.
 - **Every account's at once** is still there with several accounts:
   "Show all addresses", or `shift-v`.
 - All are hidden again when the window loses the focus, as D591 says.
+
+### D1060. In `standard` what is typed outside a field goes into the composer, and browsers' keys do what they do there (accepted; the keys chosen are proposed)
+
+The owner on 2026-12-26: a key without a modifier should type in the
+composer in `standard`, and the composer should be the last lines of a
+document, so that line movements hop between it and the timeline. This
+finishes D568.
+
+- **Typing through.** Text typed or pasted while no field has the
+  keyboard goes into the composer of the room or thread in view, its
+  first character included. Whose that is, and when none, the core
+  answers (SL-14, SL-15), since the wrong answer writes to the wrong
+  room.
+- **The window hears text, not keys.** While no field has the focus the
+  workspace registers an input handler of its own with GPUI, and hands
+  what comes to the composer's. A listener for key events would lose
+  dead keys and input methods, whose text comes by no key event.
+- **`up` and `down` go over the edge**, `escape` stays in the composer
+  and only closes or cancels. `up` in an empty composer still edits the
+  last message, as chat apps have it.
+- **A browser's or a chat app's key does the same here, or the nearest
+  thing, or nothing** (**proposed**).
+  [The table](ui-and-keyboard.md#what-browsers-and-desktop-apps-have)
+  lists each. So `secondary` with a digit is a tab, no longer a tab
+  group, `alt` with an arrow the room above or below, `secondary-n` a
+  new chat, and `f11` the whole screen, that in every preset. Half pages
+  by `ctrl-d` and `ctrl-u` and lists by `ctrl-n` and `ctrl-p` are gone
+  from the preset.

@@ -158,7 +158,7 @@ document and are **proposed**. The properties to prove belong in
 
 | Decision | Inputs the shell converts | Designed in |
 |---|---|---|
-| Every workspace edit in every region; the directional focus target; reading order of tab groups (`ctrl-w w`, `secondary-1..9`); dock sizes and what yields when the window is too narrow; how each tab group is drawn (hidden, a strip, in full); the link graph and its repair; where an open lands (target, open-existing, preview, thread place); pruning, shape-only saving, weight normalization and per-region fallback when a layout is loaded; the closed-panel list, the jump list and layout undo | the regions' layout trees, the focus history `mru`, the link graph, each panel's interned context key, role and account facts, the window's size in whole text units | [The workspace model](#the-workspace-model), [The layout tree](#the-layout-tree), [Navigation keys](#navigation-panels) |
+| Every workspace edit in every region; the directional focus target; reading order of tab groups (`ctrl-w w`, `workspace::FocusGroup`); dock sizes and what yields when the window is too narrow; how each tab group is drawn (hidden, a strip, in full); the link graph and its repair; where an open lands (target, open-existing, preview, thread place); pruning, shape-only saving, weight normalization and per-region fallback when a layout is loaded; the closed-panel list, the jump list and layout undo | the regions' layout trees, the focus history `mru`, the link graph, each panel's interned context key, role and account facts, the window's size in whole text units | [The workspace model](#the-workspace-model), [The layout tree](#the-layout-tree), [Navigation keys](#navigation-panels) |
 | Which-key entries: which pending bindings are shown, grouped by next keystroke, with which label; when the overlay appears | the pending keystrokes, the bindings GPUI returns for them, the key-group registry, the elapsed time | [Which-key overlay](#which-key-overlay) |
 | Palette ranking | candidate titles and action names, the query, the run history | [Command palette](#command-palette) |
 | Hint labels: assignment in reading order, narrowing, completion and cancel | target IDs with integer bounds, the alphabet, the typed letters | [Hint mode](#hint-mode) |
@@ -227,12 +227,12 @@ flowchart LR
   ([Panel chrome and empty states](#panel-chrome-and-empty-states)).
 - **Region-wide operations act only on the region that holds focus.**
   Equalize, rotate and close-others with focus in the centre never touch
-  a dock. `ctrl-w w` stays inside its region, `secondary-1..9` always
-  counts centre groups, and a directional focus move (`ctrl-w h/j/k/l`)
-  between centre groups never stops in a dock, so moving across the
-  centre skips the docks. Only at the centre's own edge does a
-  directional move step into the dock on that side, and from a dock's
-  inner edge back into the centre
+  a dock. `ctrl-w w` stays inside its region, `workspace::FocusGroup`
+  always counts centre groups, and a directional focus move
+  (`ctrl-w h/j/k/l`) between centre groups never stops in a dock, so
+  moving across the centre skips the docks. Only at the centre's own
+  edge does a directional move step into the dock on that side, and from
+  a dock's inner edge back into the centre
   ([Directional focus](#directional-focus), **proposed**). Docks are
   also entered with their own bindings ([Workspace](#workspace),
   [TabGroup](#tabgroup)). With focus in a dock, the region-wide
@@ -1009,7 +1009,7 @@ each row:
 | `focus_move(direction)` | Moves focus to the neighbouring tab group by the rule in [Directional focus](#directional-focus): inside the focused region, or across the region's edge into the adjacent region when nothing inside qualifies. It pushes the old focus onto `mru`. |
 | `insert(panel, group, index)` | Opens a panel as a tab in an existing group and makes it active. |
 | `activate(group, index)` | Makes a tab active. |
-| `focus(group)` | Focuses a group directly, in any region (hint mode, the switcher, `secondary-1..9`, the dock bindings). Focusing a group in a hidden dock shows the dock. A preview that gets focus stays one (D99). |
+| `focus(group)` | Focuses a group directly, in any region (hint mode, the switcher, `workspace::FocusGroup`, the dock bindings). Focusing a group in a hidden dock shows the dock. A preview that gets focus stays one (D99). |
 | `toggle_zoom(group)` | Sets or clears the workspace's `zoomed`. Zoom moves focus to `group` and hides every other group, docks included. |
 | `equalize(region)` | Sets every split's weights in the focused region to `WEIGHT_TOTAL / n`, giving the remainder to the first children one unit each. Collapsed groups stay collapsed. |
 | `rotate(group, forward)` | Rotates the children of `group`'s parent split by one position. Weights stay with the positions, as in `swap`. |
@@ -1034,7 +1034,7 @@ each row:
 | `undo()`, `redo()` | Restore the arrangement on top of `undo` (or `redo`) and push the current one onto the other stack. Every restored node gets a generation higher than any its slot has had, so a `NodeId` the shell held before the restore never resolves to a restored node, and `next_panel` keeps its current value, so no `PanelId` is reused. Panels the restored arrangement lacks are closed; panels it brings back are re-created by `kyubi-ui` from the specs it keeps for every key an undo entry names. |
 
 Queries, also in the core: `reading_order(region)` for `ctrl-w w` and
-`secondary-1..9`; `default_target(from)`;
+`workspace::FocusGroup`; `default_target(from)`;
 `dock_extents(window_em, window_lines)`, which returns each dock's drawn
 size and whether it is drawn as an overlay ([Regions](#regions));
 `draw_state(group, window_em, window_lines)`, which says whether a group
@@ -1098,9 +1098,9 @@ hidden dock, and never behind a zoom (invariant 6). The focused panel's
 content is visible whenever receipts may be sent from it
 ([Focus rules](#focus-rules)).
 
-**Reading order** (for `ctrl-w w` and `secondary-1..9`) is the order of
-a region's tab groups by `y0`, then by `x0`, on the same geometry
-(**proposed**).
+**Reading order** (for `ctrl-w w` and `workspace::FocusGroup`) is the
+order of a region's tab groups by `y0`, then by `x0`, on the same
+geometry (**proposed**).
 
 Proof obligations for [verification.md](verification.md):
 
@@ -1142,11 +1142,11 @@ group, the docks included, is hidden, and their entities stay alive.
 Focus is always the zoomed group (invariant 6), so no keystroke reaches
 an undrawn panel and no receipt is sent from one. Any edit that would
 focus or reveal another group clears the zoom first: `toggle_zoom`,
-`focus_move`, `focus` (`ctrl-w w`, `ctrl-w p`, `secondary-1..9`, hint
-mode), the dock focus operations, `split`, `move`, an open that lands in
-or reveals another group, open-existing included, and closing the zoomed
-group. Opening a room from the switcher while zoomed opens it as a tab
-in the zoomed group when it is not open elsewhere.
+`focus_move`, `focus` (`ctrl-w w`, `ctrl-w p`, `workspace::FocusGroup`,
+hint mode), the dock focus operations, `split`, `move`, an open that
+lands in or reveals another group, open-existing included, and closing
+the zoomed group. Opening a room from the switcher while zoomed opens it
+as a tab in the zoomed group when it is not open elsewhere.
 
 ### Persistence
 
@@ -2138,10 +2138,10 @@ variable. What a key does depends on what has focus:
   are in the `kyubi` preset and with [Vim keys](#vim-keys), and stand
   for Vim's normal mode outside text.
 - **Text inputs** (the composer, filters, palette queries) take text.
-  Commands there are single chords (`secondary-k`, `secondary-1..9`) or
-  `escape`. No multi-keystroke sequence is bound there: `ctrl-w` in a
-  text input deletes the word before the caret, as it does in vim's
-  insert mode
+  Commands there are single chords (`secondary-k`,
+  `workspace::FocusGroup`) or `escape`. No multi-keystroke sequence is
+  bound there: `ctrl-w` in a text input deletes the word before the
+  caret, as it does in vim's insert mode
   ([Multi-stroke sequences](#multi-stroke-sequences-and-the-1-s-timeout)).
 - `escape` leaves a text input for the nearest non-text element (from
   the composer, the selected timeline event). `i` or `a` on the timeline
@@ -2160,7 +2160,7 @@ Alternatives considered:
 | Model | Example | Why not the default |
 |---|---|---|
 | Global modal state (normal, insert, visual) | iamb ([research/prior-art.md](research/prior-art.md)) | With several panels, each with its own composer, a window-wide "insert mode" is ambiguous about which input it means. GPUI dispatches on focus and key context already. A mode variable would have to be pushed into every key context and kept consistent with focus across panels and windows, and when it drifts the user types commands into a message. The modes of [Vim keys](#vim-keys) are not this: each composer has its own, and the window has none (D561). |
-| Modeless chords only (every command uses `ctrl`, `alt` or `cmd`) | Element, Zed's default keymap | Fine for occasional use, but scrolling, selecting and replying to messages are frequent, and chords for all of them are slow. kyubi keeps this layer anyway: the palette, the switcher and `secondary-1..9` are chords that work from anywhere, including the composer, and the `ctrl-w` window commands work everywhere outside text. |
+| Modeless chords only (every command uses `ctrl`, `alt` or `cmd`) | Element, Zed's default keymap | Fine for occasional use, but scrolling, selecting and replying to messages are frequent, and chords for all of them are slow. kyubi keeps this layer anyway: the palette, the switcher and `workspace::FocusGroup` are chords that work from anywhere, including the composer, and the `ctrl-w` window commands work everywhere outside text. |
 
 Focus-as-mode gives the vim speed where nothing is being typed, and it
 cannot get out of sync because the mode *is* the focus. The chord layer
@@ -2403,7 +2403,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space b s` / `space b r` | `broadcast::Stop` / `broadcast::RetryFailed`: stop sending to several rooms / send again to those that did not get the message ([Sending to several rooms](#sending-to-several-rooms)) | yes |
 | `ctrl-o` / `ctrl-i` | `workspace::JumpBack` / `workspace::JumpForward`: the previous / next room, thread or space panel in the jump list, reopened if it was closed; back leads to the one last looked at while no tab group has it in front (D205) | yes |
 | `secondary-shift-t` | `workspace::ReopenClosed`: reopen the most recently closed panel | |
-| `secondary-1` … `secondary-9` | `workspace::FocusGroup(n)`: the nth centre group in reading order | |
+| from the palette; until 2026-12-26 `secondary-1` … `secondary-9` in `standard` | `workspace::FocusGroup(n)`: the nth centre group in reading order | |
 | `secondary-shift-n` | `workspace::NewWindow` | |
 | `secondary-shift-k`, `space k l` | `app::Lock`: lock Kyubi ([Locking](#locking)) | the sequence: yes |
 | `space k s` / `k c` / `k r` | `passphrase::Set` / `Change` / `UseKeyring`: protect Kyubi with a passphrase, change it, or keep the keys in the system's keyring | yes |
@@ -2446,7 +2446,7 @@ in text.
 | `ctrl-w -` / `ctrl-w +` | shorter / taller; in the bottom dock with no vertical split, the dock by 1 line | `resize`, `resize_dock` | yes |
 | `ctrl-tab` / `ctrl-shift-tab`, `secondary-pagedown` / `secondary-pageup` | next / previous tab; from the navigator, of the group its rooms open in (D860) | `activate` | |
 | `g t` / `g shift-t` | next / previous tab | `activate` | yes |
-| `alt-1` … `alt-9`; on macOS `cmd-1` … `cmd-9` in `kyubi` and `ctrl-alt-1` … `ctrl-alt-9` in `standard` | activate tab n (`tab_group::ActivateTab {tab}`); from the navigator, of the group its rooms open in (built 2026-12-23, D860) | `activate` | |
+| `alt-1` … `alt-9`; on macOS `cmd-1` … `cmd-9`; in `standard` `secondary-1` … `secondary-8` too, and `secondary-9` for the last | activate tab n (`tab_group::ActivateTab {tab}`); from the navigator, of the group its rooms open in (built 2026-12-23, D860) | `activate` | |
 | `ctrl-shift-pageup` / `ctrl-shift-pagedown` | move the tab left / right within its group | `move` | |
 | `cmd-w` (macOS only) | close the active panel | `close` | |
 
@@ -2455,18 +2455,18 @@ zoom is reversible, and it hides the docks without touching them.
 Close-others is `ctrl-w shift-o`, and it closes only the centre's other
 groups, never a dock's (D17, D160). `ctrl-w =` equalizes the whole
 region, as vim's `CTRL-W =` equalizes all windows. The group order
-behind `ctrl-w w` and `secondary-1..9` (reading order: top to bottom,
-then left to right, on the region's integer geometry) is computed in
-`kyubi-core::layout`, like directional focus. `ctrl-w x` exchanges with
-the next group in reading order rather than only within the current row
-or column, which is where vim's `CTRL-W x` stops (Vim's `windows.txt`).
-The `ctrl-w`, dock, move, link and layout bindings all work only outside
-text, and in the composer's Normal mode; from another text field, press
-`escape` first, or use the palette. The which-key group names are
-`space d` "Docks", `space m` "Move to", `space l` "Links" and `space w`
-"Layouts and windows". The `ctrl-w` and the `space` sequences are Vim
-keys' alone. The `kyubi` preset, the default, has single chords in place
-of both, and the palette for the rest
+behind `ctrl-w w` and `workspace::FocusGroup` (reading order: top to
+bottom, then left to right, on the region's integer geometry) is
+computed in `kyubi-core::layout`, like directional focus. `ctrl-w x`
+exchanges with the next group in reading order rather than only within
+the current row or column, which is where vim's `CTRL-W x` stops (Vim's
+`windows.txt`). The `ctrl-w`, dock, move, link and layout bindings all
+work only outside text, and in the composer's Normal mode; from another
+text field, press `escape` first, or use the palette. The which-key
+group names are `space d` "Docks", `space m` "Move to", `space l`
+"Links" and `space w` "Layouts and windows". The `ctrl-w` and the
+`space` sequences are Vim keys' alone. The `kyubi` preset, the default,
+has single chords in place of both, and the palette for the rest
 ([The kyubi preset](#the-kyubi-preset), D101, D119). The `standard`
 preset gives the common actions single chords and leaves the rest to the
 menus and the palette ([The standard preset](#the-standard-preset), D50,
@@ -3412,9 +3412,10 @@ answered by a test on 2026-12-14;
 | `enter` | `Composer > Input` | send; with `completing`, accept the completion |
 | `shift-enter` | `Input` (gpui-base default) | new line |
 | `secondary-enter` | `Composer > Input` | send |
-| `escape` | `Composer > Input` | in order: close the completion menu, cancel the edit, cancel the reply, leave the composer for the newest event on screen, scrolling nothing (D863); with Vim keys [the modes](#modes) come first and it never leaves |
+| `escape` | `Composer > Input` | in order: close the completion menu, cancel the edit, cancel the reply, leave the composer for the newest event on screen, scrolling nothing (D863); with Vim keys [the modes](#modes) come first and it never leaves, nor does it in [`standard`](#the-arrow-keys-and-the-composer) (`composer::Cancel`) |
 | `up` | `(Composer && empty) > Input` | edit the last message this account sent that can be edited (`composer::EditLast`, D250) |
-| `up` / `down`, `ctrl-p` / `ctrl-n`, `shift-tab` | `(Composer && completing) > Input` | previous / next entry of the completion menu (`composer::PrevCompletion`, `NextCompletion`), wrapping |
+| `up` | `Composer > Input`, in `standard` | a line up, and from the first line to the newest message (`composer::Up`, D1060) |
+| `up` / `down`, `ctrl-p` / `ctrl-n` (not in `standard`), `shift-tab` | `(Composer && completing) > Input` | previous / next entry of the completion menu (`composer::PrevCompletion`, `NextCompletion`), wrapping |
 | `tab` | `(Composer && completing) > Input` | accept the selected completion (`composer::Accept`) |
 | `tab` | `Composer > Input` | with no menu open, complete the word before the caret as a person's name, or what may stand at the caret of a slash command (`composer::Complete`) |
 | `secondary-e` | `Composer` | the emoji picker (`composer::PickEmoji`, [The emoji picker](#the-emoji-picker)); once more, its stickers |
@@ -3425,9 +3426,9 @@ answered by a test on 2026-12-14;
 | `ctrl-w` | `Input` | delete the word before the caret (`input::DeleteToPreviousWordStart`), as in vim's insert mode; in every text input, not only the composer |
 
 `tab` opens the menu or takes from it instead of moving focus, so
-`escape` is the documented way out of the composer, and with Vim keys
-`escape` and `k`. That keeps the composer from being a keyboard trap
-(WCAG 2.2 SC 2.1.2,
+`escape` is the documented way out of the composer, with Vim keys
+`escape` and `k`, and in `standard` `up` and `f6`. That keeps the
+composer from being a keyboard trap (WCAG 2.2 SC 2.1.2,
 <https://www.w3.org/TR/WCAG22/#no-keyboard-trap>).
 
 #### ThreadPanel
@@ -4193,34 +4194,117 @@ knows desktop apps and a web browser and has read nothing about Kyubi
 - Both hold for the feature modules' keys too; a test reads every
   binding of every module (`crates/kyubi/src/features.rs`).
 
-What has no key here is in the menus, on buttons, and in the palette,
-which [hint mode](#hint-mode) and `secondary-shift-p` reach without a
-mouse. The letters of D50's chords are **proposed**.
+##### What browsers and desktop apps have
+
+Every key of the preset was held against what somebody knows from
+elsewhere on 2026-12-26 ([D1060](architecture.md#decision-records)): the
+lists of [Chrome](https://support.google.com/chrome/answer/157179),
+[Firefox](https://support.mozilla.org/en-US/kb/keyboard-shortcuts-perform-firefox-tasks-quickly),
+[Slack](https://slack.com/help/articles/201374536) and
+[Discord](https://support.discord.com/hc/en-us/articles/225977308). The
+rule: a key known from there does the same here, or what comes nearest
+to it, or nothing. The keys chosen are **proposed**.
+
+| Keys | Known as | In `standard` |
+|---|---|---|
+| `secondary-t` / `secondary-w` / `secondary-shift-t` | new tab / close the tab / open the closed tab again | the same, in text too; a draft is kept (`workspace::NewTab`, `tab_group::Close`, `workspace::ReopenClosed`) |
+| `ctrl-tab` / `ctrl-shift-tab`, `secondary-pagedown` / `secondary-pageup` | next / previous tab | the same |
+| `secondary-1` … `secondary-8` / `secondary-9` | that tab / the last tab | the same (`tab_group::ActivateTab`, `LastTab`); on Windows and Linux `alt` with a digit too, as Firefox has it on Linux |
+| `alt-left` / `alt-right`; on macOS `cmd-[` / `cmd-]` | back / forward | the same |
+| `f6` / `shift-f6` | the next / previous part of the window | the same (`tab_group::FocusNext`, `FocusPrev`) |
+| `f11`; on macOS `ctrl-cmd-f` | full screen | the same, in every preset (`app::ToggleFullScreen`) |
+| `secondary-=` / `secondary--` / `secondary-0` | zoom | the same |
+| `secondary-f` / `secondary-shift-f` | find here / everywhere | search the messages of the room / of every room of its account |
+| `secondary-k` | find a chat | the switcher |
+| `alt-up` / `alt-down` | previous / next chat | the same (`navigator::OpenPrevRoom`, `OpenNextRoom`) |
+| `secondary-n` | new window, new message | create or join a room, or start a chat |
+| `secondary-,` | settings | the same |
+| `secondary-c`, `-x`, `-v`, `-z`, `-a` | copy, cut, paste, undo, select all | the same; `secondary-v` outside a field pastes into the composer |
+| `secondary-s` | save | save the message's file |
+| `secondary-e` / `secondary-u` | emoji / attach a file | the same in the composer, `secondary-u` among the messages too |
+| `up` in an empty composer | edit the last message | the same; without one to edit, go to the messages |
+| `escape` | close, cancel | the same. It never leaves the composer |
+| `f1` | help | the palette, which finds every action |
+| `f5` | reload | load again, where a view can |
+| `shift-f10`, the menu key | the context menu | the same |
+
+Keys that mean something else than in a browser, each kept because
+nothing there is lost or destroyed by the mistake: `secondary-j` (hint
+mode; downloads), `secondary-shift-p` (the palette, as in VS Code; a
+private window), `secondary-shift-o`, `-e`, `-b`, `-h`, `-l`, `-j`, `-y`
+and `-k` below (bookmarks, developer tools). In the lists of layouts and
+profiles `ctrl-d` deletes a layout, after a question, or unloads a
+profile; each list names its keys.
+
+These have **no key**, since Kyubi has nothing like it: `secondary-d`,
+`-g`, `-h`, `-l`, `-o`, `-p`, `-r`, `f3`. The first landing of the
+preset still had `ctrl-d` and `ctrl-u` for half pages and `ctrl-n` and
+`ctrl-p` in lists; they are in the other presets alone. Without a key,
+and in menus, on buttons and in the palette: everything that acts on a
+message (reply, react, edit, forward, copy a link, pin, report) but
+`delete`, `enter`, `secondary-s` and `secondary-c`; splits, docks and
+their sizes, tab groups and links between panels; mutes; the inbox, the
+accounts, the log; the answers of a poll. [Hint mode](#hint-mode) and
+`shift-f10` reach all of it without a mouse, and a user can bind it in a
+keymap file.
+
+The remaining keys are Kyubi's own. The letters of D50's chords are
+**proposed**.
 
 | Keys | Action | With Vim keys |
 |---|---|---|
-| `secondary-t` / `secondary-w` | open a new tab / close the tab, in text too; a draft is kept (`workspace::NewTab`, `tab_group::Close`) | `ctrl-w v` … / `ctrl-w q` |
-| `secondary-f` / `secondary-shift-f` | search the messages of the room / of every room of its account | `/` / `space o /` |
-| `f6` / `shift-f6` | focus the next / previous part of the window (`tab_group::FocusNext`, `FocusPrev`) | `ctrl-w w` / `ctrl-w shift-w` |
 | `secondary-shift-h` / `-l` / `-j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | `space d h` / `d l` / `d j` |
 | `secondary-shift-e` | open the navigator | `space o r` |
 | `secondary-shift-o` | list the layouts, to open or save one | `space w o` |
-| `secondary-,` | open settings (the platforms' own chord for settings) | `space o s` |
 | `secondary-shift-b` | in the navigator or a space browser: browse the space ([D564](architecture.md#decision-records)) | `space o b` |
 
 The chords work in text too, so they reach the docks from the composer.
 `secondary-shift-a` is not used, because the composer binds it to "send
-as". Every other action (dock toggles and sizes, moves, links, the other
-openers, window focus, the answers of a poll) is run from the menus or
-the palette, and a user can bind it in a keymap file.
+as". `secondary-shift-s`, which D50 meant for saving a layout, is the
+profile switcher's; a layout is saved from the list `secondary-shift-o`
+opens, with `secondary-s`. Until 2026-12-26 the preset still had the
+`ctrl-w` sequences ([Q203](open-questions.md#for-the-user)) and the
+feature modules' bare keys (D840), and `secondary` with a digit focused
+a tab group.
 
-`secondary-shift-s`, which D50 meant for saving a layout, is the profile
-switcher's; a layout is saved from the list `secondary-shift-o` opens,
-with `secondary-s`. Until 2026-12-26 the preset still had the `ctrl-w`
-sequences ([Q203](open-questions.md#for-the-user)) and the feature
-modules' bare keys (D840). A check of every key against what browsers
-and desktop apps share, with a list of what has no key, is
-[in TODO.md](../TODO.md#planned-features-and-exploratory-plans).
+##### Typing outside a text field
+
+Since no printable key does anything by itself, one that is typed
+outside a text field is the beginning of a message
+([D1060](architecture.md#decision-records)). It goes into the composer
+of the room or thread in view, its first character included, and the
+focus goes with it. A paste does the same (`composer::Paste`).
+
+- **Which composer.** The focused panel's. From a dock whose panel shows
+  no messages, such as the navigator, the room or thread in front where
+  a room opened from there goes. From a panel in the centre without
+  messages, such as the settings, none.
+- **When not.** While a dialog, a menu, the palette or a question has
+  the keyboard, in this panel or the one the text would go to. In a room
+  the account only reads, the status line says so (D350). A paste as
+  another account asks first (D351).
+- **`space` and `enter`** press the focused button or tick the focused
+  row, and never begin a message.
+- Dead keys, `AltGr` and input methods work: the window hears text as a
+  field does, not keys, and what an input method has begun goes on in
+  the composer.
+
+The core answers it (`kyubi_core::composer::typed_into`,
+[SL-14 and SL-15](verification.md#32-the-composers-draft)).
+
+##### The arrow keys and the composer
+
+The composer is the last lines of the messages above it, as with
+[Vim keys](#vim-keys) (D566). `up` goes line by line, the wraps of a
+long line included, and from the first line to the newest message
+(`composer::Up`). `down` on the newest message leads back, to where the
+caret was. A key held down stops at the edge. With text selected in the
+composer the key is the field's.
+
+`escape` in the composer closes the completion menu or cancels the edit
+or the reply, one at a press, and then does nothing
+(`composer::Cancel`): it is no way out here. Those are `up`, `f6`,
+`ctrl-up` and the mouse.
 
 #### A keymap that changes
 
@@ -4577,7 +4661,7 @@ mouse must reach by itself, is in
 | Drag a tab out of the window | `ctrl-w shift-t`, `space m w` |
 | Drag a dock's inner edge (built 2026-12-21, D161) | `space d <`/`>`/`-`/`+` from anywhere outside text; `ctrl-w <`/`>` in a side dock, `ctrl-w -`/`+` in the bottom dock |
 | Click a dock's show/hide or pin button, or the hide button at the end of its tab bar | `P-n`, `P-r`, `P-b` in the `kyubi` preset; `space d shift-h/l/j`, `space d a h/l/j` |
-| Click a panel to focus it | `ctrl-w h/j/k/l`, `ctrl-w w`, `ctrl-w d`, `space d h/l/j`, `secondary-1..9`, hint mode (`secondary-j`) |
+| Click a panel to focus it | `ctrl-w h/j/k/l`, `ctrl-w w`, `ctrl-w d`, `space d h/l/j`, `workspace::FocusGroup`, hint mode (`secondary-j`) |
 | Click a link chip and pick a group | `space l t`, `space l f`, `space l c` |
 | Click a collapsed group | focus it (`ctrl-w h/j/k/l`, hint mode, `secondary-j`) to see it in full, or `ctrl-w shift-c` on it to expand it for good |
 | Single-click a room (opens a preview and focuses its composer, D200) | `i` in the navigator; `enter` for its messages, `p` to look without entering |

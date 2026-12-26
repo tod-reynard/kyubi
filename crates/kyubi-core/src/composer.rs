@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The composer's draft: whether a text is a message, an escaped message or
 //! a slash command, and where the command's name and arguments are; what an
-//! edit does to the draft's mentions; and what `escape` does.
+//! edit does to the draft's mentions; what `escape` does; and which composer
+//! gets what is typed outside a text field.
 //!
 //! Component 32 of [verification.md](../../../docs/verification.md),
 //! properties SL-1 to SL-5
 //! ([features-and-mscs.md](../../../docs/features-and-mscs.md#composer-slash-commands))
-//! and SL-6 to SL-13
+//! and SL-6 to SL-15
 //! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#the-composer)).
 //!
 //! A mention is an atomic range of the draft: [`edit_mentions`] takes the
@@ -16,7 +17,9 @@
 //! [`escape_step`] takes what is open in the composer and answers the one
 //! thing a press of `escape` does. [`enter_step`] takes the key and the
 //! completion menu and answers whether `enter` accepts a completion or
-//! sends. None of them reads the draft's text.
+//! sends. [`typed_into`] takes what has the keys and answers whose composer
+//! gets a text typed outside every field. None of them reads the draft's
+//! text.
 //!
 //! The composer passes the draft's bytes to [`split_draft`] before it sends
 //! a new message (D15); while an edit is open a leading slash is text, and
@@ -441,6 +444,27 @@ pub closed spec fn spec_enter_step(key: EnterKey, menu: Option<CompletionMenu>) 
     }
 }
 
+/// SL-14, SL-15. Whose composer gets a text that was typed or pasted while
+/// no text field had the keys: the focused panel's, if it shows messages, or
+/// from a dock that of the panel beside it; and none where the preset gives
+/// printable keys another use, where something waits for an answer, or for a
+/// text of blanks alone.
+pub closed spec fn spec_typed_into(typed: TypedOutside) -> TypedInto {
+    if !typed.types_through || typed.taken || typed.blank {
+        TypedInto::Nowhere
+    } else {
+        match (typed.focused, typed.docked, typed.beside) {
+            (Writes::Open, _, _) => TypedInto::Focused,
+            (Writes::Closed, _, _) => TypedInto::Refused,
+            (Writes::Nothing, true, _) if typed.beside_taken => TypedInto::Nowhere,
+            (Writes::Nothing, true, Writes::Open) => TypedInto::Beside,
+            (Writes::Nothing, true, Writes::Closed) => TypedInto::Refused,
+            (Writes::Nothing, true, Writes::Nothing) => TypedInto::Nowhere,
+            (Writes::Nothing, false, _) => TypedInto::Nowhere,
+        }
+    }
+}
+
 /// A mention in the draft: the bytes from `start` up to `end` of the
 /// draft's UTF-8 text. A mention is atomic: an edit takes it whole or
 /// leaves it whole (SL-7).
@@ -551,6 +575,53 @@ pub enum EnterStep {
     },
     /// Send the draft.
     Send,
+}
+
+/// Whether a panel has a composer to write in (SL-14).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Writes {
+    /// It shows a room's or a thread's messages, and its account may write
+    /// there.
+    Open,
+    /// It shows messages, and its account only reads there.
+    Closed,
+    /// It shows no messages.
+    Nothing,
+}
+
+/// A text that was typed or pasted while no text field had the keys, and
+/// what had them (SL-14, SL-15).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TypedOutside {
+    /// Whether the preset leaves printable keys to the composer: `standard`.
+    pub types_through: bool,
+    /// Whether an overlay has the keys, or a dialog or a question waits in
+    /// the focused panel.
+    pub taken: bool,
+    /// Whether the text holds nothing but white space and control
+    /// characters: `space` and `enter` press what has the focus.
+    pub blank: bool,
+    /// The focused panel.
+    pub focused: Writes,
+    /// Whether the focused panel is in a dock.
+    pub docked: bool,
+    /// The panel in front where a room opened from the dock goes.
+    pub beside: Writes,
+    /// Whether a dialog or a question waits in that panel.
+    pub beside_taken: bool,
+}
+
+/// Whose composer gets a text typed outside every field (SL-14, SL-15).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TypedInto {
+    /// The focused panel's.
+    Focused,
+    /// That of the panel beside the dock.
+    Beside,
+    /// None, and the user is told that the account only reads there.
+    Refused,
+    /// None.
+    Nowhere,
 }
 
 /// Whether `mentions` is the mention list of a draft of `len` bytes.
@@ -858,6 +929,49 @@ pub fn enter_step(key: EnterKey, menu: Option<CompletionMenu>) -> (step: EnterSt
     }
 }
 
+/// Decides whose composer gets a text that was typed or pasted while no text
+/// field had the keys. The shell asks for each such text, with what has the
+/// keys as it is then, and gives the text to that composer and to no other.
+///
+/// - SL-14: the composer is the focused panel's, or from a dock whose panel
+///   shows no messages that of the panel beside it. A panel in the centre
+///   that shows no messages gives the text to nobody.
+/// - SL-15: nothing is written where the preset has other uses for
+///   printable keys, while something waits for an answer, for blanks alone,
+///   or where the account only reads.
+/// - SL-5: the function has no precondition and never panics.
+pub fn typed_into(typed: TypedOutside) -> (into: TypedInto)
+    ensures
+        into == spec_typed_into(typed),
+        // SL-14. Which composer.
+        into is Focused <==> typed.types_through && !typed.taken && !typed.blank
+            && typed.focused is Open,
+        into is Beside <==> typed.types_through && !typed.taken && !typed.blank
+            && typed.focused is Nothing && typed.docked && typed.beside is Open
+            && !typed.beside_taken,
+        // SL-15. Said only where a composer would have got the text.
+        into is Refused <==> typed.types_through && !typed.taken && !typed.blank && (
+        typed.focused is Closed || typed.focused is Nothing && typed.docked
+            && typed.beside is Closed && !typed.beside_taken),
+{
+    if !typed.types_through || typed.taken || typed.blank {
+        return TypedInto::Nowhere;
+    }
+    match typed.focused {
+        Writes::Open => TypedInto::Focused,
+        Writes::Closed => TypedInto::Refused,
+        Writes::Nothing => if typed.docked && !typed.beside_taken {
+            match typed.beside {
+                Writes::Open => TypedInto::Beside,
+                Writes::Closed => TypedInto::Refused,
+                Writes::Nothing => TypedInto::Nowhere,
+            }
+        } else {
+            TypedInto::Nowhere
+        },
+    }
+}
+
 /// SL-6. When an edit is carried out, and what stands afterwards. An edit
 /// has no fault exactly when the mentions are the mention list of the
 /// draft, the edit lies in the draft, new text said to be a mention is not
@@ -1116,6 +1230,65 @@ pub proof fn lemma_sl13_every_other_press_sends(key: EnterKey, menu: Option<Comp
             EnterKey::SecondaryEnter,
             Some(CompletionMenu { entries: 3, selected: Some(1) }),
         ) == EnterStep::Send,
+{
+}
+
+/// SL-14. Whose composer, in values: what is typed among a room's messages
+/// goes to that room, from the navigator to the room beside it, and from the
+/// settings in the centre to none. The focused panel's own composer always
+/// goes before the one beside.
+pub proof fn lemma_sl14_the_composer_in_view()
+    ensures
+        ({
+            let messages = TypedOutside {
+                types_through: true,
+                taken: false,
+                blank: false,
+                focused: Writes::Open,
+                docked: false,
+                beside: Writes::Nothing,
+                beside_taken: false,
+            };
+            let navigator = TypedOutside {
+                focused: Writes::Nothing,
+                docked: true,
+                beside: Writes::Open,
+                ..messages
+            };
+            let settings = TypedOutside { docked: false, ..navigator };
+            let asked_beside = TypedOutside { beside_taken: true, ..navigator };
+            let docked_thread = TypedOutside { focused: Writes::Open, ..navigator };
+            &&& spec_typed_into(messages) == TypedInto::Focused
+            &&& spec_typed_into(navigator) == TypedInto::Beside
+            &&& spec_typed_into(settings) == TypedInto::Nowhere
+            &&& spec_typed_into(asked_beside) == TypedInto::Nowhere
+            &&& spec_typed_into(TypedOutside { beside_taken: true, ..messages })
+                == TypedInto::Focused
+            &&& spec_typed_into(docked_thread) == TypedInto::Focused
+        }),
+{
+}
+
+/// SL-15. When nothing is written. Another preset, a question or a dialog,
+/// and blanks alone each keep a text out of every composer, and say nothing;
+/// a panel whose account only reads never hands the text on to the panel
+/// beside it.
+pub proof fn lemma_sl15_nothing_is_written_elsewhere(typed: TypedOutside)
+    ensures
+        !typed.types_through || typed.taken || typed.blank ==> spec_typed_into(typed)
+            == TypedInto::Nowhere,
+        typed.focused is Closed ==> !(spec_typed_into(typed) is Focused || spec_typed_into(
+            typed,
+        ) is Beside),
+        !typed.docked ==> !(spec_typed_into(typed) is Beside),
+        // What stands beside matters only from a dock without messages.
+        typed.focused is Open || typed.focused is Closed || !typed.docked ==> forall|
+            other: Writes,
+            asks: bool,
+        |
+            spec_typed_into(typed) == #[trigger] spec_typed_into(
+                TypedOutside { beside: other, beside_taken: asks, ..typed },
+            ),
 {
 }
 

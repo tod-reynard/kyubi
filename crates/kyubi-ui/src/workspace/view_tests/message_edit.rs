@@ -201,7 +201,7 @@ fn markdown_of(
 }
 
 /// Says whether the setting `key` is on for room 1 and for its threads.
-fn setting_of(
+pub(super) fn setting_of(
     workspace: &Entity<Workspace>,
     cx: &mut VisualTestContext,
     key: &str,

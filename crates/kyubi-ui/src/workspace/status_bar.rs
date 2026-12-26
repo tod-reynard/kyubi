@@ -35,6 +35,7 @@ use kyubi_core::status_bar::{
     view_press,
 };
 use kyubi_settings::edit::EditOp;
+use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::write::{Edit, Target};
 
 use self::actions::Part;
@@ -230,6 +231,10 @@ impl Lead {
             Self::Write => Box::new(accounts::FocusComposer),
             Self::Reply => Box::new(accounts::Reply),
             Self::Send => Box::new(accounts::composer::Send::default()),
+            // `escape` stays in the composer there (D568).
+            Self::Messages if crate::keymap::preset(cx) == KeymapPreset::Standard => {
+                Box::new(accounts::composer::LeaveUp)
+            }
             Self::Messages => Box::new(accounts::composer::Leave),
             Self::Normal => Box::new(super::vim_actions::Press {
                 keys: "escape".to_owned(),

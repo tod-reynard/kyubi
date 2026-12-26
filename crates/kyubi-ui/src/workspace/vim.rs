@@ -662,7 +662,7 @@ impl Workspace {
 
     /// Whether nothing among the messages of `panel` stands below the
     /// selected one: it is the newest, or none can be selected.
-    fn at_the_newest(&self, panel: PanelId, cx: &App) -> bool {
+    pub(super) fn at_the_newest(&self, panel: PanelId, cx: &App) -> bool {
         let (rows, selected) = match self.panel_kind(panel) {
             PanelKind::Timeline(account, room) => {
                 if self.lists.waits(panel.raw()) {

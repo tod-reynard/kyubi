@@ -1751,7 +1751,7 @@ impl Workspace {
                 PanelKind::Thread(account, room, thread),
             ) => {
                 if request == HostRequest::SelectNextThread
-                    && self.vim_steps_down(panel, window, cx)
+                    && self.steps_down(panel, window, cx)
                 {
                     return Ok(());
                 }

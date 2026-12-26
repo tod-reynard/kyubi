@@ -592,6 +592,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         standard("secondary-f", search::InRoom, "Workspace"),
         standard("secondary-f", search::InRoom, "Composer > Input"),
         standard("secondary-shift-f", search::InAccount, "Workspace"),
+        standard(
+            "secondary-n",
+            crate::workspace::create_join::actions::OpenCreateJoin,
+            "Workspace",
+        ),
+        // As chat apps have them; the page keys are the tabs' (D568).
+        standard("alt-down", navigator::OpenNextRoom, "Workspace"),
+        standard("alt-up", navigator::OpenPrevRoom, "Workspace"),
         standard("f6", actions::FocusNext, "Workspace"),
         standard("shift-f6", actions::FocusPrev, "Workspace"),
     ]);
@@ -613,8 +621,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("g shift-t", actions::PrevTab, TG),
         all("up", actions::palette::SelectPrev, PAL),
         all("down", actions::palette::SelectNext, PAL),
-        all("ctrl-p", actions::palette::SelectPrev, PAL),
-        all("ctrl-n", actions::palette::SelectNext, PAL),
+        chord("ctrl-p", actions::palette::SelectPrev, PAL),
+        chord("ctrl-n", actions::palette::SelectNext, PAL),
         all("enter", actions::palette::Confirm, PAL),
         all("escape", actions::palette::Close, PAL),
         // The list of a new tab, which `escape` leaves its filter for (D567).
@@ -702,15 +710,20 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             accounts::composer::Send { secondary: true },
             "Composer > Input",
         ),
-        all("escape", accounts::composer::Leave, "Composer > Input"),
+        bare("escape", accounts::composer::Leave, "Composer > Input"),
+        // The composer as the last lines of the messages' document, and
+        // `escape` as every dialog has it (D568).
+        standard("escape", accounts::composer::Cancel, "Composer > Input"),
+        standard("up", accounts::composer::Up, "Composer > Input"),
+        standard("secondary-v", accounts::composer::Paste, "Workspace && !Input"),
         all("up", edits::EditLast, "(Composer && empty) > Input"),
         all("tab", accounts::composer::Complete, "Composer > Input"),
         all("secondary-e", accounts::composer::PickEmoji, "Composer"),
         // The composer's completion menu (D410).
         all("up", accounts::composer::PrevCompletion, COMPLETING),
         all("down", accounts::composer::NextCompletion, COMPLETING),
-        all("ctrl-p", accounts::composer::PrevCompletion, COMPLETING),
-        all("ctrl-n", accounts::composer::NextCompletion, COMPLETING),
+        chord("ctrl-p", accounts::composer::PrevCompletion, COMPLETING),
+        chord("ctrl-n", accounts::composer::NextCompletion, COMPLETING),
         all("shift-tab", accounts::composer::PrevCompletion, COMPLETING),
         all("tab", accounts::composer::Accept::default(), COMPLETING),
         bare("@", accounts::MentionSender, ROW),
@@ -767,8 +780,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("home", accounts::SelectOldestRow, TL),
         bare("shift-g", accounts::SelectNewestRow, TL),
         all("end", accounts::SelectNewestRow, TL),
-        all("ctrl-d", accounts::HalfPageDown, TL),
-        all("ctrl-u", accounts::HalfPageUp, TL),
+        chord("ctrl-d", accounts::HalfPageDown, TL),
+        chord("ctrl-u", accounts::HalfPageUp, TL),
         all("pagedown", accounts::PageDown, TL),
         all("pageup", accounts::PageUp, TL),
         // The event panel's moves, as the timeline's (D68, D25).
@@ -780,8 +793,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("home", event::SelectOldestRow, EVENT),
         bare("shift-g", event::SelectNewestRow, EVENT),
         all("end", event::SelectNewestRow, EVENT),
-        all("ctrl-d", event::HalfPageDown, EVENT),
-        all("ctrl-u", event::HalfPageUp, EVENT),
+        chord("ctrl-d", event::HalfPageDown, EVENT),
+        chord("ctrl-u", event::HalfPageUp, EVENT),
         all("pagedown", event::PageDown, EVENT),
         all("pageup", event::PageUp, EVENT),
         bare(">", accounts::Quote, TL),
@@ -863,8 +876,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare(".", menu::Open::default(), "Members && !Input"),
             all("down", menu::SelectNext, MENU),
             all("up", menu::SelectPrev, MENU),
-            all("ctrl-n", menu::SelectNext, MENU),
-            all("ctrl-p", menu::SelectPrev, MENU),
+            chord("ctrl-n", menu::SelectNext, MENU),
+            chord("ctrl-p", menu::SelectPrev, MENU),
             bare("j", menu::SelectNext, MENU),
             bare("k", menu::SelectPrev, MENU),
             all("enter", menu::Confirm, MENU),
@@ -1545,6 +1558,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 accounts::composer::Attach::default(),
                 "Composer",
             ),
+            standard("secondary-u", accounts::composer::Attach::default(), TL),
             all("ctrl-enter", review::Send, CAPTION),
             all("secondary-shift-enter", review::SendToRooms, CAPTION),
             all("escape", review::Cancel, CAPTION),
@@ -1849,8 +1863,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("up", quiet::SelectPrev, DIALOG),
             all("tab", quiet::SelectNext, DIALOG),
             all("shift-tab", quiet::SelectPrev, DIALOG),
-            all("ctrl-n", quiet::SelectNext, DIALOG),
-            all("ctrl-p", quiet::SelectPrev, DIALOG),
+            chord("ctrl-n", quiet::SelectNext, DIALOG),
+            chord("ctrl-p", quiet::SelectPrev, DIALOG),
             bare("j", quiet::SelectNext, DIALOG),
             bare("k", quiet::SelectPrev, DIALOG),
             all("enter", quiet::Confirm, DIALOG),
@@ -1864,15 +1878,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The later binding wins: in Insert `ctrl-w` deletes a word, where the
     // `kyubi` preset has it close the tab.
     rows.extend(text_rows());
-    // `secondary-1` to `secondary-9` focus that tab group of the centre. The
-    // `kyubi` preset reaches the groups from the palette (D119): its spaces
-    // have `ctrl` with a digit, and its tabs on macOS `cmd` (D860).
-    rows.extend(
-        SECONDARY_DIGITS
-            .into_iter()
-            .zip(1..)
-            .map(|(keys, group)| standard(keys, actions::FocusGroup { group }, "Workspace")),
-    );
     // The space browser's bindings are the spaces module's
     // (`kyubi-feature-spaces`), loaded after these.
     // `1` to `9` browse that account of the rail.
@@ -1942,8 +1947,8 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         bare("j", viewer::PanDown, VIEWED_TEXT),
         all("pageup", viewer::PageUp, VIEWED_TEXT),
         all("pagedown", viewer::PageDown, VIEWED_TEXT),
-        all("ctrl-u", viewer::HalfPageUp, VIEWED_TEXT),
-        all("ctrl-d", viewer::HalfPageDown, VIEWED_TEXT),
+        chord("ctrl-u", viewer::HalfPageUp, VIEWED_TEXT),
+        chord("ctrl-d", viewer::HalfPageDown, VIEWED_TEXT),
         all("home", viewer::Top, VIEWED_TEXT),
         all("end", viewer::Bottom, VIEWED_TEXT),
         bare("g g", viewer::Top, VIEWED_TEXT),
@@ -2315,25 +2320,33 @@ fn list_rows(os: OperatingSystem) -> Vec<Row> {
         chord(prev_room, navigator::OpenPrevRoom, WS),
     ]);
     rows.extend(tab_rows(os));
+    // The systems' own key for it.
+    let full_screen = if matches!(os, OperatingSystem::Mac) {
+        "ctrl-cmd-f"
+    } else {
+        "f11"
+    };
+    rows.push(all(full_screen, actions::ToggleFullScreen, WS));
     rows
 }
 
 /// The n-th tab of the group, in text too (D860): `alt` with a digit in
 /// every preset, and on macOS, where `alt` types characters, `cmd`, as
-/// browsers there have it. The `standard` preset has the tab groups on
-/// `cmd` with a digit, so it takes the panel modifier for the tabs there.
+/// browsers there have it. `standard` has browsers' `ctrl` with a digit on
+/// the other systems too, where `9` is the last tab however many there are
+/// (D568); in the others `ctrl` with a digit shows a space.
 ///
 /// Bound after the rooms' chords: a layout that types its digits with
 /// `shift` has one keystroke on Windows for the chord with `shift` and the
 /// one without, and the later binding wins.
 fn tab_rows(os: OperatingSystem) -> Vec<Row> {
     let chords = if matches!(os, OperatingSystem::Mac) {
-        vec![
-            (Rows::Chords, nine!("cmd-")),
-            (Rows::Standard, nine!("ctrl-alt-")),
-        ]
+        vec![(Rows::All, nine!("cmd-"))]
     } else {
-        vec![(Rows::All, nine!("alt-"))]
+        vec![
+            (Rows::All, nine!("alt-")),
+            (Rows::Standard, nine!("ctrl-")),
+        ]
     };
     let mut rows = Vec::new();
     for (of, keys) in chords {
@@ -2343,14 +2356,12 @@ fn tab_rows(os: OperatingSystem) -> Vec<Row> {
                 .map(|(keys, tab)| row(of, keys, actions::ActivateTab { tab }, "Workspace")),
         );
     }
+    rows.push(standard("secondary-9", actions::LastTab, "Workspace"));
     rows
 }
 
 /// The digit keys `1` to `9`, as the table writes them.
 const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
-
-/// `secondary` with each digit: the centre's groups in `standard`.
-const SECONDARY_DIGITS: [&str; 9] = nine!("secondary-");
 
 pub(crate) mod live;
 

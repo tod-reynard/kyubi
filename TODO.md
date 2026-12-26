@@ -3122,22 +3122,6 @@ What M6 built is under Done. What is left of the rules in
       removed, once every version that wrote them is a year old
       (2027-12).
 
-- [ ] The `standard` preset against browsers and desktop apps
-      ([D568](docs/architecture.md#decision-records)). *Problem:* its
-      keys were picked one by one, and nobody held them against what
-      somebody expects who knows a web browser. Intended outcome, in
-      this order: every key of the preset is checked against the keys
-      that browsers and desktop apps share, and
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#the-standard-preset)
-      lists what each does and what has no key; a character typed or a
-      text pasted outside a text field goes into the composer of the
-      room or thread in focus, its first character included, and never
-      where a dialog, a menu or a question has the keyboard (D350 and
-      D351 hold); the arrow keys go between the composer and the
-      messages, and `escape` there only closes or cancels, while `up` in
-      an empty composer still edits the last message. Done when view
-      tests cover each, dead keys and AltGr among them.
-
 - [ ] The property test of Vim keys, component 123
       ([verification.md](docs/verification.md#123-vim-keys), D560 to
       D563). Verus checks `kyubi-core::vim` against its specifier's
@@ -6234,6 +6218,19 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] The `standard` preset against browsers and desktop apps
+      ([D568](docs/architecture.md#decision-records),
+      [D1060](docs/architecture.md#decision-records)). Done 2026-12-26:
+      every key is listed against Chrome's, Firefox's, Slack's and
+      Discord's in
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#what-browsers-and-desktop-apps-have);
+      text typed or pasted outside a field goes into the composer in
+      view (`typed_into`, SL-14 and SL-15, proved); the arrow keys go
+      over the composer's edge, and `escape` only closes and cancels.
+      Evidence: `workspace/view_tests/standard.rs`, dead keys and input
+      methods among them, and `keymap/tests.rs`. Not tried by hand:
+      `AltGr` and an input method on a real Windows or macOS desktop.
 
 - [x] **The number on a room misses mentions from before the start.**
       The number is matrix-sdk's `num_unread_mentions`, which counts

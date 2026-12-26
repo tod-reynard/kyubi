@@ -146,6 +146,7 @@ mod identity;
 mod identity_reset_tests;
 mod inbox;
 mod inbox_view;
+mod into_composer;
 mod invites;
 pub use inbox::{InboxRowSnap, InboxSnap};
 pub use invites::{FailedInviteSnap, InviteSnap};
@@ -3445,6 +3446,12 @@ impl Workspace {
                 .on_action(cx.listener(move |this, _: &composer::Leave, w, cx| {
                     this.escape_from(panel, w, cx);
                 }))
+                .on_action(cx.listener(move |this, _: &composer::Cancel, w, cx| {
+                    this.cancel_from(panel, w, cx);
+                }))
+                .on_action(cx.listener(move |this, _: &composer::Up, w, cx| {
+                    this.up_from_composer(panel, w, cx);
+                }))
                 .on_action(cx.listener(move |this, _: &composer::LeaveDown, w, cx| {
                     this.leave_composer(panel, Step::Next, w, cx);
                 }))
@@ -4120,6 +4127,15 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &actions::ActivateTab, w, cx| {
                 this.activate_nth_tab(a.tab, w, cx);
             }))
+            .on_action(cx.listener(|this, _: &actions::LastTab, w, cx| {
+                this.activate_last_tab(w, cx);
+            }))
+            .on_action(cx.listener(|_, _: &actions::ToggleFullScreen, w, _| {
+                w.toggle_fullscreen();
+            }))
+            .on_action(cx.listener(|this, _: &composer::Paste, w, cx| {
+                this.paste_into_composer(w, cx);
+            }))
             .on_action(cx.listener(|this, _: &actions::SwapNext, w, cx| {
                 let g = this.layout.focus();
                 this.edit(w, cx, |l| l.swap_next(g));
@@ -4789,7 +4805,7 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &accounts::SelectNextRow, w, cx| {
                 let panel = this.layout.focused_panel();
-                if !this.vim_steps_down(panel, w, cx) {
+                if !this.steps_down(panel, w, cx) {
                     this.move_row(Move::Next, cx);
                 }
             }))
@@ -5855,6 +5871,8 @@ impl Render for Workspace {
                 }),
             )
             .child(Self::side_buttons(cx))
+            // Before every field, whose own handler then goes before this.
+            .children(Self::types_through(cx))
             .child(self.render_window_bar(window, cx))
             .child(
                 div()

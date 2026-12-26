@@ -13,7 +13,7 @@ use gpui::{
     Context, IntoElement, MouseButton, MouseDownEvent, NavigationDirection, Styled as _, Window,
     canvas,
 };
-use kyubi_core::layout::{EditError, Layout, NodeId, OpenTarget, PanelId, Region};
+use kyubi_core::layout::{EditError, Layout, Link, NodeId, NodeView, OpenTarget, PanelId, Region};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::threads::ThreadCommand;
@@ -132,6 +132,7 @@ impl Workspace {
                     == PanelKind::View(ViewKind::Notifications))
             || self.edits.is_asking(panel)
             || self.emoji_picker.is_some()
+            || self.quiet.dialog.is_some()
     }
 
     /// An element without size that has the mouse's side buttons go back and
@@ -274,12 +275,29 @@ impl Workspace {
     /// rooms open in (D860).
     pub(super) fn group_of_tabs(&self) -> NodeId {
         let panel = self.layout.focused_panel();
-        let target = (self.panel_kind(panel) == PanelKind::View(ViewKind::Navigator))
-            .then(|| self.layout.default_target(panel))
-            .flatten();
-        match target {
-            Some(OpenTarget::Group(group) | OpenTarget::RightOf(group)) => group,
-            None => self.layout.focus(),
+        (self.panel_kind(panel) == PanelKind::View(ViewKind::Navigator))
+            .then(|| self.opens_in(panel))
+            .flatten()
+            .unwrap_or_else(|| self.layout.focus())
+    }
+
+    /// The tab group a room opened from `panel` goes to: the one its target
+    /// link names, else the default one (D17).
+    fn opens_in(&self, panel: PanelId) -> Option<NodeId> {
+        let linked = self.layout.links().into_iter().find_map(|link| match link {
+            Link::Target { from, to } if from == panel => Some(to),
+            _ => None,
+        });
+        linked.or_else(|| match self.layout.default_target(panel)? {
+            OpenTarget::Group(group) | OpenTarget::RightOf(group) => Some(group),
+        })
+    }
+
+    /// The panel in front in the group of [`Self::opens_in`].
+    pub(super) fn panel_beside(&self, panel: PanelId) -> Option<PanelId> {
+        match self.layout.node(self.opens_in(panel)?)? {
+            NodeView::TabGroup { panels, active, .. } => panels.get(active).copied(),
+            NodeView::Split { .. } => None,
         }
     }
 
@@ -313,5 +331,15 @@ impl Workspace {
             l.activate(group, index)?;
             l.focus_group(group)
         });
+    }
+
+    /// `tab_group::LastTab`: brings forward the last tab of
+    /// [`Self::group_of_tabs`], and focuses it.
+    pub(super) fn activate_last_tab(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let tabs = match self.layout.node(self.group_of_tabs()) {
+            Some(NodeView::TabGroup { panels, .. }) => panels.len(),
+            _ => 0,
+        };
+        self.activate_nth_tab(tabs, window, cx);
     }
 }

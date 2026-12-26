@@ -24,7 +24,7 @@ use crate::snapshot::{ModelSnap, VimSnap};
 const VIM: KeymapPreset = KeymapPreset::Vim;
 
 /// A room of a window with one account and `keys` bound.
-fn room(
+pub(super) fn room(
     cx: &mut TestAppContext,
     keys: KeymapPreset,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
@@ -41,18 +41,18 @@ fn room(
     (workspace, cx)
 }
 
-fn press(cx: &mut VisualTestContext, keys: &str) {
+pub(super) fn press(cx: &mut VisualTestContext, keys: &str) {
     cx.simulate_keystrokes(keys);
     cx.run_until_parked();
 }
 
 /// Lets `key` go, which the presses above leave down.
-fn release(cx: &mut VisualTestContext, key: &'static str) {
+pub(super) fn release(cx: &mut VisualTestContext, key: &'static str) {
     let keystroke = gpui::Keystroke::parse(key).expect("a key");
     cx.simulate_event(gpui::KeyUpEvent { keystroke });
 }
 
-fn draft(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
+pub(super) fn draft(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         let at = ws.messages_at(ws.layout.focused_panel()).expect("a room");
@@ -87,7 +87,7 @@ fn mode(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> &'static s
 }
 
 /// Whether the composer has the keyboard.
-fn writing(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
+pub(super) fn writing(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> bool {
     cx.update(|window, cx| {
         let ws = workspace.read(cx);
         ws.composer_has_keys(ws.layout.focused_panel(), window, cx)
@@ -515,12 +515,12 @@ fn press_does_what_the_keys_do(cx: &mut TestAppContext) {
 }
 
 /// Rows 1 to `count` in the open room, the last of which is the newest.
-fn fed(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, count: u64) {
+pub(super) fn fed(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, count: u64) {
     let values = (1..=count).map(|key| message_row(key, false)).collect();
     feed(workspace, cx, vec![VectorDiff::Reset { values }]);
 }
 
-fn selected_row(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<u64> {
+pub(super) fn selected_row(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<u64> {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         let ui = ws.timeline_ui.get(&ws.layout.focused_panel().raw())?;

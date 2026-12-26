@@ -26,7 +26,7 @@ use gpui::{
     UniformListScrollHandle, Window,
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
-use kyubi_core::layout::{Drawn, NodeView, OpenKind, OpenTarget, PanelId};
+use kyubi_core::layout::{Drawn, NodeView, OpenKind, PanelId};
 use kyubi_core::levels::total_marks;
 use kyubi_core::navigator::Step;
 use kyubi_core::room_list::{self, RoomFacts, SpaceList};
@@ -777,16 +777,8 @@ impl Workspace {
     /// looked at.
     pub(super) fn room_in_view(&self) -> Option<(usize, RoomKey)> {
         let focused = self.layout.focused_panel();
-        self.panel_room(focused).or_else(|| {
-            let (OpenTarget::Group(group) | OpenTarget::RightOf(group)) =
-                self.layout.default_target(focused)?;
-            match self.layout.node(group)? {
-                NodeView::TabGroup { panels, active, .. } => {
-                    panels.get(active).and_then(|p| self.panel_room(*p))
-                }
-                NodeView::Split { .. } => None,
-            }
-        })
+        self.panel_room(focused)
+            .or_else(|| self.panel_room(self.panel_beside(focused)?))
     }
 
     /// The account and room a panel shows, if it shows one room's.

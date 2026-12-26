@@ -75,6 +75,8 @@ actions!(
         Shorter,
         /// Make the focused group taller.
         Taller,
+        /// Activate the last tab, however many there are.
+        LastTab,
         /// Activate the next tab.
         NextTab,
         /// Activate the previous tab.
@@ -405,6 +407,8 @@ actions!(
         ZoomOut,
         /// Reset the zoom to 100 %.
         ResetZoom,
+        /// Give the window the whole screen, or take it back.
+        ToggleFullScreen,
     ]
 );
 

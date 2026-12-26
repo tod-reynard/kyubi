@@ -2128,6 +2128,10 @@ mod reading;
 /// Vim's modes in the composers (`view_tests/vim.rs`).
 mod vim;
 
+/// What leads into the composer and out of it in the `standard` preset
+/// (`into_composer.rs`).
+mod standard;
+
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler
 /// records where it ran and what the view host says of the panel's place.

@@ -42,7 +42,6 @@ use kyubi_matrix::account::rows::{
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::storage::AcctId;
 
-use super::Workspace;
 use super::drafts::ReplyTo;
 use super::messages_at::MessagesAt;
 use super::read_only::REFUSED;
@@ -51,6 +50,7 @@ use super::send_as::{PendingSend, SEND_WAITS, hold_in};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::unsent::NO_ROW;
+use super::{Step, Workspace};
 use crate::accounts::{Reader, Text, composer};
 use crate::edit_source::starting_draft;
 use crate::snapshot::DeletionSnap;
@@ -440,6 +440,10 @@ impl Workspace {
             last_editable(&flags).and_then(|n| rows.get(n)).cloned()
         });
         let Some(row) = row else {
+            // There `up` is a way to the messages too (D568).
+            if Self::composer_ends_messages(cx) {
+                return self.leave_composer(at.panel, Step::Prev, window, cx);
+            }
             return self.refuse("Refused: no message of yours here can be edited", cx);
         };
         self.choose_message(at, row.key, cx);

@@ -347,8 +347,8 @@ fn vim_has_not_the_keys_it_reads_otherwise() {
 /// `kyubi` preset: tabs by `alt` with a digit, on macOS by `cmd`; spaces by
 /// `ctrl`, `9` the last, on every system; rooms by `alt-shift`, on Linux
 /// also as a US layout types it, and on macOS by `ctrl-alt`; and the space
-/// or room beside by a page key. The `standard` preset has the tabs too,
-/// and keeps `secondary` and a digit for the groups.
+/// or room beside by a page key. The `standard` preset has the tabs too, by
+/// browsers' `secondary` and a digit as well, `9` the last (D568).
 #[test]
 fn the_digit_and_page_chords_are_those_of_d119_and_d860() {
     use crate::accounts::navigator;
@@ -389,12 +389,10 @@ fn the_digit_and_page_chords_are_those_of_d119_and_d860() {
             );
             let tab = actions::ActivateTab { tab: n };
             assert!(bound(KeymapPreset::Kyubi, &format!("{tabs}{n}"), &tab));
-            let standard = format!("{}{n}", panel_modifier(os));
-            assert!(bound(KeymapPreset::Standard, &standard, &tab), "{os:?}");
-            let group = actions::FocusGroup { group: n };
-            let groups = format!("secondary-{n}");
-            assert!(!bound(KeymapPreset::Kyubi, &groups, &group), "{os:?}");
-            assert!(bound(KeymapPreset::Standard, &groups, &group), "{os:?}");
+            assert!(bound(KeymapPreset::Standard, &format!("{tabs}{n}"), &tab));
+            let digit = if mac { "cmd-" } else { "ctrl-" };
+            let browsers = format!("{digit}{n}");
+            assert!(bound(KeymapPreset::Standard, &browsers, &tab), "{os:?}");
         }
         let page = if mac { "cmd-alt-" } else { "alt-" };
         kyubi(&format!("{page}pagedown"), &navigator::NextTab);

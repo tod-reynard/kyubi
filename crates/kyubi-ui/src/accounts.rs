@@ -315,6 +315,17 @@ pub mod composer {
             /// completion menu, cancel the edit, clear the reply target,
             /// or else leave the composer and focus the timeline.
             Leave,
+            /// Close or cancel what is open in the composer, as `escape`
+            /// does in the `standard` preset: the completion menu, the edit
+            /// or the reply, one at a press. The keys stay in the composer.
+            Cancel,
+            /// Go up a line in the composer, and from its first line to the
+            /// newest message, as if the composer were the last lines of the
+            /// messages' document: `up` in the `standard` preset (D568).
+            Up,
+            /// Paste into the message field of the room or thread in view,
+            /// from wherever the keyboard is.
+            Paste,
             /// Leave the composer for the messages above it, and select the
             /// next one, as `j` does there; from the messages it only
             /// selects. The draft, the reply and the edit stay (D860).
