@@ -35,14 +35,13 @@ use vstd::arithmetic::div_mod::{
     lemma_mod_bound,
 };
 
+use super::drawing::{MOST_DRAWING_BYTES, is_drawing};
 #[cfg(verus_only)]
-use super::drawing::{
-    MOST_DRAWING_BYTES, lemma_ds6_files_in_values, spec_is_drawing, spec_opens_at,
-};
-#[cfg(verus_only)]
+use super::drawing::{lemma_ds6_files_in_values, spec_is_drawing, spec_opens_at};
 use crate::egress::{PreviewFetch, PreviewFile};
 #[cfg(verus_only)]
 use crate::text_file::spec_folded;
+use crate::text_file::{characters, folded};
 
 verus! {
 
@@ -594,8 +593,27 @@ pub fn draws_block(language: &str, text: &[u8], before: u32) -> (r: bool)
             &&& before < 8
         },
 {
-    let _ = (language, text, before);
-    false
+    before < MOST_DRAWN_BLOCKS && text.len() as u64 <= MOST_DRAWING_BYTES && names_svg(language)
+        && is_drawing(PreviewFetch::Fetch(PreviewFile::Image), text)
+}
+
+/// Whether a language is `svg` in any ASCII case, and nothing else (DS-8).
+fn names_svg(language: &str) -> (r: bool)
+    ensures
+        r == (spec_folded(language@) == "svg"@),
+        r <==> {
+            &&& language@.len() == 3
+            &&& language@[0] == 's' || language@[0] == 'S'
+            &&& language@[1] == 'v' || language@[1] == 'V'
+            &&& language@[2] == 'g' || language@[2] == 'G'
+        },
+{
+    proof {
+        lemma_svg_letters(language@);
+    }
+    let language = characters(language);
+    assert(language@.subrange(0, language@.len() as int) =~= language@);
+    folded(language.as_slice(), 0, language.len()).as_str() == "svg"
 }
 
 /// Says what stands in a block's place and what is offered with it.
@@ -619,8 +637,18 @@ pub fn block_shown(facts: BlockFacts) -> (r: BlockShown)
         r.offer == Offer::DrawAgain <==> !facts.masked && facts.state == BlockState::Failed,
         r.offer == Offer::Nothing <==> facts.masked,
 {
-    let _ = facts;
-    BlockShown { stands: Stands::Code, offer: Offer::Nothing }
+    if facts.masked {
+        return BlockShown { stands: Stands::Code, offer: Offer::Nothing };
+    }
+    match facts.state {
+        BlockState::Held => BlockShown { stands: Stands::Code, offer: Offer::Draw },
+        BlockState::Failed => BlockShown { stands: Stands::Code, offer: Offer::DrawAgain },
+        BlockState::Unasked | BlockState::Asked | BlockState::Ready => if facts.code_asked {
+            BlockShown { stands: Stands::Code, offer: Offer::ShowDrawing }
+        } else {
+            BlockShown { stands: Stands::Drawing, offer: Offer::ShowCode }
+        },
+    }
 }
 
 /// Decides whether the account is asked for a block's drawing without a press.
@@ -640,8 +668,7 @@ pub fn asks_by_itself(facts: BlockFacts) -> (r: bool)
         facts.state == BlockState::Held || facts.state == BlockState::Failed ==> !r,
         !facts.masked && facts.state == BlockState::Unasked ==> r,
 {
-    let _ = facts;
-    false
+    !facts.masked && matches!(facts.state, BlockState::Unasked)
 }
 
 /// Decides whether the account is asked once more for a drawing that is here,
@@ -663,8 +690,7 @@ pub fn asks_for_colours(facts: BlockFacts, asked_in_these: bool) -> (r: bool)
         facts.state == BlockState::Held || facts.state == BlockState::Failed ==> !r,
         !facts.masked && !asked_in_these && facts.state == BlockState::Ready ==> r,
 {
-    let _ = facts;
-    asked_in_these
+    !facts.masked && !asked_in_these && matches!(facts.state, BlockState::Ready)
 }
 
 /// Decides what follows when the reader takes the offer of one block, by a press
@@ -687,7 +713,12 @@ pub fn pressed(facts: BlockFacts) -> (r: Pressed)
                 != BlockState::Failed)
         },
 {
-    Pressed { code_asked: facts.code_asked, draws: false }
+    match block_shown(facts).offer {
+        Offer::Nothing => Pressed { code_asked: facts.code_asked, draws: false },
+        Offer::ShowCode => Pressed { code_asked: true, draws: false },
+        Offer::ShowDrawing => Pressed { code_asked: false, draws: false },
+        Offer::Draw | Offer::DrawAgain => Pressed { code_asked: false, draws: true },
+    }
 }
 
 /// Decides what the key does for the message whose drawn blocks are `blocks`.
@@ -722,8 +753,56 @@ pub fn key_press(blocks: &[BlockFacts]) -> (r: KeyPress)
                     == BlockState::Failed
         },
 {
-    let _ = blocks;
-    KeyPress::Nothing
+    let mut code = false;
+    let mut again = false;
+    let mut at: usize = 0;
+    while at < blocks.len()
+        invariant
+            at <= blocks@.len(),
+            !spec_any_taken_by(blocks@.take(at as int), KeyPress::Drawings),
+            code == spec_any_taken_by(blocks@.take(at as int), KeyPress::Code),
+            again == spec_any_taken_by(blocks@.take(at as int), KeyPress::Again),
+        decreases blocks@.len() - at,
+    {
+        proof {
+            lemma_the_key_of(blocks@[at as int], blocks@.take(at as int));
+            assert(blocks@.take(at + 1) =~= blocks@.take(at as int).push(blocks@[at as int]));
+        }
+        match taken_by(block_shown(blocks[at]).offer) {
+            KeyPress::Drawings => {
+                return KeyPress::Drawings;
+            },
+            KeyPress::Code => {
+                code = true;
+            },
+            KeyPress::Again => {
+                again = true;
+            },
+            KeyPress::Nothing => {},
+        }
+        at += 1;
+    }
+    assert(blocks@.take(at as int) =~= blocks@);
+    if code {
+        KeyPress::Code
+    } else if again {
+        KeyPress::Again
+    } else {
+        KeyPress::Nothing
+    }
+}
+
+/// Which press of the key takes an offer (DS-10).
+fn taken_by(offer: Offer) -> (r: KeyPress)
+    ensures
+        r == spec_taken_by(offer),
+{
+    match offer {
+        Offer::ShowDrawing | Offer::Draw => KeyPress::Drawings,
+        Offer::ShowCode => KeyPress::Code,
+        Offer::DrawAgain => KeyPress::Again,
+        Offer::Nothing => KeyPress::Nothing,
+    }
 }
 
 /// Decides what a press of the key leaves of one block of the message, where
@@ -746,8 +825,17 @@ pub fn pressed_by_key(facts: BlockFacts, press: KeyPress) -> (r: Pressed)
                 != BlockState::Failed)
         },
 {
-    let _ = press;
-    Pressed { code_asked: !facts.code_asked, draws: false }
+    let taken = match taken_by(block_shown(facts).offer) {
+        KeyPress::Drawings => matches!(press, KeyPress::Drawings),
+        KeyPress::Code => matches!(press, KeyPress::Code),
+        KeyPress::Again => matches!(press, KeyPress::Again),
+        KeyPress::Nothing => matches!(press, KeyPress::Nothing),
+    };
+    if taken {
+        pressed(facts)
+    } else {
+        Pressed { code_asked: facts.code_asked, draws: false }
+    }
 }
 
 /// Decides whether a drawing stands on a white ground. `follows_theme` is what
@@ -764,8 +852,7 @@ pub fn on_white(follows_theme: bool, dark: bool) -> (r: bool)
         follows_theme ==> !r,
         dark && !follows_theme ==> r,
 {
-    let _ = dark;
-    follows_theme
+    dark && !follows_theme
 }
 
 /// Decides where a drawing stands in the timeline, and how much of it. `pixels`
@@ -782,6 +869,10 @@ pub fn on_white(follows_theme: bool, dark: bool) -> (r: bool)
 ///   within a pixel where it is whole, and to within two pixels and one row where
 ///   it is cut.
 /// - DS-5: no precondition, never panics.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a side is at most 600 and the rows are at most the drawing's, which the proof shows"
+)]
 pub fn drawing_place(pixels: (u32, u32), own: u32) -> (r: DrawingPlace)
     ensures
         r == spec_drawing_place(pixels, own),
@@ -791,8 +882,77 @@ pub fn drawing_place(pixels: (u32, u32), own: u32) -> (r: DrawingPlace)
         // DS-13. The size and what is cut in proportions, with no division.
         spec_well_placed(pixels, own, r),
 {
-    let _ = (pixels, own);
-    DrawingPlace { width: 1, height: 1, rows: 1 }
+    proof {
+        lemma_ds13_every_drawing(pixels, own);
+    }
+    let w = at_least_one(u64::from(pixels.0));
+    let h = at_least_one(u64::from(pixels.1));
+    let own = if own > MOST_OWN_SIDE {
+        u64::from(MOST_OWN_SIDE)
+    } else {
+        at_least_one(u64::from(own))
+    };
+    let (width, height) = narrowed(w, h, own);
+    if height <= u64::from(MOST_DRAWING_HEIGHT) {
+        DrawingPlace { width: width as u32, height: height as u32, rows: h as u32 }
+    } else if height <= u64::from(MOST_WHOLE_HEIGHT) {
+        DrawingPlace {
+            width: at_least_one(u64::from(MOST_DRAWING_HEIGHT) * w / h) as u32,
+            height: MOST_DRAWING_HEIGHT,
+            rows: h as u32,
+        }
+    } else {
+        DrawingPlace {
+            width: at_least_one(2 * width / 3) as u32,
+            height: MOST_DRAWING_HEIGHT,
+            rows: at_least_one(h * u64::from(MOST_WHOLE_HEIGHT) / height) as u32,
+        }
+    }
+}
+
+/// A number of pixels, of which there is at least one (DS-13).
+fn at_least_one(pixels: u64) -> (r: u64)
+    ensures
+        r == spec_at_least_one(pixels as int),
+{
+    if pixels < 1 {
+        1
+    } else {
+        pixels
+    }
+}
+
+/// The size that a drawing of `w` by `h` pixels gives itself, whose longer side
+/// is `own`, shrunk to the greatest width where it is wider (DS-13).
+fn narrowed(w: u64, h: u64, own: u64) -> (size: (u64, u64))
+    requires
+        1 <= w <= u32::MAX,
+        1 <= h <= u32::MAX,
+        1 <= own <= 3840,
+    ensures
+        (size.0 as int, size.1 as int) == spec_narrowed(w as int, h as int, own as int),
+        1 <= size.0 <= 600,
+        1 <= size.1 <= 3840,
+{
+    proof {
+        lemma_narrowed(w as int, h as int, own as int);
+    }
+    assert(own * h <= 3840 * u32::MAX && own * w <= 3840 * u32::MAX) by (nonlinear_arith)
+        requires
+            w <= u32::MAX,
+            h <= u32::MAX,
+            own <= 3840,
+    ;
+    let (width, height) = if w >= h {
+        (own, at_least_one(own * h / w))
+    } else {
+        (at_least_one(own * w / h), own)
+    };
+    if width <= u64::from(MOST_DRAWING_WIDTH) {
+        (width, height)
+    } else {
+        (u64::from(MOST_DRAWING_WIDTH), at_least_one(u64::from(MOST_DRAWING_WIDTH) * h / w))
+    }
 }
 
 /// A message's `body` as it reads where it is a line of text, without the markup
@@ -814,8 +974,290 @@ pub fn without_drawings(body: &str) -> (r: String)
         // `Drawing` has more than a fence of three backticks and its tag.
         r@.len() <= body@.len() + 1,
 {
-    let _ = body;
-    String::new()
+    hide(spec_without_drawings);
+    let text = characters(body);
+    let text = text.as_slice();
+    let mut read = String::new();
+    let mut at: usize = 0;
+    proof {
+        assert(text@.skip(0) =~= text@);
+    }
+    while at < text.len()
+        invariant
+            at <= text@.len(),
+            read@ + spec_without_drawings(text@.skip(at as int)) == spec_without_drawings(text@),
+        decreases text@.len() - at,
+    {
+        let ghost left = text@.skip(at as int);
+        let to = line_end(text, at);
+        let (ticks, info) = fence(text, at, to);
+        let ghost line = spec_line(left);
+        if ticks >= 3 && !has_backtick(text, info, to) {
+            let end = fence_end(text, to, ticks);
+            assert(left.skip(line.len() as int) =~= text@.skip(to as int));
+            assert(left.skip(end - at) =~= text@.skip(end as int));
+            proof {
+                lemma_read_a_fence(left, end - at);
+            }
+            if tagged_svg(text, info, to) {
+                read.push_str("Drawing");
+            } else {
+                push_part(&mut read, text, at, end);
+            }
+            at = end;
+        } else {
+            let next = if to < text.len() {
+                to + 1
+            } else {
+                to
+            };
+            push_part(&mut read, text, at, next);
+            proof {
+                lemma_read_a_line(left);
+                assert(left.skip(next - at) =~= text@.skip(next as int));
+            }
+            at = next;
+        }
+    }
+    proof {
+        lemma_no_backtick(text@.skip(at as int));
+        lemma_no_longer(body@);
+        if forall|from: int, to: int| #[trigger]
+            spec_line_at(body@, from, to) ==> !spec_svg_line(body@.subrange(from, to)) {
+            lemma_without_a_drawing(body@);
+        }
+    }
+    read
+}
+
+/// Puts the characters from `from` to `to` behind a text.
+fn push_part(read: &mut String, text: &[char], from: usize, to: usize)
+    requires
+        from <= to <= text@.len(),
+    ensures
+        final(read)@ == old(read)@ + text@.subrange(from as int, to as int),
+{
+    let mut at = from;
+    while at < to
+        invariant
+            from <= at <= to <= text@.len(),
+            read@ =~= old(read)@ + text@.subrange(from as int, at as int),
+        decreases to - at,
+    {
+        read.push(text[at]);
+        at += 1;
+    }
+}
+
+/// Where the line ends that begins at `from`: at its line break, or at the end
+/// of the text (DS-12).
+fn line_end(text: &[char], from: usize) -> (to: usize)
+    requires
+        from <= text@.len(),
+    ensures
+        from <= to <= text@.len(),
+        text@.subrange(from as int, to as int) == spec_line(text@.skip(from as int)),
+{
+    let mut at = from;
+    while at < text.len() && text[at] != '\n'
+        invariant
+            from <= at <= text@.len(),
+            text@.subrange(from as int, at as int) + spec_line(text@.skip(at as int)) =~= spec_line(
+                text@.skip(from as int),
+            ),
+        decreases text@.len() - at,
+    {
+        assert(text@.skip(at as int).drop_first() =~= text@.skip(at + 1));
+        at += 1;
+    }
+    at
+}
+
+/// Where the run of `c` ends that a line has at `from`; the line ends at `to`
+/// (DS-12).
+fn run_end(text: &[char], from: usize, to: usize, c: char) -> (end: usize)
+    requires
+        from <= to <= text@.len(),
+    ensures
+        from <= end <= to,
+        end - from == spec_run(text@.subrange(from as int, to as int), c),
+{
+    let mut at = from;
+    while at < to && text[at] == c
+        invariant
+            from <= at <= to <= text@.len(),
+            (at - from) + spec_run(text@.subrange(at as int, to as int), c) == spec_run(
+                text@.subrange(from as int, to as int),
+                c,
+            ),
+        decreases to - at,
+    {
+        assert(text@.subrange(at as int, to as int).drop_first() =~= text@.subrange(
+            at + 1,
+            to as int,
+        ));
+        at += 1;
+    }
+    at
+}
+
+/// How many backticks the line from `from` to `to` begins with, after at most
+/// three spaces, and where what stands behind them begins (DS-12).
+fn fence(text: &[char], from: usize, to: usize) -> (r: (usize, usize))
+    requires
+        from <= to <= text@.len(),
+    ensures
+        ({
+            let line = text@.subrange(from as int, to as int);
+            &&& r.0 == spec_ticks(line)
+            &&& from <= r.1 <= to
+            &&& text@.subrange(r.1 as int, to as int) == spec_info(line)
+        }),
+{
+    let start = run_end(text, from, to, ' ');
+    let ghost line = text@.subrange(from as int, to as int);
+    assert(line.skip(start - from) =~= text@.subrange(start as int, to as int));
+    if start - from <= 3 {
+        let info = run_end(text, start, to, '`');
+        (info - start, info)
+    } else {
+        (0, start)
+    }
+}
+
+/// Whether a backtick stands from `from` to `to` (DS-12).
+fn has_backtick(text: &[char], from: usize, to: usize) -> (r: bool)
+    requires
+        from <= to <= text@.len(),
+    ensures
+        r == text@.subrange(from as int, to as int).contains('`'),
+{
+    let mut at = from;
+    while at < to
+        invariant
+            from <= at <= to <= text@.len(),
+            forall|k: int| from <= k < at ==> #[trigger] text@[k] != '`',
+        decreases to - at,
+    {
+        if text[at] == '`' {
+            assert(text@.subrange(from as int, to as int)[at - from] == '`');
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Whether a character is a blank one of a line (DS-12).
+fn blank(c: char) -> (r: bool)
+    ensures
+        r == spec_blank(c),
+{
+    matches!(c, ' ' | '\t' | '\r')
+}
+
+/// Whether the first word from `from` to `to` is `svg`, in any ASCII case
+/// (DS-12).
+fn tagged_svg(text: &[char], from: usize, to: usize) -> (r: bool)
+    requires
+        from <= to <= text@.len(),
+    ensures
+        r == (spec_folded(spec_first_word(text@.subrange(from as int, to as int))) == "svg"@),
+{
+    let mut word = from;
+    while word < to && blank(text[word])
+        invariant
+            from <= word <= to <= text@.len(),
+            spec_first_word(text@.subrange(word as int, to as int)) == spec_first_word(
+                text@.subrange(from as int, to as int),
+            ),
+        decreases to - word,
+    {
+        assert(text@.subrange(word as int, to as int).drop_first() =~= text@.subrange(
+            word + 1,
+            to as int,
+        ));
+        word += 1;
+    }
+    let mut end = word;
+    while end < to && !blank(text[end])
+        invariant
+            word <= end <= to <= text@.len(),
+            text@.subrange(word as int, end as int) + spec_to_blank(
+                text@.subrange(end as int, to as int),
+            ) =~= spec_to_blank(text@.subrange(word as int, to as int)),
+        decreases to - end,
+    {
+        assert(text@.subrange(end as int, to as int).drop_first() =~= text@.subrange(
+            end + 1,
+            to as int,
+        ));
+        end += 1;
+    }
+    folded(text, word, end).as_str() == "svg"
+}
+
+/// Whether the line from `from` to `to` closes a fence of so many backticks
+/// (DS-12).
+fn closes(text: &[char], from: usize, to: usize, ticks: usize) -> (r: bool)
+    requires
+        from <= to <= text@.len(),
+    ensures
+        r == spec_closes(text@.subrange(from as int, to as int), ticks as nat),
+{
+    let (own, info) = fence(text, from, to);
+    if own < ticks {
+        return false;
+    }
+    let ghost behind = text@.subrange(info as int, to as int);
+    let mut at = info;
+    while at < to
+        invariant
+            info <= at <= to <= text@.len(),
+            behind == text@.subrange(info as int, to as int),
+            behind == spec_info(text@.subrange(from as int, to as int)),
+            forall|k: int| 0 <= k < at - info ==> spec_blank(#[trigger] behind[k]),
+        decreases to - at,
+    {
+        if !blank(text[at]) {
+            assert(!spec_blank(behind[at - info]));
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// Where a fence of so many backticks ends, whose opening line ends at `from`
+/// (DS-12). It looks at each character behind that line at most a fixed number
+/// of times, up to the end it finds.
+fn fence_end(text: &[char], from: usize, ticks: usize) -> (end: usize)
+    requires
+        from <= text@.len(),
+    ensures
+        from <= end <= text@.len(),
+        end - from == spec_fenced(text@.skip(from as int), ticks as nat),
+        from < text@.len() ==> from < end,
+{
+    let mut at = from;
+    while at < text.len()
+        invariant
+            from <= at <= text@.len(),
+            (at - from) + spec_fenced(text@.skip(at as int), ticks as nat) == spec_fenced(
+                text@.skip(from as int),
+                ticks as nat,
+            ),
+        decreases text@.len() - at,
+    {
+        let to = line_end(text, at + 1);
+        assert(text@.skip(at as int).drop_first() =~= text@.skip(at + 1));
+        assert(text@.skip(at as int).skip(to - at) =~= text@.skip(to as int));
+        if closes(text, at + 1, to, ticks) {
+            return to;
+        }
+        at = to;
+    }
+    at
 }
 
 /// DS-8. Blocks, in values, all with the text `<svg`: the language in small
@@ -2043,6 +2485,29 @@ proof fn lemma_read_a_fence(text: Seq<char>, end: int)
             text.take(end) + spec_without_drawings(text.skip(end))
         },
 {
+}
+
+/// DS-12. A text whose first line opens no fence, by where that ends.
+proof fn lemma_read_a_line(text: Seq<char>)
+    requires
+        !spec_opens(spec_line(text)),
+    ensures
+        ({
+            let to = spec_line(text).len() as int;
+            let end = if to < text.len() {
+                to + 1
+            } else {
+                to
+            };
+            spec_without_drawings(text) == text.take(end) + spec_without_drawings(text.skip(end))
+        }),
+{
+    lemma_line(text);
+    let to = spec_line(text).len() as int;
+    if to == text.len() {
+        lemma_no_backtick(text.skip(to));
+        assert(text.take(to) + text.skip(to) =~= text);
+    }
 }
 
 /// DS-12. A text that begins with a fence, by its parts.

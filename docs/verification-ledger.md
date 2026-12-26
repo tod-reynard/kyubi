@@ -67798,3 +67798,92 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Mutants**: beside those above, for the mutation pass (D84): `Asked`
   asked for again; colours asked for while masked, or when the drawing
   failed; a cut drawing at half its size.
+
+### 2026-12-26, Drawings in code blocks, verified
+
+- **Component and properties**:
+  [161. Received drawings](verification.md#161-received-drawings), DS-8
+  to DS-13, and DS-5 for these functions, in
+  `kyubi-core::decoding::code_block`, against the spec frozen in
+  `88f535665`, of the three entries "Drawings in code blocks, not
+  verified", "The size of drawings, not verified" and "Drawings in code
+  blocks after the audit, not verified". All proved. No specification
+  function, contract or lemma's statement was changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification as in the three entries. The
+  proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+  session that builds the shell (Claude Code harness, cloud container),
+  at a reasoning-effort setting of 8. No escalation to the specifier, no
+  switch of model.
+
+- **Size**: the ten bodies, thirteen private exec functions
+  (`names_svg`, `taken_by`, `at_least_one`, `narrowed`, `push_part`,
+  `line_end`, `run_end`, `fence`, `has_backtick`, `blank`, `tagged_svg`,
+  `closes` and `fence_end`) and one private lemma, `lemma_read_a_line`.
+  The module has 3,051 lines, 465 more than frozen.
+
+- **Effort**: one session. The bodies were written from the contracts.
+  Failed runs: (1) `hide` stood in a `proof` block and not first in the
+  body, which Verus refuses; (2) 129 verified and 2 errors:
+  `pressed_by_key`, whose `==` between two values of `KeyPress` the
+  proof learned nothing from, and which now matches both, and `closes`,
+  whose loop did not know that the characters it walks are what stands
+  behind the backticks. The third run passed, 131 verified and 0 errors.
+  The ones before the trim were focused runs in the crate, one and a
+  half to two and a half minutes each.
+
+  A scripted trim, in a harness of the four modules this one reaches (14
+  s a run), took out eight of 24 hints, and the module's rlimit units
+  did not grow. It verifies there with eight seeds of the solver
+  (`--smt-option smt.random_seed=<n>`), each 131 verified and 0 errors.
+  `without_drawings` takes 5 to 8 million units, by the seed.
+
+  The gate, in the container and not on CI, as the launching session
+  asked: `cargo verus verify -p kyubi-core` with
+  `--fwd-verus-args-to roots --check-toolchain -- --no-cheating`, 10,114
+  verified, 0 errors, in 8 minutes 19 s. `scripts/verus-api-check.py`: 0
+  findings.
+  `CARGO_BUILD_WARNINGS=deny cargo clippy -p kyubi-core --all-targets`,
+  `cargo doc -p kyubi-core --no-deps` with warnings denied and verusfmt
+  0.7.4: passed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as the three entries list them, all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plans of the
+  three entries stand as they are, for the independent mutation pass.
+
+- **Second check**: missing: the row "Drawings in code blocks" of
+  *Property tests in the shell* and the `TODO.md` item "The tests of
+  drawings in code blocks", for somebody who has not read the
+  specification functions.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the entries before. The prover found no
+  gap in the clauses. The sketch of `code_block` in section 161 still
+  names a state `Waiting`, which the frozen spec has as `Unasked` and
+  `Asked`; it is the specifier's text and was left.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 161 lists under *Not proved*, and
+  the shell's calls.
+
+- **Notes**: the loops walk as the specification recurs, so each needs
+  one hint, that a text without its first character begins one place
+  further on. `without_drawings` reads each line a fixed number of times
+  and goes on behind what it read, also where a fence is never closed,
+  so its time grows with the length of the body. That is no clause of
+  the contract. Tried outside the tree with ten hostile texts, 64 KiB
+  took at most 0.4 ms and 4 MiB at most 31 ms, in a release build.
