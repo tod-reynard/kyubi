@@ -7052,6 +7052,21 @@ Backfilled on 2026-12-19 (issue 2).
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, a proof that ends a block and a long type, clippy
+
+- **Check**: `check.yml`'s clippy, on two pushes.
+- **Change under test**: the merge sort of a room's members (bug B1030).
+- **What failed**: `semicolon_if_nothing_returned`: with the proof block
+  after it erased, clippy took `proof` for the last statement of an
+  `if`. The next push failed on `type_complexity`, in a field of the
+  members view, which the first had not reached.
+- **Cause**: a `proof` block as the last thing in a block of an exec
+  function, and a tuple in a tuple in an `Option`.
+- **Bug**: none.
+- **Follow-up**: the proof stands before the statement it is about, and
+  the inner tuple has a name, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `a_list_of_invitations_reads_one_after_another`, slip
 
 - **Check**: `kyubi-ui`'s unit tests in a cloud container.

@@ -162,6 +162,27 @@ fn a_filter_keeps_the_order() {
     }
 }
 
+/// A room of 150,000 members is put in order while the user waits (B1030):
+/// a sort that passes over the list for each member takes minutes here, and
+/// this one a second or two unoptimized. The names come in no order, many of
+/// them more than once.
+#[test]
+fn a_very_large_room_is_put_in_order_soon() {
+    let members: Vec<MemberSeen> = (0..150_000_u32)
+        .map(|i| {
+            let mixed = i.wrapping_mul(2_654_435_761);
+            let name = [mixed % 26, (mixed >> 8) % 26, (mixed >> 16) % 26];
+            member(i == 77_777, i64::from(mixed % 1000 == 0) * 50, &name)
+        })
+        .collect();
+    let begun = std::time::Instant::now();
+    let shown = member_order(&members, &[]);
+    let took = begun.elapsed();
+    assert_eq!(shown, wanted(&members, &[]));
+    println!("150,000 members in {took:?}");
+    assert!(took < std::time::Duration::from_secs(20), "{took:?}");
+}
+
 /// Every list of up to `max` keys out of `keys`, the empty one first.
 fn key_lists(keys: &[u64], max: usize) -> Vec<Vec<u64>> {
     let mut all: Vec<Vec<u64>> = vec![Vec::new()];

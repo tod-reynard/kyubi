@@ -23361,15 +23361,17 @@ rules, which is ruma's reading in the actor and not this component's;
 that a power level fits an `i64`, as the canonical JSON range does; that
 the names and the filter are folded by one and the same folding (EX-3),
 on which "matches" rests; that the view draws the places in the order
-answered and asks again when the members or the filter change. The
-frozen body places each member with a pass over the list so far, which
-is quadratic; MB-5 fixes the answer, so the prover may sort otherwise.
-The proof of 2026-12-07 kept the frozen body. For MB-8: that the view
-asks, which it does not yet, and at the moments "When the view asks"
-gives; that the keys it passes are those of the members it draws, in the
-order drawn, and that one user of a room has one key and two users never
-share one, which is the actor's interning; that it draws the selection
-at the place answered and steps from it with `move_selection`.
+answered and asks again when the members or the filter change; how long
+`member_order` takes. The frozen body placed each member with a pass
+over the list so far, which is quadratic and froze the window for a room
+of 150,000 members (bug B1030). Since 2026-12-25 it is a merge sort,
+proved against the same contract, which MB-5 allows since it fixes the
+answer; that it is fast enough is tested. For MB-8: that the view asks,
+which it does not yet, and at the moments "When the view asks" gives;
+that the keys it passes are those of the members it draws, in the order
+drawn, and that one user of a room has one key and two users never share
+one, which is the actor's interning; that it draws the selection at the
+place answered and steps from it with `move_selection`.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 

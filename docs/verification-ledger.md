@@ -66264,3 +66264,42 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   settings leave the list to their profiles. A `z3` that a killed run
   leaves behind goes on by itself, and some of them never end: kill them
   too.
+
+### 2026-12-25, Member order and filter (a merge sort), verified
+
+- **Component and properties**:
+  [38. Member order and filter](verification.md#38-member-order-and-filter),
+  MB-1 to MB-7 of `member_order`, whose body is another: it sorts by
+  merging halves where it placed one member after the other (bug B1030).
+  The contract and every spec function are as they were frozen on
+  2026-12-07. The earlier entry is "2026-12-07, Member order and filter,
+  verified".
+- **Kind**: core, `kyubi-core::members`.
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the proof, `claude-opus-5-6` (Claude Code
+  harness, at a reasoning-effort setting of 8), in the session that
+  changed the shell. No specification was written, so no verus-specifier
+  and no verus-auditor took part.
+- **Size**: `merged` 124 lines, `sorted` 86, `member_order` 67 and
+  `lemma_stands_before_carries` 11, contracts and proofs with them; some
+  50 of these lines are exec. `placed` and `lemma_placed` are gone.
+- **Effort**: two runs of the module on CI. The first (51855356740)
+  proved 38 of 39: `merged` used that the relation carries over a place
+  in between for a place and itself. The second (51855842417) proved all
+  39. A run of the whole crate (51856576497, 8986 proved) followed,
+  after two statements had changed places for clippy.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as in the earlier entry; none is changed.
+- **Mutants**: none run on the new body.
+- **Second check**: `kyubi-ui`'s `member_order_tests`, written before
+  this body against a rule of their own, and since this change a list of
+  150,000 members, compared with the standard library's stable sort.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none needed; the specification is unchanged.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: how long the sort takes, which is tested.
+- **Notes**: the ledger's sketch of 2026-12-07 already allowed another
+  sort, since MB-5 fixes the answer.
