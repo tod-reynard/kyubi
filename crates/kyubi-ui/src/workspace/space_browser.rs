@@ -48,7 +48,7 @@ use gpui::{
 };
 use gpui_base::input::InputState;
 use kyubi_core::knocking::{WayIn, way_in};
-use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole};
+use kyubi_core::layout::{AcctRef, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::membership::JoinRule as CoreRule;
 use kyubi_core::navigator::Step;
 use kyubi_core::room_list::Membership as CoreMembership;
@@ -926,7 +926,7 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        self.open_like_a_room(from, facts, window, cx);
         if fresh {
             self.start_browser(context, SpaceTarget::Room(space), cx);
         }
@@ -1507,7 +1507,7 @@ impl Workspace {
                 self.open_browser(from, account, child.room, window, cx)
             }
             (OpenAnswer::Timeline, Some((account, child))) => {
-                self.open_room(account, child.room, OpenKind::Target, window, cx);
+                self.show_room(account, child.room, window, cx);
                 Ok(())
             }
             (OpenAnswer::AskJoin, Some((_, child))) => {
@@ -1569,7 +1569,7 @@ impl Workspace {
                 return self.knock_child(context, account, (room, list), None, window, cx);
             }
             WayIn::Waiting => {
-                return self.open_room(account, room, OpenKind::Target, window, cx);
+                return self.show_room(account, room, window, cx);
             }
             WayIn::Barred => {
                 return self.refuse("Refused: this account is banned from the room", cx);
@@ -2048,7 +2048,7 @@ impl Workspace {
                 expanded: Vec::new(),
             },
         );
-        self.edit(window, cx, |l| l.replace_context(panel, facts));
+        self.edited_in_place(panel, window, cx, |l| l.replace_context(panel, facts));
         if self.revision == before {
             self.browsers.remove(&new_context);
             return Err(HostError::NotHere);

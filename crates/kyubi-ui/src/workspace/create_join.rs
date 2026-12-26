@@ -33,7 +33,6 @@ use gpui::{
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::ids::{MatrixUri, UriKind};
-use kyubi_core::layout::OpenKind;
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::knocking::Place;
@@ -483,7 +482,7 @@ impl Workspace {
                         let space = kind == NewRoomKind::Space;
                         let arriving = Arriving::new(account, room, space);
                         if this.create_done(id, arriving, window, cx) && !space {
-                            this.open_room(account, room, OpenKind::Target, window, cx);
+                            this.show_room(account, room, window, cx);
                         }
                     }
                     Some(Err(error)) => this.create_failed(id, Problem::Create(error)),
@@ -532,7 +531,7 @@ impl Workspace {
                     Some(Ok(LinkTarget::Room { room, event })) => {
                         let arriving = Arriving::new(account, room, false);
                         if this.create_done(id, arriving, window, cx) {
-                            this.open_room(account, room, OpenKind::Target, window, cx);
+                            this.show_room(account, room, window, cx);
                             this.go_to_linked(account, room, event, window, cx);
                         }
                     }

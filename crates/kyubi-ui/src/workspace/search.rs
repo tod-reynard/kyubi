@@ -10,10 +10,10 @@
 //!
 //! `search::InRoom` (`/` in a timeline, `secondary-f` anywhere) opens it for
 //! the room in focus and `search::InAccount` (`secondary-shift-f`) for every
-//! room of the account in focus, where the layout core's
-//! `open(from, facts, OpenKind::Target)` places it (D8, D17), with the keys
-//! in its field; `search::InAllAccounts` opens it for all accounts.
-//! `search::ToggleScope` and the buttons over the field widen and narrow it.
+//! room of the account in focus, where the layout core places a view beside
+//! a room (`one_place.rs`, D8, D961), with the keys in its field;
+//! `search::InAllAccounts` opens it for all accounts. `search::ToggleScope`
+//! and the buttons over the field widen and narrow it.
 //!
 //! The view sends each text typed to the panel's account as
 //! `SearchCommand::Query`, or in a search of all accounts to each of them,
@@ -47,7 +47,7 @@ use gpui::{
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{
-    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
+    AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole, SidePlace,
 };
 use kyubi_core::message_search::{Hit, Tally, Total, found_by, found_together, joined};
 use kyubi_core::navigator::Step;
@@ -730,7 +730,7 @@ impl Workspace {
             return;
         };
         self.search.opening = Some(reach);
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        self.open_beside(from, facts, SidePlace::Beside, window, cx);
         self.reconcile_search(window, cx);
         self.search.opening = None;
         // One that was open already may look elsewhere.
@@ -1340,7 +1340,7 @@ impl Workspace {
                 match place {
                     Ok(Some((room, LinkedEvent::Row(row)))) => {
                         this.status = None;
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.show_room(account, room, window, cx);
                         this.go_to_linked(account, room, Some(LinkedEvent::Row(row)), window, cx);
                     }
                     Ok(Some((room, LinkedEvent::NotLoaded(key)))) => {

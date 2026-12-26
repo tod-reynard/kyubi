@@ -2945,6 +2945,63 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "tabs.keep_previews": {
+      "description": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
+      "type": "string",
+      "enum": [
+        "when-used",
+        "when-asked"
+      ],
+      "enumDescriptions": [
+        "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
+        "Only asking for it: a double click, \"Keep open\", \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
+      ],
+      "markdownEnumDescriptions": [
+        "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
+        "Only asking for it: a double click, \"Keep open\", \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
+      ],
+      "title": "When a preview becomes a tab",
+      "markdownDescription": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
+      "default": "when-used",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "tabs.overflow": {
+      "description": "What a group's tabs do when there are more than fit. The tab you are\non always shows, and while some are out of view a button at the end\nsays how many, with what is unread in them, and lists all tabs.",
+      "type": "string",
+      "enum": [
+        "scroll",
+        "shrink",
+        "wrap"
+      ],
+      "enumDescriptions": [
+        "They keep their width in one row, which the mouse wheel scrolls.",
+        "They get narrower together, down to a mark and a few letters. Then\nthe row scrolls.",
+        "They go on in a second and a third row. Then the rows scroll."
+      ],
+      "markdownEnumDescriptions": [
+        "They keep their width in one row, which the mouse wheel scrolls.",
+        "They get narrower together, down to a mark and a few letters. Then\nthe row scrolls.",
+        "They go on in a second and a third row. Then the rows scroll."
+      ],
+      "title": "When tabs don't fit",
+      "markdownDescription": "What a group's tabs do when there are more than fit. The tab you are\non always shows, and while some are out of view a button at the end\nsays how many, with what is unread in them, and lists all tabs.",
+      "default": "scroll",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "tabs.pinned_names": {
+      "type": "boolean",
+      "title": "Names on pinned tabs",
+      "description": "Whether a pinned tab shows its name beside its icon. Without it, the\nname shows while the pointer is over the tab.",
+      "markdownDescription": "Whether a pinned tab shows its name beside its icon. Without it, the\nname shows while the pointer is over the tab.",
+      "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "timeline.event_visibility": {
       "type": "object",
       "additionalProperties": {
@@ -8016,6 +8073,69 @@ expression: s
           "description": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
           "markdownDescription": "What the profile is called in the window. Empty shows the name of\nits settings folder. The label is kept in plain text, as every\nsetting is.",
           "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
+    "tabs": {
+      "type": "object",
+      "properties": {
+        "keep_previews": {
+          "description": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
+          "type": "string",
+          "enum": [
+            "when-used",
+            "when-asked"
+          ],
+          "enumDescriptions": [
+            "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
+            "Only asking for it: a double click, \"Keep open\", \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
+          ],
+          "markdownEnumDescriptions": [
+            "Using it: writing in the room, sending from it, or changing\nsomething in a view. Looking at it does not.",
+            "Only asking for it: a double click, \"Keep open\", \"Open in new tab\", or\nmoving it. Until then the next thing opened takes its place, and\nwhat was written waits in its room."
+          ],
+          "title": "When a preview becomes a tab",
+          "markdownDescription": "Whether what you do in a preview makes it a tab, or only asking for\na tab does.",
+          "default": "when-used",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "overflow": {
+          "description": "What a group's tabs do when there are more than fit. The tab you are\non always shows, and while some are out of view a button at the end\nsays how many, with what is unread in them, and lists all tabs.",
+          "type": "string",
+          "enum": [
+            "scroll",
+            "shrink",
+            "wrap"
+          ],
+          "enumDescriptions": [
+            "They keep their width in one row, which the mouse wheel scrolls.",
+            "They get narrower together, down to a mark and a few letters. Then\nthe row scrolls.",
+            "They go on in a second and a third row. Then the rows scroll."
+          ],
+          "markdownEnumDescriptions": [
+            "They keep their width in one row, which the mouse wheel scrolls.",
+            "They get narrower together, down to a mark and a few letters. Then\nthe row scrolls.",
+            "They go on in a second and a third row. Then the rows scroll."
+          ],
+          "title": "When tabs don't fit",
+          "markdownDescription": "What a group's tabs do when there are more than fit. The tab you are\non always shows, and while some are out of view a button at the end\nsays how many, with what is unread in them, and lists all tabs.",
+          "default": "scroll",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "pinned_names": {
+          "type": "boolean",
+          "title": "Names on pinned tabs",
+          "description": "Whether a pinned tab shows its name beside its icon. Without it, the\nname shows while the pointer is over the tab.",
+          "markdownDescription": "Whether a pinned tab shows its name beside its icon. Without it, the\nname shows while the pointer is over the tab.",
+          "default": false,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"

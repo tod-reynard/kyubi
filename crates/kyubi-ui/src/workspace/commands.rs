@@ -561,6 +561,10 @@ impl Workspace {
         needs(self.offers_forward(), &["timeline::Forward"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);
+        needs(
+            self.may_pin(self.layout.focused_panel()),
+            &["panel::TogglePin"],
+        );
         // Refused in a dock (D160), which its own entry hides.
         needs(
             self.dock_of(group).is_none(),
@@ -585,6 +589,7 @@ impl Workspace {
             &["tab_group::SplitOutDown", "tab_group::SplitOutRight"],
         );
         needs(tabs > 1, &["tab_group::CloseOtherTabs"]);
+        needs(self.has_tabs_to_list(), &["tab_group::ListTabs"]);
         needs(
             self.allows(SidebarEdit::Zoom(group)),
             &["tab_group::ToggleZoom"],

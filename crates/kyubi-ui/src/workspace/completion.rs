@@ -1084,7 +1084,7 @@ impl Workspace {
             }
         });
         // An entry in a preview's draft keeps it, as typing does (D99).
-        self.keep_preview(at.panel.raw(), cx);
+        self.keep_used(at.panel.raw(), cx);
         self.completion.wanted = None;
         self.data_revision += 1;
         cx.notify();
@@ -1101,7 +1101,7 @@ impl Workspace {
     ) {
         if let Some(composer) = self.composer_at(at) {
             composer.update(cx, |state, cx| state.replace(emoji.to_owned(), window, cx));
-            self.keep_preview(at.panel.raw(), cx);
+            self.keep_used(at.panel.raw(), cx);
             self.data_revision += 1;
             cx.notify();
         }

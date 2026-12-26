@@ -163,7 +163,7 @@ impl Workspace {
             state.set_selected_range(all, cx);
             state.replace(answer, window, cx);
         });
-        self.keep_preview(typed.at.panel.raw(), cx);
+        self.keep_used(typed.at.panel.raw(), cx);
         self.data_revision += 1;
         cx.notify();
         true

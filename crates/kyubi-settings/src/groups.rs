@@ -1428,6 +1428,61 @@ pub struct Navigator {
     pub follow_open_room: bool,
 }
 
+/// What makes a preview a tab of its own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeepPreviews {
+    /// Using it: writing in the room, sending from it, or changing
+    /// something in a view. Looking at it does not.
+    #[default]
+    WhenUsed,
+    /// Only asking for it: a double click, "Keep open", "Open in new tab", or
+    /// moving it. Until then the next thing opened takes its place, and
+    /// what was written waits in its room.
+    WhenAsked,
+}
+
+/// What the tabs of a group do where they don't all fit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum TabOverflow {
+    /// They keep their width in one row, which the mouse wheel scrolls.
+    #[default]
+    Scroll,
+    /// They get narrower together, down to a mark and a few letters. Then
+    /// the row scrolls.
+    Shrink,
+    /// They go on in a second and a third row. Then the rows scroll.
+    Wrap,
+}
+
+/// # Tabs
+/// What you open shows in one place, as a preview: the next thing you open
+/// takes that place, unless the preview has become a tab.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "tabs", order = 130)]
+pub struct Tabs {
+    /// # When a preview becomes a tab
+    /// Whether what you do in a preview makes it a tab, or only asking for
+    /// a tab does.
+    #[setting(max_scope = "profile", keywords = ["tab", "preview", "keep", "open", "composer"])]
+    pub keep_previews: KeepPreviews,
+    /// # When tabs don't fit
+    /// What a group's tabs do when there are more than fit. The tab you are
+    /// on always shows, and while some are out of view a button at the end
+    /// says how many, with what is unread in them, and lists all tabs.
+    #[setting(
+        max_scope = "profile",
+        keywords = ["tab", "overflow", "scroll", "shrink", "wrap", "rows", "width", "many"]
+    )]
+    pub overflow: TabOverflow,
+    /// # Names on pinned tabs
+    /// Whether a pinned tab shows its name beside its icon. Without it, the
+    /// name shows while the pointer is over the tab.
+    #[setting(max_scope = "profile", keywords = ["tab", "pin", "pinned", "icon", "name", "title"])]
+    pub pinned_names: bool,
+}
+
 /// The key that sends a message.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]

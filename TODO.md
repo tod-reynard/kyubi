@@ -1192,6 +1192,16 @@ What M6 built is under Done. What is left of the rules in
       passes on the proved bodies, fails on the frozen spec's stubs and
       that row says so, and each surviving mutant is fixed or explained.
 
+- [ ] Tabs that don't fit and pinned tabs, component 169 (TO-1 to TO-7;
+      [verification.md §169](docs/verification.md#169-tabs-that-dont-fit-and-pinned-tabs),
+      [D962, D963](docs/architecture.md#decision-records)): the
+      independent property test in `kyubi-ui`, by neither Verus role
+      ([Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      D77), and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when the test
+      passes on the proved bodies, fails on the frozen spec's stubs and
+      that row says so, and each surviving mutant is fixed or explained.
+
 - [ ] The room's sidebar, component 128 (RB-1 to RB-7;
       [verification.md §128](docs/verification.md#128-the-rooms-sidebar),
       [D610, D611, D613](docs/architecture.md#decision-records)): the
@@ -3521,6 +3531,16 @@ What M6 built is under Done. What is left of the rules in
       and an auto-hide one, of which the press hides only the first
       (D491 as corrected on 2026-12-23).
 
+- [ ] The test of one view beside a room (LT-61 to LT-64,
+      [D961](docs/architecture.md#decision-records)), by neither Verus
+      role and by an agent that has not read `layout::side`'s
+      specification functions (D77). Its expected answers come from D961
+      and D615. What it covers is in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      "Workspace and layout tree". Done when it stands in `kyubi-ui`'s
+      `tests/layout`, fails on the frozen spec's stubs and passes on the
+      proved bodies.
+
 - [ ] The account as a badge in the inbox
       ([D496](docs/architecture.md#decision-records)). A room's line in
       the inbox shows the account's avatar and the room's side by side.
@@ -3650,6 +3670,19 @@ What M6 built is under Done. What is left of the rules in
       slow machine alone, or an update of a member that the actor loses.
       Done when the cause is named, and either the actor or the tests
       are repaired and 60 such runs pass.
+
+- [ ] An error on the machine that waits keeps a landing's place. Of the
+      script's ways to stop, `scripts/land_together.py` takes the
+      request back for all but a conflict once D797 has landed. On
+      2026-12-26 a full disk made a `git log` fail while a script
+      waited, and its feature, which nothing was wrong with, went from
+      9th to the end of a line of 54. Intended outcome: the request
+      stays when a command fails on the machine (no space, no network),
+      as when the script is killed, and goes only when the feature
+      failed alone or the user withdraws it. Done when a test of
+      `land_together.py` makes git fail while the script waits, finds
+      the request on origin, and finds that the next landing of the
+      branch has its place.
 
 - [ ] Take out the shared CI runs once their days are over (D220, D229,
       [architecture.md](docs/architecture.md#decision-records)). The
@@ -6533,6 +6566,34 @@ to a verified rule begins with the verus-specifier.
       "Background tasks and a run that is held, verified". The mutation
       pass and the owner's reading are an item of their own, under
       *Verified core*.
+
+- [x] Views beside a room make no tabs under `tabs.keep_previews`
+      ([D961](docs/architecture.md#decision-records)). Done 2026-12-26:
+      with `when-asked`, room info, a search, members, a person, the
+      threads and a message's source take each other's place beside
+      their room, by the core's LT-61 to LT-64, and `panel::KeepOpen`
+      keeps each. Evidence: `kyubi-ui`'s `workspace::beside_tests` and
+      `view_tests::message_edit::an_edit_waits_in_its_thread`. The
+      core's independent test is an item of its own ("The test of one
+      view beside a room").
+
+- [x] Another tab has the keys where the one before had them
+      ([D964](docs/architecture.md#decision-records)). Done 2026-12-26:
+      a click on a tab, the keys to one, the list of places and a close
+      keep the composer, the messages or the list at the side, with
+      Vim's Insert and Normal. Evidence: `kyubi-ui`'s
+      `workspace::tab_focus_tests`, and component 178 proved.
+
+- [x] A setting for what makes a preview a tab
+      ([D960](docs/architecture.md#decision-records)). Done 2026-12-25:
+      with `tabs.keep_previews = "when-asked"` only asking makes a tab,
+      and an unsent edit, unsaved room settings and a shown recovery key
+      wait for their next panel. Evidence: `kyubi-ui`'s
+      `workspace::one_place_tests`,
+      `view_tests::message_edit::an_edit_waits_in_its_room` and
+      `an_edit_left_on_its_way_ends_with_its_answer`, and
+      `view_tests::moderation::changes_wait_for_the_next_manage_view`
+      and `a_save_ends_in_the_next_manage_view`.
 
 - [x] Theme contrast in the user theme loader (BC-1 to BC-5,
       [verification.md §37](docs/verification.md#37-theme-contrast)).

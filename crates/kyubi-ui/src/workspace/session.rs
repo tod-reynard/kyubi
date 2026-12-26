@@ -62,6 +62,7 @@ use kyubi_matrix::storage::DEFAULT_PROFILE;
 use tokio::sync::oneshot;
 
 use super::layouts::{Preset, TimelineState};
+use super::pinned_tabs::SavedPin;
 use super::privacy::account_number;
 use super::saved_layouts::{Load, Previous};
 use super::session_file::{
@@ -532,6 +533,10 @@ struct Loading<'a> {
     /// Whether a panel with the window's settings was made, and then
     /// whether it was an account's when it was saved.
     settings: Option<bool>,
+    /// How many panels it was asked about, which is the number the core
+    /// gives the next, and the pinned ones among them.
+    asked: u64,
+    pins: Vec<SavedPin>,
 }
 
 impl Contexts for Loading<'_> {
@@ -540,6 +545,8 @@ impl Contexts for Loading<'_> {
     }
 
     fn facts(&mut self, panel: &PanelFile, used_as: Option<PanelRole>) -> Loaded {
+        let number = self.asked;
+        self.asked += 1;
         let account = match &panel.account {
             None => AccountIs::NoneNamed,
             Some(acct) => self
@@ -578,6 +585,9 @@ impl Contexts for Loading<'_> {
                     .entry(context)
                     .or_insert_with(|| panel.rest.clone());
             }
+            if panel.pinned {
+                self.pins.push((number, context));
+            }
         }
         loaded
     }
@@ -592,6 +602,7 @@ impl Workspace {
     /// and, once the saved layout was restored, a save is due
     /// [`DEBOUNCE`] after the last change.
     pub(super) fn layout_changed(&mut self, cx: &mut Context<'_, Self>) {
+        self.settle_pins();
         self.revision += 1;
         self.save_soon(cx);
     }
@@ -804,12 +815,18 @@ impl Workspace {
     /// The description `file` makes in this workspace, with the panels it
     /// cannot show listed for the core to drop; the panels it keeps as
     /// written are interned.
-    pub(super) fn load_desc(&mut self, file: &WindowFile) -> (LayoutDesc, Vec<PanelRef>) {
+    pub(super) fn load_desc(
+        &mut self,
+        file: &WindowFile,
+    ) -> (LayoutDesc, Vec<PanelRef>, Vec<SavedPin>) {
         let mut loading = Loading {
             ws: self,
             settings: None,
+            asked: 0,
+            pins: Vec::new(),
         };
-        session_file::to_desc(file, &mut loading)
+        let (desc, unavailable) = session_file::to_desc(file, &mut loading);
+        (desc, unavailable, loading.pins)
     }
 
     /// What a save writes of the panel of `facts`.
@@ -1082,6 +1099,29 @@ impl Workspace {
     /// Notes in the timeline panels of `w` the list each has at its side, as
     /// `shown` has them. A placeholder keeps what its file entry said.
     pub(super) fn mark_sidebars(w: &mut WindowFile, shown: &SidebarLists) {
+        Self::each_panel(w, |path, panel| {
+            if let Some(shown) = shown.get(path) {
+                panel.set_sidebar(*shown);
+            }
+        });
+    }
+
+    /// The pinned tabs (D963), by their paths in the file form.
+    pub(super) fn pinned_paths(&self) -> HashSet<PanelPath> {
+        let paths = self.panel_paths().into_iter();
+        paths
+            .filter(|(_, id)| self.is_pinned(*id))
+            .map(|(path, _)| path)
+            .collect()
+    }
+
+    /// Notes in the panels of `w` which of them are the tabs `pinned`.
+    pub(super) fn mark_pinned(w: &mut WindowFile, pinned: &HashSet<PanelPath>) {
+        Self::each_panel(w, |path, panel| panel.pinned = pinned.contains(path));
+    }
+
+    /// Calls `each` with every panel of `w` and its path.
+    fn each_panel(w: &mut WindowFile, mut each: impl FnMut(&PanelPath, &mut PanelFile)) {
         for (name, region) in [
             (RegionName::Centre, &mut w.regions.centre),
             (RegionName::Left, &mut w.regions.left),
@@ -1103,9 +1143,7 @@ impl Workspace {
                     }
                     NodeFile::Tabs(tabs) => {
                         for (tab, panel) in tabs.panels.iter_mut().enumerate() {
-                            if let Some(shown) = shown.get(&PanelPath(name, path.clone(), tab)) {
-                                panel.set_sidebar(*shown);
-                            }
+                            each(&PanelPath(name, path.clone(), tab), panel);
                         }
                     }
                 }
@@ -1119,6 +1157,7 @@ impl Workspace {
     pub(super) fn session_file(&self) -> Option<(WindowsFile, usize, usize)> {
         let (mut window, panels, unnamed) = self.window_file(&self.layout)?;
         Self::mark_sidebars(&mut window, &self.sidebar_lists());
+        Self::mark_pinned(&mut window, &self.pinned_paths());
         window.navigator = self.nav_files();
         window.tasks = self.kept_tasks();
         window.window.clone_from(&self.session.geometry);
@@ -1418,7 +1457,7 @@ impl Workspace {
             .session
             .profile_ref(own.as_deref().unwrap_or(DEFAULT_PROFILE));
         let homes = self.account_homes();
-        let (desc, unavailable) = self.load_desc(file);
+        let (desc, unavailable, pins) = self.load_desc(file);
         let fallback = Preset::Classic.desc();
         let (layout, report) = Layout::restore_session_within(
             &desc,
@@ -1429,7 +1468,7 @@ impl Workspace {
             &unavailable,
         );
         let none = TimelineState::default();
-        self.session.loaded = self.newly_loaded(&layout);
+        self.session.loaded = self.newly_loaded(&layout, &pins);
         drop(self.replace_layout(layout, none, window, cx));
         self.read_navigator(file);
         self.forget_kept();

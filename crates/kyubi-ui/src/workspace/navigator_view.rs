@@ -1501,7 +1501,7 @@ impl Workspace {
                     .truncate()
                     .text_size(scaled(12.))
                     .text_color(if focused { t.text } else { t.text_muted })
-                    .when(self.layout.is_preview(panel), gpui::Styled::italic)
+                    .when(self.gives_way(panel), gpui::Styled::italic)
                     .child(crate::emoji::text(name)),
             )
             .into_any_element()

@@ -40,6 +40,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use kyubi_core::layout::{
     AcctRef, Axis, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Side,
+    SidePlace,
 };
 use kyubi_core::navigator::{Step, move_selection};
 use kyubi_core::person::{BlockAct, Cause, DeviceReads, Trust, Unsent, next_account};
@@ -520,17 +521,16 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        let kind = if right {
-            OpenKind::Beside(Axis::Horizontal, Side::After)
-        } else {
-            OpenKind::Target
-        };
         // An invitation's page may have the person followed with no view.
         let viewed = self.person.views.keys().any(|(_, shown)| *shown == whom);
-        if self
-            .edited(window, cx, |l| l.open(from, facts, kind))
-            .is_none()
-        {
+        let opened = if right {
+            let kind = OpenKind::Beside(Axis::Horizontal, Side::After);
+            self.edited(window, cx, |l| l.open(from, facts, kind))
+                .is_some()
+        } else {
+            self.open_beside(from, facts, SidePlace::Beside, window, cx)
+        };
+        if !opened {
             return;
         }
         match self.person.people.get(&whom) {
@@ -1260,7 +1260,7 @@ impl Workspace {
                 match outcome {
                     Ok(Ok(room)) if here => {
                         this.status = None;
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.show_room(account, room, window, cx);
                     }
                     Ok(Ok(_)) if create => {
                         this.status = Some("The direct chat was started".into());
