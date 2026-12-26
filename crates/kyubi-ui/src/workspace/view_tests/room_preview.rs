@@ -497,7 +497,7 @@ fn older_messages_wait_for_the_user(cx: &mut TestAppContext) {
     let number = found(&workspace, cx, opening(&inbox), INVITED);
     press(cx, "g g");
     press(cx, "k");
-    press(cx, "shift-o");
+    press(cx, "b");
     assert_eq!(said(&inbox), [format!("show {number}")]);
     let mut more = state(number, Says::Shown);
     more.older = true;
@@ -505,11 +505,11 @@ fn older_messages_wait_for_the_user(cx: &mut TestAppContext) {
     press(cx, "g g");
     press(cx, "k");
     assert_eq!(said(&inbox), Vec::<String>::new());
-    press(cx, "shift-o");
+    press(cx, "b");
     assert_eq!(said(&inbox), [format!("ask {number} {:?}", Act::Older)]);
     more.asking = Some(Request::Older);
     tell(&workspace, cx, more.clone());
-    press(cx, "shift-o");
+    press(cx, "b");
     press(cx, "r");
     assert_eq!(said(&inbox), Vec::<String>::new());
     more.asking = None;
@@ -654,7 +654,7 @@ fn a_preview_waits_for_the_user_after_a_new_connection(cx: &mut TestAppContext) 
     assert_eq!(rows, 2);
 
     press(cx, "a");
-    press(cx, "shift-o");
+    press(cx, "b");
     assert_eq!(said(&inbox), Vec::<String>::new());
 
     press(cx, "r");

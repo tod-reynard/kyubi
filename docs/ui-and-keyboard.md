@@ -2763,7 +2763,7 @@ reason, are refused there, while a plain decline works.
 | `alt-p` | the dialog that joins a room | preview the address's room | no |
 | `a`, `secondary-enter` | the preview | join, or accept the invitation, or go to the room where the account is in it by now (`preview::Join`) | yes |
 | `r`, `f5` | the preview | load the newest messages again (`preview::Reload`) | yes |
-| `shift-o` | the preview | load older messages (`preview::LoadOlder`) | yes |
+| `b` | the preview | load older messages (`preview::LoadOlder`) | yes |
 
 `enter` alone does not join. *Join* is offered where the room is public
 or lets members of its spaces in. Once the account is in the room, its

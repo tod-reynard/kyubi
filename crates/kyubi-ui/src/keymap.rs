@@ -966,7 +966,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("secondary-enter", preview::Join, SHOWN),
             bare("r", preview::Reload, SHOWN),
             all("f5", preview::Reload, SHOWN),
-            bare("shift-o", preview::LoadOlder, SHOWN),
+            bare("b", preview::LoadOlder, SHOWN),
         ]);
     }
     // The pinned-events list of a timeline panel, offered where the pins
