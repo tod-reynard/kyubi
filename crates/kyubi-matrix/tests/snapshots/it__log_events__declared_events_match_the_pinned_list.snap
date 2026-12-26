@@ -79,8 +79,8 @@ account.report_failed warn subject:string,error:string
 account.exposure_checked info devices:boolean,profile:boolean,bound:boolean
 account.time_zone_cleared info ok:boolean
 account.device_renamed info confirmed:boolean
-account.device_rename_failed warn error:string
 account.device_name_removal info outcome:string
+account.device_rename_failed warn error:string
 account.devices_listed info ok:boolean,devices:number
 account.deed info deed:string,stage:string
 account.rerouted info changed:boolean,written:boolean,started:boolean

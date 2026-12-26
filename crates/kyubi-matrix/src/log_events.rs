@@ -245,13 +245,13 @@ pub const ACCOUNT_REPORT_FAILED: &str = "account.report_failed";
 /// whether it was one the check flagged and the user sent anyway. The
 /// name is never logged.
 pub const ACCOUNT_DEVICE_RENAMED: &str = "account.device_renamed";
-/// A rename was refused or failed; `error` says why (`flagged` for a name
-/// the check flagged that the user has not confirmed).
-pub const ACCOUNT_DEVICE_RENAME_FAILED: &str = "account.device_rename_failed";
 /// The user asked to take a device's name away; `outcome` says what became
 /// of it (D545): `no_name`, `blank`, `had_no_name`, `was_blank`,
 /// `still_named`, `not_sent` or `unknown`.
 pub const ACCOUNT_DEVICE_NAME_REMOVAL: &str = "account.device_name_removal";
+/// A rename was refused or failed; `error` says why (`flagged` for a name
+/// the check flagged that the user has not confirmed).
+pub const ACCOUNT_DEVICE_RENAME_FAILED: &str = "account.device_rename_failed";
 /// The homeserver was asked what it has of the account, for the privacy
 /// dashboard; each field says whether that part was answered (D591).
 pub const ACCOUNT_EXPOSURE_CHECKED: &str = "account.exposure_checked";
@@ -958,14 +958,14 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("confirmed", "boolean")],
     },
     EventDecl {
-        name: ACCOUNT_DEVICE_RENAME_FAILED,
-        level: "warn",
-        fields: &[("error", "string")],
-    },
-    EventDecl {
         name: ACCOUNT_DEVICE_NAME_REMOVAL,
         level: "info",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_DEVICE_RENAME_FAILED,
+        level: "warn",
+        fields: &[("error", "string")],
     },
     EventDecl {
         name: ACCOUNT_DEVICES_LISTED,
