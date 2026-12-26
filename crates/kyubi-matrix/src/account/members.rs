@@ -24,7 +24,7 @@
 //! there, the members the store knows are sent ([`Rest::Coming`]). The SDK
 //! gives a request of its own a minute for the whole answer, which that of a
 //! very large room does not come in over a slow connection: of a room with
-//! more than [`MANY`] members this file asks itself, with [`WHOLE`] to
+//! more than `MANY` members this file asks itself, with `WHOLE` to
 //! answer in, and holds the answer beside the store (D972). `Refresh`, by the user
 //! or after this account acted on members, asks the server always. An open list follows
 //! the room: a member or power-levels event the account's sync delivers

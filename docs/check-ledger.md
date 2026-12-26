@@ -7520,3 +7520,15 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the struct is `Copy`; the pinned list and the test say
   what is meant.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, public docs link to private constants, rustdoc
+
+- **Check**: `check.yml`'s rustdoc, which runs only on CI and only once
+  clippy passes, so the run before did not reach it.
+- **Change under test**: asking for a very large room's members (D972).
+- **What failed**: `rustdoc::private-intra-doc-links`, for `MANY` and
+  `WHOLE` in the head of `account/members.rs`.
+- **Cause**: the module's docs are public and the constants are not.
+- **Bug**: none.
+- **Follow-up**: the names stand without links.
+- **Model**: Claude Opus 5.6 in Claude Code.
