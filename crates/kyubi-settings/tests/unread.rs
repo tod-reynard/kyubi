@@ -234,6 +234,29 @@ fn a_lost_layer_keeps_its_place() {
     assert!(report.stands_in());
 }
 
+/// Where the core names no safest value, the store says that a value was
+/// lost, for the setting alone, for a whole file and for nothing else.
+#[test]
+fn a_value_that_nothing_stands_in_for_is_lost() {
+    const APART: &str = "privacy.timing.apart";
+    let good = r#"{ "privacy.timing.apart": [["a", "b"]], "network.require_tor": 7 }"#;
+    let one = r#"{ "privacy.timing.apart": 7, "network.require_tor": true }"#;
+    for (text, lost) in [(good, false), (one, true), ("{", true), ("{}", false)] {
+        let dir = config("lost", &[("settings.jsonc", text)]);
+        let settings = load(&dir);
+        let stack = settings.stack(&account()).expect("a stack");
+        assert_eq!(stack.is_lost(APART), lost, "{text}");
+        assert!(!stack.is_lost(TOR), "{text}: a value stands in for it");
+    }
+    // A profile's file can't set it, so nothing of it is lost with that.
+    let files = [
+        ("settings.jsonc", good),
+        ("profiles/work/settings.jsonc", "{"),
+    ];
+    let settings = load(&config("lost_elsewhere", &files));
+    assert!(!settings.stack(&account()).expect("a stack").is_lost(APART));
+}
+
 /// One setting that cannot be read counts as the safest in its own layer,
 /// and the settings beside it keep their values.
 #[test]

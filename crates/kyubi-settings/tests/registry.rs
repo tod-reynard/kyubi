@@ -33,6 +33,8 @@ fn inventory_collects_every_first_setting() {
         "keymap.preset",
         "keyboard.hint_alphabet",
         "accounts.marker_tag",
+        "accounts.start_mode",
+        "accounts.idle_pause_minutes",
         "application.start_profile",
         "composer.confirm_send",
         "composer.send_key",
@@ -59,6 +61,9 @@ fn inventory_collects_every_first_setting() {
         "privacy.clipboard.mark_messages",
         "privacy.timing.startup_delay_max_secs",
         "privacy.timing.within_profile",
+        "privacy.timing.apart",
+        "privacy.timing.apart_min_minutes",
+        "privacy.timing.apart_max_minutes",
         "profile.label",
         "privacy.typing.send",
         "encryption.backup_download",
@@ -81,6 +86,9 @@ fn inventory_collects_every_first_setting() {
         "notifications.quiet_to",
         "notifications.quiet_days",
         "notifications.quiet_whole_days",
+        "notifications.badge",
+        "notifications.badge_profiles",
+        "notifications.flash",
     ] {
         assert!(keys.contains(&key), "{key} is not registered");
     }
@@ -135,6 +143,8 @@ fn defaults_are_the_documented_ones() {
         ("keymap.modal_scope", json!("everywhere")),
         ("keyboard.hint_alphabet", json!("asdfghjklqwertyuiop")),
         ("accounts.marker_tag", json!("")),
+        ("accounts.start_mode", json!("auto")),
+        ("accounts.idle_pause_minutes", json!(0)),
         ("application.start_profile", json!("last")),
         ("composer.confirm_send", json!("never")),
         ("composer.send_key", json!("enter")),
@@ -163,6 +173,9 @@ fn defaults_are_the_documented_ones() {
         ("privacy.clipboard.mark_messages", json!(false)),
         ("privacy.timing.startup_delay_max_secs", json!(30)),
         ("privacy.timing.within_profile", json!(false)),
+        ("privacy.timing.apart", json!([])),
+        ("privacy.timing.apart_min_minutes", json!(5)),
+        ("privacy.timing.apart_max_minutes", json!(30)),
         ("profile.label", json!("")),
         ("privacy.typing.send", json!(false)),
         ("encryption.backup_download", json!("once")),
@@ -200,6 +213,9 @@ fn defaults_are_the_documented_ones() {
             ]),
         ),
         ("notifications.quiet_whole_days", json!([])),
+        ("notifications.badge", json!("number")),
+        ("notifications.badge_profiles", json!("active")),
+        ("notifications.flash", json!("brief")),
     ];
     for (key, value) in expect {
         assert_eq!(defaults.get(key), Some(&value), "default of {key}");
@@ -226,8 +242,19 @@ fn documented_scopes_and_merge_kinds() {
         "application.start_profile",
         "network.tor.bridges",
         "network.tor.detect_environment",
+        "notifications.badge",
+        "notifications.badge_profiles",
+        "notifications.flash",
         "privacy.attachments.ffmpeg_path",
         "privacy.timing.startup_delay_max_secs",
+        "privacy.timing.apart",
+        "privacy.timing.apart_min_minutes",
+        "privacy.timing.apart_max_minutes",
+        "privacy.at_rest.key_storage",
+        "privacy.at_rest.auto_lock_minutes",
+        "privacy.at_rest.lock_on_screen_lock",
+        "privacy.at_rest.lock_on_sleep",
+        "privacy.logs.to_file",
     ];
     expected.sort_unstable();
     assert_eq!(application, expected);
@@ -281,6 +308,8 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(schema.get("type"), Some(&json!("string")));
     assert_eq!(schema.get("maxLength"), None, "no bound before Q261");
     assert_eq!(meta("accounts.marker_tag").max_scope, Scope::Account);
+    // D595: each account has a start mode of its own.
+    assert_eq!(meta("accounts.start_mode").max_scope, Scope::Account);
     assert_eq!(meta("encryption.backup_download").max_scope, Scope::Account);
     // accounts-and-crypto.md, MSC4153: account scope, tighten-only, the
     // values in their safety order.

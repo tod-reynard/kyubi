@@ -84,8 +84,8 @@ pub struct NotificationsSnap {
     pub withheld: u64,
     /// Whether "do not disturb" is on.
     pub do_not_disturb: bool,
-    /// The window title's highlight total (`badge_total`).
-    pub badge: u64,
+    /// The taskbar's icon, whose total is the window title's too.
+    pub icon: crate::taskbar::IconSnap,
     /// The latest notification the notifier decided to show, posted or
     /// withheld: its title and body as the core's `posted_text` gave them.
     pub latest: Option<(String, String)>,
@@ -587,8 +587,6 @@ pub enum ModelSnap {
         verified: Option<&'static str>,
         /// Their membership of the room.
         membership: Option<&'static str>,
-        /// Their role in the room.
-        role: Option<&'static str>,
         /// How far asking for the profile got: `no`, `running`, `answered`,
         /// `missing` or `failed`.
         profile: Option<&'static str>,
@@ -612,11 +610,18 @@ pub enum ModelSnap {
         devices_followed: bool,
         /// How far asking for the devices got.
         devices_asked: Option<&'static str>,
-        /// The rooms both are in.
+        /// The position of the account names of devices came through, where
+        /// the view's own has none.
+        names_through: Option<usize>,
+        /// The rooms the person shares with accounts of the profile.
         rooms: Vec<PersonRoomSnap>,
-        /// How far asking for those got.
+        /// The spaces.
+        spaces: Vec<PersonRoomSnap>,
+        /// How far the view's account got asking for those.
         rooms_asked: Option<&'static str>,
-        /// The selected room's key.
+        /// What the view says of asking for them, through all accounts.
+        rooms_note: Option<String>,
+        /// The selected room's or space's number.
         selected: Option<u64>,
         /// The question before a new direct chat.
         chat: Option<ChatAskSnap>,
@@ -1348,13 +1353,24 @@ pub struct PersonDeviceSnap {
     pub this: bool,
 }
 
-/// A room of a person view, which both are in.
+/// A room or a space of a person view, which the person and accounts of the
+/// profile are in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersonRoomSnap {
-    /// The room's interned key.
+    /// The window's number for it, which is no account's key.
     pub room: u64,
-    /// The room's display name.
+    /// Its display name.
     pub name: String,
+    /// The position of the account it opens as, from 1.
+    pub account: usize,
+    /// The positions of the accounts in it, from 1.
+    pub accounts: Vec<usize>,
+    /// The person's name in it, where that is another than the view's.
+    pub nick: Option<String>,
+    /// The person's role in it.
+    pub role: Option<&'static str>,
+    /// Their power level; none for a creator, or where it is not known.
+    pub power: Option<i64>,
 }
 
 /// A members view's question before a new direct chat. It names the

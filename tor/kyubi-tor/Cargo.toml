@@ -25,6 +25,7 @@ test-network = []
 [dependencies]
 arti-client.workspace = true
 futures.workspace = true
+kyubi-platform.workspace = true
 kyubi-socks.workspace = true
 rustls.workspace = true
 secrecy.workspace = true
