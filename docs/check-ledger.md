@@ -7052,13 +7052,14 @@ Backfilled on 2026-12-19 (issue 2).
 - **Change under test**: the theme editor (D889).
 - **What failed**: "border(s) painted over a fill that overhangs their
   element", after a move of the pointer and `theme_editor::PointAt`.
-- **Cause**: the frame around what the pointer is on is an overlay, and
-  did not carry `paint::overlay_mark`, which tells the check so. A mark
-  within a bordered element leaves its border out, so it lies beside it
-  now. The name on the frame, which can be wider, needed one too, and at
-  the window's right edge it was cut off.
+- **Cause**: the check takes a border around a thing for that thing's
+  own, which GPUI paints after what the thing holds. The frame lies over
+  a thing of the same bounds, also over the whole window, where
+  `paint::overlay_mark` does not help. The name on the frame can be
+  wider than it, and at the window's right edge it was cut off.
 - **Bug**: the name that is cut off, in this entry's own change before
   it landed.
-- **Follow-up**: both carry the mark, and the name stands in the corner
-  nearer the middle of the window.
+- **Follow-up**: the frame is four bars, the name carries the mark and
+  stands in the corner nearer the middle of the window, and the
+  pointing's own test asks for the paint order.
 - **Model**: Claude Opus 5.6 in Claude Code.
