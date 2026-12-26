@@ -16,8 +16,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kyubi_core::playing::clock::{
-    Clock, Piece, Played, Waiting, asks, due, goes_silent, is_done, jump, plays, sound_at, tenth,
-    time_of,
+    Clock, MOST_GAP, Piece, Played, Waiting, asks, due, goes_silent, is_done, is_short, jump,
+    picture_before, plays, sound_at, tenth, time_of,
 };
 
 use crate::client::{Bytes, Given, Jumped, Next, NotPlayed, Picture, Player, Players, Sound};
@@ -65,21 +65,27 @@ pub enum Part {
     Never,
 }
 
+/// How many moments of pictures are remembered, to step back to.
+const SEEN: usize = 256;
+
 /// Opens the way to the speakers for a [`Feed`], and keeps it open while it
 /// lives. `None` where there is none, and the file plays without sound.
 pub type Speakers = Box<dyn FnOnce(Feed) -> Option<Box<dyn std::any::Any + Send>> + Send>;
 
 /// What there is to show of a file now.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Shown {
-    /// The picture on screen.
-    pub picture: Option<Arc<Picture>>,
+    /// The picture to be on screen from now on, if it is another than when this
+    /// was last asked.
+    pub picture: Option<Picture>,
     /// Where the file is, in microseconds.
     pub position: u64,
     /// Whether it is meant to go on, though it may wait for its bytes.
     pub plays: bool,
     /// Whether it is over. To go on, it starts anew.
     pub done: bool,
+    /// Whether it lacks what is to be seen or heard next, and waits for it.
+    pub waits: bool,
     /// What is known of the file, once it is open.
     pub about: Option<About>,
     /// Why nothing more comes, if something went wrong.
@@ -90,10 +96,19 @@ struct State {
     clock: Clock,
     fit: Size,
     about: Option<About>,
-    on_screen: Option<Arc<Picture>>,
+    /// The moment of the picture on screen.
+    on_screen: Option<u64>,
+    /// That picture, until it is taken.
+    fresh: Option<Picture>,
     /// Whether `on_screen` is of the place the file is at.
     shown: bool,
     pictures: VecDeque<Picture>,
+    /// The moments of the last pictures on screen and of those skipped, the
+    /// latest last.
+    seen: VecDeque<u64>,
+    /// The picture from which a step back was made last, and how often in a
+    /// row that led nowhere.
+    stuck: (u64, u32),
     picture_bytes: u64,
     sounds: VecDeque<Heard>,
     /// How much of all sound waits, in moments of sound.
@@ -139,6 +154,34 @@ impl Heard {
 }
 
 impl State {
+    /// A file at its start that plays, of which nothing is known yet.
+    fn new(fit: Size) -> Self {
+        let mut clock = Clock::at_start();
+        clock.run(0);
+        Self {
+            clock,
+            fit,
+            about: None,
+            on_screen: None,
+            fresh: None,
+            shown: false,
+            pictures: VecDeque::new(),
+            seen: VecDeque::new(),
+            stuck: (0, 0),
+            picture_bytes: 0,
+            sounds: VecDeque::new(),
+            waiting_sound: 0,
+            given: 0,
+            card: false,
+            volume: 1.0,
+            over: false,
+            jump: None,
+            lost: false,
+            failed: None,
+            closed: false,
+        }
+    }
+
     fn waiting(&self) -> Waiting {
         Waiting {
             over: self.over,
@@ -155,11 +198,39 @@ impl State {
         self.card && self.about.is_some_and(|a| a.sound)
     }
 
+    /// Goes to the next picture, if it is there.
+    fn step(&mut self, now: u64) {
+        let Some(at) = self.pictures.front().map(|p| moment(p.at)) else {
+            return;
+        };
+        self.placed(at, now);
+        self.show(now);
+    }
+
+    /// Where the picture before the one on screen is.
+    fn step_back(&mut self, now: u64) -> u64 {
+        let at = self.on_screen.unwrap_or_else(|| self.clock.position(now));
+        while self.seen.back().is_some_and(|seen| *seen >= at) {
+            self.seen.pop_back();
+        }
+        self.stuck = match self.stuck {
+            (from, tries) if from == at => (at, tries.saturating_add(1)),
+            _ => (at, 0),
+        };
+        // A step to where no picture begins leads to the same one again, so
+        // the next goes twice as far.
+        let gap = self.pictures.front().map_or(0, |p| moment(p.at));
+        let gap = gap
+            .saturating_sub(at)
+            .max(u64::from(self.stuck.1 > 0) * 40_000);
+        let gap = gap.saturating_mul(1 << self.stuck.1.min(5)).min(MOST_GAP);
+        let after = at.saturating_add(gap);
+        picture_before(at, self.seen.back().copied(), Some(after))
+    }
+
     /// The moment of the last picture that waits.
     fn until(&self) -> u64 {
-        self.pictures
-            .back()
-            .map_or(0, |p| u64::try_from(p.at).unwrap_or(0))
+        self.pictures.back().map_or(0, |p| moment(p.at))
     }
 
     fn forget(&mut self) {
@@ -223,7 +294,12 @@ impl State {
         };
         for picture in self.pictures.drain(..=index) {
             self.picture_bytes -= picture.pixels.len() as u64;
-            self.on_screen = Some(Arc::new(picture));
+            if self.seen.len() == SEEN {
+                self.seen.pop_front();
+            }
+            self.seen.push_back(moment(picture.at));
+            self.on_screen = Some(moment(picture.at));
+            self.fresh = Some(picture);
         }
         self.shown = true;
     }
@@ -283,6 +359,11 @@ impl State {
     }
 }
 
+/// A picture's moment. A damaged file has some before its start.
+fn moment(at: i64) -> u64 {
+    u64::try_from(at).unwrap_or(0)
+}
+
 /// A count that fits a buffer in memory.
 fn index(count: u64) -> usize {
     usize::try_from(count).unwrap_or(usize::MAX)
@@ -329,7 +410,12 @@ impl Feed {
     pub fn fill(&self, out: &mut [f32], behind: Duration) {
         let behind = u64::try_from(behind.as_micros()).unwrap_or(u64::MAX);
         let now = self.0.now();
-        self.0.state().fill(out, behind, now);
+        let mut state = self.0.state();
+        state.fill(out, behind, now);
+        // Nobody may look, as at a window that is hidden, and pictures that
+        // pile up would leave no room for sound.
+        state.show(now);
+        drop(state);
         self.0.wake.notify_all();
     }
 
@@ -394,28 +480,8 @@ impl Playback {
         speakers: Speakers,
         changed: impl Fn() + Send + 'static,
     ) -> std::io::Result<Self> {
-        let mut clock = Clock::at_start();
-        clock.run(0);
         let shared = Arc::new(Shared {
-            state: Mutex::new(State {
-                clock,
-                fit,
-                about: None,
-                on_screen: None,
-                shown: false,
-                pictures: VecDeque::new(),
-                picture_bytes: 0,
-                sounds: VecDeque::new(),
-                waiting_sound: 0,
-                given: 0,
-                card: false,
-                volume: 1.0,
-                over: false,
-                jump: None,
-                lost: false,
-                failed: None,
-                closed: false,
-            }),
+            state: Mutex::new(State::new(fit)),
             wake: Condvar::new(),
             since: Instant::now(),
         });
@@ -427,6 +493,7 @@ impl Playback {
                     let mut state = shared.state();
                     state.failed = Some(failed);
                     if matches!(failed, NotPlayed::Altered | NotPlayed::TooLarge) {
+                        state.fresh = None;
                         state.forget();
                     }
                     state.over = true;
@@ -436,6 +503,45 @@ impl Playback {
         Ok(playback)
     }
 
+    /// A file without a process, of which everything is there: what is seen
+    /// of it is `pictures`, in the order of their moments. For tests of what
+    /// draws one.
+    #[cfg(feature = "scripted")]
+    #[must_use]
+    pub fn scripted(about: About, pictures: Vec<Picture>) -> Self {
+        let mut state = State::new(about.picture.unwrap_or(Size {
+            width: 2,
+            height: 2,
+        }));
+        state.about = Some(about);
+        for picture in pictures {
+            state.came(Next::Picture(picture), 0);
+        }
+        state.came(Next::End, 0);
+        Self(Arc::new(Shared {
+            state: Mutex::new(state),
+            wake: Condvar::new(),
+            since: Instant::now(),
+        }))
+    }
+
+    /// The same of one that ended with `why`.
+    #[cfg(feature = "scripted")]
+    #[must_use]
+    pub fn scripted_failure(why: NotPlayed) -> Self {
+        let mut state = State::new(Size {
+            width: 2,
+            height: 2,
+        });
+        state.failed = Some(why);
+        state.over = true;
+        Self(Arc::new(Shared {
+            state: Mutex::new(state),
+            wake: Condvar::new(),
+            since: Instant::now(),
+        }))
+    }
+
     /// What there is to show now.
     #[must_use]
     pub fn shown(&self) -> Shown {
@@ -443,10 +549,12 @@ impl Playback {
         let mut state = self.0.state();
         state.show(now);
         let shown = Shown {
-            picture: state.on_screen.clone(),
+            picture: state.fresh.take(),
             position: state.clock.position(now),
             plays: state.clock.runs(),
             done: is_done(&state.waiting()),
+            waits: state.failed.is_none()
+                && (state.about.is_none() || is_short(&state.waiting(), state.shown)),
             about: state.about,
             failed: state.failed,
         };
@@ -489,6 +597,26 @@ impl Playback {
         }
     }
 
+    /// Stops, and shows the next picture or the one before.
+    pub fn step(&self, forward: bool) {
+        let now = self.0.now();
+        let mut state = self.0.state();
+        if state.failed.is_some() {
+            return;
+        }
+        state.clock.pause(now);
+        if forward {
+            state.step(now);
+        } else {
+            let to = state.step_back(now);
+            state.forget();
+            state.placed(to, now);
+            state.jump = Some(to);
+        }
+        drop(state);
+        self.0.wake.notify_all();
+    }
+
     /// Jumps to a moment, in microseconds.
     pub fn jump_to(&self, to: u64) {
         let now = self.0.now();
@@ -496,6 +624,7 @@ impl Playback {
         if state.failed.is_some() {
             return;
         }
+        state.seen.clear();
         state.forget();
         state.placed(to, now);
         state.jump = Some(to);
@@ -644,34 +773,18 @@ mod tests {
     const SECOND: u64 = 1_000_000;
 
     fn state(card: bool) -> State {
-        let mut clock = Clock::at_start();
-        clock.run(0);
         let size = Size {
             width: 2,
             height: 2,
         };
         State {
-            clock,
-            fit: size,
             about: Some(About {
                 duration: None,
                 picture: Some(size),
                 sound: true,
             }),
-            on_screen: None,
-            shown: false,
-            pictures: VecDeque::new(),
-            picture_bytes: 0,
-            sounds: VecDeque::new(),
-            waiting_sound: 0,
-            given: 0,
             card,
-            volume: 1.0,
-            over: false,
-            jump: None,
-            lost: false,
-            failed: None,
-            closed: false,
+            ..State::new(size)
         }
     }
 
@@ -704,9 +817,7 @@ mod tests {
             state.fill(&mut out, 0, now);
             heard.push(out[0]);
             state.show(now);
-            if let Some(picture) = &state.on_screen
-                && seen.last().is_none_or(|(_, at)| *at != picture.at)
-            {
+            if let Some(picture) = state.fresh.take() {
                 seen.push((now, picture.at));
             }
             now += 10_000;
@@ -725,7 +836,7 @@ mod tests {
         state.came(sound(SECOND / 2, 500, 0.5), 0);
         state.came(Next::End, 0);
         let (heard, seen) = run(&mut state, 2 * SECOND);
-        // It is heard within 20 milliseconds of its moment (PL-19).
+        // It is heard within 20 milliseconds of its moment (VP-19).
         assert!(heard[..48].iter().all(|s| *s == 0.0));
         assert!(
             heard[50..98]
@@ -799,7 +910,7 @@ mod tests {
         assert_eq!(state.waiting_sound, 0);
         assert_eq!(state.clock.position(SECOND), 300_000);
         state.show(SECOND);
-        assert_eq!(state.on_screen.as_ref().map(|p| p.at), Some(300_000));
+        assert_eq!(state.on_screen, Some(300_000));
         assert!(asks(&state.waiting()));
     }
 
@@ -817,5 +928,29 @@ mod tests {
         state.clock.run(SECOND);
         state.fill(&mut out, 0, SECOND);
         assert_eq!(out[0].to_bits(), 0.5_f32.to_bits());
+    }
+
+    /// A step goes on by one picture and stands there, and one back leads to
+    /// where the picture before was, or as far back as the next is ahead.
+    #[test]
+    fn a_step_is_one_picture() {
+        let mut state = state(false);
+        for at in [0, 40_000, 90_000, 120_000, 160_000] {
+            state.came(picture(at), 0);
+        }
+        state.show(0);
+        state.clock.pause(0);
+        for at in [40_000, 90_000, 120_000] {
+            state.step(5);
+            assert_eq!(state.on_screen, Some(at));
+            assert_eq!(state.clock.position(SECOND), at);
+        }
+        assert_eq!(state.step_back(5), 90_000);
+        // Nothing is known of what was before.
+        state.seen.clear();
+        assert_eq!(state.step_back(5), 120_000 - 80_000);
+        assert_eq!(state.step_back(5), 0, "twice as far, as that led nowhere");
+        state.stuck = (0, 0);
+        assert_eq!(state.step_back(5), 120_000 - 40_000);
     }
 }

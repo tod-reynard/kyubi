@@ -13248,6 +13248,26 @@ user has to install, and are permissively licensed. Checked on
 2026-12-26 with PulseAudio 16.1 on Linux: a tone of 440 Hz was heard
 whole, without a gap.
 
+### D854. A video takes the keys that video players have, `space` among them (proposed)
+
+- **`space` alone plays and pauses a video in the media viewer**, in the
+  `kyubi` and the `standard` preset. D119 and D50 leave no `space`
+  sequence there, and `standard` has no key that types a character
+  outside a chord. This is one key, it leads nowhere, and no text can be
+  typed where it acts. Every video player has it, and a newcomer presses
+  it first ([D200](#decision-records)).
+- **With Vim's keys `space` leads their sequences** (D560) and does so
+  over a video too, so a video is played with `p`, which mpv has beside
+  `space`.
+- **The arrows jump and change the volume**, and the files beside a
+  video are at `shift` with an arrow. For an image those move it, which
+  a video that fills its window doesn't need.
+- **A video plays when it is opened, and not when it is stepped to.**
+  Playing fetches it whole, up to 512 MiB, and may be heard by others in
+  the room. Whoever steps through pictures asked for neither.
+
+Reason: a player with keys of its own would have to be learnt.
+
 ### D860. The easiest digits choose tabs, and each list has keys to step through it (accepted; the choices listed as proposed are proposed)
 
 The owner wrote on 2026-12-23 that in use they open tabs for what they

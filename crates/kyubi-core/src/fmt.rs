@@ -1629,10 +1629,18 @@ debug_variants!(crate::received::MessageFile {
     None,
     Image,
     Text,
+    Video,
+    Sound,
     Other
+});
+debug_variants!(crate::playing::claim::PlayClaim {
+    Nothing,
+    Video,
+    Sound
 });
 debug_variants!(crate::received::Opens {
     Viewer,
+    Play,
     Save,
     Link,
     Nothing
@@ -9789,7 +9797,7 @@ impl fmt::Debug for crate::decoding::Starts {
     }
 }
 
-// The playing process (PL-1 to PL-9): what it is asked for and what it sent,
+// The playing process (VP-1 to VP-9): what it is asked for and what it sent,
 // as sizes and counts. None names an account, a room or a file.
 impl fmt::Debug for crate::playing::Asked {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

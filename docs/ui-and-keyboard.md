@@ -3041,7 +3041,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `+` | open the [emoji picker](#the-emoji-picker) for a reaction (`timeline::PickReaction`) | yes |
 | `1` … `9`, not with Vim keys, where digits are a count | toggle the nth existing reaction | yes |
 | `y` / `shift-y` | copy the plain text, or the part of it that is selected (`timeline::CopyText`, D207) / copy a permalink | yes |
-| `o`; `enter` in the vim-like and standard presets | open what the message holds (`media::Open`, D301): an image or a text file in the [media viewer](#media-viewer), another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
+| `o`; `enter` in the vim-like and standard presets | open what the message holds (`media::Open`, D301): an image, a text file or a video in the [media viewer](#media-viewer), a sound where it is, another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
 | `s`, `secondary-s` | save the message's file, or give up fetching it (`media::Save`, D300; [Files in messages](#files-in-messages)); the `standard` preset has `secondary-s` alone. In a thread panel and an event panel too, as `o` is | yes |
 | `shift-v`; `v` too with Vim keys | open the event's text read-only, to select a part of it by key (`timeline::SelectText`, D207): there `y` or `enter` copies the part, or all of it, and closes it, and `escape` closes it. With Vim keys it opens in Normal mode, with every motion, object and yank (D563) | yes |
 | `ctrl-c` (`cmd-c`) | copy the text selected in the window, from anywhere, or the selected message where none is (`input::Copy`; in a field, the field's own selection first) | no |
@@ -5208,9 +5208,12 @@ timeline, a thread panel and an event panel.
   ([D570](architecture.md#decision-records)). They load as an image's
   preview does, by `privacy.media.autoload`, where the event names a
   size of at most 256 KiB. A click on the card, `o` and *Open file* in
-  the menu open it in the [media viewer](#media-viewer). An image shows
-  its preview, with *Save* among the message's buttons and in its menu.
-  The name and the size are the sender's words and decide nothing.
+  the menu open it in the [media viewer](#media-viewer). A video shows
+  the picture its sender sent along, with a sign to play it, its length,
+  its name and its size; without one it has a card. Both open it in the
+  viewer. [A sound plays where it is](#sounds-in-messages). An image
+  shows its preview, with *Save* among the message's buttons and in its
+  menu. The name and the size are the sender's words and decide nothing.
 - **Saving.** `media::Save` (`s`, `secondary-s`, the button, *Save file*
   in the menu and in the palette, and the same in the media viewer). The
   account's actor fetches the file whole and decrypts it. Then the
@@ -5232,6 +5235,22 @@ timeline, a thread panel and an event panel.
   the path. The snapshot's row says `rich.file` (`here`, `fetching`,
   `asking` or `writing`, automation protocol 40). The log has
   `account.file` with the outcome alone.
+
+#### Sounds in messages
+
+*Built 2026-12-26 ([D851](architecture.md#decision-records); `kyubi-ui`
+`workspace/sounds.rs`).* A sound or a voice message has a card with a
+button to play, a bar and the time. The button, `o`, and `enter` in the
+`standard` preset play it, pause it and go on (`media::Open`). A press
+on the bar jumps, and `shift-left` and `shift-right` go 5 seconds back
+and on (`media::JumpInSound`), from any message. One sound plays at a
+time in a window. It ends when its panel shows another room, and pauses
+when a video is opened. It is played by the process, and under the
+rules, that [a video](#videos-in-the-viewer) is, and fetched only when
+it is played.
+
+The snapshot's `rich.file` says `playing`, `paused`, `waiting` or `done`
+of it in place of `here`.
 
 Not built: opening a saved file with another program, a list of
 transfers with their progress, and saving the file of a message that
@@ -5332,18 +5351,20 @@ say.
 
 ### Media viewer
 
-*Built for images (2026-12-22, [D301](architecture.md#decision-records))
-and for text files (2026-12-23,
+*Built for images (2026-12-22,
+[D301](architecture.md#decision-records)), for text files (2026-12-23,
 [D570, D571](architecture.md#decision-records);
-[Text files](#text-files-in-the-viewer)).* `media::Open` on a message
-with an image, by a click on its preview, `o`, or `enter` in the
-`standard` preset, covers the window with the image. It is an overlay:
-no tab opens, nothing under it moves, and the focus goes back to the
-panel it came from.
+[Text files](#text-files-in-the-viewer)) and for videos (2026-12-26,
+[D851](architecture.md#decision-records);
+[Videos](#videos-in-the-viewer)).* `media::Open` on a message with an
+image, by a click on its preview, `o`, or `enter` in the `standard`
+preset, covers the window with the image. It is an overlay: no tab
+opens, nothing under it moves, and the focus goes back to the panel it
+came from.
 
 | Keys (context `MediaViewer`) | Action |
 |---|---|
-| `left` / `right`, and `h` / `l` in the vim-like preset | the image or text file before / after it among those the panel has loaded; at either end it stays |
+| `left` / `right`, and `h` / `l` in the vim-like preset | the image, text file or video before / after it among those the panel has loaded; at either end it stays |
 | `enter` (`kyubi`), `r` (vim-like) | reply to its message (`timeline::Reply`) |
 | `r` | pick a reaction to it (`timeline::PickReaction`) |
 | `l` / `h` / `d` (`kyubi`, not with Vim keys) | react with a thumb up / a heart / a thumb down, or take that back (`timeline::React`) |
@@ -5443,8 +5464,48 @@ The other keys are the viewer's, but those of the zoom.
 Not built: a search in the file, text in other encodings than UTF-8 and
 UTF-16, and selecting by key.
 
-Not built for the viewer as a whole: videos, sounds and animations, a
-room's media apart from its messages, and a strip of thumbnails.
+#### Videos in the viewer
+
+*Built 2026-12-26 ([D851 to D854](architecture.md#decision-records);
+`kyubi-ui` `workspace/player_page.rs`).* A video that is opened plays at
+once, while it is still being fetched. One that is only stepped to waits
+with its picture and a sign to play it, and nothing of it is fetched.
+Under it stand a button to play or pause, the time, a bar that shows
+where it is and how much is here, how many megabytes are here while it
+loads, and the volume.
+
+| Keys (a video in the viewer) | Action |
+|---|---|
+| `space`, but with Vim keys; `p`, but in the `standard` preset; `enter` in the `standard` preset | play or pause (`media_viewer::TogglePlay`) |
+| `left` / `right`, `h` / `l` with Vim keys | 5 seconds back / on |
+| `shift` with those | the file before / after it |
+| `up` / `down`, `k` / `j` | louder / quieter, by a tenth |
+| `m`, `alt-m` in the `standard` preset | sound off or on |
+| `,` / `.`, `secondary-left` / `secondary-right` in the `standard` preset | stop, and show the picture before / after |
+| `0` to `9`, `home` | jump to that tenth; the start |
+| `backspace` | back to where it was before a jump that still loads (`media_viewer::ReturnFromJump`) |
+
+The other keys are the viewer's. What the file gives away is at
+`secondary-i`. By mouse, a click on the picture pauses, the bar and the
+volume are pressed or dragged, and a click beside the picture closes the
+viewer.
+
+- **A jump ahead** of what is here waits, says so after 0.3 seconds, and
+  offers the way back. Many servers send a file from its start only.
+- **What it says instead of a video:** that what arrived is not what was
+  sent, that Kyubi can't play it, that it is over 512 MiB, that the
+  settings hold it back, or that fetching it failed. *Save* is in reach,
+  and refuses an altered file.
+- **The volume** is kept until kyubi quits, for every file.
+- **Without pixels.** The bars are sliders (`kyubi.media_viewer.time`,
+  `.volume`) that read out the time and the volume. The snapshot's
+  viewer says `ready`, `playing`, `paused`, `waiting` or `done`, with
+  `position_ms`, `length_ms`, `volume` and `muted` (automation protocol
+  73).
+
+Not built for the viewer as a whole: animations, subtitles, a choice of
+the sound track, playing faster, a room's media apart from its messages,
+and a strip of thumbnails.
 
 ### Keyboard selection and focusable rows
 

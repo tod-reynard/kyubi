@@ -2117,7 +2117,7 @@ impl Workspace {
     ) -> AnyElement {
         let text = self.render_rich("timeline", (p, ix), place, row, text, cx);
         let text = self.toned(row, text);
-        let body = self.with_media(p, place, row, true, text);
+        let body = self.with_media(p, place, row, true, text, cx);
         self.with_file_facts(p, place, row, body)
     }
 
@@ -2138,7 +2138,7 @@ impl Workspace {
     ) -> AnyElement {
         let text = self.render_rich(view, (p, ix), place, row, text, cx);
         let text = self.toned(row, text);
-        let body = self.with_media(p, place, row, false, text);
+        let body = self.with_media(p, place, row, false, text, cx);
         self.with_file_facts(p, place, row, body)
     }
 

@@ -1962,6 +1962,7 @@ mod previews;
 
 /// Saving a message's file, and the media viewer (D300, D301).
 mod media;
+mod player;
 /// Text files on their cards and in the media viewer (D570, D571).
 pub(super) mod text_files;
 

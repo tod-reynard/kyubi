@@ -121,7 +121,8 @@ each state.
   `,` and `.` for one picture back and forward, digits for tenths of the
   video. By mouse: a click pauses, and a bar jumps.
 - **Sounds and voice messages** use the same process and a bar in the
-  row.
+  row. The mockup's waveform is not built: only some programs send one,
+  and to compute it the file would have to be fetched.
 
 ## What is decided in the core
 

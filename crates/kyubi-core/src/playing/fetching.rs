@@ -5,7 +5,7 @@
 //!
 //! Part of component 168 of
 //! [verification.md](../../../../docs/verification.md), "The playing process",
-//! properties PL-20 to PL-22. The shell asks:
+//! properties VP-20 to VP-22. The shell asks:
 //!
 //! - [`judged`] what an answer's HTTP status means.
 //! - [`Tries::after`] each time an answer failed, for what to do then. A file
@@ -47,8 +47,8 @@ pub enum Trouble {
 /// What the HTTP status of an answer means for the file: `None` that it is the
 /// file. `wait_ms` is how long a server that is asked too often says to wait.
 ///
-/// - PL-20: a server's own errors and time-outs pass, and a refusal doesn't.
-/// - PL-22: no precondition, never panics.
+/// - VP-20: a server's own errors and time-outs pass, and a refusal doesn't.
+/// - VP-22: no precondition, never panics.
 pub fn judged(status: u16, wait_ms: Option<u64>) -> (r: Option<Trouble>)
     ensures
         r is None <==> status == 200,
@@ -95,7 +95,7 @@ pub struct Tries {
     refreshed: bool,
 }
 
-/// PL-20. How long to wait after so many answers in a row that gave nothing
+/// VP-20. How long to wait after so many answers in a row that gave nothing
 /// new: a second, and twice as long each time.
 pub open spec fn spec_wait_ms(failed: int) -> int {
     if failed <= 1 {
@@ -131,7 +131,7 @@ impl Tries {
         self.failed <= self.all <= MOST_TRIES
     }
 
-    /// PL-20. Whether nothing is asked any more after this.
+    /// VP-20. Whether nothing is asked any more after this.
     pub open spec fn spec_ends(self, trouble: Trouble, gained: bool) -> bool {
         ||| trouble == Trouble::Refused
         ||| trouble == Trouble::Token && self.refreshed()
@@ -152,11 +152,11 @@ impl Tries {
     /// Decides what follows an answer that failed. `gained` says whether it
     /// gave anything that no answer before it had.
     ///
-    /// - PL-20: at most ten answers, and at most five in a row that give
+    /// - VP-20: at most ten answers, and at most five in a row that give
     ///   nothing new; none after a server refused the file, or a second new
     ///   token. Between two there is a pause, which grows while nothing comes,
     ///   and which a server can make longer, up to a minute.
-    /// - PL-22: no precondition, never panics, never overflows.
+    /// - VP-22: no precondition, never panics, never overflows.
     pub fn after(&mut self, trouble: Trouble, gained: bool) -> (r: Then)
         ensures
             r == Then::GiveUp <==> old(self).spec_ends(trouble, gained),
@@ -249,8 +249,8 @@ pub struct Counter {
 /// (AES-CTR), which numbers its blocks of 16 bytes one after the other and
 /// goes on from zero after the largest number.
 ///
-/// - PL-21: exactly there.
-/// - PL-22: no precondition, never panics, never overflows.
+/// - VP-21: exactly there.
+/// - VP-22: no precondition, never panics, never overflows.
 pub fn counter_at(first: u128, at: u64) -> (r: Counter)
     ensures
         r.skip < 16,
@@ -268,8 +268,8 @@ pub fn counter_at(first: u128, at: u64) -> (r: Counter)
     Counter { block, skip: (at % 16) as usize }
 }
 
-/// PL-21. Places in values.
-pub proof fn lemma_pl21_places_in_values(zero: Counter, next: Counter, far: Counter)
+/// VP-21. Places in values.
+pub proof fn lemma_vp21_places_in_values(zero: Counter, next: Counter, far: Counter)
     requires
         call_ensures(counter_at, (7, 15), zero),
         call_ensures(counter_at, (7, 16), next),
@@ -281,9 +281,9 @@ pub proof fn lemma_pl21_places_in_values(zero: Counter, next: Counter, far: Coun
 {
 }
 
-/// PL-20. A server that never answers is asked five times within 15 seconds of
+/// VP-20. A server that never answers is asked five times within 15 seconds of
 /// waiting, and one that breaks off after something new each time, ten times.
-pub proof fn lemma_pl20_waits_in_values()
+pub proof fn lemma_vp20_waits_in_values()
     ensures
         spec_wait_ms(1) + spec_wait_ms(2) + spec_wait_ms(3) + spec_wait_ms(4) == 15_000,
         9 * spec_wait_ms(1) == 9_000,

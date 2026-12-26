@@ -192,6 +192,26 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::BlockingSleep,
     ),
     (
+        "crates/kyubi-player/src/bin/hostile.rs",
+        "crate",
+        Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-player/tests/it/playback.rs",
+        "sleep",
+        Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-sound/examples/tone.rs",
+        "main",
+        Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-sound/src/pulse.rs",
+        "open",
+        Class::BlockingSleep,
+    ),
+    (
         "crates/kyubi-matrix/src/account/streams.rs",
         "asked",
         Class::StreamedFile,

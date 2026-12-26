@@ -64025,7 +64025,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [168. The playing process](verification.md#168-the-playing-process),
-  PL-1 to PL-8, in the new module `kyubi-core::playing`, for
+  VP-1 to VP-8, in the new module `kyubi-core::playing`, for
   [D841 and D851](architecture.md#decision-records), and
   `DecodePermit::lemma_fit` in `kyubi-core::decoding`, which gives
   another module what DC-1 says of a permit. The commit that added this
@@ -64082,7 +64082,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [168. The playing process](verification.md#168-the-playing-process),
-  PL-1 to PL-9, in `kyubi-core::playing`. PL-9 and the functions
+  VP-1 to VP-9, in `kyubi-core::playing`. VP-9 and the functions
   `side_to_ask`, `given`, `gone` and `is_over` are new. Proved: all.
 
 - **Kind**: core (`kyubi-core`).
@@ -64134,7 +64134,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   pixels at least, and `side_to_ask`. (2) Wrong: `share` told a caller
   that asked for no bytes that the file ends: accepted, it waits. (3)
   Weak: the plan has the core say when a silent process is ended, and
-  the shell did: accepted, PL-9 and `Patience`. (4) Weak: a question
+  the shell did: accepted, VP-9 and `Patience`. (4) Weak: a question
   could be called off while the process works, against the reading that
   it waits: accepted, the talk knows whose turn it is. (5) Weak: the
   shell could not see that a talk is over, and did not end a process
@@ -64157,7 +64157,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [168. The playing process](verification.md#168-the-playing-process),
-  PL-10 to PL-18, in the new submodules `arriving` and `clock` of
+  VP-10 to VP-18, in the new submodules `arriving` and `clock` of
   `kyubi-core::playing`, for [D851](architecture.md#decision-records)
   and rule 4 of
   [received media](privacy-and-security.md#received-media). The commit
@@ -64198,7 +64198,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [168. The playing process](verification.md#168-the-playing-process),
-  PL-10 to PL-19, in `kyubi-core::playing::arriving` and
+  VP-10 to VP-19, in `kyubi-core::playing::arriving` and
   `kyubi-core::playing::clock`.
 
 - **Kind**: core (`kyubi-core`).
@@ -64212,18 +64212,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   8\.
 
 - **What the audit found**, in the clock, none of it in what a hostile
-  file may reach (PL-10 to PL-13 held against its attempts):
+  file may reach (VP-10 to VP-13 held against its attempts):
 
-  - Nothing told PL-17 that the file had ended, so that a file whose
+  - Nothing told VP-17 that the file had ended, so that a file whose
     sound ends before its pictures would have stood at its last sound
     for ever. `Waiting` has `over` now, and three functions in place of
     one with three answers.
   - Sound that comes later in the file than its moment took the clock
     back, and sound that begins late, or has a gap, let the pictures
-    before it be skipped. Both are PL-19 now, which decides what the
+    before it be skipped. Both are VP-19 now, which decides what the
     card gets.
   - A file whose rest didn't come never told the player that it ends,
-    which would have waited for more. PL-12 says so now.
+    which would have waited for more. VP-12 says so now.
   - `Arriving` could be copied, and a copy would have gone on giving
     bytes after the file was found altered. It can't be any more, which
     a doctest holds.
@@ -64259,7 +64259,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [168. The playing process](verification.md#168-the-playing-process),
-  PL-20 to PL-22, in the new submodule `kyubi-core::playing::fetching`.
+  VP-20 to VP-22, in the new submodule `kyubi-core::playing::fetching`.
   Its audit follows with the rest of the player.
 
 - **Kind**: core (`kyubi-core`).
@@ -64290,3 +64290,38 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Left unverified**: what section 168 lists under *Not proved*, and
   that a server's answer means what its status says.
+
+### 2026-12-26, component 168, what plays, steps back and where a video stands (VP-23 to VP-27, RF-7)
+
+- **What**: which plain files claim to be videos or sounds, what opening
+  one does, one picture back, when a file is said to load, the size a
+  video is drawn at, and the moment that a press on its bar means. The
+  same session wrote specification, bodies and proofs beside the shell
+  that calls them.
+
+- **Outcome**: verified. Its audit follows with the rest of the player.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, at a reasoning-effort setting
+  of 8.
+
+- **Effort**: `playing::claim`, `playing::clock`, `received` and
+  `text_file::claim` together 137 verified, 0 errors; `playing::view` 9
+  verified, 0 errors, run again after a precondition was made weaker.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: none tried yet; they follow the audit.
+
+- **Second check**: `crates/kyubi-ui/tests/core/playing.rs`, written
+  from the documentation's tables, and the player's view tests.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.

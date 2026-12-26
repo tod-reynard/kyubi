@@ -73,6 +73,22 @@ impl std::fmt::Debug for Streamed {
 }
 
 impl Streamed {
+    /// A file of which all bytes are here, for tests of what plays it.
+    #[must_use]
+    pub fn whole(bytes: Vec<u8>) -> Self {
+        Self {
+            arrived: Arc::new(Arrived::stored(bytes)),
+            _held: oneshot::channel().0,
+        }
+    }
+
+    /// What says how many of its bytes are here, also once this is given away.
+    /// It keeps no fetch alive.
+    pub fn counter(&self) -> impl Fn() -> u64 + 'static {
+        let arrived = Arc::clone(&self.arrived);
+        move || arrived.state().bytes.len() as u64
+    }
+
     /// How many of its bytes are here.
     #[must_use]
     pub fn here(&self) -> u64 {
@@ -460,6 +476,10 @@ async fn again(
 
 /// Asks the homeserver for the whole file of `uri`, by the request the SDK
 /// sends, and gives the answer once it begins.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the account's own client, which kyubi-net made, for the one request whose answer is read in pieces"
+)]
 async fn asked(client: &Client, uri: &MxcUri) -> Result<reqwest::Response, Trouble> {
     let versions = client
         .supported_versions()
@@ -478,10 +498,6 @@ async fn asked(client: &Client, uri: &MxcUri) -> Result<reqwest::Response, Troub
         )
         .map_err(|_error| Trouble::Refused)?;
     let request = reqwest::Request::try_from(request).map_err(|_error| Trouble::Refused)?;
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the account's own client, which kyubi-net made, for the one request whose answer is read in pieces"
-    )]
     let answer = client.http_client().raw().execute(request);
     let answer = tokio::time::timeout(FIRST_TIMEOUT, answer)
         .await

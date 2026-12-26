@@ -6,7 +6,7 @@
 //!
 //! Part of component 168 of
 //! [verification.md](../../../../docs/verification.md), "The playing process",
-//! properties PL-10 to PL-14, for rule 4 of
+//! properties VP-10 to VP-14, for rule 4 of
 //! [privacy-and-security.md, Received media](../../../../docs/privacy-and-security.md#received-media).
 //! The shell fetches the file from its first byte on, keeps what arrives in
 //! memory as it came, and asks:
@@ -117,7 +117,7 @@ impl Arriving {
         self.passed <= self.here <= MOST_FILE_BYTES
     }
 
-    /// PL-10 to PL-13. What the news does to a file.
+    /// VP-10 to VP-13. What the news does to a file.
     pub closed spec fn spec_after(self, news: News) -> Arriving {
         if self.loading != Loading::Coming {
             self
@@ -163,8 +163,8 @@ impl Arriving {
     /// A file of which nothing is here yet. `declared` is the size its event
     /// gives, which may be wrong.
     ///
-    /// - PL-13: one that is said to be too large is not fetched at all.
-    /// - PL-14: no precondition, never panics.
+    /// - VP-13: one that is said to be too large is not fetched at all.
+    /// - VP-14: no precondition, never panics.
     pub fn new(encrypted: bool, declared: Option<u64>) -> (r: Arriving)
         ensures
             r.encrypted() == encrypted,
@@ -186,18 +186,18 @@ impl Arriving {
     /// A piece of `len` bytes arrived: says which of them to put behind what
     /// is here.
     ///
-    /// - PL-10: exactly those that no answer gave before, so that the bytes
+    /// - VP-10: exactly those that no answer gave before, so that the bytes
     ///   here are the first of the file, each once, whatever broke off.
-    /// - PL-13: no more than a process may get; the piece that would make it
+    /// - VP-13: no more than a process may get; the piece that would make it
     ///   more is left out and ends the fetch.
-    /// - PL-14: no precondition, never panics, never overflows.
+    /// - VP-14: no precondition, never panics, never overflows.
     pub fn came(&mut self, len: usize) -> (r: Taken)
         ensures
             *final(self) == old(self).spec_after(News::Came(len)),
             r.skip + r.take == len,
             final(self).here() == old(self).here() + r.take,
             old(self).loading() != Loading::Coming ==> r.take == 0,
-            // PL-10. Where an answer goes on past what is here, only what is
+            // VP-10. Where an answer goes on past what is here, only what is
             // past it is taken.
             r.take > 0 ==> {
                 &&& old(self).passed() + r.skip == old(self).here()
@@ -234,8 +234,8 @@ impl Arriving {
 
     /// The connection broke off, and the file is asked for again.
     ///
-    /// - PL-10: the next piece is the first of the file.
-    /// - PL-14: no precondition, never panics.
+    /// - VP-10: the next piece is the first of the file.
+    /// - VP-14: no precondition, never panics.
     pub fn broke(&mut self)
         ensures
             *final(self) == old(self).spec_after(News::Broke),
@@ -254,8 +254,8 @@ impl Arriving {
     /// The rest will not come: it was not to be had, however often it was
     /// asked for.
     ///
-    /// - PL-12: what is here still plays.
-    /// - PL-14: no precondition, never panics.
+    /// - VP-12: what is here still plays.
+    /// - VP-14: no precondition, never panics.
     pub fn lost(&mut self)
         ensures
             *final(self) == old(self).spec_after(News::Lost),
@@ -278,10 +278,10 @@ impl Arriving {
     /// whether all that is here has the hash that the event gives; of a file
     /// without one it is not looked at.
     ///
-    /// - PL-11: the file is whole exactly if this answer gave all that is
+    /// - VP-11: the file is whole exactly if this answer gave all that is
     ///   here and nothing speaks against its hash. An answer that ends before
     ///   what another gave is not believed.
-    /// - PL-14: no precondition, never panics.
+    /// - VP-14: no precondition, never panics.
     pub fn ended(&mut self, same: bool)
         ensures
             *final(self) == old(self).spec_after(News::Ended(same)),
@@ -313,7 +313,7 @@ impl Arriving {
         }
     }
 
-    /// PL-12. What the process may have.
+    /// VP-12. What the process may have.
     pub closed spec fn spec_share(self, at: u64, most: u32) -> Option<Share> {
         match self.loading {
             Loading::Coming => Some(spec_share(self.here, false, at, most)),
@@ -327,12 +327,12 @@ impl Arriving {
     /// have `most`. `None` is never: nothing of the file is given any more, and
     /// the talk with it ends.
     ///
-    /// - PL-6: only bytes that are here, from where it asked.
-    /// - PL-12: none at all of a file that was altered or is too large. Before
+    /// - VP-6: only bytes that are here, from where it asked.
+    /// - VP-12: none at all of a file that was altered or is too large. Before
     ///   the hash was compared it gets what is here. It is told of the end once
     ///   the file is whole, or once no more of it comes, so that it gives what
     ///   it holds back.
-    /// - PL-14: no precondition, never panics, never overflows.
+    /// - VP-14: no precondition, never panics, never overflows.
     pub fn share(&self, at: u64, most: u32) -> (r: Option<Share>)
         ensures
             r == self.spec_share(at, most),
@@ -364,10 +364,10 @@ impl Arriving {
 
     /// What is known of the file when something is to be done with it.
     ///
-    /// - PL-11: it counts as whole and as compared only once it is, and as
+    /// - VP-11: it counts as whole and as compared only once it is, and as
     ///   altered for ever once it was found so. It is never one that is still
     ///   being sent.
-    /// - PL-14: no precondition, never panics.
+    /// - VP-14: no precondition, never panics.
     pub fn facts(&self, acct: AcctId, file: u64) -> (r: ReceivedFacts)
         ensures
             r.acct == acct,
@@ -393,9 +393,9 @@ impl Arriving {
     }
 }
 
-/// PL-11. Once a file is whole, lost, too large or altered, no news changes
+/// VP-11. Once a file is whole, lost, too large or altered, no news changes
 /// anything about it.
-pub proof fn lemma_pl11_what_ended_stays(file: Arriving, news: Seq<News>)
+pub proof fn lemma_vp11_what_ended_stays(file: Arriving, news: Seq<News>)
     requires
         file.loading() != Loading::Coming,
     ensures
@@ -403,12 +403,12 @@ pub proof fn lemma_pl11_what_ended_stays(file: Arriving, news: Seq<News>)
     decreases news.len(),
 {
     if news.len() > 0 {
-        lemma_pl11_what_ended_stays(file, news.drop_last());
+        lemma_vp11_what_ended_stays(file, news.drop_last());
     }
 }
 
-/// PL-10. News never takes a byte away that is here.
-pub proof fn lemma_pl10_what_is_here_stays(file: Arriving, news: Seq<News>)
+/// VP-10. News never takes a byte away that is here.
+pub proof fn lemma_vp10_what_is_here_stays(file: Arriving, news: Seq<News>)
     requires
         file.fits(),
     ensures
@@ -417,15 +417,15 @@ pub proof fn lemma_pl10_what_is_here_stays(file: Arriving, news: Seq<News>)
     decreases news.len(),
 {
     if news.len() > 0 {
-        lemma_pl10_what_is_here_stays(file, news.drop_last());
+        lemma_vp10_what_is_here_stays(file, news.drop_last());
     }
 }
 
-/// PL-10 to PL-13 in values. A file of 100 bytes with a hash: 40 arrive, the
+/// VP-10 to VP-13 in values. A file of 100 bytes with a hash: 40 arrive, the
 /// connection breaks, and the second answer brings 30 and 70. It is whole if
 /// the hash is right, altered if not, and lost if the second answer ends after
 /// 30. A file of 512 MiB is whole, and one byte more is too large.
-pub proof fn lemma_pl10_a_fetch_in_values(file: Arriving, large: Arriving)
+pub proof fn lemma_vp10_a_fetch_in_values(file: Arriving, large: Arriving)
     requires
         file.encrypted() && file.here() == 0 && file.passed() == 0 && file.loading()
             == Loading::Coming,

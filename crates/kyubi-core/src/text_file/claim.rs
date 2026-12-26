@@ -258,7 +258,7 @@ pub closed spec fn spec_text_claim(name: Seq<char>, declared: Seq<char>) -> Text
 }
 
 /// The characters of a text.
-fn characters(text: &str) -> (characters: Vec<char>)
+pub(crate) fn characters(text: &str) -> (characters: Vec<char>)
     ensures
         characters@ == text@,
 {
@@ -286,7 +286,7 @@ fn small(c: char) -> (r: char)
 
 /// The characters from `from` up to `to`, each ASCII capital as its small
 /// letter.
-fn folded(text: &[char], from: usize, to: usize) -> (folded: String)
+pub(crate) fn folded(text: &[char], from: usize, to: usize) -> (folded: String)
     requires
         from <= to <= text@.len(),
     ensures
@@ -307,7 +307,7 @@ fn folded(text: &[char], from: usize, to: usize) -> (folded: String)
 }
 
 /// The place of the last full stop of a name, if it has one.
-fn last_dot(name: &[char]) -> (at: Option<usize>)
+pub(crate) fn last_dot(name: &[char]) -> (at: Option<usize>)
     ensures
         at is Some <==> spec_last_dot(name@) is Some,
         at matches Some(at) ==> spec_last_dot(name@) == Some(at as int) && at < name.len(),

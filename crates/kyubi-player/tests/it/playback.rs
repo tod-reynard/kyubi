@@ -172,7 +172,11 @@ fn blue(picture: &Picture) -> bool {
 }
 
 fn is_blue(shown: &Shown) -> bool {
-    shown.picture.as_deref().is_some_and(blue)
+    shown.picture.as_ref().is_some_and(blue)
+}
+
+fn is_red(shown: &Shown) -> bool {
+    shown.picture.as_ref().is_some_and(|picture| !blue(picture))
 }
 
 #[test]
@@ -194,7 +198,7 @@ fn a_video_plays_in_time_with_its_sound() {
     // It starts anew.
     playback.play(true);
     until(&playback, "the start again", |s| {
-        !is_blue(s) && s.position > 0
+        is_red(s) && s.position < 1_000_000
     });
 }
 
@@ -208,10 +212,33 @@ fn a_jump_shows_the_place_at_once_also_while_it_stands() {
     assert!((1_500_000..=1_700_000).contains(&there.position));
     assert!(!there.plays);
     playback.jump(-10_000_000);
-    let back = until(&playback, "the start", |s| !is_blue(s));
+    let back = until(&playback, "the start", is_red);
     assert_eq!(back.position, 0);
     playback.tenth(7);
     until(&playback, "seven tenths", is_blue);
+}
+
+/// One picture on, and one back, from a place it jumped to, of a file with ten
+/// a second.
+#[test]
+fn a_step_leads_to_the_next_picture_and_to_the_one_before() {
+    let playback = start(Arrives::all("vp9.webm"), none());
+    until(&playback, "the first", |s| s.picture.is_some());
+    playback.play(false);
+    playback.jump_to(1_000_000);
+    let there = until(&playback, "the middle", |s| s.picture.is_some());
+    let there = there.picture.map_or(0, |p| p.at);
+    until(&playback, "the ones after", |s| !s.waits);
+    playback.step(true);
+    let next = until(&playback, "the next", |s| s.picture.is_some());
+    let next = next.picture.map_or(0, |p| p.at);
+    assert!(
+        (there + 1..there + 110_000).contains(&next),
+        "{there} {next}"
+    );
+    playback.step(false);
+    let back = until(&playback, "the one before", |s| s.picture.is_some());
+    assert!(back.picture.is_some_and(|p| p.at < next) && !back.plays);
 }
 
 /// A file of which half is there plays that half, stands, and goes on when the
@@ -228,7 +255,8 @@ fn a_file_plays_while_it_loads() {
     file.came(file.file.len() - half);
     file.tell(|state| state.ended(true));
     let end = until(&playback, "the end", |s| s.done);
-    assert!(end.failed.is_none() && is_blue(&end));
+    assert!(end.failed.is_none());
+    assert!((1_800_000..=2_200_000).contains(&end.position), "{end:?}");
 }
 
 /// A file that turns out to be altered stops: the process gets nothing more.

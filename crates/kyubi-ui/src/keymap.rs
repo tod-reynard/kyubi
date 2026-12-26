@@ -85,6 +85,9 @@ enum Rows {
     /// The `kyubi` preset, unless Vim's keys are laid over it, one of which
     /// the row would do something else with or keep waiting.
     Yields,
+    /// Every preset, unless Vim's keys are laid over it: `space` alone, which
+    /// leads their sequences.
+    Unled,
     /// The `standard` preset: D50's chords.
     Standard,
     /// Vim's keys outside text, the `space` sequences among them, which
@@ -105,6 +108,7 @@ impl Rows {
             Self::Windows => !kyubi || vim,
             Self::Kyubi => kyubi,
             Self::Yields => kyubi && !vim,
+            Self::Unled => !vim,
             Self::Standard => !kyubi,
             Self::Vim => vim,
             Self::Modes => keys.modes(),
@@ -261,6 +265,9 @@ const VIEWER: &str = "MediaViewer && !Input && !link_asking";
 
 /// The same while it shows a text file, whose rows are bound after the others.
 const VIEWED_TEXT: &str = "MediaViewer && text_file && !Input && !link_asking";
+
+/// The same while it shows a video.
+const VIEWED_VIDEO: &str = "MediaViewer && video && !Input && !link_asking";
 
 /// The same in an event panel.
 const EVENT_ROW: &str = "EventPanel && !Input && !link_asking";
@@ -1903,7 +1910,41 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         standard("secondary-shift-c", viewer::CopyText, VIEWED_TEXT),
         // As VS Code has it.
         standard("secondary-shift-v", viewer::ToggleSource, VIEWED_TEXT),
+        // A video fills the window, and takes the keys that video players have
+        // (D851). The files beside it are a `shift` away.
+        // With Vim's keys `space` leads, so they have the key mpv has too
+        // (D854).
+        row(Rows::Unled, "space", viewer::TogglePlay, VIEWED_VIDEO),
+        bare("p", viewer::TogglePlay, VIEWED_VIDEO),
+        standard("enter", viewer::TogglePlay, VIEWED_VIDEO),
+        all("left", viewer::JumpBack, VIEWED_VIDEO),
+        all("right", viewer::JumpForward, VIEWED_VIDEO),
+        vim("h", viewer::JumpBack, VIEWED_VIDEO),
+        vim("l", viewer::JumpForward, VIEWED_VIDEO),
+        all("shift-left", viewer::Previous, VIEWED_VIDEO),
+        all("shift-right", viewer::Next, VIEWED_VIDEO),
+        bare("shift-h", viewer::Previous, VIEWED_VIDEO),
+        bare("shift-l", viewer::Next, VIEWED_VIDEO),
+        all("up", viewer::Louder, VIEWED_VIDEO),
+        all("down", viewer::Quieter, VIEWED_VIDEO),
+        bare("k", viewer::Louder, VIEWED_VIDEO),
+        bare("j", viewer::Quieter, VIEWED_VIDEO),
+        bare("m", viewer::ToggleMute, VIEWED_VIDEO),
+        bare(",", viewer::PreviousPicture, VIEWED_VIDEO),
+        bare(".", viewer::NextPicture, VIEWED_VIDEO),
+        standard("alt-m", viewer::ToggleMute, VIEWED_VIDEO),
+        standard("secondary-left", viewer::PreviousPicture, VIEWED_VIDEO),
+        standard("secondary-right", viewer::NextPicture, VIEWED_VIDEO),
+        all("home", viewer::JumpToTenth { tenth: 0 }, VIEWED_VIDEO),
+        all("backspace", viewer::ReturnFromJump, VIEWED_VIDEO),
     ];
+    rows.push(bare("0", viewer::JumpToTenth { tenth: 0 }, VIEWED_VIDEO));
+    rows.extend(
+        DIGITS
+            .into_iter()
+            .zip(1..)
+            .map(|(digit, tenth)| bare(digit, viewer::JumpToTenth { tenth }, VIEWED_VIDEO)),
+    );
     // What the file gives away (D580, D581).
     for context in [timeline, THREAD_ROW, event] {
         rows.push(bare("g m", facts::ShowDetails::default(), context));
@@ -1915,6 +1956,16 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         rows.push(bare("o", media::Open::default(), context));
         rows.push(all("secondary-s", media::Save::default(), context));
         rows.push(bare("s", media::Save::default(), context));
+        rows.push(all(
+            "shift-left",
+            media::JumpInSound { seconds: -5 },
+            context,
+        ));
+        rows.push(all(
+            "shift-right",
+            media::JumpInSound { seconds: 5 },
+            context,
+        ));
     }
     rows
 }

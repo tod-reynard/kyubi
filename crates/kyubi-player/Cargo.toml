@@ -28,6 +28,11 @@ path = "src/main.rs"
 [build-dependencies]
 cc.workspace = true
 
+[features]
+# `Playback::scripted`, for tests of what draws a file that plays. Only
+# dev-dependencies turn it on.
+scripted = []
+
 [dependencies]
 kyubi-core.workspace = true
 kyubi-decoder.workspace = true

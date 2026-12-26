@@ -56,7 +56,11 @@ kyubi-matrix.workspace = true
 kyubi-media.workspace = true
 kyubi-net.workspace = true
 kyubi-platform.workspace = true
+# The process that plays videos and sounds, and the way to the speakers (D851,
+# D853).
+kyubi-player.workspace = true
 kyubi-settings.workspace = true
+kyubi-sound.workspace = true
 kyubi-ui.workspace = true
 miette.workspace = true
 rpassword.workspace = true

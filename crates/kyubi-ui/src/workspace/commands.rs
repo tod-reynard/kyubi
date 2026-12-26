@@ -456,6 +456,7 @@ impl Workspace {
         let (file, opens) = self.media_offered();
         needs(file, &["media::Save"]);
         needs(opens, &["media::Open"]);
+        needs(self.has_sound(), &["media::JumpInSound"]);
         let (sent, warned, tells) = self.file_facts_offered();
         needs(sent, &["media::ShowDetails"]);
         needs(warned, &["media::HideWarning"]);

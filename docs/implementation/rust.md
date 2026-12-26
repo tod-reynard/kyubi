@@ -746,7 +746,10 @@ Each sanctioned function carries
   (2026-12-23) between two tries of the lock of sealed settings in
   `kyubi_matrix::storage::account_settings`, for two seconds at most;
   and (2026-12-23) in a Windows test of `kyubi-platform` that plays the
-  system waiting for a program before it sleeps. Not network sites.
+  system waiting for a program before it sleeps; and (2026-12-26) on the
+  thread that plays a file, which opens the way to PulseAudio with
+  `futures_executor::block_on` (`kyubi-sound`'s `pulse.rs`), and in the
+  player's own tests. Not network sites.
 - **The Tor helper** (M4, 2026-12-01; D5): no lint exception, because
   neither call is on the list, but two designed sites. `kyubi-net`'s
   supervisor (`kyubi_net::tor`) starts the helper process, only the

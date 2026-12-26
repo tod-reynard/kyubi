@@ -33,6 +33,8 @@ mod in_place;
 mod interface_zoom;
 #[path = "layout/jumps.rs"]
 mod jumps;
+#[path = "core/playing.rs"]
+mod playing;
 #[path = "layout/profiles.rs"]
 mod profiles;
 #[path = "core/received.rs"]

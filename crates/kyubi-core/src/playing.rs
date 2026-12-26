@@ -5,7 +5,7 @@
 //! gets.
 //!
 //! Component 168 of [verification.md](../../../docs/verification.md), "The
-//! playing process", properties PL-1 to PL-9, for D841 and D851 of
+//! playing process", properties VP-1 to VP-9, for D841 and D851 of
 //! [architecture.md](../../../docs/architecture.md#decision-records). The
 //! process is confined as the decoding process is
 //! ([`decoding`](crate::decoding)), and hostile once it has seen a byte of the
@@ -30,7 +30,8 @@
 //! - [`Patience`] for when a process that doesn't answer is ended.
 //!
 //! What becomes of a file that is still being fetched is in [`arriving`], and
-//! the time of a file that plays in [`clock`].
+//! the time of a file that plays in [`clock`]. Which files are offered to play
+//! is in [`claim`], and where a video and its bar are drawn in [`view`].
 #![expect(
     clippy::manual_clamp,
     clippy::manual_map,
@@ -39,8 +40,10 @@
               without one written out"
 )]
 pub mod arriving;
+pub mod claim;
 pub mod clock;
 pub mod fetching;
+pub mod view;
 
 use vstd::prelude::*;
 
@@ -50,21 +53,21 @@ use crate::decoding::PROTOCOL;
 
 verus! {
 
-/// PL-2. The smallest side a picture may be asked for with. The player makes
+/// VP-2. The smallest side a picture may be asked for with. The player makes
 /// none for a narrower room.
 pub const LEAST_SIDE: u32 = 2;
 
-/// PL-2. The largest side a picture may be asked for with.
+/// VP-2. The largest side a picture may be asked for with.
 pub const MOST_SIDE: u32 = 8_192;
 
-/// PL-5. The most moments of sound in one answer: ten seconds at 48000 a
+/// VP-5. The most moments of sound in one answer: ten seconds at 48000 a
 /// second.
 pub const MOST_SOUND_FRAMES: u32 = 480_000;
 
-/// PL-6. The most bytes of the file that are given at once: 1 MiB.
+/// VP-6. The most bytes of the file that are given at once: 1 MiB.
 pub const MOST_SHARE: u32 = 1_048_576;
 
-/// PL-9. How long a process may work on one answer, without the time it waits
+/// VP-9. How long a process may work on one answer, without the time it waits
 /// for bytes: ten seconds. The next picture after a jump can take a while, as
 /// all from the last whole one are decoded.
 pub const MOST_WORK_MS: u64 = 10_000;
@@ -85,7 +88,7 @@ pub enum Asked {
     Seek,
 }
 
-/// PL-2. A side to ask with for a room of `side` pixels.
+/// VP-2. A side to ask with for a room of `side` pixels.
 pub closed spec fn spec_side(side: u32) -> u32 {
     if side < LEAST_SIDE {
         LEAST_SIDE
@@ -98,14 +101,14 @@ pub closed spec fn spec_side(side: u32) -> u32 {
 
 /// The side to ask for a picture with, for a room of `side` pixels.
 ///
-/// - PL-2: a side under 2 or over 8192 is asked for as the nearest one that may
+/// - VP-2: a side under 2 or over 8192 is asked for as the nearest one that may
 ///   be, so that a tiny or a huge panel stops no video.
-/// - PL-8: no precondition, never panics.
+/// - VP-8: no precondition, never panics.
 #[must_use]
 pub fn side_to_ask(side: u32) -> (r: u32)
     ensures
         r == spec_side(side),
-        // PL-2. In literal terms.
+        // VP-2. In literal terms.
         2 <= r <= 8_192,
         2 <= side <= 8_192 ==> r == side,
         side < 2 ==> r == 2,
@@ -205,7 +208,7 @@ pub enum Phase {
     Over,
 }
 
-/// PL-2, PL-7. Whether a question may be asked at a phase: first to open the
+/// VP-2, VP-7. Whether a question may be asked at a phase: first to open the
 /// file, once, and after that one question at a time. The next picture is asked
 /// for with a size, and only where it is known what is next.
 pub closed spec fn spec_may_ask(phase: Phase, asked: Asked) -> bool {
@@ -220,12 +223,12 @@ pub closed spec fn spec_may_ask(phase: Phase, asked: Asked) -> bool {
     }
 }
 
-/// PL-2. The phase once a question was asked.
+/// VP-2. The phase once a question was asked.
 pub closed spec fn spec_asked(phase: Phase, asked: Asked) -> Phase {
     Phase::Waiting { asked, placed: phase == (Phase::Ready { placed: true }), turn: Turn::Its }
 }
 
-/// PL-3, PL-4, PL-5. What follows from what the process says to a question that
+/// VP-3, VP-4, VP-5. What follows from what the process says to a question that
 /// is open.
 pub closed spec fn spec_answered(asked: Asked, turn: Turn, heard: Heard) -> Step {
     match (turn, asked, heard) {
@@ -260,7 +263,7 @@ pub closed spec fn spec_answered(asked: Asked, turn: Turn, heard: Heard) -> Step
     }
 }
 
-/// PL-3, PL-7. The phase after what the process says to a question that is open.
+/// VP-3, VP-7. The phase after what the process says to a question that is open.
 pub closed spec fn spec_after(asked: Asked, placed: bool, turn: Turn, heard: Heard) -> Phase {
     match spec_answered(asked, turn, heard) {
         Step::Give { .. } => Phase::Waiting { asked, placed, turn: Turn::Ours },
@@ -276,7 +279,7 @@ pub closed spec fn spec_after(asked: Asked, placed: bool, turn: Turn, heard: Hea
     }
 }
 
-/// PL-2, PL-3. The phase after a run of messages, each a question that kyubi
+/// VP-2, VP-3. The phase after a run of messages, each a question that kyubi
 /// wanted to ask, a word of the process, bytes, or a word that nobody waits.
 pub closed spec fn spec_run(messages: Seq<Message>) -> Phase
     decreases messages.len(),
@@ -335,8 +338,8 @@ pub enum Message {
     Gone,
 }
 
-/// PL-2, PL-3. What is over stays over, whatever is asked, sent or called off.
-pub proof fn lemma_pl3_over_is_over(before: Seq<Message>, after: Seq<Message>)
+/// VP-2, VP-3. What is over stays over, whatever is asked, sent or called off.
+pub proof fn lemma_vp3_over_is_over(before: Seq<Message>, after: Seq<Message>)
     requires
         spec_run(before) == Phase::Over,
     ensures
@@ -346,15 +349,15 @@ pub proof fn lemma_pl3_over_is_over(before: Seq<Message>, after: Seq<Message>)
     if after.len() == 0 {
         assert(before + after =~= before);
     } else {
-        lemma_pl3_over_is_over(before, after.drop_last());
+        lemma_vp3_over_is_over(before, after.drop_last());
         assert((before + after).drop_last() =~= before + after.drop_last());
         assert((before + after).last() == after.last());
     }
 }
 
-/// PL-2, PL-3. A file that played was opened: the talk gets to no other
+/// VP-2, VP-3. A file that played was opened: the talk gets to no other
 /// question before the process said that the file is open.
-pub proof fn lemma_pl2_opened_before_it_plays(messages: Seq<Message>)
+pub proof fn lemma_vp2_opened_before_it_plays(messages: Seq<Message>)
     requires
         match spec_run(messages) {
             Phase::Ready { .. } => true,
@@ -370,12 +373,12 @@ pub proof fn lemma_pl2_opened_before_it_plays(messages: Seq<Message>)
         match spec_run(before) {
             Phase::New => {},
             Phase::Waiting { asked: Asked::Open, .. } => {
-                lemma_pl7_opening_is_not_called_off(before);
+                lemma_vp7_opening_is_not_called_off(before);
                 assert(messages[messages.len() - 1] == Message::Hear(Heard::Opened));
             },
             Phase::Over => {},
             _ => {
-                lemma_pl2_opened_before_it_plays(before);
+                lemma_vp2_opened_before_it_plays(before);
                 let i = choose|i: int|
                     0 <= i < before.len() && before[i] == Message::Hear(Heard::Opened);
                 assert(messages[i] == Message::Hear(Heard::Opened));
@@ -384,9 +387,9 @@ pub proof fn lemma_pl2_opened_before_it_plays(messages: Seq<Message>)
     }
 }
 
-/// PL-7. The opening of a file is never called off, and the next picture is
+/// VP-7. The opening of a file is never called off, and the next picture is
 /// open as a question only where it is known what is next.
-pub proof fn lemma_pl7_opening_is_not_called_off(messages: Seq<Message>)
+pub proof fn lemma_vp7_opening_is_not_called_off(messages: Seq<Message>)
     ensures
         spec_run(messages) matches Phase::Waiting { asked, placed, turn } ==> {
             &&& asked == Asked::Open ==> turn != Turn::CalledOff
@@ -395,13 +398,13 @@ pub proof fn lemma_pl7_opening_is_not_called_off(messages: Seq<Message>)
     decreases messages.len(),
 {
     if messages.len() > 0 {
-        lemma_pl7_opening_is_not_called_off(messages.drop_last());
+        lemma_vp7_opening_is_not_called_off(messages.drop_last());
     }
 }
 
-/// PL-7. What can be called off is a question for which the process waits for
+/// VP-7. What can be called off is a question for which the process waits for
 /// bytes, and after that no picture is asked for before a jump.
-pub proof fn lemma_pl7_after_a_call_off_it_jumps(messages: Seq<Message>, width: u32, height: u32)
+pub proof fn lemma_vp7_after_a_call_off_it_jumps(messages: Seq<Message>, width: u32, height: u32)
     requires
         spec_run(messages) is Ready,
         messages.len() > 0,
@@ -412,8 +415,8 @@ pub proof fn lemma_pl7_after_a_call_off_it_jumps(messages: Seq<Message>, width: 
 {
 }
 
-/// PL-2. Questions in values: what may be asked at which phase.
-pub proof fn lemma_pl2_questions_in_values()
+/// VP-2. Questions in values: what may be asked at which phase.
+pub proof fn lemma_vp2_questions_in_values()
     ensures
         ({
             let ready = Phase::Ready { placed: true };
@@ -441,7 +444,7 @@ pub proof fn lemma_pl2_questions_in_values()
 {
 }
 
-/// PL-3 to PL-7. Answers in values, to a question for a picture of at most 640
+/// VP-3 to VP-7. Answers in values, to a question for a picture of at most 640
 /// by 360 pixels.
 pub proof fn lemma_pl_answers_in_values()
     ensures
@@ -475,8 +478,8 @@ pub proof fn lemma_pl_answers_in_values()
 {
 }
 
-/// PL-3, PL-7. Whole talks in values.
-pub proof fn lemma_pl3_talks_in_values()
+/// VP-3, VP-7. Whole talks in values.
+pub proof fn lemma_vp3_talks_in_values()
     ensures
         ({
             let next = Message::Ask(Asked::Next { width: 640, height: 360 });
@@ -545,7 +548,7 @@ impl Playing {
         self.phase
     }
 
-    /// PL-2. No open question is for a picture larger than may be asked for.
+    /// VP-2. No open question is for a picture larger than may be asked for.
     #[verifier::type_invariant]
     spec fn within_the_most(self) -> bool {
         self.phase matches Phase::Waiting { asked: Asked::Next { width, height }, .. } ==> {
@@ -556,9 +559,9 @@ impl Playing {
 
     /// Begins the talk with the process that `permit` was issued for.
     ///
-    /// - PL-1: only a process that could do none of what it tried is asked
+    /// - VP-1: only a process that could do none of what it tried is asked
     ///   anything, and each permit is for one talk.
-    /// - PL-8: no precondition, never panics.
+    /// - VP-8: no precondition, never panics.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "taking the permit is what makes it one talk"
@@ -587,11 +590,11 @@ impl Playing {
     /// Decides whether the process is asked for `asked` now. If so, the
     /// question is open until [`Playing::heard`] says that it is answered.
     ///
-    /// - PL-2: opening the file comes first and once, and no question is asked
+    /// - VP-2: opening the file comes first and once, and no question is asked
     ///   while another is open, or after the end. A picture is asked for with
     ///   2 to 8192 pixels each way.
-    /// - PL-7: after a question that was called off, only a jump.
-    /// - PL-8: no precondition, never panics.
+    /// - VP-7: after a question that was called off, only a jump.
+    /// - VP-8: no precondition, never panics.
     pub fn ask(&mut self, asked: Asked) -> (r: bool)
         ensures
             r == spec_may_ask(old(self).phase(), asked),
@@ -601,7 +604,7 @@ impl Playing {
                 old(self).phase()
             },
             final(self).phase() == spec_next(old(self).phase(), Message::Ask(asked)),
-            // PL-2, PL-7. In literal terms.
+            // VP-2, VP-7. In literal terms.
             r <==> match (old(self).phase(), asked) {
                 (Phase::New, Asked::Open) => true,
                 (Phase::Ready { .. }, Asked::Seek) => true,
@@ -630,16 +633,16 @@ impl Playing {
 
     /// Decides what follows from the fixed part of what the process sent.
     ///
-    /// - PL-3: it is believed only as the answer to the question that is open,
+    /// - VP-3: it is believed only as the answer to the question that is open,
     ///   and only when it is the process's turn. Anything else ends the talk,
     ///   and what is over stays over.
-    /// - PL-4: a picture is no larger than asked for, each way, and has four
+    /// - VP-4: a picture is no larger than asked for, each way, and has four
     ///   bytes a pixel, never more than 256 MiB.
-    /// - PL-5: a sound has 1 to 480000 moments of eight bytes.
-    /// - PL-6: it gets no more bytes at once than it asked for, nor than 1 MiB.
-    /// - PL-7: once it was told that nobody waits, it can only say that it
+    /// - VP-5: a sound has 1 to 480000 moments of eight bytes.
+    /// - VP-6: it gets no more bytes at once than it asked for, nor than 1 MiB.
+    /// - VP-7: once it was told that nobody waits, it can only say that it
     ///   stopped, and it can say so only then.
-    /// - PL-8: no precondition, never panics, never overflows.
+    /// - VP-8: no precondition, never panics, never overflows.
     pub fn heard(&mut self, heard: Heard) -> (r: Step)
         ensures
             match old(self).phase() {
@@ -649,7 +652,7 @@ impl Playing {
                 },
                 _ => r == Step::Wrong && final(self).phase() == Phase::Over,
             },
-            // PL-3. In literal terms: what each question may be answered with.
+            // VP-3. In literal terms: what each question may be answered with.
             r is Done ==> match (old(self).phase(), heard) {
                 (Phase::Waiting { turn: Turn::CalledOff, .. }, Heard::Interrupted) => true,
                 (
@@ -675,7 +678,7 @@ impl Playing {
             r is Give ==> (final(self).phase() matches Phase::Waiting { turn: Turn::Ours, .. }),
             // The model of a whole talk makes the same step.
             final(self).phase() == spec_next(old(self).phase(), Message::Hear(heard)),
-            // PL-4, PL-5. What follows, in literal terms, and that nothing
+            // VP-4, VP-5. What follows, in literal terms, and that nothing
             // else is followed by anything.
             r is Done ==> r->follows as int == match heard {
                 Heard::Picture { width, height } => 4 * (width as int) * (height as int),
@@ -709,8 +712,8 @@ impl Playing {
     /// Notes that the process was told which bytes there are, or that there are
     /// no more. `false` means that it waits for none, and is told nothing.
     ///
-    /// - PL-6: only one that asked for bytes gets any, and once for each time.
-    /// - PL-8: no precondition, never panics.
+    /// - VP-6: only one that asked for bytes gets any, and once for each time.
+    /// - VP-8: no precondition, never panics.
     pub fn given(&mut self) -> (r: bool)
         ensures
             r <==> (old(self).phase() matches Phase::Waiting { turn: Turn::Ours, .. }),
@@ -739,10 +742,10 @@ impl Playing {
     /// Decides whether the process is told that nobody waits any more for the
     /// question that is open. The shell calls it in place of giving bytes.
     ///
-    /// - PL-7: only while it waits for bytes, and not while the file is being
+    /// - VP-7: only while it waits for bytes, and not while the file is being
     ///   opened, when there is nothing to go back to: the shell ends that
     ///   process.
-    /// - PL-8: no precondition, never panics.
+    /// - VP-8: no precondition, never panics.
     pub fn interrupt(&mut self) -> (r: bool)
         ensures
             r <==> match old(self).phase() {
@@ -779,8 +782,8 @@ impl Playing {
     /// Notes that the process is gone: it ended, broke off an answer, or was
     /// ended for taking too long.
     ///
-    /// - PL-3: the talk is over, wherever it was.
-    /// - PL-8: no precondition, never panics.
+    /// - VP-3: the talk is over, wherever it was.
+    /// - VP-8: no precondition, never panics.
     pub fn gone(&mut self)
         ensures
             final(self).phase() == Phase::Over,
@@ -791,7 +794,7 @@ impl Playing {
 
     /// Whether nothing more comes of this process, which is then ended.
     ///
-    /// - PL-3: exactly when the talk is over.
+    /// - VP-3: exactly when the talk is over.
     pub fn is_over(&self) -> (r: bool)
         ensures
             r <==> self.phase() == Phase::Over,
@@ -868,7 +871,7 @@ pub enum Share {
     Wait,
 }
 
-/// PL-6. Which bytes a process gets.
+/// VP-6. Which bytes a process gets.
 pub closed spec fn spec_share(arrived: u64, whole: bool, at: u64, most: u32) -> Share {
     if at >= arrived && whole {
         Share::NoMore
@@ -885,9 +888,9 @@ pub closed spec fn spec_share(arrived: u64, whole: bool, at: u64, most: u32) -> 
     }
 }
 
-/// PL-6. Shares in values, of a file of 100 bytes of which 40 have arrived,
+/// VP-6. Shares in values, of a file of 100 bytes of which 40 have arrived,
 /// and of all of it.
-pub proof fn lemma_pl6_shares_in_values()
+pub proof fn lemma_vp6_shares_in_values()
     ensures
         spec_share(40, false, 0, 16) == (Share::Bytes { len: 16 }),
         spec_share(40, false, 24, 16) == (Share::Bytes { len: 16 }),
@@ -909,10 +912,10 @@ pub proof fn lemma_pl6_shares_in_values()
 /// have `most`, when the first `arrived` bytes of the file are here and `whole`
 /// says whether that is all of it.
 ///
-/// - PL-6: only bytes that have arrived, from exactly where it asked, as many
+/// - VP-6: only bytes that have arrived, from exactly where it asked, as many
 ///   as there are up to `most`. It is told of the file's end only where that is
 ///   known, and never because it may have none.
-/// - PL-8: no precondition, never panics, never overflows.
+/// - VP-8: no precondition, never panics, never overflows.
 pub fn share(arrived: u64, whole: bool, at: u64, most: u32) -> (r: Share)
     ensures
         r == spec_share(arrived, whole, at, most),
@@ -964,7 +967,7 @@ impl Patience {
         self.since
     }
 
-    /// PL-9. What is left at a time: all that was, but for the time that the
+    /// VP-9. What is left at a time: all that was, but for the time that the
     /// process worked since.
     pub closed spec fn spec_left(self, now_ms: u64) -> int {
         match self.since {
@@ -980,7 +983,7 @@ impl Patience {
     /// A question was asked at `now_ms`, for which the process may work for
     /// `limit_ms`: [`MOST_WORK_MS`], but in tests.
     ///
-    /// - PL-9: each question starts anew.
+    /// - VP-9: each question starts anew.
     pub fn asked(limit_ms: u64, now_ms: u64) -> (r: Patience)
         ensures
             r.left_ms() == limit_ms,
@@ -991,8 +994,8 @@ impl Patience {
 
     /// The process waits for bytes from `now_ms` on.
     ///
-    /// - PL-9: what it waits doesn't count, what it worked does.
-    /// - PL-8: no precondition, never panics.
+    /// - VP-9: what it waits doesn't count, what it worked does.
+    /// - VP-8: no precondition, never panics.
     #[must_use]
     pub fn waits(self, now_ms: u64) -> (r: Patience)
         ensures
@@ -1009,9 +1012,9 @@ impl Patience {
 
     /// The process got its bytes at `now_ms` and works on.
     ///
-    /// - PL-9: with what it had left, not with more. One that works already
+    /// - VP-9: with what it had left, not with more. One that works already
     ///   gains nothing.
-    /// - PL-8: no precondition, never panics.
+    /// - VP-8: no precondition, never panics.
     #[must_use]
     pub fn works(self, now_ms: u64) -> (r: Patience)
         ensures
@@ -1031,8 +1034,8 @@ impl Patience {
     /// When the process is ended if it has not answered by then: never while it
     /// waits for bytes.
     ///
-    /// - PL-9: exactly once nothing is left.
-    /// - PL-8: no precondition, never panics, never overflows.
+    /// - VP-9: exactly once nothing is left.
+    /// - VP-8: no precondition, never panics, never overflows.
     pub fn ends_at_ms(self) -> (r: Option<u64>)
         ensures
             r is None <==> self.since() is None,
@@ -1048,9 +1051,9 @@ impl Patience {
     }
 }
 
-/// PL-9. At the time that [`Patience::ends_at_ms`] names nothing is left, and
+/// VP-9. At the time that [`Patience::ends_at_ms`] names nothing is left, and
 /// at each before it something is.
-pub proof fn lemma_pl9_it_ends_when_nothing_is_left(patience: Patience, now_ms: u64)
+pub proof fn lemma_vp9_it_ends_when_nothing_is_left(patience: Patience, now_ms: u64)
     requires
         patience.since() is Some,
     ensures
@@ -1059,11 +1062,11 @@ pub proof fn lemma_pl9_it_ends_when_nothing_is_left(patience: Patience, now_ms: 
 {
 }
 
-/// PL-9. Three questions in values, each allowed ten seconds and asked at
+/// VP-9. Three questions in values, each allowed ten seconds and asked at
 /// second 1. One works without a break. One works 4 seconds, waits a minute,
 /// and may then work 6 more. One worked for longer than it may before it asked
 /// for bytes, and gets no more time by it.
-pub proof fn lemma_pl9_times_in_values(first: Patience, second: Patience, third: Patience)
+pub proof fn lemma_vp9_times_in_values(first: Patience, second: Patience, third: Patience)
     requires
         first.left_ms() == 10_000 && first.since() == Some(1_000u64),
         second.left_ms() == first.spec_left(5_000) && second.since() == Some(65_000u64),

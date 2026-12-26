@@ -243,6 +243,11 @@ pub(crate) fn paint_viewed(
     }
 }
 
+/// Paints a picture of a video, made for this place, over `bounds`.
+pub(crate) fn paint_frame(image: Arc<RenderImage>, bounds: Bounds<Pixels>, window: &mut Window) {
+    paint_made(image, Cut::Square, bounds, window);
+}
+
 /// Paints a small `picture` over `bounds`, as [`pictured`] does.
 pub(crate) fn paint_whole(picture: &Picture, bounds: Bounds<Pixels>, window: &mut Window) {
     paint(picture, Cut::Square, bounds, window);

@@ -275,7 +275,7 @@ attempt, successful or not, is recorded in
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-10 | A request to decode a received file is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
-| 168 | The playing process | `kyubi-core::playing` | PL-1 to PL-18 | A process that plays a received video or sound is asked something only under a permit of DC-1, first to open its file and then one question at a time; only an answer that fits the open question is believed, with a picture no larger than asked for and at most 256 MiB, or at most ten seconds of sound; it gets only bytes of its file that have arrived, from where it asked, at most 1 MiB at once, and is told of the end only where that is known; anything else ends it for good, and so do ten seconds of work without an answer; of a file that is still being fetched it gets what is there, and nothing more once the whole was found altered, and only one that is whole and has its hash counts as such for anything else; the file is where its sound is, never past what is there ([D841, D851](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
+| 168 | The playing process | `kyubi-core::playing` | VP-1 to VP-27 | A process that plays a received video or sound is asked something only under a permit of DC-1, first to open its file and then one question at a time; only an answer that fits the open question is believed, with a picture no larger than asked for and at most 256 MiB, or at most ten seconds of sound; it gets only bytes of its file that have arrived, from where it asked, at most 1 MiB at once, and is told of the end only where that is known; anything else ends it for good, and so do ten seconds of work without an answer; of a file that is still being fetched it gets what is there, and nothing more once the whole was found altered, and only one that is whole and has its hash counts as such for anything else; the file is where its sound is, never past what is there ([D841, D851](architecture.md#decision-records)); specified and proved 2026-12-26; VP-1 to VP-18 audited the same day |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -27575,16 +27575,16 @@ pointer are pixel geometry in floating point, in `kyubi-ui`
   have no precondition and never panic, and their answers depend on the
   arguments alone. Carried by the signatures and by the clauses, which
   determine each answer.
-- RF-7. Opening a message. An image opens the viewer, and so does a file
-  that claims to be text (D570); any other file is saved; a message
-  without a file has its first link opened when there is one; and
-  otherwise nothing happens. A file decides alone, so a link in its
-  caption does not matter. Second statements: a literal clause for each
-  answer, exactly when it is given, and
-  `lemma_rf7_a_file_wins_over_links`, the relation that links change
-  nothing for a message with a file and everything for one without, and
-  that a text file is opened as an image is and never as another file,
-  with each kind in values.
+- RF-7. Opening a message. An image and a video open the viewer, and so
+  does a file that claims to be text (D570); a sound plays where it is
+  (D851); any other file is saved; a message without a file has its
+  first link opened when there is one; and otherwise nothing happens. A
+  file decides alone, so a link in its caption does not matter. Second
+  statements: a literal clause for each answer, exactly when it is
+  given, and `lemma_rf7_a_file_wins_over_links`, the relation that links
+  change nothing for a message with a file and everything for one
+  without, and that a text file is opened as an image is and never as
+  another file, with each kind in values.
 - RF-8. A step closer. The answer is the least of the fixed steps 50,
   100, 250, 330, 500, 670, 1000, 1500, 2000, 3000, 4000, 6000 and 8000
   over the scale shown, and `Scale` of the scale shown where there is
@@ -38632,25 +38632,25 @@ doesn't know ends the process. What the shell is to do beside that:
   length, the size of its pictures, the time of each. The shell treats
   them as claims and computes with them without overflow.
 
-**Properties.** PL-1, PL-3 and PL-4 are the ones for the owner to read:
-a wrong PL-1 hands a hostile file to a player that can reach the user's
-data, and a wrong PL-3 or PL-4 believes one that was taken over.
+**Properties.** VP-1, VP-3 and VP-4 are the ones for the owner to read:
+a wrong VP-1 hands a hostile file to a player that can reach the user's
+data, and a wrong VP-3 or VP-4 believes one that was taken over.
 
-- PL-1. Which process is asked anything. Only one for which DC-1 gave a
+- VP-1. Which process is asked anything. Only one for which DC-1 gave a
   permit, so which reported that it could do none of the six things it
   tried; and a permit makes one talk. Second statement: the literal
   clause of `Playing::new`.
 
-- PL-2. What is asked, and when. First to open the file, and that once;
+- VP-2. What is asked, and when. First to open the file, and that once;
   after that, once the file is open, one question at a time, for the
   next picture or sound or to go on from another moment; nothing while a
   question is open, and nothing once the talk is over. A picture is
   asked for with 2 to 8192 pixels each way, and a room outside that with
   the nearest side inside it. Second statements: the literal clauses of
-  `ask` and `side_to_ask`, `lemma_pl2_opened_before_it_plays` over every
-  run of messages, and `lemma_pl2_questions_in_values`.
+  `ask` and `side_to_ask`, `lemma_vp2_opened_before_it_plays` over every
+  run of messages, and `lemma_vp2_questions_in_values`.
 
-- PL-3. Which answers are believed. Only an answer to the question that
+- VP-3. Which answers are believed. Only an answer to the question that
   is open, of a kind that fits it, and when it is the process's turn: to
   opening, that it is open or can't be; to a jump, that it is there or
   can't go there; to the next, a picture, a sound, the end, or that the
@@ -38658,47 +38658,47 @@ data, and a wrong PL-3 or PL-4 believes one that was taken over.
   that can't be opened or read on, and a process that is gone; one that
   can't go to a moment is where it was. What is over stays over, and the
   shell can see that it is. Second statements: the literal clause of
-  `heard` on `Done`, `lemma_pl3_over_is_over`,
-  `lemma_pl_answers_in_values` and `lemma_pl3_talks_in_values`.
+  `heard` on `Done`, `lemma_vp3_over_is_over`,
+  `lemma_pl_answers_in_values` and `lemma_vp3_talks_in_values`.
 
-- PL-4. Pictures. One is believed when it has at least one pixel each
+- VP-4. Pictures. One is believed when it has at least one pixel each
   way, is no wider than was asked for and no higher; four bytes for each
   pixel follow, without overflow, and never more than 256 MiB
   (268,435,456). Second statements: the clauses of `heard` on what
   follows and `lemma_pl_answers_in_values`.
 
-- PL-5. Sound. One is believed with 1 to 480,000 moments, ten seconds at
+- VP-5. Sound. One is believed with 1 to 480,000 moments, ten seconds at
   48,000 a second, and eight bytes for each follow. Nothing follows any
-  other answer. Second statements: as for PL-4.
+  other answer. Second statements: as for VP-4.
 
-- PL-6. Which bytes of the file it gets. Only when it asked for some,
+- VP-6. Which bytes of the file it gets. Only when it asked for some,
   once for each time, and no more at once than it asked for, nor than 1
   MiB; asking for none ends it. Of what it may have, exactly the bytes
   that have arrived from where it asked, as many as there are; it is
   told that the file ends there exactly when the whole file is known and
   ends there or before; and else it waits. Second statements:
   `lemma_pl_answers_in_values`, the literal clauses of `given` and
-  `share`, and `lemma_pl6_shares_in_values`.
+  `share`, and `lemma_vp6_shares_in_values`.
 
-- PL-7. Calling off. A process that waits for bytes, and only one, can
+- VP-7. Calling off. A process that waits for bytes, and only one, can
   be told that nobody waits any more, but never while it opens the file.
   After that it can say only that it stopped, and it can say so only
   then. Its place in the file is then unknown, so only a jump may be
   asked for, until one succeeds. Second statements:
-  `lemma_pl7_opening_is_not_called_off`,
-  `lemma_pl7_after_a_call_off_it_jumps`, `lemma_pl_answers_in_values`
-  and `lemma_pl3_talks_in_values`.
+  `lemma_vp7_opening_is_not_called_off`,
+  `lemma_vp7_after_a_call_off_it_jumps`, `lemma_pl_answers_in_values`
+  and `lemma_vp3_talks_in_values`.
 
-- PL-8. Totality. None of the functions has a precondition, panics or
+- VP-8. Totality. None of the functions has a precondition, panics or
   overflows.
 
-- PL-9. When a silent process is ended. Once it has worked for ten
+- VP-9. When a silent process is ended. Once it has worked for ten
   seconds on the answer to one question. Time in which it waits for
   bytes doesn't count, and what it worked before such a wait does, so
   that asking for more and more gains nothing. Each question starts
   anew. Second statements: the literal clause of `ends_at_ms`,
-  `lemma_pl9_it_ends_when_nothing_is_left` and
-  `lemma_pl9_times_in_values`.
+  `lemma_vp9_it_ends_when_nothing_is_left` and
+  `lemma_vp9_times_in_values`.
 
 **Loading and time** (added on 2026-12-26). The file is fetched from its
 first byte on and plays meanwhile
@@ -38736,6 +38736,8 @@ pub struct Waiting { over, video, pictures, picture_bytes, audio, sound }
 pub fn asks(waiting: &Waiting) -> (r: bool);
 pub fn goes_silent(waiting: &Waiting) -> (r: bool);
 pub fn is_done(waiting: &Waiting) -> (r: bool);
+pub fn is_short(waiting: &Waiting, shown: bool) -> (r: bool);
+pub fn picture_before(at: u64, before: Option<u64>, after: Option<u64>) -> (r: u64);
 pub struct Piece { pub from: u64, pub end: u64 }
 pub enum Played { Sound { skip: u64, len: u64 }, Late, Silence { len: u64 }, Nothing }
 pub fn plays(at: u64, next: Option<Piece>, silent: bool, until: u64, room: u64) -> (r: Played);
@@ -38754,6 +38756,12 @@ impl Tries {
 }
 pub struct Counter { pub block: u128, pub skip: usize }
 pub fn counter_at(first: u128, at: u64) -> (r: Counter);
+// kyubi_core::playing::claim
+pub enum PlayClaim { Nothing, Video, Sound }
+pub fn play_claim(name: &str, declared: &str) -> (r: PlayClaim);
+// kyubi_core::playing::view
+pub fn filled(video: (u32, u32), room: (u32, u32)) -> (r: (u32, u32));
+pub fn moment_on_bar(at: u32, width: u32, length: u64) -> (r: u64);
 ```
 
 **Its callers**: `kyubi-matrix` fetches the file, keeps the bytes as
@@ -38790,73 +38798,73 @@ clock. What the shell is to do beside that:
   waits and moves the clock in one step, and an answer that was asked
   for before it is thrown away. The same holds for `came` after `broke`.
 
-PL-11 and PL-12 are the ones for the owner to read: they are rule 4 of
+VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
 [received media](privacy-and-security.md#received-media).
 
-- PL-10. What is there of a file. Its first bytes, each once, however
+- VP-10. What is there of a file. Its first bytes, each once, however
   often the connection broke: of an answer that starts again, what is
   there already is skipped. Nothing that is there is taken away. Second
   statements: the literal clauses of `came`,
-  `lemma_pl10_what_is_here_stays` and `lemma_pl10_a_fetch_in_values`.
+  `lemma_vp10_what_is_here_stays` and `lemma_vp10_a_fetch_in_values`.
 
-- PL-11. When it counts as whole, and as altered. As whole once an
+- VP-11. When it counts as whole, and as altered. As whole once an
   answer ended that gave all that is there and, where the event gives a
   hash, all of it has that hash; as altered if it doesn't. An answer
   that ends before what an earlier one gave makes the file lost, not
   whole. What is known of the file for a permit follows from that: whole
   and compared only then, altered from then on. None of that changes any
   more. Second statements: the literal clauses of `ended` and `facts`,
-  `lemma_pl11_what_ended_stays` and the values above.
+  `lemma_vp11_what_ended_stays` and the values above.
 
-- PL-12. What the process gets meanwhile. What PL-6 says, of the bytes
+- VP-12. What the process gets meanwhile. What VP-6 says, of the bytes
   that are there, also before the hash was compared; the end of a file
   that counts as whole, and, after what is there, of one whose rest
   won't come, so that a player doesn't wait for it; and nothing at all,
   not even what it had before, of one that was altered or is too large.
   Second statement: the literal clauses of `share`.
 
-- PL-13. How much. A file has at most 512 MiB, by what its event says
+- VP-13. How much. A file has at most 512 MiB, by what its event says
   before anything is fetched, and by what arrives whatever that said
   ([Q1142](open-questions.md#for-the-user)). Second statements: the
   literal clauses of `new` and `came`, and the values above.
 
-- PL-14. Totality, of all functions of `arriving` and `clock`.
+- VP-14. Totality, of all functions of `arriving` and `clock`.
 
-- PL-15. Where the file is. As far on as the time that went by while it
+- VP-15. Where the file is. As far on as the time that went by while it
   ran, never past what there is to see or hear, so that it stands while
   it loads and doesn't make up for that; exactly where the sound card
   is, when that tells; where it was when it stops; and where a jump
   leads, until something is there. It never goes back by itself. Second
-  statements: `lemma_pl15_it_goes_as_time_does` and
-  `lemma_pl15_a_clock_in_values`.
+  statements: `lemma_vp15_it_goes_as_time_does` and
+  `lemma_vp15_a_clock_in_values`.
 
-- PL-16. Which picture is on screen. The last one that waits whose
+- VP-16. Which picture is on screen. The last one that waits whose
   moment has come; the ones before it are dropped. The first after a
   jump, or after the start, is shown at once. Second statement: the
   tests, over lists of moments.
 
-- PL-17. How far ahead the process works. It is asked for more while
+- VP-17. How far ahead the process works. It is asked for more while
   fewer than four pictures or less than half a second of sound wait, and
   not once 128 MiB of pictures or 30 seconds of sound do, nor after the
   file's end. Where no sound waits, and either the file is over or so
   many pictures wait, it goes on in silence. It is done once it is over
   and nothing waits. Second statement: the tests.
 
-- PL-18. Where a key leads. Exactly so far from here, and never before
+- VP-18. Where a key leads. Exactly so far from here, and never before
   the start or past the end; a digit to its tenth. Second statement:
-  `lemma_pl18_jumps_in_values`.
+  `lemma_vp18_jumps_in_values`.
 
-- PL-19. What the sound card gets. Each piece at its moment: where the
+- VP-19. What the sound card gets. Each piece at its moment: where the
   next one is later, silence up to it, in which pictures go on; where it
   is earlier, only what of it is not past, so that late sound never
   takes the file back; and silence in which the file stands where
-  nothing is there and PL-17 doesn't let it go on. Up to 20 milliseconds
+  nothing is there and VP-17 doesn't let it go on. Up to 20 milliseconds
   between a piece and its moment stay as they are, since moments are
   rounded and mending each would be heard. Second statements: the
-  literal clauses of `plays`, `lemma_pl19_sound_in_values`, and the
+  literal clauses of `plays`, `lemma_vp19_sound_in_values`, and the
   tests with sound that begins late, ends early and comes late.
 
-- PL-20. How often a file is asked for. At most ten times in all, since
+- VP-20. How often a file is asked for. At most ten times in all, since
   each time it is sent whole, and at most five times in a row without
   anything new; not again after a refusal, nor after a second new access
   token. Between two there is a pause of 1, 2, 4 and then 8 seconds,
@@ -38864,15 +38872,39 @@ PL-11 and PL-12 are the ones for the owner to read: they are rule 4 of
   make longer, up to a minute. A server's own errors and time-outs pass;
   every other answer but the file itself is a refusal. Second
   statements: the literal clauses of `judged` and
-  `lemma_pl20_waits_in_values`.
+  `lemma_vp20_waits_in_values`.
 
-- PL-21. Where the cipher stands at a byte of the file: in the block of
+- VP-21. Where the cipher stands at a byte of the file: in the block of
   16 bytes that holds it, counted on from the file's first block, from
   zero again after the largest number, and so many bytes into it. Second
-  statements: `lemma_pl21_places_in_values`, and the test that compares
+  statements: `lemma_vp21_places_in_values`, and the test that compares
   pieces from many places with the file before it was encrypted.
 
-- PL-22. Totality, of all functions of `fetching`.
+- VP-22. Totality, of all functions of `fetching`.
+
+- VP-23. Whether a plain file claims to be a video or a sound. By its
+  declared type first, which begins with `video/` or `audio/` in any
+  case; otherwise by what stands behind the last full stop of its name,
+  among 29 endings of videos and 24 of sounds. `ts` is no video's
+  ending, since it is TypeScript's. A claim decides only what a press
+  does: what the file is, the process finds out. Second statement: the
+  tests in `kyubi-ui/tests/core/playing.rs`.
+
+- VP-24. Where a step back leads. To the picture that was on screen
+  before, where that is known; otherwise as far back as the next one is
+  ahead, or a 25th of a second. Never before the start. Second
+  statement: the literal clauses, and the tests of `kyubi-player`.
+
+- VP-25. When the user is told that a file loads: while more may come
+  and what is to be seen or heard next is not there. Second statement:
+  the tests of `kyubi-player`.
+
+- VP-26. How large a video is drawn. As large as its room holds, in its
+  own shape, cut to whole device pixels, and nothing of either side
+  gone. Second statement: `lemma_vp26_sizes_in_values`, and the tests.
+
+- VP-27. Which moment a press on a bar means: as far into the file as
+  the press is along the bar. Second statement: the tests.
 
 **Readings chosen**, where D851 is silent or leaves room:
 
@@ -38908,14 +38940,14 @@ PL-11 and PL-12 are the ones for the owner to read: they are rule 4 of
 
 - That the process's report is true, and what it can reach: see
   [the decoding process](#153-the-decoding-process).
-- That the shell keeps and sends the very bytes that PL-10 and PL-12
+- That the shell keeps and sends the very bytes that VP-10 and VP-12
   name, decrypts them with the key of this file, and compares the hash
   truly. Before that, a server can change what is seen: rule 4 has it
   stop and warned about once the last byte is there.
 - That a sound card plays what it was given when it says so, and that
   the moments that come with pictures and sound mean anything: a damaged
   file can name any, and then stands until the user jumps.
-- That a process answers at all, and how often it asks for bytes. PL-9
+- That a process answers at all, and how often it asks for bytes. VP-9
   bounds its work for one question, and not how many questions the file
   is long.
 - That a picture or a sound is what the file holds, and that the times

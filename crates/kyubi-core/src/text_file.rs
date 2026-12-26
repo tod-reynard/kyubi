@@ -31,7 +31,7 @@
 use vstd::prelude::*;
 
 mod bounds;
-mod claim;
+pub(crate) mod claim;
 mod rows;
 
 pub use bounds::{

@@ -89,6 +89,7 @@ fn photo(key: u64, own: bool) -> TimelineRow {
             kind: FileKind::Image,
             name: Arc::from("fox.jpg"),
             bytes: Some(2_000_000),
+            length: None,
             captioned: false,
             text: kyubi_core::text_file::TextClaim::Nothing,
         });

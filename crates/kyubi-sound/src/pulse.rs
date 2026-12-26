@@ -33,6 +33,10 @@ fn time(bytes: usize) -> Duration {
     Duration::from_secs((bytes / FRAME) as u64) / RATE
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the thread that plays the file, which has no executor and nothing else to do"
+)]
 pub(crate) fn open(feed: Feed) -> Option<Box<dyn Any + Send>> {
     // The name the system's volume control shows.
     let client = Client::from_env(c"Kyubi").ok()?;
@@ -64,10 +68,6 @@ pub(crate) fn open(feed: Feed) -> Option<Box<dyn Any + Send>> {
         }
         out.len()
     };
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the thread that plays the file, which has no executor and nothing else to do"
-    )]
     let stream = futures_executor::block_on(
         client.create_playback_stream(params, source.as_playback_source()),
     )

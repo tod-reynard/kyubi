@@ -5,7 +5,7 @@
 //!
 //! Part of component 168 of
 //! [verification.md](../../../../docs/verification.md), "The playing process",
-//! properties PL-14 to PL-19, for
+//! properties VP-14 to VP-19, for
 //! [video-playback.md](../../../../docs/plans/video-playback.md#picture-sound-and-time).
 //! Moments of the file and of the system's clock are in microseconds, each
 //! from a start of its own. The shell holds the pictures and the sound that the
@@ -24,17 +24,17 @@ use vstd::prelude::*;
 
 verus! {
 
-/// PL-17. So many waiting pictures are enough.
+/// VP-17. So many waiting pictures are enough.
 pub const ENOUGH_PICTURES: usize = 4;
 
-/// PL-17. No more pictures are asked for once those that wait have so many
+/// VP-17. No more pictures are asked for once those that wait have so many
 /// bytes: 128 MiB.
 pub const MOST_WAITING_BYTES: u64 = 134_217_728;
 
-/// PL-17. So much waiting sound is enough: half a second.
+/// VP-17. So much waiting sound is enough: half a second.
 pub const ENOUGH_SOUND: u64 = 500_000;
 
-/// PL-17. No more sound is asked for once so much waits: 30 seconds.
+/// VP-17. No more sound is asked for once so much waits: 30 seconds.
 pub const MOST_WAITING_SOUND: u64 = 30_000_000;
 
 /// Where a file is while it plays. It goes on by the system's clock, but never
@@ -71,7 +71,7 @@ impl Clock {
         self.at <= self.until
     }
 
-    /// PL-15. Where the file is at a time: as far on as the time that went by,
+    /// VP-15. Where the file is at a time: as far on as the time that went by,
     /// if it runs, and no farther than there is something.
     pub open spec fn spec_position(self, now: u64) -> int {
         let gone = if self.since() is Some && now > self.since()->0 {
@@ -98,8 +98,8 @@ impl Clock {
 
     /// Where the file is.
     ///
-    /// - PL-15: it stands while it doesn't run and where nothing is there yet.
-    /// - PL-14: no precondition, never panics, never overflows.
+    /// - VP-15: it stands while it doesn't run and where nothing is there yet.
+    /// - VP-14: no precondition, never panics, never overflows.
     pub fn position(&self, now: u64) -> (r: u64)
         ensures
             r == self.spec_position(now),
@@ -130,8 +130,8 @@ impl Clock {
 
     /// It goes on.
     ///
-    /// - PL-15: from where it is.
-    /// - PL-14: no precondition, never panics.
+    /// - VP-15: from where it is.
+    /// - VP-14: no precondition, never panics.
     pub fn run(&mut self, now: u64)
         ensures
             final(self).until() == old(self).until(),
@@ -144,8 +144,8 @@ impl Clock {
 
     /// It stops.
     ///
-    /// - PL-15: where it is.
-    /// - PL-14: no precondition, never panics.
+    /// - VP-15: where it is.
+    /// - VP-14: no precondition, never panics.
     pub fn pause(&mut self, now: u64)
         ensures
             final(self).until() == old(self).until(),
@@ -158,9 +158,9 @@ impl Clock {
 
     /// There is something to see up to `until` now.
     ///
-    /// - PL-15: it goes on from where it is, so the time it stood for want of
+    /// - VP-15: it goes on from where it is, so the time it stood for want of
     ///   something is not made up for.
-    /// - PL-14: no precondition, never panics.
+    /// - VP-14: no precondition, never panics.
     pub fn there(&mut self, until: u64, now: u64)
         ensures
             final(self).at() == old(self).spec_position(now),
@@ -193,9 +193,9 @@ impl Clock {
     /// to `until`. It is given sound ahead of time, so `from` is what it had
     /// before, less what it says it is behind.
     ///
-    /// - PL-15: the sound leads: the file is where it is heard, and no farther
+    /// - VP-15: the sound leads: the file is where it is heard, and no farther
     ///   than what the card was given.
-    /// - PL-14: no precondition, never panics.
+    /// - VP-14: no precondition, never panics.
     pub fn heard(&mut self, from: u64, until: u64, now: u64)
         ensures
             final(self).at() == from,
@@ -225,8 +225,8 @@ impl Clock {
 
     /// The file goes on from `to`, of which nothing is there yet.
     ///
-    /// - PL-15: it stands there until something is, and runs then if it ran.
-    /// - PL-14: no precondition, never panics.
+    /// - VP-15: it stands there until something is, and runs then if it ran.
+    /// - VP-14: no precondition, never panics.
     pub fn jumped(&mut self, to: u64, now: u64)
         ensures
             final(self).at() == to,
@@ -241,9 +241,9 @@ impl Clock {
     }
 }
 
-/// PL-15. A clock never goes back by itself, and one that runs and has
+/// VP-15. A clock never goes back by itself, and one that runs and has
 /// something before it goes exactly as fast as the system's.
-pub proof fn lemma_pl15_it_goes_as_time_does(clock: Clock, now: u64, later: u64)
+pub proof fn lemma_vp15_it_goes_as_time_does(clock: Clock, now: u64, later: u64)
     requires
         now <= later,
     ensures
@@ -255,10 +255,10 @@ pub proof fn lemma_pl15_it_goes_as_time_does(clock: Clock, now: u64, later: u64)
 {
 }
 
-/// PL-15. A clock in values: it runs from second 5 of the system's time, at the
+/// VP-15. A clock in values: it runs from second 5 of the system's time, at the
 /// file's start, with two seconds there. At second 6 it is at 1, from second 7
 /// on it stands at 2. More comes at second 9, and at second 10 it is at 3.
-pub proof fn lemma_pl15_a_clock_in_values(first: Clock, second: Clock)
+pub proof fn lemma_vp15_a_clock_in_values(first: Clock, second: Clock)
     requires
         first.at() == 0 && first.until() == 2_000_000 && first.since() == Some(5_000_000u64),
         second.at() == first.spec_position(9_000_000) && second.until() == 4_000_000
@@ -273,7 +273,7 @@ pub proof fn lemma_pl15_a_clock_in_values(first: Clock, second: Clock)
 {
 }
 
-/// PL-16. Whether a picture for the moment `at` may be seen where the file is.
+/// VP-16. Whether a picture for the moment `at` may be seen where the file is.
 /// A damaged file has moments before its start.
 pub open spec fn spec_is_due(at: i64, position: u64) -> bool {
     at <= position
@@ -284,11 +284,11 @@ pub open spec fn spec_is_due(at: i64, position: u64) -> bool {
 /// leaves what is on screen. `shown` says whether something of this file is on
 /// screen since it was opened or last jumped.
 ///
-/// - PL-16: the last one whose moment has come, so that a slow computer skips
+/// - VP-16: the last one whose moment has come, so that a slow computer skips
 ///   pictures and stays with the sound. After a jump the first is shown even
 ///   before its moment, since a file seldom has a picture for exactly the
 ///   moment asked for.
-/// - PL-14: no precondition, never panics.
+/// - VP-14: no precondition, never panics.
 pub fn due(times: &[i64], position: u64, shown: bool) -> (r: Option<usize>)
     ensures
         r matches Some(i) ==> {
@@ -323,7 +323,7 @@ pub fn due(times: &[i64], position: u64, shown: bool) -> (r: Option<usize>)
     }
 }
 
-/// PL-17. What waits of a file.
+/// VP-17. What waits of a file.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Waiting {
     /// Whether the process said that no more comes.
@@ -340,12 +340,12 @@ pub struct Waiting {
     pub sound: u64,
 }
 
-/// PL-17. Whether no more pictures are needed.
+/// VP-17. Whether no more pictures are needed.
 pub open spec fn spec_pictures_enough(w: Waiting) -> bool {
     !w.video || w.pictures >= 4 || w.picture_bytes >= 134_217_728
 }
 
-/// PL-17. Whether no more sound is needed.
+/// VP-17. Whether no more sound is needed.
 pub open spec fn spec_sound_enough(w: Waiting) -> bool {
     !w.audio || w.sound >= 500_000
 }
@@ -353,9 +353,9 @@ pub open spec fn spec_sound_enough(w: Waiting) -> bool {
 /// Decides whether the process is asked for more. It gives pictures and sound
 /// in the order of their moments, so that wanting one brings both.
 ///
-/// - PL-17: it is asked while pictures or sound are short, but never once as
+/// - VP-17: it is asked while pictures or sound are short, but never once as
 ///   much of either waits as may, nor once the file is over.
-/// - PL-14: no precondition, never panics.
+/// - VP-14: no precondition, never panics.
 pub fn asks(waiting: &Waiting) -> (r: bool)
     ensures
         r <==> {
@@ -373,10 +373,10 @@ pub fn asks(waiting: &Waiting) -> (r: bool)
 
 /// Decides whether the file goes on although no sound for it waits.
 ///
-/// - PL-17: it does once no sound can come before pictures are seen: when the
+/// - VP-17: it does once no sound can come before pictures are seen: when the
 ///   file is over, or as many pictures wait as may. Without that, pictures
 ///   that wait for sound would wait for ever where the sound ends before them.
-/// - PL-14: no precondition, never panics.
+/// - VP-14: no precondition, never panics.
 pub fn goes_silent(waiting: &Waiting) -> (r: bool)
     ensures
         r <==> waiting.sound == 0 && (waiting.over || waiting.picture_bytes >= 134_217_728),
@@ -386,7 +386,7 @@ pub fn goes_silent(waiting: &Waiting) -> (r: bool)
 
 /// Whether nothing of the file is left to see or hear.
 ///
-/// - PL-17: once the process said so and nothing waits.
+/// - VP-17: once the process said so and nothing waits.
 pub fn is_done(waiting: &Waiting) -> (r: bool)
     ensures
         r <==> waiting.over && waiting.pictures == 0 && waiting.sound == 0,
@@ -394,7 +394,7 @@ pub fn is_done(waiting: &Waiting) -> (r: bool)
     waiting.over && waiting.pictures == 0 && waiting.sound == 0
 }
 
-/// PL-19. How far sound may be from its moment before that is mended: 960
+/// VP-19. How far sound may be from its moment before that is mended: 960
 /// moments of sound, 20 milliseconds. Moments are rounded, and to mend each
 /// rounding would be heard.
 pub const LEAST_GAP: u64 = 960;
@@ -436,12 +436,12 @@ pub enum Played {
 /// `silent` is what [`goes_silent`] says, and
 /// `until` the moment of the last picture that waits.
 ///
-/// - PL-19: each piece is heard at its moment. Where the next one is later,
+/// - VP-19: each piece is heard at its moment. Where the next one is later,
 ///   there is silence up to it, in which pictures go on; where it is earlier,
 ///   the part that is past is not heard, so that the file never goes back.
 ///   Without sound the file goes on in silence as far as there are pictures,
 ///   if it may, and else it stands.
-/// - PL-14: no precondition, never panics, never overflows.
+/// - VP-14: no precondition, never panics, never overflows.
 pub fn plays(at: u64, next: Option<Piece>, silent: bool, until: u64, room: u64) -> (r: Played)
     ensures
 // What is late, or has nothing in it.
@@ -504,7 +504,7 @@ fn least(a: u64, b: u64) -> (r: u64)
     }
 }
 
-/// PL-19. The moment of sound that a moment of the file is.
+/// VP-19. The moment of sound that a moment of the file is.
 pub open spec fn spec_sound_at(us: int) -> int {
     us * 6 / 125
 }
@@ -512,8 +512,8 @@ pub open spec fn spec_sound_at(us: int) -> int {
 /// The number of moments of sound up to a moment of the file, and none for one
 /// before its start.
 ///
-/// - PL-19: 48000 a second, rounded down.
-/// - PL-14: no precondition, never panics, never overflows.
+/// - VP-19: 48000 a second, rounded down.
+/// - VP-14: no precondition, never panics, never overflows.
 pub fn sound_at(us: i64) -> (r: u64)
     ensures
         us <= 0 ==> r == 0,
@@ -530,9 +530,9 @@ pub fn sound_at(us: i64) -> (r: u64)
 
 /// The moment of the file, in microseconds, up to which so much sound is.
 ///
-/// - PL-19: 48000 a second, rounded down; the most there can be where it would
+/// - VP-19: 48000 a second, rounded down; the most there can be where it would
 ///   be more.
-/// - PL-14: no precondition, never panics, never overflows.
+/// - VP-14: no precondition, never panics, never overflows.
 pub fn time_of(sound: u64) -> (r: u64)
     ensures
         r == (if sound as int * 125 / 6 > u64::MAX {
@@ -549,9 +549,9 @@ pub fn time_of(sound: u64) -> (r: u64)
     }
 }
 
-/// PL-19. Moments of sound in values: 48000 for a second, and one for each 20.83
+/// VP-19. Moments of sound in values: 48000 for a second, and one for each 20.83
 /// microseconds.
-pub proof fn lemma_pl19_sound_in_values()
+pub proof fn lemma_vp19_sound_in_values()
     ensures
         spec_sound_at(1_000_000) == 48_000,
         spec_sound_at(20) == 0,
@@ -559,7 +559,7 @@ pub proof fn lemma_pl19_sound_in_values()
 {
 }
 
-/// PL-18. The least of a moment and the file's end, where that is known.
+/// VP-18. The least of a moment and the file's end, where that is known.
 pub open spec fn spec_within(at: int, length: Option<u64>) -> int {
     if at < 0 {
         0
@@ -574,8 +574,8 @@ pub open spec fn spec_within(at: int, length: Option<u64>) -> int {
 
 /// Where a jump by so much from here leads.
 ///
-/// - PL-18: exactly so far, but never before the start nor past the end.
-/// - PL-14: no precondition, never panics, never overflows.
+/// - VP-18: exactly so far, but never before the start nor past the end.
+/// - VP-14: no precondition, never panics, never overflows.
 pub fn jump(position: u64, by: i64, length: Option<u64>) -> (r: u64)
     ensures
         r == spec_within(position + by, length),
@@ -601,9 +601,9 @@ pub fn jump(position: u64, by: i64, length: Option<u64>) -> (r: u64)
 
 /// Where the digit `tenths` leads in a file of `length`.
 ///
-/// - PL-18: 0 to its start and each next one a tenth farther. More than nine
+/// - VP-18: 0 to its start and each next one a tenth farther. More than nine
 ///   is nine.
-/// - PL-14: no precondition, never panics, never overflows.
+/// - VP-14: no precondition, never panics, never overflows.
 pub fn tenth(length: u64, tenths: u8) -> (r: u64)
     ensures
         tenths <= 9 ==> r == length / 10 * tenths,
@@ -622,14 +622,77 @@ pub fn tenth(length: u64, tenths: u8) -> (r: u64)
     length / 10 * u64::from(tenths)
 }
 
-/// PL-18. Jumps in values, in a file of a minute.
-pub proof fn lemma_pl18_jumps_in_values()
+/// VP-18. Jumps in values, in a file of a minute.
+pub proof fn lemma_vp18_jumps_in_values()
     ensures
         spec_within(20_000_000int + 5_000_000, Some(60_000_000)) == 25_000_000,
         spec_within(2_000_000int - 5_000_000, Some(60_000_000)) == 0,
         spec_within(58_000_000int + 5_000_000, Some(60_000_000)) == 60_000_000,
         spec_within(58_000_000int + 5_000_000, None) == 63_000_000,
 {
+}
+
+/// VP-24. How far back a picture is where nothing says when the one before it
+/// was: a 25th of a second.
+pub const USUAL_GAP: u64 = 40_000;
+
+/// VP-24. The longest pause between two pictures that is taken for the usual
+/// one: a second.
+pub const MOST_GAP: u64 = 1_000_000;
+
+/// Where the picture before the one at the moment `at` is. `before` is the
+/// moment of the picture that was on screen before it, and `after` that of the
+/// next that waits, where they are known.
+///
+/// - VP-24: where `before` is earlier than `at`, there. Otherwise as far back
+///   as the next picture is ahead, or a 25th of a second where there is none or
+///   it is more than a second away. Never before the start.
+/// - VP-14: no precondition, never panics.
+pub fn picture_before(at: u64, before: Option<u64>, after: Option<u64>) -> (r: u64)
+    ensures
+        before is Some && before->0 < at ==> r == before->0,
+        !(before is Some && before->0 < at) ==> {
+            let gap = if after is Some && at < after->0 <= at + 1_000_000 {
+                after->0 - at
+            } else {
+                40_000
+            };
+            r == if gap <= at {
+                at - gap
+            } else {
+                0
+            }
+        },
+        at > 0 ==> r < at,
+{
+    match before {
+        Some(before) if before < at => return before,
+        _ => {},
+    }
+    let gap = match after {
+        Some(after) if after > at && after - at <= MOST_GAP => after - at,
+        _ => USUAL_GAP,
+    };
+    at.saturating_sub(gap)
+}
+
+/// Decides whether the file waits for its bytes or its process: it is to go on
+/// from here and can't. `shown` says whether something of this place is on
+/// screen.
+///
+/// - VP-25: while more may come, exactly when no picture waits of a file with
+///   pictures, or no sound of one that is heard, or nothing of this place was
+///   seen yet.
+/// - VP-14: no precondition, never panics.
+pub fn is_short(waiting: &Waiting, shown: bool) -> (r: bool)
+    ensures
+        r <==> !waiting.over && {
+            ||| waiting.video && (waiting.pictures == 0 || !shown)
+            ||| waiting.audio && waiting.sound == 0
+        },
+{
+    !waiting.over && (waiting.video && (waiting.pictures == 0 || !shown) || waiting.audio
+        && waiting.sound == 0)
 }
 
 } // verus!
