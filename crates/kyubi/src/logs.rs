@@ -327,13 +327,20 @@ where
 /// opened under a stricter filter would leave every record in it without
 /// its `acct`, even after the log view loosened the filter for the session
 /// (D108). Its fields are the `acct-id` alone; events keep `inner`'s
-/// answer.
+/// answer, but those of `notify`, the library that watches the settings
+/// files: they write paths into their text, and a path can name the user.
 pub(crate) struct AccountSpans<F>(pub(crate) F);
 
 impl<F> AccountSpans<F> {
     /// Whether `metadata` is an account span's.
     fn is_account_span(metadata: &tracing::Metadata<'_>) -> bool {
         metadata.is_span() && metadata.name() == kyubi_matrix::log_events::ACCOUNT_SPAN
+    }
+
+    /// Whether `metadata` is a record of the library that watches files.
+    fn is_watcher(metadata: &tracing::Metadata<'_>) -> bool {
+        let target = metadata.target();
+        target == "notify" || target.starts_with("notify::")
     }
 }
 
@@ -342,7 +349,8 @@ where
     F: tracing_subscriber::layer::Filter<S>,
 {
     fn enabled(&self, metadata: &tracing::Metadata<'_>, cx: &Context<'_, S>) -> bool {
-        Self::is_account_span(metadata) || self.0.enabled(metadata, cx)
+        Self::is_account_span(metadata)
+            || (!Self::is_watcher(metadata) && self.0.enabled(metadata, cx))
     }
 
     fn callsite_enabled(
@@ -351,6 +359,8 @@ where
     ) -> tracing::subscriber::Interest {
         if Self::is_account_span(metadata) {
             tracing::subscriber::Interest::always()
+        } else if Self::is_watcher(metadata) {
+            tracing::subscriber::Interest::never()
         } else {
             self.0.callsite_enabled(metadata)
         }
@@ -632,6 +642,25 @@ mod tests {
         let shown: Vec<(&str, Option<&str>)> =
             records.iter().map(|r| (r.level, r.account())).collect();
         assert_eq!(shown, [("debug", Some(ACCT)), ("warn", Some(ACCT))]);
+    }
+
+    /// The library that watches the settings files writes their paths into
+    /// its records, so none is kept, at any filter; another crate's are.
+    #[test]
+    fn the_file_watchers_records_are_not_kept() {
+        let ring = LogRing::default();
+        let redactor = Redactor::new().expect("a key");
+        let subscriber =
+            tracing_subscriber::registry().with(tracing_subscriber::Layer::with_filter(
+                RingLayer::new(redactor, ring.clone()),
+                AccountSpans(parse_filter("trace").expect("parses")),
+            ));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, target: "notify", "told");
+            tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, target: "notify::inotify", "told");
+            tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, target: "notifying", "told");
+        });
+        assert_eq!(ring.since(0).len(), 1);
     }
 
     /// LR-9 (Q114, D78): through the layer's redactor, a `!` or a `$`

@@ -23,10 +23,12 @@ use kyubi_settings::store::{Options, Settings};
 use super::{Joined, workspace_in};
 use crate::a11y::Pressables;
 use crate::actions::{OpenLog, ToggleLog};
+use crate::logs::{LogRing, LogRingGlobal, Record};
 use crate::notify::actions::{OpenInbox, ToggleInbox};
 use crate::settings::SettingsGlobal;
 use crate::views::ViewKind;
 use crate::workspace::Workspace;
+use crate::workspace::log_view::actions::{LevelArg, SetLevel};
 use crate::workspace::status::StatusLine;
 use crate::workspace::status_bar::Lead;
 use crate::workspace::status_bar::actions::{Dismiss, Part, Toggle};
@@ -511,5 +513,140 @@ fn a_narrow_bar_gives_up_its_keys_first(cx: &mut TestAppContext) {
         let avatar = bounds(cx, id).expect("each account is drawn");
         assert!(avatar.right() <= bar.right(), "{id} is inside");
     }
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// A log for the windows that open after it.
+fn log(cx: &mut TestAppContext) -> LogRing {
+    let ring = LogRing::default();
+    cx.update(|cx| cx.set_global(LogRingGlobal(ring.clone())));
+    ring
+}
+
+/// Stores one record of each of `levels`.
+fn store(ring: &LogRing, levels: &[&'static str]) {
+    for level in levels {
+        ring.push(Record {
+            seq: 0,
+            time_ms: 1_766_000_000_000,
+            level,
+            target: "kyubi_ui".to_owned(),
+            name: "test.event".to_owned(),
+            spans: Vec::new(),
+            fields: Vec::new(),
+        });
+    }
+}
+
+/// The name of the log's button in the last frame.
+fn log_name(cx: &mut VisualTestContext) -> String {
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json());
+    let tree: serde_json::Value = serde_json::from_str(&tree.expect("a tree")).expect("JSON");
+    let nodes = tree["nodes"].as_object().expect("the nodes");
+    let of = |node: &serde_json::Value, key: &str| {
+        let value = node.pointer(&format!("/aria/{key}"));
+        value.and_then(|v| v.as_str()).map(str::to_owned)
+    };
+    let name = nodes.values().find_map(|node| {
+        let name = of(node, "label")?;
+        let ours = name == "Log" || name.starts_with("Log, ");
+        (ours && of(node, "role")? == "Button").then_some(name)
+    });
+    name.expect("the log's button is drawn")
+}
+
+/// D814: the log's button counts the warnings and errors since the log was
+/// last on screen, also those from before the window opened, and nothing
+/// below them. A press shows the log and ends the count, and what comes
+/// while the log is shown is seen, also what its filter leaves out.
+#[gpui::test]
+fn the_log_button_counts_what_nobody_has_seen(cx: &mut TestAppContext) {
+    let ring = log(cx);
+    store(&ring, &["warn", "info", "debug", "trace"]);
+    let (_ws, dir, cx) = window(cx, 1);
+    assert_eq!(log_name(cx), "Log, 1 warning not seen yet");
+    store(&ring, &["info", "warn", "error"]);
+    pass(cx, 300);
+    assert_eq!(log_name(cx), "Log, 1 error and 2 warnings not seen yet");
+
+    press(cx, "log");
+    assert_eq!(log_name(cx), "Log", "the log is on screen");
+    cx.dispatch_action(SetLevel {
+        level: LevelArg::Error,
+    });
+    store(&ring, &["warn"]);
+    pass(cx, 300);
+    assert_eq!(log_name(cx), "Log");
+    press(cx, "log");
+    assert_eq!(log_name(cx), "Log", "it was seen while the log was shown");
+
+    store(&ring, &["error", "error"]);
+    pass(cx, 300);
+    assert_eq!(log_name(cx), "Log, 2 errors not seen yet");
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// D814: a record stored just before the log is put away, which no frame
+/// showed, is not taken for seen.
+#[gpui::test]
+fn a_record_stored_as_the_log_closes_counts(cx: &mut TestAppContext) {
+    let ring = log(cx);
+    let (ws, dir, cx) = window(cx, 1);
+    press(cx, "log");
+    // In one update, so that no frame comes between the two.
+    ws.update_in(cx, |ws, window, cx| {
+        store(&ring, &["error"]);
+        ws.toggle_view(ViewKind::Log, window, cx);
+    });
+    pass(cx, 300);
+    assert_eq!(log_name(cx), "Log, 1 error not seen yet");
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// D814: a look in one window clears the badge of the others, and while
+/// one shows the log the others draw no badge for what comes.
+#[gpui::test]
+fn a_look_in_one_window_clears_the_others(cx: &mut TestAppContext) {
+    let ring = log(cx);
+    let mut app = cx.clone();
+    let (_ws, dir, cx) = window(cx, 1);
+    let (_other, other) = app.add_window_view(Workspace::new);
+    other.simulate_accessibility_activation();
+    other.simulate_resize(size(px(1200.), px(700.)));
+    store(&ring, &["warn"]);
+    pass(cx, 300);
+    assert_eq!(log_name(cx), "Log, 1 warning not seen yet");
+    assert_eq!(log_name(other), "Log, 1 warning not seen yet");
+    press(other, "log");
+    pass(cx, 300);
+    assert_eq!(log_name(cx), "Log", "the other window showed it");
+    store(&ring, &["error"]);
+    for _ in 0..6 {
+        pass(cx, 100);
+        assert_eq!(log_name(cx), "Log", "the other window shows it");
+    }
+    press(other, "log");
+    store(&ring, &["error"]);
+    pass(cx, 300);
+    assert_eq!(log_name(cx), "Log, 1 error not seen yet");
+    let _clean = std::fs::remove_dir_all(&dir);
+}
+
+/// D814: a flood of errors draws the window at most four times a second,
+/// and the last of them is counted without another record after it.
+#[gpui::test]
+fn a_flood_of_errors_wakes_the_window_seldom(cx: &mut TestAppContext) {
+    let ring = log(cx);
+    let (ws, dir, cx) = window(cx, 1);
+    let frames = |cx: &mut VisualTestContext| cx.update(|_, cx| ws.read(cx).frames);
+    let before = frames(cx);
+    for _ in 0..100 {
+        store(&ring, &["error"]);
+        pass(cx, 10);
+    }
+    pass(cx, 300);
+    let drawn = frames(cx).wrapping_sub(before);
+    assert!((1..=5).contains(&drawn), "{drawn} frames in a second");
+    assert_eq!(log_name(cx), "Log, 100 errors not seen yet");
     let _clean = std::fs::remove_dir_all(&dir);
 }
