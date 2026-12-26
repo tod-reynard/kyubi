@@ -358,6 +358,19 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ([plans/performance-and-responsiveness.md](docs/plans/performance-and-responsiveness.md)).
       Done when both are recorded here.
 
+- [ ] The navigator's selection when a room moves
+      ([D824](docs/architecture.md#decision-records), NV-9). A room that
+      moves to another space is in no list for a moment, since the
+      rooms, the spaces and their children are told one after the other,
+      or since the space's admin removes it before adding it elsewhere.
+      The selection then goes to the row that takes its place and stays
+      there. It should go back when the room is listed again, unless the
+      user chose another meanwhile. While the navigator has the focus
+      and new messages move the selected row out of sight, the list
+      should scroll after it, as it does for the open room with
+      `navigator.follow_open_room` on. Done when the core says both and
+      a view test covers each.
+
 - [ ] The tests of the row a selection keeps and of the open room (NV-8
       to NV-13,
       [verification.md, 22](docs/verification.md#22-account-markers-and-selection-moves),
