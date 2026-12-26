@@ -173,7 +173,7 @@ jobs:
       - name: The DLLs the programs need
         if: runner.os == 'Windows'
         shell: bash
-        run: python scripts/windows_needs.py --debug target/debug/kyubi.exe tor/target/debug/kyubi-tor.exe
+        run: python scripts/windows_needs.py
       # The secret copy read back from outside the process (TODO.md, "Secret
       # copies on macOS and Linux"): kyubi-ui's ignored read-back test, run
       # by name on X11 under Xvfb (read with xclip), then on Wayland under

@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Refuse a Windows program that needs a DLL a clean Windows may lack (D801).
 
-    windows_needs.py [--debug] PROGRAM...
+    windows_needs.py [PROGRAM...]
 
-A new call into Windows can bring a new DLL. ci.yml runs this on the debug
-build of each landing, so that the change that brings one lists it here;
-package.py runs it on the programs it packs. `--debug` lets pass the C
-runtime, which only a release build holds in itself. Needs objdump.
+A new call into Windows can bring a new DLL. ci.yml runs this without a
+name, on the debug builds of all programs, for each landing, so that the
+change that brings a DLL lists it here; package.py runs it on the release
+builds it packs. A debug build may ask for the C runtime, which a release
+build holds in itself. Needs objdump.
 """
 
 from __future__ import annotations
@@ -17,17 +18,25 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Parts of every Windows 10 since version 1903, seen in the programs built on
-# 2026-12-23 and 2026-12-26, gdiplus in a debug build alone. Before adding
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import release_build  # noqa: E402
+
+# Parts of every Windows 10 since version 1903. The first ones are those seen
+# in kyubi's programs by 2026-12-26, the others may come next. Before adding
 # one, read in Microsoft's page of the function which Windows has it first.
 # vcruntime140.dll is none, and a program that needs it does not start on a
-# clean machine.
+# clean machine. The Media Foundation (mf*.dll) is none either: the N editions
+# of Windows lack it.
 OF_WINDOWS = {
     f"{name}.dll"
     for name in (
         "advapi32 api-ms-win-shcore-scaling-l1-1-1 bcrypt bcryptprimitives combase comctl32 crypt32 "
         "d3d11 dcomp dwmapi dwrite dxgi gdi32 gdiplus icuuc imm32 iphlpapi kernel32 ntdll ole32 oleaut32 pdh "
-        "powrprof psapi shell32 uiautomationcore user32 userenv wer winmm ws2_32 wtsapi32"
+        "powrprof psapi shell32 shlwapi uiautomationcore user32 userenv wer winmm ws2_32 wtsapi32 "
+        "cfgmgr32 comdlg32 credui cryptui d2d1 dbghelp dnsapi mpr msimg32 ncrypt netapi32 opengl32 propsys "
+        "rpcrt4 secur32 setupapi shcore urlmon uxtheme version windowscodecs winhttp wininet wintrust"
     ).split()
 }
 C_RUNTIME = ("api-ms-win-crt-", "vcruntime140")
@@ -45,12 +54,12 @@ def strange(program: Path, debug: bool = False) -> set[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    ap.add_argument("--debug", action="store_true", help="a debug build, with the C runtime outside")
-    ap.add_argument("programs", nargs="+", type=Path)
-    args = ap.parse_args()
+    ap.add_argument("programs", nargs="*", type=Path, help="release builds; without any, all debug builds")
+    named = ap.parse_args().programs
+    programs = named or [at / "target" / "debug" / f"{name}.exe" for name, at in release_build.PROGRAMS.items()]
     failed = False
-    for program in args.programs:
-        if found := strange(program, args.debug):
+    for program in programs:
+        if found := strange(program, debug=not named):
             failed = True
             print(f"{program.name} needs what a clean Windows may lack: {', '.join(sorted(found))}")
             print("If every Windows 10 has it, add it to OF_WINDOWS in scripts/windows_needs.py.")

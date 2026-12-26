@@ -105,6 +105,14 @@ as_user() {
     rm -rf t tor.log
     ok "the Tor helper starts"
 
+    # The decoder says its version, and that it can reach nothing (D850).
+    hello=$("$app/kyubi-decoder" </dev/null | od -An -tx1 | tr -d ' \n')
+    case $hello in
+    ????????00) ;;
+    *) fail "the decoder of received pictures says '$hello'" ;;
+    esac
+    ok "the decoder of received pictures starts and can reach nothing"
+
     # As the menu starts it.
     starts "the version before" sh -c "exec $(sed -n 's/^Exec=//p' "$entry")"
     data=$HOME/.local/share/kyubi

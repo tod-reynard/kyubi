@@ -8146,7 +8146,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **Change under test**: master at 6b13b340e, after some thirty other
   features had landed.
 - **What failed**: `kyubi.exe` needs `wtsapi32.dll` and `wer.dll`, which
-  the packer's list lacked.
+  the packer's list lacked, and `shlwapi.dll` from run 51980259559 on.
 - **Cause**: D632 and D636 call two more parts of Windows. The check ran
   only after a landing, where nobody waits for it.
 - **Bug**: B816.

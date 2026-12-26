@@ -51,14 +51,14 @@ function Start-Kyubi([string]$what) {
 }
 
 function Stop-Kyubi {
-    Get-Process kyubi, kyubi-tor -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process kyubi, kyubi-decoder, kyubi-tor -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep 2
 }
 
 Expect (-not (Test-Path $app)) 'the machine is not clean'
 
 Expect ((Invoke-Setup $Old '/S') -eq 0) 'the installer of the version before failed'
-foreach ($file in 'kyubi.exe', 'kyubi-tor.exe', 'commit', 'LICENSE.txt', 'THIRD-PARTY.txt', 'uninstall.exe') {
+foreach ($file in 'kyubi.exe', 'kyubi-decoder.exe', 'kyubi-tor.exe', 'commit', 'LICENSE.txt', 'THIRD-PARTY.txt', 'uninstall.exe') {
     Expect (Test-Path (Join-Path $app $file)) "$file is not installed"
 }
 $line = Get-ItemProperty $uninstallKey
@@ -107,6 +107,21 @@ Expect ($first.Result -like '*"type":"listening"*') "the Tor helper says '$($fir
 $helper.StandardInput.Close()
 Expect ($helper.WaitForExit(15000)) 'the Tor helper does not end with its program'
 Ok 'the Tor helper starts and ends'
+
+# The decoder says what it can reach before it wants a file (D850). Started
+# by hand it is only half confined, so what it says is not judged here.
+$start = New-Object Diagnostics.ProcessStartInfo (Join-Path $app 'kyubi-decoder.exe')
+$start.Arguments = "--parent $PID"
+$start.UseShellExecute = $false
+$start.RedirectStandardInput = $true
+$start.RedirectStandardOutput = $true
+$decoder = [Diagnostics.Process]::Start($start)
+$decoder.StandardInput.Close()
+Expect ($decoder.WaitForExit(15000)) 'the decoder does not end'
+$hello = New-Object IO.MemoryStream
+$decoder.StandardOutput.BaseStream.CopyTo($hello)
+Expect ($hello.Length -eq 5) "the decoder said $($hello.Length) bytes and ended with $($decoder.ExitCode)"
+Ok 'the decoder of received pictures starts and ends'
 
 # The user's own files, in each place kyubi keeps them.
 $kept = @{}

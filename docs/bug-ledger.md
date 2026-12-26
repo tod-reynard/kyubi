@@ -10533,9 +10533,9 @@ found is answered under I or V, which would have come before it.
 - **Where**: `scripts/package.py`, the list of DLLs that every Windows
   has.
 - **What goes wrong**: `kyubi.exe` needs `wtsapi32.dll` (the notice of a
-  locked screen, D636) and `wer.dll` (no crash reports, D632). Every
-  Windows since Vista has both, but the list does not, so the program is
-  refused.
+  locked screen, D636), `wer.dll` (no crash reports, D632) and, some
+  landings later, `shlwapi.dll`. Every Windows since Vista has them, but
+  the list does not, so the program is refused.
 - **Since**: bcdff16b, which landed after the last run that worked. B815
   hid it for a day.
 - **Would have caught it first**: the change's own tests
@@ -10543,7 +10543,8 @@ found is answered under I or V, which would have come before it.
   run before a landing and not only after it.
 - **Regression test**: `ci.yml` runs `scripts/windows_needs.py` on the
   programs each landing builds on Windows.
-- **Fixed by**: this entry's commit: both DLLs are listed.
+- **Fixed by**: this entry's commit: they are listed, and so are the
+  other DLLs of Windows that a program is likely to need next.
 
 ### B820. 2026-12-23, hint mode has no label for the log's fields
 
