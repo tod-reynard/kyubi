@@ -279,6 +279,51 @@ fn a_still_image_is_no_animation() {
     }
 }
 
+/// A short file goes round from the frames that were kept, and one that is
+/// drawn in another size meanwhile goes on where it was, for as many rounds
+/// as it asks for.
+#[test]
+fn a_change_of_size_loses_no_frame() {
+    let colours = [RED, GREEN, BLUE];
+    for (name, file) in [
+        ("webp", webp((8, 8), &colours, 40, 4)),
+        ("apng", apng((8, 8), RED, &colours, (1, 25), 4)),
+    ] {
+        // Every place in the four rounds where the size changes, for good or
+        // for one frame.
+        for change in 0..12 {
+            for back in [change + 1, 99] {
+                let mut film = open(file.clone());
+                let size = |n: usize| {
+                    if n >= change && n < back {
+                        (3, 2)
+                    } else {
+                        (8, 8)
+                    }
+                };
+                let is = |film: &mut Film, which, n: usize, colour: Rgba<u8>| {
+                    let Answer::Frame(frame) = film.frame(which, size(n)) else {
+                        panic!("{name}, {change} to {back}: frame {n} is there");
+                    };
+                    assert_eq!(frame.bgra.dimensions(), size(n));
+                    let [blue, green, red, _] = frame.bgra.get_pixel(1, 1).0;
+                    let given = [red, green, blue, 255];
+                    assert_eq!(given, colour.0, "{name}, {change} to {back}: frame {n}");
+                };
+                for n in 0..12 {
+                    is(&mut film, Which::Next, n, colours[n % 3]);
+                    // The same once more in the size of the next.
+                    is(&mut film, Which::Again, n + 1, colours[n % 3]);
+                }
+                for _ in 0..2 {
+                    assert!(matches!(film.frame(Which::Next, (8, 8)), Answer::Ended));
+                }
+                is(&mut film, Which::Again, 0, BLUE);
+            }
+        }
+    }
+}
+
 /// A file whose header claims more pixels than the core admits is refused
 /// before a picture is decoded, however small the file is.
 #[test]

@@ -14162,16 +14162,36 @@ A homeserver's thumbnail stands still, so playing needs the file itself.
   painted, so what is not painted decodes nothing. Two are decoded at
   once in all of kyubi, so all that plays uses two processor cores at
   most (**proposed**).
+- **A short one is decoded once.** Its process keeps the frames of a
+  round as they were drawn and shows the next rounds from them, while
+  they hold 32 MiB at most and came from 134 million pixels at most
+  (**proposed**). A longer one is decoded anew in every round.
 - **Limits** (**proposed**). A picture of more than 3840 × 2160 pixels,
-  by its file and not by its event, does not play. At most 64 are open
-  at once in a window, holding at most 256 MiB, counted as three
-  pictures of its full size for each. What is over a limit stands still.
-  A picture that leaves the screen is closed and leaves its room to
-  others. The one in the media viewer comes beside these, since it
-  always plays.
+  by its file and not by its event, does not play, and neither does one
+  with a side of more than 8192. At most 64 are open at once in a
+  window, holding at most 256 MiB, counted as three pictures of its full
+  size for each. What is over a limit stands still. A picture that
+  leaves the screen is closed and leaves its room to others. The one in
+  the media viewer comes beside these, since it always plays.
 - **On disk** there is the file, in the account's media cache as every
   picture is, and never a decoded frame. No bytes from a server or a
   sender reach GPUI.
+
+Measured on 2026-12-26 in a cloud container with 4 cores, on Linux, in a
+release build without link-time optimisation. The files were GIFs of 20
+noisy frames, which ask for 20 frames a second; the window's own work is
+not in the figures. The middle columns are the decoding processes',
+together and each.
+
+| Animations | Drawn at | Processor, of one core | Memory each | Frames a second |
+|---|---|---|---|---|
+| 1 of 640 × 480 | 320 × 240 | 4 % | 12 MB | 20 |
+| 4 of 640 × 480 | 320 × 240 | 21 % | 11 MB | 20 |
+| 64 of 64 × 64 | 20 × 20 | 7 % | 0.5 MB | 20 |
+| 20 of 480 × 360 | 320 × 240 | 192 % for the first 5 seconds, 52 % over 20 | 9 MB | 4, then 20 |
+| 1 of 3840 × 2160 | 1280 × 720 | 99 % | 168 MB | 4 |
+
+The last is too large to be kept, so it is decoded in every round.
 
 Reason: the file is a stranger's. It decides how many frames there are,
 how large and how fast, and none of the three may cost more than the

@@ -11,6 +11,9 @@
 //! holds. The core says how large a picture may be (`kyubi_core::animation`,
 //! AM-7).
 //!
+//! A short file is decoded once and not again in every round: its frames are
+//! kept as they were drawn, within [`KEPT`] and [`KEPT_WORK`].
+//!
 //! Every frame comes out whole: `image` lays the part a frame changes over
 //! the ones before it. It is then shrunk to the size it is drawn at, so that
 //! the GPU does not have to (D143).
@@ -40,6 +43,14 @@ const BOUNDS: Bounds = Bounds {
     alloc: 160 * 1024 * 1024,
 };
 
+/// The most bytes of drawn frames that are kept of one file: a hundred of 320
+/// by 240 pixels.
+const KEPT: usize = 32 * 1024 * 1024;
+
+/// The most pixels that the kept frames have in the file. They are decoded
+/// again, all at once, when the picture is drawn in another size.
+const KEPT_WORK: u64 = 128 * 1024 * 1024;
+
 /// Whether the file in `bytes` holds more than one picture, by its headers.
 #[must_use]
 pub fn moves(bytes: &[u8]) -> bool {
@@ -53,6 +64,8 @@ pub struct Film {
     format: ImageFormat,
     size: (u32, u32),
     round: Option<Round>,
+    /// How many times the file is to be shown, if it says.
+    rounds: Option<u32>,
     /// The rounds that were begun.
     begun: u32,
     /// The frames shown of the round at hand.
@@ -60,6 +73,39 @@ pub struct Film {
     /// The last frame, at its own size and in the file's own colours, and
     /// how long the file says it lasts.
     last: Option<(RgbaImage, u32)>,
+    /// What was drawn of the round at hand, or of every round.
+    kept: Kept,
+}
+
+/// The frames of a round as they were drawn, all in one size.
+#[derive(Default)]
+struct Kept {
+    size: (u32, u32),
+    frames: Vec<Shown>,
+    bytes: usize,
+    /// Whether they are all there are, and which of them is shown.
+    whole: Option<usize>,
+}
+
+impl Kept {
+    /// Keeps `shown`, the frame after `before` others of its round, if all of
+    /// those are here in the same size and there is room.
+    fn keep(&mut self, shown: &Shown, size: (u32, u32), before: usize, pixels: u64) {
+        if before == 0 {
+            *self = Self {
+                size,
+                ..Self::default()
+            };
+        }
+        let bytes = self.bytes.saturating_add(shown.bgra.as_raw().len());
+        let work = pixels.saturating_mul(before as u64 + 1);
+        if size == self.size && before == self.frames.len() && bytes <= KEPT && work <= KEPT_WORK {
+            self.bytes = bytes;
+            self.frames.push(shown.clone());
+        } else {
+            *self = Self::default();
+        }
+    }
 }
 
 impl Film {
@@ -86,9 +132,11 @@ impl Film {
             format,
             size,
             round: None,
+            rounds: None,
             begun: 0,
             shown: 0,
             last: None,
+            kept: Kept::default(),
         }))
     }
 
@@ -105,15 +153,57 @@ impl Film {
             width.clamp(1, self.size.0.max(1)),
             height.clamp(1, self.size.1.max(1)),
         );
+        if let Some(at) = self.kept.whole {
+            if size == self.kept.size {
+                return self.replayed(which, at);
+            }
+            // Drawn in another size now: back to the decoder, at the same
+            // frame.
+            self.kept = Kept::default();
+            // Its round is begun anew, and was counted.
+            self.begun = self.begun.saturating_sub(1);
+            if !(0..=at).all(|_| matches!(self.step(), Step::Frame)) {
+                return Answer::Failed;
+            }
+        }
         let step = match which {
             Which::Again if self.last.is_some() => Step::Frame,
             Which::Again | Which::Next => self.step(),
         };
         match step {
-            Step::Frame => self.drawn(size).map_or(Answer::Failed, Answer::Frame),
+            Step::Frame => self.drawn(size).map_or(Answer::Failed, |shown| {
+                if which == Which::Next {
+                    let pixels = u64::from(self.size.0) * u64::from(self.size.1);
+                    let before = (self.shown as usize).saturating_sub(1);
+                    self.kept.keep(&shown, size, before, pixels);
+                }
+                Answer::Frame(shown)
+            }),
+            Step::Kept => self.frame(which, size),
             Step::Ended => Answer::Ended,
             Step::Failed => Answer::Failed,
         }
+    }
+
+    /// The answer from the kept frames, of which the one at `at` is shown.
+    fn replayed(&mut self, which: Which, at: usize) -> Answer {
+        let next = match which {
+            Which::Again => at,
+            Which::Next if at + 1 < self.kept.frames.len() => at + 1,
+            Which::Next if self.over() => return Answer::Ended,
+            Which::Next => {
+                self.begun = self.begun.saturating_add(1);
+                0
+            }
+        };
+        self.kept.whole = Some(next);
+        let shown = self.kept.frames.get(next).cloned();
+        shown.map_or(Answer::Failed, Answer::Frame)
+    }
+
+    /// Whether the file has been shown as often as it asks to be.
+    fn over(&self) -> bool {
+        self.rounds.is_some_and(|rounds| self.begun >= rounds)
     }
 
     /// A decoder at the file's first frame.
@@ -144,6 +234,7 @@ impl Film {
                 let Ok(round) = self.reel() else {
                     return Step::Failed;
                 };
+                self.rounds = round.rounds;
                 self.round = Some(round);
                 self.begun = self.begun.saturating_add(1);
                 self.shown = 0;
@@ -163,10 +254,16 @@ impl Film {
                 1 => return Step::Ended,
                 _ => {}
             }
-            if round.rounds.is_some_and(|rounds| self.begun >= rounds) {
+            if self.over() {
                 return Step::Ended;
             }
             self.round = None;
+            if self.kept.frames.len() == self.shown as usize {
+                // The decoder is let go with what it holds.
+                self.last = None;
+                self.kept.whole = Some(self.kept.frames.len() - 1);
+                return Step::Kept;
+            }
         }
         Step::Failed
     }
@@ -259,6 +356,7 @@ where
 }
 
 /// A frame as it is drawn.
+#[derive(Clone)]
 pub struct Shown {
     /// Its pixels, blue first as GPUI takes them.
     pub bgra: RgbaImage,
@@ -290,6 +388,8 @@ pub enum Which {
 /// What the file gives next.
 enum Step {
     Frame,
+    /// Its first frame once more, and all of them are kept.
+    Kept,
     Ended,
     Failed,
 }

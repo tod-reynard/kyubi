@@ -5557,7 +5557,7 @@ still, but in the viewer.
   sticker". The buttons are `kyubi.panel.<view>.<p>.row.<k>.image.play`
   and `.pause`, and `kyubi.media_viewer.play_pause`. The snapshot says
   `rich.motion` for the row and `motion` for the viewer: `plays`,
-  `holds`, `ended` or `still` (automation protocol 63). The log has
+  `holds`, `ended` or `still` (automation protocol 80). The log has
   `account.animation` with the outcome alone.
 
 ### Custom emoji and stickers

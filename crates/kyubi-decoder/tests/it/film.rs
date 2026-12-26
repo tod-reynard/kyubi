@@ -201,7 +201,9 @@ fn largest() -> Vec<u8> {
 fn the_largest_one_fits_in_its_memory() {
     let player = plays(&decoder(), &largest());
     assert_eq!(player.size(), (3840, 2160));
-    for size in [(3840, 2160), (1920, 1080), (3840, 2160), (320, 180)] {
+    let kept = [(2000, 1125); 7];
+    let changing = [(3840, 2160), (1920, 1080), (3840, 2160), (320, 180)];
+    for size in kept.into_iter().chain(changing) {
         let shown = frame(answer(&player, Which::Next, size));
         assert_eq!(shown, Some((size, 100)));
     }
