@@ -168,7 +168,7 @@ impl Decoder {
             Way::Absent => Err(NotDecoded::Unavailable),
             Way::Processes(shared) => shared.picture(kind, side, bytes),
             #[cfg(feature = "in-process")]
-            Way::InProcess => crate::decode(kind, side, bytes).ok_or(NotDecoded::Refused),
+            Way::InProcess => in_this_process(Wanted::Picture(kind), side, bytes),
         }
     }
 
@@ -184,12 +184,24 @@ impl Decoder {
             Way::Absent => Err(NotDecoded::Unavailable),
             Way::Processes(shared) => shared.drawing(side, bytes),
             #[cfg(feature = "in-process")]
-            Way::InProcess => Some(bytes)
-                .filter(|bytes| bytes.len() as u64 <= MOST_DRAWING_BYTES)
-                .and_then(|bytes| crate::draw(side, bytes))
-                .ok_or(NotDecoded::Refused),
+            Way::InProcess => in_this_process(Wanted::Drawing, side, bytes),
         }
     }
+}
+
+/// What a decoding process would answer, without one.
+#[cfg(feature = "in-process")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "only tests that are not about the decoding process ask for it"
+)]
+fn in_this_process(wanted: Wanted, side: u32, bytes: &[u8]) -> Result<RgbaImage, NotDecoded> {
+    match wanted {
+        Wanted::Picture(kind) => crate::decode(kind, side, bytes),
+        Wanted::Drawing if bytes.len() as u64 > MOST_DRAWING_BYTES => None,
+        Wanted::Drawing => crate::draw(side, bytes),
+    }
+    .ok_or(NotDecoded::Refused)
 }
 
 /// What came of a file that was handed over: its picture, or why there is

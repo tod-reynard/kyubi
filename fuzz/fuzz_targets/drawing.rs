@@ -29,7 +29,8 @@ fuzz_target!(
         };
         let (width, height) = image.dimensions();
         if width.max(height) != SIDE || width.min(height) == 0 {
-            eprintln!("WRONG SIZE: {width} by {height}");
+            // libFuzzer passes on a line of a child only if it says so.
+            eprintln!("ERROR: WRONG SIZE, {width} by {height}");
             std::process::abort();
         }
     }

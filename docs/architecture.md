@@ -14476,8 +14476,10 @@ send. This is how.
   No picture format begins so. Everything else goes the way of pictures.
   Kyubi's own process looks no further into it than that. What a
   homeserver sends as its thumbnail is never drawn, so no avatar, custom
-  emoji or pack's picture is either. The core decides this, and which
-  declared type is a drawing's.
+  emoji or pack's picture is either. The viewer fetches the file itself,
+  so a person's picture that is an SVG is drawn there when the user
+  opens it. The core decides this, and which declared type is a
+  drawing's.
 - **A request of its own.** The core makes the request for a drawing, a
   value apart from the one for a picture. It allows two seconds, and
   nothing takes it to make a second one.
@@ -14491,6 +14493,12 @@ send. This is how.
   longer than 0.2 s at 2,560 pixels.
 - **Text is in Source Sans 3 and Source Code Pro** (**proposed**), which
   the decoding program holds. A character they lack is left out.
+- **On macOS nothing limits a drawing's memory but its two seconds.**
+  The system enforces no limit ([D850](#decision-records)), and unlike
+  the decoders of pictures resvg has none of its own: many nested
+  groups, or an embedded picture that unpacks to gigabytes, take what
+  they ask for. That is accepted until kyubi itself watches the process
+  ([TODO.md](../TODO.md)).
 
 The new question raises the version of the messages between the two
 programs ([D850](#decision-records)).

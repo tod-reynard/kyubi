@@ -77,18 +77,26 @@ run() {
 
 # The library that draws SVG pictures is known to run without end, take all
 # memory or panic twice on a crafted file, and the decoding process is there
-# for that (D930), so those don't fail the target. An error in memory and an
-# answer of the wrong size do, which the output names.
+# for that (D930), so those don't fail the target. Any other error does: one in
+# memory, or an answer of the wrong size. libFuzzer's own exit status is that
+# of its last child, whatever it was told to ignore, so its last line says
+# whether it ran to the end.
 run_drawing() {
+    # A seed that ends its child is left out without a word, so they run alone
+    # first, with nothing ignored.
+    CARGO_INCREMENTAL=0 cargo "+$toolchain" fuzz run --target "$host" drawing fuzz/seeds/drawing \
+        -- -runs=0 </dev/null || return 1
     log=$(mktemp)
     ran=0
     run drawing -fork=1 -max_len=4096 -timeout=5 -rss_limit_mb=1024 \
-        -ignore_timeouts=1 -ignore_ooms=1 -ignore_crashes=1 >"$log" 2>&1 || ran=1
-    tail -n 5 "$log"
-    if grep 'AddressSanitizer: \|WRONG SIZE' "$log" | grep -v 'AddressSanitizer: stack-overflow'; then
-        cat "$log"
+        -ignore_timeouts=1 -ignore_ooms=1 -ignore_crashes=1 >"$log" 2>&1 || true
+    grep 'INFO: exiting: ' "$log" || ran=1
+    if grep 'ERROR: ' "$log" | grep -v \
+        -e 'ERROR: libFuzzer: \(timeout\|out-of-memory\|deadly signal\)' \
+        -e 'ERROR: AddressSanitizer: \(stack-overflow\|requested allocation size\|out of memory\|allocator is out of memory\)'; then
         ran=1
     fi
+    [ "$ran" = 0 ] || cat "$log"
     rm -f "$log"
     return "$ran"
 }

@@ -66,6 +66,23 @@ fn a_drawing_is_asked_for_once() {
     );
 }
 
+/// Without a test's own limit a drawing has the core's two seconds (DS-3),
+/// less than any picture.
+#[test]
+fn a_drawing_has_two_seconds() {
+    let program = Program::at(env!("CARGO_BIN_EXE_kyubi-decoder-hostile").into());
+    let decoder = Decoder::new(program.with_arg("honest"));
+    assert_eq!(
+        decoder.drawing(64, b"drawn").map(|image| image.width()),
+        Ok(64)
+    );
+    let from = Instant::now();
+    assert_eq!(decoder.drawing(64, b"hang"), Err(NotDecoded::Refused));
+    let took = from.elapsed();
+    assert!(took >= Duration::from_secs(2), "{took:?}");
+    assert!(took < Duration::from_secs(6), "{took:?}");
+}
+
 /// Three files are worked on at once, over all accounts, and no more: each
 /// process may take 768 MiB (D850).
 #[test]

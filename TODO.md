@@ -3332,6 +3332,15 @@ What M6 built is under Done. What is left of the rules in
       core accepts. Done when they fail on bodies that refuse everything
       and pass on the proved ones.
 
+- [ ] End a decoding process on macOS that takes too much memory.
+      *Problem:* macOS enforces no limit on it
+      ([D850](docs/architecture.md#decision-records)), and a crafted SVG
+      ([D931](docs/architecture.md#decision-records)) can take gigabytes
+      in its two seconds. *Outcome:* the thread that watches the time
+      also reads the process's footprint (`proc_pid_rusage`) and ends it
+      above `kyubi_decoder::MEMORY`. *Done when* a stand-in that takes
+      more is ended on macOS in a test.
+
 - [ ] The mutation pass of component 161 and of PI-10 (verification.md
       sections 161 and 82,
       [D84](docs/architecture.md#decision-records)), by neither Verus

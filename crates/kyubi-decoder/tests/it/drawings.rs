@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use image::{ImageFormat, Rgba, RgbaImage};
-use kyubi_decoder::{Decoder, NotDecoded, Program, draw};
+use kyubi_decoder::{Decoder, NotDecoded, Program};
 
 const RED: Rgba<u8> = Rgba([255, 0, 0, 255]);
 const GREEN: Rgba<u8> = Rgba([0, 128, 0, 255]);
@@ -18,6 +18,12 @@ const NOTHING: Rgba<u8> = Rgba([0, 0, 0, 0]);
 
 fn decoder() -> Decoder {
     Decoder::new(Program::at(env!("CARGO_BIN_EXE_kyubi-decoder").into()))
+}
+
+/// `file` as this process draws it, without the limits of the other.
+#[expect(clippy::disallowed_methods, reason = "the test made the file")]
+fn draw(side: u32, file: &str) -> RgbaImage {
+    kyubi_decoder::draw(side, file.as_bytes()).expect("it is drawn")
 }
 
 /// A picture of 100 by 50 units that holds `inside`.
@@ -78,7 +84,7 @@ fn an_everyday_file_is_drawn_at_the_size_asked_for() {
     for side in [640, 2560] {
         let there = decoder.drawing(side, file.as_bytes()).expect("it is drawn");
         assert_eq!(there.dimensions(), (side, side / 2));
-        let here = draw(side, file.as_bytes()).expect("it is drawn");
+        let here = draw(side, &file);
         assert!(here == there, "the process draws what the function does");
         let at = |x: u32, y: u32| *there.get_pixel(x * side / 100, y * side / 100);
         assert_eq!(at(10, 10), GREEN, "a shape by the style sheet");
@@ -91,7 +97,7 @@ fn an_everyday_file_is_drawn_at_the_size_asked_for() {
 
 /// How many pixels are not empty.
 fn ink(file: &str) -> usize {
-    let drawn = draw(640, file.as_bytes()).expect("it is drawn");
+    let drawn = draw(640, file);
     drawn.pixels().filter(|pixel| pixel.0[3] > 0).count()
 }
 

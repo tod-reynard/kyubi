@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use image::ImageEncoder as _;
-use kyubi_decoder::{Decoder, Kind, NotDecoded, Program, decode};
+use kyubi_decoder::{Decoder, Kind, NotDecoded, Program};
 
 fn decoder() -> Decoder {
     Decoder::new(Program::at(env!("CARGO_BIN_EXE_kyubi-decoder").into()))
@@ -16,6 +16,12 @@ fn decoder() -> Decoder {
 fn corpus(name: &str) -> Vec<u8> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kyubi-media/tests/corpus");
     std::fs::read(dir.join(name)).expect("a file of the corpus")
+}
+
+/// A picture of the corpus, decoded in this process.
+#[expect(clippy::disallowed_methods, reason = "kyubi-media's corpus")]
+fn decode(kind: Kind, side: u32, file: &[u8]) -> image::RgbaImage {
+    kyubi_decoder::decode(kind, side, file).expect("the corpus decodes")
 }
 
 #[test]
@@ -34,7 +40,7 @@ fn it_shows_every_format_as_it_is() {
             (Kind::Thumbnail, 720),
             (Kind::Preview, 640),
         ] {
-            let here = decode(kind, side, &file).expect("the corpus decodes");
+            let here = decode(kind, side, &file);
             let there = decoder.picture(kind, side, &file);
             assert!(there == Ok(here), "{name} as {kind:?}");
         }
@@ -123,7 +129,7 @@ fn everyone_who_asks_gets_their_own() {
             let decoder = decoder.clone();
             scope.spawn(move || {
                 let file = corpus(name);
-                let here = decode(Kind::Avatar, 96, &file).expect("the corpus decodes");
+                let here = decode(Kind::Avatar, 96, &file);
                 let there = decoder.picture(Kind::Avatar, 96, &file);
                 let size = there.as_ref().map(image::RgbaImage::dimensions);
                 assert!(there == Ok(here), "{name} came as {size:?}");

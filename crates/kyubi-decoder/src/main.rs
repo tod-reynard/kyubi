@@ -42,6 +42,10 @@ fn main() -> ExitCode {
 }
 
 /// Reads the one file and answers.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the decoding process is where these run (D850)"
+)]
 fn serve() -> io::Result<()> {
     let mut input = io::stdin().lock();
     let question = Question::read(&mut input)?;

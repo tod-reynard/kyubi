@@ -50,6 +50,10 @@ disallowed-methods = [
   { path = "resvg::render", reason = "draws; a received SVG goes through kyubi_decoder::Decoder (D930)" },
   { path = "usvg::Tree::from_data", reason = "parses the file; a received SVG goes through kyubi_decoder::Decoder (D930)" },
   { path = "usvg::Tree::from_str", reason = "parses the file; a received SVG goes through kyubi_decoder::Decoder (D930)" },
+  { path = "usvg::Tree::from_data_nested", reason = "parses the file; a received SVG goes through kyubi_decoder::Decoder (D930)" },
+  { path = "usvg::Tree::from_xmltree", reason = "reads the file; a received SVG goes through kyubi_decoder::Decoder (D930)" },
+  { path = "kyubi_decoder::draw", reason = "draws in this process; ask a kyubi_decoder::Decoder (D930)" },
+  { path = "kyubi_decoder::decode", reason = "decodes in this process; ask a kyubi_decoder::Decoder (D850)" },
   { path = "gpui::Image::to_image_data", reason = "GPUI decodes in this process; draw kyubi_decoder's pixels (D841)" },
   # Process environment: unsafe in edition 2024 and racy once threads run.
   { path = "std::env::set_var", reason = "pass configuration explicitly; Command::env for children" },
