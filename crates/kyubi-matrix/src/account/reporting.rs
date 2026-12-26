@@ -35,6 +35,7 @@ use matrix_sdk_ui::timeline::Timeline;
 use tokio::sync::oneshot;
 
 use super::rows::{Keys, RoomKey, RowKey, UserKey};
+use crate::fault::{self, Cause};
 use crate::key_pool::Seat;
 use crate::log_events;
 
@@ -204,11 +205,17 @@ pub(crate) async fn send_in(
             name: log_events::ACCOUNT_REPORT_SENT,
             subject = subject.name(),
         ),
-        Err(e) => tracing::warn!(
-            name: log_events::ACCOUNT_REPORT_FAILED,
-            subject = subject.name(),
-            error = e.name(),
-        ),
+        Err(e) => {
+            let Cause { why, status, code } = fault::cause(e);
+            tracing::warn!(
+                name: log_events::ACCOUNT_REPORT_FAILED,
+                subject = subject.name(),
+                error = e.name(),
+                why,
+                status,
+                code
+            );
+        }
     }
     let unsupported = matches!(result, Err(ReportError::NotSupported));
     let _answered = done.send(result);

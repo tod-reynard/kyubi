@@ -27,6 +27,7 @@ use super::mentions::{DraftMention, DraftText, MentionTo};
 use super::quotes::DraftQuote;
 use super::rows::{Keys, RoomKey, RowKey};
 use super::threads::{ThreadKey, ThreadKeys};
+use crate::fault::{self, Fault};
 use crate::log_events;
 use crate::storage::StoreKey;
 use crate::storage::sealed::{Purpose, open, seal};
@@ -228,13 +229,7 @@ impl DraftStore {
     pub(crate) async fn finish(&mut self) {
         self.write_given().await;
         if let Some(saved) = self.saved.as_ref().filter(|_| self.unwritten) {
-            self.unwritten = !write(&self.client, &self.key, saved).await;
-            let written = !self.unwritten;
-            log_events::ended!(
-                written, debug | warn,
-                name: log_events::ACCOUNT_DRAFTS_WRITTEN,
-                written
-            );
+            self.unwritten = !wrote(write(&self.client, &self.key, saved).await);
         }
     }
 
@@ -250,16 +245,15 @@ impl DraftStore {
                 !matches!(state, Some(RoomState::Left | RoomState::Banned))
             });
             if saved.len() < before {
-                let written = write(&self.client, &self.key, saved).await;
-                log_events::ended!(
-                    written, debug | warn,
-                    name: log_events::ACCOUNT_DRAFTS_WRITTEN,
-                    written
-                );
+                let _written = wrote(write(&self.client, &self.key, saved).await);
             }
         }
         let saved = self.saved.as_ref();
-        tracing::info!(name: log_events::ACCOUNT_DRAFTS_READ, read = saved.is_some());
+        log_events::ended!(
+            saved.is_some(), debug | warn,
+            name: log_events::ACCOUNT_DRAFTS_READ,
+            read = saved.is_some()
+        );
         let mut drafts = Vec::new();
         for (room, held) in saved? {
             let key = self.keys.room(room);
@@ -312,16 +306,13 @@ impl DraftStore {
             let written = match (&mut self.saved, self.given.front()) {
                 (Some(saved), Some(given)) => {
                     put(saved, given);
-                    self.unwritten = !write(&self.client, &self.key, saved).await;
-                    !self.unwritten
+                    let written = write(&self.client, &self.key, saved).await;
+                    self.unwritten = written.is_err();
+                    written
                 }
-                _ => false,
+                _ => Err("not_read"),
             };
-            log_events::ended!(
-                written, debug | warn,
-                name: log_events::ACCOUNT_DRAFTS_WRITTEN,
-                written
-            );
+            let written = wrote(written);
             if let Some(given) = self.given.pop_front() {
                 let _gone = given.done.send(written && given.whole);
             }
@@ -346,17 +337,15 @@ impl DraftStore {
             return;
         }
         // Drafts that do not open or are not drafts are as good as none.
-        self.saved = self
-            .client
-            .state_store()
-            .get_custom_value(DRAFTS_KEY)
-            .await
-            .ok()
-            .map(|held| {
-                held.and_then(|sealed| open(self.key.as_bytes(), Purpose::Drafts, &sealed).ok())
-                    .and_then(|json| serde_json::from_slice(&json).ok())
-                    .unwrap_or_default()
-            });
+        match self.client.state_store().get_custom_value(DRAFTS_KEY).await {
+            Ok(held) => {
+                let drafts = held
+                    .and_then(|sealed| open(self.key.as_bytes(), Purpose::Drafts, &sealed).ok())
+                    .and_then(|json| serde_json::from_slice(&json).ok());
+                self.saved = Some(drafts.unwrap_or_default());
+            }
+            Err(error) => fault::failed("read_drafts", &error),
+        }
     }
 
     /// A draft as the store holds it.
@@ -444,18 +433,31 @@ fn put(saved: &mut SavedDrafts, given: &Given) {
 
 /// Seals `saved` and writes it; false when the store did not take it. With
 /// no draft left the value is taken away.
-async fn write(client: &Client, key: &StoreKey, saved: &SavedDrafts) -> bool {
+///
+/// # Errors
+///
+/// With the log's word for what kept the drafts from the store.
+async fn write(client: &Client, key: &StoreKey, saved: &SavedDrafts) -> Result<(), &'static str> {
     let store = client.state_store();
     if saved.is_empty() {
-        return store.remove_custom_value(DRAFTS_KEY).await.is_ok();
+        let removed = store.remove_custom_value(DRAFTS_KEY).await;
+        return removed.map(|_value| ()).map_err(|_store| "store");
     }
-    let sealed = serde_json::to_vec(saved)
-        .ok()
-        .and_then(|json| seal(key.as_bytes(), Purpose::Drafts, &json).ok());
-    match sealed {
-        Some(sealed) => store.set_custom_value(DRAFTS_KEY, sealed).await.is_ok(),
-        None => false,
-    }
+    let json = serde_json::to_vec(saved).map_err(|_json| "json")?;
+    let sealed = seal(key.as_bytes(), Purpose::Drafts, &json).map_err(|e| Fault::of(&e).why)?;
+    let stored = store.set_custom_value(DRAFTS_KEY, sealed).await;
+    stored.map(|_value| ()).map_err(|_store| "store")
+}
+
+/// Logs how a write of the drafts ended, and whether it went well.
+fn wrote(ended: Result<(), &'static str>) -> bool {
+    let (written, why) = (ended.is_ok(), ended.err());
+    log_events::ended!(
+        written, debug | warn,
+        name: log_events::ACCOUNT_DRAFTS_WRITTEN,
+        written, why
+    );
+    written
 }
 
 #[cfg(test)]

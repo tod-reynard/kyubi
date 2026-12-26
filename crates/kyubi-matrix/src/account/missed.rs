@@ -42,6 +42,7 @@ use super::levels;
 use super::look::{LookAsk, Looks, said_by};
 use super::mark_read::thread_root;
 use super::notify::Arrived;
+use crate::fault::{self, Cause};
 use crate::log_events;
 
 /// How long a room's newest messages wait for what was missed before them,
@@ -354,13 +355,19 @@ pub(super) async fn ask(
         };
         if gap.session.asks_for_missed(facts) {
             let ended = search(&client, &gap.session, &gaps.known, &gap.newest, &mut answer).await;
-            if ended.is_none() {
+            if ended.is_err() {
                 failed_at = Some(Instant::now());
             }
-            tracing::debug!(
+            let failed = ended.is_err();
+            let Cause { why, status, code } = ended.err().unwrap_or_default();
+            log_events::ended!(
+                !failed, debug | warn,
                 name: log_events::ACCOUNT_MISSED_ASKED,
                 flagged = answer.flagged.len(),
-                failed = ended.is_none(),
+                failed,
+                why,
+                status,
+                code
             );
         }
         if found.send(answer).is_err() {
@@ -378,20 +385,21 @@ async fn search(
     known: &Mutex<Known>,
     newest: &EventId,
     answer: &mut Found,
-) -> Option<()> {
-    let (cache, _keep) = client
-        .event_cache()?
+) -> Result<(), Cause> {
+    let caches = client.event_cache().ok_or_else(Cause::default)?;
+    let (cache, _keep) = caches
         .room(answer.room.room_id())
         .await
-        .ok()?;
+        .map_err(|error| fault::cause(&error))?;
     let pages = cache.pagination();
     let mut covered = Covered::load(&answer.room, known, newest).await;
     let mut fetched: Vec<TimelineEvent> = Vec::new();
     let mut facts: Vec<FetchedEvent> = Vec::new();
     let mut requests = 0;
     let ended = loop {
-        let Ok(page) = pages.run_backwards_once(GAP_EVENTS).await else {
-            break None;
+        let page = match pages.run_backwards_once(GAP_EVENTS).await {
+            Ok(page) => page,
+            Err(error) => break Err(fault::cause(&error)),
         };
         requests += 1;
         let from = facts.len();
@@ -404,7 +412,7 @@ async fn search(
         }
         let batch = facts.get(from..).unwrap_or_default();
         if !session.asks_again(batch, requests, page.reached_start) {
-            break Some(());
+            break Ok(());
         }
     };
     for at in missed_events(&facts) {

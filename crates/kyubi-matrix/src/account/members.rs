@@ -49,6 +49,7 @@ use super::avatars::Face;
 use super::links;
 use super::moderation::{self, Rights};
 use super::rows::{Keys, RoomKey, UserKey};
+use crate::fault::{self, Cause};
 use crate::log_events;
 
 /// A member's membership of the room, of those the view lists.
@@ -487,7 +488,10 @@ impl Members {
                                 );
                                 started
                                     .map(|room| keys.room(room.room_id()))
-                                    .map_err(|_failed| ChatError::ChatFailed)
+                                    .map_err(|error| {
+                                        fault::failed("member_chat", &error);
+                                        ChatError::ChatFailed
+                                    })
                             }
                             // A joined direct room appeared meanwhile.
                             Ok(ChatStep::Open(room)) => {
@@ -627,7 +631,16 @@ fn log_read(outcome: &MembersOutcome) {
         Ok(members) => {
             tracing::debug!(name: log_events::ACCOUNT_MEMBERS_LISTED, members = members.len());
         }
-        Err(e) => tracing::warn!(name: log_events::ACCOUNT_MEMBERS_FAILED, reason = e.name()),
+        Err(e) => {
+            let Cause { why, status, code } = fault::cause(e);
+            tracing::warn!(
+                name: log_events::ACCOUNT_MEMBERS_FAILED,
+                reason = e.name(),
+                why,
+                status,
+                code
+            );
+        }
     }
 }
 
@@ -822,11 +835,12 @@ fn chat(
 /// Logs a member's direct-room answer, without what it named.
 fn log_chat(answer: &ChatOutcome) {
     match answer {
-        Ok(_) => tracing::debug!(name: log_events::ACCOUNT_MEMBER_CHAT_FOUND, "direct room found"),
+        Ok(room) => {
+            tracing::debug!(name: log_events::ACCOUNT_MEMBER_CHAT_FOUND, room = room.0);
+        }
         Err(e) => tracing::info!(
             name: log_events::ACCOUNT_MEMBER_CHAT_REFUSED,
-            reason = e.reason(),
-            "no direct room"
+            reason = e.reason()
         ),
     }
 }

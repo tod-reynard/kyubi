@@ -136,6 +136,7 @@ mod tests {
             gate_seen |= e.is::<GateClosed>();
             source = e.source();
         }
+        assert_eq!(crate::failure::request_word(&err), "gate_closed");
         let accepted = tokio::time::timeout(Duration::from_millis(300), listener.accept()).await;
         gate_seen && accepted.is_err()
     }

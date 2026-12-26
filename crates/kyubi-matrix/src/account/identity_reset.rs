@@ -37,6 +37,7 @@ use tokio::sync::mpsc;
 
 use super::actor::sync::AccountSync;
 use super::crypto::{self, CryptoError, Incoming, RecoveryKey, RecoveryStatus, Settled};
+use crate::fault;
 use crate::log_events;
 
 pub use kyubi_core::identity_reset::{
@@ -449,13 +450,15 @@ async fn rest(client: &Client, sync: &AccountSync) {
     }
 }
 
-/// How a step ended, logged where it failed: by its name, never its cause.
+/// How a step ended, logged where it failed.
 fn step_answer(step: &'static str, done: &Result<(), CryptoError>) -> StepAnswer {
-    if done.is_ok() {
-        return StepAnswer::Done;
+    match done {
+        Ok(()) => StepAnswer::Done,
+        Err(error) => {
+            fault::failed(step, error);
+            StepAnswer::Failed
+        }
     }
-    tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = step);
-    StepAnswer::Failed
 }
 
 /// The account's own identity as its store holds it: the public master key.
@@ -622,10 +625,7 @@ async fn set_up_recovery(client: &Client) -> Result<RecoveryKey, StepAnswer> {
     match recovery.enable().wait_for_backups_to_upload().await {
         Ok(key) => Ok(crypto::recovery_key(key)),
         Err(e) => {
-            tracing::warn!(
-                name: log_events::ACCOUNT_COMMAND_FAILED,
-                command = "set_up_recovery"
-            );
+            fault::failed("set_up_recovery", &e);
             Err(match e {
                 RecoveryError::BackupExistsOnServer => StepAnswer::BackupInTheWay,
                 _ => StepAnswer::Failed,

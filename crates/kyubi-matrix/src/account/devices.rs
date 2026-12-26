@@ -26,6 +26,7 @@ use tokio::time::timeout;
 
 use super::rows::Keys;
 use super::url_parts;
+use crate::fault;
 use crate::log_events;
 
 /// One of the account's devices, as the UI names it.
@@ -130,7 +131,10 @@ pub(super) async fn command(client: Client, keys: Keys, resetting: bool, command
         DevicesCommand::List { done } => {
             let list = timeout(LIMIT, list(&client, &keys, resetting))
                 .await
-                .unwrap_or(Err(NoAnswer));
+                .unwrap_or_else(|_| {
+                    fault::failed_by("devices_list", "timeout");
+                    Err(NoAnswer)
+                });
             log_events::ended!(
                 list.is_ok(), debug | warn,
                 name: log_events::ACCOUNT_DEVICES_LISTED,
@@ -142,14 +146,20 @@ pub(super) async fn command(client: Client, keys: Keys, resetting: bool, command
         DevicesCommand::Page { page, done } => {
             let address = timeout(LIMIT, page_address(&client, page))
                 .await
-                .unwrap_or(Err(NoAnswer));
+                .unwrap_or_else(|_| {
+                    fault::failed_by("devices_page", "timeout");
+                    Err(NoAnswer)
+                });
             let _answered = done.send(address);
         }
     }
 }
 
 async fn list(client: &Client, keys: &Keys, resetting: bool) -> Result<DeviceList, NoAnswer> {
-    let answer = client.devices().await.map_err(|_cause| NoAnswer)?;
+    let answer = client.devices().await.map_err(|error| {
+        fault::failed("devices_list", &error);
+        NoAnswer
+    })?;
     let encryption = client.encryption();
     // As the removal's key-loss check reads it, without its question to the
     // server whether this is the last device.
@@ -200,11 +210,10 @@ async fn list(client: &Client, keys: &Keys, resetting: bool) -> Result<DeviceLis
 /// authorization server. Whether it is a page to open is the core's to say
 /// (`kyubi_core::add_account::login_page`).
 async fn page_address(client: &Client, page: PageFor) -> Result<Option<String>, NoAnswer> {
-    let metadata = client
-        .oauth()
-        .server_metadata()
-        .await
-        .map_err(|_cause| NoAnswer)?;
+    let metadata = client.oauth().server_metadata().await.map_err(|error| {
+        fault::failed("devices_page", &error);
+        NoAnswer
+    })?;
     Ok(address_in(&metadata, page))
 }
 

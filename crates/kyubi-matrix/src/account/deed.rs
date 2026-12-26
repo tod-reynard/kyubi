@@ -36,6 +36,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::actor::Busy;
 use super::devices::{self, DeviceKey};
 use super::rows::Keys;
+use crate::fault;
 use crate::log_events;
 
 /// What the user asks for.
@@ -379,6 +380,8 @@ async fn send(
         Err(error) => {
             if let Some(info) = error.as_uiaa_response() {
                 session.clone_from(&info.session);
+            } else {
+                fault::failed("deed", &error);
             }
             end_of(&error)
         }

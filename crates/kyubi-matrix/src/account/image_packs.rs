@@ -46,6 +46,7 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, Busy};
 use super::previews::{PreviewKey, locked};
 use super::rows::{self, Keys, RoomKey};
+use crate::fault::{self, Cause};
 use crate::log_events;
 use crate::storage::keys::random_seed;
 
@@ -533,10 +534,16 @@ impl Reader {
             .send(request(&due))
             .with_request_config(config)
             .await;
-        tracing::debug!(
+        let failure = answer.as_ref().err().map(|error| fault::cause(error));
+        let Cause { why, status, code } = failure.unwrap_or_default();
+        log_events::ended!(
+            answer.is_ok(), debug | warn,
             name: log_events::ACCOUNT_IMAGE_PACKS_ASKED,
             rooms = due.len(),
-            ok = answer.is_ok()
+            ok = answer.is_ok(),
+            why,
+            status,
+            code
         );
         let Ok(answer) = answer else {
             // What was learnt before is kept.

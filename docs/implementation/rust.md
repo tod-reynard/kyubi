@@ -1147,6 +1147,14 @@ implementer needs:
   inside one. What repeats while kyubi is merely used is never `info`.
   An event that reports an outcome is declared with two levels
   (`debug|warn`) and emitted through `log_events::ended!`.
+- **What an event says** ([D771](../architecture.md#decision-records)):
+  a failure has `why`, and `status` and `code` where the homeserver
+  answered, all from `kyubi-matrix`'s `fault.rs`. A command that answers
+  the UI with less than it knows logs the rest with `fault::failed`,
+  `fault::failed_by` or, for a request with a time limit,
+  `fault::in_time`. An event about a room has the room's number in
+  `room`. A `map_err(|_| ..)` over a request or a write that logs
+  nothing is a defect.
 - **Default filter** (**proposed**): `info` for kyubi's crates; `warn`
   for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*`. It comes
   from the `log.filter` setting, the `--log-filter` flag over it, and

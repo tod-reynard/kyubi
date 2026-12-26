@@ -30,6 +30,7 @@ use tokio::sync::oneshot;
 
 use super::devices::DeviceKey;
 use super::rows::Keys;
+use crate::fault::{self, Cause};
 use crate::log_events;
 
 /// What a string the name was checked against is, by its place in the
@@ -235,10 +236,16 @@ pub async fn rename(client: &Client, keys: &Keys, command: RenameCommand, local:
     };
     match &result {
         Ok(()) => tracing::info!(name: log_events::ACCOUNT_DEVICE_RENAMED, confirmed),
-        Err(e) => tracing::warn!(
-            name: log_events::ACCOUNT_DEVICE_RENAME_FAILED,
-            error = e.name(),
-        ),
+        Err(e) => {
+            let Cause { why, status, code } = fault::cause(e);
+            tracing::warn!(
+                name: log_events::ACCOUNT_DEVICE_RENAME_FAILED,
+                error = e.name(),
+                why,
+                status,
+                code
+            );
+        }
     }
     let _answered = done.send(result);
 }
