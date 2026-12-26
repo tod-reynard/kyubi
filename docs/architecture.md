@@ -13809,25 +13809,35 @@ their computer, and it was never chosen to be read on Kyubi's surfaces.
 Reason: `gpui` 0.3.0 draws neither noise nor tiles, and a tile that is
 always the same costs a few quads a frame.
 
-### D1003. A high-contrast scheme that a theme leaves out is made from its ordinary one (accepted; the shares are proposed)
+### D1003. A high-contrast scheme that a theme leaves out is made from its ordinary one (accepted; the shares and the marks of rows are proposed)
 
 - **Which value counts** stays as in D881: the user's own, then the
-  high-contrast schemes of the theme and of what it extends. A value
-  that none of them has comes from the ordinary scheme of the same
-  brightness, made stronger, where one of those themes sets that. Only
-  then comes Kyubi's own high-contrast scheme.
+  high-contrast schemes of the theme and of what it extends. Where one
+  of those themes sets the ordinary scheme of the same brightness, a
+  value that no high-contrast scheme of theirs has comes from that one,
+  made stronger. Otherwise it comes from Kyubi's own high-contrast
+  scheme.
+- **The whole ordinary scheme is made stronger at once**, with Kyubi's
+  ordinary values where the themes set none, so that all of it fits
+  together.
 - **Made stronger** means: every ground is mixed two thirds of the way
   to white in a light scheme and to black in a dark one (**proposed**).
   Text and names are then moved by the fewest steps to 7:1 on every
-  ground, the lines of controls to 4.5:1. What is filled with a colour
+  ground, the lines of controls to 4.5:1, and so are the text of what is
+  unavailable and the lines between rows. What is filled with a colour
   has 7:1 on every ground, and its text 7:1 on it. A theme's hues stay
   where they were.
+- **Rows can still be told apart** (**proposed**). Two grounds come
+  closer together by that mix, so the ground of a selected row is made
+  from the accent colour, that of a mention from the warning colour, and
+  those of a row under the pointer, of an unread badge and of a hidden
+  spoiler from the border's.
 - **It always works**, whatever colours the theme has, which the core
   proves (component 172). So no theme can leave someone who needs
   contrast without it, and a theme's author has to write two schemes
-  instead of four.
-- What nothing is read on or by, such as a line between rows, is taken
-  from the others.
+  instead of four. A high-contrast scheme that a theme has only in part
+  is its author's to check, as is a colour of the user's own; what falls
+  short is named, as in any scheme (BC-1).
 
 Reason: until now a theme without such a scheme lost all of its look
 where the system asks for contrast. WCAG 2.2's 7:1 (SC 1.4.6) is what
