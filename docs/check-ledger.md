@@ -7065,6 +7065,26 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test opens the inbox's tab, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, a tour of the planted texts opens another room on Windows, wrong check
+
+- **Check**: `kyubi-automation`'s
+  `no_reply_carries_planted_text_without_its_permit`, in a landing's run
+  of the tests on Windows.
+- **Change under test**: the `space` keys that belong to the Vim keys
+  alone (D564), with five other features. None of them is the cause.
+- **What failed**: a module's text and the draft were never seen. The
+  same code then failed in 13 of 24 runs on a Windows runner, four at a
+  time, and in none of 25 on Linux under load.
+- **Cause**: the tour tried once to open its room, before the navigator
+  had the account's space. `navigator::ShowNthSpace` was refused, and
+  `navigator::OpenNthRoom` then opened the first room outside spaces, an
+  invitation, or none. Nothing opened the room again before the texts
+  were looked for.
+- **Bug**: none.
+- **Follow-up**: the tour opens no room without the space, and tries for
+  up to ten seconds, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, a module's fallback row after merging master, flake
 
 - **Check**: all of `kyubi-ui`'s unit tests on the merged tree of the
@@ -7274,4 +7294,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: with no such group the test takes the centre's first.
   Its first repair counted all groups not looked at, and failed the next
   run: a preview that stands in one is not replaced (LT-35).
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `a_wait_that_slept_ends_a_random_time_after_waking` drew no time, wrong check
+
+- **Check**: `kyubi-ui`'s unit tests with 50 rounds each, in the landing
+  of 39045410, on Windows.
+- **Change under test**: six features, none of which touches profiles
+  that never run together.
+- **What failed**: the profile no longer waited right after the computer
+  woke, in the round with seed 16.
+- **Cause**: the time a profile waits after waking is drawn from 0 to
+  5,000 milliseconds, and the test takes it for more than none. The draw
+  is the operating system's, so the seed does not repeat it: one round
+  in 5,001 fails, which stops about one landing in 50.
+- **Bug**: none.
+- **Follow-up**: the test gives the draw itself. With a draw of 0 it
+  fails as CI did.
 - **Model**: `claude-opus-5-6`, in Claude Code.

@@ -214,6 +214,7 @@ impl Global for DefaultFailures {}
 /// each row that did not load in [`DefaultFailures`].
 pub fn bind_preset(cx: &mut App, keys: impl Into<Keymap>) {
     let keys = keys.into();
+    cx.set_global(crate::features::InForce(keys));
     cx.set_global(crate::workspace::VimModes(keys.modes()));
     cx.set_global(crate::workspace::VimEverywhere(keys.vim_everywhere()));
     let mut bindings = Vec::new();

@@ -11439,6 +11439,43 @@ engine's properties are in
   too. A second command line beside it and the composer's slash commands
   would be a third place to type the same things.
 
+### D564. The feature modules' `space` sequences are Vim's keys alone (accepted; the keys chosen are proposed)
+
+The owner's answer to [Q202](open-questions.md#for-the-user) on
+2026-12-25: this extends what D119 and D50 say of the core's `space`
+sequences to the feature modules'. Until then `space p p`, `space v 1`,
+`space r r`, `space o b` and `space o h` worked in every preset, because
+a module's binding could not say which keymap it is for.
+
+- **A module's binding names its keymaps** (`Layer` in
+  `kyubi-feature-api`): every one, `kyubi` without Vim keys, `standard`,
+  or the Vim keys. The Vim keys' own count only where they reach outside
+  the composer (`keymap.modal_scope`). A test fails on a `space`
+  sequence in a keymap without Vim keys, whoever binds it.
+
+- **Two actions get keys of their own** (**proposed**):
+
+  | Action | `kyubi` | `standard` | Vim keys |
+  |---|---|---|---|
+  | toggle an answer of the selected poll, end it | `v 1` … `v 9`, `v e` | `secondary-shift-v`, then the same | `space v 1` … |
+  | browse the navigator's space, or the selected subspace | `b` | `secondary-shift-b` | `space o b` |
+
+  Both act on what has focus, so `kyubi` has bare keys for them (D119).
+  The digit chords are for spaces, tabs and rooms, so `standard` has a
+  sequence for the answers that starts with a chord, as `ctrl-w` does
+  there.
+
+- **The others need none** (**proposed**). Pinning stays in the
+  message's menu and the palette, as D119 has pins. Reporting is rare
+  and is in the menus. The list of threads opens beside its timeline
+  with `shift-t`; its own panel (D610) is in the palette.
+
+- **The modules' other bare keys stay** in `standard`, as D840 left
+  them: the owner was asked about `space` alone.
+
+Reason: the owner had taken the `space` keys to be gone, and a leader in
+a preset that has none is found by accident.
+
 ### D570. Text files show their beginning in the timeline and open in the media viewer (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for previews of text files in the
@@ -12101,8 +12138,9 @@ to open in a split or in a tab, as the setting says.
   room's group. The setting is not a new one. The list stays, with the
   thread that was opened marked in it.
 - **The thread list keeps its own panel too** (proposed). `space o h`
-  (`threads::OpenList`) opens it as `space o m` opens the members, for a
-  user who wants it in a dock or beside several rooms (D17).
+  with Vim keys (`threads::OpenList`) opens it as `space o m` opens the
+  members, for a user who wants it in a dock or beside several rooms
+  (D17).
 
 Reason: a list in a panel of its own took the room's place or half the
 window, and left the room it belongs to. Someone from another chat app

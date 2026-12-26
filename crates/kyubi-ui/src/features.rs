@@ -105,6 +105,11 @@ pub struct BindingFailures(pub Vec<(&'static str, BindingError)>);
 
 impl Global for BindingFailures {}
 
+/// The keymap whose defaults [`crate::keymap::bind_preset`] bound.
+pub(crate) struct InForce(pub(crate) Keymap);
+
+impl Global for InForce {}
+
 /// The key-group names the modules contribute, after the core's: each
 /// prefix spelled for this OS as the which-key overlay spells pending
 /// keystrokes, in module order; and, by group name, the groups whose
@@ -137,13 +142,17 @@ pub fn core_defaults(keys: impl Into<Keymap>) -> CoreDefaults {
 /// binding fragments of every compiled-in module, after the core defaults
 /// and before any user keymap (features-and-mscs.md, Key binding
 /// fragments), and spells the modules' key-group prefixes for the
-/// which-key overlay ([`ModuleKeyGroups`]). A fragment acts only where its module's handlers are
+/// which-key overlay ([`ModuleKeyGroups`]). A fragment that is not of the
+/// keymap in force is left out (D564). One that is acts only where its module's handlers are
 /// installed, which is where the core's resolution, flag tier included,
 /// says the module is active; elsewhere the key goes on to the next
 /// binding or to text input. So a flag that changes needs no rebinding.
 /// Call after [`crate::init`].
 pub fn install(modules: Modules, cx: &mut App) {
-    let modules = Rc::new(modules);
+    let modules = Rc::new(match cx.try_global::<InForce>() {
+        Some(keys) => modules.for_keys(keys.0),
+        None => modules,
+    });
     let mut bindings: Vec<KeyBinding> = Vec::new();
     let mut failures = Vec::new();
     for (_, spec) in modules.bindings() {

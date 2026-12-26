@@ -31,7 +31,7 @@ use kyubi_feature_api::gate::{
     TransportNeeds,
 };
 use kyubi_feature_api::hooks::{AccountHooks, ServiceCtx, ServiceFuture, ServiceSpec};
-use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec};
+use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec, Layer};
 use kyubi_feature_api::render::{RenderCx, Rendered, RendererKey, RendererRegistry};
 use kyubi_feature_api::{FeatureModule, ItemName, ModuleId, ModuleInfo, feature_flag};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
@@ -164,6 +164,7 @@ static SERVICES: [ServiceSpec; 1] = [ServiceSpec {
 }];
 
 static BINDINGS: [KeyBindingSpec; 1] = [KeyBindingSpec {
+    layer: Layer::Every,
     context: "TestPanel",
     keystrokes: "ctrl-alt-shift-k",
     action: "kyubi_test::Ping",

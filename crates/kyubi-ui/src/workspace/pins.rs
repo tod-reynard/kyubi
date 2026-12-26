@@ -312,7 +312,7 @@ impl Workspace {
         let from = self.layout.focused_panel();
         let panel = from.raw();
         let Some(shown) = self.pins.panels.get(&panel) else {
-            self.status = Some("Refused: show the pinned messages first (space o p)".into());
+            self.status = Some("Refused: show the pinned messages first".into());
             cx.notify();
             return;
         };

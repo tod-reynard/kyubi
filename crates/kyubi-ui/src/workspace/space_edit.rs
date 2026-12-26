@@ -293,10 +293,7 @@ impl Workspace {
             // browser edits it: whether the row can be removed here is the
             // core's answer (SH-12).
             if !may_remove(selected.list) {
-                self.refuse(
-                    "Refused: remove it from its own space's browser (space o b)",
-                    cx,
-                );
+                self.refuse("Refused: remove it from its own space's browser", cx);
                 return Err(HostError::NotHere);
             }
             let child = selected.child;

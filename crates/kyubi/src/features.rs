@@ -27,7 +27,7 @@ use kyubi_settings::groups::Keymap;
 /// again is the one reported. `debug_build` is whether debug assertions
 /// are on.
 pub(crate) fn modules(debug_build: bool, keys: Keymap) -> Result<Modules, String> {
-    let modules = Modules::collect();
+    let modules = Modules::collect().for_keys(keys);
     // Each module's gate and flag agree with the rules (RG-9, RG-10), or
     // kyubi does not start.
     modules
@@ -93,6 +93,80 @@ mod tests {
                 modules.modules().len(),
                 super::Modules::collect().modules().len()
             );
+        }
+    }
+
+    /// The names of the actions that `keys`, typed one after the other in the
+    /// key-context stack `stack`, run: the first of them GPUI has a complete
+    /// binding for, none where the sequence leads nowhere.
+    fn typed(cx: &gpui::App, stack: &[&str], keys: &str) -> Option<&'static str> {
+        let stack: Vec<_> = stack
+            .iter()
+            .map(|c| gpui::KeyContext::parse(c).expect("a context"))
+            .collect();
+        let os = cx.platform_info().os;
+        let keymap = cx.key_bindings();
+        let keymap = keymap.borrow();
+        let mut input = Vec::new();
+        for key in keys.split(' ') {
+            input.push(gpui::Keystroke::parse_with_os(key, os).expect("a keystroke"));
+            let (bindings, pending) = keymap.bindings_for_input(&input, &stack);
+            if let Some(binding) = bindings.first() {
+                return Some(binding.action().name());
+            }
+            if !pending {
+                return None;
+            }
+        }
+        None
+    }
+
+    /// D564. A key sequence that starts with `space` is Vim's alone, a
+    /// module's as much as the core's (D119, D50), and every keymap has keys
+    /// for the answers and the end of a poll and for the browser of a space,
+    /// which nothing shorter takes and which write in text.
+    #[gpui::test]
+    fn space_leads_in_vims_keys_alone(cx: &mut gpui::TestAppContext) {
+        const TIMELINE: [&str; 3] = ["Workspace", "TabGroup", "Timeline"];
+        const THREAD: [&str; 3] = ["Workspace", "TabGroup", "ThreadPanel"];
+        const NAVIGATOR: [&str; 3] = ["Workspace", "TabGroup", "Navigation Navigator"];
+        const COMPOSER: [&str; 5] = ["Workspace", "TabGroup", "Timeline", "Composer", "Input"];
+        for (keys, poll, browse) in [
+            (Keymap::plain(KeymapPreset::Kyubi), "v", "b"),
+            (
+                Keymap::plain(KeymapPreset::Standard),
+                "secondary-shift-v",
+                "secondary-shift-b",
+            ),
+            (Keymap::vim(KeymapPreset::Kyubi), "space v", "space o b"),
+            (Keymap::vim(KeymapPreset::Standard), "space v", "space o b"),
+        ] {
+            cx.update(|cx| {
+                cx.clear_key_bindings();
+                kyubi_ui::keymap::bind_preset(cx, keys);
+                let modules = super::modules(true, keys).expect("no registration clashes");
+                kyubi_ui::features::install(modules, cx);
+                let space = gpui::Keystroke::parse("space").expect("a keystroke");
+                let led = cx.key_bindings().borrow().bindings().any(|binding| {
+                    match binding.keystrokes() {
+                        [first, _, ..] => *first.inner() == space,
+                        _ => false,
+                    }
+                });
+                assert_eq!(led, keys.vim_everywhere(), "{keys:?}");
+                for stack in [&TIMELINE[..], &THREAD] {
+                    let runs = |last: &str| typed(cx, stack, &format!("{poll} {last}"));
+                    assert_eq!(runs("1"), Some("polls::Vote"), "{keys:?}: {stack:?}");
+                    assert_eq!(runs("9"), Some("polls::Vote"), "{keys:?}: {stack:?}");
+                    assert_eq!(runs("e"), Some("polls::End"), "{keys:?}: {stack:?}");
+                }
+                let opens = Some("spaces::OpenBrowser");
+                assert_eq!(typed(cx, &NAVIGATOR, browse), opens, "{keys:?}");
+                assert_ne!(
+                    typed(cx, &COMPOSER, &format!("{poll} 1")),
+                    Some("polls::Vote")
+                );
+            });
         }
     }
 

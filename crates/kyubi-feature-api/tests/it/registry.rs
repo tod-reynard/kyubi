@@ -14,7 +14,7 @@ use kyubi_feature_api::events::{EventKind, EventRole, EventTypeSpec};
 use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, RoomPredicate, ServerRequirement, TransportNeeds,
 };
-use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec};
+use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec, Layer};
 use kyubi_feature_api::registry::{CoreDefaults, Modules};
 use kyubi_feature_api::render::{Rendered, RendererKey, RendererRegistry};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag};
@@ -111,6 +111,7 @@ static ALPHA_TYPES: [EventTypeSpec; 2] = [
 ];
 
 static BINDINGS: [KeyBindingSpec; 1] = [KeyBindingSpec {
+    layer: Layer::Every,
     context: "Timeline",
     keystrokes: "g a",
     action: "alpha::Go",
@@ -583,6 +584,7 @@ static POLL_COMMAND: [SlashCommand; 1] = [SlashCommand {
 
 static DELTA_BINDINGS: [KeyBindingSpec; 2] = [
     KeyBindingSpec {
+        layer: Layer::Every,
         context: "Timeline",
         keystrokes: "g d",
         action: "delta::Go",
@@ -590,6 +592,7 @@ static DELTA_BINDINGS: [KeyBindingSpec; 2] = [
     },
     // Alpha binds the same keystrokes, in another context.
     KeyBindingSpec {
+        layer: Layer::Every,
         context: "Composer",
         keystrokes: "g a",
         action: "delta::Go",
@@ -598,6 +601,7 @@ static DELTA_BINDINGS: [KeyBindingSpec; 2] = [
 ];
 
 static EPSILON_BINDINGS: [KeyBindingSpec; 1] = [KeyBindingSpec {
+    layer: Layer::Every,
     context: "Timeline",
     keystrokes: "g d",
     action: "epsilon::Go",
@@ -842,4 +846,34 @@ fn a_timeline_is_rebuilt_only_when_its_filter_would_answer_differently() {
     assert!(modules.rebuild_due(&[true], &[true, true]));
     // The same gates never ask for a rebuild.
     assert!(!modules.rebuild_due(&[true, true], &[true, true]));
+}
+
+/// Which keymap has a binding is its layer's to say (D564): Vim's keys only
+/// where they reach outside the composer, and a bare key of `kyubi` not
+/// under them.
+#[test]
+fn a_binding_belongs_to_the_keymaps_of_its_layer() {
+    use kyubi_settings::groups::{Keymap, KeymapPreset, ModalScope};
+    let kyubi = Keymap::plain(KeymapPreset::Kyubi);
+    let standard = Keymap::plain(KeymapPreset::Standard);
+    let composer_only = |mut keys: Keymap| {
+        keys.modal_scope = ModalScope::ComposerOnly;
+        keys
+    };
+    for (keys, has) in [
+        (kyubi, [true, true, false, false]),
+        (standard, [true, false, true, false]),
+        (Keymap::vim(KeymapPreset::Kyubi), [true, false, false, true]),
+        (
+            Keymap::vim(KeymapPreset::Standard),
+            [true, false, true, true],
+        ),
+        (
+            composer_only(Keymap::vim(KeymapPreset::Kyubi)),
+            [true, true, false, false],
+        ),
+    ] {
+        let layers = [Layer::Every, Layer::Kyubi, Layer::Standard, Layer::Vim];
+        assert_eq!(layers.map(|layer| layer.is_in(keys)), has, "{keys:?}");
+    }
 }

@@ -303,6 +303,9 @@ fn a_wait_that_slept_ends_a_random_time_after_waking(cx: &mut TestAppContext) {
     show(&stage, cx, "home");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
+    // The OS can draw no time at all, once in 5,001 times, so the draw comes
+    // from here: two and a half seconds.
+    stage.update(cx, |stage, _| stage.seeds = Box::new(|| Ok(2_500)));
     crate::waking::sleep_through(cx, Duration::from_secs(3600));
     assert!(matches!(
         state(&stage, cx, "home"),
