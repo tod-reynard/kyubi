@@ -61,7 +61,7 @@ fn arguments(own: impl Iterator<Item = OsString>, again: Again) -> Vec<OsString>
 /// The program to start: this one's file, or the one that took its place in
 /// an update meanwhile. Linux marks a file that was replaced or deleted by
 /// adding to its name; with none in its place, the running one still starts.
-fn program(running: PathBuf) -> PathBuf {
+pub(crate) fn program(running: PathBuf) -> PathBuf {
     if !cfg!(target_os = "linux") || running.exists() {
         return running;
     }

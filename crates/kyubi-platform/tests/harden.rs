@@ -32,7 +32,7 @@ fn the_helper_is_closed_to_others_and_leaves_no_dump() {
 }
 
 #[test]
-fn the_app_leaves_no_dump_and_stays_known_to_the_portal() {
+fn the_app_is_closed_to_others_and_leaves_no_dump() {
     alone("harden::child_app");
 }
 
@@ -54,8 +54,8 @@ fn child_helper() {
 fn child_app() {
     let got = harden_process(Program::App);
     assert!(got.no_dumps);
-    assert_eq!(got.closed_to_others, !cfg!(target_os = "linux"));
-    os::check(!cfg!(target_os = "linux"));
+    assert!(got.closed_to_others);
+    os::check(true);
 }
 
 #[cfg(target_os = "linux")]

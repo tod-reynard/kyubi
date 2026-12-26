@@ -266,7 +266,7 @@ message was read).
   random credentials, so other users cannot borrow kyubi's circuits.
   Secrets never appear in a process's command line or environment, which
   other users can often read. On Linux both processes mark themselves
-  non-dumpable.
+  non-dumpable (D990).
 - Does not defend: other users can see that kyubi and `kyubi-tor` are
   running and that a loopback port is open. A narrow race exists if the
   helper dies and another user binds its port before kyubi notices; see
@@ -3452,7 +3452,7 @@ D14 (**decided**): every matrix-sdk store is opened with a random
 |---|---|---|
 | Windows | `windows-native-keyring-store` 1.1.0 (Credential Manager) | Create entries with `persistence` set to `Local`. The crate's default is Enterprise, which roams the credential to the user's other machines ([crate docs](https://docs.rs/windows-native-keyring-store/1.1.0/windows_native_keyring_store/)). A credential blob may not exceed 2,560 bytes ([CREDENTIALW](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw)) |
 | macOS | `apple-native-keyring-store` 1.0.3 (Keychain) | |
-| Linux and BSD | `zbus-secret-service-keyring-store` 1.0.1 (Secret Service) | `linux-keyutils-keyring-store` does not persist across reboot and is not used for keys |
+| Linux and BSD | `zbus-secret-service-keyring-store` 1.0.1 (Secret Service), a copy that takes its connection (D990) | `linux-keyutils-keyring-store` does not persist across reboot and is not used for keys |
 
 **Entry names (decided by D23; format proposed).** Service `kyubi`. User
 `acct-<uuid>/store-key` and `acct-<uuid>/session`. Credential managers
@@ -3890,13 +3890,14 @@ everything down. Only full disk encryption helps against that.
 and `kyubi-tor` call first thing in a release build. The event
 `process.hardened` says what the system granted.
 
-- **Linux.** Neither program leaves a core dump. `kyubi-tor` also calls
-  `prctl(PR_SET_DUMPABLE, 0)`: it cannot be attached to, and other
-  programs of the user cannot read its `/proc/<pid>` files
+- **Linux.** Neither program leaves a core dump. Both also call
+  `prctl(PR_SET_DUMPABLE, 0)`: they cannot be attached to, and other
+  programs of the user cannot read their `/proc/<pid>` files
   ([PR_SET_DUMPABLE(2const)](https://man7.org/linux/man-pages/man2/PR_SET_DUMPABLE.2const.html)).
-  `kyubi` does not, since the desktop portal would refuse it file
-  dialogs; there Yama's `ptrace_scope` keeps others out where the system
-  sets it.
+  The desktop portal refuses its file dialogs and the system's dark mode
+  to such a program, so a second `kyubi` process, which holds no secret,
+  opens the connection to the message bus
+  ([D990](architecture.md#decision-records)).
 - **Windows.** `WerSetFlags(WER_FAULT_REPORTING_FLAG_NOHEAP)` and
   `WerAddExcludedApplication(<exe>, FALSE)` for the program that calls
   it. The second excludes it from Windows Error Reporting for the

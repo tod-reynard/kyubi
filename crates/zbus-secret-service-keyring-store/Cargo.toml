@@ -1,0 +1,28 @@
+# Vendored from open-source-cooperative/zbus-secret-service-keyring-store at
+# commit a97612aa64dd0148ad2504b3a9d4d82ca94e070b, published as version 1.0.1,
+# and changed to take a connection from its caller (D990). Upstream licence
+# kept: MIT OR Apache-2.0. See README.md.
+[package]
+name = "zbus-secret-service-keyring-store"
+version = "1.0.1"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT OR Apache-2.0"
+
+# The workspace lint levels do not apply to vendored code.
+[lints.clippy]
+all = "allow"
+
+[lib]
+doctest = false
+test = false
+
+[features]
+rt-tokio-crypto-rust = ["secret-service/rt-tokio-crypto-rust"]
+
+# As upstream, which builds on the systems with a Secret Service alone.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+keyring-core.workspace = true
+secret-service = "5"
+zbus = { version = "5", default-features = false }

@@ -375,9 +375,48 @@ fn platform_store() -> Result<Arc<CredentialStore>, StoreError> {
     target_os = "dragonfly"
 ))]
 fn platform_store() -> Result<Arc<CredentialStore>, StoreError> {
-    let store: Arc<CredentialStore> =
-        zbus_secret_service_keyring_store::Store::new().map_err(StoreError::Unavailable)?;
+    use zbus_secret_service_keyring_store::Store;
+    let store: Arc<CredentialStore> = match BUS.get().and_then(|connect| connect()) {
+        Some(connection) => Store::over(connection),
+        None => Store::new(),
+    }
+    .map_err(StoreError::Unavailable)?;
     Ok(store)
+}
+
+/// Opens a connection to the user's message bus, or answers that the keyring
+/// is to be reached without.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+pub type ConnectBus = fn() -> Option<zbus::blocking::Connection>;
+
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+static BUS: std::sync::OnceLock<ConnectBus> = std::sync::OnceLock::new();
+
+/// Has every keyring opened from now on talk over a connection of `connect`:
+/// a keyring that names the program that asks it looks at the process that
+/// connected, and cannot at one whose memory is closed (D990). Answers whether
+/// nobody had set another.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+pub fn reach_keyring_over(connect: ConnectBus) -> bool {
+    BUS.set(connect).is_ok()
 }
 
 /// The fixture credential store: one file per entry in a directory inside a

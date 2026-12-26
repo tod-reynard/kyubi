@@ -69,6 +69,7 @@ open to revision before code depends on it) or **open**.
 - [TLS: one crypto provider](#tls-one-crypto-provider)
 - [matrix-sdk-crypto: a patched copy](#matrix-sdk-crypto-a-patched-copy)
 - [SQLite: bundled](#sqlite-bundled)
+- [The message bus on Linux: two copied crates](#the-message-bus-on-linux-two-copied-crates)
 - [Rejected crates](#rejected-crates)
 - [Two workspaces and the libsqlite3-sys conflict](#two-workspaces-and-the-libsqlite3-sys-conflict)
 - [Supply-chain policy](#supply-chain-policy)
@@ -881,7 +882,9 @@ others, so their "used by" column is **proposed**.
 | `keyring-core` | `1.1.0` | 2026-11-20 | MIT OR Apache-2.0 | 1.85 | `kyubi-matrix` (store keys and sessions, [D14](architecture.md#decision-records)) | none; not `sample` | API |
 | `windows-native-keyring-store` | `1.1.0` | 2026-05-24 | MIT OR Apache-2.0 | 1.88 | `kyubi-matrix`, `cfg(windows)` | default `search` | API. Entries use `Local` persistence ([privacy-and-security.md](privacy-and-security.md)) |
 | `apple-native-keyring-store` | `1.0.3` | 2026-11-22 | MIT OR Apache-2.0 | 1.85 | `kyubi-matrix`, `cfg(target_os = "macos")` | `keychain` (no default features; `protected` also exists) | API |
-| `zbus-secret-service-keyring-store` | `1.0.1` | 2026-08-15 | MIT OR Apache-2.0 | 1.88 | `kyubi-matrix`, Linux and BSD | `rt-tokio-crypto-rust`: the tokio runtime kyubi already has, and no OpenSSL. No default features exist, so one runtime-and-crypto pair must be chosen | API |
+| `zbus-secret-service-keyring-store` | `1.0.1` | 2026-08-15 | MIT OR Apache-2.0 | 1.88 | `kyubi-matrix`, Linux and BSD; since 2026-12-26 the vendored [crates/zbus-secret-service-keyring-store](../crates/zbus-secret-service-keyring-store/README.md) through `[patch.crates-io]`, which can be given its connection ([D990](architecture.md#decision-records)) | `rt-tokio-crypto-rust`: the tokio runtime kyubi already has, and no OpenSSL. No default features exist, so one runtime-and-crypto pair must be chosen | API |
+| `async-io` | `2.6.0` | 2025-09-14 | Apache-2.0 OR MIT | 1.71 | `kyubi`, Linux only, since 2026-12-26: waits for the greeting of the connection to the message bus, outside tokio as GPUI does ([D990](architecture.md#decision-records)) | defaults | API (crates.io, read 2026-12-26); already in the lockfile through zbus and GPUI |
+| `rustix` | `1.1.6` | 2026-10-27 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 1.65 | `kyubi`, Linux only, since 2026-12-26: hands a socket from one process to another without `unsafe` (`SCM_RIGHTS`, D990) | `net`, `process` | API (crates.io, read 2026-12-26); already in the lockfile |
 | `argon2` | `0.6.0` | 2026-08-27 | MIT OR Apache-2.0 | 1.85 | `kyubi-matrix` (passphrase, D14, D392, D634) | `alloc`, `zeroize`; no default features, which are for password hash strings | API; [privacy-and-security.md](privacy-and-security.md) |
 | `rpassword` | `7.5.5` | 2026-11-10 | Apache-2.0 | 1.85 | `kyubi` since 2026-12-23: `kyubi logs` asks for the passphrase on the terminal without showing it (D635) | none | API and source (crates.io, read 2026-12-23): it opens the terminal and nothing else. The lockfile gains it and `rtoolbox` 0.0.6 (Apache-2.0), its own helper |
 | `chacha20poly1305` | `0.11.0` | 2026-06-28 | Apache-2.0 OR MIT | 1.85 | `kyubi-matrix` (key wrapping, kyubi's own caches) | default | API |
@@ -1191,6 +1194,21 @@ lockfile. The two workspaces compile different SQLite versions, which is
 fine because they are different processes. Since 2026-12-23 both hold
 SQLite 3.54.1: `tor/` through `libsqlite3-sys` 0.40.0 from crates.io,
 which the patch of the root workspace does not reach.
+
+## The message bus on Linux: two copied crates
+
+Since 2026-12-26 ([D990](architecture.md#decision-records))
+`[patch.crates-io]` puts two copies in the place of releases that cannot
+be given their connection to the message bus:
+
+- [crates/ashpd](../crates/ashpd/README.md) for `ashpd` 0.13.13, GPUI's
+  use of it included. A bump of GPUI that moves `ashpd` copies it again;
+- [crates/zbus-secret-service-keyring-store](../crates/zbus-secret-service-keyring-store/README.md)
+  for that crate's 1.0.1.
+
+The connection is a `zbus` one, which `kyubi` opens and `kyubi-matrix`
+passes on; the tests of `kyubi` ask `zbus` for `p2p` as well, to be a
+bus themselves.
 
 ## Rejected crates
 

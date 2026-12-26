@@ -16,6 +16,26 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2022 - 2025 Zed Industries, Inc.", "2026 The Kyubi contributors"]
 SPDX-License-Identifier = "Apache-2.0"
 
+# The vendored ashpd, libsqlite3-sys and keyring store keep their upstreams' licence (D990,
+# D630; the README beside each).
+[[annotations]]
+path = "crates/ashpd/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["2020 Bilal Elmoussaoui", "2026 The Kyubi contributors"]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "crates/libsqlite3-sys/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["2014 The rusqlite developers", "2026 The Kyubi contributors"]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "crates/zbus-secret-service-keyring-store/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["2016 keyring Developers", "2026 The Kyubi contributors"]
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
 # The bundled interface typefaces, unmodified from their upstream releases
 # (docs/dependencies.md, Bundled fonts).
 [[annotations]]

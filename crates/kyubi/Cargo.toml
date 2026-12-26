@@ -77,11 +77,20 @@ wayland-client.workspace = true
 # the taskbar's icon its badge (D832).
 zbus.workspace = true
 
+# The connection to the bus that another process opens (D990).
+[target.'cfg(target_os = "linux")'.dependencies]
+async-io.workspace = true
+rustix = { workspace = true, features = ["process"] }
+
 [build-dependencies]
 # Embeds resources/kyubi.ico in the Windows executable (build.rs).
 embed-resource.workspace = true
 
 # The bundled emoji faces as DirectWrite draws them (`tests/faces.rs`).
+# A message bus of the tests' own (D990).
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zbus = { workspace = true, features = ["p2p"] }
+
 [target.'cfg(windows)'.dev-dependencies]
 image.workspace = true
 skrifa.workspace = true
