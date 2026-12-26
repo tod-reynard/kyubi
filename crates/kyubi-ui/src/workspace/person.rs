@@ -48,12 +48,14 @@ use kyubi_matrix::account::person::{
     Asked, CutText, DeviceOf, PersonCommand, PersonDetails, PersonEvent, PersonIn, ProfileFields,
     Verified,
 };
+use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::rows::UserKey;
 
 use super::badges::Badged as _;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::labels::time_text;
+use super::link_opener::Agreed;
 use super::navigator_view::id_text;
 use super::people::plain_name;
 use super::previews::Shown;
@@ -184,7 +186,7 @@ const CHAT_ASK: &str = "This account has no direct chat with this person. Start 
 /// What the status line says while a direct chat is being created.
 const CHAT_STARTING: &str = "Refused: a direct chat is being started from this panel";
 /// What it says where the focused panel is no person view.
-const NOT_HERE: &str = "Refused: go to a person's profile first";
+const NOT_HERE: &str = "Refused: the focused panel shows no person";
 /// What it says before the account answered.
 const NOT_READ: &str = "Refused: the person is not read yet";
 
@@ -204,7 +206,9 @@ pub(super) enum Followed {
 enum Chat {
     #[default]
     None,
-    Asking,
+    /// Whether to start one, with what there is to ask of an account of
+    /// the user's own (D821).
+    Asking(Option<OwnAsked>),
     Starting,
 }
 
@@ -424,13 +428,11 @@ impl Workspace {
         if let PanelKind::Person(account, person) = self.panel_kind(id) {
             Ok((account, person))
         } else if listed {
-            let (account, room) = self
-                .members_of(id)
-                .ok_or("Refused: select a member first")?;
+            let (account, room) = self.members_of(id).ok_or("Refused: no member selected")?;
             let user = self
                 .selected_member(id.raw())
                 .map(|m| m.user)
-                .ok_or("Refused: select a member first")?;
+                .ok_or("Refused: no member selected")?;
             Ok((account, PersonIn { room, user }))
         } else if let PanelKind::Timeline(account, room) = self.panel_kind(id)
             && self.not_joined_yet(account, room)
@@ -483,6 +485,8 @@ impl Workspace {
         } else {
             OpenKind::Target
         };
+        // An invitation's page may have the person followed with no view.
+        let viewed = self.person.views.keys().any(|(_, shown)| *shown == whom);
         if self
             .edited(window, cx, |l| l.open(from, facts, kind))
             .is_none()
@@ -501,7 +505,7 @@ impl Workspace {
                     .people
                     .insert(whom, Followed::Asked(Cause::Opened));
             }
-            Some(Followed::Read(details)) if details.profile_asked == Asked::No => {
+            Some(Followed::Read(details)) if !viewed || details.profile_asked == Asked::No => {
                 self.ask_person(whom, Cause::Opened, cx);
                 self.others_take_turns(whom, Cause::Opened, cx);
             }
@@ -548,8 +552,8 @@ impl Workspace {
     }
 
     /// Has account `index`'s actor, which is another than before, follow the
-    /// people shown of it. It reads its own store and asks the homeserver
-    /// for nothing.
+    /// people shown of it and those it is looked through for. It reads its
+    /// own store and asks the homeserver for nothing.
     pub(super) fn people_again(&self, index: usize) {
         for (account, person) in self.person.people.keys().filter(|whom| whom.0 == index) {
             let open = PersonCommand::Open {
@@ -558,10 +562,14 @@ impl Workspace {
             };
             let _sent = self.tell_person(*account, open);
         }
+        for who in self.looked_at_through(index) {
+            let _sent = self.tell_person(index, PersonCommand::Look { who });
+        }
     }
 
-    /// Follows everybody a person view shows, and stops following those none
-    /// shows any more.
+    /// Follows everybody a person view shows and everybody whose invitation
+    /// a page shows, and stops following those none shows any more. For a
+    /// page nothing is asked of a homeserver (D282).
     pub(super) fn reconcile_people(&mut self, cx: &mut Context<'_, Self>) {
         let open: Vec<(u64, Whom)> = self
             .layout
@@ -572,6 +580,12 @@ impl Workspace {
                 _ => None,
             })
             .collect();
+        // An invitation's page says what the accounts share with its sender.
+        let shown: HashSet<Whom> = open
+            .iter()
+            .map(|(_, whom)| *whom)
+            .chain(self.invitation_senders())
+            .collect();
         self.person.views.retain(|key, _| open.contains(key));
         for key in &open {
             self.person.views.entry(*key).or_default();
@@ -580,7 +594,7 @@ impl Workspace {
             .person
             .people
             .keys()
-            .filter(|whom| !open.iter().any(|(_, shown)| shown == *whom))
+            .filter(|whom| !shown.contains(*whom))
             .copied()
             .collect();
         for whom in gone {
@@ -588,16 +602,16 @@ impl Workspace {
             // A stopped actor follows nobody any more.
             let _stopped = self.tell_person(whom.0, PersonCommand::Close { person: whom.1 });
         }
-        for (_, whom) in &open {
-            if self.person.people.contains_key(whom) {
+        for whom in shown {
+            if self.person.people.contains_key(&whom) {
                 continue;
             }
-            let cause = if self.person.opened.contains(whom) {
+            let cause = if self.person.opened.contains(&whom) {
                 Cause::Opened
             } else {
                 Cause::Restored
             };
-            self.follow_person(*whom, cause, cx);
+            self.follow_person(whom, cause, cx);
         }
         self.person.opened.clear();
         self.reconcile_looks();
@@ -607,12 +621,13 @@ impl Workspace {
     /// Draws the window each minute while a view shows somebody's time, and
     /// never otherwise.
     fn reconcile_clock(&mut self, cx: &mut Context<'_, Self>) {
-        let ticks = self.person.people.values().any(|held| match held {
-            Followed::Read(details) => details
+        let mut viewed = self.person.views.keys().map(|(_, whom)| *whom);
+        let ticks = viewed.any(|whom| match self.person.people.get(&whom) {
+            Some(Followed::Read(details)) => details
                 .profile
                 .as_ref()
                 .is_some_and(|p| p.time_zone.is_some()),
-            Followed::Asked(_) | Followed::Unknown => false,
+            Some(Followed::Asked(_) | Followed::Unknown) | None => false,
         });
         if !ticks {
             self.person.clock = None;
@@ -668,7 +683,7 @@ impl Workspace {
     }
 
     /// What the account knows of `whom`, once its actor said.
-    fn person_details(&self, whom: Whom) -> Option<&PersonDetails> {
+    pub(super) fn person_details(&self, whom: Whom) -> Option<&PersonDetails> {
         match self.person.people.get(&whom)? {
             Followed::Read(details) => Some(details),
             Followed::Asked(_) | Followed::Unknown => None,
@@ -968,7 +983,20 @@ impl Workspace {
         self.person
             .views
             .iter()
-            .any(|((p, _), view)| *p == panel && view.chat == Chat::Asking)
+            .any(|((p, _), view)| *p == panel && matches!(view.chat, Chat::Asking(_)))
+    }
+
+    /// What `show` makes of the question view `key` asks about a new direct
+    /// chat, given what it says of an account of the user's own.
+    fn person_chat_ask<T>(
+        &self,
+        key: (u64, Whom),
+        show: impl FnOnce(Option<OwnAsked>) -> T,
+    ) -> Option<T> {
+        match self.person.views.get(&key)?.chat {
+            Chat::Asking(own) => Some(show(own)),
+            Chat::None | Chat::Starting => None,
+        }
     }
 
     /// `person::Message`: opens the direct chat the account has with the
@@ -981,11 +1009,11 @@ impl Workspace {
             return self.say("Refused: that is this account", cx);
         }
         match self.person.views.get(&(panel, whom)).map(|v| v.chat) {
-            Some(Chat::Asking) => return self.say(super::link_opener::LINK_WAITS, cx),
+            Some(Chat::Asking(_)) => return self.say(super::link_opener::LINK_WAITS, cx),
             Some(Chat::Starting) => return self.say(CHAT_STARTING, cx),
             Some(Chat::None) | None => {}
         }
-        self.chat_with((panel, whom), false, window, cx);
+        self.chat_with((panel, whom), Agreed::No, window, cx);
     }
 
     /// `person::StartChat`: answers the focused view's question yes.
@@ -996,9 +1024,13 @@ impl Workspace {
         let Some(key) = asked else {
             return self.say("Refused: no direct chat is offered here", cx);
         };
+        let own = match self.person.views.get(&key).map(|v| v.chat) {
+            Some(Chat::Asking(own)) => own,
+            Some(Chat::None | Chat::Starting) | None => None,
+        };
         self.set_chat(key, Chat::Starting);
         self.status = Some("Starting the direct chat".into());
-        self.chat_with(key, true, window, cx);
+        self.chat_with(key, Agreed::To(own), window, cx);
     }
 
     /// `person::CancelChat`: drops the focused view's question.
@@ -1020,23 +1052,24 @@ impl Workspace {
     }
 
     /// Asks the account for its direct chat with the person of view `key`,
-    /// and with `create` to make one. The room it names opens while the
+    /// and with `agreed` to make one: the user said yes, also about an
+    /// account of their own where that was asked. The room it names opens while the
     /// view still has the focus: an answer that comes late takes nobody away
     /// from what they went on to.
     fn chat_with(
         &mut self,
         key: (u64, Whom),
-        create: bool,
+        agreed: Agreed,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let (panel, (account, person)) = key;
         let member = person.user;
         let (done, answer) = chat_reply();
-        let command = if create {
-            MembersCommand::StartChat { member, done }
-        } else {
-            MembersCommand::OpenChat { member, done }
+        let create = agreed != Agreed::No;
+        let command = match agreed {
+            Agreed::To(own) => MembersCommand::StartChat { member, own, done },
+            Agreed::No => MembersCommand::OpenChat { member, done },
         };
         let sent = self
             .accounts
@@ -1063,16 +1096,19 @@ impl Workspace {
                     Ok(Ok(_)) if create => {
                         this.status = Some("The direct chat was started".into());
                     }
-                    Ok(Err(ChatError::NoChat)) if here && !create => {
+                    Ok(Err(ChatError::NoChat(own))) if here && (!create || own.is_some()) => {
                         // A report that opened meanwhile keeps the keys.
                         if this.report_snap(panel, cx).is_some() {
                             this.status = Some(super::link_opener::LINK_WAITS.into());
                         } else {
-                            this.set_chat(key, Chat::Asking);
+                            this.set_chat(key, Chat::Asking(own));
                             this.status = None;
                         }
                     }
-                    Ok(Ok(_) | Err(ChatError::NoChat)) => {}
+                    Ok(Err(ChatError::NoChat(_))) if create => {
+                        this.status = Some("No direct chat was started".into());
+                    }
+                    Ok(Ok(_) | Err(ChatError::NoChat(_))) => {}
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => {
                         this.status = Some("Refused: the account is not connected".into());
@@ -1090,7 +1126,7 @@ impl Workspace {
     pub(super) fn person_reportable(&self, panel: u64) -> bool {
         self.person.views.iter().any(|((p, whom), view)| {
             *p == panel
-                && view.chat != Chat::Asking
+                && !matches!(view.chat, Chat::Asking(_))
                 && self.person_details(*whom).is_some_and(|d| !d.own)
         })
     }
@@ -1185,11 +1221,11 @@ impl Workspace {
                     .child(self.person_head(p, whom, details))
                     .children(self.person_profile(p, details))
                     .child(self.person_ways(p, account, details, cx))
-                    .children((view.map(|v| v.chat) == Some(Chat::Asking)).then(|| {
+                    .children(self.person_chat_ask(key, |own| {
                         self.ask(
                             p,
                             &format!("kyubi.panel.{PERSON_VIEW}.{p}.chat"),
-                            CHAT_ASK.to_owned(),
+                            self.with_own_text(CHAT_ASK, account, own, Some(&details.user_id)),
                             vec![
                                 Answer::strong(
                                     "start",
@@ -1198,7 +1234,7 @@ impl Workspace {
                                 ),
                                 Answer::cancel(actions::CancelChat),
                             ],
-                            &[],
+                            &own.map_or_default(|_| self.own_ids(account, Some(&details.user_id))),
                         )
                     }))
                     .child(self.person_facts(p, whom, details))
@@ -1402,12 +1438,13 @@ impl Workspace {
                 .size(scaled(PICTURE))
                 .child(pictured_later(picture, Cut::Round).size_full()),
             // The small one, or the initials, until the large one is here.
-            _ => self.sender_face(
+            _ => self.person_avatar(
                 account,
                 person.room,
                 details.face,
                 name.as_deref().unwrap_or(&details.user_id),
                 PICTURE,
+                Some(Element::TimelineAvatars),
             ),
         };
         let words = held.unwrap_or("Open the picture");
@@ -1507,7 +1544,7 @@ impl Workspace {
         let t = &self.tokens;
         let id = format!("kyubi.panel.{PERSON_VIEW}.{p}");
         let note = match details.profile_asked {
-            Asked::No => Some("The profile is not loaded yet"),
+            Asked::No => Some("The profile has not been asked for"),
             Asked::Running if details.profile.is_none() => Some("Loading the profile"),
             Asked::Missing => Some("Your homeserver gives no profile for this person"),
             Asked::Failed => Some("The profile could not be loaded"),
@@ -1939,9 +1976,9 @@ impl Workspace {
             selected: self
                 .selected_mutual(key)
                 .and_then(|at| self.drawn_shared(key).0.get(at).map(|s| s.number)),
-            chat: self.person_chat_asking(panel.raw()).then(|| ChatAskSnap {
+            chat: self.person_chat_ask((panel.raw(), (account, person)), |own| ChatAskSnap {
                 member: person.user.0,
-                text: CHAT_ASK.to_owned(),
+                text: self.with_own_text(CHAT_ASK, account, own, None).label,
             }),
             report: self.report_snap(panel.raw(), cx),
         })

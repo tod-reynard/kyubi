@@ -20,12 +20,13 @@
 //! stops the action.
 
 use gpui::{
-    Action, AnyElement, App, AppContext as _, Context, FocusHandle, InteractiveElement,
-    IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, Role, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
-    div, point, prelude::FluentBuilder as _, px,
+    Action, AnyElement, App, AppContext as _, Bounds, Context, FocusHandle, InteractiveElement,
+    IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, point,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_base::ElementExt as _;
+use kyubi_core::inbox::removal::rejoins;
 use kyubi_core::layout::{NodeView, Region, Visibility};
 use kyubi_core::moderation::Act;
 use kyubi_core::room_sidebar::SidebarList;
@@ -43,7 +44,7 @@ use super::members::MemberAct;
 use super::membership::actions as membership;
 use super::message_edit::actions as edits;
 use super::navigator::tab_key;
-use super::pointed::{Thing, pointed};
+use super::pointed::pointed;
 use super::quiet::actions as quiet_actions;
 use super::status_bar::actions::Part;
 use super::threads::wants_reading;
@@ -103,6 +104,11 @@ pub mod actions {
         },
         /// The navigator's button for the order of its rooms.
         RoomOrder {
+            /// The navigator's panel number.
+            panel: u64,
+        },
+        /// The navigator's button that shows the open room.
+        OpenRoom {
             /// The navigator's panel number.
             panel: u64,
         },
@@ -368,14 +374,11 @@ pub(super) struct ContextMenu {
     label: &'static str,
     items: Vec<Item>,
     selected: usize,
-    /// What it points at.
-    at: Thing,
+    at: Point<Pixels>,
     tokens: Tokens,
     focus: FocusHandle,
     /// What had the focus when the menu opened, and gets it back.
     back: Option<FocusHandle>,
-    /// How far a menu taller than the window is scrolled.
-    scroll: ScrollHandle,
     _blur: Subscription,
 }
 
@@ -419,8 +422,8 @@ impl Workspace {
             return;
         };
         let at = open.at.map_or_else(
-            || self.menu_place(&subject, None, window, cx),
-            |at| self.menu_place(&subject, Some(point(px(at.x), px(at.y))), window, cx),
+            || self.menu_place(&subject, window, cx),
+            |at| point(px(at.x), px(at.y)),
         );
         let workspace = cx.entity().downgrade();
         let tokens = self.tokens.clone();
@@ -446,7 +449,6 @@ impl Workspace {
                 tokens,
                 back: window.focused(cx),
                 focus,
-                scroll: ScrollHandle::new(),
                 _blur: blur,
             }
         });
@@ -517,10 +519,12 @@ impl Workspace {
     /// The inbox's selected row.
     fn selected_in_inbox(&self) -> Option<Subject> {
         Some(match self.inbox_line()? {
-            Line::Room { at, .. } => Subject::Inbox {
-                room: self.interned_context(at.0, at.1),
-                message: None,
-            },
+            Line::Room { at, .. } | Line::More { at, .. } | Line::Older { at, .. } => {
+                Subject::Inbox {
+                    room: self.interned_context(at.0, at.1),
+                    message: None,
+                }
+            }
             Line::Note { event, .. } => Subject::Inbox {
                 room: None,
                 message: Some(event),
@@ -601,7 +605,7 @@ impl Workspace {
             Subject::Inbox { room, message } => {
                 self.focus_view(ViewKind::Notifications, window, cx);
                 if self.status.is_none() {
-                    self.select_inbox_row(*room, *message, cx);
+                    self.select_inbox_row(*room, *message, None, cx);
                 }
             }
             Subject::Composer { panel } => {
@@ -620,6 +624,7 @@ impl Workspace {
             }
             // Their actions name them.
             Subject::RoomOrder { .. }
+            | Subject::OpenRoom { .. }
             | Subject::Account { .. }
             | Subject::Dock { .. }
             | Subject::Profile { .. }
@@ -700,6 +705,18 @@ impl Workspace {
             Subject::RoomOrder { .. } => {
                 self.order_items(&mut items);
                 "Room order"
+            }
+            Subject::OpenRoom { .. } => {
+                items.named("show", "Show the open room", navigator::RevealFocused);
+                if self.browses_an_account() {
+                    let label = if self.nav_style().follow_open_room {
+                        "Stop always showing the open room"
+                    } else {
+                        "Always show the open room"
+                    };
+                    items.named("follow", label, navigator::ToggleFollow);
+                }
+                "Open room"
             }
             Subject::Account { account } => {
                 self.account_items(&mut items, *account);
@@ -948,10 +965,6 @@ impl Workspace {
         if has_emoji {
             items.on_chosen("emoji", "Emoji in this message", accounts::ShowEmoji);
         }
-        let read = |panel| !self.readers_at(panel, key, cx).is_empty();
-        if self.panel_numbered(panel).is_some_and(read) {
-            items.on_chosen("read_by", "Who has read it", accounts::ShowReaders);
-        }
         let readable = !matches!(row.content, RowContent::Undecryptable);
         if readable {
             items.on_chosen("quote", "Quote", accounts::Quote);
@@ -1037,7 +1050,6 @@ impl Workspace {
         items.line();
         if self.membership_of(account, row.room) == Some(Membership::Joined) {
             items.on_chosen("members", "Members", super::members::actions::OpenMembers);
-            items.on_chosen("invite", "Invite someone", super::invites::actions::Open);
             items.on_chosen("manage", "Manage room", super::manage::actions::Open);
             items.line();
         }
@@ -1100,7 +1112,7 @@ impl Workspace {
     fn inbox_items(&self, items: &mut Items, room: Option<u64>, message: Option<u64>) {
         use crate::notify::actions::{MarkRead, SplitArg, SplitSelected, WriteSelected};
         let Some(line) = self
-            .inbox_place(room, message)
+            .inbox_place(room, message, None)
             .and_then(|at| self.inbox.lines.get(at).copied())
         else {
             return;
@@ -1113,9 +1125,15 @@ impl Workspace {
             items.line();
             items.on_chosen("mark_read", "Mark the room read", MarkRead::default());
         }
-        if !line.is_invitation() {
-            items.line();
-            let (account, room) = line.place();
+        items.line();
+        let (account, room) = line.place();
+        if line.is_invitation() {
+            self.membership_items(items, account, room);
+        } else if let Some(out) = self.put_out_of(account, room) {
+            if rejoins(&out.removal) {
+                items.on_chosen("join_again", "Join again", membership::JoinAgain);
+            }
+        } else {
             self.quiet_items(items, account, room);
         }
     }
@@ -1343,11 +1361,6 @@ impl Workspace {
             if tabs > 1 {
                 items.on_chosen("close_others", "Close other tabs", ws::CloseOtherTabs);
                 items.on_chosen("close_group", "Close the group", ws::CloseGroup);
-            }
-            // With nothing to bring back it says so: the core tells only by
-            // trying.
-            items.on_chosen("reopen", "Reopen closed tab", ws::ReopenClosed);
-            if tabs > 1 {
                 items.line();
                 items.on_chosen("split_right", "Move to a split right", ws::SplitOutRight);
                 items.on_chosen("split_down", "Move to a split below", ws::SplitOutDown);
@@ -1397,7 +1410,6 @@ impl Workspace {
             items.line();
             if self.membership_of(account, room) == Some(Membership::Joined) {
                 items.on_chosen("members", "Members", super::members::actions::OpenMembers);
-                items.on_chosen("invite", "Invite someone", super::invites::actions::Open);
                 items.on_chosen("manage", "Manage room", super::manage::actions::Open);
             }
             self.report_room_item(items, account, cx);
@@ -1423,8 +1435,12 @@ impl Workspace {
                 items.push(id, label, action, false);
             }
         };
-        let everywhere = super::search::actions::InAccount;
-        offer(items, "search", "Search your rooms", Box::new(everywhere));
+        let everywhere: Box<dyn Action> = if self.several_accounts() {
+            Box::new(super::search::actions::InAllAccounts)
+        } else {
+            Box::new(super::search::actions::InAccount)
+        };
+        offer(items, "search", "Search your rooms", everywhere);
         offer(items, "new_tab", "New tab", Box::new(ws::NewTab));
         offer(
             items,
@@ -1551,13 +1567,7 @@ impl Workspace {
 
     /// Where the menu of `subject` opens without a pointer: just inside what
     /// the last frame drew for it, or else inside its panel.
-    fn menu_place(
-        &self,
-        subject: &Subject,
-        pointer: Option<Point<Pixels>>,
-        window: &Window,
-        cx: &App,
-    ) -> Thing {
+    fn menu_place(&self, subject: &Subject, window: &Window, cx: &App) -> Point<Pixels> {
         const NAVIGATOR: &str = "kyubi.panel.navigator.";
         let mut in_panel = self.layout.focused_panel();
         let mut of = |panel: u64| {
@@ -1575,6 +1585,7 @@ impl Workspace {
             }
             Subject::Space { tab, .. } => (NAVIGATOR, format!(".tab.{tab}")),
             Subject::RoomOrder { panel } => (NAVIGATOR, format!(".{panel}.sort")),
+            Subject::OpenRoom { panel } => (NAVIGATOR, format!(".{panel}.reveal")),
             Subject::Account { account } => (NAVIGATOR, format!(".account.{account}")),
             Subject::Panel { panel } => {
                 of(*panel);
@@ -1613,44 +1624,23 @@ impl Workspace {
             Subject::StatusBar => ("kyubi.status", ".view".to_owned()),
             Subject::App => (APP_MENU, ".menu".to_owned()),
         };
-        let unit = window.rem_size() / 16.;
-        let drawn = Pressables::drawn(window, cx)
+        let inside = |b: Bounds<Pixels>| {
+            let inset = px(INSET);
+            point(
+                b.left() + inset.min(b.size.width / 2.),
+                b.top() + inset.min(b.size.height),
+            )
+        };
+        Pressables::drawn(window, cx)
             .into_iter()
-            .filter(|drawn| {
+            .find(|drawn| {
                 // The panel's number may be the ID's own end and the start's.
                 let id = drawn.id.as_ref();
                 id.starts_with(start) && format!(".{id}").ends_with(&end)
             })
             .map(|drawn| drawn.bounds)
-            // The subject may be drawn elsewhere too, as a panel is by its
-            // tab: the pointer says which is meant.
-            .find(|bounds| pointer.is_none_or(|at| bounds.contains(&at)));
-        // Any other is wide, or high, as a row is: its menu stands at the
-        // pointer.
-        let is_small = matches!(
-            subject,
-            Subject::Space { .. }
-                | Subject::RoomOrder { .. }
-                | Subject::Account { .. }
-                | Subject::Panel { .. }
-                | Subject::Dock { .. }
-                | Subject::Profile { .. }
-                | Subject::StatusBar
-        );
-        match (drawn, pointer) {
-            (Some(bounds), _) if is_small => Thing::whole(bounds, unit),
-            (row, Some(at)) => Thing::pointer(at, row, unit),
-            (row, None) => {
-                // By key: near the start of what it is of.
-                let inset = px(INSET);
-                let of = row.or_else(|| self.hints.panel_bounds(in_panel));
-                let at = of.map_or(point(inset, inset), |b| {
-                    let right = inset.min(b.size.width / 2.);
-                    point(b.left() + right, b.top() + inset.min(b.size.height))
-                });
-                Thing::pointer(at, row, unit)
-            }
-        }
+            .or_else(|| self.hints.panel_bounds(in_panel))
+            .map_or_else(|| point(px(INSET), px(INSET)), inside)
     }
 
     /// Closes the menu and gives the focus back to where it was.
@@ -1712,11 +1702,6 @@ impl ContextMenu {
         }
         self.selected = to;
         cx.notify();
-        // Among the menu's children the mark of the overlay comes first, and
-        // a line before each group (B498).
-        let upto = self.items.iter().take(self.selected + 1);
-        let lines = upto.filter(|item| item.starts_group).count();
-        self.scroll.scroll_to_item(1 + lines + self.selected);
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -1869,7 +1854,6 @@ impl Render for ContextMenu {
             .max_w(scaled(WIDTH.1))
             .max_h(height)
             .overflow_y_scroll()
-            .track_scroll(&self.scroll)
             .flex()
             .flex_col()
             .p(scaled(5.))

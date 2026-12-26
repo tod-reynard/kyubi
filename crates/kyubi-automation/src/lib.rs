@@ -29,21 +29,21 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
     AttachmentReviewSnapshot, BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot,
     BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, CommandSnapshot,
-    CompletionSnapshot, ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR,
-    DeedSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
-    EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
-    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot,
-    InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot,
-    LogOutline, LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot, MemberSnapshot,
-    MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION,
-    PanelModel, PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot,
-    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot,
-    PrivacyFindingSnapshot, ProfileSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot,
-    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response,
-    RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
-    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
-    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
-    ViewerSnapshot, VimSnapshot,
+    CommonRoomSnapshot, CompletionSnapshot, ConfirmSnapshot, ConnectionSnapshot,
+    CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot, DeletionSnapshot, DeviceSnapshot,
+    DevicesSnapshot, Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode,
+    FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot,
+    HintSnapshot, InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot,
+    LeavingSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot,
+    ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot,
+    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
+    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    PrivacyAccountSnapshot, PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot,
+    QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
+    ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot, RoomsSnapshot, RowSnapshot,
+    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
+    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot,
+    ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1447,10 +1447,29 @@ fn convert_broadcast(snap: &kyubi_ui::workspace::BroadcastSnap) -> BroadcastSnap
     }
 }
 
-fn common_snapshot((all, listed): &(usize, Vec<u64>)) -> InCommonSnapshot {
+fn common_snapshot(common: &kyubi_ui::workspace::CommonSnap) -> InCommonSnapshot {
     InCommonSnapshot {
-        all: *all,
-        listed: listed.iter().map(|room| format!("room:{room}")).collect(),
+        all: common.all,
+        listed: common
+            .listed
+            .iter()
+            .map(|(room, accounts)| CommonRoomSnapshot {
+                reference: format!("shared:{room}"),
+                accounts: accounts.iter().map(|n| format!("acct:{n}")).collect(),
+            })
+            .collect(),
+    }
+}
+
+/// What a panel says of a room its account was put out of, for the wire.
+fn put_out_snapshot(out: &kyubi_ui::workspace::PutOutSnap) -> PutOutSnapshot {
+    PutOutSnapshot {
+        how: out.how.to_owned(),
+        lifted: out.lifted,
+        by: out.by,
+        reason_chars: out.reason_chars,
+        rejoins: out.rejoins,
+        rejoining: out.rejoining,
     }
 }
 
@@ -1570,6 +1589,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             send_as,
             long_message,
             read_only,
+            put_out,
             paste,
             link,
             poll,
@@ -1670,6 +1690,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             }),
             long_message: long_message.as_ref().map(long_message_snapshot),
             read_only: *read_only,
+            put_out: put_out.as_ref().map(put_out_snapshot),
             paste: paste.as_deref().map(|text| shown(text, clear)),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             pinned: pinned.as_ref().map(|p| PinnedSnapshot {
@@ -1699,8 +1720,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             invite: invite.as_ref().map(|i| InviteDialogSnapshot {
                 user_chars: i.chars,
                 reason_chars: i.reason_chars,
-                people: i.people.iter().map(|name| shown(name, clear)).collect(),
-                selected: i.selected,
                 sending: i.sending,
             }),
             failed_invites: failed_invites
@@ -1876,6 +1895,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             send_as,
             long_message,
             read_only,
+            put_out,
             paste,
             link,
             attachment,
@@ -1946,6 +1966,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             }),
             long_message: long_message.as_ref().map(long_message_snapshot),
             read_only: *read_only,
+            put_out: put_out.as_ref().map(put_out_snapshot),
             paste: paste.as_deref().map(|text| shown(text, clear)),
             attachment: attachment.as_ref().map(|a| Box::new(review_snapshot(a))),
         },
@@ -2030,11 +2051,14 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
         ModelSnap::Search {
             account,
             account_label,
+            scope,
+            left_out,
             room,
             room_name,
             query,
             state,
             found,
+            exact,
             looked,
             unreadable,
             older,
@@ -2043,11 +2067,14 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
         } => PanelModel::Search {
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
+            scope: (*scope).to_owned(),
+            left_out: *left_out,
             room: room.map(|k| format!("room:{k}")),
             room_name: room_name.as_deref().map(|n| shown(n, clear)),
             query: shown(query, clear),
             state: (*state).to_owned(),
             found: *found,
+            exact: *exact,
             looked: *looked,
             unreadable: *unreadable,
             older: (*older).to_owned(),
@@ -2055,6 +2082,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .iter()
                 .map(|f| FoundSnapshot {
                     reference: format!("found:{}", f.result),
+                    accounts: f.accounts.iter().map(|a| format!("acct:{a}")).collect(),
+                    opens_as: format!("acct:{}", f.opens_as),
                     room: format!("room:{}", f.room),
                     sender: f.sender.as_deref().map(|n| shown(n, clear)),
                     time: f.time,
@@ -2389,9 +2418,12 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             selected: *selected,
         },
         ModelSnap::Inbox(inbox) => PanelModel::Inbox {
+            tab: inbox.tab.to_owned(),
             filter: inbox.filter.to_owned(),
             show_read: inbox.show_read,
             waiting: inbox.waiting,
+            invites: inbox.invites,
+            to_look: inbox.to_look,
             rows: inbox
                 .rows
                 .iter()
@@ -2410,6 +2442,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .collect(),
             selected: inbox.selected,
             asking: inbox.asking,
+            leaving: inbox
+                .leaving
+                .as_deref()
+                .map(|q| Box::new(leaving_snapshot(q))),
         },
         ModelSnap::Privacy(privacy) => PanelModel::Privacy {
             severity: privacy.severity.to_owned(),
@@ -3418,16 +3454,21 @@ mod reveal {
         let search = ModelSnap::Search {
             account: 1,
             account_label: "first".to_owned(),
+            scope: "room",
+            left_out: 0,
             room: Some(1),
             room_name: Some("general".to_owned()),
             query: "green tea".to_owned(),
             state: "shown",
             found: 1,
+            exact: true,
             looked: 1,
             unreadable: 0,
             older: "can",
             results: vec![kyubi_ui::snapshot::FoundSnap {
                 result: 1,
+                accounts: vec![1],
+                opens_as: 1,
                 room: 1,
                 sender: Some("Hana".to_owned()),
                 time: 0,

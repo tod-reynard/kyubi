@@ -596,7 +596,7 @@ impl Looker {
             let wait = random_seed().unwrap_or(270_000);
             tokio::time::sleep(Duration::from_millis((self.wait_ms)(wait))).await;
             if let Ok(line) = self.line.acquire().await {
-                self.fetch(want, List::Drawn, &line).await;
+                self.check(want, List::Drawn, &line).await;
             }
             {
                 let mut queue = locked(&self.queue);
@@ -618,20 +618,21 @@ impl Looker {
 
     /// Downloads one own picture and reads it, if the rules still say so.
     /// `_line` is held until it has ended, so that no other is under way.
-    async fn fetch(&self, want: FileWant, list: List, _line: &SemaphorePermit<'_>) {
+    /// Whether a download was started.
+    async fn check(&self, want: FileWant, list: List, _line: &SemaphorePermit<'_>) -> bool {
         let Some(file) = self.keys.sent_file(want.file) else {
-            return;
+            return false;
         };
         let Some(place) = self.place(want.room).await else {
-            return;
+            return false;
         };
         if self.is_deleted(want).await {
-            return;
+            return false;
         }
         let covered = list == List::Older && locked(&self.queue).covers(want.file);
         let how = self.how(&file, false, &place, covered);
         if how == Look::No || self.said(want.file, &file).await.is_some() {
-            return;
+            return false;
         }
         let asker = {
             let mut queue = locked(&self.queue);
@@ -639,7 +640,7 @@ impl Looker {
             if self.known.get(want.file).is_some()
                 || !may_fetch(how, queue.tried(want.file), asker, queue.busy)
             {
-                return;
+                return false;
             }
             queue.tried.insert(want.file, Tried::Running);
             queue.busy = true;
@@ -651,19 +652,13 @@ impl Looker {
             asker,
             end: End::Failed,
         };
-        ends.end = self.download(want, &file).await;
-    }
-
-    /// Downloads `file` and reads it. How the download ended.
-    async fn download(&self, want: FileWant, file: &SentFile) -> End {
         let _busy = self.busy.raise();
-        let request = whole(file);
+        let request = whole(&file);
         let media = self.client.media();
         let fetched = tokio::time::timeout(TIMEOUT, media.get_media_content(&request, false));
-        let mut end = End::Failed;
         let outcome = match fetched.await {
             Ok(Ok(bytes)) if len(&bytes) <= OWN_FETCH_BYTES => {
-                end = End::Arrived;
+                ends.end = End::Arrived;
                 // Kept also where it is of a type kyubi does not read, so
                 // that it is not fetched again after a restart.
                 let bytes = Arc::new(bytes);
@@ -673,13 +668,17 @@ impl Looker {
                 "fetched"
             }
             Ok(Ok(_)) => {
-                end = End::TooLarge;
+                ends.end = End::TooLarge;
                 "too_large"
             }
             Ok(Err(_)) | Err(_) => "failed",
         };
-        tracing::debug!(name: log_events::ACCOUNT_OWN_PICTURE_FETCHED, outcome);
-        end
+        log_events::ended!(
+            outcome != "failed", debug | warn,
+            name: log_events::ACCOUNT_OWN_PICTURE_FETCHED,
+            outcome
+        );
+        true
     }
 
     /// The messages of the room of `want` that hold its file, the newest

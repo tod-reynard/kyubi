@@ -126,29 +126,17 @@ impl Workspace {
         }
     }
 
-    /// The start panel's heading and the sentence under it: a welcome and the
-    /// first step where there is no account, and else that no room is open,
-    /// the one line of `lines`, and how to open one.
-    pub(super) fn start_words(
-        &self,
-        lines: &[&'static str],
-    ) -> (Option<&'static str>, &'static str) {
-        if self.no_account() {
-            return (Some("Welcome to Kyubi"), "Add a Matrix account to start.");
-        }
-        (
-            lines.first().copied(),
-            "Click a room in the list to open it.",
-        )
-    }
-
-    /// What the start panel shows: the mark, its words
-    /// ([`Self::start_words`]), and the buttons that go where they say. The
-    /// one that adds the first account has the accent. It scrolls where the panel is too low for it, as in a small
+    /// What the start panel shows: the mark, that no room is open, which is
+    /// the one line of `lines`, where to go from here, and the buttons that
+    /// go there. It scrolls where the panel is too low for it, as in a small
     /// window at a large zoom.
     pub(super) fn render_start(&self, p: u64, lines: &[&'static str]) -> AnyElement {
         let t = &self.tokens;
-        let (heading, hint) = self.start_words(lines);
+        let hint = if self.no_account() {
+            "Add an account to start."
+        } else {
+            "Click a room in the list to open it."
+        };
         let content = div()
             .w_full()
             .min_h_full()
@@ -163,14 +151,14 @@ impl Workspace {
                     .debug_selector(|| "start-mark".to_owned())
                     .child(icon(Icon::Kamon, 72.).text_color(t.divider)),
             )
-            .children(heading.map(|line| {
+            .children(lines.first().map(|line| {
                 div()
                     .id(SharedString::from(format!("empty-{p}-0")))
                     .role(Role::Heading)
-                    .aria_label(line)
+                    .aria_label(*line)
                     .text_size(scaled(17.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(line)
+                    .child(*line)
             }))
             .child(
                 div()
@@ -212,7 +200,6 @@ impl Workspace {
         let t = &self.tokens;
         let keys = self.frame_keys.start_step(p, step.name());
         let id = format!("kyubi.panel.start.{p}.{}", step.name());
-        let first = step == StartStep::AddAccount;
         div()
             .id(SharedString::from(id.clone()))
             .role(Role::Button)
@@ -232,13 +219,9 @@ impl Workspace {
             .py(scaled(7.))
             .rounded(RADIUS_CONTROL)
             .border_1()
-            .border_color(if first { t.accent } else { t.divider })
-            .when(first, |d| d.font_weight(FontWeight::SEMIBOLD))
+            .border_color(t.divider)
             .bg(t.surface_raised)
-            .hover(|d| {
-                d.border_color(if first { t.accent } else { t.border })
-                    .bg(t.hover)
-            })
+            .hover(|d| d.border_color(t.border).bg(t.hover))
             .child(icon(step.icon(), 14.).text_color(t.text_muted))
             .child(div().flex_1().min_w_0().truncate().child(step.label()))
             .children(keys.map(|keys| self.key_cap(&keys)))

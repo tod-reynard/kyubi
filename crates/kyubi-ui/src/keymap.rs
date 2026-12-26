@@ -680,6 +680,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         vim("space n s", navigator::NextSort, WS),
         vim("space n u", navigator::UseUsualOrder, WS),
         vim("space n v", navigator::ToggleRows, WS),
+        vim("space n a", navigator::ToggleFollow, WS),
         vim("space n c", create_join::OpenCreateJoin, WS),
         bare("v", navigator::OpenRight, NAV),
         bare("s", navigator::OpenBelow, NAV),
@@ -792,8 +793,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // Its emoji in the same kind of card (D514).
         bare("g e", accounts::ShowEmoji, TL),
         bare("g e", accounts::ShowEmoji, THREAD_ROW),
-        // And who has read up to it, in the same card.
-        bare("g v", accounts::ShowReaders, TL),
         all("escape", reactions::Close, REACTED),
         all("pagedown", reactions::ScrollDown, REACTED),
         all("pageup", reactions::ScrollUp, REACTED),
@@ -1020,6 +1019,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         rows.extend([
             bare("/", search::InRoom, TL),
             vim("space o /", search::InAccount, WS),
+            vim("space /", search::InAllAccounts, WS),
             vim("space o i", info::Open, WS),
             bare("j", search::SelectNext, FOUND),
             all("down", search::SelectNext, FOUND),
@@ -1034,6 +1034,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("l", search::Open::default(), FOUND),
             bare("/", search::FocusField, FOUND),
             bare("a", search::ToggleScope, FOUND),
+            bare("shift-a", search::NextAccount, FOUND),
             all("alt-a", search::ToggleScope, FIELD),
             bare("b", search::LoadOlder, FOUND),
             all("enter", search::LeaveField, FIELD),
@@ -1262,10 +1263,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             vim("space i r", invite::RetryWithHistory::default(), TL),
             vim("space i w", invite::SendWithoutHistory::default(), TL),
             all("enter", invite::Send, DIALOG),
-            all("down", invite::SelectNext, DIALOG),
-            all("up", invite::SelectPrev, DIALOG),
-            all("ctrl-n", invite::SelectNext, DIALOG),
-            all("ctrl-p", invite::SelectPrev, DIALOG),
             all("escape", invite::Cancel, DIALOG),
             all("tab", invite::NextField, DIALOG),
             all("shift-tab", invite::NextField, DIALOG),
@@ -1281,7 +1278,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::room_commands_actions as rooms;
         const ASKING: &str = "LeavingRoom && !Input";
         const ROOMS: &str = "RoomsQuestion && !Input";
-        rows.extend([NAV, PAGE].into_iter().flat_map(|at| {
+        // The inbox's tab of invitations (D437).
+        const INVITES: &str = "Invites && !Input";
+        rows.extend([
+            bare("a", room::AcceptInvitation, INVITES),
+            all("secondary-enter", room::AcceptInvitation, INVITES),
+            bare("d", room::DeclineInvitation, INVITES),
+            all("secondary-backspace", room::DeclineInvitation, INVITES),
+            bare("shift-d", room::DeclineWithReason, INVITES),
+            all(
+                "secondary-shift-backspace",
+                room::DeclineWithReason,
+                INVITES,
+            ),
+        ]);
+        rows.extend([NAV, PAGE, INVITES].into_iter().flat_map(|at| {
             [
                 vim("space i a", room::AcceptInvitation, at),
                 vim("space i d", room::DeclineInvitation, at),
@@ -1306,6 +1317,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("end", source::ScrollToBottom, PAGE),
             vim("space i l", room::Leave, NAV),
             vim("space i l", room::Leave, TL),
+            vim("space i j", room::JoinAgain, TL),
+            vim("space i j", room::JoinAgain, "Notifications && !Input"),
             vim("space i s", room::LeaveSpace, NAV),
             bare("y", room::leave_question::Confirm, ASKING),
             all("secondary-enter", room::leave_question::Confirm, ASKING),
@@ -1454,7 +1467,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             [
                 all("ctrl-enter", poll::Send, field),
                 all("escape", poll::Cancel, field),
-                all("alt-x", poll::RemoveAnswer::default(), field),
+                all("alt-x", poll::RemoveAnswer, field),
                 all("alt-d", poll::ToggleDisclosed, field),
                 all("alt-up", poll::MoreSelections, field),
                 all("alt-down", poll::FewerSelections, field),
@@ -1785,9 +1798,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             ),
             bare("shift-r", inbox::MarkRead::default(), IN),
             bare("shift-a", inbox::MarkAllRead, IN),
-            bare("]", inbox::NextFilter, IN),
-            bare("[", inbox::PrevFilter, IN),
+            bare("]", inbox::NextTab, IN),
+            bare("[", inbox::PrevTab, IN),
+            bare("}", inbox::NextFilter, IN),
+            bare("{", inbox::PrevFilter, IN),
             bare("r", inbox::ToggleRead, IN),
+            bare("e", inbox::ShowMore::default(), IN),
+            bare("o", inbox::LookFurther::default(), IN),
             all("enter", inbox::ConfirmMarkAll, ASKING),
             all("escape", inbox::CancelMarkAll, ASKING),
         ]);
@@ -1818,7 +1835,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("delete", privacy::Dismiss::default(), IN),
             bare("c", privacy::Check::default(), IN),
             bare("shift-c", privacy::CheckAll, IN),
-            bare("v", privacy::ToggleAddresses, IN),
+            bare("v", privacy::ToggleAddress::default(), IN),
+            bare("shift-v", privacy::ToggleAddresses, IN),
+            bare("h", privacy::MarkHomeNetwork::default(), IN),
             bare("d", privacy::ToggleDismissed, IN),
             bare("]", privacy::NextFilter, IN),
             bare("[", privacy::PrevFilter, IN),
@@ -2212,6 +2231,11 @@ fn app_rows() -> Vec<Row> {
         kyubi(
             "secondary-shift-f",
             crate::workspace::search_actions::InAccount,
+            WS,
+        ),
+        kyubi(
+            "alt-shift-f",
+            crate::workspace::search_actions::InAllAccounts,
             WS,
         ),
         kyubi("secondary-,", actions::OpenSettings, WS),

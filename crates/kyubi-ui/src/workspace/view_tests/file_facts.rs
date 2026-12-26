@@ -20,6 +20,7 @@ use kyubi_matrix::account::file_facts::{
 use kyubi_matrix::account::links::LinkedEvent;
 use kyubi_matrix::account::members::{ChatError, ChatOutcome, MembersCommand};
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
+use kyubi_matrix::account::reach::{OwnAsked, ReachStep};
 use kyubi_matrix::account::rows::{
     FileKind, RoomKey, RowFile, RowImage, SendState, TimelineRow, UserKey,
 };
@@ -53,6 +54,9 @@ struct Asked {
     older: Vec<OlderPhotosAsk>,
     /// Each file whose message was asked for, and the reply.
     located: Vec<(FileKey, Located)>,
+    /// What each chat to start was agreed with, of an account of the
+    /// user's own.
+    agreed: Vec<Option<OwnAsked>>,
 }
 
 struct Holding {
@@ -75,7 +79,8 @@ impl AccountHandle for Holding {
             Command::Members(MembersCommand::OpenChat { member, done }) => {
                 asked.chats.push_back((member.0, false, done));
             }
-            Command::Members(MembersCommand::StartChat { member, done }) => {
+            Command::Members(MembersCommand::StartChat { member, own, done }) => {
+                asked.agreed.push(own);
                 asked.chats.push_back((member.0, true, done));
             }
             _ => {}
@@ -502,7 +507,7 @@ fn a_moderator_sees_a_note(cx: &mut TestAppContext) {
                 .timelines
                 .get(&RoomKey(1));
             let row = rows.and_then(|rows| rows.iter().find(|row| row.key.0 == 3));
-            ws.row_notes(panel, Reader::Eye, row.expect("the row is loaded"), false)
+            ws.row_notes(panel, Reader::Eye, row.expect("the row is loaded"))
                 .into_iter()
                 .filter(|note| note.kind == Kind::Exposed)
                 .map(|note| note.text)
@@ -545,7 +550,7 @@ fn the_sender_is_told_by_a_draft(cx: &mut TestAppContext) {
     assert_eq!((member, starts), (9, false));
     shown.keys("g w");
     assert_eq!(shown.chats(), 0, "one at a time");
-    done.send(Err(ChatError::NoChat))
+    done.send(Err(ChatError::NoChat(None)))
         .expect("the answer is waited for");
     shown.settle();
     assert_eq!(shown.snap(3).map(|snap| snap.asks_chat), Some(true));
@@ -563,6 +568,35 @@ fn the_sender_is_told_by_a_draft(cx: &mut TestAppContext) {
     assert!(text.contains("location"));
     assert!(!text.contains("12.34") && !text.contains("fox.jpg"));
     assert!(shown.status().starts_with("Not sent yet"));
+}
+
+/// A sender who is another account of the user's own is asked about in the
+/// details, and only doing it again agrees to that (D821).
+#[gpui::test]
+fn a_sender_of_the_users_own_is_asked_about(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 3);
+    shown.answer(3, FileAnswer::Facts(holds(false, &[TraceKind::Place])));
+    shown.keys("g m");
+    shown.keys("g w");
+    let question = OwnAsked::new(
+        AcctId::new_random(),
+        UserKey(9),
+        ReachStep::DirectChat,
+        false,
+    );
+    let (.., done) = shown.chat();
+    done.send(Err(ChatError::NoChat(Some(question))))
+        .expect("the answer is waited for");
+    shown.settle();
+    assert_eq!(shown.snap(3).map(|snap| snap.asks_chat), Some(true));
+    assert!(shown.status().contains("another account of yours"));
+    assert_eq!(shown.chats(), 0, "nothing more is asked for");
+
+    shown.keys("g w");
+    let (member, starts, _done) = shown.chat();
+    assert_eq!((member, starts), (9, true));
+    let agreed = shown.asked.lock().expect("lock").agreed.clone();
+    assert_eq!(agreed, [Some(question)]);
 }
 
 /// Closing the details takes the question back, and an answer that comes

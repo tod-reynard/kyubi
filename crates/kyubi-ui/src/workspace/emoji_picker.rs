@@ -30,7 +30,6 @@ use gpui::{
     WeakEntity, Window, anchored, deferred, div, list, prelude::*, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
-use kyubi_core::appearance::LastInput;
 use kyubi_core::completion::{GridPlace, GridStep, MenuStep, grid_move, menu_move};
 use kyubi_matrix::account::image_packs::{ImagePack, PackImage};
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
@@ -39,7 +38,6 @@ use super::Workspace;
 use super::custom_emoji::{self, from_pack, pack_name, placed, written};
 use super::emoji_large::Large;
 use super::key_tip::plain_tip;
-use super::keys_mark::last_input;
 use super::messages_at::MessagesAt;
 use super::who_reacted::{LARGE, key_drawn};
 use crate::a11y::{Pressable as _, click_handler, shortcut};
@@ -338,8 +336,6 @@ const OVERDRAW: f32 = 100.;
 pub(super) struct OpenPicker {
     at: MessagesAt,
     of: For,
-    /// Whether a key opened it.
-    by_key: bool,
     view: Entity<EmojiPicker>,
 }
 
@@ -650,9 +646,9 @@ impl EmojiPicker {
         });
         let (at, of, keep_open) = (self.at, self.of, asked.keep_open);
         let none = if self.offered.stickers {
-            "Refused: select a sticker first"
+            "Refused: no sticker is selected"
         } else {
-            "Refused: select an emoji first"
+            "Refused: no emoji is selected"
         };
         let _gone = self.workspace.update(cx, |ws, cx| match taken {
             Some(taken) => ws.emoji_taken(at, of, taken, keep_open, window, cx),
@@ -1257,24 +1253,10 @@ impl Workspace {
         self.emoji_picker = Some(OpenPicker {
             at,
             of,
-            by_key: last_input(window) == LastInput::Key,
             view: picker,
         });
         self.data_revision += 1;
         cx.notify();
-    }
-
-    /// Whether the picker is open for a reaction to message `key` of panel
-    /// `p`, and then whether a key opened it.
-    pub(super) fn picking_reaction(&self, p: u64, key: RowKey) -> Option<bool> {
-        let open = self.emoji_picker.as_ref()?;
-        (open.at.panel.raw() == p && open.of == For::Reaction(key)).then_some(open.by_key)
-    }
-
-    /// Whether the picker is open for a reaction to a message of `panel`.
-    pub(super) fn reacting_in(&self, panel: u64) -> bool {
-        let open = self.emoji_picker.as_ref();
-        open.is_some_and(|open| open.at.panel.raw() == panel && matches!(open.of, For::Reaction(_)))
     }
 
     /// `composer::PickEmoji`: opens the picker for the focused panel's
@@ -1287,7 +1269,7 @@ impl Workspace {
         let at = self.messages_at(panel);
         match at.filter(|at| self.composer_at(*at).is_some()) {
             Some(at) => self.open_emoji_picker(at, For::Composer, window, cx),
-            None => self.refuse("Refused: go to a room first", cx),
+            None => self.refuse("Refused: the focused panel has no composer", cx),
         }
     }
 

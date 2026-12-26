@@ -273,7 +273,7 @@ impl Workspace {
             .map(RowKey)
             .or_else(|| self.timeline_ui.get(&p).and_then(|u| u.selected))
         else {
-            self.status = Some("Refused: select a message first".into());
+            self.status = Some("Refused: no message selected".into());
             cx.notify();
             return;
         };

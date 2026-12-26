@@ -190,7 +190,7 @@ impl Workspace {
     pub(super) fn open_room_info(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let from = self.layout.focused_panel();
         let Some((account, room)) = self.room_in_focus() else {
-            self.status = Some("Refused: go to a room first".into());
+            self.status = Some("Refused: no room is in focus".into());
             cx.notify();
             return;
         };
@@ -311,7 +311,7 @@ impl Workspace {
     pub(super) fn copy_room_name(&mut self, address: bool, cx: &mut Context<'_, Self>) {
         let PanelKind::RoomInfo(account, room) = self.panel_kind(self.layout.focused_panel())
         else {
-            self.status = Some("Refused: go to a room's info first".into());
+            self.status = Some("Refused: the focused panel is no room info".into());
             cx.notify();
             return;
         };
@@ -631,8 +631,6 @@ impl Workspace {
         action: Box<dyn Action>,
     ) -> AnyElement {
         let t = &self.tokens;
-        let room = text.strip_prefix('!');
-        let (sigil, rest) = (room.map(|_| "!"), room.unwrap_or(text));
         div()
             .flex()
             .flex_row()
@@ -652,20 +650,9 @@ impl Workspace {
                     )
                     .child(
                         div()
-                            .flex()
-                            .flex_row()
                             .font_family(MONO)
                             .text_size(scaled(12.))
-                            // A line may break behind a `!`, which would
-                            // stand alone above the rest of a long room ID.
-                            .children(sigil.map(|sigil| div().flex_none().child(sigil)))
-                            .child(
-                                div()
-                                    .debug_selector(|| format!("{view}-{p}-{part}"))
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(id_text(rest.to_owned(), &[rest])),
-                            ),
+                            .child(id_text(text.to_owned(), &[text])),
                     ),
             )
             .child(self.icon_button(

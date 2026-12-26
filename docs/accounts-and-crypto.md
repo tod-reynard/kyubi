@@ -180,6 +180,7 @@ startup yet
 | `matrix_sdk::Client` | account actor | Owns the `OlmMachine`, event cache and send queue. |
 | State and crypto stores | `<data>/accounts/<acct-id>/sdk/` | `matrix-sdk-state.sqlite3`, `matrix-sdk-crypto.sqlite3`. Two accounts never share a directory ([research/matrix-sdk.md §2](research/matrix-sdk.md)). |
 | Event-cache and media stores | `<cache>/accounts/<acct-id>/` | Placed there through the `cache_path` argument of `sqlite_store_with_config_and_cache_path`, which opens these two stores under the cache path with the same config and key *[source]* ([builder/mod.rs L333, L832–849](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/client/builder/mod.rs#L333)). |
+| Message index | `<cache>/accounts/<acct-id>/messages.sqlite3` | kyubi's own, for the search, encrypted page by page under the same key as the stores ([D890, D891][dr]). Filled from the account's own event cache alone. |
 | Store key | OS keyring, `acct-id`; `<data>/keys.enc` where no keyring exists | A random 32-byte key passed through `SqliteStoreConfig::key` ([D14][dr]). |
 | Serialized session | OS keyring, `acct-id`; `<data>/accounts/<acct-id>/session.enc` when it does not fit the keyring | `Client::session()` serialized. Rewritten on every token refresh. Whether a session fits Windows Credential Manager's 2,560-byte limit is [Q37](open-questions.md#settled-by-a-test-or-prototype). |
 | `reqwest::Client` | built by `kyubi-net::make_http_client(EgressPermit)` | One per account, so connection pools and TLS session caches are never shared. For Tor accounts it also has its own SOCKS credentials and so its own isolated arti client ([D6][dr], [research/tor-privacy.md §5](research/tor-privacy.md)). |
@@ -616,8 +617,9 @@ the delays: each account's real state, as `at_restore` gives it (AS-9),
 comes as its first event, so a locked account shows as locked before any
 delay ends, and its user ID comes with the second answer. Only the
 accounts the core puts in `Starting` are scheduled. The keys of an
-account that rests give its name and nothing else, and are dropped at
-once ([D597](architecture.md#decision-records)). The restore runs once
+account that rests, and of the accounts of other profiles, give its name
+and nothing else, and are dropped at once
+([D597, D793](architecture.md#decision-records)). The restore runs once
 per run: a second call gives no answer, and the window then neither
 restores nor saves its layout
 ([ui-and-keyboard.md](ui-and-keyboard.md#persistence)). Each scheduled
@@ -905,7 +907,9 @@ order the core returns.
 - Invites carry the invited account's marker in bold, because accepting
   an invite as the wrong account is hard to undo. Since 2026-12-22 the
   invitation's page names the account that way beside its buttons
-  ([D280](architecture.md#decision-records)).
+  ([D280](architecture.md#decision-records)), and since 2026-12-23 so
+  does its row in the inbox, where several accounts are live
+  ([D437](architecture.md#decision-records)).
 
 ### A room joined by two local accounts
 
@@ -1111,9 +1115,15 @@ cut short. The account then asks for the others
 (`GET /rooms/{roomId}/messages`, by the event cache) and reports them as
 if the sync had brought them, before the newest (NT-27 to NT-29). It
 asks about one room at a time, and only in rooms the session heard of
-before and that are not known to be muted. *Built (2026-12-05):* nothing
-that an account's first sync of a session delivers is reported, so the
-backlog of that sync does not notify (NT-10 of
+before and that are not known to be muted.
+*Built (2026-12-23, [D434][dr]):* once a session, after its first sync,
+each account looks for the messages that waited since before it, in the
+rooms that may hold one, back to where the user stopped reading. What it
+finds goes to the inbox alone and notifies nobody. What the account
+sends itself, from any device, counts as having read up to there
+([D433][dr]). *Built (2026-12-05):* nothing that an account's first sync
+of a session delivers is reported, so the backlog of that sync does not
+notify (NT-10 of
 [verification.md](verification.md#10-notification-decision)). Later
 responses can still bring old events of rooms the session had not seen.
 *Built (2026-12-06, [D65][dr]):* an event whose `origin_server_ts` is
@@ -1861,11 +1871,10 @@ the safe end ([configuration.md](configuration.md)). The default of
 `encryption.send_to` is the MSC4153 recommendation; that of
 `encryption.receive_from` is not since [D135][dr] (2026-12-21): the
 owner asked that a message from a device its owner has not signed be
-shown, with the SDK's red shield at its right edge
-([Shields](#shields)), rather than hidden. *Built (2026-12-21):* both
-settings are registered and passed to the builder.
-`encryption.receive_from` also decides which pooled results the account
-shows
+shown, with the SDK's red shield before its time ([Shields](#shields)),
+rather than hidden. *Built (2026-12-21):* both settings are registered
+and passed to the builder. `encryption.receive_from` also decides which
+pooled results the account shows
 ([Strict trust for pooled results](#strict-trust-for-pooled-results-q10)),
 and the settings editor says so beside it. Mapping a value to its SDK
 type is boundary conversion in `kyubi-matrix`.
@@ -1890,8 +1899,8 @@ the shield and never replace it
 *Built (2026-12-21, [D135][dr]), non-strict only.* `kyubi-matrix` reads
 `get_shield(false)` into `RowSource::shield` (`rows::Shield`, red or
 grey with the code's name), and a timeline or thread panel's row head
-draws it, since [D703][dr] at the row's right edge (`kyubi-ui`'s
-`workspace/trust_mark.rs` and `workspace/row_notes.rs`): a
+draws it first among the row's notes, before the time (`kyubi-ui`'s
+`workspace/trust_mark.rs` and, since D138, `workspace/row_notes.rs`): a
 shield-warning icon, red in the theme's danger colour or grey in the
 muted text colour, with words for the code in its tooltip and in a
 `Status` node `kyubi.panel.<view>.<p>.row.<k>.shield` whose label is
@@ -2006,12 +2015,15 @@ after it returns
 
 An invite from A to B is a public act. It joins the two user IDs in the
 room's state for every member and every participating server to see.
-When A invites another local account, kyubi says this in the invite
-dialog. The to-device bundle message is visible as metadata to both
-homeservers, as are the key query and one-time-key claim for B's devices
-that precede it. When the invite succeeds, they add nothing to what the
-invite already shows. When the invite fails after the share, these
-requests are the only link, and only the two homeservers see it.
+When A invites another local account, of whichever profile, kyubi asks
+first in a question that names both accounts ([D821][dr]): in the invite
+dialog, for `/invite` even with `--yes`, and before a new direct chat
+with one, wherever it starts. The to-device bundle message is visible as
+metadata to both homeservers, as are the key query and one-time-key
+claim for B's devices that precede it. When the invite succeeds, they
+add nothing to what the invite already shows. When the invite fails
+after the share, these requests are the only link, and only the two
+homeservers see it.
 
 **Egress review ([D16][dr]).** Step 6's key query and one-time-key claim
 for B, the bundle upload (step 5) and the to-device message are egress
@@ -2098,12 +2110,10 @@ accessibility tree; the snapshot gives its length only. `enter`
 (`invite_dialog::Send`) has the core's parser read the text
 (`Invitee::parse`: `kyubi_core::ids::UserId::parse`, then ruma's); text
 it refuses sends nothing. Otherwise the account's actor gets `Invite`,
-and `escape` (`invite_dialog::Cancel`) closes the dialog. Since
-2026-12-23 the field also takes a name: the dialog suggests people from
-the account's direct chats, read from its store alone, and opens by
-mouse too ([D498][dr]). A failed invite, reported by the command's
-answer or by `AccountEvent::InviteFailed`, shows in every timeline panel
-of its (account, room) as a notice (`Alert`,
+and `escape` (`invite_dialog::Cancel`) closes the dialog. A failed
+invite, reported by the command's answer or by
+`AccountEvent::InviteFailed`, shows in every timeline panel of its
+(account, room) as a notice (`Alert`,
 `kyubi.panel.timeline.<p>.invite_failed.<k>`) that says the share or the
 invite failed, without saying which or naming the user, and offers the
 two choices: `space i r` (`invite::RetryWithHistory`) and `space i w`
@@ -2352,10 +2362,8 @@ the own read is accepted at all is Q379.
 - **The shared-key badge.** The row shows the decrypted content with a
   badge: "Decrypted with keys from your account ‹label›", with that
   account's marker. It never looks like R's own decryption. Since D138
-  (2026-12-21) the badge is a key icon, in the warning colour, with
-  those words in its tooltip; since D703 (2026-12-23) it stands at the
-  row's right edge, in the place of the shield, and a row with both
-  shows the shield, whose tooltip says both
+  (2026-12-21) the badge is a key icon before the row's time, in the
+  warning colour, with those words in its tooltip
   ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)).
 - **The shield is the decrypting account's view.** kyubi computes the
   shield from the `EncryptionInfo` of C's result with

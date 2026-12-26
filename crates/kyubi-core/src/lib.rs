@@ -103,15 +103,16 @@
 //! For kyubi's icon in the taskbar: how many unread messages that notify there
 //! are over accounts and profiles, what the icon shows of that, and when it
 //! flashes ([`taskbar`]).
+//! For the index a search looks messages up in: what it holds of an event
+//! however often and in whatever order the event is seen, which edits may
+//! change a message, and which rooms are read again after a crash
+//! ([`message_index`]).
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
 //! becomes of it in the room it is forwarded to ([`message_edit`]). For the
 //! messages of a timeline: which are drawn without their sender's name and
-//! avatar, under the message of the same person above them ([`message_heads`]);
-//! and which are marked as late, which of those have the date, and which rules
-//! between days are drawn ([`message_times`]); and which have a time of arrival,
-//! whether it decides about that, and when it is shown ([`message_arrivals`]).
+//! avatar, under the message of the same person above them ([`message_heads`]).
 //! For the text of a message: where the web addresses in it stand, which text
 //! of a formatted body is looked through for them, and whether a text is only
 //! emoji ([`message_text`]); and where the Matrix links and names stand that
@@ -153,13 +154,17 @@
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
+//! For a long message: whether it goes as a message or as a file or is asked
+//! about first, what of the answer is remembered and where, and the file's
+//! kind and caption ([`long_message`]).
+//!
 //! For when an account is connected: how it starts with its profile, what
 //! connects one that rests, when one pauses by itself, and which profiles never
 //! run at the same time ([`connect_when`]).
 //!
-//! For a long message: whether it goes as a message or as a file or is asked
-//! about first, what of the answer is remembered and where, and the file's
-//! kind and caption ([`long_message`]).
+//! For the address that a homeserver saw: whether a line on the internet can
+//! have it, what a table says of it, which word its network gets, and which
+//! networks the user marked as their home network ([`address_facts`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -196,6 +201,8 @@ pub mod account_state;
 pub mod action_answer;
 
 pub mod add_account;
+
+pub mod address_facts;
 
 pub mod announce;
 
@@ -279,7 +286,7 @@ pub mod members;
 
 pub mod message_search;
 
-pub mod message_arrivals;
+pub mod message_index;
 
 pub mod message_edit;
 
@@ -288,8 +295,6 @@ pub mod membership;
 pub mod message_heads;
 
 pub mod message_text;
-
-pub mod message_times;
 
 pub mod moderation;
 

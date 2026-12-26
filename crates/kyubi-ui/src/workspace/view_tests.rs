@@ -151,6 +151,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         navigator: kyubi_settings::groups::Navigator::default(),
         space_orders: std::collections::HashMap::new(),
         levels: std::collections::HashMap::new(),
+        muted_by_level: false,
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
@@ -161,8 +162,10 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         spaces: eyeball_im::Vector::new(),
         strip: eyeball_im::Vector::new(),
         tab_rooms: eyeball_im::Vector::new(),
+        out: Vec::new(),
         tab_rooms_for: None,
         space_children: Vec::new(),
+        told: crate::accounts::Told::default(),
         own_profile: None,
         user_id: None,
     };
@@ -504,20 +507,8 @@ fn the_poll_dialog_drafts_and_sends_a_poll(cx: &mut TestAppContext) {
     }
     type_in(cx, true, "Cake");
     click(cx, ".poll.add");
-    // Any answer can be taken out, and no more may be selected than the
-    // poll has, nor fewer than 1 (B497).
-    let selections = |cx: &mut VisualTestContext| draft(cx).map(|d| d.max_selections);
-    cx.dispatch_action(poll::FewerSelections);
-    assert_eq!(selections(cx), Some(1));
+    click(cx, ".poll.remove");
     click(cx, ".poll.more");
-    click(cx, ".poll.more");
-    cx.dispatch_action(poll::MoreSelections);
-    assert_eq!(selections(cx), Some(3));
-    click(cx, ".poll.answer_0.remove");
-    assert_eq!(selections(cx), Some(2), "two answers are left");
-    type_in(cx, true, "Pizza");
-    cx.dispatch_action(poll::AddAnswer);
-    click(cx, ".poll.answer_1.remove");
     click(cx, ".poll.undisclosed");
     assert_eq!(
         draft(cx),
@@ -536,7 +527,7 @@ fn the_poll_dialog_drafts_and_sends_a_poll(cx: &mut TestAppContext) {
         sent,
         [Create {
             question: "Lunch?".to_owned(),
-            answers: vec!["Soup".to_owned(), "Pizza".to_owned()],
+            answers: vec!["Pizza".to_owned(), "Soup".to_owned()],
             undisclosed: true,
             max_selections: 2,
         }]
@@ -1268,9 +1259,11 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         event: SharedEvent { room: 1, id: event },
         at: 0,
         root: None,
+        read: false,
         sender: 500,
         encrypted: false,
         push_notify: true,
+        loud: false,
         push_highlight: false,
         thread: None,
         sender_name: "a sender".to_owned(),
@@ -1902,7 +1895,7 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
             ask(cx, request, 0),
             (
                 Err(HostError::NothingSelected),
-                Some("Refused: select a room first".to_owned()),
+                Some("Refused: no room selected".to_owned()),
                 None,
                 in_browser,
             ),
@@ -1933,6 +1926,10 @@ mod moderation;
 /// The navigator's tree, filter and reveal, the avatars and the member
 /// sidebar (`view_tests/navigator.rs`).
 pub(super) mod navigator;
+
+/// The navigator that shows the open room by itself, and the selection that
+/// stays on its room (`navigator.rs`).
+mod follow;
 
 /// Identity colours: each element's switch, the focused panel's border,
 /// round avatars and the rails' choices without a ring, and an account's
@@ -2046,7 +2043,7 @@ mod status_bar;
 mod space_order;
 
 /// The person view (`view_tests/person.rs`, D440).
-mod person;
+pub(super) mod person;
 
 /// What it takes from the profile's other accounts
 /// (`view_tests/shared_rooms.rs`, D442, D443).

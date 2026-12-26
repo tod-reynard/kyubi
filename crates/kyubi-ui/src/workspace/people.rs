@@ -95,6 +95,11 @@ impl Naming {
     pub(super) fn drawn(&self) -> Drawn {
         id_draw::draw_ids(&self.text, &self.ids)
     }
+
+    /// The text for a tooltip, which names each escaped character (D130).
+    pub(super) fn tip(&self) -> Drawn {
+        id_draw::tip_text(&self.text, &self.ids)
+    }
 }
 
 /// What comes before item `i` of `of` in a list such as "a, b and c".

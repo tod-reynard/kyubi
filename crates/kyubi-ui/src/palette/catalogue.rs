@@ -85,7 +85,9 @@ const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
 const IN_MANAGE: &str = "Manage";
 /// Where a room the account is not in is shown or selected.
-const NOT_JOINED: &str = "Invitation || Navigator";
+const NOT_JOINED: &str = "Invitation || Navigator || Invites";
+/// Where a room the account was put out of is shown or selected (D438).
+const WAS_PUT_OUT: &str = "Timeline || ThreadPanel || Notifications";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
 const IN_DEVICES: &str = "AccountManager && devices";
@@ -333,13 +335,13 @@ pub(crate) const ROWS: &[Row] = &[
         INBOX,
         IN_INBOX,
         "notifications::WriteSelected",
-        "Open the selected room and write in it",
+        "Open the selected message or room and write there",
     ),
     one(
         INBOX,
         IN_INBOX,
         "notifications::PreviewSelected",
-        "Show the selected room and stay in the inbox",
+        "Show the selected message or room and stay in the inbox",
     ),
     each(
         INBOX,
@@ -365,6 +367,19 @@ pub(crate) const ROWS: &[Row] = &[
         "notifications::ToggleRead",
         "Show or hide the messages already read",
     ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::ShowMore",
+        "Show all messages of the selected room, or fewer",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::LookFurther",
+        "Look for older unread messages of the selected room",
+    ),
+    each(GO, ANYWHERE, "notifications::SetTab", inbox_tabs),
     each(INBOX, IN_INBOX, "notifications::SetFilter", inbox_filters),
     found_by(
         GO,
@@ -395,8 +410,20 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         PRIVACY,
         IN_PRIVACY,
+        "privacy::ToggleAddress",
+        "Show or hide the selected account's IP address",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
         "privacy::ToggleAddresses",
-        "Show or hide the addresses",
+        "Show or hide the addresses of every account",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::MarkHomeNetwork",
+        "Mark the selected account's network as my home network, or take the mark off",
     ),
     one(
         PRIVACY,
@@ -705,7 +732,7 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     on_message(
         "timeline::ShowRowNotes",
-        "Say when the selected message was sent and what its icons mean",
+        "Say what the selected message's icons mean",
     ),
     on_reactable(
         "timeline::ShowReactions",
@@ -714,10 +741,6 @@ pub(crate) const ROWS: &[Row] = &[
     on_reactable(
         "timeline::ShowEmoji",
         "Show the selected message's emoji large, with their names",
-    ),
-    on_message(
-        "timeline::ShowReaders",
-        "Show who has read the selected message",
     ),
     on_message(
         "timeline::ViewSource",
@@ -789,6 +812,13 @@ pub(crate) const ROWS: &[Row] = &[
         "room::AcceptInvitation",
         "Accept the invitation",
         "join room",
+    ),
+    found_by(
+        ROOM,
+        WAS_PUT_OUT,
+        "room::JoinAgain",
+        "Join the room again",
+        "rejoin removed kicked",
     ),
     found_by(
         ROOM,
@@ -897,6 +927,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         SEARCH,
+        ANYWHERE,
+        "search::InAllAccounts",
+        "Search the messages of all your accounts",
+    ),
+    one(
+        SEARCH,
         IN_SEARCH,
         "search::Open",
         "Go to the selected message",
@@ -906,7 +942,13 @@ pub(crate) const ROWS: &[Row] = &[
         SEARCH,
         "MessageSearch || (SearchField > Input)",
         "search::ToggleScope",
-        "Search every room, or only this one",
+        "Search this room, this account or all accounts",
+    ),
+    one(
+        SEARCH,
+        IN_SEARCH,
+        "search::NextAccount",
+        "Open the selected message as another account",
     ),
     one(
         SEARCH,
@@ -1170,6 +1212,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Sort this space in the usual order again",
     ),
     each(NAVIGATOR, ANYWHERE, "navigator::SetRows", room_rows),
+    each(NAVIGATOR, ANYWHERE, "navigator::ToggleFollow", follow_open),
     one(
         NAVIGATOR,
         IN_NAVIGATOR,
@@ -1653,13 +1696,17 @@ pub(crate) const ROWS: &[Row] = &[
 ];
 
 /// Words for the actions that a sequence of keys runs and that no row
-/// above names with its arguments: the which-key overlay's. The palette
-/// offers none of them as they are.
+/// above names with its arguments, or only by what a setting says now: the
+/// which-key overlay's.
 const BY_KEYS: &[(&str, &str)] = &[
     ("event::SelectOldestRow", "Go to the oldest loaded message"),
     ("log::SelectFirst", "Go to the first entry"),
     ("navigator::NextSort", "Put the rooms in the next order"),
     ("notifications::SelectFirst", "Go to the first notification"),
+    (
+        "navigator::ToggleFollow",
+        "Always show the open room, or stop that",
+    ),
     ("navigator::ToggleRows", "Show or hide the latest messages"),
     ("privacy::SelectFirst", "Go to the first finding"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
@@ -1889,14 +1936,24 @@ fn split_from_inbox(_: &Offer) -> Vec<Filled> {
     .collect()
 }
 
+fn inbox_tabs(_: &Offer) -> Vec<Filled> {
+    use crate::notify::actions::{SetTab, TabArg};
+    [
+        (TabArg::Notifications, "Show the inbox's notifications"),
+        (TabArg::Invites, "Show the invitations in the inbox"),
+    ]
+    .into_iter()
+    .map(|(tab, title)| filled(SetTab { tab }, title))
+    .collect()
+}
+
 fn inbox_filters(_: &Offer) -> Vec<Filled> {
     use crate::notify::actions::{FilterArg, SetFilter};
     [
-        (FilterArg::All, "List everything in the inbox"),
+        (FilterArg::All, "List every message in the inbox"),
         (FilterArg::Mentions, "List only mentions in the inbox"),
         (FilterArg::Direct, "List only direct messages in the inbox"),
         (FilterArg::Threads, "List only thread replies in the inbox"),
-        (FilterArg::Invites, "List only invitations in the inbox"),
     ]
     .into_iter()
     .map(|(filter, title)| filled(SetFilter { filter }, title))
@@ -2175,6 +2232,16 @@ fn room_rows(offer: &Offer) -> Vec<Filled> {
     .filter(|(rows, _)| *rows != now)
     .map(|(rows, title)| filled(navigator::SetRows { rows }, title))
     .collect()
+}
+
+/// Whether the navigator shows the open room by itself, the other way.
+fn follow_open(offer: &Offer) -> Vec<Filled> {
+    let title = match offer.listed.as_ref().map(|listed| listed.follow_open_room) {
+        Some(true) => "Stop always showing the open room in the navigator",
+        Some(false) => "Always show the open room in the navigator",
+        None => return Vec::new(),
+    };
+    vec![filled(navigator::ToggleFollow, title)]
 }
 
 fn reveal_room(offer: &Offer) -> Vec<Filled> {

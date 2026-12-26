@@ -41,8 +41,9 @@ use self::actions::Part;
 use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Open as OpenMenu, Subject};
+use super::identity::Element;
 use super::key_tip::Words;
-use super::navigator_view::id_text;
+use super::navigator_view::{id_text, id_tip};
 use super::questions::module_action;
 use super::status::{Serial, StatusLine};
 use super::zoom::held_by;
@@ -690,13 +691,13 @@ impl Workspace {
             TextKind::Refused => (Some(Icon::Warning), t.warning),
             TextKind::Failed => (Some(Icon::Warning), t.danger),
         };
-        let text = message.drawn();
+        let text = message.text();
         self.status_button(
             "dismiss",
             "Dismiss the message",
             a11y::click_handler(None, Box::new(actions::Dismiss)),
         )
-        .tooltip(self.id_tip(format!("{text}\nClick to dismiss"), &[]))
+        .tooltip(id_tip(format!("{text}\nClick to dismiss"), &[]))
         .flex_shrink(1.)
         .min_w_0()
         .children(mark.map(|mark| icon(mark, 13.).text_color(colour)))
@@ -704,7 +705,7 @@ impl Workspace {
             div()
                 .id("status-line")
                 .role(Role::Status)
-                .aria_label(message.text())
+                .aria_label(text.clone())
                 .accessibility_id("kyubi.status")
                 .min_w_0()
                 .truncate()
@@ -731,7 +732,7 @@ impl Workspace {
                     a11y::click_handler(None, action),
                 )
                 .aria_keyshortcuts(keys.clone())
-                .tooltip(self.id_tip(lead.says(), &[]))
+                .tooltip(id_tip(lead.says(), &[]))
                 .child(self.key_cap(keys))
                 .child(lead.word()),
             )
@@ -898,9 +899,9 @@ impl Workspace {
                 },
             )
             .menu_of(subject)
-            .tooltip(self.id_tip(tip, model.drawn_id().as_slice()))
+            .tooltip(id_tip(tip, model.drawn_id().as_slice()))
             .child(
-                self.account_face(i, 14.)
+                self.account_avatar(i, 14., Element::StatusBarAvatar)
                     .debug_selector(|| format!("status-{i}-avatar")),
             )
             .children(word.map(|word| {

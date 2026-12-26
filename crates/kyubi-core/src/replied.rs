@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The message a reply answers: when it is looked for, what came of it, and
-//! what is shown over the reply (D690, D691, D692).
+//! what is shown over the reply (D690, D691, D692), and whether the reply
+//! notifies the person it answers (D695).
 //!
 //! Component 139 of [verification.md](../../../docs/verification.md), "The
-//! message a reply answers", properties RP-1 to RP-12. The shell keeps one
+//! message a reply answers", properties RP-1 to RP-14. The shell keeps one
 //! [`Replied`] for each message that a reply or a draft of one account
 //! answers, until the account stops, and asks:
 //!
@@ -19,6 +20,8 @@
 //! - [`quote_shown`] for what the quote over a reply shows, and
 //! - [`draft_step`] for whether a stored draft that answers the message can be
 //!   sent.
+//! - [`reply_bell`] for what the bell in the composer's reply bar says, and,
+//!   when the reply is sent, for whether it mentions the person it answers.
 //!
 //! No text, name or identifier comes here: a message is a number the shell
 //! gave it.
@@ -318,6 +321,20 @@ pub closed spec fn spec_draft_step(
     }
 }
 
+/// RP-13. What the bell of a reply says: the choice, for a message known to
+/// be somebody else's.
+pub closed spec fn spec_reply_bell(own: Option<bool>, notify: bool) -> ReplyBell {
+    match own {
+        Some(false) => if notify {
+            ReplyBell::Notifies
+        } else {
+            ReplyBell::Silent
+        },
+        // One's own message, and one of which it is not known.
+        _ => ReplyBell::Hidden,
+    }
+}
+
 /// How a message was found, on the device or by the homeserver.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Found {
@@ -454,6 +471,19 @@ pub enum DraftStep {
     Wait,
     /// It is not sent. What the quote shows says why.
     Refuse,
+}
+
+/// What the bell in the composer's reply bar says, and with it whether the
+/// reply mentions the person it answers (D695): it does for `Notifies` and for
+/// nothing else.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ReplyBell {
+    /// No bell is shown, and the reply mentions nobody by itself.
+    Hidden,
+    /// The bell is on: the reply mentions the person it answers.
+    Notifies,
+    /// The bell is off: the reply mentions nobody by itself.
+    Silent,
 }
 
 impl View for Replied {
@@ -780,6 +810,36 @@ pub fn draft_step(quote: QuoteShown, confirm: ConfirmRead, confirmed: bool) -> (
         | QuoteShown::Ignored
         | QuoteShown::Refused
         | QuoteShown::Failed => DraftStep::Refuse,
+    }
+}
+
+/// Decides what the bell of a reply says (D695), from whether the message it
+/// answers is the sending account's own (`None` while that is not known, as
+/// while a stored draft's message is looked for) and the choice made for this
+/// reply, which starts as the setting has it. The composer draws the answer,
+/// and the account adds the mention exactly for [`ReplyBell::Notifies`], so
+/// that both say the same.
+///
+/// Mentions typed in the text are no input. They are the draft's and stay,
+/// whatever the bell says.
+///
+/// - RP-13: no bell, and no mention, for one's own message and while it is not
+///   known whose it is; else the choice.
+/// - RP-14: turning the bell changes who is mentioned exactly where a bell is
+///   shown.
+/// - RP-12: no precondition, never panics.
+pub fn reply_bell(own: Option<bool>, notify: bool) -> (bell: ReplyBell)
+    ensures
+        bell == spec_reply_bell(own, notify),
+        // RP-13. Each answer, and when it is given.
+        bell is Hidden <==> own is None || own == Some(true),
+        bell is Notifies <==> own == Some(false) && notify,
+        bell is Silent <==> own == Some(false) && !notify,
+{
+    match (own, notify) {
+        (Some(false), true) => ReplyBell::Notifies,
+        (Some(false), false) => ReplyBell::Silent,
+        (Some(true) | None, _) => ReplyBell::Hidden,
     }
 }
 
@@ -1524,6 +1584,22 @@ pub proof fn lemma_rp11_a_draft_by_what_came_of_the_message(
                 ==> step is Refuse
             &&& !ignored && (stage is Looking || stage is NotAsked || stage is Asked)
                 ==> step is Wait
+        }),
+{
+}
+
+/// RP-14. Turning the bell, from either choice. Where a bell is shown, one is
+/// shown after it too, and the reply mentions the person now exactly if it did
+/// not before. Where none is shown, none comes, and nobody is mentioned before
+/// or after.
+pub proof fn lemma_rp14_turning_the_bell(own: Option<bool>, notify: bool)
+    ensures
+        ({
+            let before = spec_reply_bell(own, notify);
+            let after = spec_reply_bell(own, !notify);
+            &&& !(before is Hidden) ==> !(after is Hidden) && (after is Notifies <==> !(
+            before is Notifies))
+            &&& before is Hidden ==> after is Hidden
         }),
 {
 }

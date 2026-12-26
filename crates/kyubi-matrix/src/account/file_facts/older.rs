@@ -8,7 +8,7 @@
 //! store holds of the joined rooms, as they are when it starts, and asks the
 //! server for no older message. Those that are on this computer are read at
 //! once; the others wait their turn and `older_wait_ms`, newest first in each
-//! room. `Looker::fetch` downloads them under the rules every such download
+//! room. `Looker::check` downloads them under the rules every such download
 //! has. How many a check would download is counted by the same questions.
 
 use std::collections::{HashMap, HashSet};
@@ -296,7 +296,9 @@ impl Looker {
             };
             // For the first of its rooms whose rules still allow it.
             for want in &wants {
-                self.fetch(*want, List::Older, &line).await;
+                if self.check(*want, List::Older, &line).await {
+                    break;
+                }
             }
             drop(line);
             let rooms = {

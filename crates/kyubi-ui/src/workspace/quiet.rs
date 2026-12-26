@@ -530,7 +530,7 @@ impl Workspace {
             self.status = Some(if invited {
                 "Refused: you have not joined this room".into()
             } else {
-                "Refused: select a room first".into()
+                "Refused: no room is selected".into()
             });
         }
         found

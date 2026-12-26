@@ -91,6 +91,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(invite::Cancel),
         Box::new(poll::Next),
         Box::new(poll::AddAnswer),
+        Box::new(poll::RemoveAnswer),
         Box::new(poll::ToggleDisclosed),
         Box::new(poll::MoreSelections),
         Box::new(poll::FewerSelections),

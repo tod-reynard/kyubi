@@ -162,7 +162,7 @@ fn asks(command: &Command) -> Asks<'_> {
         Command::CreateRoom(_) | Command::Members(MembersCommand::StartChat { .. }) => {
             Asks::Account(Act::NewRoom)
         }
-        Command::Join { .. } | Command::JoinChild { .. } => Asks::Account(Act::Join),
+        Command::Join { .. } | Command::JoinChild { .. } | Command::Rejoin { .. } => Asks::Account(Act::Join),
         Command::LeaveSpace { .. } => Asks::Account(Act::Leave),
         Command::ChangeMembership(change) => Asks::Account(match change.ask {
             MembershipAsk::Accept => Act::Join,
@@ -188,6 +188,9 @@ fn asks(command: &Command) -> Asks<'_> {
         )
         | Command::Receipts(_)
         | Command::MarkRead(_)
+        // Reads older events and sends nothing.
+        | Command::LookFurther(_)
+        | Command::Reach(_)
         // The account's own data, keys and session: nothing in a room.
         // Others can look up a device's name and keys, and D350 leaves
         // both to the user.
@@ -290,12 +293,19 @@ fn asks(command: &Command) -> Asks<'_> {
             | ModerationCommand::Follow { .. }
             | ModerationCommand::Unfollow { .. },
         )
+        // What the user has seen of it is kept on this machine.
+        | Command::PutOutSeen(_)
         // A mute is kept on this machine; the other two only read.
         | Command::Quiet(
             QuietCommand::Mute { .. } | QuietCommand::Message { .. } | QuietCommand::Room { .. },
         )
-        // The rooms a message could go to, and which of them ask first.
-        | Command::Broadcast(BroadcastCommand::Rooms { .. } | BroadcastCommand::Quiet { .. })
+        // The rooms a message could go to, which of them ask first, and
+        // whom it mentions.
+        | Command::Broadcast(
+            BroadcastCommand::Rooms { .. }
+            | BroadcastCommand::Quiet { .. }
+            | BroadcastCommand::Carry { .. },
+        )
         | Command::Focus(_)
         | Command::Members(
             MembersCommand::Open { .. }

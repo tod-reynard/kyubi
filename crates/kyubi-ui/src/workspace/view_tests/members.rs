@@ -22,12 +22,9 @@ use kyubi_matrix::account::members::{
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::storage::AcctId;
 
-use super::super::identity::{self, Element};
 use super::super::link_opener::LINK_WAITS;
 use super::super::members::actions as members;
 use super::super::{PanelKind, Workspace};
-use super::identity::same;
-use super::navigator::painted_over;
 use super::workspace;
 use crate::snapshot::{ChatAskSnap, MemberSnap, ModelSnap};
 
@@ -57,15 +54,20 @@ impl AccountHandle for Following {
                     let answer = if member == UserKey(42) {
                         Ok(RoomKey(7))
                     } else {
-                        Err(ChatError::NoChat)
+                        Err(ChatError::NoChat(None))
                     };
                     let _answered = done.send(answer);
                     format!("chat {}", member.0)
                 }
-                MembersCommand::StartChat { member, done } => {
+                MembersCommand::StartChat {
+                    member,
+                    own: None,
+                    done,
+                } => {
                     let _answered = done.send(Ok(RoomKey(8)));
                     format!("start {}", member.0)
                 }
+                MembersCommand::StartChat { .. } => "not asked".to_owned(),
                 MembersCommand::Mentionable { room, .. } => format!("mentionable {}", room.0),
                 MembersCommand::Everybody { room, .. } => format!("everybody {}", room.0),
             };
@@ -196,37 +198,6 @@ fn type_filter(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, text: 
         }
     });
     cx.run_until_parked();
-}
-
-/// The list's fallback avatars obey the one switch of every avatar (D499):
-/// in the member's colour with it on, a plain tile with it off.
-#[gpui::test]
-fn the_lists_avatars_obey_the_switch_of_all_avatars(cx: &mut TestAppContext) {
-    let handle: Arc<dyn AccountHandle> = Arc::new(Following {
-        acct: AcctId::new_random(),
-        heard: Heard::default(),
-    });
-    let (workspace, cx) = workspace(cx, handle);
-    let listed = room_members();
-    let seed = listed.first().expect("a member").face.seed;
-    open_with(&workspace, cx, listed);
-    for on in [true, false] {
-        let (panel, want) = workspace.update(cx, |ws, cx| {
-            ws.identity_colours = identity::only(Element::Avatars, on);
-            cx.notify();
-            let t = &ws.tokens;
-            let want = if on { t.hashed(seed) } else { t.surface_raised };
-            (ws.layout.focused_panel().raw(), want)
-        });
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        let selector: &'static str = format!("members-{panel}-1-avatar").leak();
-        let got = painted_over(cx, selector);
-        assert!(
-            got.iter().any(|c| same(*c, want)),
-            "the switch is {on}: {got:?}"
-        );
-    }
 }
 
 /// The members view follows its room through the panel's account, lists
@@ -562,7 +533,7 @@ impl AccountHandle for Slow {
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         match command {
             Command::Members(MembersCommand::OpenChat { done, .. }) => {
-                let _answered = done.send(Err(ChatError::NoChat));
+                let _answered = done.send(Err(ChatError::NoChat(None)));
             }
             Command::Members(MembersCommand::StartChat { done, .. }) => {
                 if let Ok(mut started) = self.started.lock() {
@@ -706,4 +677,72 @@ fn a_listed_member_is_selected_by_key(cx: &mut TestAppContext) {
         "Erin is invited, not listed among the joined"
     );
     assert!(refused(cx));
+}
+
+/// More members than the window's thread puts in order itself (B1030): the
+/// list is loading until its order is there; a newer list replaces it with
+/// its own order alone, so that no row names a member of another list; and a
+/// membership shown meanwhile never draws the members of the one before.
+#[gpui::test]
+fn a_large_list_is_put_in_order_beside_the_window(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Following {
+        acct: AcctId::new_random(),
+        heard: Heard::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let many = |from: u64| -> Vec<Member> {
+        (from..from + 5_000)
+            .rev()
+            .map(|user| {
+                let name = format!("{user:06}");
+                let membership = if user % 1_000 == 0 {
+                    Membership::Left
+                } else {
+                    Membership::Joined
+                };
+                member(user, Some(&name), membership, Power::Level(0), Role::User)
+            })
+            .collect()
+    };
+    let joined = |from: u64| -> Vec<u64> {
+        (from..from + 5_000)
+            .filter(|user| user % 1_000 != 0)
+            .collect()
+    };
+    let send = |cx: &mut VisualTestContext, members: Vec<Member>| {
+        workspace.update(cx, |ws, cx| {
+            let event = MembersEvent::List {
+                room: RoomKey(1),
+                outcome: Ok(members),
+                rights: None,
+            };
+            ws.members_event(0, event, cx);
+        });
+    };
+    let keys = |cx: &mut VisualTestContext| view(&workspace, cx).map(|v| v.2);
+
+    open_with(&workspace, cx, Vec::new());
+    send(cx, many(1));
+    assert_eq!(keys(cx), Some(Vec::new()), "not in order yet");
+    cx.run_until_parked();
+    assert_eq!(keys(cx), Some(joined(1)));
+
+    // The next list is longer at the front: its places are others.
+    send(cx, many(101));
+    assert_eq!(
+        keys(cx),
+        Some(joined(1)),
+        "as before until its order is there"
+    );
+    cx.run_until_parked();
+    assert_eq!(keys(cx), Some(joined(101)));
+
+    // Another membership shows nobody until its own order is there.
+    let left = members::Show {
+        list: members::List::Left,
+    };
+    workspace.update(cx, |ws, cx| ws.show_membership(left.list, cx));
+    assert_eq!(keys(cx), Some(Vec::new()), "none of those who joined");
+    cx.run_until_parked();
+    assert_eq!(keys(cx), Some(vec![1_000, 2_000, 3_000, 4_000, 5_000]));
 }

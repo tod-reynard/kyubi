@@ -120,11 +120,11 @@ impl Workspace {
         };
         let at = self
             .message_panel(panel)
-            .ok_or("Refused: go to a room first")?;
+            .ok_or("Refused: the focused panel shows no messages")?;
         let row = row
             .map(RowKey)
             .or_else(|| self.selected_row_in(at))
-            .ok_or("Refused: select a message first")?;
+            .ok_or("Refused: no message selected")?;
         let place = self
             .rows_of(at)
             .and_then(|rows| rows.iter().position(|r| r.key == row))

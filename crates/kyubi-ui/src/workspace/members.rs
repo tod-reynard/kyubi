@@ -68,8 +68,9 @@
 //! Which acts the menu and the bar offer is the core's answer for these
 //! members (`Rights::refuses`).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::a11y::Pressable as _;
 use crate::scroll::scroll_bar;
@@ -77,8 +78,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement as _, ParentElement as _, Role, ScrollStrategy,
-    SharedString, StatefulInteractiveElement, Styled as _, Subscription, UniformListScrollHandle,
-    Window, div, px, uniform_list,
+    SharedString, StatefulInteractiveElement, Styled as _, Subscription, Task,
+    UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{
@@ -93,17 +94,18 @@ use kyubi_matrix::account::members::{
     chat_reply,
 };
 use kyubi_matrix::account::moderation::Rights;
+use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
 use super::acting::{ROLES, RoleWords, Target, Wanted, role_words};
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
-use super::navigator_view::id_text;
+use super::navigator_view::{id_text, id_tip};
 use super::questions::Answer;
 use super::room_sidebar::MEMBERS_WIDTH;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::{CLEAR_FILTER, PanelKind, Workspace, id_draw, move_in};
+use super::{CLEAR_FILTER, PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::palette::fold;
@@ -397,9 +399,15 @@ impl Listing {
     }
 }
 
+/// Whose members a list holds: the account, and its room.
+type Whose = (usize, RoomKey);
+
 /// One (account, room)'s members, as the actor last sent them.
 struct MemberList {
-    members: Vec<Member>,
+    members: Arc<Vec<Member>>,
+    /// How many of them have each membership, counted once: the tabs show
+    /// it in every frame.
+    counts: Vec<(Membership, usize)>,
     /// What the account may do to them, as read with the list.
     rights: Option<Rights>,
     listing: Listing,
@@ -417,6 +425,14 @@ struct PanelState {
     /// doing. An act then takes nobody, rather than the selected member
     /// whom the user did not mean, until something is chosen anew.
     lost: bool,
+    /// The members `shown` holds places of, and whose they are. It is the
+    /// list last put in order, which a newer one replaces only with its
+    /// own order: a place never names a member of another list.
+    of: Option<(Whose, Arc<Vec<Member>>)>,
+    /// The membership `shown` lists.
+    drawn: Membership,
+    /// The order being worked out beside the window's thread, if one is.
+    ordering: Option<Task<()>>,
     /// The places in the list's members to draw, in the core's order: the
     /// answer of `member_order` for the membership shown and the filter.
     shown: Vec<usize>,
@@ -426,7 +442,7 @@ struct PanelState {
     scroll: UniformListScrollHandle,
     /// The member the panel asks about starting a direct chat with, while
     /// the question waits.
-    chat: Option<UserKey>,
+    chat: Option<(UserKey, Option<OwnAsked>)>,
     /// Whether a direct chat the user agreed to is being created: until
     /// the account answers, the panel neither asks again nor starts
     /// another, so one answer creates one room.
@@ -478,6 +494,9 @@ impl Default for PanelState {
             selected: None,
             marked: BTreeSet::new(),
             lost: false,
+            of: None,
+            drawn: Membership::Joined,
+            ordering: None,
             shown: Vec::new(),
             lines: Vec::new(),
             scroll: UniformListScrollHandle::new(),
@@ -587,6 +606,42 @@ fn next_membership(membership: Membership, forward: bool) -> Membership {
         (at + all.len() - 1) % all.len()
     };
     all.get(next).copied().unwrap_or(Membership::Joined)
+}
+
+/// The most members put in order while the window waits. A longer list is
+/// put in order beside the window's thread.
+const AT_ONCE: usize = 2_000;
+
+/// What a members panel draws of a list.
+struct Ordered {
+    shown: Vec<usize>,
+    lines: Vec<Line>,
+}
+
+/// Asks the core which of `members` to list, and in which order
+/// (`member_order`, MB-1 to MB-7): those of `membership`, with their names
+/// folded as the filter's text is.
+fn ordered(members: &[Member], membership: Membership, filter: &[u32]) -> Ordered {
+    // The places of the membership shown, and what the core is told of each,
+    // in the order the actor sent them.
+    let (places, seen): (Vec<usize>, Vec<MemberSeen>) = members
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.membership == membership)
+        .map(|(i, m)| (i, seen(m)))
+        .unzip();
+    let shown: Vec<usize> = member_order(&seen, filter)
+        .into_iter()
+        .filter_map(|at| places.get(at).copied())
+        .collect();
+    let roles: Vec<MemberRole> = shown
+        .iter()
+        .filter_map(|i| members.get(*i).map(|m| m.role))
+        .collect();
+    Ordered {
+        lines: lines(&roles),
+        shown,
+    }
 }
 
 /// What the core is told of a member: the creator flag, the power level,
@@ -817,7 +872,8 @@ impl Workspace {
             .lists
             .entry((account, room))
             .or_insert(MemberList {
-                members: Vec::new(),
+                members: Arc::default(),
+                counts: Vec::new(),
                 rights: None,
                 listing: Listing::Asked,
             });
@@ -846,7 +902,11 @@ impl Workspace {
         };
         match outcome {
             Ok(members) => {
-                list.members = members;
+                list.counts = Membership::ALL
+                    .into_iter()
+                    .map(|of| (of, members.iter().filter(|m| m.membership == of).count()))
+                    .collect();
+                list.members = Arc::new(members);
                 list.rights = rights;
                 list.listing = Listing::Shown;
             }
@@ -869,12 +929,13 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Asks the core which members panel `panel` lists, and in which order
-    /// (`member_order`, MB-1 to MB-7): those of the membership shown, with
-    /// their names and the filter's text folded alike. The selection stays
-    /// on its member while that member is listed, and is dropped otherwise.
-    fn order_members(&mut self, panel: u64, cx: &gpui::App) {
-        let Some((account, room)) = self.members_of_raw(panel) else {
+    /// Works out which members panel `panel` lists, and in which order
+    /// ([`ordered`]): those of the membership shown that the filter keeps.
+    /// More than [`AT_ONCE`] members are put in order beside the window's
+    /// thread, and until then the panel draws what it drew before, or that it
+    /// is loading. A later call takes the place of one that still runs.
+    fn order_members(&mut self, panel: u64, cx: &mut Context<'_, Self>) {
+        let Some(key) = self.members_of_raw(panel) else {
             return;
         };
         let filter = self
@@ -882,46 +943,73 @@ impl Workspace {
             .filters
             .get(&panel)
             .map_or_default(|f| fold(&f.input.read(cx).value()));
-        let state = self.members.panels.entry(panel).or_default();
-        let members: &[Member] = self
+        let of = self
             .members
             .lists
-            .get(&(account, room))
-            .map_or(&[], |l| l.members.as_slice());
-        // The places of the membership shown, and what the core is told of
-        // each, in the order the actor sent them.
-        let (places, seen): (Vec<usize>, Vec<MemberSeen>) = members
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.membership == state.membership)
-            .map(|(i, m)| (i, seen(m)))
-            .unzip();
-        state.shown = member_order(&seen, &filter)
-            .into_iter()
-            .filter_map(|at| places.get(at).copied())
-            .collect();
-        let roles: Vec<MemberRole> = state
-            .shown
-            .iter()
-            .filter_map(|i| members.get(*i).map(|m| m.role))
-            .collect();
-        state.lines = lines(&roles);
-        let here = |key: &u64| {
-            members
+            .get(&key)
+            .map_or_default(|l| Arc::clone(&l.members));
+        let state = self.members.panels.entry(panel).or_default();
+        let membership = state.membership;
+        state.ordering = None;
+        if of.len() <= AT_ONCE {
+            let order = ordered(&of, membership, &filter);
+            self.show_order(panel, key, of, order);
+            return;
+        }
+        // What was drawn stays only while it is of the same room and
+        // membership.
+        if state.of.as_ref().is_none_or(|(whose, _)| *whose != key) || state.drawn != membership {
+            state.shown.clear();
+            state.lines.clear();
+        }
+        let members = Arc::clone(&of);
+        let work =
+            cx.background_spawn(async move { ordered(members.as_slice(), membership, &filter) });
+        state.ordering = Some(cx.spawn(async move |this, cx| {
+            let order = work.await;
+            let _closed = this.update(cx, |this, cx| {
+                if this.members_of_raw(panel) == Some(key) {
+                    this.show_order(panel, key, of, order);
+                    this.data_revision += 1;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// Has panel `panel` draw `order`, worked out from the members `of` of
+    /// `key`. The selection stays on its member while that member is listed,
+    /// and is dropped otherwise.
+    fn show_order(
+        &mut self,
+        panel: u64,
+        key: (usize, RoomKey),
+        of: Arc<Vec<Member>>,
+        order: Ordered,
+    ) {
+        let state = self.members.panels.entry(panel).or_default();
+        state.ordering = None;
+        state.drawn = state.membership;
+        state.shown = order.shown;
+        state.lines = order.lines;
+        if !state.marked.is_empty() {
+            let here: HashSet<u64> = of
                 .iter()
-                .any(|m| m.user.0 == *key && m.membership == state.membership)
-        };
-        let had = !state.marked.is_empty();
-        state.marked.retain(here);
-        state.lost |= had && state.marked.is_empty();
+                .filter(|m| m.membership == state.membership)
+                .map(|m| m.user.0)
+                .collect();
+            state.marked.retain(|key| here.contains(key));
+            state.lost |= state.marked.is_empty();
+        }
         if let Some(key) = state.selected
             && !state
                 .shown
                 .iter()
-                .any(|i| members.get(*i).is_some_and(|m| m.user == key))
+                .any(|i| of.get(*i).is_some_and(|m| m.user == key))
         {
             state.selected = None;
         }
+        state.of = Some((key, of));
     }
 
     /// Makes a filter field for every members panel that has none, and
@@ -1004,9 +1092,20 @@ impl Workspace {
             .map_or(&[], |l| l.members.as_slice())
     }
 
+    /// The members of (account, room) that panel `panel`'s order is of.
+    fn ordered_list(&self, panel: u64, account: usize, room: RoomKey) -> &[Member] {
+        let key = (account, room);
+        self.members
+            .panels
+            .get(&panel)
+            .and_then(|state| state.of.as_ref())
+            .filter(|(whose, _)| *whose == key && self.members.lists.contains_key(&key))
+            .map_or(&[], |(_, members)| members.as_slice())
+    }
+
     /// The members panel `panel` lists, in the core's order.
     fn listed_members(&self, panel: u64, account: usize, room: RoomKey) -> Vec<&Member> {
-        let members = self.member_list(account, room);
+        let members = self.ordered_list(panel, account, room);
         self.members
             .panels
             .get(&panel)
@@ -1046,7 +1145,7 @@ impl Workspace {
     pub(super) fn select_member(&mut self, member: u64, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         let Some((account, room)) = self.members_of(panel) else {
-            self.status = Some("Refused: go to a member list first".into());
+            self.status = Some("Refused: the focused panel shows no members".into());
             cx.notify();
             return;
         };
@@ -1088,7 +1187,7 @@ impl Workspace {
     pub(super) fn show_membership(&mut self, list: actions::List, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         if self.members_of(panel).is_none() {
-            self.status = Some("Refused: go to a member list first".into());
+            self.status = Some("Refused: the focused panel shows no members".into());
             cx.notify();
             return;
         }
@@ -1124,7 +1223,7 @@ impl Workspace {
                 .any(|m| m.user.0 == *key)
         });
         let Some(key) = listed else {
-            self.status = Some("Refused: select a member first".into());
+            self.status = Some("Refused: no member selected".into());
             cx.notify();
             return;
         };
@@ -1320,7 +1419,7 @@ impl Workspace {
     ) {
         let panel = self.layout.focused_panel();
         let Some((account, room)) = self.members_of(panel) else {
-            self.status = Some("Refused: go to a member list first".into());
+            self.status = Some("Refused: the focused panel shows no members".into());
             cx.notify();
             return;
         };
@@ -1345,7 +1444,7 @@ impl Workspace {
             self.status = Some(StatusLine::refused(if lost {
                 "Refused: whoever was marked is not in this list any more"
             } else {
-                "Refused: select a member first"
+                "Refused: no member selected"
             }));
             cx.notify();
             return;
@@ -1459,7 +1558,7 @@ impl Workspace {
             return;
         }
         let Some(member) = self.selected_member(panel.raw()).map(|m| m.user) else {
-            self.status = Some("Refused: select a member first".into());
+            self.status = Some("Refused: no member selected".into());
             cx.notify();
             return;
         };
@@ -1488,8 +1587,10 @@ impl Workspace {
                         this.open_room(account, room, OpenKind::Target, window, cx);
                     }
                     // The question is of the panel's account.
-                    Ok(Err(ChatError::NoChat)) if !this.still_shows(asked.at, cx) => {}
-                    Ok(Err(ChatError::NoChat)) => this.ask_member_chat(panel.raw(), member, cx),
+                    Ok(Err(ChatError::NoChat(_))) if !this.still_shows(asked.at, cx) => {}
+                    Ok(Err(ChatError::NoChat(own))) => {
+                        this.ask_member_chat(panel.raw(), (member, own), cx);
+                    }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => {
                         this.status = Some("Refused: the account is not connected".into());
@@ -1501,9 +1602,10 @@ impl Workspace {
         .detach();
     }
 
-    /// Puts the question before a new direct chat with `member` in members
-    /// panel `panel`, unless another dialog waits there.
-    fn ask_member_chat(&mut self, panel: u64, member: UserKey, cx: &gpui::App) {
+    /// Puts the question before a new direct chat with a member in members
+    /// panel `panel`, unless another dialog waits there. `chat` says too
+    /// what there is to ask of an account of the user's own (D821).
+    fn ask_member_chat(&mut self, panel: u64, chat: (UserKey, Option<OwnAsked>), cx: &gpui::App) {
         if self.report_snap(panel, cx).is_some() {
             self.status = Some(super::link_opener::LINK_WAITS.into());
             return;
@@ -1519,7 +1621,7 @@ impl Workspace {
             self.status = Some(CHAT_STARTING.into());
             return;
         }
-        state.chat = Some(member);
+        state.chat = Some(chat);
         self.status = None;
         self.data_revision += 1;
     }
@@ -1540,12 +1642,12 @@ impl Workspace {
 
     /// The focused members panel's question, taken from it, with the
     /// panel and its account.
-    fn take_member_chat(&mut self) -> Option<(u64, usize, UserKey)> {
+    fn take_member_chat(&mut self) -> Option<(u64, usize, (UserKey, Option<OwnAsked>))> {
         let panel = self.layout.focused_panel();
         let (account, _) = self.members_of(panel)?;
-        let member = self.members.panels.get_mut(&panel.raw())?.chat.take()?;
+        let chat = self.members.panels.get_mut(&panel.raw())?.chat.take()?;
         self.data_revision += 1;
-        Some((panel.raw(), account, member))
+        Some((panel.raw(), account, chat))
     }
 
     /// `room::StartDm`: answers the focused members panel's question yes.
@@ -1553,7 +1655,7 @@ impl Workspace {
     /// confirmed, and the room the actor answers opens where the layout
     /// core's open rules place it.
     pub(super) fn start_member_dm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some((panel, account, member)) = self.take_member_chat() else {
+        let Some((panel, account, (member, own))) = self.take_member_chat() else {
             self.status = Some("Refused: no direct chat is offered here".into());
             cx.notify();
             return;
@@ -1564,7 +1666,11 @@ impl Workspace {
         let (done, answer) = chat_reply();
         if model
             .handle
-            .command(Command::Members(MembersCommand::StartChat { member, done }))
+            .command(Command::Members(MembersCommand::StartChat {
+                member,
+                own,
+                done,
+            }))
             .is_err()
         {
             self.status = Some("Refused: the account is not connected".into());
@@ -1594,6 +1700,11 @@ impl Workspace {
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);
                     }
+                    // The member became an account of the user's own since
+                    // the question was shown.
+                    Ok(Err(ChatError::NoChat(own @ Some(_)))) if this.still_shows(asked.at, cx) => {
+                        this.ask_member_chat(panel, (member, own), cx);
+                    }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => {
                         this.status = Some("Refused: the account is not connected".into());
@@ -1614,19 +1725,26 @@ impl Workspace {
     }
 
     /// Members panel `p`'s question, while it waits: an `AlertDialog`
-    /// labelled with the question and the keys that answer it. It names
-    /// no member: the list's selection and the question may differ.
+    /// labelled with the question and the keys that answer it. The label
+    /// names no member: the list's selection and the question may differ.
     fn render_member_chat(&self, p: u64) -> Option<AnyElement> {
-        self.members.panels.get(&p)?.chat?;
+        let (account, room) = self.members_of_raw(p)?;
+        let (member, own) = self.members.panels.get(&p)?.chat?;
+        let other = self
+            .member_list(account, room)
+            .iter()
+            .find(|m| m.user == member && own.is_some())
+            .map(|m| m.user_id.as_str());
+        let ids = own.map_or_default(|_| self.own_ids(account, other));
         Some(self.ask(
             p,
             &format!("{}.chat", self.members_id(p)),
-            CHAT_ASK.to_owned(),
+            self.with_own_text(CHAT_ASK, account, own, other),
             vec![
                 Answer::strong("start", "Start the chat".to_owned(), actions::StartDm),
                 Answer::cancel(actions::CancelStartDm),
             ],
-            &[],
+            &ids,
         ))
     }
 
@@ -1659,7 +1777,7 @@ impl Workspace {
         let Some(state) = self.members.panels.get(&panel) else {
             return Vec::new();
         };
-        let members = self.member_list(account, room);
+        let members = self.ordered_list(panel, account, room);
         // Only the lines on screen.
         state
             .lines
@@ -1724,20 +1842,10 @@ impl Workspace {
         let power = member_power(member);
         let holds_keys = !self.members_shown(panel) || self.active_sidebar(panel).is_some();
         let label = name.as_deref().unwrap_or(UNNAMED);
-        let id = member.user_id.as_str();
-        let mut tooltip = match &name {
-            Some(name) => {
-                let at = name.len() + " \u{b7} ".len();
-                let said = format!("{name} \u{b7} {id}");
-                id_draw::tip_text(&said, std::slice::from_ref(&(at..said.len())))
-            }
-            None => id_draw::tip_text(id, std::slice::from_ref(&(0..id.len()))),
-        };
-        // A display name has its person's colour, and the ID after it none
-        // (D123).
-        if let Some(name) = &name {
-            tooltip.people = vec![(0..name.len(), member.face.seed)];
-        }
+        let tooltip = name.as_ref().map_or_else(
+            || member.user_id.clone(),
+            |name| format!("{name} \u{b7} {}", member.user_id),
+        );
         let named = name.is_some();
         let names = div()
             .flex_1()
@@ -1810,7 +1918,7 @@ impl Workspace {
                 },
             )
             .menu_of(Subject::Member { panel, member: key })
-            .tooltip(self.drawn_tip(tooltip))
+            .tooltip(id_tip(tooltip, &[member.user_id.as_str()]))
             .cursor_pointer()
             .h(scaled(MEMBER_LINE))
             .mx(scaled(6.))
@@ -1844,12 +1952,13 @@ impl Workspace {
                 )
             })
             .child(
-                self.sender_face(
+                self.person_avatar(
                     account,
                     room,
                     member.face,
                     member.display_name.as_deref().unwrap_or(&member.user_id),
                     24.,
+                    None,
                 )
                 .id(SharedString::from(format!("members-{panel}-{key}-avatar")))
                 .debug_selector(|| format!("members-{panel}-{key}-avatar"))
@@ -1952,7 +2061,9 @@ impl Workspace {
         let membership = state.map_or(Membership::Joined, |s| s.membership);
         let count = state.map_or(0, |s| s.shown.len());
         let lines = state.map_or(0, |s| s.lines.len());
-        let reading = count == 0 && matches!(list.map(|l| l.listing), None | Some(Listing::Asked));
+        let reading = count == 0
+            && (matches!(list.map(|l| l.listing), None | Some(Listing::Asked))
+                || state.is_some_and(|s| s.ordering.is_some()));
         let filtered = self
             .members
             .filters
@@ -2049,14 +2160,6 @@ impl Workspace {
                             .flex()
                             .flex_row()
                             .items_center()
-                            .child(self.icon_button(
-                                format!("{id}.invite"),
-                                Icon::Plus,
-                                "Invite someone",
-                                false,
-                                Some(p),
-                                Box::new(super::invites::actions::Open),
-                            ))
                             .child(self.icon_button(
                                 format!("{id}.manage"),
                                 Icon::Settings,
@@ -2166,15 +2269,13 @@ impl Workspace {
         shown: Membership,
     ) -> Option<AnyElement> {
         let t = &self.tokens;
-        let members = self.member_list(account, room);
-        let lists: Vec<(Membership, usize)> = Membership::ALL
-            .into_iter()
-            .map(|list| {
-                (
-                    list,
-                    members.iter().filter(|m| m.membership == list).count(),
-                )
-            })
+        let lists: Vec<(Membership, usize)> = self
+            .members
+            .lists
+            .get(&(account, room))?
+            .counts
+            .iter()
+            .copied()
             .filter(|(list, count)| *count > 0 || *list == shown || *list == Membership::Joined)
             .collect();
         if lists.len() < 2 {
@@ -2349,9 +2450,9 @@ impl Workspace {
             members,
             selected: state.and_then(|s| s.selected).map(|k| k.0),
             report: self.report_snap(panel.raw(), cx),
-            chat: state.and_then(|s| s.chat).map(|member| ChatAskSnap {
+            chat: state.and_then(|s| s.chat).map(|(member, own)| ChatAskSnap {
                 member: member.0,
-                text: CHAT_ASK.to_owned(),
+                text: self.with_own_text(CHAT_ASK, account, own, None).label,
             }),
         })
     }

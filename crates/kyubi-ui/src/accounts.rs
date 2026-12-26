@@ -30,6 +30,7 @@ use kyubi_matrix::account::avatars::Profile;
 use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::manager::Manager;
+use kyubi_matrix::account::put_out::OutOf;
 use kyubi_matrix::account::rows::{Person, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow};
 use kyubi_matrix::storage::AcctId;
 use schemars::JsonSchema;
@@ -136,9 +137,9 @@ actions!(
         /// Open the selected message's text read-only, to select a part of
         /// it by key.
         SelectText,
-        /// Say in the status line when the selected row was sent, to the
-        /// second, and its notes: its shield, edited, pinned, the key pool's
-        /// and its send state, as its icons show them.
+        /// Say the selected row's notes in the status line: its shield,
+        /// edited, pinned, the key pool's and its send state, as the icons
+        /// before its time show them.
         ShowRowNotes,
         /// Mention the sender of the selected message in the composer, and
         /// go there.
@@ -149,9 +150,6 @@ actions!(
         /// Show the emoji of the selected message large, each with its name
         /// and its short codes, or close that again.
         ShowEmoji,
-        /// Show who has read up to the selected row, and when, or close
-        /// that again.
-        ShowReaders,
         /// Pick a reaction to the selected row in the emoji picker.
         PickReaction,
     ]
@@ -474,6 +472,10 @@ pub mod navigator {
             /// navigator, with a larger picture, or go back to one line for
             /// each room. The choice is a setting, `navigator.rows` (D175).
             ToggleRows,
+            /// Have the navigator show the open room by itself, whenever
+            /// another one is opened or focused, or stop that. The choice
+            /// is a setting, `navigator.follow_open_room` (D453).
+            ToggleFollow,
             /// Show the tab of direct messages, the second of the strip,
             /// whatever space holds them (D176).
             ShowDirect,
@@ -661,6 +663,8 @@ pub struct AccountModel {
     /// How much each joined room notifies (D500), as the account reported it
     /// last.
     pub levels: HashMap<RoomKey, RoomLevel>,
+    /// Whether the account is muted by its own level (D504).
+    pub muted_by_level: bool,
     /// The homeserver it was added on, for the automation endpoint's
     /// fixture-session check.
     pub homeserver: String,
@@ -668,6 +672,10 @@ pub struct AccountModel {
     pub state: AccountState,
     /// The room-list entries, in the actor's order.
     pub rooms: Vector<RoomEntry>,
+    /// The rooms somebody removed the account from or banned it from (D438),
+    /// the latest first, as the account's list has them. They are in no
+    /// other list here.
+    pub out: Vec<OutOf>,
     /// The rows of each open timeline.
     pub timelines: HashMap<RoomKey, Vector<TimelineRow>>,
     /// The other people typing in each room whose timeline is open (D186),
@@ -696,6 +704,18 @@ pub struct AccountModel {
     /// The account's own Matrix profile, once read: its display name, its
     /// user ID and its avatar.
     pub own_profile: Option<Profile>,
+    /// What the account has told of its spaces.
+    pub told: Told,
+}
+
+/// Whether an account has told what places its rooms in the navigator:
+/// until it has, nothing says which tab a room is in.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Told {
+    /// Its top-level spaces.
+    pub spaces: bool,
+    /// What its spaces hold.
+    pub children: bool,
 }
 
 impl AccountModel {
@@ -756,11 +776,15 @@ impl AccountModel {
                 // browsed or not, so it is right when the account is
                 // browsed. The core says whether it shows the mirror.
                 match kyubi_core::room_list::strip_after(&kinds) {
-                    kyubi_core::room_list::StripStep::Show => self.strip = self.spaces.clone(),
+                    kyubi_core::room_list::StripStep::Show => {
+                        self.strip = self.spaces.clone();
+                        self.told.spaces = true;
+                    }
                     kyubi_core::room_list::StripStep::Hold => {}
                 }
             }
             AccountEvent::SpaceChildren(children) => {
+                self.told.children = true;
                 self.space_children = children
                     .into_iter()
                     .map(|(space, children)| SpaceChildren {
@@ -770,6 +794,7 @@ impl AccountModel {
                     .collect();
             }
             AccountEvent::Levels(levels) => self.levels = levels.into_iter().collect(),
+            AccountEvent::AccountMuted(muted) => self.muted_by_level = muted,
             AccountEvent::Profile(profile) => self.own_profile = Some(profile),
             AccountEvent::TabRooms { tab, diffs } => {
                 // Every batch applies, so the mirror stays in step with the
@@ -863,10 +888,14 @@ impl AccountModel {
             | AccountEvent::ReadUpTo { .. }
             | AccountEvent::Deleted(_)
             | AccountEvent::Activity(_)
-            // And when messages came in to `workspace/arrived.rs`.
-            | AccountEvent::Arrived(_)
+            // And what waited there before the start.
+            | AccountEvent::Unread(_)
+            | AccountEvent::Looks(_)
             // And the account's timed mutes too (`workspace/quiet.rs`).
             | AccountEvent::Mutes(_)
+            // And its removals from rooms (`workspace/put_out.rs`).
+            | AccountEvent::PutOut(_)
+            | AccountEvent::PutOutNotifies(_)
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }
@@ -919,6 +948,7 @@ impl AccountModel {
     pub fn room_name(&self, room: RoomKey) -> String {
         self.rooms
             .iter()
+            .chain(self.out.iter().map(|out| &out.room))
             .find(|e| e.room == room)
             .map_or_else(String::new, |e| e.name.clone())
     }

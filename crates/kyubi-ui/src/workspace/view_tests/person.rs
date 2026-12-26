@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{Context, Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{NodeView, OpenKind, PanelId, Region};
+use kyubi_core::membership::JoinRule;
 use kyubi_core::person::{Cause, DeviceReads};
 use kyubi_feature_api::host::HostRequest;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
@@ -22,6 +23,7 @@ use kyubi_matrix::account::person::{
     PersonRef, ProfileFields, RoleThere, SeenRoom, Verified,
 };
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey};
+use kyubi_matrix::account::reach::{OwnAsked, ReachStep};
 use kyubi_matrix::account::reporting::Subject;
 use kyubi_matrix::account::rows::{Keys, RoomKey, RowKey, TimelineRow, UserKey};
 use kyubi_matrix::account::spaces::SpaceRef;
@@ -47,6 +49,8 @@ pub(super) type Heard = Arc<Mutex<Vec<String>>>;
 struct Knowing {
     acct: AcctId,
     heard: Heard,
+    /// The question it has where user 5 is an account of the user's own.
+    own: Option<OwnAsked>,
 }
 
 fn why(cause: Cause) -> &'static str {
@@ -86,11 +90,15 @@ impl AccountHandle for Knowing {
                 said
             }
             Command::Members(MembersCommand::OpenChat { member, done }) => {
-                let _answered = done.send(Err(ChatError::NoChat));
+                let _answered = done.send(Err(ChatError::NoChat(self.own)));
                 format!("chat {}", member.0)
             }
-            Command::Members(MembersCommand::StartChat { member, done }) => {
-                let _answered = done.send(Ok(RoomKey(8)));
+            Command::Members(MembersCommand::StartChat { member, own, done }) => {
+                let _answered = done.send(if own == self.own {
+                    Ok(RoomKey(8))
+                } else {
+                    Err(ChatError::NoChat(self.own))
+                });
                 format!("start {}", member.0)
             }
             Command::RequestMemberVerification { user, .. } => format!("verify {}", user.0),
@@ -147,7 +155,7 @@ pub(super) fn text(text: &str) -> CutText {
 
 /// Room `!<id>:example.org` as an account sees it that calls it `room`, with
 /// the person in it.
-pub(super) fn seen(id: &str, room: u64, name: &str) -> SeenRoom {
+pub(in crate::workspace) fn seen(id: &str, room: u64, name: &str) -> SeenRoom {
     let keys = Keys::default();
     let full = format!("!{id}:example.org");
     let interned = keys.room(full.as_str().try_into().expect("a room ID"));
@@ -157,6 +165,7 @@ pub(super) fn seen(id: &str, room: u64, name: &str) -> SeenRoom {
         name: name.to_owned(),
         face: Face::default(),
         space: false,
+        rule: JoinRule::Invite,
         person: true,
         nick: None,
         role: Some(RoleThere {
@@ -167,7 +176,7 @@ pub(super) fn seen(id: &str, room: u64, name: &str) -> SeenRoom {
     }
 }
 
-pub(super) fn details() -> PersonDetails {
+pub(in crate::workspace) fn details() -> PersonDetails {
     let mut profile = ProfileFields::default();
     profile.name = Some(text("Hana on tour"));
     profile.status = Some(text("Out for tea"));
@@ -215,8 +224,23 @@ pub(super) fn details() -> PersonDetails {
 
 /// A window on room 1 with a message of user 5 selected in it.
 fn in_room(cx: &mut TestAppContext) -> (Entity<Workspace>, Heard, u64, &mut VisualTestContext) {
-    let (workspace, mut heard, panel, cx) = in_room_of(cx, 1);
-    (workspace, heard.remove(0), panel, cx)
+    in_room_with(cx, None)
+}
+
+/// [`in_room`], with the account's question about user 5 as one of the
+/// user's own.
+fn in_room_with(
+    cx: &mut TestAppContext,
+    own: Option<OwnAsked>,
+) -> (Entity<Workspace>, Heard, u64, &mut VisualTestContext) {
+    let heard = Heard::default();
+    let handle = Arc::new(Knowing {
+        acct: AcctId::new_random(),
+        heard: Arc::clone(&heard),
+        own,
+    });
+    let (workspace, panel, cx) = room_shown(cx, vec![handle]);
+    (workspace, heard, panel, cx)
 }
 
 /// An account that records what a person view asks.
@@ -224,16 +248,27 @@ pub(super) fn knowing(heard: &Heard) -> Arc<dyn AccountHandle> {
     Arc::new(Knowing {
         acct: AcctId::new_random(),
         heard: Arc::clone(heard),
+        own: None,
     })
 }
 
-/// The same with `count` accounts, the room being the first one's.
+/// [`in_room`] with `count` accounts, the room being the first one's.
 pub(super) fn in_room_of(
     cx: &mut TestAppContext,
     count: usize,
 ) -> (Entity<Workspace>, Vec<Heard>, u64, &mut VisualTestContext) {
     let heard: Vec<Heard> = (0..count).map(|_| Heard::default()).collect();
-    let (workspace, cx) = workspace_of(cx, heard.iter().map(knowing).collect());
+    let (workspace, panel, cx) = room_shown(cx, heard.iter().map(knowing).collect());
+    (workspace, heard, panel, cx)
+}
+
+/// A window of `accounts` on room 1 of the first, with a message of user 5
+/// selected in it.
+fn room_shown(
+    cx: &mut TestAppContext,
+    accounts: Vec<Arc<dyn AccountHandle>>,
+) -> (Entity<Workspace>, u64, &mut VisualTestContext) {
+    let (workspace, cx) = workspace_of(cx, accounts);
     workspace.update_in(cx, |ws, window, cx| {
         ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
     });
@@ -252,7 +287,7 @@ pub(super) fn in_room_of(
         panel
     });
     settle(cx);
-    (workspace, heard, panel, cx)
+    (workspace, panel, cx)
 }
 
 /// Room 1 holds one message, which `user` sent.
@@ -521,6 +556,39 @@ fn a_new_direct_chat_is_asked_about_first(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     settle(cx);
     assert_eq!(said(&heard)[..2], ["chat 5", "start 5"]);
+    assert_eq!(
+        focused(&workspace, cx).1,
+        PanelKind::Timeline(0, RoomKey(8))
+    );
+}
+
+/// A person who is another account of the user's own is named as that in the
+/// question, and `enter` alone agrees to it (D821).
+#[gpui::test]
+fn an_account_of_the_users_own_is_asked_about(cx: &mut TestAppContext) {
+    let own = OwnAsked::new(
+        AcctId::new_random(),
+        HANA.user,
+        ReachStep::DirectChat,
+        false,
+    );
+    let (workspace, heard, _, cx) = in_room_with(cx, Some(own));
+    cx.simulate_keystrokes("u");
+    settle(cx);
+    tell(&workspace, cx, details());
+    said(&heard);
+    cx.simulate_keystrokes("m");
+    settle(cx);
+    let ModelSnap::Person { chat, .. } = model(&workspace, cx) else {
+        unreachable!("the person view has the keys");
+    };
+    let text = chat.expect("it asks").text;
+    assert!(text.contains("is another of your accounts"), "{text}");
+    assert!(!text.contains("@hana"), "no identifier in it: {text}");
+    assert_eq!(said(&heard), ["chat 5"]);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert_eq!(said(&heard)[..1], ["start 5"]);
     assert_eq!(
         focused(&workspace, cx).1,
         PanelKind::Timeline(0, RoomKey(8))

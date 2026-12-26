@@ -225,23 +225,6 @@ fn the_in_thread_link_opens_an_unloaded_root_in_an_event_panel(cx: &mut TestAppC
         Some(("thread", "shown", vec![50, 51], Some(51))),
         "the root and its context, the divider left out"
     );
-
-    // D709: a message that came in late is marked here too.
-    let times = [50, 51].map(|key| {
-        let mut row = message_row(key, false);
-        row.time = Some(1_766_000_000_000 + key);
-        row
-    });
-    workspace.update(cx, |ws, _| {
-        ws.show_focused_rows(focus, 0, times.to_vec(), Some(RowKey(51)));
-    });
-    super::row_notes::an_hour_late(&workspace, cx, 51, 1_766_000_000_000);
-    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
-    let late = |cx: &mut VisualTestContext, key: u64| {
-        let selector = format!("row-{}-{key}-late", panel.raw());
-        cx.debug_bounds(selector.leak()).is_some()
-    };
-    assert!(late(cx, 51) && !late(cx, 50));
 }
 
 /// Opening a target an event panel shows already focuses that panel and

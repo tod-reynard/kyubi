@@ -321,7 +321,7 @@ impl Workspace {
         if let PanelKind::Timeline(account, room) = self.panel_kind(panel) {
             return Some((panel.raw(), account, room));
         }
-        self.status = Some("Refused: go to a room first".into());
+        self.status = Some("Refused: the focused panel is no timeline".into());
         cx.notify();
         None
     }

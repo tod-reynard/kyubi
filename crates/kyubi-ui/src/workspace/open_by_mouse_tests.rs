@@ -416,9 +416,6 @@ fn a_window_without_an_account_offers_to_add_one(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.run_until_parked();
-    let words = cx.update(|_, cx| workspace.read(cx).start_words(&["No room open"]));
-    assert_eq!(words.0, Some("Welcome to Kyubi"));
-    assert!(words.1.starts_with("Add a Matrix account"));
     let steps = cx.update(|_, cx| workspace.read(cx).start_steps());
     assert_eq!(steps.first(), Some(&StartStep::AddAccount));
     assert!(!steps.contains(&StartStep::FindRoom));

@@ -53,9 +53,9 @@ use std::time::Instant;
 
 use gpui::{
     AnyElement, App, Bounds, Context, DispatchPhase, FontStyle, FontWeight, HighlightStyle, Hsla,
-    IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Pixels, Rems, Rgba,
-    Role, SharedString, StrikethroughStyle, StyledText, TextLayout, UnderlineStyle, Window, canvas,
-    div, fill, point, prelude::*, px,
+    InteractiveText, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Pixels,
+    Rems, Rgba, Role, SharedString, StrikethroughStyle, StyledText, TextLayout, UnderlineStyle,
+    Window, canvas, div, fill, point, prelude::*, px,
 };
 use kyubi_core::copied::copied_pieces;
 use kyubi_core::egress::{LinkAction, link_action_for};
@@ -80,7 +80,7 @@ use super::emoji_large::{self, Large};
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
-use super::link_opener::{LINK_DONE, LinkAsk, facts};
+use super::link_opener::{Agreed, LINK_DONE, LinkAsk, facts};
 use super::navigator_view::tip;
 use super::page_turns::AskedBy;
 use super::previews::Shown;
@@ -1569,56 +1569,6 @@ fn user_of(href: &str) -> Option<String> {
     }
 }
 
-/// The tooltip of a stretch of text.
-pub(super) type TipOf = Box<dyn Fn(&mut Window, &mut App) -> gpui::AnyView>;
-
-/// An invisible element that puts each of `tips` over its stretch of a drawn
-/// `text`, on every line the stretch is on. A tooltip of the text's own
-/// (`InteractiveText::tooltip`) stays as the pointer moves on along the
-/// line, and then names something else than what is under it (B711). It
-/// comes after the text, whose `layout` is placed by then. `name` tells it
-/// from those of other texts.
-pub(super) fn tips_over(
-    name: String,
-    layout: TextLayout,
-    text: SharedString,
-    tips: Vec<(Range<usize>, TipOf)>,
-) -> impl IntoElement + use<> {
-    canvas(
-        move |_, window, cx| {
-            let mut spots: Vec<AnyElement> = Vec::new();
-            for (n, (range, tip)) in tips.into_iter().enumerate() {
-                let tip = Rc::new(tip);
-                for (line, place) in pill_pieces(&layout, &text, &range).into_iter().enumerate() {
-                    let id = format!("{name}-{n}-{line}");
-                    let tip = Rc::clone(&tip);
-                    let mut spot = div()
-                        .id(SharedString::from(id.clone()))
-                        .debug_selector(|| id)
-                        .w(place.size.width)
-                        .h(place.size.height)
-                        .tooltip(move |window, cx| tip(window, cx))
-                        .into_any_element();
-                    let space = gpui::size(
-                        gpui::AvailableSpace::Definite(place.size.width),
-                        gpui::AvailableSpace::Definite(place.size.height),
-                    );
-                    spot.prepaint_as_root(place.origin, space, window, cx);
-                    spots.push(spot);
-                }
-            }
-            spots
-        },
-        |_, spots, window, cx| {
-            for mut spot in spots {
-                spot.paint(window, cx);
-            }
-        },
-    )
-    .absolute()
-    .inset_0()
-}
-
 /// Where the pill of the stretch `range` of `text` is drawn, once its
 /// `layout` is placed: one piece for each line it is on.
 pub(super) fn pill_pieces(
@@ -1687,8 +1637,6 @@ struct Spot<'a> {
     revealed: bool,
     picked: &'a Picked,
     presses: &'a Presses,
-    /// The account it is seen through, where that is known.
-    account: Option<usize>,
     /// How an action's sender is drawn (D266).
     actor: HighlightStyle,
     /// What is shown for the custom emoji of an address (D510).
@@ -2261,7 +2209,6 @@ impl Workspace {
             let whole = text.clone();
             let said: Said = Rc::new(move |r| whole.get(r.clone()).unwrap_or_default().to_owned());
             let over = selectable(0, text, &styled, said);
-            self.body_ends((p, row.key), Some(styled.layout().clone()));
             div()
                 .debug_selector(|| format!("text-{p}-{}-0", row.key.0))
                 .relative()
@@ -2316,8 +2263,6 @@ impl Workspace {
         // The cells of the table being drawn, which goes into the column once
         // a block outside it follows.
         let mut cells: Vec<(TableCell, AnyElement)> = Vec::new();
-        // The last block's text, where it is one of words.
-        let mut end: Option<TextLayout> = None;
         for (at, block) in rich.drawn(revealed).iter().enumerate() {
             if !block.fold.inside.iter().all(|d| open(*d)) {
                 continue;
@@ -2330,7 +2275,6 @@ impl Workspace {
             // A cell's text is indented within its cell.
             let left = steps(block.indent - block.cell.map_or(0, |c| c.indent.min(block.indent)));
             if block.kind == BlockKind::Rule {
-                end = None;
                 let rule = div().my_1().ml(left).h(px(1.)).bg(t.divider);
                 match block.cell {
                     Some(cell) => cells.push((cell, rule.into_any_element())),
@@ -2348,14 +2292,10 @@ impl Workspace {
                 revealed,
                 picked: &self.picked,
                 presses: &presses,
-                account: Some(account),
                 actor,
                 emoji: &emoji,
             };
-            let (line, layout) = self.draw_block(&rich, block, &spot);
-            let words = block.kind != BlockKind::Code && block.cell.is_none();
-            end = words.then_some(layout);
-            let line = line.ml(left);
+            let line = self.draw_block(&rich, block, &spot).ml(left);
             let line = match block.fold.summary {
                 Some(d) => self.summary_line(line, view, (p, key, d), open(d)),
                 None => line.into_any_element(),
@@ -2368,7 +2308,6 @@ impl Workspace {
         if !cells.is_empty() {
             column = column.child(draw_table(cells, t));
         }
-        self.body_ends((p, key), end.filter(|_| !rich.shortened));
         if rich.shortened && view != "timeline" {
             // The source panel opens from a timeline panel's row only.
             column = column.child(
@@ -2414,39 +2353,9 @@ impl Workspace {
         column.into_any_element()
     }
 
-    /// The seed of the colour of whom or what a Matrix link names, as
-    /// `account` knows them: a person's, or a room's, also for a link to one
-    /// of its messages (D707). An address says which room it is only where
-    /// exactly one room of the account has it as its main one; the address
-    /// itself gives the colour otherwise.
-    pub(super) fn link_seed(&self, account: Option<usize>, href: &str) -> Option<u64> {
-        let uri = MatrixUri::parse_link(href)?;
-        let id = std::str::from_utf8(uri.id()).ok()?;
-        let known = match uri.kind() {
-            UriKind::User | UriKind::RoomId => None,
-            UriKind::RoomAlias => account.and_then(|account| {
-                let model = self.accounts.get(account)?;
-                let mut seeds = model
-                    .rooms
-                    .iter()
-                    .chain(model.tab_rooms.iter())
-                    .filter(|entry| entry.address == id)
-                    .map(|entry| entry.face.seed);
-                let first = seeds.next()?;
-                seeds.all(|seed| seed == first).then_some(first)
-            }),
-        };
-        Some(known.unwrap_or_else(|| kyubi_matrix::account::avatars::seed(id)))
-    }
-
     /// A block of `rich` that is no rule, drawn at `spot`, with its links and
     /// spoilers as `spot` says and its text selectable (D207).
-    fn draw_block(
-        &self,
-        rich: &Arc<Prepared>,
-        block: &Block,
-        spot: &Spot<'_>,
-    ) -> (gpui::Div, TextLayout) {
+    fn draw_block(&self, rich: &Arc<Prepared>, block: &Block, spot: &Spot<'_>) -> gpui::Div {
         let t = &self.tokens;
         let (at, name) = (spot.place.2, spot.name);
         let (revealed, actor) = (spot.revealed, spot.actor);
@@ -2468,12 +2377,14 @@ impl Workspace {
         let changed = (!gone.is_empty()).then(|| Rc::new(block.with_names(&gone)));
         let block = changed.as_deref().unwrap_or(block);
         let masked = |r: &Range<usize>| !revealed && block.meets_spoiler(r);
-        // A pill and its text take the colour of the person or the room its
-        // link names where the switch is on (D116, D707).
+        // An @-mention's pill and text take the colour of the person its
+        // link names where the switch is on (D116); other pills keep the
+        // accent.
         let mentioned = |r: &Range<usize>| -> Option<Hsla> {
             let over = |l: &Range<usize>| l.start < r.end && r.start < l.end;
             let (_, place) = block.links.iter().find(|(l, _)| over(l))?;
-            let seed = self.link_seed(spot.account, rich.links.get(*place)?)?;
+            let user = user_of(rich.links.get(*place)?)?;
+            let seed = kyubi_matrix::account::avatars::seed(&user);
             self.identity(Element::TimelineMentions, seed)
         };
         let named = block.actor.iter().map(|r| (r.clone(), actor));
@@ -2542,17 +2453,14 @@ impl Workspace {
             .inset_0()
         });
         // What each link names, but for those a spoiler still hides.
-        let named: Vec<(Range<usize>, TipOf)> = block
+        let named: Vec<(Range<usize>, SharedString)> = block
             .links
             .iter()
             .filter(|(r, _)| !masked(r))
             .filter_map(|(r, place)| {
                 let href = rich.links.get(*place)?;
-                let tip: TipOf = match user_of(href) {
-                    Some(user) => Box::new(self.id_tip(user.clone(), &[user.as_str()])),
-                    None => Box::new(tip(href.clone())),
-                };
-                Some((r.clone(), tip))
+                let said = user_of(href).unwrap_or_else(|| href.clone());
+                Some((r.clone(), said.into()))
             })
             .collect();
         // The emoji outside those, which show themselves large (D514).
@@ -2596,11 +2504,12 @@ impl Workspace {
             spot.picked,
         );
         let layout_of_clicks = styled.layout().clone();
-        let laid_out = styled.layout().clone();
-        let names = (!named.is_empty()).then(|| {
-            let name = format!("link-{name}-{at}");
-            tips_over(name, styled.layout().clone(), text.clone(), named)
-        });
+        let drawn = InteractiveText::new(SharedString::from(format!("rich-{name}-{at}")), styled)
+            .tooltip(move |ix, window, cx| {
+                let (_, said) = named.iter().find(|(r, _)| r.contains(&ix))?;
+                Some(tip(said.clone())(window, cx))
+            })
+            .into_any_element();
         let id = SharedString::from(format!("press-{name}-{at}"));
         let clicks = text_clicks(id, layout_of_clicks, ranges, move |ix, window, cx| {
             // The end of a drag that selected text presses nothing.
@@ -2622,14 +2531,13 @@ impl Workspace {
             // A summary is pressed as well as selected.
             .when(block.fold.summary.is_none(), Styled::cursor_text)
             .children(under)
-            .child(styled)
+            .child(drawn)
             .children(pictures)
             .child(over)
             .child(clicks)
             .child(pressed)
-            .children(names)
             .children(tips);
-        let line = match block.kind {
+        match block.kind {
             BlockKind::Heading(_) => line.font_weight(FontWeight::BOLD),
             BlockKind::Quote => line
                 .pl(scaled(9.))
@@ -2647,8 +2555,7 @@ impl Workspace {
                 .text_size(scaled(11.5)),
             BlockKind::Small => line.text_xs().text_color(t.text_muted),
             BlockKind::Text | BlockKind::Rule => line,
-        };
-        (line, laid_out)
+        }
     }
 
     /// The tooltips of the `emoji` of the drawn `text`, to be put over its
@@ -3003,7 +2910,7 @@ impl Workspace {
             None => self.layout.focused_panel(),
         };
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
-            return Err("Refused: go to a room first");
+            return Err("Refused: the focused panel is no timeline");
         };
         Ok((panel.raw(), account, room))
     }
@@ -3014,7 +2921,7 @@ impl Workspace {
             Some(row) => Some(RowKey(row)),
             None => self.timeline_ui.get(&panel).and_then(|ui| ui.selected),
         }
-        .ok_or("Refused: select a message first")
+        .ok_or("Refused: no message selected")
     }
 
     /// What the rich text of the message `found` names is made from, if it
@@ -3047,7 +2954,7 @@ impl Workspace {
             LinkAction::OpenInApp => {
                 let row = self.message_row(action.panel, action.row).ok();
                 let from = (panel, row.map(|found| found.row));
-                self.send_link_from(from, account, href, false, window, cx);
+                self.send_link_from(from, account, href, Agreed::No, window, cx);
             }
             LinkAction::Confirm { bypasses_proxy } => self.ask_link(
                 panel,
@@ -3100,25 +3007,25 @@ impl Workspace {
         panel: u64,
         account: usize,
         href: String,
-        confirmed: bool,
+        agreed: Agreed,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        self.send_link_from((panel, None), account, href, confirmed, window, cx);
+        self.send_link_from((panel, None), account, href, agreed, window, cx);
     }
 
     /// Asks `account`'s actor what the Matrix link `href` names, from
     /// panel `panel` and the message `row` that holds it, if one does, and
     /// carries out the core's answer: opens the room and goes to the event
-    /// the link names, or asks the user before a join or a chat. With
-    /// `confirmed`, the user agreed to the join or the chat this link asked
-    /// about (LA-9).
+    /// the link names, or asks the user before a join or a chat. `agreed`
+    /// says whether the user agreed to the join or the chat this link asked
+    /// about (LA-9, D821).
     fn send_link_from(
         &mut self,
         (panel, row): (u64, Option<RowKey>),
         account: usize,
         href: String,
-        confirmed: bool,
+        agreed: Agreed,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -3128,8 +3035,12 @@ impl Workspace {
         let (done, answer) = link_reply();
         let command = LinkCommand::Open {
             href: href.clone(),
-            confirmed,
+            confirmed: agreed != Agreed::No,
             reason: None,
+            own: match agreed {
+                Agreed::No => None,
+                Agreed::To(own) => own,
+            },
             done,
         };
         if model.handle.command(Command::Links(command)).is_err() {
@@ -3148,7 +3059,7 @@ impl Workspace {
                     // The user went elsewhere while the answer was under way.
                     // What they agreed to is done all the same.
                     Ok(Ok(LinkTarget::Room { .. })) if !there => {
-                        if confirmed {
+                        if agreed != Agreed::No {
                             this.status = Some(LINK_DONE.into());
                         }
                     }
@@ -3179,10 +3090,12 @@ impl Workspace {
                     }
                     // The panel's question is answered for the panel's
                     // account, which has to be the one asked here.
-                    Ok(Ok(LinkTarget::AskJoin | LinkTarget::AskChat))
+                    Ok(Ok(LinkTarget::AskJoin | LinkTarget::AskChat { .. }))
                         if asked.is_some_and(|asked| !this.still_shows(asked.at, cx)) => {}
                     Ok(Ok(LinkTarget::AskJoin)) => this.ask_link(panel, LinkAsk::Join { href }, cx),
-                    Ok(Ok(LinkTarget::AskChat)) => this.ask_link(panel, LinkAsk::Chat { href }, cx),
+                    Ok(Ok(LinkTarget::AskChat { own })) => {
+                        this.ask_link(panel, LinkAsk::Chat { href, own }, cx);
+                    }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => {
                         this.status = Some("Refused: the account is not connected".into());

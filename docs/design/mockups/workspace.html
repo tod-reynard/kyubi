@@ -2880,67 +2880,6 @@ html[data-style="iron98"] #right-dock {
 .seg-tri button.sel-ask { background: var(--warning-wash); color: var(--warning); }
 .seg-tri button.sel-deny { background: var(--danger-wash); color: var(--danger); }
 
-/* ==========================================================================
-   BOT COMMANDS, BUTTONS & MARKS (docs/plans/bots.md)
-   ========================================================================== */
-.bot-tag {
-  flex: none;
-  align-self: center;
-  padding: 0 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-badge);
-  font-size: 10px;
-  line-height: 14px;
-  color: var(--text-muted);
-}
-.bot-stated { margin-left: 6px; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
-.bot-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.bot-buttons .btn[disabled] { color: var(--text-disabled); cursor: default; }
-.bot-buttons .btn.danger { color: var(--danger); border-color: var(--danger); }
-.bot-menu {
-  margin-bottom: 6px;
-  padding: 4px;
-  background: var(--overlay);
-  border: 1px solid var(--border);
-  border-radius: var(--r-overlay);
-  box-shadow: var(--shadow-overlay);
-  font-size: 12px;
-}
-.bot-menu-head { display: flex; align-items: center; gap: 6px; padding: 5px 8px 3px; font-size: 11px; color: var(--text-muted); }
-.bot-menu-row { display: flex; align-items: baseline; gap: 10px; padding: 4px 8px; border-radius: var(--r-control); }
-.bot-menu-row.selected { background: var(--hover); box-shadow: inset 2px 0 0 var(--accent); }
-.bot-menu-row .mono { flex: none; color: var(--text); }
-.bot-menu-row .bot-args { flex: none; color: var(--text-muted); }
-.bot-menu-row .bot-help { margin-left: auto; color: var(--text-muted); text-align: right; }
-.bot-form {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  z-index: 20;
-  width: 430px;
-  max-width: calc(100% - 32px);
-  transform: translate(-50%, -50%);
-  padding: 14px 16px;
-  background: var(--overlay);
-  border: 1px solid var(--border);
-  border-radius: var(--r-overlay);
-  box-shadow: var(--shadow-overlay);
-}
-.bot-form h2 { margin: 0 0 10px; font-size: 14px; font-weight: 650; }
-.bot-form label { display: grid; grid-template-columns: 120px 1fr; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 12.5px; }
-.bot-form input, .bot-form select {
-  height: 28px;
-  padding: 0 8px;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--r-input);
-  font: inherit;
-}
-.bot-form p { margin: 10px 0; font-size: 11.5px; color: var(--text-muted); }
-.bot-form-acts { display: flex; justify-content: flex-end; gap: 8px; }
-.bot-typing { padding: 2px 16px 4px; font-size: 11.5px; color: var(--text-muted); }
-
 .slash-cmd-hint {
   display: flex;
   align-items: center;
@@ -3762,6 +3701,17 @@ input[type="range"] {
   background: transparent;
   color: var(--text-muted);
 }
+.search-field { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; margin-bottom: 8px; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--r-control); font-size: 12.5px; }
+.search-reach { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; font-size: 11.6px; color: var(--text-muted); }
+.search-hit { display: flex; gap: 9px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--r-control); background: none; color: var(--text); text-align: left; }
+.search-hit:hover { background: var(--hover); }
+.search-hit.sel { background: var(--selection); }
+.search-hit-head { display: flex; align-items: center; gap: 7px; font-size: 11.4px; color: var(--text-muted); }
+.search-hit-text { display: block; margin-top: 1px; font-size: 12.6px; }
+.search-hit mark { background: none; color: var(--accent); font-weight: 650; }
+.search-ask h3 { margin: 6px 0 4px; font-size: 14px; }
+.search-ask p { margin: 0 0 8px; font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.search-set { display: flex; align-items: flex-start; gap: 14px; padding: 9px 0; border-top: 1px solid var(--divider); font-size: 12px; }
 .tr-model-tbl { width: 100%; border-collapse: collapse; font-size: 11px; }
 .tr-model-tbl th, .tr-model-tbl td { padding: 4.5px 6px; border-bottom: 1px solid var(--divider); text-align: left; }
 .tr-model-tbl th { font-size: 10.2px; color: var(--text-muted); font-weight: 600; }
@@ -4670,20 +4620,18 @@ const SCENES = [
   { id: 'threads', label: 'Threads' },
   { id: 'redact', label: 'Image Redact' },
   { id: 'tasks', label: 'Tasks' },
+  { id: 'search', label: 'Search' },
   { id: 'privacy', label: 'Privacy' },
   { id: 'vpn', label: 'VPN Pools' },
   { id: 'theming', label: 'Theming' },
   { id: 'i18n', label: 'i18n / l10n' },
   { id: 'translate', label: 'Translate' },
-  { id: 'bots', label: 'Bots' },
   { id: 'ai', label: 'AI Agent' },
   { id: 'plugins', label: 'Plugins (maybe)' },
 ];
 
 const state = {
   scene: 'single',
-  botView: 'menu',
-  botRan: '',
   hcPanelOpen: false,
   hc: hcProposed(),
   hcPalette: 'max',
@@ -4757,6 +4705,12 @@ const state = {
   taskBatchExpanded: true,
   taskCountdown: 14,
   taskPaused: { t1: false, t2: false },
+
+  // Search over all past messages (docs/plans/message-search-index.md)
+  searchView: 'panel', // panel | ask | setup
+  searchScope: 'all', // room | account | all
+  searchDepth: 'everything',
+  searchMeaning: true,
 
   // Privacy dashboard
   privAcct: 'all',
@@ -5071,6 +5025,17 @@ function applyScenePreset(scene, opts = {}) {
     state.focusedGroup = 'g1';
     state.targetGroup = 'g1';
     state.tasksOpen = true;
+  } else if (scene === 'search') {
+    state.perspective = 2;
+    state.browsedAccts = ['wrk'];
+    state.browsedSpaces = ['wrk:core'];
+    state.layout = makeGroup('g1', [{ key: 'wrk:rust-verus', preview: false }], { membersOpen: false });
+    state.focusedGroup = 'search';
+    state.targetGroup = 'g1';
+    state.aiDockOpen = false;
+    const view = new URLSearchParams(location.search).get('search');
+    state.searchView = ['ask', 'setup'].includes(view) ? view : 'panel';
+    state.tasksOpen = state.searchView === 'panel';
   } else if (scene === 'redact') {
     state.browsedAccts = ['wrk'];
     state.browsedSpaces = ['wrk:core'];
@@ -5100,15 +5065,6 @@ function applyScenePreset(scene, opts = {}) {
     state.trRoomPopOpen = false;
     state.trCtxMenuOpen = opts.trmenu !== '0';
     state.trSlashMode = opts.slash === '1';
-  } else if (scene === 'bots') {
-    state.browsedAccts = ['wrk'];
-    state.browsedSpaces = ['wrk:core'];
-    state.layout = makeGroup('g1', [{ key: 'wrk:ci-gate', preview: false }], { membersOpen: false });
-    state.focusedGroup = 'g1';
-    state.targetGroup = 'g1';
-    state.aiDockOpen = false;
-    state.botView = BOT_VIEWS.includes(opts.bots) ? opts.bots : 'menu';
-    state.botRan = '';
   } else {
     state.aiDockOpen = false;
   }
@@ -5138,8 +5094,7 @@ function hydrateFromQuery() {
   const tr = q.get('tr') || '';
   const trmenu = q.get('trmenu');
   const slash = q.get('slash') || '';
-  const bots = q.get('bots') || '';
-  applyScenePreset(SCENES.some(s => s.id === scene) ? scene : 'single', { rail, multi, layout, ai, place, tr, trmenu, slash, bots });
+  applyScenePreset(SCENES.some(s => s.id === scene) ? scene : 'single', { rail, multi, layout, ai, place, tr, trmenu, slash });
 
   const trEngine = q.get('engine');
   if (['bergamot', 'hy-mt3-1.8b', 'tee-tinfoil', 'nanogpt-zdr'].includes(trEngine)) state.trEngine = trEngine;
@@ -5179,7 +5134,7 @@ const T = () => LOCALES[state.locale] || LOCALES.en;
 function visibleLivePresence() {
   const visAccts = new Set(), bgAccts = new Set();
   const visSpaces = new Set(), bgSpaces = new Set();
-  if (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'redact') {
+  if (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'search' || state.scene === 'redact') {
     allGroups().forEach(g => {
       g.tabs.forEach((tab, idx) => {
         const rm = ROOMS[tab.key];
@@ -5919,7 +5874,159 @@ function renderSplitWorkspace() {
     return;
   }
 
+  if (state.scene === 'search') {
+    stage.className = 'is-split';
+    stage.innerHTML = `<div class="split-node axis-row" style="flex:1 1 0;">
+      <div style="flex:0.82 1 0;min-width:0;display:flex;">${renderNode(state.layout, 'root', 1)}</div>
+      <div class="split-resizer"></div>
+      <section class="tab-group focused" style="flex:1 1 0;--panel-c:var(--link);" aria-label="Search">
+        ${renderSearchPanelInner()}
+      </section>
+    </div>`;
+    return;
+  }
+
   stage.innerHTML = renderNode(state.layout, 'root', 1) + splitControlsHtml;
+}
+
+/* ==========================================================================
+   SCENE: SEARCH OVER ALL PAST MESSAGES (D890, docs/plans/message-search-index.md)
+   ========================================================================== */
+const SEARCH_HITS = [
+  { who: 'Mara', mxid: '@mara:work.example', when: '2026-06-14 18:20', accts: ['wrk', 'prv'], room: 'Allotment', text: 'The <mark>garden</mark> <mark>plan</mark> is ready, I put the beans next to the shed', sel: true },
+  { who: 'Sora', mxid: '@sora:onion.example', when: '2026-06-02 09:41', accts: ['tor'], room: 'Field Notes', text: 'can you send me the <mark>plan</mark> for the <mark>garden</mark> again?' },
+  { who: 'Ren', mxid: '@ren:work.example', when: '2026-04-27 21:05', accts: ['wrk'], room: 'Weekend projects', text: 'we agreed on the second <mark>garden</mark> <mark>plan</mark>, the one with the pond' },
+  { who: 'Tomas', mxid: '@tomas:work.example', when: '2025-09-08 12:30', accts: ['prv'], room: 'Allotment', text: '<mark>Garden</mark> <mark>plan</mark>.pdf', file: true },
+];
+const SEARCH_SIMILAR = [
+  { who: 'Mara', mxid: '@mara:work.example', when: '2026-05-19 20:12', accts: ['wrk', 'prv'], room: 'Allotment', text: 'I drew where every bed goes, tomatoes along the south wall' },
+];
+const SEARCH_DEPTHS = [
+  ['everything', 'Everything', 'Suggested. Takes hours for a large account, and carries on by itself.'],
+  ['5y', '5 years', ''],
+  ['1y', '1 year', ''],
+  ['90d', '90 days', ''],
+  ['arrives', 'Only what arrives', 'Asks the servers for nothing more than Kyubi loads anyway.'],
+];
+
+function searchHitHtml(h) {
+  const uc = userColorFor(h.mxid);
+  return `
+    <button class="search-hit ${h.sel ? 'sel' : ''}">
+      <span class="md-av" style="background:${uc.color};color:${uc.ink};">${esc(h.who[0])}</span>
+      <span style="min-width:0;flex:1;">
+        <span class="search-hit-head">
+          <strong style="color:${uc.color};">${esc(h.who)}</strong>
+          <span class="mono">${h.when}</span>
+          <span style="display:inline-flex;gap:3px;">${h.accts.map(a => acctAvatar(acctById(a), 15)).join('')}</span>
+          <span class="truncate">${esc(h.room)}</span>
+        </span>
+        <span class="search-hit-text">${h.file ? `<span style="color:var(--text-muted);">${IC.clip}</span> ` : ''}${h.text}</span>
+      </span>
+    </button>
+  `;
+}
+
+function renderSearchPanelInner() {
+  const ask = state.searchView === 'ask';
+  const scopes = [['room', 'This room'], ['account', 'This account'], ['all', 'All accounts']];
+  return `
+    <div class="panel-header">
+      <div class="ph-title-wrap">
+        <span style="color:var(--link);display:inline-flex;">${IC.search}</span>
+        <span class="ph-title">Search</span>
+      </div>
+      <div class="chip-tabs" role="tablist" aria-label="Where to search">
+        ${scopes.map(([k, l]) => `<button class="chip-tab ${state.searchScope === k ? 'active' : ''}" data-act="search-scope" data-search-scope="${k}">${l}</button>`).join('')}
+      </div>
+      <button class="btn btn-sm" data-act="search-open-setup">Settings</button>
+    </div>
+    <div class="view-scroll" style="padding:10px 14px 12px;">
+      <div class="search-field">${IC.search}<span>${ask ? '<span style="color:var(--text-muted);">Words, from:, in:, account:, has:, before:, after:</span>' : 'garden plan after:2025-08'}</span></div>
+      ${ask ? `
+        <div class="search-ask" role="group" aria-label="How far back should Kyubi fetch messages?">
+          <h3>How far back should Kyubi fetch messages?</h3>
+          <p>Kyubi can only search messages that are on this computer. It can fetch older ones from the servers of this profile's accounts in the background and keep them encrypted here. The servers see that their history is fetched, but never what you search for.</p>
+          ${SEARCH_DEPTHS.map(([k, l, d]) => `
+            <div class="provider-card ${state.searchDepth === k ? 'active' : ''}" data-act="search-depth" data-search-depth="${k}">
+              <span class="provider-radio"></span>
+              <div style="flex:1;min-width:0;"><strong style="font-size:12px;">${l}</strong>${d ? `<div style="font-size:11px;color:var(--text-muted);margin-top:1px;">${d}</div>` : ''}</div>
+            </div>`).join('')}
+          <div style="display:flex;align-items:center;gap:8px;margin-top:10px;">
+            <button class="btn btn-primary" data-act="search-ask-done">${state.searchDepth === 'arrives' ? 'Search what is here' : 'Start fetching'}</button>
+            <span style="font-size:11px;color:var(--text-muted);">You can change this for each account and room in the settings.</span>
+          </div>
+        </div>
+      ` : `
+        <div class="search-reach">
+          <span>4 found in 412,380 messages. Everything is here back to March 2025.</span>
+          <button class="btn btn-sm" data-act="search-show-tasks" title="Show the fetching in the background tasks">${IC.tasks} Fetching older messages: 41 of 75 rooms done</button>
+        </div>
+        <div class="search-reach" style="margin-bottom:6px;"><span>214 messages have no key yet. 3 rooms are not searched.</span></div>
+        ${SEARCH_HITS.map(searchHitHtml).join('')}
+        ${state.searchMeaning ? `
+          <div class="sec-head" style="margin:10px 0 4px;"><h3>Similar in meaning</h3><span>found on this computer</span></div>
+          ${SEARCH_SIMILAR.map(searchHitHtml).join('')}
+        ` : ''}
+      `}
+    </div>
+  `;
+}
+
+function renderSearchSetupScene() {
+  const stage = document.getElementById('centre-stage');
+  stage.className = 'is-split';
+  const pick = (opts, cur) => `<select class="pb-select" style="height:26px;font-size:11.5px;min-width:150px;">${opts.map(o => `<option ${o === cur ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
+  const depths = ['Everything', '5 years', '1 year', '90 days', 'Only what arrives', 'Off'];
+  const row = (title, text, key, control) => `
+    <div class="search-set">
+      <div style="min-width:0;flex:1;">
+        <strong>${title}</strong>
+        <div style="color:var(--text-muted);margin-top:1px;">${text}</div>
+        ${key ? `<div class="mono" style="font-size:10.4px;color:var(--text-muted);margin-top:2px;">${key}</div>` : ''}
+      </div>
+      <div style="flex-shrink:0;display:inline-flex;gap:6px;align-items:center;">${control}</div>
+    </div>`;
+  const rooms = [
+    ['wrk', 'Rust & Verus', 'As the account', 'Never', '18.2 MB', 'Complete'],
+    ['wrk', 'CI Gate', 'Only what arrives', '90 days', '0.4 MB', 'Since 2026-08-02'],
+    ['wrk', 'Mirror feed', 'Off', '', '0 MB', 'Not searched'],
+    ['tor', 'Field Notes', '1 year', 'Never', '2.1 MB', 'Back to 2026-03'],
+    ['prv', 'Allotment', 'As the account', 'Never', '9.6 MB', 'Complete'],
+  ];
+  stage.innerHTML = `
+    <section class="tab-group focused" style="--panel-c:var(--link);flex:1;">
+      <div class="panel-header">
+        <div class="ph-title-wrap"><span class="ph-title">Search</span><span class="ph-sub">Settings of the profile daily</span></div>
+        <button class="btn btn-sm" data-act="search-open-panel">Back to the search</button>
+      </div>
+      <div class="view-scroll" style="padding:10px 14px 12px;">
+        <p style="font-size:12px;color:var(--text-muted);margin:0 0 6px;">Old messages are fetched from your homeservers, encrypted on this computer, and searched here. What you type never leaves it.</p>
+        ${row('How far back to fetch', 'Off keeps nothing of a room. "Only what arrives" asks the servers for nothing more.', 'search.history · profile, account or room', pick(depths, 'Everything'))}
+        ${row('Delete from the search after', 'Counts from when a message was sent. The message stays in the room.', 'search.delete_after · profile, account or room', pick(['Never', '90 days', '1 year', '5 years'], 'Never'))}
+        ${row('Space on disk', 'For all accounts of this profile. When it is full, the oldest messages leave first.', 'search.max_disk · profile', pick(['256 MB', '512 MB', '1 GB', '5 GB', 'No limit'], '1 GB'))}
+        ${row('Find messages by meaning', 'Downloads a language model of about 120 MB once and runs it on this computer.', 'search.meaning · profile, account or room', `<button class="toggle ${state.searchMeaning ? 'on' : ''}" data-act="search-toggle-meaning" aria-label="Find messages by meaning"></button>`)}
+        ${row('Used now', '<div class="pbar" style="margin:5px 0 4px;max-width:330px;"><div class="pbar-fill" style="width:9%;"></div></div>86 MB of 1 GB, 412,380 messages in 75 rooms', '', '<button class="btn btn-sm">Delete…</button>')}
+      </div>
+    </section>
+    <section class="tab-group" style="--panel-c:var(--link);flex:1;">
+      <div class="panel-header"><div class="ph-title-wrap"><span class="ph-title">Rooms</span><span class="ph-sub">5 of 75, those with a setting of their own or the most space</span></div></div>
+      <div class="view-scroll" style="padding:10px 14px 12px;">
+        <table class="tr-model-tbl">
+          <thead><tr><th>Room</th><th>Fetch</th><th>Delete after</th><th>Space</th><th>Reaches</th></tr></thead>
+          <tbody>${rooms.map(([a, n, f, d, sz, r]) => `
+            <tr>
+              <td><span style="display:inline-flex;gap:6px;align-items:center;">${acctAvatar(acctById(a), 15)}<strong>${esc(n)}</strong></span></td>
+              <td>${pick(['As the account', ...depths], f)}</td>
+              <td>${d || '–'}</td>
+              <td class="mono">${sz}</td>
+              <td>${r}</td>
+            </tr>`).join('')}</tbody>
+        </table>
+        <p style="font-size:11.5px;color:var(--text-muted);margin:10px 0 0;">A room set to Off is not searched, and what was kept of it for the search is deleted.</p>
+      </div>
+    </section>
+  `;
 }
 
 /* ==========================================================================
@@ -6016,7 +6123,30 @@ function renderBottomTasks() {
       caps: { pause: false, cancel: false, retry: false },
     },
   ];
-  const tasks = state.scene === 'ai' ? [...aiTasks, ...baseTasks] : [...baseTasks.slice(0, 4), ...aiTasks, ...baseTasks.slice(4)];
+  const searchTasks = [
+    {
+      id: 't_s1', group: 'active', acct: 'wrk', title: 'Fetching old messages for search',
+      sub: '61 rooms · one request at a time',
+      kind: 'items', pct: 62, right: state.taskPaused.t_s1 ? 'Paused · 38 / 61 rooms' : '38 / 61 rooms',
+      state: state.taskPaused.t_s1 ? 'paused' : 'running',
+      caps: { pause: true, cancel: true, retry: false },
+      expandable: true,
+      children: [
+        { name: 'Rust & Verus', st: 'Complete', cls: 'st-ok' },
+        { name: 'GPUI Dev', st: 'Back to 2025-03', cls: 'st-info' },
+        { name: 'CI Gate', st: 'Back to 2026-08', cls: 'st-info' },
+        { name: 'Old Triage 2024', st: 'The server refused this room', cls: 'st-err' },
+      ],
+    },
+    {
+      id: 't_s2', group: 'active', acct: 'tor', title: 'Fetching old messages for search',
+      sub: '14 rooms · over Tor · waiting because the server asked for it',
+      kind: 'items', pct: 21, right: state.taskPaused.t_s2 ? 'Paused · 3 / 14 rooms' : '3 / 14 rooms',
+      state: state.taskPaused.t_s2 ? 'paused' : 'running',
+      caps: { pause: true, cancel: true, retry: false },
+    },
+  ];
+  const tasks = state.scene === 'search' ? [...searchTasks, baseTasks[0], ...baseTasks.slice(5)] : state.scene === 'ai' ? [...aiTasks, ...baseTasks] : [...baseTasks.slice(0, 4), ...aiTasks, ...baseTasks.slice(4)];
 
   const rows = tasks.filter(x =>
     (state.taskFilter === 'all' || x.group === state.taskFilter) &&
@@ -8381,137 +8511,6 @@ function renderTranslateSetupScene() {
 }
 
 /* ==========================================================================
-   SCENE: BOT COMMANDS, BUTTONS & MARKS (docs/plans/bots.md; MSC4391, MSC4604)
-   ========================================================================== */
-const BOT_VIEWS = ['menu', 'buttons', 'form'];
-
-/* What typing "/ba" lists: Kyubi's own command keeps the bare name, and a
-   bot's of the same name is written with the bot behind it. */
-const BOT_MENU = [
-  { by: 'Kyubi', rows: [
-    { name: '/ban', args: '<person>... [<reason>]', help: 'Ban people from this room', selected: true },
-  ] },
-  { by: 'Gatekeeper', bot: true, rows: [
-    { name: '/ban@gatekeeper', args: '<person> <list>', help: 'Add a person to a ban list' },
-    { name: '/ban-lists', args: '[--verbose]', help: 'Show the ban lists of this room' },
-  ] },
-  { by: 'Buildkeeper', bot: true, rows: [
-    { name: '/bake', args: '<target> [--clean]', help: 'Build a target now' },
-  ] },
-];
-
-function botMenuHtml() {
-  return `
-    <div class="bot-menu" role="listbox" aria-label="Commands">
-      ${BOT_MENU.map(group => `
-        <div class="bot-menu-head"><span>${esc(group.by)}</span>${group.bot ? '<span class="bot-tag">Bot</span>' : ''}</div>
-        ${group.rows.map(r => `
-          <div class="bot-menu-row ${r.selected ? 'selected' : ''}" role="option" aria-selected="${!!r.selected}">
-            <span class="mono">${esc(r.name)}</span>
-            <span class="mono bot-args">${esc(r.args)}</span>
-            <span class="bot-help truncate">${esc(r.help)}</span>
-          </div>
-        `).join('')}
-      `).join('')}
-    </div>
-  `;
-}
-
-function botRowHtml(m) {
-  const hued = userColorFor(m.mxid);
-  const name = hcOn('timelineNames') ? hued.color : 'var(--text)';
-  const face = hcOn('timelineAvatars')
-    ? `background:${hued.color};color:${hued.ink};`
-    : 'background:var(--surface-raised);color:var(--text-muted);';
-  return `
-    <div class="msg-row ${m.own ? 'own' : ''}">
-      <span class="msg-avatar" style="${face}">${m.mxid === '@kai:work.example' ? AVATAR_SVGS.kai : esc(m.init)}</span>
-      <div class="msg-content">
-        <div class="msg-head">
-          <span class="msg-sender" style="color:${name};">${esc(m.sender)}</span>
-          ${m.bot ? '<span class="bot-tag" title="It publishes commands in this room">Bot</span>' : ''}
-          ${mxidHtml(m.mxid)}
-          <span class="msg-marks"><span class="msg-time">${esc(m.time)}</span></span>
-        </div>
-        <div class="msg-body">${m.text}${m.ai ? '<span class="bot-stated" title="The sender says that this text was generated by an AI">AI-generated</span>' : ''}</div>
-        ${m.buttons || ''}
-      </div>
-    </div>
-  `;
-}
-
-function renderBotsScene() {
-  const stage = document.getElementById('centre-stage');
-  stage.className = '';
-  const rm = ROOMS['wrk:ci-gate'];
-  const ac = acctById(rm.acct);
-  const buttons = `
-    <div class="bot-buttons" role="group" aria-label="Buttons of Buildkeeper">
-      <button class="btn btn-sm btn-primary" data-act="bot-run" title="Sends /rerun nightly as you. Everyone in the room can see it.">Run again</button>
-      <button class="btn btn-sm" title="Sends /log nightly as you. The room shows no message, but gets an event.">Show the log</button>
-      <button class="btn btn-sm" title="https://ci.work.example/nightly/412">Open the report ↗</button>
-      <button class="btn btn-sm danger" data-act="bot-form" title="Asks for the command's values first">Pause nightly builds…</button>
-      <button class="btn btn-sm" disabled title="This button is for other people">Approve</button>
-    </div>
-  `;
-  const msgs = [
-    { sender: 'Mara', mxid: '@mara:work.example', init: 'M', time: '07:10', text: 'Linux and Windows runners both green in 4m 18s.' },
-    { sender: 'Buildkeeper', mxid: '@buildkeeper:work.example', init: 'B', time: '08:02', bot: true, ai: true, text: 'The nightly build failed: one of 1240 tests timed out while it waited for a lock.', buttons },
-  ];
-  if (state.botRan) {
-    msgs.push({ sender: 'Kai', mxid: '@kai:work.example', init: 'K', time: '08:04', own: true, text: `<code>${esc(state.botRan)}</code>` });
-  }
-  const typed = state.botView === 'menu' ? '/ba' : '';
-  stage.innerHTML = `
-    <section class="tab-group focused" style="flex:1 1 0;--panel-c:var(--accent);position:relative;" aria-label="Room with bots">
-      <div class="panel-header" data-room-colour="${userColorFor(roomIdOf(rm)).color}">
-        <div class="ph-title-wrap">
-          ${roomAvatar(rm, 24, 'titleAvatar')}
-          <span class="ph-title">${esc(rm.name)}</span>
-          <span class="ph-sub">${esc(rm.topic)}</span>
-        </div>
-      </div>
-      <div class="panel-inner" style="position:relative;">
-        <div class="timeline-col">
-          <div class="timeline-scroll" style="padding:10px 16px;">
-            <div class="day-rule">Today · 2026-12-25</div>
-            ${msgs.map(botRowHtml).join('')}
-          </div>
-          ${state.botRan ? '<div class="bot-typing">Buildkeeper is preparing a reply</div>' : ''}
-          <div class="composer-wrap">
-            ${state.botView === 'menu' ? botMenuHtml() : ''}
-            <div class="composer-bar">
-              ${acctAvatar(ac, 20, 'composerAcctAvatar')}
-              <span class="cinput-wrap">
-                <input class="composer-input" type="text" value="${typed}" placeholder=" " aria-label="Message composer">
-                <span class="composer-placeholder" aria-hidden="true">${composerPlaceholderHtml(T(), rm, ac)}</span>
-              </span>
-              <div class="composer-icons">
-                <button class="icon-btn" data-act="${state.botView === 'menu' ? 'bot-close' : 'bot-menu'}" title="Commands (/)"><span class="mono">/</span></button>
-                <button class="icon-btn" title="Send (Enter)">${IC.send}</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-      ${state.botView === 'form' ? `
-        <div class="bot-form" role="dialog" aria-label="Values for a command">
-          <h2>Send <span class="mono">/pause</span> to Buildkeeper <span class="bot-tag">Bot</span></h2>
-          <label><span>Builds</span><select><option>nightly</option><option>weekly</option></select></label>
-          <label><span>Days</span><input type="text" value="3" inputmode="numeric"></label>
-          <label><span>Reason (optional)</span><input type="text" placeholder="Any text"></label>
-          <p>It goes out as ${esc(ac.mxid)}. Everyone in the room can see it.</p>
-          <div class="bot-form-acts">
-            <button class="btn btn-sm" data-act="bot-close">Cancel</button>
-            <button class="btn btn-sm btn-primary" data-act="bot-run">Send</button>
-          </div>
-        </div>
-      ` : ''}
-    </section>
-  `;
-}
-
-/* ==========================================================================
    RENDER: STATUS BAR & KEYBOARD OVERLAYS
    ========================================================================== */
 function renderStatusbar() {
@@ -8520,11 +8519,11 @@ function renderStatusbar() {
   const ac = acctById(foc.acct);
   const ctxLabel = {
     single: 'Timeline', split: 'Timeline', threads: 'Thread inbox',
+    search: state.searchView === 'setup' ? 'Settings' : 'Search',
     redact: 'Image redaction', tasks: 'Tasks', privacy: 'Privacy',
     vpn: 'Network', theming: 'Themes', i18n: 'Language',
     translate: state.trView === 'setup' ? 'Translate Setup' : 'Translate',
     ai: state.aiView === 'setup' ? 'AI Setup' : 'AI Agent',
-    bots: 'Timeline',
     plugins: 'Plugins',
   }[state.scene] || 'Workspace';
 
@@ -8745,6 +8744,10 @@ function render() {
   renderProposalBar();
   renderTitlebar();
   renderLeftDock();
+  if (state.scene === 'search') {
+    if (state.searchView === 'setup') renderSearchSetupScene();
+    else renderSplitWorkspace();
+  }
 
   if (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'redact' || (state.scene === 'ai' && state.aiView === 'chat')) {
     renderSplitWorkspace();
@@ -8764,8 +8767,6 @@ function render() {
     renderTranslateTimelineScene();
   } else if (state.scene === 'translate' && state.trView === 'setup') {
     renderTranslateSetupScene();
-  } else if (state.scene === 'bots') {
-    renderBotsScene();
   } else if (state.scene === 'plugins') {
     renderPluginsScene();
   }
@@ -9343,6 +9344,12 @@ document.addEventListener('click', (e) => {
     }
     render();
   }
+  else if (act === 'search-open-setup') { state.scene = 'search'; state.searchView = 'setup'; state.tasksOpen = false; render(); }
+  else if (act === 'search-open-panel' || act === 'search-ask-done') { state.scene = 'search'; state.searchView = 'panel'; render(); }
+  else if (act === 'search-show-tasks') { state.tasksOpen = true; state.taskFilter = 'active'; render(); }
+  else if (act === 'search-toggle-meaning') { state.searchMeaning = !state.searchMeaning; render(); }
+  else if (el.dataset.searchScope) { state.searchScope = el.dataset.searchScope; render(); }
+  else if (el.dataset.searchDepth) { state.searchDepth = el.dataset.searchDepth; render(); }
   else if (act === 'ai-open-setup') { state.scene = 'ai'; state.aiView = 'setup'; state.aiDockOpen = false; render(); }
   else if (act === 'ai-open-chat') { state.scene = 'ai'; state.aiView = 'chat'; state.aiDockOpen = (state.aiPlacement === 'dock'); render(); }
   else if (act === 'toggle-ai-quote') { state.aiQuoteOpen = !state.aiQuoteOpen; render(); }
@@ -9352,10 +9359,6 @@ document.addEventListener('click', (e) => {
   else if (act === 'ai-run-script') { state.aiScriptRan = true; render(); }
   else if (act === 'ai-approve-redact') { state.aiRedactApproved = true; render(); }
   else if (act === 'toggle-ai-exa') { state.aiExaEnabled = !state.aiExaEnabled; render(); }
-  else if (act === 'bot-menu') { state.botView = 'menu'; render(); }
-  else if (act === 'bot-close') { state.botView = 'buttons'; render(); }
-  else if (act === 'bot-form') { state.botView = 'form'; render(); }
-  else if (act === 'bot-run') { state.botRan = state.botView === 'form' ? '/pause nightly 3' : '/rerun nightly'; state.botView = 'buttons'; render(); }
   else if (act === 'tr-open-setup') { state.scene = 'translate'; state.trView = 'setup'; state.trRoomPopOpen = false; state.trCtxMenuOpen = false; render(); }
   else if (act === 'tr-open-timeline') { state.scene = 'translate'; state.trView = 'timeline'; render(); }
   else if (act === 'tr-toggle-roompop') { state.trRoomPopOpen = !state.trRoomPopOpen; if (state.trRoomPopOpen) state.trCtxMenuOpen = false; render(); }

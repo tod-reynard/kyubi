@@ -9,8 +9,8 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Div, Focusable as _, FontWeight, HighlightStyle,
-    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
+    AnyElement, App, AppContext as _, Context, Div, Focusable as _, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledText, WeakEntity, Window, div, px,
     transparent_black, uniform_list,
 };
@@ -145,45 +145,26 @@ pub(super) fn id_wrap(text: &str, ids: &[&str], name: &str) -> Div {
     id_draw::wrapped(&id_draw::draw_ids(text, &at), &[], name)
 }
 
-impl Workspace {
-    /// A tooltip that says `text`, with each of `ids` in it in the monospace
-    /// face (D123), escaped as drawn (D124), each user ID in its person's
-    /// colour (D706), and then a line naming each character escaped in them
-    /// (D130).
-    pub(super) fn id_tip<T: Into<SharedString>>(
-        &self,
-        text: T,
-        ids: &[&str],
-    ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static + use<T> {
-        let text = text.into();
-        self.drawn_tip(id_draw::tip_text(&text, &id_ranges(&text, ids)))
-    }
+/// A tooltip that says `text`, with each of `ids` in it in the monospace
+/// face (D123), escaped as drawn (D124), and then a line naming each
+/// character escaped in them (D130).
+pub(super) fn id_tip(
+    text: impl Into<SharedString>,
+    ids: &[&str],
+) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+    let text = text.into();
+    drawn_tip(id_draw::tip_text(&text, &id_ranges(&text, ids)))
+}
 
-    /// A tooltip that says `drawn`, a text [`id_draw::tip_text`] made, each
-    /// person in it in their colour.
-    pub(super) fn drawn_tip(
-        &self,
-        drawn: id_draw::Drawn,
-    ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static + use<> {
-        let colours = self.people_colours(&drawn);
-        move |window, cx| {
-            let (drawn, colours) = (drawn.clone(), colours.clone());
-            let tip = Tooltip::element(move |_, _| id_draw::styled(drawn.clone(), &colours))
-                .build(window, cx);
-            cx.new(|_| Tip(tip)).into()
-        }
-    }
-
-    /// The colours of the people `drawn` names, where names have them.
-    pub(super) fn people_colours(
-        &self,
-        drawn: &id_draw::Drawn,
-    ) -> Vec<(Range<usize>, HighlightStyle)> {
-        let of = |(at, seed): &(Range<usize>, u64)| {
-            let colour = self.identity(Element::TimelineNames, *seed)?;
-            Some((at.clone(), colour.into()))
-        };
-        drawn.people.iter().filter_map(of).collect()
+/// A tooltip that says `drawn`, a text [`id_draw::tip_text`] made.
+pub(super) fn drawn_tip(
+    drawn: id_draw::Drawn,
+) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+    move |window, cx| {
+        let drawn = drawn.clone();
+        let tip =
+            Tooltip::element(move |_, _| id_draw::styled(drawn.clone(), &[])).build(window, cx);
+        cx.new(|_| Tip(tip)).into()
     }
 }
 
@@ -314,14 +295,18 @@ impl Workspace {
                 Box::new(add_account::Add),
             ))
             .child(div().flex_1())
-            .child(self.icon_button(
-                format!("kyubi.panel.navigator.{p}.reveal"),
-                Icon::Crosshair,
-                "Show the open room here",
-                false,
-                None,
-                Box::new(navigator::RevealFocused),
-            ))
+            .child(
+                div()
+                    .menu_of(Subject::OpenRoom { panel: p })
+                    .child(self.icon_button(
+                        format!("kyubi.panel.navigator.{p}.reveal"),
+                        Icon::Crosshair,
+                        "Show the open room here",
+                        self.nav_style().follow_open_room,
+                        None,
+                        Box::new(navigator::RevealFocused),
+                    )),
+            )
             .into_any_element()
     }
 
@@ -429,7 +414,7 @@ impl Workspace {
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
             .when(!syncing, |d| d.child(edge))
             .child(
-                self.account_face(i, 26.)
+                self.account_avatar(i, 26., Element::AccountRailAvatar)
                     .when(!syncing, |d| d.opacity(t.fade(0.6)))
                     .debug_selector(|| format!("rail-{p}-{}-avatar", i + 1)),
             )
@@ -585,7 +570,14 @@ impl Workspace {
                 .enumerate()
                 .map(|(at, s)| {
                     let face = self
-                        .room_face(account, s.space, s.face, &s.name, 26.)
+                        .room_avatar(
+                            account,
+                            s.space,
+                            s.face,
+                            &s.name,
+                            26.,
+                            Element::SpaceRailAvatar,
+                        )
                         .debug_selector(|| format!("navigator-{p}-space-{at}"));
                     let mark = self.space_mark(account, &marked, s.space);
                     let tab = (Tab::Space(s.space), Some(s.face.seed));
@@ -790,8 +782,15 @@ impl Workspace {
         let space_colour =
             chosen.and_then(|s| self.identity(Element::RoomListSpaceName, s.face.seed));
         let avatar = chosen.map(|s| {
-            self.room_face(self.nav.account, s.space, s.face, &s.name, 18.)
-                .debug_selector(|| format!("navigator-{p}-head-avatar"))
+            self.room_avatar(
+                self.nav.account,
+                s.space,
+                s.face,
+                &s.name,
+                18.,
+                Element::RoomListSpaceAvatar,
+            )
+            .debug_selector(|| format!("navigator-{p}-head-avatar"))
         });
         // Beside the list's two buttons the name of the tab needs the room
         // more than the account's, which the marker above says too.
@@ -989,6 +988,8 @@ impl Workspace {
             count,
             cx.processor(move |this: &mut Self, range: Range<usize>, _window, cx| {
                 let me = cx.weak_entity();
+                // The last call of a frame is for the rows in sight.
+                this.navigator.drawn = range.clone();
                 range
                     .filter_map(|i| Some((i, rows.get(i)?)))
                     .map(|(i, row)| {
@@ -1134,11 +1135,14 @@ impl Workspace {
         let bright = badge.unread || open_here || calls;
         let face = room.map_or_default(|e| e.face);
         let place = under.map_or_else(|| k.to_string(), |s| format!("{k}.under.{s}"));
-        // A subspace's name has a switch of its own (D116).
-        let as_name = if space {
-            Element::RoomListSubspaceName
+        // A subspace's name and avatar have switches of their own (D116).
+        let (as_avatar, as_name) = if space {
+            (
+                Element::RoomListSubspaceAvatar,
+                Element::RoomListSubspaceName,
+            )
         } else {
-            Element::RoomListName
+            (Element::RoomListAvatar, Element::RoomListName)
         };
         let named = room.and(self.identity(as_name, face.seed));
         let preview = self.nav_style().rows == RoomRows::Preview;
@@ -1149,7 +1153,7 @@ impl Workspace {
         };
         let latest = self.nav_latest(row.room);
         let avatar = self
-            .room_face(account, row.room, face, &row.name, size)
+            .room_avatar(account, row.room, face, &row.name, size, as_avatar)
             .flex_none()
             .debug_selector(|| format!("navigator-{p}-avatar-{place}"));
         // Every row has the column, a room's empty, so a subspace's avatar
@@ -1432,7 +1436,7 @@ impl Workspace {
         let raw = panel.raw();
         let focused = panel == self.layout.focused_panel();
         let avatar = self.panel_account(panel).map(|account| {
-            self.account_face(account, 14.)
+            self.account_avatar(account, 14., Element::OnScreenAvatar)
                 .debug_selector(|| format!("onscreen-{p}-{raw}-avatar"))
         });
         let name = self.tab_title(panel);

@@ -363,6 +363,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             send_as,
             long_message,
             read_only,
+            put_out,
             paste,
             link,
             poll,
@@ -379,6 +380,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("room", room.clone())
                 .attr("draft", format!("{draft_chars} chars"))
                 .flag("read-only", *read_only)
+                .attr_opt("put-out", put_out.as_ref().map(|out| out.how.clone()))
                 .attr_opt("typing", (*typing > 0).then(|| typing.to_string()))
                 .attr_opt("editing", editing.clone())
                 .attr_opt("selected", selected.clone())
@@ -690,6 +692,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             send_as,
             long_message,
             read_only,
+            put_out,
             paste,
             link,
             attachment,
@@ -701,6 +704,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("draft", format!("{draft_chars} chars"))
                 .attr_opt("editing", editing.clone())
                 .flag("read-only", *read_only)
+                .attr_opt("put-out", put_out.as_ref().map(|out| out.how.clone()))
                 .attr_opt("selected", selected.clone())
                 .attr("mark", mark.clone())
                 .attr("count", count.to_string())
@@ -850,11 +854,14 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
         PanelModel::Search {
             account,
             account_label: _,
+            scope,
+            left_out,
             room,
             room_name: _,
             query,
             state,
             found,
+            exact,
             looked,
             unreadable,
             older,
@@ -863,10 +870,13 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
+                .attr("scope", scope.clone())
+                .attr("left_out", left_out.to_string())
                 .attr_opt("room", room.clone())
                 .attr("query", query.clone())
                 .attr("state", state.clone())
                 .attr("found", found.to_string())
+                .flag("exact", *exact)
                 .attr("looked", looked.to_string())
                 .attr("unreadable", unreadable.to_string())
                 .attr("older", older.clone())
@@ -875,6 +885,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 let mut item = Node::new("listitem", result.reference.clone())
                     .with_ref(result.reference.clone())
                     .attr("room", result.room.clone())
+                    .attr("accounts", result.accounts.join(","))
+                    .attr("opens_as", result.opens_as.clone())
                     .attr_opt("sender", result.sender.clone())
                     .attr("time", result.time.to_string())
                     .attr_opt("has", result.has.clone())
@@ -1228,12 +1240,16 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             .attr("shield", shield.clone())
             .attr_opt("shield_code", shield_code.clone()),
         PanelModel::Inbox {
+            tab,
             filter,
             show_read,
             waiting,
+            invites,
+            to_look,
             rows,
             selected,
             asking,
+            leaving,
         } => {
             let mut list = Node::new("listbox", "inbox rows");
             for (at, row) in rows.iter().enumerate() {
@@ -1252,13 +1268,19 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 );
             }
             let mut panel = panel
+                .attr("tab", tab.clone())
                 .attr("filter", filter.clone())
                 .flag("show_read", *show_read)
                 .attr("waiting", waiting.to_string())
+                .attr("invites", invites.to_string())
+                .attr_opt("to_look", (*to_look > 0).then(|| to_look.to_string()))
                 .child(list);
             if let Some(rooms) = asking {
                 panel = panel
                     .child(Node::new("dialog", "mark all read").attr("rooms", rooms.to_string()));
+            }
+            if let Some(question) = leaving {
+                panel = panel.child(leaving_node(question));
             }
             panel
         }

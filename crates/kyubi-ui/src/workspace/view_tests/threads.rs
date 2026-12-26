@@ -239,34 +239,6 @@ fn thread_event(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, event
     cx.run_until_parked();
 }
 
-/// D709: a reply that came in an hour after it was sent, in a live
-/// connection, is marked as late in a thread's panel too.
-#[gpui::test]
-fn a_reply_that_came_late_is_marked(cx: &mut TestAppContext) {
-    let (handle, _heard, _replies) = Recording::start(false, false);
-    let (workspace, cx) = workspace(cx, handle);
-    let panel = open_thread_panel(&workspace, cx, 7);
-    let values = [1, 2].map(|key| {
-        let mut row = message_row(key, false);
-        row.time = Some(1_766_000_000_000 + key);
-        row
-    });
-    let rows = ThreadEvent::Timeline {
-        room: RoomKey(1),
-        thread: ThreadKey(7),
-        diffs: vec![VectorDiff::Reset {
-            values: values.into_iter().collect(),
-        }],
-    };
-    thread_event(&workspace, cx, rows);
-    super::row_notes::an_hour_late(&workspace, cx, 2, 1_766_000_000_000);
-    let late = |cx: &mut VisualTestContext, key: u64| {
-        let selector = format!("row-{}-{key}-late", panel.raw());
-        cx.debug_bounds(selector.leak()).is_some()
-    };
-    assert!(late(cx, 2) && !late(cx, 1));
-}
-
 /// What the focused panel is.
 fn focused_kind(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> PanelKind {
     cx.update(|_, cx| {

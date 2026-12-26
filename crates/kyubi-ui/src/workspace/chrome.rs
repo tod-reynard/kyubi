@@ -26,7 +26,7 @@ use super::context_menu::actions::{At, Open as OpenMenu, Subject};
 use super::context_menu::{APP_MENU, HasMenu as _, side_of};
 use super::identity::{Element, quiet_frame};
 use super::key_tip::{Words, key_cap};
-use super::navigator_view::id_text;
+use super::navigator_view::{id_text, id_tip};
 use super::status_bar::at_click;
 use super::window_buttons::{End, window_buttons};
 use super::{PanelKind, SettingsOf, Workspace, node_name, region_name};
@@ -597,7 +597,7 @@ impl Workspace {
             PanelKind::Timeline(a, r) => room(a, r),
             PanelKind::Members(a, r) => format!("Members · {}", room(a, r)),
             PanelKind::Manage(a, r) => format!("Manage · {}", room(a, r)),
-            PanelKind::Search(a, Some(r)) => format!("Search · {}", room(a, r)),
+            PanelKind::Search(..) => self.search_tab_text(panel),
             PanelKind::RoomInfo(a, r) => format!("About {}", room(a, r)),
             PanelKind::Person(a, person) => self
                 .person_name(a, person)
@@ -613,7 +613,6 @@ impl Workspace {
             PanelKind::SpaceBrowser(context) => self.browser_name(context),
             PanelKind::Settings(SettingsOf::Room(a, r)) => format!("Settings · {}", room(a, r)),
             PanelKind::Verification(_) => "Verification".to_owned(),
-            PanelKind::Search(_, None) => "Search every room".to_owned(),
             PanelKind::View(_) | PanelKind::Settings(SettingsOf::Window) | PanelKind::Kept(_) => {
                 self.title_for(Reader::Eye, panel)
             }
@@ -647,8 +646,18 @@ impl Workspace {
                         .debug_selector(|| format!("tab-{p}-settings")),
                 );
             }
+            // One of all accounts is of no single one.
+            PanelKind::Search(..) if self.searches_all(panel) => {
+                let search = icon(Icon::Search, 14.).text_color(self.tokens.text_muted);
+                return Some(
+                    div()
+                        .flex_none()
+                        .child(search)
+                        .debug_selector(|| format!("tab-{p}-search")),
+                );
+            }
             PanelKind::Verification(account) | PanelKind::Search(account, None) => {
-                let avatar = self.account_face(account, 16.);
+                let avatar = self.account_avatar(account, 16., Element::TabAccountAvatar);
                 let avatar = avatar.debug_selector(|| format!("tab-{p}-account"));
                 return Some(div().flex_none().child(avatar));
             }
@@ -664,15 +673,15 @@ impl Workspace {
         let shown = if let PanelKind::Person(_, person) = self.panel_kind(panel) {
             let face = self.person_face(account, person)?;
             let name = self.person_name(account, person).unwrap_or_default();
-            self.sender_face(account, room, face, &name, size)
+            self.person_avatar(account, room, face, &name, size, Some(Element::TabAvatar))
         } else {
             let face = self.child_face(account, room).unwrap_or_default();
-            self.room_face(account, room, face, &name, size)
+            self.room_avatar(account, room, face, &name, size, Element::TabAvatar)
         };
         let shown = shown.debug_selector(|| format!("tab-{p}-room"));
         Some(if mixed {
             let named = format!("tab-{p}-account");
-            self.with_account(shown, account, back, named)
+            self.with_account(shown, account, Element::TabAccountAvatar, back, named)
         } else {
             div().flex_none().child(shown)
         })
@@ -758,7 +767,7 @@ impl Workspace {
                 }
             })
             .menu_of(Subject::Panel { panel: p })
-            .tooltip(self.id_tip(
+            .tooltip(id_tip(
                 self.title_for(Reader::Eye, panel),
                 self.panel_account_id(panel).as_slice(),
             ))
@@ -907,7 +916,7 @@ impl Workspace {
                     })
                 })
                 .on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
-                .tooltip(self.id_tip(
+                .tooltip(id_tip(
                     self.title_for(Reader::Eye, *panel),
                     self.panel_account_id(*panel).as_slice(),
                 ))
@@ -1115,7 +1124,7 @@ impl Workspace {
                 window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
             })
             .menu_of(Subject::Panel { panel: p })
-            .tooltip(self.id_tip(
+            .tooltip(id_tip(
                 self.title_for(Reader::Eye, panel),
                 self.panel_account_id(panel).as_slice(),
             ))

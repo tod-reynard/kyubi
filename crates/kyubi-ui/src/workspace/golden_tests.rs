@@ -93,6 +93,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             navigator: kyubi_settings::groups::Navigator::default(),
             space_orders: std::collections::HashMap::new(),
             levels: std::collections::HashMap::new(),
+            muted_by_level: false,
             homeserver: "https://hs.invalid".to_owned(),
             state: kyubi_matrix::account::actor::AccountState::Syncing,
             rooms: eyeball_im::Vector::new(),
@@ -103,8 +104,10 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             spaces: eyeball_im::Vector::new(),
             strip: eyeball_im::Vector::new(),
             tab_rooms: eyeball_im::Vector::new(),
+            out: Vec::new(),
             tab_rooms_for: Some(Tab::Outside),
             space_children: Vec::new(),
+            told: crate::accounts::Told::default(),
             own_profile: None,
             user_id: None,
         };

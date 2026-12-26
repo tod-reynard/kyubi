@@ -240,6 +240,7 @@ impl Account {
             facts_timer: None,
             own_users: None,
             linked: None,
+            index: None,
             restart_bounds: None,
             threading: kyubi_matrix::account::Threading::Off,
             tor: None,
@@ -301,11 +302,13 @@ impl Account {
             | AccountEvent::Notification(_)
             | AccountEvent::ReadUpTo { .. }
             | AccountEvent::Deleted(_)
-            | AccountEvent::Arrived(_)
             | AccountEvent::Activity(_)
+            | AccountEvent::Unread(_)
+            | AccountEvent::Looks(_)
             | AccountEvent::RoomSettings { .. }
             | AccountEvent::SpaceSettings { .. }
             | AccountEvent::Levels(_)
+            | AccountEvent::AccountMuted(_)
             | AccountEvent::Hierarchy { .. }
             | AccountEvent::SpaceChildren(_)
             | AccountEvent::Profile(_)
@@ -326,6 +329,8 @@ impl Account {
             | AccountEvent::Person(_)
             | AccountEvent::Typing { .. }
             | AccountEvent::Mutes(_)
+            | AccountEvent::PutOut(_)
+            | AccountEvent::PutOutNotifies(_)
             | AccountEvent::RedactRights { .. }
             | AccountEvent::Held { .. }
             | AccountEvent::ServiceStatus { .. } => {}
@@ -2348,6 +2353,7 @@ async fn msc4268_invite_shares_history_with_the_invitee() {
             room,
             user: Invitee(b.user_id.clone()),
             reason: Reason::given("for the plans"),
+            own: None,
             done,
         })
         .await;
@@ -2423,6 +2429,7 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
             room,
             user: Invitee(b.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;
@@ -2504,6 +2511,7 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
             room,
             user: Invitee(c.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;
@@ -2563,6 +2571,7 @@ async fn invite_into_an_unknown_room_keeps_nothing() {
             room: RoomKey(u64::MAX),
             user: Invitee(b.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;
@@ -3172,6 +3181,7 @@ async fn key_pool_asks_again_when_another_account_receives_the_key() {
             room: at_s,
             user: Invitee(a.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;

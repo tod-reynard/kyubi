@@ -30,6 +30,7 @@
 //! core's `member_order` (verification.md §38).
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use kyubi_core::egress::LinkOpens;
 use kyubi_core::ids::{MatrixUri, UserId};
@@ -48,6 +49,7 @@ use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::avatars::Face;
 use super::links;
 use super::moderation::{self, Rights};
+use super::reach::{OwnAsked, ReachStep, Reaches};
 use super::rows::{Keys, RoomKey, UserKey};
 use crate::log_events;
 
@@ -198,9 +200,11 @@ pub enum ChatError {
     #[error("no such member")]
     NoSuchMember,
     /// The account has no joined direct room with the member: the core
-    /// answered `AskChat`. Nothing was created.
+    /// answered `AskChat`. Nothing was created. It holds a question where
+    /// the member is another of the user's accounts and the user has not
+    /// agreed to that (D821).
     #[error("this account has no direct chat with this member")]
-    NoChat,
+    NoChat(Option<OwnAsked>),
     /// The core's parser, or ruma's, refused the member's identifier.
     #[error("the member's identifier is not valid")]
     Identifier,
@@ -219,7 +223,8 @@ impl ChatError {
     fn reason(&self) -> &'static str {
         match self {
             Self::NoSuchMember => "no_such_member",
-            Self::NoChat => "no_chat",
+            Self::NoChat(None) => "no_chat",
+            Self::NoChat(Some(_)) => "no_chat_own_account",
             Self::Identifier => "identifier",
             Self::ChatFailed => "chat_failed",
             Self::HeldBack(why) => why.name(),
@@ -338,6 +343,9 @@ pub enum MembersCommand {
     StartChat {
         /// The member.
         member: UserKey,
+        /// What the user agreed to with the chat, where
+        /// [`ChatError::NoChat`] held it (D821).
+        own: Option<OwnAsked>,
         /// Answered with the room, or why there is none.
         done: oneshot::Sender<ChatOutcome>,
     },
@@ -363,6 +371,12 @@ pub enum MembersEvent {
 /// for it, held until the list is sent so the idle signal waits for it.
 type Wanted = (Read, Option<BusyGuard>);
 
+/// How long a followed list waits after a change for more of them, before
+/// it is read again. Four times as long as the last read took comes on top,
+/// so that a very large room where people come and go all the time costs a
+/// fifth of one processor at most.
+const SETTLE: Duration = Duration::from_millis(500);
+
 /// What makes a followed list be read again.
 #[derive(Clone, Copy, Debug)]
 enum Read {
@@ -385,6 +399,7 @@ struct Followed {
 pub struct Members {
     client: Client,
     keys: Keys,
+    reaches: Reaches,
     events: mpsc::UnboundedSender<AccountEvent>,
     busy: Busy,
     open: HashMap<RoomKey, Followed>,
@@ -397,12 +412,14 @@ impl Members {
     pub fn new(
         client: Client,
         keys: Keys,
+        reaches: Reaches,
         events: mpsc::UnboundedSender<AccountEvent>,
         busy: Busy,
     ) -> Self {
         Self {
             client,
             keys,
+            reaches,
             events,
             busy,
             open: HashMap::new(),
@@ -434,7 +451,8 @@ impl Members {
                     async move {
                         let _busy = busy;
                         let answer = mentionable(&client, &keys, room, full).await;
-                        tracing::info!(
+                        log_events::ended!(
+                            answer.is_some(), debug | warn,
                             name: log_events::ACCOUNT_MENTIONABLE_READ,
                             ok = answer.is_some(),
                             full
@@ -461,14 +479,20 @@ impl Members {
                     Ok(ChatStep::Open(room)) => Ok(room),
                     // Never confirmed here, so the core answers a room or a
                     // question, never `Chat`.
-                    Ok(ChatStep::Create(_)) => Err(ChatError::NoChat),
+                    Ok(ChatStep::Create(user) | ChatStep::Ask(user)) => {
+                        let own =
+                            self.reaches
+                                .permit(&self.client, &user, ReachStep::DirectChat, None);
+                        Err(ChatError::NoChat(own.err()))
+                    }
                     Err(e) => Err(e),
                 };
                 log_chat(&answer);
                 let _gone = done.send(answer);
             }
-            MembersCommand::StartChat { member, done } => {
+            MembersCommand::StartChat { member, own, done } => {
                 let step = chat(&self.client, &self.keys, member, true);
+                let reaches = self.reaches.clone();
                 let client = self.client.clone();
                 let keys = self.keys.clone();
                 let busy = self.busy.raise();
@@ -476,10 +500,21 @@ impl Members {
                 self.chats.spawn(
                     async move {
                         let _busy = busy;
+                        // One of the user's own accounts is asked about
+                        // first (D821). A confirmed step is never `Ask`.
+                        let step = match step {
+                            Ok(ChatStep::Create(user) | ChatStep::Ask(user)) => reaches
+                                .permit(&client, &user, ReachStep::DirectChat, own)
+                                .map(|()| ChatStep::Create(user))
+                                .map_err(|asked| ChatError::NoChat(Some(asked))),
+                            step => step,
+                        };
                         let answer = match step {
+                            Ok(ChatStep::Ask(_)) => Err(ChatError::NoChat(None)),
                             Ok(ChatStep::Create(user)) => {
                                 let started = links::start_dm(&client, &user).await;
-                                tracing::info!(
+                                log_events::ended!(
+                                    started.is_ok(), info | warn,
                                     name: log_events::ACCOUNT_MEMBER_CHAT_STARTED,
                                     ok = started.is_ok()
                                 );
@@ -560,20 +595,37 @@ impl Members {
         let busy = self.busy.clone();
         let task = tokio::spawn(
             async move {
+                let mut took = Duration::ZERO;
                 while let Some((first, guard)) = wanted.recv().await {
                     // A burst of changes is read once; a full read wanted
-                    // anywhere in it makes the read full. The commands'
-                    // busy counts are held until the list is sent.
+                    // anywhere in it makes the read full, and at once. The
+                    // commands' busy counts are held until the list is sent.
+                    let _busy = busy.raise();
                     let mut how = first;
                     let mut held = vec![guard];
+                    let settled = tokio::time::sleep(SETTLE.saturating_add(took * 4));
+                    tokio::pin!(settled);
+                    while matches!(how, Read::Store) {
+                        tokio::select! {
+                            () = &mut settled => break,
+                            next = wanted.recv() => match next {
+                                Some((next, guard)) => {
+                                    how = next;
+                                    held.push(guard);
+                                }
+                                None => break,
+                            },
+                        }
+                    }
                     while let Ok((next, guard)) = wanted.try_recv() {
                         if matches!(next, Read::Full) {
                             how = Read::Full;
                         }
                         held.push(guard);
                     }
-                    let _busy = busy.raise();
+                    let begun = Instant::now();
                     let outcome = read_members(&client, &keys, &sdk_room, how).await;
+                    took = begun.elapsed();
                     log_read(&outcome);
                     let rights = moderation::rights(&sdk_room).await;
                     if events
@@ -623,7 +675,7 @@ impl Members {
 fn log_read(outcome: &MembersOutcome) {
     match outcome {
         Ok(members) => {
-            tracing::info!(name: log_events::ACCOUNT_MEMBERS_LISTED, members = members.len());
+            tracing::debug!(name: log_events::ACCOUNT_MEMBERS_LISTED, members = members.len());
         }
         Err(e) => tracing::warn!(name: log_events::ACCOUNT_MEMBERS_FAILED, reason = e.name()),
     }
@@ -789,13 +841,14 @@ enum ChatStep {
     Open(RoomKey),
     /// Create a direct room with this user: the core answered `Chat`.
     Create(OwnedUserId),
+    /// Ask first whether to: the core answered `AskChat`.
+    Ask(OwnedUserId),
 }
 
 /// What opens for `member`: the core's `link_opens` over the client's
 /// direct rooms with them, as a link to the member opens one
 /// (`super::links`), with `confirmed` saying whether the user agreed to a
-/// new chat. Without it the answer is a joined direct room or
-/// [`ChatError::NoChat`], the core's `AskChat`.
+/// new chat. Without it the answer is a joined direct room or a question.
 fn chat(
     client: &Client,
     keys: &Keys,
@@ -811,16 +864,16 @@ fn chat(
     match links::opens(&uri, &rooms, keys, confirmed) {
         LinkOpens::Room { room, .. } => Ok(ChatStep::Open(RoomKey(room))),
         LinkOpens::Chat => Ok(ChatStep::Create(user)),
-        // `AskChat` without confirmation; `AskJoin` and `Join` are never
-        // the answer for a user (LA-9).
-        LinkOpens::AskChat | LinkOpens::AskJoin | LinkOpens::Join => Err(ChatError::NoChat),
+        LinkOpens::AskChat => Ok(ChatStep::Ask(user)),
+        // Never the answer for a user (LA-9).
+        LinkOpens::AskJoin | LinkOpens::Join => Err(ChatError::NoChat(None)),
     }
 }
 
 /// Logs a member's direct-room answer, without what it named.
 fn log_chat(answer: &ChatOutcome) {
     match answer {
-        Ok(_) => tracing::info!(name: log_events::ACCOUNT_MEMBER_CHAT_FOUND, "direct room found"),
+        Ok(_) => tracing::debug!(name: log_events::ACCOUNT_MEMBER_CHAT_FOUND, "direct room found"),
         Err(e) => tracing::info!(
             name: log_events::ACCOUNT_MEMBER_CHAT_REFUSED,
             reason = e.reason(),

@@ -175,6 +175,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["search::SelectNext", "search::SelectPrev"],
     ),
     (
+        "search::SetScope",
+        "the buttons over the field, one for each scope",
+        &["search::ToggleScope"],
+    ),
+    (
         "log::Select",
         "absolute select",
         &["log::SelectNext", "log::SelectPrev"],
@@ -260,11 +265,6 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         "emoji_picker::ShowCategory",
         "a click on a category of the emoji picker",
         &["emoji_picker::NextCategory", "emoji_picker::PrevCategory"],
-    ),
-    (
-        "invite_dialog::Take",
-        "a click on a person the invite dialog suggests",
-        &["invite_dialog::SelectNext", "invite_dialog::Send"],
     ),
     (
         "add_account::UseConnection",

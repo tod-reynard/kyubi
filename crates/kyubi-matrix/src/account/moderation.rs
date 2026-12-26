@@ -48,6 +48,7 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy};
 use super::members::{self, Member};
+use super::reach::{OwnAsked, ReachStep, Reaches};
 use super::read_only::{HeldBack, ReadOnly};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
 use super::rows::{Keys, RoomKey, UserKey};
@@ -66,6 +67,9 @@ pub struct Pair {
     /// once the user agreed to it. The core holds it to this room, person
     /// and act, and to the membership they had then.
     pub agreed: Option<ActQuestion>,
+    /// What [`Answer::AsksOwn`] held for the pair, once the user agreed to
+    /// it. It serves this pair alone.
+    pub own: Option<OwnAsked>,
 }
 
 impl std::fmt::Debug for Pair {
@@ -74,6 +78,7 @@ impl std::fmt::Debug for Pair {
             .field("room", &self.room)
             .field("user", &self.user)
             .field("agreed", &self.agreed.is_some())
+            .field("own", &self.own.is_some())
             .finish()
     }
 }
@@ -188,6 +193,10 @@ pub enum Answer {
     Ready,
     /// Nothing was sent: the user is asked this first.
     Asks(ActQuestion),
+    /// Nothing was sent, nor the homeserver asked: the person to invite is
+    /// another of the user's accounts, which the user is asked about first,
+    /// whatever else is agreed to or said with `--yes` (D821).
+    AsksOwn(OwnAsked),
     /// Nothing was sent, for this reason.
     Refused(Refusal),
     /// Done.
@@ -208,10 +217,17 @@ impl Answer {
                 Some(Lasting::OwnLevel) => "asks_own_level",
                 Some(Lasting::NoUnban) => "asks_no_unban",
             },
+            Self::AsksOwn(_) => "asks_own_account",
             Self::Refused(refusal) => refusal_name(refusal),
             Self::Done => "done",
             Self::Failed(failure) => failure.name(),
         }
+    }
+
+    /// Whether it was tried and failed: a question, a refusal known before
+    /// anything was sent and the user's own stop are none of that.
+    const fn broke(&self) -> bool {
+        matches!(self, Self::Failed(failure) if !matches!(failure, Failure::Stopped))
     }
 }
 
@@ -886,6 +902,7 @@ struct Run<'a> {
     client: &'a Client,
     keys: &'a Keys,
     read_only: &'a ReadOnly,
+    reaches: &'a Reaches,
     batch: &'a Batch,
     dry: bool,
     stop: Stop,
@@ -900,6 +917,19 @@ impl Run<'_> {
             _ => ROOM_CHANGE,
         };
         Ok(self.read_only.check_room(act, room).await?)
+    }
+
+    /// What the user has to agree to first where `pair` is an invitation to
+    /// another of their accounts (D821).
+    fn asks_own(&self, pair: Pair) -> Result<Option<OwnAsked>, Failure> {
+        if self.batch.act != Act::Invite {
+            return Ok(None);
+        }
+        let user = self.keys.user_id(pair.user).ok_or(Failure::UnknownPerson)?;
+        Ok(self
+            .reaches
+            .permit(self.client, &user, ReachStep::Invite, pair.own)
+            .err())
     }
 
     /// The membership `pair` has now.
@@ -944,19 +974,31 @@ impl Run<'_> {
         loop {
             let judged = async {
                 self.held_back(pair.room).await?;
+                // Before the homeserver is asked about the person.
+                if let Some(asked) = self.asks_own(pair)? {
+                    return Ok(Err(asked));
+                }
                 let room = room_of(self.client, self.keys, pair.room)?;
                 let membership = self.membership(pair, &room).await?;
                 let standing = Standing::held(&room).await?;
-                Ok((self.judge(pair, membership, &standing)?, room))
+                Ok(Ok((self.judge(pair, membership, &standing)?, room)))
             }
             .await;
             let (permit, room) = match judged {
                 Err(failure) => return Answer::Failed(failure),
-                Ok((ActStep::Refuse(refusal), _)) => return Answer::Refused(refusal),
-                Ok((ActStep::Ask(question), _)) => return Answer::Asks(question),
-                Ok((ActStep::Do(_), _)) if self.dry => return Answer::Ready,
-                Ok((ActStep::Do(permit), room)) => (permit, room),
+                Ok(Err(asked)) => return Answer::AsksOwn(asked),
+                Ok(Ok((ActStep::Refuse(refusal), _))) => return Answer::Refused(refusal),
+                Ok(Ok((ActStep::Ask(question), _))) => return Answer::Asks(question),
+                Ok(Ok((ActStep::Do(_), _))) if self.dry => return Answer::Ready,
+                Ok(Ok((ActStep::Do(permit), room))) => (permit, room),
             };
+            // Again right before it goes: the homeserver may have taken long,
+            // and the person have become the user's own meanwhile.
+            match self.asks_own(pair) {
+                Ok(None) => {}
+                Ok(Some(asked)) => return Answer::AsksOwn(asked),
+                Err(failure) => return Answer::Failed(failure),
+            }
             match self.send(permit, pair, &room, &mut tries).await {
                 Ok(Sent::Got(())) => return Answer::Done,
                 Ok(Sent::Paused) => {}
@@ -1175,7 +1217,7 @@ fn by_room(pairs: &[Pair]) -> Vec<Vec<(usize, Pair)>> {
 pub async fn run_batch(
     client: &Client,
     keys: &Keys,
-    read_only: &ReadOnly,
+    (read_only, reaches): (&ReadOnly, &Reaches),
     batch: &Batch,
     dry: bool,
     stop: Stop,
@@ -1185,16 +1227,18 @@ pub async fn run_batch(
         client,
         keys,
         read_only,
+        reaches,
         batch,
         dry,
         stop,
     };
     let say = |at: usize, answer: Answer| {
         if !dry {
-            tracing::info!(
+            log_events::ended!(
+                !answer.broke(), info | warn,
                 name: log_events::ACCOUNT_PERSON_MODERATED,
                 act = act_name(batch.act),
-                outcome = answer.name(),
+                outcome = answer.name()
             );
         }
         let _gone = answers.send((at, answer));
@@ -1221,6 +1265,7 @@ pub async fn run_batch(
 pub struct Moderation {
     client: Client,
     keys: Keys,
+    reaches: Reaches,
     read_only: ReadOnly,
     events: mpsc::UnboundedSender<AccountEvent>,
     busy: Busy,
@@ -1233,6 +1278,7 @@ impl Moderation {
     pub fn new(
         client: Client,
         keys: Keys,
+        reaches: Reaches,
         read_only: ReadOnly,
         events: mpsc::UnboundedSender<AccountEvent>,
         busy: Busy,
@@ -1240,6 +1286,7 @@ impl Moderation {
         Self {
             client,
             keys,
+            reaches,
             read_only,
             events,
             busy,
@@ -1334,8 +1381,18 @@ impl Moderation {
         let client = self.client.clone();
         let keys = self.keys.clone();
         let gate = self.read_only.clone();
+        let reaches = self.reaches.clone();
         self.spawn(async move {
-            run_batch(&client, &keys, &gate, &batch, dry, stop, &answers).await;
+            run_batch(
+                &client,
+                &keys,
+                (&gate, &reaches),
+                &batch,
+                dry,
+                stop,
+                &answers,
+            )
+            .await;
         });
     }
 
@@ -1441,6 +1498,7 @@ mod tests {
             room: RoomKey(room),
             user: UserKey(user),
             agreed: None,
+            own: None,
         };
         let grouped = by_room(&[pair(2, 1), pair(1, 1), pair(2, 3)]);
         assert_eq!(

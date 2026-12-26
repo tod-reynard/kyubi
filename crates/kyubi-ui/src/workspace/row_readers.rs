@@ -8,25 +8,19 @@
 //! height. Which rows' readers stand at a row, who is left out, the order
 //! and how many are avatars are the core's (`kyubi_core::readers`).
 
-use std::rc::Rc;
-
 use eyeball_im::Vector;
 use gpui::prelude::*;
-use gpui::{Action, AnyElement, AnyView, App, Div, Role, SharedString, Window, div};
-use gpui_component::tooltip::Tooltip;
+use gpui::{AnyElement, App, Div, Role, SharedString, div};
 use kyubi_core::layout::PanelId;
 use kyubi_core::readers::{Receipt, readers_end, row_readers};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, RowReader, TimelineRow};
 
-use super::navigator_view::Tip;
-use super::people::{label_of, listed};
-use super::people_lines::{self, DRAWN, PersonLine};
-use super::row_notes::MARK_GAP;
-use super::timeline_view::click_all;
+use super::id_draw::Drawn;
+use super::identity::Element;
+use super::navigator_view::drawn_tip;
+use super::people::{Naming, label_of, listed};
 use super::{PanelKind, Workspace, labels, row_actions};
-use crate::a11y::Pressable as _;
-use crate::accounts;
 use crate::assets::MONO;
 use crate::theme::scaled;
 
@@ -112,6 +106,26 @@ impl Group<'_> {
         }
         Some(format!("Read by {}", listed(&names)))
     }
+
+    /// The tooltip: a line for each reader, with their user ID and when
+    /// they read it.
+    fn tip(&self) -> Drawn {
+        let mut text = Naming::default();
+        text.say("Read by");
+        for reader in self.readers.iter().take(NAMED) {
+            text.say("\n");
+            text.name_and_id(&reader.person);
+            if let Some(time) = reader.at.and_then(labels::moment) {
+                text.say(", ");
+                text.say(&time);
+            }
+        }
+        let rest = self.readers.len().saturating_sub(NAMED);
+        if rest > 0 {
+            text.say(&format!("\nand {rest} more"));
+        }
+        text.tip()
+    }
 }
 
 /// The count of the readers without an avatar, as the column has room for
@@ -131,76 +145,27 @@ pub(super) fn apart() -> Div {
 }
 
 impl Workspace {
-    /// The column under the time of row `key` of panel `p`, with the avatars
-    /// of `group`: the newest at the right edge, over the others. How far
-    /// the message's `sending` is stands in the same place, since nobody has
-    /// read what is not sent (D703); where an edit of a message that was read
-    /// is being sent, before them. A panel without readers has no column,
-    /// only the notes.
+    /// The column at the right edge of row `key` of panel `p`, with the
+    /// avatars of `group`: the newest at the right edge, over the others.
     pub(super) fn readers_column(
         &self,
         view: &str,
         (p, key): (u64, u64),
         (account, room): (usize, RoomKey),
-        group: Option<&Group<'_>>,
-        sending: Vec<AnyElement>,
+        group: &Group<'_>,
     ) -> Div {
         let column = div()
             .flex_none()
-            .when(group.is_some(), |d| d.min_w(scaled(COLUMN)))
-            .gap_x(scaled(MARK_GAP))
+            .w(scaled(COLUMN))
             .flex()
             .flex_row()
             .justify_end()
             .items_start()
-            .debug_selector(|| format!("row-{p}-{key}-readers-column"))
-            .children(sending);
-        let Some((group, said)) = group.and_then(|group| Some((group, group.said()?))) else {
+            .debug_selector(|| format!("row-{p}-{key}-readers-column"));
+        let Some(said) = group.said() else {
             return column;
         };
         let counted = group.counted();
-        // D704: the first readers under each other, and how many more.
-        let named = group.readers.iter().take(DRAWN);
-        let lines: Rc<[PersonLine]> = named
-            .map(|reader| {
-                let when = reader.at.and_then(labels::today_or_moment);
-                self.person_line((account, room), &reader.person, when)
-            })
-            .collect();
-        let more = group.len() - lines.len();
-        let tokens = self.tokens.clone();
-        let tip = move |window: &mut Window, cx: &mut App| -> AnyView {
-            let (lines, tokens) = (Rc::clone(&lines), tokens.clone());
-            let tip = Tooltip::element(move |_, _| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(scaled(6.))
-                    .p(scaled(4.))
-                    .min_w(scaled(180.))
-                    .max_w(scaled(people_lines::WIDEST))
-                    .debug_selector(|| "readers-tip".to_owned())
-                    .child(
-                        div()
-                            .text_size(scaled(11.))
-                            .text_color(tokens.text_muted)
-                            .child("Read by"),
-                    )
-                    .child(people_lines::list(&lines, more, &tokens))
-            });
-            let tip = tip.build(window, cx);
-            cx.new(|_| Tip(tip)).into()
-        };
-        // In a timeline a press lists them all, as `timeline::ShowReaders`
-        // does for the selected message.
-        let id = format!("kyubi.panel.{view}.{p}.row.{key}.readers");
-        let press = (view == "timeline").then(|| {
-            let actions: Vec<Box<dyn Action>> = vec![
-                Box::new(accounts::SelectRow { row: key }),
-                Box::new(accounts::ShowReaders),
-            ];
-            click_all(p, actions)
-        });
         let faces: Vec<AnyElement> = group
             .readers
             .iter()
@@ -209,22 +174,27 @@ impl Workspace {
             .rev()
             .map(|(i, reader)| {
                 let person = &reader.person;
-                self.sender_face(account, room, person.face, &person.name, FACE)
-                    // The first drawn, the oldest, has none before it.
-                    .when(i + 1 < group.faces, |d| d.ml(scaled(-OVERLAP)))
-                    .debug_selector(move || format!("row-{p}-{key}-reader-{i}"))
-                    .into_any_element()
+                self.person_avatar(
+                    account,
+                    room,
+                    person.face,
+                    &person.name,
+                    FACE,
+                    Some(Element::TimelineAvatars),
+                )
+                // The first drawn, the oldest, has none before it.
+                .when(i + 1 < group.faces, |d| d.ml(scaled(-OVERLAP)))
+                .debug_selector(move || format!("row-{p}-{key}-reader-{i}"))
+                .into_any_element()
             })
             .collect();
         column.child(
             div()
                 .id(SharedString::from(format!("readers-{p}-{key}")))
+                .role(Role::Status)
                 .aria_label(said)
-                .tooltip(tip)
-                .map(|d| match press {
-                    Some(press) => d.role(Role::Button).cursor_pointer().pressable(id, press),
-                    None => d.role(Role::Status).accessibility_id(id),
-                })
+                .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{key}.readers"))
+                .tooltip(drawn_tip(group.tip()))
                 .flex_none()
                 .h(scaled(FACE))
                 .flex()
@@ -252,19 +222,6 @@ impl Workspace {
     /// Who has read up to row `key` of timeline panel `panel`, as the
     /// status line says it.
     pub(super) fn readers_said(&self, panel: PanelId, key: RowKey, cx: &App) -> Option<String> {
-        self.group_at(panel, key, cx)?.said()
-    }
-
-    /// Those who have read up to row `key` of timeline panel `panel`, the
-    /// newest first.
-    pub(super) fn readers_at(&self, panel: PanelId, key: RowKey, cx: &App) -> Vec<RowReader> {
-        self.group_at(panel, key, cx)
-            .map_or_else(Vec::new, |group| {
-                group.readers.into_iter().cloned().collect()
-            })
-    }
-
-    fn group_at(&self, panel: PanelId, key: RowKey, cx: &App) -> Option<Group<'_>> {
         let kind = self.panel_kind(panel);
         let modules = row_actions::modules_or_none(cx);
         let PanelKind::Timeline(account, room) = kind else {
@@ -281,7 +238,7 @@ impl Workspace {
         let rows = model.timelines.get(&room)?;
         let (places, _) = self.drawn_positions(account, room, &modules, setting);
         let at = rows.iter().position(|r| r.key == key)?;
-        Some(at_row(rows, &places, at))
+        at_row(rows, &places, at).said()
     }
 }
 
@@ -292,7 +249,7 @@ mod tests {
 
     use super::super::people::tests::person;
     use super::super::view_tests::message_row;
-    use super::{at_row, count_text};
+    use super::{NAMED, at_row, count_text};
 
     fn read(user: u64, at: u64) -> RowReader {
         RowReader {
@@ -335,6 +292,7 @@ mod tests {
         assert_eq!(group.len(), 25);
         assert_eq!(group.counted(), 23);
         assert!(group.said().is_some_and(|s| s.ends_with(" and 5 more")));
+        assert_eq!(group.tip().text.lines().count(), NAMED + 2);
         assert_eq!(count_text(23), "+23");
         assert_eq!(count_text(400), "99+");
     }

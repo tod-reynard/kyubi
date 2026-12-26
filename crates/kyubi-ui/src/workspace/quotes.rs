@@ -41,6 +41,7 @@ use super::Workspace;
 use super::id_draw;
 use super::identity::Element;
 use super::messages_at::MessagesAt;
+use super::navigator_view::id_tip;
 use super::row_actions::badge_text;
 use super::timeline_list::Ask;
 use super::timeline_view::{AVATAR_GAP, ROW_GAP, SENDER_AVATAR, click_all, come_late};
@@ -378,7 +379,7 @@ impl Workspace {
                 .aria_label(says(Reader::Tree))
                 .accessibility_id(format!("{of}.keys"))
                 .flex_none()
-                .tooltip(self.id_tip(drawn, &[named.as_str()]))
+                .tooltip(id_tip(drawn, &[named.as_str()]))
                 .child(icon(Icon::Key, 11.).text_color(self.tokens.text_muted))
                 .into_any_element(),
         )

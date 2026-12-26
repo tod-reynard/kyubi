@@ -25,6 +25,7 @@ use super::badges::Badged as _;
 use super::broadcast::{BroadcastStep, Flow, ForwardRoom, SeveralFile, actions, rooms_text};
 use super::broadcast_tree::{Kind, Node, index};
 use super::forward::{Tick, actions as forward};
+use super::identity::Element;
 use super::key_tip::{ButtonLook as _, Words};
 use crate::a11y::{Pressable as _, click_handler};
 use crate::accounts::Text;
@@ -82,6 +83,26 @@ fn holds(flow: &Flow) -> Option<String> {
     named.sort_unstable();
     named.dedup();
     (!named.is_empty()).then(|| format!("The file still holds: {}.", named.join(", ")))
+}
+
+/// Whom the message notifies, in words.
+pub(super) fn calls(flow: &Flow) -> Vec<String> {
+    let everyone = flow
+        .notified()
+        .filter(|n| *n > 0)
+        .map(|n| format!("@room may notify everyone in {}.", rooms_text(n)));
+    let people = match flow.people() {
+        0 => None,
+        1 => Some("one person".to_owned()),
+        n => Some(format!("{n} people")),
+    };
+    let people = people.map(|who| {
+        format!(
+            "The message mentions {who}. A room they are in may notify them; the others get a \
+             link to them."
+        )
+    });
+    everyone.into_iter().chain(people).collect()
 }
 
 /// What is sent, in one line: the message, or the file and its caption.
@@ -439,7 +460,7 @@ impl Workspace {
     fn row_face(&self, flow: &Flow, at: usize) -> Option<gpui::Div> {
         let node = flow.tree.nodes.get(at)?;
         if let Some(account) = node.account {
-            return Some(self.held_account_avatar(account, 18.));
+            return Some(self.held_account_avatar(account, 18., Element::OnScreenAvatar));
         }
         if node.kind != Kind::Room {
             return None;
@@ -453,7 +474,7 @@ impl Workspace {
             .rooms
             .iter()
             .find(|e| e.room == room)?;
-        Some(self.held_room_face(account, entry.face, name, 18.))
+        Some(self.held_room_avatar(account, entry.face, name, 18., Element::OnScreenAvatar))
     }
 
     /// What the ticked rooms come to, what to know of it, and the buttons.
@@ -483,12 +504,7 @@ impl Workspace {
                 false,
             ));
         }
-        if let Some(n) = flow.notified().filter(|n| *n > 0) {
-            notes.push((
-                format!("@room may notify everyone in {}.", rooms_text(n)),
-                true,
-            ));
-        }
+        notes.extend(calls(flow).into_iter().map(|note| (note, true)));
         notes.extend(holds(flow).map(|note| (note, true)));
         if shares.len() > 1 {
             notes.push((links_short(sent(flow)), true));
@@ -749,7 +765,7 @@ impl Workspace {
                 .flex_row()
                 .items_center()
                 .gap(scaled(9.))
-                .child(self.held_account_avatar(*account, 20.))
+                .child(self.held_account_avatar(*account, 20., Element::OnScreenAvatar))
                 .child(
                     div()
                         .min_w_0()
@@ -783,6 +799,8 @@ impl Workspace {
                 )
         });
         let mut notes: Vec<(String, bool)> = Vec::new();
+        notes.extend(flow.note.clone().map(|note| (note, true)));
+        notes.extend(calls(flow).into_iter().map(|note| (note, true)));
         notes.extend(holds(flow).map(|note| (note, true)));
         if shares.len() > 1 {
             notes.push((links(flow), true));

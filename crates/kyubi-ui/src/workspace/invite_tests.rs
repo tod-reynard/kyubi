@@ -14,10 +14,8 @@ use std::sync::{Arc, Mutex};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
-use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::crypto::{CryptoError, InviteKey};
-use kyubi_matrix::account::members::{Candidate, MembersCommand, Mentionable};
-use kyubi_matrix::account::rows::{RoomKey, UserKey};
+use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
 
 use super::Workspace;
@@ -49,6 +47,7 @@ impl AccountHandle for Inviting {
                 room,
                 user,
                 reason,
+                own: None,
                 done,
             } => {
                 let named = user.0.as_str() == USER;
@@ -64,24 +63,6 @@ impl AccountHandle for Inviting {
                 let _answered = done.send(Ok(()));
                 format!("without history {}", invite.0)
             }
-            // Two direct chats, and a room with one of the two people in it.
-            Command::Members(MembersCommand::Mentionable { room, full, done }) => {
-                let (mika, ren, sora) = (person(1, "Mika"), person(2, "Ren"), person(3, "Sora"));
-                let people = match room.0 {
-                    1 => vec![sora],
-                    2 => vec![mika, person(3, "Sora")],
-                    3 => vec![ren],
-                    _ => Vec::new(),
-                };
-                let _answered = done.send(Some(Mentionable {
-                    people,
-                    ..Mentionable::default()
-                }));
-                if !full {
-                    return Ok(());
-                }
-                "asked the homeserver for members".to_owned()
-            }
             _ => return Ok(()),
         };
         if let Ok(mut heard) = self.heard.lock() {
@@ -92,16 +73,6 @@ impl AccountHandle for Inviting {
 
     fn busy(&self) -> usize {
         0
-    }
-}
-
-/// Somebody called `name`, whose user ID says nothing of the name.
-fn person(key: u64, name: &str) -> Candidate {
-    Candidate {
-        user: UserKey(key),
-        display_name: Some(name.to_owned()),
-        user_id: format!("@u{key}:example.org"),
-        face: Face::default(),
     }
 }
 
@@ -126,7 +97,7 @@ fn timeline(
                 invite.map(|i| i.chars),
                 failed_invites.iter().map(|f| f.invite).collect(),
             ),
-            other => panic!("go to a room first: {other:?}"),
+            other => panic!("the focused panel is no timeline: {other:?}"),
         }
     })
 }
@@ -251,132 +222,4 @@ fn an_invitation_takes_a_reason(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(heard(&sent), ["invite room 1 named true: to plan"]);
-}
-
-/// The dialog of room 1 with two direct chats beside it.
-fn chatting(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext, Heard) {
-    let sent = Heard::default();
-    let handle: Arc<dyn AccountHandle> = Arc::new(Inviting {
-        acct: AcctId::new_random(),
-        heard: Arc::clone(&sent),
-    });
-    let (workspace, cx) = workspace(cx, handle);
-    workspace.update_in(cx, |ws, window, cx| {
-        for key in [2, 3] {
-            let mut chat = ws.accounts[0].rooms[0].clone();
-            (chat.room, chat.direct) = (RoomKey(key), true);
-            ws.accounts[0].rooms.push_back(chat);
-        }
-        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
-    });
-    cx.run_until_parked();
-    cx.dispatch_action(invite::Open);
-    cx.run_until_parked();
-    (workspace, cx, sent)
-}
-
-/// The names the focused timeline's dialog suggests, the place of the
-/// selected one, and what its field holds.
-fn suggested(
-    workspace: &Entity<Workspace>,
-    cx: &mut VisualTestContext,
-) -> (Vec<String>, Option<usize>, String) {
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let ws = workspace.read(cx);
-        let p = ws.layout.focused_panel().raw();
-        let snap = ws.invite_snap(p, cx).expect("the dialog is open");
-        let input = ws.invite_input(p).expect("its field");
-        let typed = input.read(cx).value().to_string();
-        (snap.people, snap.selected, typed)
-    })
-}
-
-/// The dialog suggests those the account chats with and who are not in the
-/// room, from the store alone; a name typed finds them, `enter` puts the
-/// person's user ID in the field, and only the next one invites (D498).
-#[gpui::test]
-fn the_dialog_suggests_people_by_name(cx: &mut TestAppContext) {
-    let (workspace, cx, sent) = chatting(cx);
-    let names = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
-    assert_eq!(
-        suggested(&workspace, cx),
-        (names(&["Mika", "Ren"]), None, String::new()),
-        "Sora is in the room, and nobody is selected yet"
-    );
-    cx.simulate_keystrokes("enter");
-    assert_eq!(suggested(&workspace, cx).2, "", "enter alone takes nobody");
-    cx.simulate_keystrokes("down down");
-    assert_eq!(suggested(&workspace, cx).1, Some(2));
-    cx.simulate_keystrokes("up");
-    assert_eq!(suggested(&workspace, cx).1, Some(1));
-    cx.simulate_input("re");
-    assert_eq!(
-        suggested(&workspace, cx),
-        (names(&["Ren"]), Some(1), "re".to_owned())
-    );
-    let nobody = |cx: &mut VisualTestContext| {
-        workspace.update(cx, |ws, cx| {
-            let p = ws.layout.focused_panel().raw();
-            let input = ws.invite_input(p).expect("its field");
-            let typed = input.read(cx).value();
-            let people = ws.invites.people_mut(p).expect("the dialog is open");
-            people.finds_nobody(&typed)
-        })
-    };
-    assert!(!nobody(cx));
-    cx.simulate_input("x");
-    assert!(nobody(cx), "the dialog says that a user ID is needed");
-    cx.simulate_keystrokes("backspace");
-    cx.simulate_keystrokes("enter");
-    assert_eq!(
-        suggested(&workspace, cx),
-        (vec![], None, "@u2:example.org".to_owned())
-    );
-    assert_eq!(heard(&sent), [] as [String; 0], "nothing is sent yet");
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    assert_eq!(heard(&sent), ["invite room 1 named false"]);
-}
-
-/// A click on a person puts them in the field, and a user ID finds them as
-/// a name does; one who is in the room is not found (D498).
-#[gpui::test]
-fn a_click_takes_a_suggested_person(cx: &mut TestAppContext) {
-    let (workspace, cx, sent) = chatting(cx);
-    // A whole user ID selects nobody: `enter` invites it as it stands.
-    let finds = [("u1", 1, Some(1)), ("@u2:ex", 1, None), ("sora", 0, None)];
-    for (typed, found, selected) in finds {
-        cx.simulate_keystrokes("ctrl-a backspace");
-        cx.simulate_input(typed);
-        let (people, at, _) = suggested(&workspace, cx);
-        assert_eq!((people.len(), at), (found, selected), "{typed}");
-    }
-    cx.simulate_keystrokes("ctrl-a backspace");
-    cx.run_until_parked();
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    let p = workspace.read_with(cx, |ws, _| ws.layout.focused_panel().raw());
-    let row = cx.debug_bounds(format!("invitee-{p}-1").leak());
-    let at = row.expect("the second person").center();
-    cx.simulate_click(at, gpui::Modifiers::default());
-    assert_eq!(suggested(&workspace, cx).2, "@u2:example.org");
-    assert_eq!(heard(&sent), [] as [String; 0], "nothing is sent yet");
-}
-
-/// The action opens the room's timeline first where another panel of the
-/// room has the focus, as the member list's button does (D498).
-#[gpui::test]
-fn the_dialog_opens_from_the_member_list(cx: &mut TestAppContext) {
-    let (workspace, cx, _) = chatting(cx);
-    cx.simulate_keystrokes("escape");
-    cx.dispatch_action(super::members::actions::OpenMembers);
-    cx.run_until_parked();
-    let kind = |cx: &mut VisualTestContext| {
-        workspace.read_with(cx, |ws, _| ws.panel_kind(ws.layout.focused_panel()))
-    };
-    assert_eq!(kind(cx), super::PanelKind::Members(0, RoomKey(1)));
-    cx.dispatch_action(invite::Open);
-    cx.run_until_parked();
-    assert_eq!(kind(cx), super::PanelKind::Timeline(0, RoomKey(1)));
-    assert_eq!(suggested(&workspace, cx).0.len(), 2);
 }

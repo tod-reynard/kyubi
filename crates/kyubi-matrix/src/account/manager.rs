@@ -819,7 +819,7 @@ impl Manager {
                 .is_ok_and(|written| matches!(written, Ok(true)));
             if written {
                 shared.key_pool.forget(acct);
-                shared.own_users.forget(acct);
+                shared.own_users.moved(acct, &profile);
                 shared.linked.touch();
                 if let Some(entry) = shared.book.registry().ok().and_then(|registry| {
                     let mut accounts = registry.accounts.into_iter();
@@ -831,7 +831,11 @@ impl Manager {
                 let book = Arc::clone(&shared.book);
                 drop(tokio::task::spawn_blocking(move || windows.drain(&book)));
             }
-            tracing::info!(name: log_events::ACCOUNT_MOVED, ok = written);
+            log_events::ended!(
+                written, info | warn,
+                name: log_events::ACCOUNT_MOVED,
+                ok = written
+            );
             let _heard = done.send(written);
         });
         moved
@@ -1031,7 +1035,8 @@ impl Manager {
         let step = ticket.step();
         let acct = ticket_acct(&ticket);
         let next = self.removals().done(ticket, ok);
-        tracing::info!(
+        log_events::ended!(
+            ok, info | warn,
             name: log_events::ACCOUNT_REMOVAL_STEP,
             step = step_name(step),
             ok,
@@ -1192,9 +1197,39 @@ async fn read_keys(shared: &Shared, acct: AcctId) -> Option<(StoreKey, StoredSes
     .ok()
     .flatten();
     if read.is_none() {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "keys");
+        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "keys");
     }
     read
+}
+
+/// Records the user of each of `accounts` that the list of the user's own
+/// does not hold yet: a paused account and those of a profile that is not
+/// active count as well (D821). It reads their sessions on this computer and
+/// nothing else of them: no client is built, and their keys are dropped. An
+/// account whose session cannot be read stays out.
+async fn know_users(shared: &Shared, accounts: Vec<(AcctId, String)>) {
+    let shared = shared.clone();
+    let known = tokio::task::spawn_blocking(move || {
+        for (acct, profile) in accounts {
+            if shared.own_users.holds(acct) {
+                continue;
+            }
+            let store = shared.store.as_ref();
+            let Ok(Some(key)) = StoreKey::read(store, acct) else {
+                continue;
+            };
+            let session = crate::storage::session::load(store, &shared.data, acct, &key);
+            if let Ok(Some(session)) = session {
+                shared
+                    .own_users
+                    .record(acct, &profile, session_user(&session));
+            }
+        }
+    })
+    .await;
+    if known.is_err() {
+        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "own_users");
+    }
 }
 
 pub(super) async fn restore_all(
@@ -1209,10 +1244,14 @@ pub(super) async fn restore_all(
     // A registry that cannot be read is not an empty one: no answer is
     // sent, and the window restores no layout and saves none (D110).
     let Ok(registry) = shared.book.registry() else {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "registry");
+        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "registry");
         return;
     };
     let mut entries = registry.accounts;
+    let every: Vec<(AcctId, String)> = entries
+        .iter()
+        .map(|entry| (entry.acct, entry.profile.clone()))
+        .collect();
     // An inactive profile's accounts are not even prepared (D134).
     let of_one = only.as_ref().map(|only| only.acct);
     entries
@@ -1309,7 +1348,7 @@ pub(super) async fn restore_all(
         // One seed for the start delay, one for the server-facts timer
         // (D11): neither depends on the other or on another account's.
         let (Ok(seed), Ok(timer_seed)) = (seeds(), seeds()) else {
-            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
+            tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
             let _stepped = state.stopped();
             continue;
         };
@@ -1332,6 +1371,8 @@ pub(super) async fn restore_all(
             wait,
         ));
     }
+    // Before any account starts, and so before one can invite another.
+    know_users(&shared, every).await;
     // Each wait counts from here.
     let begun = tokio::time::Instant::now();
     tracing::info!(
@@ -1390,7 +1431,7 @@ async fn start_restored(
     // A `tor-external` account's slots are made for it here and kept in
     // memory only; build_client reads them for that policy alone.
     let Ok(slots) = SocksSlots::random() else {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
+        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
         let _stepped = state.stopped();
         return;
     };
@@ -1457,7 +1498,7 @@ const RESTART_GRACE: Duration = Duration::from_secs(4);
 /// told to end and has not within [`CUT`] ends with the runtime.
 pub(super) async fn launch(shared: Shared, settings: ClientSettings, mut start: Launch) {
     let Ok(runtime) = shared.runtimes.start() else {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "runtime");
+        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "runtime");
         let _stepped = start.state.stopped();
         return;
     };
@@ -1544,13 +1585,13 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
             return;
         };
         let Ok(lease) = service.lease(asked_for) else {
-            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
+            tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "seed");
             let _stepped = state.stopped();
             return;
         };
         tor = Some(lease);
     }
-    let client = loop {
+    let (client, index) = loop {
         if let Some(tor) = &tor
             && tor.lease().access().is_none()
         {
@@ -1575,7 +1616,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         let (_waited, built) = Box::pin(pending.hold(&state, restoring)).await;
         match built {
             None => return,
-            Some(Ok(client)) => break client,
+            Some(Ok(restored)) => break restored,
             // Tor went away between the gate's opening and the build.
             Some(Err(LoginError::Build(BuildError::Tor(_)))) if tor.is_some() => {}
             Some(Err(e)) => {
@@ -1606,12 +1647,13 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         threading: settings.threading,
         halt,
         tor,
+        index: Some(index),
     };
     if actor::start_prepared(pending, state.clone(), client, writer, options)
         .await
         .is_err()
     {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "actor");
+        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "actor");
         let _stepped = state.stopped();
     }
 }
@@ -1620,7 +1662,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
 /// restored.
 fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
     if matches!(error, LoginError::Build(BuildError::Unsupported)) {
-        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "build");
+        tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "build");
         // The server's answer lacks simplified sliding sync (AS-13).
         let _stepped = state.server_checked(false);
         return;
@@ -1632,7 +1674,7 @@ fn not_started(error: &LoginError, pending: &Pending, state: &StateCell) {
         LoginError::Build(_) => "build",
         _ => "session",
     };
-    tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step);
+    tracing::error!(name: log_events::ACCOUNT_RESTORE_FAILED, step);
     if refused_for_tor {
         // The window says why; a closed window has no reader.
         let _told = pending.events().send(AccountEvent::TorRequired);

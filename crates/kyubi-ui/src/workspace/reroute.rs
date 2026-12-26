@@ -489,6 +489,7 @@ impl Workspace {
         {
             model.state = AccountState::Stopped;
         }
+        self.searches_stopped(index);
         self.status = Some(StatusLine::failed(STAYED_STOPPED));
         self.data_revision += 1;
         cx.notify();
@@ -501,6 +502,7 @@ impl Workspace {
         if let Some(model) = self.accounts.get_mut(index) {
             model.state = AccountState::Stopped;
         }
+        self.searches_stopped(index);
         self.status = Some(StatusLine::failed(NOT_LISTED));
         self.data_revision += 1;
         cx.notify();
@@ -551,6 +553,8 @@ impl Workspace {
         let starts = next.state == AccountState::Starting;
         if starts {
             self.ask_again(index, cx);
+        } else {
+            self.searches_stopped(index);
         }
         let unsaved = next.why.words_unsaved().filter(|_| next.unsaved);
         self.notice = Some(if let Some(words) = unsaved {

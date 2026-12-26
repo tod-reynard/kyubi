@@ -21,7 +21,7 @@ use gpui::{
     VisualTestContext, point, px,
 };
 use kyubi_core::layout::OpenKind;
-use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
+use kyubi_matrix::account::rows::{RoomKey, TimelineRow};
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
@@ -691,8 +691,8 @@ fn painted_row(panel: u64, key: u64, what: &str) -> f32 {
 /// row, for a named sender and one without a display name, at scale
 /// factors 1, 1.25, 1.5 and 2, at four text sizes and in a wide panel and
 /// a narrow one. Rows are whole device pixels and compared exactly: a text
-/// one pixel off fails. The time stands at the head's right edge, after the
-/// sender line (D703).
+/// one pixel off fails. The notes and the time after them stand at the
+/// head's right edge, after the sender line, the time last (D138).
 #[gpui::test]
 fn a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge(cx: &mut TestAppContext) {
     let mut named = sent_by(1, Some("Carol"), "@carol:example.org");
@@ -727,12 +727,17 @@ fn a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge(cx: &mut T
                         );
                     }
                     let head = head_part(cx, panel, key, "head").expect("the head is drawn");
+                    let marks = head_part(cx, panel, key, "marks").expect("the marks are drawn");
                     let time = head_part(cx, panel, key, "time").expect("the time is drawn");
                     let line =
                         head_part(cx, panel, key, "sender").expect("the sender line is drawn");
                     assert!(
-                        (f32::from(head.right()) - f32::from(time.right())).abs() <= SNAP,
-                        "{case}, row {key}'s time {time:?} ends the head {head:?}"
+                        (f32::from(head.right()) - f32::from(marks.right())).abs() <= SNAP,
+                        "{case}, row {key}'s marks {marks:?} end at the head's edge {head:?}"
+                    );
+                    assert!(
+                        (f32::from(marks.right()) - f32::from(time.right())).abs() <= SNAP,
+                        "{case}, row {key}'s time {time:?} ends its marks {marks:?}"
                     );
                     assert!(
                         time.left() > line.right(),
@@ -746,12 +751,11 @@ fn a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge(cx: &mut T
     cx.update(|window, _| window.set_rem_size(px(16.)));
 }
 
-/// D135, D703: a row the SDK gives a red or a grey shield draws it at its
-/// right edge, on its first line, a row another account decrypted draws that
-/// account's, and a row without one draws none. The shields stand in one
-/// column, that of a row without a head (D264) too.
+/// D135: a row the SDK gives a red or a grey shield draws it before its
+/// time, on the head's line, a row another account decrypted draws that
+/// account's, and a row without one draws none.
 #[gpui::test]
-fn the_shields_stand_in_one_column(cx: &mut TestAppContext) {
+fn a_shield_stands_before_the_time_of_a_row_that_has_one(cx: &mut TestAppContext) {
     use kyubi_matrix::account::rows::{RowSource, Shield};
     let source = |shield| {
         Some(Arc::new(RowSource {
@@ -788,25 +792,18 @@ fn the_shields_stand_in_one_column(cx: &mut TestAppContext) {
         room: RoomKey(1),
         shield: Shield::Red("unsigned device"),
     });
-    let mut follows = sent_by(5, Some("Fay"), "@fay:example.org");
-    (follows.sender, follows.time) = (pooled.sender, pooled.time);
-    follows.source = source(Shield::Red("unsigned device"));
-    let (_workspace, cx, panel) = shown(cx, vec![red, grey, none, pooled, follows]);
-    assert!(
-        head_part(cx, panel, 5, "head").is_none(),
-        "it goes on from 4"
-    );
-    let first = head_part(cx, panel, 1, "shield").expect("the shield is drawn");
-    for key in [1, 2, 4, 5] {
+    let (_workspace, cx, panel) = shown(cx, vec![red, grey, none, pooled]);
+    for key in [1, 2, 4] {
         let shield = head_part(cx, panel, key, "shield").expect("the shield is drawn");
         let time = head_part(cx, panel, key, "time").expect("the time is drawn");
+        let marks = head_part(cx, panel, key, "marks").expect("the marks are drawn");
         assert!(
-            shield.left() >= time.right(),
-            "row {key}'s shield {shield:?} stands after its time {time:?}"
+            shield.right() <= time.left(),
+            "row {key}'s shield {shield:?} stands before its time {time:?}"
         );
         assert!(
-            (f32::from(first.left()) - f32::from(shield.left())).abs() <= SNAP,
-            "row {key}'s shield {shield:?} stands under the first {first:?}"
+            (f32::from(marks.left()) - f32::from(shield.left())).abs() <= SNAP,
+            "row {key}'s shield {shield:?} leads its marks {marks:?}"
         );
         assert!(
             shield.top() < time.bottom() && time.top() < shield.bottom(),
@@ -1155,128 +1152,6 @@ fn the_composer_s_hint_never_splits_an_identifier(cx: &mut TestAppContext) {
     assert!(cut, "some width is narrower than the longest identifier");
 }
 
-/// A platform whose monospace face is wider than its other faces, as the
-/// app's own faces are; the one the tests get has one width for all.
-struct TwoWidths;
-
-/// The number of the monospace face in [`TwoWidths`].
-const WIDE: gpui::FontId = gpui::FontId(1);
-
-impl gpui::PlatformTextSystem for TwoWidths {
-    fn add_fonts(&self, _: Vec<std::borrow::Cow<'static, [u8]>>) -> anyhow::Result<()> {
-        Ok(())
-    }
-    fn all_font_names(&self) -> Vec<String> {
-        Vec::new()
-    }
-    fn font_id(&self, font: &gpui::Font) -> anyhow::Result<gpui::FontId> {
-        Ok(if font.family == crate::assets::MONO {
-            WIDE
-        } else {
-            gpui::FontId(2)
-        })
-    }
-    fn font_metrics(&self, id: gpui::FontId) -> gpui::FontMetrics {
-        gpui::NoopTextSystem.font_metrics(id)
-    }
-    fn typographic_bounds(
-        &self,
-        id: gpui::FontId,
-        glyph: gpui::GlyphId,
-    ) -> anyhow::Result<Bounds<f32>> {
-        gpui::NoopTextSystem.typographic_bounds(id, glyph)
-    }
-    fn advance(&self, id: gpui::FontId, glyph: gpui::GlyphId) -> anyhow::Result<gpui::Size<f32>> {
-        gpui::NoopTextSystem.advance(id, glyph)
-    }
-    fn glyph_for_char(&self, id: gpui::FontId, c: char) -> Option<gpui::GlyphId> {
-        gpui::NoopTextSystem.glyph_for_char(id, c)
-    }
-    fn glyph_raster_bounds(
-        &self,
-        params: &gpui::RenderGlyphParams,
-    ) -> anyhow::Result<Bounds<gpui::DevicePixels>> {
-        gpui::NoopTextSystem.glyph_raster_bounds(params)
-    }
-    fn rasterize_glyph(
-        &self,
-        params: &gpui::RenderGlyphParams,
-        bounds: Bounds<gpui::DevicePixels>,
-    ) -> anyhow::Result<(gpui::Size<gpui::DevicePixels>, Vec<u8>)> {
-        gpui::NoopTextSystem.rasterize_glyph(params, bounds)
-    }
-    /// A line with any monospace text in it is as wide as the tests'
-    /// usual platform makes it, any other three quarters of that.
-    fn layout_line(&self, text: &str, size: Pixels, runs: &[gpui::FontRun]) -> gpui::LineLayout {
-        let mut line = gpui::NoopTextSystem.layout_line(text, size, runs);
-        if runs.iter().all(|run| run.font_id != WIDE) {
-            line.width *= 0.75;
-        }
-        line
-    }
-    fn recommended_rendering_mode(
-        &self,
-        id: gpui::FontId,
-        size: Pixels,
-    ) -> gpui::TextRenderingMode {
-        gpui::NoopTextSystem.recommended_rendering_mode(id, size)
-    }
-}
-
-/// B499: where the composer's hint cuts a localpart short, it says so with
-/// an ellipsis that lies inside its box. GPUI looks for the place to cut in
-/// the face around the text: in the narrower sans face the localpart seemed
-/// to fit, and lost its last characters at the edge without a mark, so the
-/// hint named an address nobody has.
-#[gpui::test]
-fn a_cut_address_in_the_composer_s_hint_says_so(cx: &mut TestAppContext) {
-    let mut cx =
-        TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, Arc::new(TwoWidths));
-    let (workspace, cx, panel) = shown(&mut cx, vec![message_row(1, false)]);
-    let own = "@averyverylonglocalpartindeed:example.net";
-    let localpart = own.split_at(own.find(':').unwrap_or(own.len())).0;
-    workspace.update(cx, |ws, cx| {
-        ws.accounts.get_mut(0).expect("the account").user_id = Some(own.to_owned());
-        cx.notify();
-    });
-    let hint = format!("kyubi.panel.timeline.{panel}.composer-hint");
-    let selector: &'static str = format!("{hint}-id-0-local").leak();
-    let (mut whole, mut cut) = (0, 0);
-    for width in (300..1000).step_by(10) {
-        super::super::head_line::probes::clear();
-        cx.simulate_resize(gpui::size(
-            px(f32::from(u16::try_from(width).unwrap_or(0))),
-            px(900.),
-        ));
-        draw(cx);
-        let room = f32::from(cx.debug_bounds(selector).expect("a localpart").size.width);
-        let at = workspace.update(cx, |ws, _| {
-            let model = ws.accounts.first().expect("the account");
-            Workspace::composer_hint_parts(
-                super::super::timeline_view::ComposerPlace::Timeline,
-                model,
-                RoomKey(1),
-            )
-            .user
-            .start
-        });
-        let drawn = super::super::head_line::probes::text(&format!("{hint}-at-{at}"))
-            .expect("the localpart is painted");
-        let chars = f32::from(u16::try_from(drawn.chars().count()).unwrap_or(u16::MAX));
-        assert!(
-            7.2 * chars <= room + SNAP,
-            "{drawn:?} lies inside its {room} px at {width} px"
-        );
-        if drawn == localpart {
-            whole += 1;
-        } else {
-            assert!(drawn.ends_with('\u{2026}'), "{drawn:?} at {width} px");
-            cut += 1;
-        }
-    }
-    assert!(whole > 0 && cut > 0, "{whole} whole, {cut} cut");
-}
-
 /// D123: where identifiers stand in a drawn text, for the monospace face:
 /// every place each stands, in order, and of two that overlap the one that
 /// starts first, or the longer, so a longer look-alike is drawn whole. A
@@ -1426,23 +1301,10 @@ fn successive_messages_of_one_person_have_one_head(cx: &mut TestAppContext) {
     move_to(cx, before[1].center());
     draw(cx);
     assert_eq!(frames(cx), before, "pointing at a row moves nothing");
-    // B710: the pointed row's buttons are on the row, where the pointer
-    // gets to them; those of the row the keys are on leave its words clear.
     let buttons: &'static str = format!("row-buttons-{panel}-2").leak();
-    let pointed = cx.debug_bounds(buttons).expect("the pointed row's buttons");
-    let middle = before[1].center().y;
-    assert!(pointed.top() < middle && pointed.bottom() > middle, "on it");
-    workspace.update(cx, |ws, cx| {
-        ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(3));
-        cx.notify();
-    });
-    cx.simulate_keystrokes("k");
-    draw(cx);
-    let keyed = cx
-        .debug_bounds(buttons)
-        .expect("the selected row's buttons");
+    let buttons = cx.debug_bounds(buttons).expect("the pointed row's buttons");
     let words = before[1].top() + px(10.);
-    assert!(keyed.bottom() < words, "clear of the message's words");
+    assert!(buttons.bottom() < words, "clear of the message's words");
 
     feed(
         &workspace,

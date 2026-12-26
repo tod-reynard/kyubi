@@ -376,7 +376,7 @@ impl Workspace {
             return;
         };
         if labels.is_empty() {
-            self.status = Some("Refused: nothing here can be pressed".into());
+            self.status = Some("Refused: nothing to label".into());
             cx.notify();
             return;
         }

@@ -173,13 +173,12 @@ icons! {
     Key => "lucide/key-round",
     /// An eye: a room the account only reads (D350).
     Eye => "lucide/eye",
+    /// An eye struck through: hide what is shown (D591).
+    EyeOff => "lucide/eye-off",
     /// A pencil: an edited message (D138).
     Pencil => "lucide/pencil",
     /// A clock face: a message being sent (D138).
     Clock => "lucide/clock",
-    /// A clock with an arrow that turns back: a message that arrived late
-    /// (D701).
-    Late => "lucide/history",
     /// A gear: the settings.
     Settings => "lucide/settings",
     /// A check mark: a ticked box.

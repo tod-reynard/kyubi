@@ -20,6 +20,7 @@ use serde_json::json;
 use super::Workspace;
 use super::account_page::actions as account;
 use super::account_page_tests::{Sent, keeping, run, shows, status, take};
+use super::pausing::Draw;
 use super::reroute::For;
 use super::view_tests::navigator::settings;
 use super::view_tests::workspace_of;
@@ -234,7 +235,7 @@ fn an_unused_account_pauses_by_itself(cx: &mut TestAppContext) {
 }
 
 /// Lets the time pass until account `sent` is asked what waits, for at most
-/// so many minutes.
+/// so many minutes, their last second included.
 fn wait_for_count(sent: &Sent, minutes: u64, cx: &mut VisualTestContext) {
     for _ in 0..=minutes * 60 {
         if sent.lock().unwrap().iter().any(is_count) {
@@ -308,14 +309,23 @@ fn after_a_sleep_an_account_waits_a_time_of_its_own(cx: &mut TestAppContext) {
     open(&workspace, 1, cx);
     let counts = |a: &Sent| a.lock().unwrap().iter().filter(|c| is_count(c)).count();
     assert_eq!(counts(&a), 0);
+    // The system's draw can be no wait at all, once in 5,001.
+    workspace.update(cx, |ws, _| ws.rests.draw = Draw(|| Ok(3_000)));
     crate::waking::sleep_through(cx, Duration::from_secs(3600));
     workspace.update(cx, |ws, cx| {
         ws.look_at_uses(cx);
         ws.look_whether_unused(0, cx);
     });
     cx.run_until_parked();
-    assert_eq!(counts(&a), 0, "not at the moment it wakes");
-    wait_for_count(&a, 1, cx);
+    for _ in 0..29 {
+        assert_eq!(counts(&a), 0, "not at the moment it wakes");
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+    }
+    assert_eq!(counts(&a), 0, "not before the time that was drawn");
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
+    assert_eq!(counts(&a), 1, "at that time");
 }
 
 /// How the last recovery went is no work under way: only one that runs

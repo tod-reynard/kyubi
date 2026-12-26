@@ -98,7 +98,7 @@ impl Account {
             .set_media_fetcher(Arc::new(AuthenticatedMedia::default()))
             .await;
         let room = with_levels(joined(), &client, moderator);
-        server.sync_room(&client, room).await;
+        sync(&server, &client, room).await;
         let (route, mut asked) = RoomSettingsLookups::channel();
         let served = Arc::clone(&settings);
         tokio::spawn(async move {
@@ -191,15 +191,20 @@ impl Account {
         self.looks.look(vec![FileWant { file, room, asked }]);
     }
 
+    /// The next answer. A count of the older photos may still come before
+    /// it, also after a stop.
     #[expect(clippy::panic, reason = "a test helper that fails the test")]
     async fn answer(&mut self) -> FileAnswer {
-        let event = tokio::time::timeout(Duration::from_secs(20), self.events.recv())
-            .await
-            .expect("an answer comes in time")
-            .expect("the looks go on");
-        match event {
-            AccountEvent::FileFacts { answer, .. } => answer,
-            other => panic!("not an answer: {other:?}"),
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(20), self.events.recv())
+                .await
+                .expect("an answer comes in time")
+                .expect("the looks go on");
+            match event {
+                AccountEvent::FileFacts { answer, .. } => return answer,
+                AccountEvent::OlderPhotos(_) => {}
+                other => panic!("not an answer: {other:?}"),
+            }
         }
     }
 
@@ -232,7 +237,7 @@ impl Account {
             let event = Raw::new(&event).expect("it serialises").cast_unchecked();
             room = room.add_timeline_event(event);
         }
-        self.server.sync_room(&self.client, room).await;
+        sync(&self.server, &self.client, room).await;
     }
 
     /// Has the message of [`Self::posted_in`] with the picture `id` deleted.
@@ -252,7 +257,7 @@ impl Account {
             .expect("it serialises")
             .cast_unchecked();
         let room = JoinedRoomBuilder::new(room).add_timeline_event(event);
-        self.server.sync_room(&self.client, room).await;
+        sync(&self.server, &self.client, room).await;
     }
 
     /// Waits until the homeserver was asked for `count` files.
@@ -337,6 +342,13 @@ fn with_levels(room: &RoomId, client: &Client, moderator: bool) -> JoinedRoomBui
     let state =
         [create, levels].map(|event| Raw::new(&event).expect("it serialises").cast_unchecked());
     JoinedRoomBuilder::new(room).add_state_bulk(state)
+}
+
+/// Has the account hear of `room`. Unconstrained, or the mock that is dropped
+/// after it can spin for ever: it waits for its lock inside this poll, which
+/// tokio stops serving once the poll has used its budget up.
+async fn sync(server: &Server, client: &Client, room: JoinedRoomBuilder) {
+    tokio::task::unconstrained(server.sync_room(client, room)).await;
 }
 
 fn plain(id: &str) -> MediaSource {
@@ -694,10 +706,7 @@ async fn a_deleted_picture_is_not_downloaded() {
             let event = Raw::new(&event).expect("it serialises").cast_unchecked();
             JoinedRoomBuilder::new(joined()).add_timeline_event(event)
         };
-        account
-            .server
-            .sync_room(&account.client, synced(event))
-            .await;
+        sync(&account.server, &account.client, synced(event)).await;
         let mine = account.keys.file(photo("mine", true));
         account
             .keys
@@ -715,10 +724,7 @@ async fn a_deleted_picture_is_not_downloaded() {
                 "redacts": "$picture:example.org",
                 "content": { "redacts": "$picture:example.org" },
             });
-            account
-                .server
-                .sync_room(&account.client, synced(redaction))
-                .await;
+            sync(&account.server, &account.client, synced(redaction)).await;
         }
         let answer = account.answer().await;
         assert_eq!(matches!(answer, FileAnswer::Facts(_)), !deleted);

@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{App, Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
+use gpui::{App, Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{OpenKind, Region};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
@@ -188,7 +188,7 @@ fn model(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (PanelKin
                     editing_session_filter,
                 },
             ),
-            other => panic!("go to the log first panel: {other:?}"),
+            other => panic!("the focused panel is no log panel: {other:?}"),
         }
     })
 }
@@ -529,7 +529,7 @@ fn the_focused_panels_account_and_the_keys_filter_the_log(cx: &mut TestAppContex
     cx.run_until_parked();
     assert_eq!(
         status(&workspace, cx).as_deref(),
-        Some("Refused: go to a room first, then come back to the log")
+        Some("Refused: no panel of an account had focus")
     );
     assert_eq!(model(&workspace, cx).1.query, "");
 }
@@ -849,7 +849,7 @@ fn rows_are_clicked_as_in_a_file_list(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         status(&workspace, cx).as_deref(),
-        Some("Refused: select a log record first")
+        Some("Refused: no log record is selected")
     );
     assert_eq!(plain.given.borrow().len(), 1);
     assert_eq!(click(&workspace, cx, 2, none), [2]);
@@ -876,45 +876,6 @@ fn records_are_marked_by_the_keys(cx: &mut TestAppContext) {
     assert_eq!(press("v k x k", cx), (vec![1, 4, 5], Some(3), true));
     assert_eq!(press("u", cx), (vec![3], Some(3), false));
     assert_eq!(press("j", cx), (vec![4], Some(4), false));
-}
-
-/// D495: while records are marked, the row the keys are on has the wedge
-/// after a key and not after the mouse, and an outline in a high-contrast
-/// theme. A row selected by itself has only its fill.
-#[gpui::test]
-fn the_row_the_keys_are_on_has_the_wedge_while_records_are_marked(cx: &mut TestAppContext) {
-    let (workspace, cx, _, _) = logging(cx);
-    let panel = workspace.read_with(cx, |ws, _| ws.layout.focused_panel().raw());
-    let rows = |cx: &mut VisualTestContext, mark: &str| {
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        let name = |seq: &u64| format!("log-{panel}-{mark}-{seq}").leak();
-        (1..=5)
-            .filter(|seq| cx.debug_bounds(name(seq)).is_some())
-            .collect::<Vec<u64>>()
-    };
-    cx.simulate_keystrokes("g g");
-    assert_eq!(rows(cx, "keys"), Vec::<u64>::new(), "the fill is enough");
-    cx.simulate_keystrokes("x j j");
-    assert_eq!(
-        rows(cx, "keys"),
-        [3],
-        "not the marked row, but the cursor's"
-    );
-    cx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::default());
-    assert_eq!(
-        rows(cx, "keys"),
-        Vec::<u64>::new(),
-        "the mouse takes it away"
-    );
-    cx.simulate_keystrokes("k");
-    assert_eq!(rows(cx, "keys"), [2]);
-    workspace.update(cx, |ws, cx| {
-        ws.tokens.high_contrast = true;
-        cx.notify();
-    });
-    assert_eq!(rows(cx, "keys"), Vec::<u64>::new());
-    assert_eq!(rows(cx, "outline"), [2]);
 }
 
 /// D157: under another sort, and when records arrive, the selected records

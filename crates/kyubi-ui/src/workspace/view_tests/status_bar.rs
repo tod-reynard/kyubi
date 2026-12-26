@@ -134,12 +134,9 @@ fn file(dir: &Path) -> String {
 #[gpui::test]
 fn a_message_leaves_after_its_time_and_a_failure_stays(cx: &mut TestAppContext) {
     let (ws, dir, cx) = window(cx, 1);
-    say(&ws, cx, "Refused: select a room first".into());
+    say(&ws, cx, "Refused: no room selected".into());
     pass(cx, 5_900);
-    assert_eq!(
-        said(&ws, cx).as_deref(),
-        Some("Refused: select a room first")
-    );
+    assert_eq!(said(&ws, cx).as_deref(), Some("Refused: no room selected"));
     pass(cx, 200);
     assert_eq!(said(&ws, cx), None, "six seconds are its time");
     say(&ws, cx, StatusLine::failed("The room was not joined"));

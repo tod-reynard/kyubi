@@ -13,7 +13,7 @@ use eyeball_im::VectorDiff;
 use gpui::{
     ClipboardItem, Entity, EntityInputHandler as _, Modifiers, TestAppContext, VisualTestContext,
 };
-use gpui_base::input::{InlineToken, InlineTokenSpan, Redo, TextareaState};
+use gpui_base::input::{InlineToken, InlineTokenSpan, TextareaState};
 use kyubi_core::composer::{DraftEdit, Mention, edit_mentions};
 use kyubi_core::layout::{OpenKind, PanelId};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
@@ -331,49 +331,6 @@ fn people_stand_by_fit_and_then_by_who_wrote_last(cx: &mut TestAppContext) {
     w.keys("backspace backspace backspace");
     w.typed("nn");
     assert_eq!(w.offered()[..3], ["Joanna", "Annette", "Annabel"]);
-}
-
-/// An entry replaces the whole word the caret stands in, whatever it is of
-/// (D413): no rest of it is left, what ends the word stays, and one `undo`
-/// brings the old word back.
-#[gpui::test]
-fn an_entry_replaces_the_whole_word(cx: &mut TestAppContext) {
-    let mut w = Window::whole(cx, false);
-    w.write();
-    // What stands there, how far the caret goes back, and what an entry gives.
-    for (text, back, then) in [
-        ("@carl", 2, "@Carol "),
-        ("ask @carl, now", 7, "ask @Carol, now"),
-        ("(@carl)", 3, "(@Carol)"),
-        ("@carl. Yes", 7, "@Carol. Yes"),
-        ("@carl:example.org hi", 17, "@Carol hi"),
-        ("a :tada", 1, "a 🎉 "),
-        ("a :tada: b", 4, "a 🎉 b"),
-    ] {
-        // Pasted, since a short code typed whole is an emoji at once.
-        let copied = ClipboardItem::new_string(text.to_owned());
-        w.cx.write_to_clipboard(copied);
-        w.keys("secondary-v");
-        w.keys(&"left ".repeat(back));
-        assert!(w.menu().is_some(), "{text}");
-        w.keys("tab");
-        assert_eq!(w.text(), then, "of {text}");
-        w.keys("secondary-z");
-        assert_eq!(w.text(), text, "undone");
-        w.cx.dispatch_action(Redo);
-        w.cx.run_until_parked();
-        assert!(w.text().starts_with(then.trim_end()), "done again");
-        w.keys("secondary-a backspace");
-    }
-    // `tab` completes a word without a sign the same way, and what is sent
-    // names the person.
-    w.typed("hi carl");
-    w.keys("left tab tab");
-    assert_eq!(w.text(), "hi @Carol ");
-    w.keys("enter");
-    let sent = w.asked().sent[0].clone();
-    assert_eq!(sent.mentions.len(), 1);
-    assert_eq!(sent.mentions[0].to, MentionTo::User(UserKey(1)));
 }
 
 /// The keys of the menu: they move and wrap, `escape` closes it for the

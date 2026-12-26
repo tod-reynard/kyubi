@@ -14,25 +14,28 @@ use gpui::{
     div, px, transparent_black, uniform_list,
 };
 use kyubi_core::appearance::RowMark;
-use kyubi_core::inbox::Filter;
+use kyubi_core::inbox::{Filter, Tab, Waiting};
 use kyubi_core::layout::PanelId;
+use kyubi_matrix::account::rows::RoomKey;
 
 use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::identity::Element;
-use super::inbox::{Line, filter_name};
+use super::inbox::{InboxUi, Line, filter_name, more_words, older_words, tab_name};
 use super::key_tip::Words;
 use super::keys_mark::wedge;
+use super::membership::InvitationWords;
+use super::membership::actions::{AcceptInvitation, DeclineInvitation};
+use super::membership_view::waiting_text;
 use super::nav_style::LatestLine;
-use super::whole_time::{self, SENT};
 use super::{PanelKind, Workspace, id_draw, labels};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::notify::actions::{
-    CancelMarkAll, ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead, Select, SetFilter, SplitArg,
-    SplitSelected, ToggleInbox, ToggleRead, WriteSelected,
+    CancelMarkAll, ConfirmMarkAll, FilterArg, MarkAllRead, MarkRead, RowArg, Select, SetFilter,
+    SetTab, SplitArg, SplitSelected, TabArg, ToggleInbox, ToggleRead, WriteSelected,
 };
 use crate::scroll::scroll_bar;
 use crate::theme::{RADIUS_CONTROL, scaled};
@@ -40,6 +43,8 @@ use crate::views::ViewKind;
 
 /// The height of a row, in design pixels.
 const ROW: f32 = 28.;
+/// The height of an invitation, whose row has two lines.
+const INVITATION: f32 = 46.;
 /// The height of the head.
 const HEAD: f32 = 34.;
 /// How far a message stands in from its room.
@@ -48,12 +53,17 @@ const INDENT: f32 = 26.;
 const SENDER: f32 = 160.;
 
 /// The filters, in the order the core steps through them (IB-11).
-const FILTERS: [(Filter, FilterArg); 5] = [
+const FILTERS: [(Filter, FilterArg); 4] = [
     (Filter::All, FilterArg::All),
     (Filter::Mentions, FilterArg::Mentions),
     (Filter::Direct, FilterArg::Direct),
     (Filter::Threads, FilterArg::Threads),
-    (Filter::Invites, FilterArg::Invites),
+];
+
+/// The tabs, in the order the core steps through them (IB-23).
+const TABS: [(Tab, TabArg); 2] = [
+    (Tab::Notifications, TabArg::Notifications),
+    (Tab::Invites, TabArg::Invites),
 ];
 
 /// `count` of `one`, or of `many`.
@@ -62,13 +72,20 @@ fn counted(count: u64, one: &str, many: &str) -> String {
 }
 
 /// What stands where the inbox lists nothing.
-const fn nothing(filter: Filter) -> &'static str {
+fn nothing(inbox: &InboxUi) -> &'static str {
+    let filter = match inbox.tab() {
+        Tab::Invites => Filter::Invites,
+        Tab::Notifications => inbox.filter(),
+    };
     match filter {
+        Filter::Invites => "No invitations",
+        // Rooms are still to be looked through for older messages.
+        _ if inbox.to_look() > 0 => "Looking for older unread messages\u{2026}",
+        Filter::All if inbox.waiting().count > 0 => "No unread messages",
         Filter::All => "You're all caught up",
         Filter::Mentions => "No unread mentions",
         Filter::Direct => "No unread direct messages",
         Filter::Threads => "No unread replies in threads",
-        Filter::Invites => "No invitations",
     }
 }
 
@@ -91,10 +108,15 @@ impl Workspace {
         .track_scroll(&self.inbox.scroll)
         .flex_grow(1.)
         .min_h(px(0.));
+        let nothing = nothing(&self.inbox);
+        let listed = match self.inbox.tab() {
+            Tab::Notifications => "Unread messages",
+            Tab::Invites => "Invitations",
+        };
         let empty = div()
             .id(SharedString::from(format!("inbox-{p}-empty")))
             .role(Role::Status)
-            .aria_label(nothing(self.inbox.filter()))
+            .aria_label(nothing)
             .size_full()
             .flex()
             .flex_col()
@@ -104,18 +126,22 @@ impl Workspace {
             .text_size(scaled(13.))
             .text_color(t.text_muted)
             .child(icon(Icon::Inbox, 22.).text_color(t.text_muted))
-            .child(nothing(self.inbox.filter()));
+            .child(nothing);
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(self.render_inbox_head(p))
             .children(self.render_mark_all_question(p))
+            .children(self.render_leaving(p, "notifications").map(|question| {
+                // The question about an invitation, as its page draws it.
+                div().flex_none().px(scaled(8.)).child(question)
+            }))
             .child(
                 div()
                     .id(SharedString::from(format!("inbox-{p}")))
                     .role(Role::ListBox)
-                    .aria_label("Unread rooms and invitations")
+                    .aria_label(listed)
                     .relative()
                     .flex()
                     .flex_col()
@@ -133,9 +159,93 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The filters, "Show read" and "Mark all read".
+    /// The tabs, and for the messages the filters, "Show read" and "Mark all
+    /// read", which go to a line of their own where the panel is narrow.
     fn render_inbox_head(&self, p: u64) -> Div {
+        let tabs = TABS.map(|(tab, arg)| self.inbox_tab(p, tab, arg));
+        let head = div()
+            .flex_none()
+            .min_h(scaled(HEAD))
+            .px(scaled(7.))
+            .py(scaled(4.))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_x(scaled(8.))
+            .gap_y(scaled(3.))
+            .border_b_1()
+            .border_color(self.tokens.divider)
+            .child(
+                div()
+                    .id(SharedString::from(format!("inbox-{p}-tabs")))
+                    .role(Role::TabList)
+                    .aria_label("Parts of the inbox")
+                    .flex_none()
+                    .flex()
+                    .flex_row()
+                    .gap(scaled(2.))
+                    .children(tabs),
+            );
+        match self.inbox.tab() {
+            Tab::Notifications => self.render_inbox_filters(p, head),
+            Tab::Invites => head,
+        }
+    }
+
+    /// One of the head's tabs, with how many wait on it.
+    fn inbox_tab(&self, p: u64, tab: Tab, arg: TabArg) -> impl IntoElement + use<> {
         let t = &self.tokens;
+        let (name, title) = tab_name(tab);
+        let Waiting { count, mention } = self.inbox.waits_on(tab);
+        let shown = self.inbox.tab() == tab;
+        let label = match count {
+            0 => title.to_owned(),
+            n => format!("{title}, {}", counted(n as u64, "waits", "wait")),
+        };
+        let id = format!("kyubi.panel.notifications.{p}.tab.{name}");
+        let action: Box<dyn gpui::Action> = Box::new(SetTab { tab: arg });
+        let tip = self.key_tip(Words::OnButton(title.into()), Some(p), action.boxed_clone());
+        let line = div()
+            .absolute()
+            .left(scaled(8.))
+            .right(scaled(8.))
+            .bottom(px(0.))
+            .h(scaled(2.))
+            .rounded(scaled(2.))
+            .bg(t.accent)
+            .debug_selector(|| format!("inbox-{p}-tab-{name}-line"));
+        div()
+            .id(SharedString::from(id.clone()))
+            .role(Role::Tab)
+            .aria_label(label)
+            .aria_selected(shown)
+            .selectable(id, Some(p), action)
+            .tooltip(tip)
+            .cursor_pointer()
+            .relative()
+            .debug_selector(|| format!("inbox-{p}-tab-{name}"))
+            .flex_none()
+            .h(scaled(26.))
+            .px(scaled(8.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(6.))
+            .rounded(RADIUS_CONTROL)
+            .text_size(scaled(12.5))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(if shown { t.text } else { t.text_muted })
+            .when(!shown, |d| d.hover(|d| d.bg(t.hover)))
+            .child(title)
+            .when(count > 0, |d| {
+                d.child(self.count_pill(count as u64, mention))
+            })
+            .when(shown, |d| d.child(line))
+    }
+
+    /// Adds what is about messages alone to the head.
+    fn render_inbox_filters(&self, p: u64, head: Div) -> Div {
         let filters = FILTERS.map(|(filter, arg)| {
             let (name, label) = filter_name(filter);
             self.inbox_choice(
@@ -172,31 +282,28 @@ impl Workspace {
             )
             .role(Role::Button)
         });
-        div()
-            .flex_none()
-            .h(scaled(HEAD))
-            .px(scaled(7.))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(scaled(8.))
-            .border_b_1()
-            .border_color(t.divider)
-            .child(
-                div()
-                    .id(SharedString::from(format!("inbox-{p}-filters")))
-                    .role(Role::TabList)
-                    .aria_label("What the inbox lists")
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .flex()
-                    .flex_row()
-                    .gap(scaled(2.))
-                    .children(filters),
-            )
-            .child(show_read)
-            .children(mark_all)
+        head.child(
+            div()
+                .id(SharedString::from(format!("inbox-{p}-filters")))
+                .role(Role::TabList)
+                .aria_label("Which messages are listed")
+                .flex_none()
+                .flex()
+                .flex_row()
+                .gap(scaled(2.))
+                .children(filters),
+        )
+        .child(
+            // At the end of its line.
+            div()
+                .flex_none()
+                .ml_auto()
+                .flex()
+                .flex_row()
+                .gap(scaled(8.))
+                .child(show_read)
+                .children(mark_all),
+        )
     }
 
     /// One of the head's buttons, drawn as chosen where it is `on`.
@@ -300,30 +407,48 @@ impl Workspace {
         let count = self.inbox.lines.len();
         let (account, room) = line.place();
         let key = self.timeline_context(account, room).raw();
+        let of_room = |row| Select {
+            room: Some(key),
+            message: None,
+            row,
+        };
         let (select, id) = match line {
-            Line::Room { .. } => (
-                Select {
-                    room: Some(key),
-                    message: None,
-                },
-                format!("room.{key}"),
-            ),
+            Line::Room { .. } => (of_room(None), format!("room.{key}")),
             Line::Note { event, .. } => (
                 Select {
                     room: None,
                     message: Some(event),
+                    row: None,
                 },
                 format!("message.{event}"),
             ),
+            Line::More { .. } => (of_room(Some(RowArg::More)), format!("more.{key}")),
+            Line::Older { .. } => (of_room(Some(RowArg::Older)), format!("older.{key}")),
         };
-        let selected = self.inbox.selected() == Some(i);
+        // A question about an invitation has the keys, and names it itself.
+        let asks = self.membership.question(p).is_some();
+        let selected = !asks && self.inbox.selected() == Some(i);
         let focused = self.panel_kind(self.layout.focused_panel())
             == PanelKind::View(ViewKind::Notifications);
         let keys = self.row_mark(focused, selected);
         let t = &self.tokens;
         let (label, body) = match line {
+            Line::Room {
+                at, invited: true, ..
+            } => self.inbox_invitation_row(p, key, at)?,
             Line::Room { .. } => self.inbox_room_row(p, key, line)?,
             Line::Note { .. } => self.inbox_message_row(p, line)?,
+            Line::More { at, more } => {
+                self.inbox_act_row(at, more_words(more), Icon::ChevronDown)?
+            }
+            Line::Older { at, looking } => {
+                self.inbox_act_row(at, older_words(looking).to_owned(), Icon::Clock)?
+            }
+        };
+        let height = if line.is_invitation() {
+            INVITATION
+        } else {
+            ROW
         };
         let pick = select.clone();
         let split = select.clone();
@@ -389,11 +514,11 @@ impl Workspace {
         Some(
             div()
                 .w_full()
-                .h(scaled(ROW))
+                .h(scaled(height))
                 .px(scaled(5.))
                 .flex()
                 .flex_row()
-                .when(matches!(line, Line::Note { .. }), |d| {
+                .when(!matches!(line, Line::Room { .. }), |d| {
                     d.pl(scaled(5. + INDENT))
                 })
                 .child(entry)
@@ -401,12 +526,43 @@ impl Workspace {
         )
     }
 
+    /// What a row that does something with its room's messages says to a
+    /// screen reader, and what it draws.
+    fn inbox_act_row(
+        &self,
+        at: (usize, RoomKey),
+        words: String,
+        sign: Icon,
+    ) -> Option<(String, Vec<AnyElement>)> {
+        let t = &self.tokens;
+        let model = self.accounts.get(at.0)?;
+        let room = self.inbox_entry(at).map_or("", |entry| entry.name.as_str());
+        let label = format!("{words}, in {room}, {}", model.label);
+        let body = vec![
+            icon(sign, 12.)
+                .flex_none()
+                .text_color(t.text_muted)
+                .into_any_element(),
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(scaled(12.))
+                .text_color(t.text_muted)
+                .child(words)
+                .into_any_element(),
+        ];
+        Some((label, body))
+    }
+
     /// What a room's line says to a screen reader, and what it draws.
     fn inbox_room_row(&self, p: u64, key: u64, line: Line) -> Option<(String, Vec<AnyElement>)> {
         let Line::Room {
             at,
-            invited,
             unread,
+            mention,
+            waits,
+            mentions,
             ..
         } = line
         else {
@@ -419,14 +575,16 @@ impl Workspace {
         let marking = self.inbox.is_marking(at);
         let latest = self.inbox_latest(line);
         let mut said = vec![entry.name.clone()];
-        if invited {
-            said.push("invitation".to_owned());
+        let out = self.put_out_of(account, room).is_some();
+        if waits > 0 {
+            said.push(format!("{waits} unread"));
         }
-        if entry.messages > 0 {
-            said.push(format!("{} unread", entry.messages));
-        }
-        if entry.highlights > 0 {
-            said.push(counted(entry.highlights, "mention", "mentions"));
+        if out {
+            said.push("you are no longer in it".to_owned());
+        } else if mentions > 0 {
+            said.push(counted(mentions as u64, "mention", "mentions"));
+        } else if mention {
+            said.push("you are mentioned".to_owned());
         }
         if marking {
             said.push("marking it read".to_owned());
@@ -438,10 +596,10 @@ impl Workspace {
         let mut body = Vec::new();
         if several {
             body.push(
-                self.account_face(account, 14.)
+                self.account_avatar(account, 14., Element::TabAccountAvatar)
                     .id(SharedString::from(format!("inbox-{p}-account-{key}")))
                     .debug_selector(|| format!("inbox-{p}-account-{key}"))
-                    .tooltip(self.id_tip(
+                    .tooltip(super::navigator_view::id_tip(
                         Self::marker_text(Reader::Eye, model),
                         model.user_id.as_deref().as_slice(),
                     ))
@@ -449,9 +607,16 @@ impl Workspace {
             );
         }
         body.push(
-            self.room_face(account, room, entry.face, &entry.name, 18.)
-                .flex_none()
-                .into_any_element(),
+            self.room_avatar(
+                account,
+                room,
+                entry.face,
+                &entry.name,
+                18.,
+                Element::RoomListAvatar,
+            )
+            .flex_none()
+            .into_any_element(),
         );
         body.push(
             div()
@@ -460,7 +625,7 @@ impl Workspace {
                 .truncate()
                 .text_size(scaled(13.))
                 .text_color(named.unwrap_or(if unread { t.text } else { t.text_muted }))
-                .when(unread || invited, |d| d.font_weight(FontWeight::SEMIBOLD))
+                .when(unread, |d| d.font_weight(FontWeight::SEMIBOLD))
                 .child(crate::emoji::text(entry.name.clone()))
                 .into_any_element(),
         );
@@ -473,29 +638,230 @@ impl Workspace {
                 .children(latest.map(|line| line.draw(&format!("inbox-{p}-latest-{key}"))))
                 .into_any_element(),
         );
-        if invited {
-            body.push(self.word_pill("Invitation").into_any_element());
-            return Some((said.join(", "), body));
+        if mention {
+            body.push(self.mention_pill(mentions as u64).into_any_element());
         }
-        if entry.highlights > 0 {
-            body.push(self.mention_pill(entry.highlights).into_any_element());
-        }
-        if entry.messages > 0 {
-            body.push(self.count_pill(entry.messages, false).into_any_element());
+        if waits > 0 {
+            body.push(self.count_pill(waits as u64, false).into_any_element());
         }
         if marking {
-            body.push(
-                div()
-                    .flex_none()
-                    .text_size(scaled(11.5))
-                    .text_color(t.text_muted)
-                    .child("Marking read…")
-                    .into_any_element(),
-            );
+            body.push(self.row_note("Marking read…"));
         } else if unread {
             body.push(self.mark_read_button(p, key));
         }
         Some((said.join(", "), body))
+    }
+
+    /// The avatar of an invitation's account, where several accounts are
+    /// live.
+    fn inbox_account(&self, p: u64, key: u64, account: usize) -> Option<AnyElement> {
+        let model = self.accounts.get(account)?;
+        if self.live_accounts().len() < 2 {
+            return None;
+        }
+        Some(
+            self.account_avatar(account, 14., Element::TabAccountAvatar)
+                .id(SharedString::from(format!("inbox-{p}-account-{key}")))
+                .debug_selector(|| format!("inbox-{p}-account-{key}"))
+                .tooltip(super::navigator_view::tip(Self::marker_text(
+                    Reader::Eye,
+                    model,
+                )))
+                .into_any_element(),
+        )
+    }
+
+    /// What an invitation says to a screen reader, and what it draws: the
+    /// room over who invited and what this device knows of them, then the
+    /// answers.
+    fn inbox_invitation_row(
+        &self,
+        p: u64,
+        key: u64,
+        at: (usize, RoomKey),
+    ) -> Option<(String, Vec<AnyElement>)> {
+        let t = &self.tokens;
+        let (account, room) = at;
+        let model = self.accounts.get(account)?;
+        let entry = self.inbox_entry(at)?;
+        let words = self.invitation_words(account, room);
+        let several = self.live_accounts().len() > 1;
+        let named = self.identity(Element::RoomListName, entry.face.seed);
+        let mut said = vec![entry.name.clone(), "invitation".to_owned()];
+        said.extend(words.as_ref().map(InvitationWords::said));
+        said.push(model.label.clone());
+        let name = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(6.))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(scaled(13.))
+                    .text_color(named.unwrap_or(t.text))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(crate::emoji::text(entry.name.clone())),
+            )
+            // Accepting as the wrong account is hard to undo.
+            .when(several, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_row()
+                        .gap(scaled(4.))
+                        .text_size(scaled(12.))
+                        .text_color(t.text_muted)
+                        .debug_selector(|| format!("inbox-{p}-as-{key}"))
+                        .child("as")
+                        .child(
+                            id_draw::name_or_id(model.drawn_name(), model.drawn_id().is_some())
+                                .font_weight(FontWeight::BOLD),
+                        ),
+                )
+            });
+        let mut body = Vec::from_iter(self.inbox_account(p, key, account));
+        body.push(
+            self.room_avatar(
+                account,
+                room,
+                entry.face,
+                &entry.name,
+                26.,
+                Element::RoomListAvatar,
+            )
+            .flex_none()
+            .into_any_element(),
+        );
+        body.push(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(scaled(1.))
+                .child(name)
+                .child(self.inbox_inviter(p, key, words))
+                .into_any_element(),
+        );
+        match self.membership.sent(at) {
+            Some(ask) => {
+                let words = waiting_text(ask);
+                said.push(words.to_owned());
+                body.push(self.row_note(words));
+            }
+            None => body.extend(self.answer_buttons(p, key, at)),
+        }
+        Some((said.join(", "), body))
+    }
+
+    /// An invitation's second line: who sent it, by name and by user ID,
+    /// what this device knows of them, and the reason they gave. It is empty
+    /// until the invitation was read, and as high.
+    fn inbox_inviter(&self, p: u64, key: u64, words: Option<InvitationWords>) -> Div {
+        let t = &self.tokens;
+        let line = div()
+            .h(scaled(16.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(6.))
+            .text_size(scaled(12.))
+            .text_color(t.text_muted);
+        let Some(words) = words else {
+            return line;
+        };
+        line.debug_selector(|| format!("inbox-{p}-inviter-{key}"))
+            .when(words.named, |d| {
+                d.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(t.text)
+                        .child(crate::emoji::text(words.sender)),
+                )
+            })
+            .child(
+                // GPUI finds where to cut a text by the element's own face.
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(MONO)
+                    .text_size(scaled(11.))
+                    .debug_selector(|| format!("inbox-{p}-inviter-id-{key}"))
+                    .child(id_draw::styled(id_draw::draw_id(&words.user_id), &[])),
+            )
+            // A lost verification and strangers are said whole.
+            .child(div().flex_none().child(words.known))
+            .children(words.reason.map(|reason| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(crate::emoji::text(format!("\u{201c}{reason}\u{201d}")))
+            }))
+    }
+
+    /// What a row's room is doing, at the row's end.
+    fn row_note(&self, words: &'static str) -> AnyElement {
+        div()
+            .flex_none()
+            .text_size(scaled(11.5))
+            .text_color(self.tokens.text_muted)
+            .child(words)
+            .into_any_element()
+    }
+
+    /// The buttons that answer the invitation to the room of `key`, as the
+    /// core offers them (D280). Each selects its row first, since the answer
+    /// is about the selected one.
+    fn answer_buttons(&self, p: u64, key: u64, at: (usize, RoomKey)) -> Vec<AnyElement> {
+        let offered = self.offers_for(at.0, at.1);
+        let button = |name: &str, label: &'static str, action: Box<dyn gpui::Action>| {
+            let t = &self.tokens;
+            let id = format!("kyubi.panel.notifications.{p}.room.{key}.{name}");
+            let tip = self.key_tip(Words::OnButton(label.into()), Some(p), action.boxed_clone());
+            let select = Select {
+                room: Some(key),
+                message: None,
+                row: None,
+            };
+            div()
+                .id(SharedString::from(id.clone()))
+                .role(Role::Button)
+                .aria_label(label)
+                .debug_selector(|| id.clone())
+                // The row under it opens the room.
+                .pressable(
+                    id,
+                    super::timeline_view::click_all(p, vec![Box::new(select), action]),
+                )
+                .tooltip(tip)
+                .cursor_pointer()
+                .flex_none()
+                .h(scaled(20.))
+                .px(scaled(8.))
+                .flex()
+                .items_center()
+                .rounded(RADIUS_CONTROL)
+                .border_1()
+                .border_color(t.divider)
+                .bg(t.surface_raised)
+                .hover(|d| d.border_color(t.border))
+                .text_size(scaled(12.))
+                .child(label)
+                .into_any_element()
+        };
+        let mut buttons = Vec::new();
+        if offered.accept {
+            buttons.push(button("accept", "Accept", Box::new(AcceptInvitation)));
+        }
+        if offered.decline {
+            buttons.push(button("decline", "Decline", Box::new(DeclineInvitation)));
+        }
+        buttons
     }
 
     /// The button that marks the room of `key` read, on its line.
@@ -529,7 +895,8 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The number of a room's unread mentions.
+    /// The number of a room's unread mentions, or the sign alone where the
+    /// homeserver counts one that was not found yet.
     fn mention_pill(&self, count: u64) -> Div {
         let t = &self.tokens;
         div()
@@ -544,7 +911,10 @@ impl Workspace {
             .font_family(MONO)
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(scaled(10.))
-            .child(format!("@{}", super::navigator_view::count_text(count)))
+            .child(match count {
+                0 => "@".to_owned(),
+                n => format!("@{}", super::navigator_view::count_text(n)),
+            })
     }
 
     /// What a message's row says to a screen reader, and what it draws.
@@ -564,9 +934,13 @@ impl Workspace {
         let said = self.inbox.text(event)?;
         let model = self.accounts.get(at.0)?;
         let room = self.inbox_entry(at).map_or("", |entry| entry.name.as_str());
-        let mut label = labels::row_head(&said.sender_label(), Some(time), said.shown());
+        let mut label = if said.sender.is_empty() {
+            said.shown().to_owned()
+        } else {
+            labels::row_head(&said.sender_label(), Some(time), said.shown())
+        };
         for (holds, words) in [
-            (mention, "mentions you"),
+            (mention && !said.put_out, "mentions you"),
             (thread, "in a thread"),
             (read, "read"),
         ] {
@@ -590,17 +964,19 @@ impl Workspace {
         if mention {
             body.push(edge.into_any_element());
         }
-        body.push(
-            div()
-                .flex_none()
-                .max_w(scaled(SENDER))
-                .truncate()
-                .text_size(scaled(12.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(ink)
-                .child(id_draw::name_or_id(&said.sender, !said.named))
-                .into_any_element(),
-        );
+        if !said.sender.is_empty() {
+            body.push(
+                div()
+                    .flex_none()
+                    .max_w(scaled(SENDER))
+                    .truncate()
+                    .text_size(scaled(12.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(ink)
+                    .child(id_draw::name_or_id(&said.sender, !said.named))
+                    .into_any_element(),
+            );
+        }
         if thread {
             body.push(
                 div()
@@ -630,29 +1006,31 @@ impl Workspace {
                 .child(crate::emoji::text(said.shown().to_owned()))
                 .into_any_element(),
         );
-        body.extend(labels::lately(time).map(|short| {
-            let drawn = div()
+        body.extend(labels::lately(time).map(|time| {
+            div()
                 .flex_none()
                 .font_family(MONO)
                 .text_size(scaled(11.))
                 .text_color(t.text_muted)
-                .child(short);
-            let id = format!("inbox-{p}-time-{event}");
-            whole_time::timed(drawn, id, SENT, Some(time)).into_any_element()
+                .child(time)
+                .into_any_element()
         }));
         Some((label, body))
     }
 
-    /// The button that opens the inbox, with how many rooms and invitations
-    /// wait.
+    /// The button that opens the inbox, with how many messages and
+    /// invitations wait.
     pub(super) fn render_inbox_button(&self) -> AnyElement {
         let t = &self.tokens;
-        let (waiting, mention) = self.inbox.waiting();
+        let Waiting {
+            count: waiting,
+            mention,
+        } = self.inbox.waiting();
         let label = match waiting {
             0 => "Inbox, nothing waits".to_owned(),
             n => format!(
                 "Inbox, {}{}",
-                counted(n as u64, "room waits", "rooms wait"),
+                counted(n as u64, "waits", "wait"),
                 if mention { ", you are mentioned" } else { "" }
             ),
         };

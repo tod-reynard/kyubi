@@ -653,6 +653,8 @@ Each sanctioned function carries
   bind are sanctioned in
   [testing-and-automation.md](../testing-and-automation.md)
   ([privacy-and-security.md](../privacy-and-security.md#the-one-http-client-constructor)).
+  `crates/wiremock`, the tests' mock server (D337), is exempt as a
+  whole: the inventory test checks that only tests depend on it.
 - **Room-key export and import**: only `kyubi-matrix/src/key_export.rs`
   (proposed), whose two call sites are the user's own file export and
   import of one account. No code moves keys between accounts
@@ -1139,13 +1141,14 @@ implementer needs:
 | Static step names | Message bodies, display names, topics, any user-written text |
 | Variants of kyubi's own error types | `to_string()` of a foreign error chain |
 
-- **Levels**, with kyubi examples: `error` for a failure the user sees
-  (an actor exited, a store failed to open, the bridge refused every
-  request); `warn` for degraded operation or a security refusal (a
-  setting ignored above its max scope, a pooled result hidden by trust,
-  a disallowed scope); `info` for lifecycle (account started, Tor
-  bootstrap at 100%); `trace` for loop internals (each `VectorDiff`
-  batch's size).
+- **Levels** ([D770](../architecture.md#decision-records)): the table in
+  `kyubi-matrix`'s `log_events.rs` decides. In short, `error` for what
+  stopped or was lost for good, `warn` for every other failure and every
+  safety refusal, `info` for changes of state and what the user did that
+  lasts, `debug` for the steps of ordinary work, `trace` for the items
+  inside one. What repeats while kyubi is merely used is never `info`.
+  An event that reports an outcome is declared with two levels
+  (`debug|warn`) and emitted through `log_events::ended!`.
 - **Default filter** (**proposed**): `info` for kyubi's crates; `warn`
   for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*`. It comes
   from the `log.filter` setting, the `--log-filter` flag over it, and

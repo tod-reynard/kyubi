@@ -36,7 +36,7 @@ use kyubi_core::rich_text::Theme;
 use kyubi_core::text_file::{MarkdownView, text_rows};
 
 use super::Workspace;
-use super::link_opener::{LinkAsk, facts};
+use super::link_opener::{Agreed, LinkAsk, facts};
 use super::media_viewer::{MediaViewer, SIDE, actions};
 use super::rich_rows::document::{self, Document};
 use super::status::StatusLine;
@@ -717,7 +717,7 @@ impl Workspace {
         match link_action_for(&facts(&href), policy) {
             LinkAction::OpenInApp => {
                 self.close_viewer(window, cx);
-                self.send_link(panel, account, href, false, window, cx);
+                self.send_link(panel, account, href, Agreed::No, window, cx);
             }
             LinkAction::Confirm { bypasses_proxy } => {
                 let ask = LinkAsk::Open {

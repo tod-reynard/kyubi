@@ -357,6 +357,31 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ([plans/performance-and-responsiveness.md](docs/plans/performance-and-responsiveness.md)).
       Done when both are recorded here.
 
+- [ ] The navigator's selection when a room moves
+      ([D824](docs/architecture.md#decision-records), NV-9). A room that
+      moves to another space is in no list for a moment, since the
+      rooms, the spaces and their children are told one after the other,
+      or since the space's admin removes it before adding it elsewhere.
+      The selection then goes to the row that takes its place and stays
+      there. It should go back when the room is listed again, unless the
+      user chose another meanwhile. While the navigator has the focus
+      and new messages move the selected row out of sight, the list
+      should scroll after it, as it does for the open room with
+      `navigator.follow_open_room` on. Done when the core says both and
+      a view test covers each.
+
+- [ ] The tests of the row a selection keeps and of the open room (NV-8
+      to NV-13,
+      [verification.md, 22](docs/verification.md#22-account-markers-and-selection-moves),
+      [D77](docs/architecture.md#decision-records)). The independent
+      check of `row_of`, `kept_row` and `follow` of
+      `kyubi_core::navigator`, for neither Verus role, from D453 and
+      D824 alone: every list of up to five rows of three rooms under two
+      subspaces, before and after a change, and every run of up to four
+      frames in which the setting, the open room, the filter and the
+      list change. Done when the test is in `kyubi-ui`, passes on CI and
+      has its row in verification.md's *Property tests in the shell*.
+
 - [ ] The n-th room's test (NV-6, NV-7,
       [verification.md, 22](docs/verification.md#22-account-markers-and-selection-moves),
       [D77](docs/architecture.md#decision-records)). The independent
@@ -464,15 +489,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] What the message search and the room info view leave out
       ([D360 to D362](docs/architecture.md#decision-records), built
       2026-12-22). Proposed, each on its own:
-  - a search of every account of the profile at once, whose requests and
-    results keep the accounts apart (D11);
+  - a search of all accounts comes back with the layout as one of its
+    own account (D892);
   - messages only the key pool can decrypt (D46), which a search counts
     as not decrypted, and stable polls (`m.poll.start`), which it does
     not read;
-  - `before:`, `after:` and `in:` filters;
-  - an index of kyubi's own if a search of a large account is slow. The
-    time was not measured on one: measure first, on an account with at
-    least 100,000 stored messages;
   - the paging keys in the list of messages found, and in the source
     panel;
   - a session on real accounts, which the automation endpoint refuses to
@@ -808,32 +829,41 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `declining_twice_does_not_break_the_sync` still passes.
 
 - [ ] The inbox: what is left
-  ([D430, D431](docs/architecture.md#decision-records), built
-  2026-12-22). Each of these is missing, not broken; done when each is
-  built or refused with its reason in the design documents.
-  - The counts of a room's threads. matrix-sdk 0.20.1 lists a room's
-    threads only after a request, so a room unread only in a thread is
-    not listed after a restart.
-  - A message edited after it arrived keeps its first text in the inbox,
-    and one whose key comes later goes on saying that it is encrypted,
-    unless another account of the window could read it.
-  - A mention from before the start counts in its room's line, but the
-    message itself is not listed
-    ([Q730](docs/open-questions.md#for-the-user)).
-  - A reply in a thread opens the thread, but not at the reply.
-  - A desktop notification opens the room, not the message in it, though
-    the inbox can now do that.
+  ([D430 to D438](docs/architecture.md#decision-records), built
+  2026-12-22 and 2026-12-23). Each of these is missing, not broken; done
+  when each is built or refused with its reason in the design documents.
+  - An unread reply in a thread from before the start, a mention too, in
+    a room whose main timeline is read and whose counts say nothing: the
+    look ends at the receipt there, or is not made
+    ([D434](docs/architecture.md#decision-records)). That is every
+    encrypted room, and one that is not encrypted where the homeserver
+    does not count or what it counts does not fit the room's level
+    ([IB-15](docs/verification.md#110-the-inbox)). matrix-sdk 0.20.1
+    lists a room's threads only after a request.
+  - A message edited after it arrived keeps its first text in the inbox.
+  - "Next unread" opens the room, not its first unread message.
   - People who ask to join a room the user moderates are not listed.
+    They get the tab "Requests"
+    ([D437](docs/architecture.md#decision-records)) once knocking brings
+    the list of them.
   - "Did this notify?" (D342) does not answer for a message selected in
     the inbox.
-  - `kyubi_core::inbox::room_done` has no caller since a room marked
-    read is taken out by what its receipts covered. Take it and IB-3's
-    clause for it out, or give it a use.
+  - A ban that is lifted while kyubi is closed is not heard of where the
+    homeserver does not send the room again (Tuwunel, tried 2026-12-26):
+    the entry still says banned, and "Join again" stays away. An
+    invitation, or a join by address, gets the user back in
+    ([D438](docs/architecture.md#decision-records)).
+  - Being removed or banned is told in whichever words the homeserver
+    gives. Rooms left from another device while kyubi was closed are
+    told as "no longer in this room" by a homeserver that does not know
+    `format=event` (specification v1.16)
+    ([D438](docs/architecture.md#decision-records)).
   - The test of `kyubi_core::inbox` that does not come from its
     specification, by neither Verus role
     ([D77](docs/architecture.md#decision-records)); what it covers is in
     [verification.md](docs/verification.md#property-tests-in-the-shell),
-    the row "The inbox".
+    the row "The inbox", which since 2026-12-26 also asks for IB-26 to
+    IB-29 ([D438](docs/architecture.md#decision-records)).
 
 ## Accessibility
 
@@ -992,7 +1022,10 @@ What M6 built is under Done. What is left of the rules in
   - Component 86, "Copied text".
   - Component 94, "Message heads".
   - Component 103, "Message search": misreadings by another agent than
-    the specifier, who ran the 39 planned mutants.
+    the specifier, who ran the 39 planned mutants; MS-12 to MS-14, whose
+    planned mutants are in "The message index, verified"; and MS-15 to
+    MS-21, whose are in "Search in all accounts, verified".
+  - Component 157, "The message index, verified".
   - Component 106, "Identity reset".
   - Component 111, "Person panel".
   - Component 112, "Message text" and "Message text, typed Matrix
@@ -1291,42 +1324,13 @@ What M6 built is under Done. What is left of the rules in
       conversion. Done when the test exists, fails on the frozen spec's
       stubs and passes on the proved bodies.
 
-- [ ] Ask before one of the user's accounts reaches another
-      ([D821](docs/architecture.md#decision-records), M6). *Problem:* an
-      invite to another account kyubi holds goes out without a word, and
-      a direct chat with one asks only the question every new chat asks,
-      so two accounts are linked on both homeservers by a slip.
-      *Intended outcome:* both ask each time, naming the two accounts
-      and what their homeservers will see, whichever profile holds the
-      other account. The rule is a core answer over the acting account,
-      the user ID typed and the accounts held; the list of a
-      verification (KV-13 to KV-16) takes every profile's accounts too.
-      Done when the invite dialog, a link, the members view and the room
-      dialog ask it, with a test for each that a refusal sends nothing.
-
-- [ ] The navigator's selection follows its room (B221,
-      [Q322](docs/open-questions.md#for-the-user)). It is a place in the
-      list, so a new message or a new room puts another room under it,
-      and `enter` opens that one; the GUI tier met it on 2026-12-14 and
-      works around it in `open_room`. Wanted: after the list, the folds
-      or the order change, the selection is on the room it was on, under
-      the same subspace where that still lists it, or else on the
-      nearest row (the owner, 2026-12-23,
-      [D824](docs/architecture.md#decision-records)). Which row that is,
-      is a decision over plain data and belongs in
-      `kyubi_core::navigator` (D15), and `nav_style.rs` already makes it
-      in the shell after a change of order. Done when the core decides
-      it, every path uses it, and `Workspace::note_strayed` with its
-      refusal is gone.
-
-- [ ] Report to matrix-rust-sdk that `Room::leave` follows a room's
-      `predecessor` without checking it
-      ([D281](docs/architecture.md#decision-records), B220). The report
-      is the owner's to send, to the project's security contact first.
-      Done when it is reported and the answer is recorded; once the SDK
-      checks (upstream wait `sdk-leave-room`; 0.21.0 does not, read
-      2026-12-23), `ThisRoomOnly` is needed only where the client holds
-      no create event.
+- [ ] Record what matrix-rust-sdk answers about `Room::leave`, which
+      follows a room's `predecessor` without checking it
+      ([D281](docs/architecture.md#decision-records), B220). The owner
+      has reported it, as told on 2026-12-25. Done when the answer is
+      recorded; once the SDK checks (upstream wait `sdk-leave-room`;
+      0.21.0 does not, read 2026-12-23), `ThisRoomOnly` is needed only
+      where the client holds no create event.
 
 - [ ] The tests of joining and leaving a room, and of an invitation to a
       space (JL-1 to JL-5, JL-7, RL-24;
@@ -1357,13 +1361,6 @@ What M6 built is under Done. What is left of the rules in
       lines, with characters of more than one byte; and lists of rooms
       of every join rule, the sender in them or not, of none to more
       than five of each kind, against a plain filter and sort.
-
-- [ ] What an invitation's page still leaves out
-      ([D282](docs/architecture.md#decision-records)): the rooms the
-      sender shares with the profile's other accounts, once the profile
-      view has them (D442), each marked with its account; and the same
-      facts in short in the inbox's list of invitations, with their
-      answers. Done when both use the page's own functions.
 
 - [ ] The tests of moderation (MO-1 to MO-23;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -1992,6 +1989,13 @@ What M6 built is under Done. What is left of the rules in
       [Q620](docs/open-questions.md#for-the-user). Read in the source,
       not reproduced. Done when Q620 is answered and a test holds the
       answer.
+
+- [ ] Ask the SDK to stop once. `SyncService::stop` of matrix-sdk-ui can
+      lose its stop, so kyubi asks the room list's loop again every 100
+      ms, waits for the encryption's loop to have run (`LOOPS_RUN`,
+      B333) and ends an account that has not stopped after two seconds
+      with its runtime (upstream wait `sdk-sync-stop`). Done when the
+      SDK's stop always returns and the first two are taken out.
 
 - [ ] Smaller findings of Fable's second look
   ([2026-12-19](docs/audits/2026-12-19-fable-second-look.md)):
@@ -3018,16 +3022,6 @@ What M6 built is under Done. What is left of the rules in
       Done when the test exists, fails on the frozen spec's stubs and
       passes on the proved bodies.
 
-- [ ] The independent look at where a completed word ends (CM-14 and the
-      `=` of CM-7, component 108,
-      [D413](docs/architecture.md#decision-records)): the property test
-      of `word_end` by neither Verus role, from the prose of
-      [verification.md §108](docs/verification.md#108-completion-the-emoji-grid-and-stored-drafts)
-      alone (D77), and the pass over its slips and misreadings (D84), of
-      which the author ran six. Done when `completion_property_tests.rs`
-      has the test, it fails on the frozen spec's stub and passes on the
-      body, and the ledger names what the pass found.
-
 - [ ] The property test of the message a reply answers
       ([verification.md](docs/verification.md#139-the-message-a-reply-answers),
       RP-1 to RP-12, D690 to D692), by neither Verus role and by an
@@ -3191,6 +3185,17 @@ What M6 built is under Done. What is left of the rules in
       [verification.md §49](docs/verification.md#49-sending-to-several-rooms)
       marks the property retired.
 
+- [ ] The independent test of whom a message to several rooms notifies
+      (BR-15, component 49;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::broadcast`'s specification functions (D77), written
+      from [D236](docs/architecture.md#decision-records). It takes
+      `calls_unseen` over all 20 cases, in `kyubi-ui`'s
+      `broadcast_rules_tests`. Done when it passes on the proved body,
+      fails on the frozen spec's stub, and the row "Sending to several
+      rooms" says so.
+
 - [ ] Show what a spoiler is about. `/spoiler --reason` sends a reason
       (`data-mx-spoiler="<reason>"`,
       [spec](https://spec.matrix.org/v1.19/client-server-api/#spoiler-messages)),
@@ -3259,21 +3264,6 @@ What M6 built is under Done. What is left of the rules in
       it names the number of listed rooms that follow and of those that
       do not, and offers to set the latter at once. Done when a view
       test covers a space with both kinds.
-
-- [ ] **The number on a room misses mentions from before the start.**
-      The number is matrix-sdk's `num_unread_mentions`, which counts
-      only messages the client has loaded, and the room list asks for
-      each room's newest one alone. A room with two unread mentions
-      showed 1 right after signing in, where the homeserver said 2
-      (2026-12-23, in the running app); had the newest message been no
-      mention, it would show a dot alone. D432 fills such gaps only
-      after a session's first sync. Intended outcome: the number is
-      right without opening the room, for encrypted rooms as far as the
-      messages can be read. Proposed: the homeserver's `highlight_count`
-      where it is higher and the room is not encrypted, decided in
-      `levels`, unless the account has read further than the homeserver
-      knows. Done when a mock-server test with a cut-short first sync
-      shows the full number, and reading the room takes it away at once.
 
 - [ ] **The property test of the notification levels** (NL-1 to NL-7,
       [verification.md §117](docs/verification.md#117-notification-levels)),
@@ -3410,66 +3400,7 @@ What M6 built is under Done. What is left of the rules in
       no wildcard; and `can_jump` in `tests/layout/jumps.rs` against
       what a jump then does (LT-60).
 
-- [ ] Message times, component 140 (TI-1 to TI-13;
-      [verification.md §140](docs/verification.md#140-message-times),
-      [D701](docs/architecture.md#decision-records)): which messages are
-      marked as late, which have the date, and which rules between days
-      are drawn. The spec was audited (D89) and is frozen again
-      (2026-12-23), and the body, in linear passes, is verified
-      ([the ledger](docs/verification-ledger.md), "Message times"). The
-      times of arrival (TI-14 to TI-24, `kyubi-core::message_arrivals`,
-      [D709](docs/architecture.md#decision-records)) are audited and
-      verified since 2026-12-25. *Left:* the independent mutation pass
-      ([D84](docs/architecture.md#decision-records)). Done when it has
-      run with each survivor fixed or explained.
-
-- [ ] The tests of message times (component 140;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by somebody who has not read
-      `kyubi-core::message_times`' specification functions (D77), in
-      `kyubi-ui`, written from
-      [D701](docs/architecture.md#decision-records). What they cover is
-      in the row "Message times". One is of the shell alone: a time of
-      arrival is given only for an event that continued a timeline this
-      device held. That a late message always has a head, and a rule
-      that is not drawn parts nobody, is tested since 2026-12-23
-      (`heads_are_as_the_design_says` in `workspace/runs.rs`). The times
-      of arrival (TI-14 to TI-24,
-      [D709](docs/architecture.md#decision-records)) need theirs too,
-      from D709 and without reading `kyubi-core::message_arrivals`'
-      specification functions; the row says which. Done when the first
-      fail on the frozen spec's stub and pass on the proved body, and
-      the last passes on the shell that keeps the time of arrival.
-
 ## Testing and automation
-
-- [ ] Two account tests that fail on a busy machine. *Problem:* seen on
-      2026-12-25 ([docs/check-ledger.md](docs/check-ledger.md)).
-      `actor_timelines::a_failed_invitation_keeps_its_reason` fails in
-      about 1 of 40 runs, twelve at a time: an invitation that the
-      homeserver was to refuse goes out.
-      `quotes::a_key_that_comes_later_shows_the_text` failed once and
-      passed the 35 runs after it: `Account::settle` takes 750 ms
-      without an event for the end of the work. *Outcome:* the first
-      test's cause is named, and if the actor sends one request more or
-      fewer than it should, that is mended; the second waits for the
-      text it expects. *Done when:* both pass 150 runs, twelve at a
-      time.
-
-- [ ] What the one avatar switch left (D499). *Problem:* `D499` landed
-      beside other changes to the same lines, so some things kept their
-      old form: `person_avatar`, `room_avatar`, `held_room_avatar` and
-      `account_avatar` in `avatars.rs` take a place that says nothing,
-      for callers written before, with five names in `identity.rs`; the
-      row `appearance.identity_colours.<element>` in
-      [configuration.md](docs/configuration.md) still lists the avatars'
-      old switches; and three notices, of a scroll key in a panel that
-      has nothing to scroll, of a key for the next room without a room
-      list and of opening a person's room without one selected, say what
-      is missing, not what to do. *Outcome:* the functions and names are
-      gone, the row lists what is there, and the notices say where to
-      go. *Done when:* these are changed, no waiting landing uses the
-      old calls, and the view test of the notices ask for the new words.
 
 - [ ] Two tests of the readers beside messages fail when the machine is
       overloaded. On 2026-12-23
@@ -3709,28 +3640,6 @@ What M6 built is under Done. What is left of the rules in
       other stages are. Done when each stage runs only when a change can
       affect it, `just check-plan-test` covers its selection, and D83's
       table has its time.
-
-- [ ] The restore tests' stop hang came back after the re-ask fix
-      (2026-12-13). Commit 13783db (2026-12-12) made the actor ask the
-      room list's sync loop to stop again every 100 ms until
-      `SyncService::stop` returns, for matrix-sdk-ui 0.20.0's lost stop.
-      On 2026-12-13 CI's Linux test job on `ci/device-verify-4c` (run
-      49063788039, first attempt) failed
-      `kyubi-matrix::it restore::a_restored_account_is_built_with_its_own_receive_from`
-      at the step "the added actor stops: not done within 60s"; the
-      rerun passed, and the change under test did not touch the stop
-      path. So either the re-ask does not cover every way the stop is
-      lost, or a second hang shares the symptom. Intended outcome: the
-      cause found (reproduce with the restore tests under
-      `cargo nextest --stress-count` on Linux or Windows, and log the
-      stop's steps by name), fixed or worked around, and reported
-      upstream with the first race if it is the SDK's (upstream wait
-      `sdk-sync-stop`). Done when a stress run of the restore tests
-      passes with no stop over the step limit. Seen again at the same
-      step on 2026-12-17, in
-      `a_restored_account_builds_its_client_with_its_own_threading`
-      (CI's Linux `test` job on `ci/landing`, job 154164429361, commit
-      83b400ef), under a change to CI workflows alone.
 
 - [ ] The poll-in-a-thread end-to-end test timed out once (2026-12-13).
       CI's `e2e` job on `ci/t6c` (run 49086069072, tip 7b9ed28e) failed
@@ -4062,16 +3971,11 @@ What M6 built is under Done. What is left of the rules in
       seeded bytes, and that the frame's data is its header plus the
       kept chunk exactly. Done when the test passes on CI.
 
-- [ ] Mock servers dropped in a fresh poll. An async test that drops a
-      `MatrixMockServer` when tokio's budget for the current poll is
-      used up spins for ever ([check-ledger.md](docs/check-ledger.md),
-      2026-12-22 and 2026-12-23). Three tests did and are mended; the 40
-      or so other files of `kyubi-matrix` tests that start one are not
-      looked at. The helper is `tests/mock_server.rs` (2026-12-23),
-      which `notify`, `mark_read` and `downloads` use: a server dropped
-      on a thread of its own. Remaining: the other files. Done when no
-      test drops a mock server by itself and a loop of the suite shows
-      no hang.
+- [ ] Leave the patched wiremock (D337). The tests use a copy in
+      `crates/wiremock` whose drop cannot hang; it waits for a release
+      that needs no copy (upstream wait `wiremock-drop`). Done when the
+      copy and its `[patch.crates-io]` entry are gone and
+      `mock_server::a_drop_needs_no_budget` passes with the release.
 
 ## Feature modules
 
@@ -4232,8 +4136,6 @@ What is left:
   - The account's own member is offered a chat with itself: a decision
     for the core (D15), whose input is whether the member is the
     account.
-  - A member who is another local account is asked about and started
-    like any other ([Q239](docs/open-questions.md#for-the-user)).
   - `reporting::ReportUser` opens its dialog even while the question
     about a chat waits.
   - The owner's word on the order of members
@@ -4820,17 +4722,7 @@ What is left:
 
       The panel opens by itself when a request arrives since 2026-12-22;
       the view's attention to a new tab out of sight is open in
-      [Q251](docs/open-questions.md#for-the-user). Left: the invite dialog's
-      sentence when the invitee is another local account, which needs
-      an own-account decision for invites: for the verus-specifier, an
-      answer over the account's user ID, the typed user ID and the
-      profile's user IDs as read (or unread), whose property says when
-      the dialog names the invitee as one of the user's accounts.
-      `key_verification::party` (KV-13) answers this for verification
-      only, and the list it reads waits on
-      [Q258](docs/open-questions.md#for-the-user); whether the dialog
-      then asks before sending is the owner's
-      ([Q312](docs/open-questions.md#for-the-user)). The space browser's
+      [Q251](docs/open-questions.md#for-the-user). Left: the space browser's
       and thread panels' markers. R18-A is done (2026-12-14, M6 14C and
       17A): in the window, with `kyubi-ctl peer verify` as the other
       user, the panel accepts a peer's request and compares the emoji
@@ -4966,7 +4858,7 @@ What is left:
       `own_accounts::every_step_action_and_party_against_the_table`
       (KV-1's table written out, with the rows of an own account), and
       the actor test
-      `own_accounts::a_request_between_two_accounts_of_a_profile_is_refused`
+      `own_accounts::a_request_between_two_accounts_of_the_user_is_refused`
       (no key query for the other account; one for another user). Still
       open: the panel's `allowed_with`, which needs the party in the
       verification events and so touches Q259 (2), whether the panel
@@ -5204,15 +5096,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and (c) only with a message that says why the server was refused:
       today a failed handshake looks like a server out of reach.
 
-- [ ] Decide what a mention in a message to several rooms does. Q407's
-      answer and [D132](docs/architecture.md#decision-records) keep
-      mentions and `@room` as mentions in every room; D410, proposed
-      later, sends them as names that call nobody, since a link tells
-      the other rooms of a person they may not know. The code follows
-      D410, while the picker still warns that `@room` may notify a room.
-      Done when the owner has chosen, a record says so, and the picker's
-      words and the sends agree, with a test of each.
-
 - [ ] Move to matrix-sdk 0.21 ([plan](docs/plans/matrix-sdk-0.21.md)).
       *Problem:* 0.21.0 of 2026-12-17 has the login with a code that Q64
       waits for, and fixes events shown twice; the bump touches files
@@ -5294,14 +5177,12 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
       - [Q341](docs/open-questions.md#for-the-user): four readings the
         navigator now follows, for the owner to confirm;
-      - which of several rows of one room a reveal selects. The shell
-        takes the first (`settle_reveal` in
-        `crates/kyubi-ui/src/workspace/navigator.rs`); it is a decision
-        over plain data and belongs in the core (D15), once the owner
-        has said which.
+      - which of several rows of one room a reveal selects is the core's
+        since 2026-12-25 (`kyubi_core::navigator::row_of`, NV-8): the
+        nearest to the selection, proposed in D453, for the owner to
+        confirm.
 
-      *Done when:* Q341 is answered or its readings confirmed, and the
-      core names the row a reveal selects.
+      *Done when:* Q341 is answered or its readings confirmed.
 
 - [ ] Reconcile the multi-account navigator with free split panels
       ([plan](docs/plans/navigator-and-splits.md),
@@ -5345,8 +5226,9 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       focused/hovered, add empty-split creation with an inline
       cross-account room picker plus `o` + hint group targeting and
       drag-and-drop split zones, add explicit `navigator::RevealFocused`
-      (`space n s`) with optional `navigator.sync = "follow_focus"`, and
-      keep named layout perspectives keyboard/palette-driven by default
+      (`space n s`) with optional `navigator.sync = "follow_focus"`
+      (built 2026-12-25 as `navigator.follow_open_room`, D453), and keep
+      named layout perspectives keyboard/palette-driven by default
       (titlebar pills opt-in). *Done when:* G2 mockup details (account
       overflow, rail expand toggle, preview promotion on draft/receipt
       focus) are confirmed (updating D38 and `ui-and-keyboard.md`),
@@ -5556,11 +5438,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       not at the device or the connection. Profile fields besides the
       time zone, and names that differ in single rooms, are not looked
       at. A direct chat counts as unencrypted while kyubi does not know
-      its state, which is until its first sync. *Intended outcome:* the
-      pictures' line with its button; the buttons lead to the device and
-      the connection once the account manager has them (D540); the other
-      profile fields are listed; and a chat whose state is not known is
-      no finding. *Done when:* each has a view test.
+      its state, which is until its first sync. An address is judged as
+      the homeserver last saw it; nothing asks from where the account
+      would be seen now, which needs a third party and the egress review
+      (D16, D980). *Intended outcome:* the pictures' line with its
+      button; the buttons lead to the device and the connection once the
+      account manager has them (D540); the other profile fields are
+      listed; a chat whose state is not known is no finding; and a press
+      checks the address the account goes out from. *Done when:* each
+      has a view test.
 
 - [ ] Per-account VPN SOCKS5 proxy pools (Mullvad / IVPN / manual)
       ([plan](docs/plans/per-account-vpn-proxies.md),
@@ -5776,6 +5662,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       there. An on-quit hook has 200 ms. Done when the accounts end
       there as elsewhere, seen on macOS.
 
+- [ ] Search over all past messages
+      ([plan](docs/plans/message-search-index.md),
+      [design mockup](docs/design/mockups/workspace.html),
+      [D890](docs/architecture.md#decision-records)). *Problem:* a
+      search finds only what this computer happened to load, one account
+      at a time, and reads every stored event again for it.
+      *Intended outcome:* the plan's five steps: an encrypted index per
+      account, a search across the profile's accounts, old messages
+      fetched in the background to a depth the user chooses, limits on
+      age and disk space, and finding by meaning on this computer. The
+      index is built (D891, 2026-12-25), and so is the search over all
+      accounts (D892, 2026-12-26); the other three are not. *Done when*
+      the steps are built and tested, and the fourth, a measurement on
+      the owner's accounts, has said whether the fifth is needed.
+
 - [ ] Privacy-first in-app AI agent ([plan](docs/plans/ai-agent.md),
       [design mockup](docs/design/mockups/workspace.html),
       [research/ai-integration.md](docs/research/ai-integration.md),
@@ -5811,19 +5712,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       are recorded, `kyubi-core::ai_*` proofs pass, and the Phases 0–4
       test gates pass without weakening Matrix transport isolation or
       E2EE guarantees.
-
-- [ ] Bots' commands, buttons and marks ([plan](docs/plans/bots.md),
-      [design mockup](docs/design/mockups/workspace.html); proposed
-      2026-12-25, the commands being built as D920). *Problem:* a bot's
-      commands have to be known by heart and typed as text, its buttons
-      are not shown, and nothing tells a bot from a person.
-      *Intended outcome:* commands of bots in the composer's `/` menu
-      (MSC4391), buttons with a form for values (MSC4604), a "Bot" tag
-      from what Kyubi knows already, and a typing line that says a bot
-      prepares a reply, behind `features.bots`. *Done when:* the four
-      steps of the plan's order of work are built and tested, each with
-      its record; the last one waits for the owner to read the drafts of
-      a profile field for bots and of a mark for AI-generated text.
 
 - [ ] Local machine translation with optional AI-agent LLM backend
       ([plan](docs/plans/machine-translation.md),
@@ -6306,6 +6194,85 @@ to a verified rule begins with the verus-specifier.
 
 ## Done
 
+- [x] Mock servers dropped in a fresh poll (2026-12-26). An async test
+      that drops a `MatrixMockServer`, or the mock of one sync, when
+      tokio's budget for the current poll is used up spun for ever
+      ([check-ledger.md](docs/check-ledger.md), 2026-12-22 to
+      2026-12-26). A patched wiremock
+      ([D337](docs/architecture.md#decision-records)) waits without a
+      budget, for every test and for matrix-sdk's own helpers.
+      `mock_server::a_drop_needs_no_budget` holds it to that.
+
+- [x] A mention in a message to several rooms stays one (2026-12-25,
+      [D236](docs/architecture.md#decision-records), as Q407 was
+      answered). The composer's account makes the links, the picker and
+      the question say whom the message notifies, and what they did not
+      say asks first (BR-15, proved): after a flag, at a second try, and
+      when a room's level changed meanwhile. Evidence: `kyubi-ui`'s
+      `view_tests::broadcast`, among them
+      `a_mention_stays_one_in_the_rooms_of_two_accounts`,
+      `a_room_that_would_now_be_notified_is_asked_about`,
+      `trying_again_asks_before_it_notifies_anyone` and
+      `the_account_written_in_makes_the_links`; `kyubi-matrix`'s
+      `mentions::tests::a_key_is_only_its_accounts`, and
+      `actor_timelines::a_broadcast_replies_in_a_thread_and_writes_in_its_room`
+      for what reaches the homeserver.
+
+- [x] The navigator stays on its room and can show the open one
+      (2026-12-25, B221 in [docs/bug-ledger.md](docs/bug-ledger.md),
+      [D824, D453](docs/architecture.md#decision-records)). The
+      selection stays on its room when the list changes, and goes to the
+      row that takes its place when the room leaves; an answer to an
+      invitation is still refused in that one case. With
+      `navigator.follow_open_room` on, the navigator goes to the room of
+      the focused panel once whenever that becomes another one. Verified
+      in `kyubi-core` (NV-8 to NV-13); tested in `kyubi-ui`'s
+      `workspace::view_tests::follow` and
+      `an_answer_never_goes_to_an_invitation_that_moved_in`.
+
+- [x] **The number on a room misses mentions from before the start.**
+      The number is matrix-sdk's `num_unread_mentions`, which counts
+      only messages the client has loaded, and the room list asks for
+      each room's newest one alone. A room with two unread mentions
+      showed 1 right after signing in, where the homeserver said 2
+      (2026-12-23, in the running app); had the newest message been no
+      mention, it would show a dot alone. D432 fills such gaps only
+      after a session's first sync. Intended outcome: the number is
+      right without opening the room, for encrypted rooms as far as the
+      messages can be read. *Done 2026-12-23* with the look for older
+      messages ([D434](docs/architecture.md#decision-records)): it loads
+      through the event cache, whose events the SDK counts. The limits
+      are its own: the latest 50 rooms that may hold one, about 90
+      events back in each until the user asks for more. The homeserver's
+      `highlight_count` is no help, since Synapse sends 0 for it under
+      simplified sliding sync. Test: `kyubi-matrix`, `looks.rs`,
+      `it_finds_what_the_homeserver_counted`, and in the running app.
+
+- [x] The tests of what an address says (AF-1 to AF-11, component 167,
+      and PD-17 to PD-19, component 126), by neither Verus role and by
+      somebody who has not read the specification functions of
+      `kyubi-core::address_facts` and `kyubi-core::privacy_audit` (D77),
+      written from
+      [D980 to D982](docs/architecture.md#decision-records), IANA's
+      registries and the format of a table in
+      [verification.md §167](docs/verification.md#167-what-an-address-says),
+      in `kyubi-ui`: both ends of every block of the registries and the
+      addresses beside them; random tables, whole, broken off and
+      damaged, asked through `look_up` in pairs with different values,
+      against a naive reader over a list of ranges, with IPv4 addresses
+      written both ways; every kind under every route and value of
+      `privacy.expect_vpn`; random runs of marks; and the dashboard's
+      finding, dismissed and seen again from another network, and again
+      from the first after a check that saw another, one that failed and
+      one of another account (`is_over`). The row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      is to be added with them. Done when they fail on the frozen spec's
+      stub bodies and pass on the proved ones. Done 2026-12-26 in
+      `crates/kyubi-ui/tests/core/address_facts.rs` and
+      `view_tests/privacy.rs`, by the shell's author: the five tests of
+      AF-1 to AF-11 fail on the stub bodies of the frozen spec and pass
+      on the proved ones.
+
 - [x] Connections prefer post-quantum key exchange (2026-12-23,
       [D720](docs/architecture.md#decision-records)).
       `network.key_exchange`, `post-quantum` by default or `classical`,
@@ -6323,20 +6290,6 @@ to a verified rule begins with the verus-specifier.
       one that others can still write to. The folders in them are not
       looked at one by one, since nobody else gets through a closed one.
       Tested: `kyubi`'s `folders` tests, on Linux and Windows.
-
-- [x] The time a message arrived
-      ([D709](docs/architecture.md#decision-records)), which the owner
-      asked for on 2026-12-23. Done 2026-12-25: the tooltip of a
-      message's time says "Received" under "Sent" where they are a
-      minute or more apart, so does `g n`, and a message is marked as
-      late by it where it is known. Which events have a time, and which
-      of them say that a message was late, is verified in
-      `kyubi-core::message_arrivals` (TI-14 to TI-24). Tested:
-      `kyubi-matrix`'s `account::arrivals::tests`, among them that the
-      record is read back after a start, is sealed for its room and goes
-      with it, and that a start of the sync or lost answers make up
-      nothing; and `kyubi-ui`'s
-      `row_notes::a_time_says_when_the_message_came_in`.
 
 - [x] Onion addresses that end in a dot, and certificate checks under
       "IPv4 only" (2026-12-23, B802 and B803 in
@@ -6385,6 +6338,19 @@ to a verified rule begins with the verus-specifier.
       program that still holds one. Evidence, 2026-12-23: the CI builds
       of both programs for both systems passed the scan, which finds
       thousands of paths in an unrenamed build.
+
+- [x] The restore tests' stop hang came back after the re-ask fix
+      (2026-12-13; closed 2026-12-23). `SyncService::stop` lost its stop
+      twice more on CI, on 2026-12-13 and 2026-12-17, though the room
+      list's loop was asked again every 100 ms. Two changes since cover
+      what was left: the encryption's loop, which nothing can ask again,
+      is stopped only once the loops have run (`LOOPS_RUN`, B333), and
+      an account that has not ended two seconds after it was told to
+      ends with its runtime
+      ([D233](docs/architecture.md#decision-records)). Evidence: the two
+      tests that hung, 515 times each on 2026-12-23, twelve at a time on
+      four cores: none failed, and no run of both took over 3.6 s. The
+      SDK's race stays an upstream wait (`sdk-sync-stop`).
 
 - [x] What the mouse cannot do yet (built 2026-12-23,
       [D200](docs/architecture.md#decision-records), D810, D811, the
@@ -6448,6 +6414,23 @@ to a verified rule begins with the verus-specifier.
       ID and key fields. `kyubi`'s `logs::tests` pin the dropped names
       and feed the layer the SDK's shape with a localpart, an email
       address and a number.
+
+- [x] Ask before one of the user's accounts reaches another (2026-12-23,
+      [D821](docs/architecture.md#decision-records), Q312, Q239). An
+      invite to another account kyubi holds, of whichever profile, and a
+      new direct chat with one ask first, each time, naming both
+      accounts and what their homeservers see: the invite dialog,
+      `/invite` also with `--yes`, a link, `/msg`, the navigator's
+      dialog, the members view, a person's panel and the note to a
+      file's sender. A verification with one is refused across profiles
+      too. Proved in `kyubi-core` (KV-23 to KV-25); a refusal sends
+      nothing on every route (`kyubi-matrix`'s `own_invites::` and
+      `moderation::`, `kyubi-ui`'s `own_asks_tests::`). The test by
+      neither Verus role is
+      `own_accounts::an_own_account_is_reached_after_a_yes_to_that_question`:
+      every pair of four IDs against every list of up to three and one
+      not read, both steps and every agreement; it fails on the frozen
+      spec's stubs and passes on the proved bodies.
 
 - [x] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)). The property is
@@ -6879,13 +6862,6 @@ to a verified rule begins with the verus-specifier.
       field makes the edit itself, and the test says the two agree.
       [Q176](docs/open-questions.md#for-the-user) still waits for the
       owner; another answer would change both.
-
-- [x] A completion replaces the whole word the caret stands in
-      ([D413](docs/architecture.md#decision-records)), 2026-12-26: for
-      people, rooms, emoji, commands and what a command takes, by the
-      core's `word_end` (CM-14). One `undo` takes it back together with
-      its space. Tested by
-      `view_tests::completion::an_entry_replaces_the_whole_word`.
 
 - [x] Skin tones in the emoji picker
       ([D411](docs/architecture.md#decision-records)), 2026-12-22:
@@ -7600,6 +7576,16 @@ to a verified rule begins with the verus-specifier.
       `it::downloads`; `kyubi-platform`'s `received.rs`; `kyubi-media`'s
       `tests/saved.rs`.
 
+- [x] What an invitation's page still left out
+      ([D282, D283](docs/architecture.md#decision-records)). Done
+      2026-12-26: the page lists the rooms and spaces that any account
+      of the profile shares with the sender, each with a badge for the
+      accounts in it, and says when an account has not been read. The
+      inbox's list of invitations has the facts in short since the same
+      day, of the invited account alone, and says so. Tested:
+      `kyubi-ui`'s `workspace/membership_tests.rs` and
+      `view_tests/inbox/tabs.rs`, and `kyubi-matrix`'s `person` tests.
+
 - [x] An invitation says what this device knows of its sender
       ([D282](docs/architecture.md#decision-records),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#invitations-and-leaving)).
@@ -7608,9 +7594,8 @@ to a verified rule begins with the verus-specifier.
       spaces are shared, cuts what the sender wrote, asks no server, and
       opens the profile on `u` or a click. The core cuts and picks (JL-8
       to JL-10, verified). Tested: `kyubi-matrix`'s `membership` tests
-      and `kyubi-ui`'s `workspace/membership_tests.rs`. Left, as open
-      items: the independent tests of component 95, and other accounts
-      and the inbox.
+      and `kyubi-ui`'s `workspace/membership_tests.rs`. Left, as an open
+      item: the independent tests of component 95.
 
 - [x] Invitations are answered, and rooms left, by mouse and by keyboard
       ([D280 and D281](docs/architecture.md#decision-records),

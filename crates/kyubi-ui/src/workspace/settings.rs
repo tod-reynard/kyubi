@@ -17,6 +17,7 @@ use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId
 use kyubi_core::navigator::Step;
 use kyubi_settings::schema::FileFormat;
 
+use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::id_text;
 use super::session::in_window;
@@ -547,7 +548,7 @@ impl Workspace {
                 settings_editor::target_label(target).into()
             };
             let account = model.map(|(a, model)| {
-                let avatar = self.account_face(a, 16.);
+                let avatar = self.account_avatar(a, 16., Element::TabAccountAvatar);
                 let ids = model.drawn_id();
                 (
                     avatar.into_any_element(),

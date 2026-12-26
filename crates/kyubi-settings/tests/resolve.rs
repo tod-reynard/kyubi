@@ -1091,38 +1091,6 @@ fn scope_diagnostics_come_from_the_cores_answer() {
     assert_eq!(codes(FileId::UserPolicy), ["two-files"]);
 }
 
-/// A switch that is gone, left in a file, is only an unknown key: the file
-/// counts as read, so nothing falls back to its safest value (D147), and
-/// the settings beside it hold (D499).
-#[test]
-fn a_switch_that_is_gone_leaves_the_file_readable() {
-    let flat = r#"{ "appearance.identity_colours.tab_avatar": false,
-        "appearance.identity_colours.avatars": false, "appearance.mode": "dark" }"#;
-    let nested = "[appearance]\nmode = \"dark\"\n\
-        [appearance.identity_colours]\ntimeline_avatars = false\navatars = false\n";
-    for (dir, name, text) in [
-        ("gone-flat", "settings.jsonc", flat),
-        ("gone-nested", "settings.toml", nested),
-    ] {
-        let dir = config(dir);
-        write(&dir, name, text);
-        let settings = load(&dir);
-        let file = settings.file(&FileId::Application).expect("read");
-        let codes: Vec<&str> = file.diagnostics.iter().map(|d| d.code).collect();
-        assert_eq!(codes, ["unknown-key"], "{name}");
-        let cx = Context::Window { profile: "default" };
-        let stack = settings.stack(&cx).expect("stack");
-        for (key, want) in [
-            ("appearance.mode", json!("dark")),
-            ("appearance.identity_colours.avatars", json!(false)),
-            ("appearance.identity_colours.tab_name", json!(true)),
-            ("network.require_tor", json!(false)),
-        ] {
-            assert_eq!(stack.get(key).expect(key).value, want, "{name}: {key}");
-        }
-    }
-}
-
 /// A typed group reads its resolved values.
 #[test]
 fn a_group_reads_typed_values() {

@@ -6628,6 +6628,78 @@ impl fmt::Debug for crate::message_search::EditSeen {
     }
 }
 
+// Days, moments and what is left of a query (MS-15 to MS-18) are what the user
+// typed, so only what they ask for in general is said.
+impl fmt::Debug for crate::message_search::Day {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Day").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Period {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Period").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Narrowing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Narrowing")
+            .field("narrows", &self.narrows)
+            .field("first", &self.first.is_some())
+            .field("end", &self.end.is_some())
+            .field("unread", &self.unread)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Account => "Account",
+            Self::Room => "Room",
+        })
+    }
+}
+
+impl fmt::Debug for crate::message_search::Stretch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stretch")
+            .field("from", &self.from.is_some())
+            .field("until", &self.until.is_some())
+            .finish()
+    }
+}
+
+// The results of several accounts (MS-19), as a hit is.
+impl fmt::Debug for crate::message_search::Joined {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Joined")
+            .field("hits", &self.hits)
+            .field("different", &self.different)
+            .finish()
+    }
+}
+
+// How much accounts found (MS-21): counts.
+impl fmt::Debug for crate::message_search::Tally {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tally")
+            .field("found", &self.found)
+            .field("listed", &self.listed)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::message_search::Total {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Total")
+            .field("most", &self.most)
+            .field("exact", &self.exact)
+            .finish()
+    }
+}
+
 // A piece of a copy (PC-1 to PC-9): byte offsets and a flag, no text.
 impl fmt::Debug for crate::copied::Piece {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -6946,6 +7018,11 @@ impl fmt::Debug for crate::person::Field {
     }
 }
 
+debug_variants!(crate::inbox::Tab {
+    Notifications,
+    Invites
+});
+
 impl fmt::Debug for crate::person::Local {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Local")
@@ -7017,7 +7094,31 @@ debug_variants!(crate::inbox::Filter {
     Invites
 });
 
-// The inbox's messages, rooms, groups and rows (IB-1 to IB-14): interned
+impl fmt::Debug for crate::inbox::View {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("View")
+            .field("tab", &self.tab)
+            .field("filter", &self.filter)
+            .field("show_read", &self.show_read)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::Turn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tab(tab) => f.debug_tuple("Tab").field(tab).finish(),
+            Self::NextTab => f.write_str("NextTab"),
+            Self::PrevTab => f.write_str("PrevTab"),
+            Self::Filter(filter) => f.debug_tuple("Filter").field(filter).finish(),
+            Self::NextFilter => f.write_str("NextFilter"),
+            Self::PrevFilter => f.write_str("PrevFilter"),
+            Self::ShowRead => f.write_str("ShowRead"),
+        }
+    }
+}
+
+// The inbox's messages, rooms, groups and rows (IB-1 to IB-21): interned
 // keys, counts, flags and times.
 impl fmt::Debug for crate::inbox::Note {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -7026,6 +7127,7 @@ impl fmt::Debug for crate::inbox::Note {
             .field("account", &self.account)
             .field("room", &self.room)
             .field("mention", &self.mention)
+            .field("loud", &self.loud)
             .field("thread", &self.thread)
             .field("at", &self.at)
             .field("done", &self.done)
@@ -7042,6 +7144,9 @@ impl fmt::Debug for crate::inbox::InboxRoom {
             .field("invited", &self.invited)
             .field("muted", &self.muted)
             .field("silenced", &self.silenced)
+            .field("mentions_only", &self.mentions_only)
+            .field("whole", &self.whole)
+            .field("further", &self.further)
             .field("unread", &self.unread)
             .field("notifying", &self.notifying)
             .field("mentions", &self.mentions)
@@ -7066,7 +7171,20 @@ impl fmt::Debug for crate::inbox::Group {
             .field("room", &self.room)
             .field("unread", &self.unread)
             .field("mention", &self.mention)
+            .field("mentions", &self.mentions)
             .field("notes", &self.notes)
+            .field("more", &self.more)
+            .field("further", &self.further)
+            .field("opens", &self.opens)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::Waiting {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Waiting")
+            .field("count", &self.count)
+            .field("mention", &self.mention)
             .finish()
     }
 }
@@ -7080,7 +7198,144 @@ impl fmt::Debug for crate::inbox::Row {
                 .field("room", room)
                 .finish(),
             Self::Note { event } => f.debug_struct("Note").field("event", event).finish(),
+            Self::More { account, room } => f
+                .debug_struct("More")
+                .field("account", account)
+                .field("room", room)
+                .finish(),
+            Self::Older { account, room } => f
+                .debug_struct("Older")
+                .field("account", account)
+                .field("room", room)
+                .finish(),
         }
+    }
+}
+
+// Rooms an account was put out of (IB-26 to IB-29): interned keys, times and
+// flags. Who did it and why is not in these types.
+debug_variants!(crate::inbox::removal::Hand {
+    Own,
+    Profile,
+    Other,
+    Unknown
+});
+debug_variants!(crate::inbox::removal::How {
+    Removed,
+    Banned,
+    Ended
+});
+
+impl fmt::Debug for crate::inbox::removal::Heard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Heard")
+            .field("room", &self.room)
+            .field("event", &self.event)
+            .field("at", &self.at)
+            .field("before", &self.before)
+            .field("now", &self.now)
+            .field("by", &self.by)
+            .field("recent", &self.recent)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::removal::Removal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Removal")
+            .field("room", &self.room)
+            .field("event", &self.event)
+            .field("at", &self.at)
+            .field("how", &self.how)
+            .field("seen", &self.seen)
+            .field("lifted", &self.lifted)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::removal::Stepped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stepped")
+            .field("list", &self.list)
+            .field("told", &self.told)
+            .field("notifies", &self.notifies)
+            .finish()
+    }
+}
+
+// Looking for what waits after a start (IB-15 to IB-18): places, counts and
+// flags, and the interned roots of threads.
+debug_variants!(crate::inbox::look::LookNext { Ask, Done, Further });
+
+impl fmt::Debug for crate::inbox::look::RoomCount {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Notifying(count) => f.debug_tuple("Notifying").field(count).finish(),
+            Self::Mentions(count) => f.debug_tuple("Mentions").field(count).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::inbox::look::LookRoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LookRoom")
+            .field("muted", &self.muted)
+            .field("level", &self.level)
+            .field("homeserver", &self.homeserver)
+            .field("beyond_mentions", &self.beyond_mentions)
+            .field("encrypted", &self.encrypted)
+            .field("newest", &self.newest)
+            .field("counted", &self.counted)
+            .field("mentions", &self.mentions)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::look::ToLook {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ToLook")
+            .field("now", &self.now)
+            .field("left", &self.left)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::look::Walked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Walked")
+            .field("whole", &self.whole)
+            .field("main", &self.main)
+            .field("thread_read", &self.thread_read)
+            .field("own", &self.own)
+            .field("thread", &self.thread)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::look::Unread {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Unread")
+            .field("events", &self.events)
+            .field("main_read", &self.main_read)
+            .field("whole_read", &self.whole_read)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::inbox::look::Look {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Look")
+            .field("requests", &self.requests)
+            .field("budget", &self.budget)
+            .field("failed", &self.failed)
+            .field("start_reached", &self.start_reached)
+            .field("whole_read", &self.whole_read)
+            .field("main_read", &self.main_read)
+            .field("threads_apart", &self.threads_apart)
+            .field("counted", &self.counted)
+            .field("found", &self.found)
+            .field("mentions", &self.mentions)
+            .finish()
     }
 }
 
@@ -7330,7 +7585,7 @@ impl fmt::Debug for crate::identity_reset::SaferWays {
     }
 }
 
-// Sending to several rooms (BR-1 to BR-14). The numbers are interned and name
+// Sending to several rooms (BR-1 to BR-15). The numbers are interned and name
 // nothing, but a list of targets ties accounts together: a selection, a plan, a
 // question and a run print how many they hold, never which.
 impl fmt::Debug for crate::broadcast::Target {
@@ -7375,6 +7630,15 @@ impl fmt::Debug for crate::broadcast::TargetFacts {
             .field("may_send_encrypted", &self.may_send_encrypted)
             .field("threads_active", &self.threads_active)
             .field("online", &self.online)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Calls {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Calls")
+            .field("people", &self.people)
+            .field("everyone", &self.everyone)
             .finish()
     }
 }
@@ -8107,90 +8371,6 @@ impl fmt::Debug for crate::message_heads::Row {
     }
 }
 
-// When a message was sent or arrived (TI-2). It says when somebody wrote, so
-// neither the time nor the day is printed.
-impl fmt::Debug for crate::message_times::Moment {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Moment").finish_non_exhaustive()
-    }
-}
-
-// A message, as its time is read (TI-2): whether there are times, never one
-// of them.
-impl fmt::Debug for crate::message_times::Message {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Message")
-            .field("server", &self.server)
-            .field("timed", &self.sent.is_some())
-            .field("reached", &self.reached.is_some())
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::message_times::What {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Day(_) => f.write_str("Day"),
-            Self::Message(message) => f.debug_tuple("Message").field(message).finish(),
-            Self::Other => f.write_str("Other"),
-        }
-    }
-}
-
-impl fmt::Debug for crate::message_times::Row {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Row")
-            .field("drawn", &self.drawn)
-            .field("what", &self.what)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::message_times::RowTime {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RowTime")
-            .field("late", &self.late)
-            .field("dated", &self.dated)
-            .field("rule", &self.rule)
-            .finish()
-    }
-}
-
-// Since when this device has been connected (TI-14). It says when the computer
-// was on, so neither time is printed.
-impl fmt::Debug for crate::message_arrivals::Link {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Link").finish_non_exhaustive()
-    }
-}
-
-// When an event came in (TI-15), without the time, for the same reason.
-impl fmt::Debug for crate::message_arrivals::Came {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Came")
-            .field("live", &self.live)
-            .finish_non_exhaustive()
-    }
-}
-
-// An event a room's record holds (TI-17), without the hash of its ID.
-impl fmt::Debug for crate::message_arrivals::Known {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Known")
-            .field("came", &self.came)
-            .finish_non_exhaustive()
-    }
-}
-
-// An event of an answer (TI-15), without the hash of its ID or its time.
-impl fmt::Debug for crate::message_arrivals::Event {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Event")
-            .field("timed", &self.sent.is_some())
-            .finish_non_exhaustive()
-    }
-}
-
 // Where an address stands in a message's text (MT-1): two places, no text.
 impl fmt::Debug for crate::message_text::Address {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -8634,7 +8814,7 @@ impl fmt::Debug for crate::text_file::RowModel {
     }
 }
 
-// The privacy audit (PD-1 to PD-16). What stands for an address, a name or a
+// The privacy audit (PD-1 to PD-19). What stands for an address, a name or a
 // server, and the time a device was seen, are not printed, and neither is the
 // number an account or a device has beyond this start of the app (D22, D30).
 debug_variants!(crate::privacy_audit::Severity { High, Medium, Info });
@@ -8677,6 +8857,7 @@ debug_variants!(crate::privacy_audit::Kind {
     Bound,
     PlainChats,
     Pictures,
+    HomeNetwork,
     Relaxed
 });
 
@@ -8698,6 +8879,7 @@ impl fmt::Debug for crate::privacy_audit::AccountFacts {
             .field("places", &self.places)
             .field("others", &self.others)
             .field("pool", &self.pool)
+            .field("sighting", &self.sighting)
             .finish_non_exhaustive()
     }
 }
@@ -8826,6 +9008,11 @@ impl fmt::Debug for crate::privacy_audit::Finding {
                 .field("account", account)
                 .field("places", places)
                 .field("others", others)
+                .finish(),
+            Self::HomeNetwork { account, marked } => f
+                .debug_struct("HomeNetwork")
+                .field("account", account)
+                .field("marked", marked)
                 .finish(),
             Self::Relaxed {
                 setting,
@@ -9010,6 +9197,11 @@ debug_variants!(crate::replied::DraftStep {
     AskFirst,
     Wait,
     Refuse
+});
+debug_variants!(crate::replied::ReplyBell {
+    Hidden,
+    Notifies,
+    Silent
 });
 
 // Sealed settings (SD-1 to SD-8): what was found and what is done, no text.
@@ -9981,3 +10173,64 @@ impl fmt::Debug for crate::room_sidebar::RoomSidebar {
             .finish()
     }
 }
+
+// What an address says (AF-1 to AF-11). An address and a network's number are
+// not printed (D22, D980), only what kind each is.
+debug_variants!(crate::address_facts::NetworkKind {
+    Home,
+    Vpn,
+    Hosting,
+    Other,
+    NotPublic,
+    Unknown
+});
+
+debug_variants!(crate::address_facts::Sighting { Home, Unexpected });
+
+debug_variants!(crate::address_facts::Marking {
+    Marked,
+    Already,
+    Full
+});
+
+debug_model!(
+    crate::address_facts::RangeModel => "RangeModel",
+    crate::address_facts::Table => "Table",
+    crate::address_facts::Place => "Place",
+);
+
+impl fmt::Debug for crate::address_facts::Address {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::V4(_) => "V4(..)",
+            Self::V6(_) => "V6(..)",
+        })
+    }
+}
+
+impl fmt::Debug for crate::address_facts::HomeNetworks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HomeNetworks")
+            .field("count", &self.numbers().len())
+            .finish()
+    }
+}
+
+// The message index (MI-1 to MI-8): how much is known of an event, and its
+// kind, which name nothing.
+debug_variants!(crate::message_index::Held {
+    Nothing,
+    Unreadable,
+    Read,
+    Gone
+});
+debug_variants!(crate::message_index::Seen {
+    Unreadable,
+    Read,
+    Gone
+});
+debug_variants!(crate::message_index::Kind {
+    Message,
+    Sticker,
+    Poll
+});
