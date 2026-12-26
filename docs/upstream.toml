@@ -73,6 +73,15 @@ check = [
   { crate = "tor-rtcompat", after = "0.49.0", file = "Cargo.toml", within = '(?s)\[dependencies\.rustls-dont-use\]\nversion = "[^"]*"', has = '"0\.23\.(4[89]|[5-9][0-9])|"0\.2[4-9]' },
 ]
 
+[ashpd-own-connection]
+for = "ashpd letting a program hand it the connection to the bus"
+holds_up = "kyubi patches in a copy of ashpd with a function for that (D990)"
+then = "see whether GPUI's ashpd has it, and drop crates/ashpd"
+report = "not sent"
+check = [
+  { crate = "ashpd", after = "0.14.3", file = "src/lib.rs", has = 'pub (?:async )?fn \w*connection\w*' },
+]
+
 [cargo-checksum-freshness]
 for = "cargo telling a changed file by its checksum, not its time"
 holds_up = "nothing here: a build may count a file as unchanged, and CI builds afresh"
@@ -217,6 +226,17 @@ holds_up = "threads of a room that was not opened are not heard of"
 then = "see whether the SDK and the servers have it, and build the unread threads on it"
 check = [{ issue = "https://github.com/matrix-org/matrix-spec-proposals/pull/4360" }]
 
+[resvg-hostile-files]
+for = "resvg and tiny-skia drawing or refusing three small hostile SVGs in good time: a crash on huge coordinates, dashes in quadratic time, and an arc that never ends, whose fix is on main and in no release"
+holds_up = "nothing here: such a file ends its own decoding process or runs into the time limit (D930)"
+then = "once releases have the fixes, take them in kyubi-decoder and draw the files of docs/research/2026-12-25-svg-and-mermaid.md again"
+nice = true
+check = [
+  { issue = "https://github.com/linebender/tiny-skia/issues/196" },
+  { issue = "https://github.com/linebender/tiny-skia/issues/213" },
+  { crate = "svgtypes", after = "0.16.2" },
+]
+
 [ruma-empty-path]
 for = "ruma no longer panicking on a matrix.to link with an empty part in its path"
 holds_up = "nothing here: kyubi reads links itself, and its differential test records the panic"
@@ -260,11 +280,29 @@ check = [
   { crate = "matrix-sdk", after = "0.20.1", file = "src/encryption/backups/mod.rs", lacks = "doesn't work for any sizeable account" },
 ]
 
+[sdk-backup-locks]
+for = "matrix-sdk-crypto taking the private identity and the store's cache in one order when it signs a key backup and when it collects what to send"
+holds_up = "making a backup beside a sync can wait forever (B729)"
+then = "bump matrix-sdk; the time limit around it can stay"
+report = "not sent"
+check = [
+  { crate = "matrix-sdk-crypto", after = "0.21.0", file = "src/backups/mod.rs", within = '(?s)pub async fn sign_backup.*?\n    \}', lacks = '(?s)private_identity\.lock\(\).*store\.cache\(\)' },
+]
+
 [sdk-custom-reactions]
 for = "the proposal for custom emoji as reactions (MSC4027), whose name the SDK's timeline does not give out"
 holds_up = "a reaction with a custom emoji has no name"
 then = "see whether the SDK's timeline gives the name out, and wait for that if not"
 check = [{ issue = "https://github.com/matrix-org/matrix-spec-proposals/pull/4027" }]
+
+[sdk-device-block]
+for = "matrix-sdk-crypto giving a blocked device no key under any setting, and nothing but the user lifting a block"
+holds_up = "kyubi patches in a matrix-sdk-crypto of its own (D444)"
+then = "compare the release with the five changes crates/matrix-sdk-crypto/README.md names, and take out the copy, or those of them it has"
+report = "not sent"
+check = [
+  { crate = "matrix-sdk-crypto", after = "0.20.1", file = "src/session_manager/group_sessions/share_strategy.rs", within = '(?s)fn withheld_code_for_device_with_owner_for_identity_based_strategy.*?\n\}', has = "is_blacklisted" },
+]
 
 [sdk-device-code]
 for = "matrix-sdk logging in with a code that is typed on another device"
@@ -425,3 +463,12 @@ for = "a yaml-edit that keeps the indentation of what it changes"
 holds_up = "settings files in YAML cannot be edited in the app (Q8, D40)"
 then = "run the round-trip test with the release; if it still fails, set `after` to it"
 check = [{ crate = "yaml-edit", after = "0.3.6" }]
+
+[zbus-keyring-own-connection]
+for = "zbus-secret-service-keyring-store letting a program hand it the connection to the bus"
+holds_up = "kyubi patches in a copy of it with a function for that (D990)"
+then = "use the release, and drop crates/zbus-secret-service-keyring-store"
+report = "not sent"
+check = [
+  { crate = "zbus-secret-service-keyring-store", after = "1.0.1", file = "src/store.rs", has = '(?i)connection: ' },
+]

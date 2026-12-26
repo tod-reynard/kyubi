@@ -27,6 +27,7 @@ use super::context_menu::{APP_MENU, HasMenu as _, side_of};
 use super::identity::{Element, quiet_frame};
 use super::key_tip::{Words, key_cap};
 use super::navigator_view::{id_text, id_tip};
+use super::pointing::Shows as _;
 use super::status_bar::at_click;
 use super::window_buttons::{End, window_buttons};
 use super::{PanelKind, SettingsOf, Workspace, node_name, region_name};
@@ -36,16 +37,22 @@ use crate::actions::panel::What;
 use crate::actions::{self, Side};
 use crate::assets::{Icon, icon};
 use crate::scroll::strip;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, shape, spaced};
 use crate::views::ViewKind;
+use kyubi_settings::theme::Token;
 
 /// The height of the window bar.
-const WINDOW_BAR: f32 = 36.;
+pub(super) const WINDOW_BAR: f32 = 36.;
 /// What the window bar keeps free at each end for its mark and buttons, on
 /// both sides alike so that the field between stays centred.
 const BAR_ENDS: f32 = 240.;
 /// The width of the window bar's field, where the window has room for it.
 const BAR_FIELD: f32 = 360.;
+/// The height it is drawn at. What a press on it takes is as high as the bar.
+const BAR_FIELD_HIGH: f32 = 25.;
+/// The IDs of its two halves.
+const BAR_SWITCHER: &str = "kyubi.bar.switcher";
+const BAR_PALETTE: &str = "kyubi.bar.palette";
 /// The least width of that field while it is centred: its words.
 const BAR_FIELD_LEAST: f32 = 210.;
 /// What the mark and the name take at the bar's left, their spaces included.
@@ -114,7 +121,8 @@ impl gpui::RenderOnce for ElsewhereDot {
                     .right(scaled(-2.))
                     .size(scaled(7.))
                     .rounded_full()
-                    .bg(self.tokens.highlight_badge),
+                    .bg(self.tokens.highlight_badge)
+                    .shows(Token::HighlightBadge),
             )
         })
     }
@@ -164,9 +172,50 @@ impl Workspace {
             .justify_center()
             .rounded(RADIUS_CONTROL)
             .text_color(if on { t.text } else { t.text_muted })
-            .when(on, |d| d.bg(t.selection))
-            .when(!on, |d| d.hover(|d| d.bg(t.hover)))
+            .when(on, |d| d.bg(t.selection).shows(Token::Selection))
+            .when(!on, |d| d.hover(|d| d.bg(t.bar_hover())))
             .child(icon(which, 15.).text_color(if on { t.text } else { t.text_muted }))
+    }
+
+    /// [`Self::icon_button`] in the window bar: it is as high as the bar,
+    /// so that a pointer thrown at the top of the screen is on it (D812),
+    /// and looks like the others.
+    pub(super) fn bar_button(
+        &self,
+        accessibility_id: String,
+        which: Icon,
+        label: &'static str,
+        on: bool,
+        action: Box<dyn Action>,
+    ) -> Stateful<gpui::Div> {
+        let t = &self.tokens;
+        let colour = if on { t.text } else { t.text_muted };
+        let tip = self.badge_tip(Words::say(label), None, action.boxed_clone());
+        let group = SharedString::from(accessibility_id.clone());
+        div()
+            .id(group.clone())
+            .group(group.clone())
+            .role(Role::Button)
+            .aria_label(label)
+            .debug_selector(|| accessibility_id.clone())
+            .pressable(accessibility_id, a11y::click_handler(None, action))
+            .key_tipped(tip)
+            .cursor_pointer()
+            .flex_none()
+            .h_full()
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .size(scaled(26.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(RADIUS_CONTROL)
+                    .when(on, |d| d.bg(t.selection))
+                    .when(!on, |d| d.group_hover(group, |d| d.bg(t.bar_hover())))
+                    .child(icon(which, 15.).text_color(colour)),
+            )
     }
 
     /// The button at the end of panel `panel`'s filter field that empties
@@ -238,12 +287,11 @@ impl Workspace {
             let shown = self.dock_is_drawn(region);
             let has_panels = self.layout.root(region).is_some();
             has_panels.then(|| {
-                self.icon_button(
+                self.bar_button(
                     format!("kyubi.bar.dock.{}", region_name(region)),
                     which,
                     label,
                     shown,
-                    None,
                     Box::new(actions::ToggleDock { side }),
                 )
                 .aria_toggled(shown.into())
@@ -258,7 +306,19 @@ impl Workspace {
         let room = window.viewport_size().width - shadow.left - shadow.right;
         let room = room / window.rem_size() * 16.;
         let roomy = room >= BAR_ENDS * 2. + BAR_FIELD * 0.9;
-        let docks: Vec<_> = [
+        let settings = (!resting).then(|| {
+            self.bar_button(
+                "kyubi.bar.settings".to_owned(),
+                Icon::Settings,
+                "Settings",
+                false,
+                Box::new(actions::OpenSettings),
+            )
+        });
+        let privacy = (!resting).then(|| self.render_privacy_button());
+        let mut buttons: Vec<_> = [
+            privacy,
+            settings,
             dock(Region::Left, Side::Left, Icon::Sidebar, "Left dock"),
             dock(
                 Region::Bottom,
@@ -280,27 +340,46 @@ impl Workspace {
             room,
             (chip.is_some(), !resting),
             // The settings', and the dashboard's, which may hold a number.
-            docks.len() + 2,
+            buttons.len().max(2),
             (own_left.is_some(), own_right.is_some()),
         );
+        // At the window's own corner the last button is what a pointer thrown
+        // there means, so the space beside it is the button's too.
+        let beside = scaled(8.);
+        if own_right.is_none()
+            && let Some(last) = buttons.pop()
+        {
+            buttons.push(last.pr(beside));
+        }
+        // Each half is as high as the bar, and the field drawn behind the two.
         let half = |id: &'static str, label: &'static str, action: Box<dyn Action>| {
             let tip = self.badge_tip(Words::say(label), None, action.boxed_clone());
             div()
                 .id(id)
+                .group(id)
                 .role(Role::Button)
                 .aria_label(label)
+                .debug_selector(|| id.to_owned())
                 .pressable(id, a11y::click_handler(None, action))
                 .key_tipped(tip)
                 .cursor_pointer()
                 .flex_1()
                 .min_w_0()
                 .h_full()
+                .flex()
+                .items_center()
+        };
+        let words = |id: &'static str| {
+            div()
+                .w_full()
+                .min_w_0()
+                .h(scaled(BAR_FIELD_HIGH - 2.))
                 .px(scaled(9.))
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(scaled(8.))
-                .hover(|d| d.bg(t.hover).text_color(t.text))
+                .group_hover(id, |d| d.bg(t.bar_hover()).text_color(t.text))
         };
         let search = div()
             .occlude()
@@ -317,44 +396,71 @@ impl Workspace {
             })
             .overflow_hidden()
             .debug_selector(|| "bar-search".to_owned())
-            .h(scaled(25.))
+            .relative()
+            .h_full()
+            .px(gpui::px(1.))
             .flex()
             .flex_row()
             .items_center()
-            .rounded(RADIUS_CONTROL)
-            .border_1()
-            .border_color(t.divider)
-            .bg(t.surface)
             .text_size(scaled(12.))
             .text_color(t.text_muted)
             .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .child(
+                        div()
+                            .w_full()
+                            .h(scaled(BAR_FIELD_HIGH))
+                            .rounded(RADIUS_CONTROL)
+                            .border(OUTLINE)
+                            .border_color(t.divider)
+                            .bg(t.surface),
+                    ),
+            )
+            .child(
                 half(
-                    "kyubi.bar.switcher",
+                    BAR_SWITCHER,
                     "Go to a room, a space or a view",
                     Box::new(actions::switcher::Open),
                 )
-                .children(roomy.then(|| icon(Icon::Search, 13.).text_color(t.text_muted)))
-                .child(div().flex_1().min_w_0().truncate().child("Go to a room"))
-                .children(
-                    self.frame_keys
-                        .switcher()
-                        .filter(|_| roomy)
-                        .map(|k| self.key_cap(&k)),
+                .child(
+                    words(BAR_SWITCHER)
+                        .children(roomy.then(|| icon(Icon::Search, 13.).text_color(t.text_muted)))
+                        .child(div().flex_1().min_w_0().truncate().child("Go to a room"))
+                        .children(
+                            self.frame_keys
+                                .switcher()
+                                .filter(|_| roomy)
+                                .map(|k| self.key_cap(&k)),
+                        ),
                 ),
             )
-            .child(div().flex_none().w(gpui::px(1.)).h_full().bg(t.divider))
+            .child(
+                div()
+                    .flex_none()
+                    .w(gpui::px(1.))
+                    .h(scaled(BAR_FIELD_HIGH - 2.))
+                    .bg(t.divider),
+            )
             .child(
                 half(
-                    "kyubi.bar.palette",
+                    BAR_PALETTE,
                     "Open the command palette",
                     Box::new(actions::palette::Open),
                 )
-                .child(div().flex_1().min_w_0().truncate().child("Run a command"))
-                .children(
-                    self.frame_keys
-                        .palette()
-                        .filter(|_| roomy)
-                        .map(|k| self.key_cap(&k)),
+                .child(
+                    words(BAR_PALETTE)
+                        .child(div().flex_1().min_w_0().truncate().child("Run a command"))
+                        .children(
+                            self.frame_keys
+                                .palette()
+                                .filter(|_| roomy)
+                                .map(|k| self.key_cap(&k)),
+                        ),
                 ),
             );
         let (between, over) = match (resting, crowded) {
@@ -365,14 +471,16 @@ impl Workspace {
         let bar = TitleBar::new()
             .window_controls(false)
             .h(scaled(WINDOW_BAR))
-            // On macOS the bar keeps room for the system's own buttons.
-            .when(cfg!(not(target_os = "macos")), |bar| bar.pl(scaled(12.)))
+            // On macOS the bar keeps room for the system's own buttons, and
+            // elsewhere the mark has the corner.
+            .when(cfg!(not(target_os = "macos")), gpui::Styled::pl_0)
             .children(own_left)
-            .bg(t.background)
+            .bg(t.through(t.background))
             .text_color(t.text)
             .child(
                 div()
                     .when(!crowded, gpui::Styled::flex_1)
+                    .h_full()
                     .flex()
                     .flex_row()
                     .items_center()
@@ -389,25 +497,16 @@ impl Workspace {
                     .flex_row()
                     .items_center()
                     .justify_end()
-                    .pr(scaled(8.))
+                    .h_full()
+                    .when(own_right.is_some(), |d| d.pr(beside))
                     .child(
                         div()
                             .occlude()
+                            .h_full()
                             .flex()
                             .flex_row()
                             .gap(scaled(3.))
-                            .children((!resting).then(|| self.render_privacy_button()))
-                            .children((!resting).then(|| {
-                                self.icon_button(
-                                    "kyubi.bar.settings".to_owned(),
-                                    Icon::Settings,
-                                    "Settings",
-                                    false,
-                                    None,
-                                    Box::new(actions::OpenSettings),
-                                )
-                            }))
-                            .children(docks),
+                            .children(buttons),
                     ),
             )
             .children(own_right);
@@ -436,8 +535,11 @@ impl Workspace {
     /// click opens the menu of what acts on Kyubi as a whole (D810), for a
     /// hand on the mouse that would otherwise have to type a command's name.
     /// With no profile connected there is nothing for a menu to act on.
+    /// The space before it, up to the window's corner, is part of it (D812).
     fn bar_mark(&self, named: bool) -> AnyElement {
         let t = &self.tokens;
+        // The system's own buttons stand in that corner on macOS.
+        let before = if cfg!(target_os = "macos") { 0. } else { 12. };
         let mark = div()
             .flex()
             .flex_none()
@@ -454,14 +556,25 @@ impl Workspace {
                 )
             });
         if self.resting {
-            return mark.into_any_element();
+            return mark.ml(scaled(before)).into_any_element();
         }
         let open = |at: Option<At>| OpenMenu {
             on: Some(Subject::App),
             at,
         };
-        mark.gap(scaled(6.))
+        // The hover's ground stands around the mark, which stays where it was.
+        let ground = mark
+            .gap(scaled(6.))
+            .px(scaled(4.))
+            .py(spaced(3.))
+            .rounded(RADIUS_CONTROL)
+            .group_hover(APP_MENU, |d| d.bg(t.bar_hover()))
+            .when(named, |d| {
+                d.child(icon(Icon::ChevronDown, 11.).text_color(t.text_muted))
+            });
+        div()
             .id(APP_MENU)
+            .group(APP_MENU)
             .role(Role::Button)
             .aria_label("Kyubi menu")
             .pressable(APP_MENU, move |event, window, cx| {
@@ -471,16 +584,19 @@ impl Workspace {
             .key_tipped(self.badge_tip(Words::say("Kyubi menu"), None, Box::new(open(None))))
             .occlude()
             .cursor_pointer()
-            // The hover's ground stands around the mark, which stays where
-            // it was.
-            .mx(scaled(-4.))
-            .px(scaled(4.))
-            .py(scaled(3.))
-            .rounded(RADIUS_CONTROL)
-            .hover(|d| d.bg(t.hover))
-            .when(named, |d| {
-                d.child(icon(Icon::ChevronDown, 11.).text_color(t.text_muted))
+            .flex_none()
+            .h_full()
+            .flex()
+            .items_center()
+            .map(|d| {
+                if before > 0. {
+                    d.pl(scaled(before - 4.))
+                } else {
+                    d.ml(scaled(-4.))
+                }
             })
+            .mr(scaled(-4.))
+            .child(ground)
             .into_any_element()
     }
 
@@ -491,11 +607,12 @@ impl Workspace {
         let t = &self.tokens;
         let jump = |id: &str, which: Icon, label: &'static str, action: Box<dyn Action>| {
             let leads = self.layout.can_jump(id == "back");
-            self.icon_button(format!("kyubi.bar.{id}"), which, label, false, None, action)
+            self.bar_button(format!("kyubi.bar.{id}"), which, label, false, action)
                 .when(!leads, |d| d.opacity(t.fade(NOWHERE)))
         };
         div()
             .occlude()
+            .h_full()
             .flex()
             .flex_none()
             .flex_row()
@@ -530,6 +647,7 @@ impl Workspace {
         Some(
             div()
                 .id("bar-profile")
+                .group("bar-profile")
                 .role(Role::Button)
                 .aria_label(format!("Profile {title}"))
                 .debug_selector(|| "bar-profile".to_owned())
@@ -543,15 +661,23 @@ impl Workspace {
                 .key_tipped(tip)
                 .occlude()
                 .cursor_pointer()
-                .relative()
+                // As high as the bar, whose top it takes (D812).
+                .h_full()
                 .flex()
                 .flex_none()
-                // In a narrow window the label is cut sooner.
-                .max_w(scaled(if roomy { 140. } else { 64. }))
-                .rounded(RADIUS_CONTROL)
-                .hover(|d| d.bg(t.hover))
-                .child(crate::stage::tag(&t, &name, &title))
-                .child(ElsewhereDot { stage, tokens: t })
+                .items_center()
+                .child(
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_none()
+                        // In a narrow window the label is cut sooner.
+                        .max_w(scaled(if roomy { 140. } else { 64. }))
+                        .rounded(RADIUS_CONTROL)
+                        .group_hover("bar-profile", |d| d.bg(t.bar_hover()))
+                        .child(crate::stage::tag(&t, &name, &title))
+                        .child(ElsewhereDot { stage, tokens: t }),
+                )
                 .into_any_element(),
         )
     }
@@ -801,6 +927,10 @@ impl Workspace {
             )
             .children(what);
         let close = Box::new(actions::panel::Close { panel: p });
+        let ground = match self.layout.group_of(panel) {
+            Some(group) => self.ground_in(group, t.surface),
+            None => t.surface,
+        };
         div()
             .flex_none()
             .h(scaled(super::timeline_view::HEADER))
@@ -809,8 +939,8 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(3.))
-            .bg(t.surface)
-            .border_b_1()
+            .bg(ground)
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .debug_selector(|| format!("header-{p}"))
             .child(grip)
@@ -931,12 +1061,13 @@ impl Workspace {
                 .flex_row()
                 .items_center()
                 .gap(scaled(7.))
-                .border_r_1()
+                .border_r(OUTLINE)
                 .border_color(t.divider)
                 .text_size(scaled(12.5))
                 .map(|d| {
                     if shown {
                         d.bg(t.surface)
+                            .shows(Token::Surface)
                             .text_color(t.text)
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(
@@ -962,7 +1093,8 @@ impl Workspace {
                                     })),
                             )
                     } else {
-                        d.text_color(t.text_muted).hover(|d| d.bg(t.hover))
+                        d.text_color(t.text_muted)
+                            .hover(|d| d.bg(t.bar_hover()).text_color(t.text))
                     }
                 })
                 .children(avatar)
@@ -1005,7 +1137,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(scaled(3.))
+                        .rounded(RADIUS_SMALL)
                         .hover(|d| d.bg(t.surface_raised))
                         .child(icon(Icon::Close, 10.).text_color(t.text_muted))
                 }))
@@ -1033,8 +1165,8 @@ impl Workspace {
             .flex()
             .flex_row()
             .h(scaled(TAB_BAR))
-            .bg(t.background)
-            .border_b_1()
+            .bg(self.ground_in(id, t.background))
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .child(strip(
                 format!("tabs-{}-strip", node_name(id)),
@@ -1083,11 +1215,11 @@ impl Workspace {
             .mx(scaled(6.))
             .px(scaled(6.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(11.5))
             .text_color(t.text_muted)
-            .hover(|d| d.bg(t.hover))
+            .hover(|d| d.bg(t.bar_hover()).text_color(t.text))
             .child("Zoomed")
     }
 
@@ -1135,12 +1267,12 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .overflow_hidden()
-            .hover(|d| d.bg(t.hover))
+            .hover(|d| d.bg(t.bar_hover()).text_color(t.text))
             .map(|d| {
                 if flat {
                     d.flex_row().px(scaled(10.))
                 } else {
-                    d.flex_col().py(scaled(8.))
+                    d.flex_col().py(spaced(8.))
                 }
             })
             .children(self.tab_avatars(panel, false, t.background))
@@ -1162,7 +1294,7 @@ impl Workspace {
             ))
             .aria_expanded(false)
             .size_full()
-            .bg(t.background)
+            .bg(self.ground_in(id, t.background))
             .text_size(scaled(12.5))
             .text_color(t.text_muted)
             .child(tab);
@@ -1174,13 +1306,21 @@ impl Workspace {
     /// its `active` panel shows, or the theme's accent where it shows none,
     /// or the accent or the text as `appearance.focus_border` says, mixed
     /// into the theme's ordinary border ([`quiet_frame`], D141); nothing for
-    /// a lone centre group or a group in a dock.
+    /// a lone centre group or a group in a dock, which in a see-through
+    /// window is the panel's own ground.
     pub(super) fn group_frame(&self, id: NodeId, active: Option<PanelId>) -> gpui::Hsla {
         let room = active
             .and_then(|panel| self.panel_room(panel))
             .and_then(|(account, room)| self.room_seed(account, room));
         let t = &self.tokens;
         match self.group_look(id, room) {
+            // A card needs an edge.
+            Frame::Clear | Frame::Dimmed if shape::gap().is_some() => t.divider,
+            // Nothing else is painted under a frame, and here what lies behind
+            // the window would show there bare (B914).
+            Frame::Clear | Frame::Dimmed if self.is_through() => {
+                active.map_or(t.surface, |panel| self.navigator_ground(panel, t.surface))
+            }
             Frame::Clear | Frame::Dimmed => transparent_black(),
             Frame::Accent => quiet_frame(t, t.accent),
             Frame::Neutral => quiet_frame(t, t.text),

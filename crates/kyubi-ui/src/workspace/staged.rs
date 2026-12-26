@@ -172,6 +172,8 @@ impl Workspace {
     /// The profile is being disconnected: its last layout is saved, and its
     /// accounts are handed over to be stopped.
     pub(crate) fn retire(&mut self, cx: &mut Context<'_, Self>) -> Vec<Arc<dyn AccountHandle>> {
+        // Its accounts can be stopped a while from now.
+        self.cut_tasks(cx);
         drop(self.save_now(cx));
         drop(self.save_drafts_now(cx));
         // Nothing of it is saved after this: its accounts stop, and what
@@ -268,7 +270,7 @@ impl Workspace {
             .flex_col()
             .bg(t.background)
             .text_color(t.text)
-            .font_family(crate::assets::SANS)
+            .font_family(crate::theme::fonts::interface())
             .emoji_faces()
             .text_size(crate::theme::scaled(crate::theme::TEXT))
             .child(self.render_window_bar(window, cx))

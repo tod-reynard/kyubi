@@ -106,7 +106,7 @@ pub fn parse(text: &str) -> Result<Node, SyntaxError> {
     })
 }
 
-fn toml_value(value: &Value) -> Result<TomlValue, EditError> {
+pub(crate) fn toml_value(value: &Value) -> Result<TomlValue, EditError> {
     Ok(match value {
         Value::Null => return Err(EditError::Unwritable),
         Value::Bool(b) => (*b).into(),
@@ -224,8 +224,17 @@ pub fn edit(
     registry: &Registry,
     edit: &SettingEdit,
 ) -> Result<String, EditError> {
+    edit_by(text, |tree| plan(tree, text, kind, registry, edit, FORMAT))
+}
+
+/// Changes a TOML file as `plan` says for its tree, keeping every byte
+/// outside the edited entry. Refuses a file with syntax errors.
+pub(crate) fn edit_by(
+    text: &str,
+    plan: impl FnOnce(&Node) -> Result<Plan, EditError>,
+) -> Result<String, EditError> {
     let tree = parse(text).map_err(|_syntax| EditError::Syntax)?;
-    let plan = plan(&tree, text, kind, registry, edit, FORMAT)?;
+    let plan = plan(&tree)?;
     if let Plan::Remove { at, prune } = &plan
         && let Some(out) = remove_lines(text, &tree, at, *prune, FORMAT)
     {

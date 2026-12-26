@@ -41,8 +41,7 @@ use zeroize::Zeroizing;
 
 use crate::a11y::Pressable as _;
 use crate::os_contrast::SystemContrast;
-use crate::settings::SettingsGlobal;
-use crate::theme::{Look, RADIUS_CONTROL, Tokens, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, Wanted, scaled, spaced};
 use crate::workspace::key_tip::ButtonLook as _;
 
 /// The window's actions.
@@ -137,6 +136,11 @@ enum Form {
     New,
     /// The keys are in a keyring that did not open.
     Refuse,
+    /// The same, where the key file from before they moved there is kept
+    /// (D634).
+    RefuseOrGoBack,
+    /// The passphrase from then goes back to that file.
+    GoBack,
     Protect,
     Change,
     ToKeyring,
@@ -162,20 +166,20 @@ impl Form {
         const NEW: (&str, &str) = ("New passphrase", "kyubi.unlock.new");
         const AGAIN: (&str, &str) = ("The same passphrase again", "kyubi.unlock.again");
         match self {
-            Self::Enter | Self::EnterAgain | Self::ToKeyring => &[PASSPHRASE],
+            Self::Enter | Self::EnterAgain | Self::ToKeyring | Self::GoBack => &[PASSPHRASE],
             Self::New | Self::Protect => &[NEW, AGAIN],
             Self::Change => &[("Passphrase now", "kyubi.unlock.passphrase"), NEW, AGAIN],
-            Self::Refuse | Self::Over | Self::PutAside => &[],
+            Self::Refuse | Self::RefuseOrGoBack | Self::Over | Self::PutAside => &[],
         }
     }
 
     /// Its rows of key files.
     fn files(self) -> &'static [Files] {
         match self {
-            Self::Enter | Self::EnterAgain | Self::ToKeyring => &[Files::Now],
+            Self::Enter | Self::EnterAgain | Self::ToKeyring | Self::GoBack => &[Files::Now],
             Self::New | Self::Protect => &[Files::New],
             Self::Change => &[Files::Now, Files::New],
-            Self::Refuse | Self::Over | Self::PutAside => &[],
+            Self::Refuse | Self::RefuseOrGoBack | Self::Over | Self::PutAside => &[],
         }
     }
 
@@ -187,6 +191,8 @@ impl Form {
             Self::Change => "Change the passphrase",
             Self::ToKeyring => "Move the keys",
             Self::Over => "Start over",
+            Self::RefuseOrGoBack => "Use my earlier passphrase\u{2026}",
+            Self::GoBack => "Go back to it",
             Self::PutAside => "Start Kyubi again",
             Self::Refuse => return None,
         })
@@ -196,7 +202,7 @@ impl Form {
     fn has_back(self) -> bool {
         matches!(
             self,
-            Self::Protect | Self::Change | Self::ToKeyring | Self::Over
+            Self::Protect | Self::Change | Self::ToKeyring | Self::Over | Self::GoBack
         )
     }
 }
@@ -309,6 +315,7 @@ fn work(
         (Form::Over, _) => key_move::put_aside(data)
             .map(Outcome::PutAside)
             .map_err(|_io| Failure::PutAside),
+        (Form::GoBack, _) => opened(key_move::go_back(data, now)?),
         _ => opened(PassphraseStore::open(data, now)?),
     }
 }
@@ -368,7 +375,14 @@ impl Unlock {
         let (form, keyring, accounts) = match ask {
             Ask::Start(PassphraseStart::AskExisting) => (Form::Enter, None, Vec::new()),
             Ask::Start(PassphraseStart::AskNew) => (Form::New, None, Vec::new()),
-            Ask::Start(PassphraseStart::Refuse) => (Form::Refuse, None, Vec::new()),
+            Ask::Start(PassphraseStart::Refuse) => {
+                let form = if key_move::old_file_left(&data) {
+                    Form::RefuseOrGoBack
+                } else {
+                    Form::Refuse
+                };
+                (form, None, Vec::new())
+            }
             Ask::Protect { keyring, accounts } => (Form::Protect, Some(keyring), accounts),
             Ask::Change => (Form::Change, None, Vec::new()),
             Ask::ToKeyring { keyring } => (Form::ToKeyring, Some(keyring), Vec::new()),
@@ -428,9 +442,10 @@ impl Unlock {
         if self.working || self.waiting || self.done.is_none() || self.form.submit().is_none() {
             return;
         }
-        if self.form == Form::PutAside {
-            self.end(Opened::StartedOver, cx);
-            return;
+        match self.form {
+            Form::PutAside => return self.end(Opened::StartedOver, cx),
+            Form::RefuseOrGoBack => return self.show(Form::GoBack, window, cx),
+            _ => {}
         }
         let mut typed: Vec<Zeroizing<String>> = self
             .fields
@@ -552,6 +567,7 @@ impl Unlock {
         }
         match self.keyring.take_if(|_| self.form == Form::Protect) {
             Some(keyring) => self.end(Opened::Keyring(keyring), cx),
+            None if self.form == Form::GoBack => self.show(Form::RefuseOrGoBack, window, cx),
             None => self.show(Form::Enter, window, cx),
         }
     }
@@ -688,7 +704,7 @@ impl Unlock {
             .cursor_pointer()
             .flex_none()
             .px(scaled(12.))
-            .py(scaled(5.))
+            .py(spaced(5.))
             .rounded(RADIUS_CONTROL)
             .button_look(t, strong)
             .child(label)
@@ -722,7 +738,7 @@ impl Unlock {
                     .flex()
                     .items_center()
                     .rounded(RADIUS_CONTROL)
-                    .border_1()
+                    .border(OUTLINE)
                     .border_color(if focused { t.accent } else { t.border })
                     .bg(t.background)
                     .child(
@@ -800,6 +816,21 @@ fn words(form: Form) -> (&'static str, &'static [&'static str]) {
                 "Nothing was changed.",
             ],
         ),
+        Form::RefuseOrGoBack => (
+            "Kyubi cannot open your accounts",
+            &[
+                "Their keys are in this computer's keyring, and it did not open. Start or unlock the keyring, then start Kyubi again.",
+                "If the keyring is gone for good, the passphrase that you used before still opens a copy of the keys from that time.",
+                "Nothing was changed.",
+            ],
+        ),
+        Form::GoBack => (
+            "Go back to your earlier passphrase?",
+            &[
+                "Enter it to go back. Kyubi then asks for it each time it starts, and no longer looks for the keys in the keyring. If that opens again one day, Kyubi deletes its copies of the keys.",
+                "An account that you added since then has its key in the keyring alone, and stays locked. Moving the keys back into the keyring opens it again; if the keyring is gone for good, you would sign in to that account again.",
+            ],
+        ),
     }
 }
 
@@ -875,21 +906,16 @@ fn masked_field(
 
 /// The colours the settings ask for, applied to the window with its zoom.
 fn look(window: &mut Window, cx: &mut App) -> Tokens {
-    let setting = cx
-        .try_global::<SettingsGlobal>()
-        .and_then(|settings| {
-            settings
-                .0
-                .stack(&kyubi_settings::store::Context::Window {
-                    profile: kyubi_core::settings::DEFAULT_PROFILE,
-                })
-                .ok()
-        })
-        .and_then(|stack| stack.group::<kyubi_settings::groups::Appearance>().ok())
-        .unwrap_or_default();
-    let look = Look::wanted(&setting, window, cx);
-    crate::theme::apply_to_components(look, setting.zoom, window, cx);
-    Tokens::with_expansion(look, setting.expand_palette)
+    let (wanted, _) = Wanted::with_theme(
+        kyubi_core::settings::DEFAULT_PROFILE,
+        &crate::theme::draft::Draft::default(),
+        cx,
+    );
+    crate::theme::shape::set(&wanted.shape);
+    wanted.draw_fonts_locked(cx);
+    let (look, tokens, _) = wanted.colours(false, None, window, cx);
+    crate::theme::apply_to_components(&tokens, look.mode, wanted.appearance.zoom, window, cx);
+    tokens
 }
 
 impl Render for Unlock {

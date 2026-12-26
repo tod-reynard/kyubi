@@ -23,6 +23,7 @@ account.replies_late warn
 account.recovery_changed info state:string
 account.backup_changed info state:string
 account.device_changed info state:string
+account.person_blocked info|warn act:string,outcome:string
 account.identity_reset info stage:string
 account.own_keys_asked debug number:number
 account.recovery_enabled info|warn ok:boolean
@@ -81,6 +82,8 @@ account.report_failed warn subject:string,error:string
 account.exposure_checked debug|warn devices:boolean,profile:boolean,bound:boolean
 account.time_zone_cleared info|warn ok:boolean
 account.device_renamed info confirmed:boolean
+account.device_name_removed info outcome:string
+account.device_name_not_removed warn error:string
 account.device_rename_failed warn error:string
 account.devices_listed debug|warn ok:boolean,devices:number
 account.deed info|warn deed:string,stage:string
@@ -104,18 +107,27 @@ account.event_reached debug|warn found:boolean
 notifications.history_cleared info ok:boolean
 account.act_held_back info act:string,reason:string
 account.receipt_sent debug kind:string,thread:boolean,public:boolean
+account.receipt_kept debug thread:boolean
 account.receipt_not_needed debug kind:string,thread:boolean
 account.room_marked_read debug public:boolean
 account.room_mark_failed warn reason:string
+config.schemas_not_written warn 
+config.files_not_watched warn 
 ui.fonts_not_loaded warn count:number
+ui.backdrop_refused warn 
 account.avatar debug outcome:string
+decoder.started debug took_ms:number
+decoder.start_failed error failures:number,reason:string
+decoder.ended warn again:boolean,reason:string
 account.preview debug outcome:string
 account.older_pictures_checked info left:number,stopped:boolean
 account.text_preview debug outcome:string
+account.reaction_uses_written debug 
+account.reaction_uses_failed warn 
 account.image_packs debug packs:number
 account.image_packs_asked debug rooms:number,ok:boolean
 account.file debug outcome:string
-account.file_saved info|warn outcome:string
+account.file_saved info|warn outcome:string,code:number
 account.file_viewed debug|warn outcome:string
 account.file_looked_at debug outcome:string
 account.own_picture_fetched debug|warn outcome:string
@@ -124,6 +136,7 @@ account.space_edited info|warn add:boolean,ok:boolean
 account.link_opened debug 
 account.link_refused info reason:string
 account.link_asked debug ask:string
+account.link_person debug|warn ok:boolean
 account.link_alias_resolved debug|warn ok:boolean
 account.link_joined info|warn ok:boolean
 account.link_chat_started info|warn ok:boolean
@@ -134,6 +147,9 @@ account.knocked info|warn outcome:string
 account.requests_read debug|warn ok:boolean,total:number,listed:number
 account.request_answered info outcome:string
 account.person_moderated info|warn act:string,outcome:string
+account.messages_searched info rooms:number,read:number,found:number,missed:number
+account.messages_deleted info|warn asked:number,done:number,failed:number
+account.own_member_changed info|warn what:string,accounts:boolean,outcome:string
 account.room_edited info|warn edit:string,outcome:string
 account.room_admin_read debug|warn outcome:string
 account.permalink_written debug 

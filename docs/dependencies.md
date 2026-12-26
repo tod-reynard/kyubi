@@ -58,6 +58,8 @@ open to revision before code depends on it) or **open**.
   - [kyubi-net: HTTP](#kyubi-net-http)
   - [kyubi-settings and kyubi-settings-macros](#kyubi-settings-and-kyubi-settings-macros)
   - [kyubi-feature-api](#kyubi-feature-api)
+  - [kyubi-decoder: received media](#kyubi-decoder-received-media)
+  - [kyubi-fonts: the fonts of themes](#kyubi-fonts-the-fonts-of-themes)
   - [kyubi-media: attachments](#kyubi-media-attachments)
   - [kyubi-core](#kyubi-core)
   - [Shared crates without an owner in the crate map](#shared-crates-without-an-owner-in-the-crate-map)
@@ -65,7 +67,9 @@ open to revision before code depends on it) or **open**.
   - [Dev-only crates: automation and end-to-end tests](#dev-only-crates-automation-and-end-to-end-tests)
   - [tor/: kyubi-tor and kyubi-socks](#tor-kyubi-tor-and-kyubi-socks)
 - [TLS: one crypto provider](#tls-one-crypto-provider)
+- [matrix-sdk-crypto: a patched copy](#matrix-sdk-crypto-a-patched-copy)
 - [SQLite: bundled](#sqlite-bundled)
+- [The message bus on Linux: two copied crates](#the-message-bus-on-linux-two-copied-crates)
 - [Rejected crates](#rejected-crates)
 - [Two workspaces and the libsqlite3-sys conflict](#two-workspaces-and-the-libsqlite3-sys-conflict)
 - [Supply-chain policy](#supply-chain-policy)
@@ -398,17 +402,18 @@ sources on 2026-12-21.
 | `image` | `0.25.10` | 2026-03-10 | MIT OR Apache-2.0 | 1.88.0 | directly by `kyubi-ui` since 2026-12-21: the `RgbaImage` a `Picture` holds and the `Frame` GPUI's `RenderImage::new` takes, which `gpui` does not re-export (D143) | the workspace's (`kyubi-media` row below), and `bmp` since 2026-12-22: a screenshot pasted on Windows is a bitmap, made a PNG before `kyubi-media` sees it (D290) | API (`gpui` 0.3.0's `assets.rs` builds `RenderImage` from `image::Frame`). The version `gpui` and `kyubi-media` already build, so the lockfile gains no package |
 | `jiff` | `1.0.2` | 2026-11-21 | Unlicense OR MIT | 1.85 | through `gpui-base`, `gpui-component` and `matrix-sdk-ui`, and directly by `kyubi-ui` since 2026-12-13: a timeline row's label carries its time in the local zone (`TimeZone::system`, `TimeZone::to_datetime`), [ui-and-keyboard.md](ui-and-keyboard.md#accessibility); `kyubi` since 2026-12-23: the UTC time in a log file's name (D635) | defaults, which `gpui-base` already enables | API. The workspace's requirement is the version the lockfile already held, so the lockfile gains no package and no feature; 1.1.1 (2026-12-09) is the newest release, read from crates.io on 2026-12-13. `kyubi-core` stays free of it: the label is display, not a decision |
 | `unicode_names2` | `4.0.0` | 2026-09-08 | (MIT OR Apache-2.0) AND Unicode-DFS-2016 | 1.65.0 | `kyubi-ui` since 2026-12-21: the Unicode name an identifier's tooltip gives each escaped character (`U+200B ZERO WIDTH SPACE`, [D130](architecture.md#decision-records); EX-3), Unicode 17.0's names; C0 and C1 controls have none, and their aliases are a table in `id_draw` | none (defaults are empty; `no_std` off) | API and licence (crates.io, read 2026-12-21; `name` read in the crate's source, which returns no name for a control). The lockfile gained it and `unicode_names2_generator` 4.0.0, its build dependency, whose `phf_codegen` 0.11.3 and `rand` 0.8.8 it already held. Its build script generates the name tables from the Unicode data it ships, so `deny.toml` admits it among the build scripts and allows Unicode-DFS-2016 for this crate alone; `just deny` passes. No crate in the lockfile held Unicode names (the `unicode-*` crates there hold properties, not names) |
-| `objc2-app-kit` | `0.3.2` | 2025-10-04 | Zlib OR Apache-2.0 OR MIT | 1.71 | `kyubi-ui`, `cfg(target_os = "macos")` only: `NSPasteboard` for the marked secret copy (`kyubi_ui::secret_clipboard`, M6, 2026-12-13); `kyubi-platform` since 2026-12-22: `NSWorkspace`'s "Increase contrast" (D401), and since 2026-12-23 its notice of sleep (D636) and the Dock tile's label and the attention request (D832) | no defaults; `std`, `NSPasteboard`, and in `kyubi-platform` `NSWorkspace` and `NSAccessibility`, both among `gpui-pre-macos`' own, and `NSApplication`, `NSDockTile` and `NSResponder` | API (crates.io, read 2026-12-13; signatures read in the registry source). Already in the lockfile through `gpui-pre-macos`, so the lockfile gains no package |
-| `ashpd` | `0.13.13` | 2026-07-17 | MIT | 1.87 | `kyubi`, Linux and FreeBSD, since 2026-12-22: the settings portal's `contrast` (D401) | no defaults; `async-io`, `settings`, both among `gpui_platform_linux`'s own | API (crates.io, read 2026-12-22; signatures read in the registry source). Already in the lockfile through `gpui_platform_linux`, so the lockfile gains no package |
+| `objc2-app-kit` | `0.3.2` | 2025-10-04 | Zlib OR Apache-2.0 OR MIT | 1.71 | `kyubi-ui`, `cfg(target_os = "macos")` only: `NSPasteboard` for the marked secret copy (`kyubi_ui::secret_clipboard`, M6, 2026-12-13); `kyubi-platform` since 2026-12-22: `NSWorkspace`'s "Increase contrast" (D401), and since 2026-12-23 its notice of sleep (D636) and the Dock tile's label and the attention request (D832), and since 2026-12-26 "Reduce transparency" and `NSColor`'s accent colour (D1001) | no defaults; `std`, `NSPasteboard`, and in `kyubi-platform` `NSWorkspace`, `NSAccessibility`, `NSColor`, `NSColorSpace` and `objc2-core-foundation`, all among `gpui-pre-macos`' own, and `NSApplication`, `NSDockTile` and `NSResponder` | API (crates.io, read 2026-12-13; signatures read in the registry source). Already in the lockfile through `gpui-pre-macos`, so the lockfile gains no package |
+| `ashpd` | `0.13.13` | 2026-07-17 | MIT | 1.87 | `kyubi`, Linux and FreeBSD, since 2026-12-22: the settings portal's `contrast` (D401), and since 2026-12-26 its `accent-color` (D1001) | no defaults; `async-io`, `settings`, both among `gpui_platform_linux`'s own | API (crates.io, read 2026-12-22; signatures read in the registry source). Already in the lockfile through `gpui_platform_linux`, so the lockfile gains no package |
 | `zbus` | `5.19.0` | 2026-08-09 | MIT | 1.87 | `kyubi`, Linux and FreeBSD, since 2026-12-23: logind's notices of the session's lock and of sleep, and its delay lock (D636), and the signal with the taskbar's badge (D832) | no defaults; `async-io`, as `ashpd` has it | API. Already in the lockfile through `ashpd` and the keyring store, so the lockfile gains no package |
 | `objc2-foundation` | `0.3.2` | 2025-10-04 | MIT | 1.71 | `kyubi-ui`, `cfg(target_os = "macos")` only: the `NSData` and `NSString` the pasteboard calls take; `kyubi-platform` since 2026-12-23: the notification centres (D636) | no defaults; `std`, `NSData`, `NSString`, and in `kyubi-platform` `NSDistributedNotificationCenter`, `NSNotification`, `NSOperation` and `block2`, all among `gpui-pre-macos`' own | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-macos` |
 | `block2` | `0.6.2` | 2025-10-04 | MIT | 1.71 | `kyubi-platform`, `cfg(target_os = "macos")` only, since 2026-12-23: the blocks the notification centres call at a screen's lock and at sleep (D636) | defaults | API. Already in the lockfile through `gpui-pre-macos`, so the lockfile gains no package |
 | `x11rb` | `0.13.2` | 2025-08-29 | MIT OR Apache-2.0 | 1.64 | `kyubi-ui`, `cfg(any(target_os = "linux", target_os = "freebsd"))`: the secret copy's own X11 connection and selection owner, in pure Rust (`RustConnection`, no libxcb) | defaults (none); `gpui-pre-linux` enables more on the same crate | API (crates.io, read 2026-12-13). The version `gpui-pre-linux` resolves; 0.14.0 is in the lockfile too, through `xa11y-linux` (`kyubi-ctl`). The lockfile gains no package |
-| `wayland-client` | `0.31.15` | 2026-07-22 | MIT | 1.71 | `kyubi-ui`, Linux and FreeBSD: the secret copy's own Wayland connection | defaults | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-linux` |
+| `wayland-client` | `0.31.15` | 2026-07-22 | MIT | 1.71 | `kyubi-ui`, Linux and FreeBSD: the secret copy's own Wayland connection; `kyubi` since 2026-12-26: whether the compositor offers a blur (D1001) | defaults | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-linux` |
 | `wayland-protocols` | `0.32.13` | 2026-06-19 | MIT | 1.86 | `kyubi-ui`, Linux and FreeBSD: `ext-data-control-v1` | `client`, `staging`, both among `gpui-pre-linux`' own | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-linux` |
 | `wayland-protocols-wlr` | `0.3.12` | 2026-03-31 | MIT | 1.71 | `kyubi-ui`, Linux and FreeBSD: `wlr-data-control-unstable-v1`, for compositors without the `ext` protocol | `client`, among `gpui-pre-linux`' own | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-linux` |
 | `unicode-segmentation` | `1.13.3` | 2026-06-01 | MIT OR Apache-2.0 | 1.85.0 | `kyubi-ui` since 2026-12-21: the extended grapheme clusters of a text, whose starts the shell hands the core's emoji presentation (D133, EX-3) | defaults | API (`UnicodeSegmentation::graphemes`, read in the registry source; Unicode 17.0.0) and licence (crates.io, read 2026-12-21). Already in the lockfile through `gpui-pre`, `cosmic-text` and `matrix-sdk-ui`, so the lockfile gains no package; 1.14.0 is the newest release |
 | `emojis` | `0.9.1` | 2026-10-17 | (MIT OR Apache-2.0) AND Unicode-3.0 | 1.66 | `kyubi-ui` since 2026-12-22: every emoji with its Unicode name, group and GitHub short codes, for the composer's completion and the emoji picker (D410, D411); `kyubi-matrix` since 2026-12-23: which emoji a reaction's key means (D513) | defaults (none) | API (`iter`, `get`, `get_by_shortcode`, `Group::emojis`, `Emoji::{as_str, name, shortcode, shortcodes}`, read in the 0.9.1 source; a static table, no I/O) and licence (crates.io, read 2026-12-22; `Unicode-3.0` is already allowed in `deny.toml`). Already in the lockfile through matrix-sdk-ui, so the lockfile gains no package |
+| `fend-core` | `1.5.9` | 2026-10-21 | MIT | none stated; edition 2024 | `kyubi-ui` since 2026-12-25: the arithmetic and the units of `/calculate` and `/convert` (D465) | defaults (none) | API (`Context::new`, `evaluate_with_interrupt`, `Interrupt`, `FendResult::get_main_result`, read in the 1.5.9 source) and licence (crates.io, read 2026-12-25). `forbid(unsafe_code)`, no dependencies, no I/O; without handlers for random numbers and exchange rates it refuses both. It nests one call per bracket, so it runs on a thread with a stack of its own. The lockfile gains one package |
 | `unicode-properties` | `0.1.3` | 2024-09-30 | (MIT OR Apache-2.0) AND Unicode-3.0 | not declared | `kyubi-ui` since 2026-12-21: each character's `Emoji` and `Emoji_Presentation` properties for the core's emoji presentation (D133, EX-3) | no defaults; `emoji` | API (`UnicodeEmoji::emoji_status`, `is_emoji_char`, `EmojiStatus`, read in the 0.1.3 source; Unicode 16.0.0) and licence (crates.io, read 2026-12-21; `Unicode-3.0` is already allowed in `deny.toml`). Held at 0.1.3 because `gpui_platform_web` 0.3.0 requires `=0.1.3` (D137); 0.1.5 has Unicode 18.0.0 and the same API. Already in the lockfile through gpui, `rustybuzz` and `stringprep`, so the lockfile gains no package |
 
 gpui-component 0.11.0 depended on `notify ^8.2.0` while `kyubi-settings`
@@ -540,7 +545,7 @@ releases, never git `main`.
 | `matrix-sdk` | `0.20.1` | 2026-12-17 | Apache-2.0 | 1.96 | `kyubi-matrix`; `kyubi-feature-*` through `kyubi-matrix` | keep defaults (`e2e-encryption`, `automatic-room-key-forwarding`, `sqlite`, `rustls-aws-lc-rs`). Add `bundled-sqlite`, `qrcode` (QR login), `sso-login` (legacy SSO; starts a local `axum` server). Add `unstable-msc4388` and `unstable-msc4354` only when a default-set feature module needs them ([features-and-mscs.md](features-and-mscs.md#ruma-unstable-features-versus-runtime-gating)). `socks` not needed: it only forwards to `reqwest/socks`, which `kyubi-net` enables | API; [research/matrix-sdk.md](research/matrix-sdk.md#1-versions-and-msrv-verified-source) (R). Every matrix-sdk crate moved from 0.20.0 to 0.20.1 on 2026-12-21 for RUSTSEC-2026-0699 to RUSTSEC-2026-0704 (patched in `>= 0.20.1`, which `cargo deny` reported that day), inside the publish-age cooldown, which was waived for that one `cargo update -p matrix-sdk --precise 0.20.1`; the manifests' `0.20.0` requirements already allow it. Its CHANGELOG lists two security fixes and the base and UI crates none; the source diff from 0.20.0 changes no public item (read 2026-12-21) |
 | `matrix-sdk-ui` | `0.20.1` | 2026-12-17 | Apache-2.0 | 1.96 | `kyubi-matrix`; dev, since 2026-12-13, `kyubi-ui` (the custom-event T0 test) | default `rustls-aws-lc-rs` (= `matrix-sdk/rustls-aws-lc-rs`), kept. `experimental-search` (= `matrix-sdk/experimental-search`) left on 2026-12-22 with `matrix-sdk-search`, tantivy and some forty crates below them: the search view reads the event cache instead (D360). Its `unstable-msc4354` forwards to matrix-sdk's; other opt-ins are `unstable-msc3956`, `unstable-msc4274`, `unstable-msc4426`, `unstable-msc4546` | API |
 | `matrix-sdk-base` | `0.20.1` | 2026-12-17 | Apache-2.0 | 1.96 | `kyubi-matrix`, directly: the crypto settings types matrix-sdk does not re-export ([crate map](architecture.md#crate-map)) | none of its own. Its default set is empty, and `e2e-encryption` arrives through matrix-sdk's default (API, read 2026-11-29). `testing` only as a dev feature | API. Since 2026-12-21 the workspace requires `0.20.1` of `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` and `matrix-sdk-test`, the release that fixes RUSTSEC-2026-0699 to RUSTSEC-2026-0704 ([bug-ledger.md](bug-ledger.md), B91), so no resolve can fall back to 0.20.0 |
-| `matrix-sdk-crypto`, `matrix-sdk-sqlite` | `0.20.1`, transitive | 2026-12-17 | Apache-2.0 | 1.96 | through `matrix-sdk` | `matrix-sdk-sqlite/bundled` through `bundled-sqlite` | API |
+| `matrix-sdk-crypto`, `matrix-sdk-sqlite` | `0.20.1`, transitive | 2026-12-17 | Apache-2.0 | 1.96 | through `matrix-sdk` | `matrix-sdk-sqlite/bundled` through `bundled-sqlite` | API. Since 2026-12-23 `matrix-sdk-crypto` is [a patched copy](#matrix-sdk-crypto-a-patched-copy) (D444) |
 | `ruma` | `0.18.0` | 2026-11-16 | MIT | 1.89 | `kyubi-feature-api`, `kyubi-feature-*`, `kyubi-matrix` | per module: each module enables the `unstable-mscNNNN` features it needs ([features-and-mscs.md](features-and-mscs.md#ruma-unstable-features-versus-runtime-gating)). `kyubi-feature-polls` enables `events` and `unstable-msc3381` (2026-12-03), which matrix-sdk-ui already turns on, so the lockfile does not change. The cfg `ruma_unstable_exhaustive_types` stays unset | API; matrix-sdk 0.20.0 requires `ruma ^0.18.0` (API) |
 | `vodozemac` | `0.11.2`, transitive | 2026-11-05 | Apache-2.0 | 1.89 | through `matrix-sdk-crypto` | none | API; matrix-sdk requires `^0.11.2` |
 | `tokio` | `1.54.1` (latest 1.54.x) | 2026-10-21 | MIT | 1.85 | `kyubi` (creates the runtime), `kyubi-matrix`, `kyubi-net`, `gpui_tokio`; since 2026-12-16 `kyubi-ui` (`sync` alone: the channel a drawn frame asks for avatars through, polled without a runtime); dev, since 2026-12-13, `kyubi-ui` (`rt`, `time`: the custom-event T0 test's current-thread runtime) | `rt-multi-thread`, `sync`, `time`, `macros`; `fs` and `io-util` where used | API; matrix-sdk requires `^1.54.1` |
@@ -709,7 +714,7 @@ lists the same versions.
 | Crate | Version | Released | Licence | MSRV | Used by | Features | Evidence |
 |---|---|---|---|---|---|---|---|
 | `schemars` | `1.2.3` | 2026-10-12 | MIT | 1.74 | `kyubi-settings`, `kyubi-feature-api` (action argument schemas), `kyubi-feature-threads` (its settings' value schemas) | defaults `derive`, `std` | API |
-| `jsonschema` | `0.63.2` | 2026-11-26 | MIT | 1.85 | `kyubi-settings` | **`default-features = false`**. Defaults are `resolve-http`, `resolve-file`, `tls-aws-lc-rs` and `idna`. `resolve-http` pulls reqwest and rustls, and the two resolvers let a `$ref` reach the network or the filesystem. Dropping `idna` presumably weakens internationalised hostname formats (inferred from the name; no kyubi setting uses them) | API; [research/config.md](research/config.md#3-crates-versions-from-the-cratesio-api) (R) |
+| `jsonschema` | `0.63.2` | 2026-11-26 | MIT | 1.85 | `kyubi-settings`; `kyubi-ui`'s tests | **`default-features = false`**. Defaults are `resolve-http`, `resolve-file`, `tls-aws-lc-rs` and `idna`. `resolve-http` pulls reqwest and rustls, and the two resolvers let a `$ref` reach the network or the filesystem. Dropping `idna` presumably weakens internationalised hostname formats (inferred from the name; no kyubi setting uses them) | API; [research/config.md](research/config.md#3-crates-versions-from-the-cratesio-api) (R) |
 | `jsonc-parser` | `0.34.0` | 2026-09-27 | MIT | not declared | `kyubi-settings` | `cst` | API |
 | `toml_edit` | `0.25.22+spec-1.1.0` | 2026-12-17 | MIT OR Apache-2.0 | 1.85 | `kyubi-settings` | defaults `parse`, `display` | API. Moved from 0.25.21 on 2026-12-19, inside the publish-age cooldown, because 0.25.21 panics on a malformed file instead of returning an error (the owner's report [toml-rs/toml#1273](https://github.com/toml-rs/toml/issues/1273), filed 2026-12-16, fixed by [toml-rs/toml#1274](https://github.com/toml-rs/toml/pull/1274), merged 2026-12-17 as `b8ed94d1b0ef`; `TODO.md`, the TOML parser item in *Done*). The release changes only `parser/document.rs` (source diff read 2026-12-19). It returns an error for the reproducer, not a document without the header's key (`kyubi-settings` `tests/it/toml.rs`, on-ci run 50467121139) |
 | `toml` | `1.2.3+spec-1.1.0` | 2026-11-25 | MIT OR Apache-2.0 | 1.85 | `kyubi-settings`, only if typed serde reads from TOML are needed. [configuration.md](configuration.md) reads through `toml_edit`'s `Document` | defaults `std`, `serde`, `parse`, `display` | API; **proposed**, not in the crate map |
@@ -720,6 +725,7 @@ lists the same versions.
 | `serde_path_to_error` | `0.1.20` | 2025-09-15 | MIT OR Apache-2.0 | 1.61 | `kyubi-settings` | none | API |
 | `miette` | `7.6.0` | 2025-04-27 | Apache-2.0 | 1.70 | `kyubi` (the `config check` CLI only) | as needed for terminal output | API |
 | `serde`, `serde_json` | `1.0.229`, `1.0.157` | 2026-07-18, 2026-12-07 | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-settings`, `kyubi-feature-api`, `kyubi-matrix`, `kyubi-feature-threads` (`serde` alone, its settings' values); `serde_json` also in `kyubi` (D22's log layer, `kyubi logs` and `kyubi config`) and `kyubi-ui` (the settings editor's values, M3) | `serde/derive` | API. `serde_json` moved from 1.0.154 to 1.0.157 on 2026-12-07 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (patched in `>= 1.0.157`, read in the advisory database that day), inside the publish-age cooldown, which was waived for that one `cargo update -p serde_json --precise 1.0.157` in each workspace |
+| `roxmltree` | `0.21.2` | 2026-10-24 | MIT OR Apache-2.0 | 1.60 | `kyubi-settings` | **`default-features = false`**, `std` | API. Reads the icons a theme brings ([D887](architecture.md#decision-records)); already in the lockfile through `usvg`. It refuses a file with a DTD unless told otherwise, so no entity grows (`ParsingOptions::allow_dtd` in its source, read 2026-12-26, and held by a test) |
 | `inventory` | `0.3.25` | 2026-10-07 | MIT OR Apache-2.0 | 1.68 | `kyubi-settings`, `kyubi-feature-api`; `kyubi-feature-*` register through it (D10) | none | API. `inventory::submit!` expands unsafe code into the calling crate; it still compiles under `forbid(unsafe_code)` ([Q53](open-questions.md#settled-by-a-test-or-prototype), Windows, 2026-11-29) |
 | `syn` | `3.0.10` | 2026-11-09 | MIT OR Apache-2.0 | 1.71 | `kyubi-settings-macros` | `full` as needed | API (**proposed**; see below) |
 | `quote`, `proc-macro2` | `1.0.47`, `1.0.107` | 2026-07-19 | MIT OR Apache-2.0 | 1.71 | `kyubi-settings-macros` | none | API |
@@ -751,6 +757,32 @@ which syncs an event through `MatrixMockServer` into a live timeline
 under kyubi's filter. All four were in the workspace test build already,
 with those features, through `kyubi-matrix`, so the lockfile gains four
 edges and no package.
+
+### kyubi-decoder: received media
+
+`kyubi-decoder` ([D850](architecture.md#decision-records)) brings no
+package of its own (2026-12-25). It takes `image`, `thiserror` and
+`tracing` as the workspace declares them, and confines itself through
+`kyubi-platform`, whose `windows` features grew by
+`Win32_System_JobObjects` and others that the lockfile's crate already
+has. `fuzz/` depends on it and on `kyubi-platform` since the same day,
+for the `decoder_answer` target, which adds `windows` and the `objc2`
+crates to `fuzz/Cargo.lock` at the root's versions.
+
+### kyubi-fonts: the fonts of themes
+
+`kyubi-fonts` ([D1005](architecture.md#decision-records)) cleans a font
+file that a theme brings, in `kyubi-decoder`'s process. All rows are API
+(crates.io, read 2026-12-26).
+
+| Crate | Version | Released | Licence | MSRV | Used for | Features | Evidence |
+|---|---|---|---|---|---|---|---|
+| `fontsan` | `0.8.0` | 2026-12-04 | BSD-3-Clause | not declared | the OpenType Sanitizer, which reads the hostile file and writes a well-formed one with only the tables Kyubi keeps | **`default-features = false`**, then `libz-rs` and `wuff`: WOFF and WOFF2 are unpacked by Rust crates | API, and its source. C++ built by `cc`, so a build needs a C++ compiler, as the workspace's other C++ does |
+| `write-fonts` | `0.56.0` | 2026-11-10 | MIT OR Apache-2.0 | 1.85 | taking the instructions out of every glyph, writing the names, and reading the result again in Kyubi's process | the defaults and `read` | API, and its source. Reads through `read-fonts` 0.47.0, beside the 0.37.0 and 0.41.0 the lockfile already has |
+
+`kyubi-settings` takes `sha2` too since 2026-12-26, for the digest that
+the user's answer about a theme's font files is kept under (D1006). The
+lockfile already had it.
 
 ### kyubi-media: attachments
 
@@ -850,7 +882,9 @@ others, so their "used by" column is **proposed**.
 | `keyring-core` | `1.1.0` | 2026-11-20 | MIT OR Apache-2.0 | 1.85 | `kyubi-matrix` (store keys and sessions, [D14](architecture.md#decision-records)) | none; not `sample` | API |
 | `windows-native-keyring-store` | `1.1.0` | 2026-05-24 | MIT OR Apache-2.0 | 1.88 | `kyubi-matrix`, `cfg(windows)` | default `search` | API. Entries use `Local` persistence ([privacy-and-security.md](privacy-and-security.md)) |
 | `apple-native-keyring-store` | `1.0.3` | 2026-11-22 | MIT OR Apache-2.0 | 1.85 | `kyubi-matrix`, `cfg(target_os = "macos")` | `keychain` (no default features; `protected` also exists) | API |
-| `zbus-secret-service-keyring-store` | `1.0.1` | 2026-08-15 | MIT OR Apache-2.0 | 1.88 | `kyubi-matrix`, Linux and BSD | `rt-tokio-crypto-rust`: the tokio runtime kyubi already has, and no OpenSSL. No default features exist, so one runtime-and-crypto pair must be chosen | API |
+| `zbus-secret-service-keyring-store` | `1.0.1` | 2026-08-15 | MIT OR Apache-2.0 | 1.88 | `kyubi-matrix`, Linux and BSD; since 2026-12-26 the vendored [crates/zbus-secret-service-keyring-store](../crates/zbus-secret-service-keyring-store/README.md) through `[patch.crates-io]`, which can be given its connection ([D990](architecture.md#decision-records)) | `rt-tokio-crypto-rust`: the tokio runtime kyubi already has, and no OpenSSL. No default features exist, so one runtime-and-crypto pair must be chosen | API |
+| `async-io` | `2.6.0` | 2025-09-14 | Apache-2.0 OR MIT | 1.71 | `kyubi`, Linux only, since 2026-12-26: waits for the greeting of the connection to the message bus, outside tokio as GPUI does ([D990](architecture.md#decision-records)) | defaults | API (crates.io, read 2026-12-26); already in the lockfile through zbus and GPUI |
+| `rustix` | `1.1.6` | 2026-10-27 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 1.65 | `kyubi`, Linux only, since 2026-12-26: hands a socket from one process to another without `unsafe` (`SCM_RIGHTS`, D990) | `net`, `process` | API (crates.io, read 2026-12-26); already in the lockfile |
 | `argon2` | `0.6.0` | 2026-08-27 | MIT OR Apache-2.0 | 1.85 | `kyubi-matrix` (passphrase, D14, D392, D634) | `alloc`, `zeroize`; no default features, which are for password hash strings | API; [privacy-and-security.md](privacy-and-security.md) |
 | `rpassword` | `7.5.5` | 2026-11-10 | Apache-2.0 | 1.85 | `kyubi` since 2026-12-23: `kyubi logs` asks for the passphrase on the terminal without showing it (D635) | none | API and source (crates.io, read 2026-12-23): it opens the terminal and nothing else. The lockfile gains it and `rtoolbox` 0.0.6 (Apache-2.0), its own helper |
 | `chacha20poly1305` | `0.11.0` | 2026-06-28 | Apache-2.0 OR MIT | 1.85 | `kyubi-matrix` (key wrapping, kyubi's own caches) | default | API |
@@ -866,9 +900,15 @@ others, so their "used by" column is **proposed**.
 | `rusqlite`, `libsqlite3-sys` | `0.41.1`, `0.39.1` | 2026-10-28, 2026-10-25 | MIT | 1.89, 1.88 | `kyubi-sqlite` (D631), at the versions matrix-sdk-sqlite 0.20.1 uses; `rusqlite` also `kyubi-matrix` since 2026-12-25, for the message index (D890) | `libsqlite3-sys`: `bundled` | already in the lockfile through matrix-sdk; `libsqlite3-sys` is the vendored copy |
 | `cc` | `1.11.3` | 2026-11-20 | MIT OR Apache-2.0 | 1.65 | the vendored `libsqlite3-sys`'s build script | defaults | already in the lockfile |
 | `getrandom` | `0.4.3` | 2026-06-17 | MIT OR Apache-2.0 | 1.85 | `kyubi` (the log tag key at startup), `kyubi-net` (SOCKS slot credentials, M4), `kyubi-matrix` (the seed of each wait before a failed poll back-fill is asked for again, M6, 2026-12-07; a dev-dependency before), besides the dev-only crates below | defaults | API (crates.io, read 2026-11-30); already in the lockfile (M2, 2026-11-30) |
-| `windows` | `0.62.2` | 2025-10-06 | MIT OR Apache-2.0 | 1.82 | `kyubi-platform`, `cfg(windows)` only ([D35](architecture.md#decision-records), from Q28); `kyubi-ui` for `SetWindowDisplayAffinity` and clipboard formats | `Win32_Foundation`, `Win32_Security`, `Win32_Security_Authorization` and `Win32_System_Threading` (M2, 2026-11-30: the directory ACL, its reader and process creation with a handle list), beside the 129 that gpui-pre already enables; since 2026-12-23 `Win32_System_ErrorReporting` (D632), `Win32_Storage_FileSystem` (whether a drive keeps rights, D633), `Win32_System_RemoteDesktop` and `Win32_Graphics_Gdi` (the session's lock and the window that hears of it, D636); since 2026-12-25 `Win32_System_Memory` (the locked pages of keys, D639). `kyubi-ui` (M4, 2026-12-01) enables `Win32_Foundation` and `Win32_UI_WindowsAndMessaging` for `SetWindowDisplayAffinity`, both already among gpui-pre's, and (M6, 2026-12-05) `UI_Notifications` for `ToastNotificationManager::History` and `ToastNotificationHistory::ClearWithId` ([D62](architecture.md#decision-records)), also among gpui-pre-windows', so the lockfile does not change; and (M6, 2026-12-07) `Win32_System_DataExchange`, `Win32_System_Memory` and `Win32_System_Ole` for the marked secret copy (`kyubi_ui::secret_clipboard`), all three among gpui-pre-windows' own, so the lockfile does not change either; and (M6, 2026-12-12) `Win32_System_SystemInformation` (`GetComputerNameExW`) and `Win32_System_WindowsProgramming` (`GetUserNameW`) in `kyubi-platform` for the host and OS user names the device rename checks a name against, the first among gpui-pre-windows' own and the second among gpui-pre's, so the lockfile does not change; and (2026-12-19, [D111](architecture.md#decision-records)) `Win32_System_Power` and `Win32_System_LibraryLoader` (both among gpui-pre's), `Win32_NetworkManagement_IpHelper` and `Win32_Networking_WinSock` in `kyubi-platform` for the resume and connectivity-hint notifications; a feature of `windows` adds no crate, so the lockfile does not change. `NotifyNetworkConnectivityHintChange`, from Windows 10 version 2004 (build 19041), is looked up at run time, so older builds still start; and (2026-12-23, [D832](architecture.md#decision-records)) `Win32_System_Com` and `Win32_UI_Shell` in `kyubi-platform` for the taskbar button's badge | API; signatures read in the registry source on 2026-11-30, the two name calls' on 2026-12-12, and the power and network notifications' on 2026-12-19. A workspace dependency since M2 |
+| `windows` | `0.62.2` | 2025-10-06 | MIT OR Apache-2.0 | 1.82 | `kyubi-platform`, `cfg(windows)` only ([D35](architecture.md#decision-records), from Q28); `kyubi-ui` for `SetWindowDisplayAffinity` and clipboard formats | `UI` and `UI_ViewManagement` (the accent colour and the transparency setting, D1001) and `Wdk_System_SystemServices` (`RtlGetVersion`, the build that has Mica), both 2026-12-26; `Win32_Foundation`, `Win32_Security`, `Win32_Security_Authorization` and `Win32_System_Threading` (M2, 2026-11-30: the directory ACL, its reader and process creation with a handle list), beside the 129 that gpui-pre already enables; since 2026-12-23 `Win32_System_ErrorReporting` (D632), `Win32_Storage_FileSystem` (whether a drive keeps rights, D633), `Win32_System_RemoteDesktop` and `Win32_Graphics_Gdi` (the session's lock and the window that hears of it, D636); since 2026-12-25 `Win32_System_Memory` (the locked pages of keys, D639). `kyubi-ui` (M4, 2026-12-01) enables `Win32_Foundation` and `Win32_UI_WindowsAndMessaging` for `SetWindowDisplayAffinity`, both already among gpui-pre's, and (M6, 2026-12-05) `UI_Notifications` for `ToastNotificationManager::History` and `ToastNotificationHistory::ClearWithId` ([D62](architecture.md#decision-records)), also among gpui-pre-windows', so the lockfile does not change; and (M6, 2026-12-07) `Win32_System_DataExchange`, `Win32_System_Memory` and `Win32_System_Ole` for the marked secret copy (`kyubi_ui::secret_clipboard`), all three among gpui-pre-windows' own, so the lockfile does not change either; and (M6, 2026-12-12) `Win32_System_SystemInformation` (`GetComputerNameExW`) and `Win32_System_WindowsProgramming` (`GetUserNameW`) in `kyubi-platform` for the host and OS user names the device rename checks a name against, the first among gpui-pre-windows' own and the second among gpui-pre's, so the lockfile does not change; and (2026-12-19, [D111](architecture.md#decision-records)) `Win32_System_Power` and `Win32_System_LibraryLoader` (both among gpui-pre's), `Win32_NetworkManagement_IpHelper` and `Win32_Networking_WinSock` in `kyubi-platform` for the resume and connectivity-hint notifications; a feature of `windows` adds no crate, so the lockfile does not change. `NotifyNetworkConnectivityHintChange`, from Windows 10 version 2004 (build 19041), is looked up at run time, so older builds still start; and (2026-12-23, [D832](architecture.md#decision-records)) `Win32_System_Com` and `Win32_UI_Shell` in `kyubi-platform` for the taskbar button's badge | API; signatures read in the registry source on 2026-11-30, the two name calls' on 2026-12-12, and the power and network notifications' on 2026-12-19. A workspace dependency since M2 |
 | `libc` | `0.2.191` | 2026-10-16 | MIT OR Apache-2.0 | 1.65 | `kyubi-platform`, `cfg(unix)` only ([D35](architecture.md#decision-records)): `gethostname`, `geteuid` and `getpwuid_r` for the host and OS user names the device rename checks a name against (M6, 2026-12-12); since 2026-12-23 `prctl`, `setrlimit` and macOS's `ptrace` (D632), and the folders' owners (D633); since 2026-12-25 `mmap`, `mlock` and `madvise` (D639) | defaults | API (crates.io, read 2026-12-12: 0.2.191 is the newest release); already in the lockfile through many crates, so adding it changed no version, only `kyubi-platform`'s list. Signatures read in the registry source on 2026-12-12 |
 | `raw-window-handle` | `0.6.2` | 2024-05-17 | MIT OR Apache-2.0 OR Zlib | 1.64 | `kyubi-ui`, `cfg(windows)` only: the `HWND` behind GPUI's `HasWindowHandle for Window`, for `SetWindowDisplayAffinity` (D42) | defaults | API (crates.io, read 2026-12-01); already in the lockfile through gpui-pre (M4, 2026-12-01) |
+
+**Opening a file in the user's text editor** (2026-12-23,
+[D532](architecture.md#decision-records)) takes the feature
+`Win32_UI_Shell` of `windows` in `kyubi-platform`, for
+`AssocQueryStringW` and `ShellExecuteW`. GPUI enables it already, so the
+lockfile does not change.
 
 **D22's JSON Lines layer is kyubi's own** (**proposed**, with
 [D22](architecture.md#decision-records)).
@@ -1002,7 +1042,7 @@ Third-party crates, all API, read 2026-11-29:
 | `xa11y` | `0.16.2` | 2026-11-27 | MIT | 1.88 | `kyubi-ctl` (the `a11y` subcommand, as the crate map lists it) | default `cli`, which maps to an empty list; not `test-support` or `testing` | API. Pulls `xa11y-windows`, `xa11y-linux` or `xa11y-macos` `=0.16.2` per target. Working against kyubi: on Windows, [Q88](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-03 and 2026-12-14 (it works with a minimized window when kyubi-ctl acts on the resolved `Element`, Invoke included; a split divider's RangeValue is refused, [Q314](open-questions.md#waiting-on-upstream)); on Linux, [Q89](open-questions.md#settled-by-a-test-or-prototype), open |
 | `xcap` | `0.9.11` | 2026-11-28 | Apache-2.0 | not declared | screenshot fallback where `render_to_image` is unavailable or fails; owner not decided (`kyubi-automation`, inside the app, or `kyubi-ctl`, capturing the window from outside) | none by default; `wgc` (Windows Graphics Capture) only if the fallback needs it | API. Requires `image ^0.25` with `png`, which unifies with `kyubi-media`'s image, and on Windows `windows ^0.62`. On Linux it adds `pipewire`, `xcb` and `ashpd`, which link system libraries (inferred from the crate names). Published one day before this read |
 | `fast-socks5` | `1.0.0` | 2026-01-20 | MIT | not declared | not used: the fake SOCKS5 recorder is a small tokio server of kyubi's own in `kyubi-e2e-peer` (M4, 2026-12-01; [testing-and-automation.md](testing-and-automation.md#11-the-network-leak-harness)) | default set empty; not `socks4` | API. Depends on `thiserror ^1`, a second major beside kyubi's 2, and on `anyhow`, `socket2 ^0.5.8` and tokio |
-| `sha2` | `0.11.1` (0.11.3 is current) | 2026-10-12 | MIT OR Apache-2.0 | 1.88 | `kyubi-e2e`, dev-dependency: SHA-256 for the JA4 fingerprint of the ClientHello golden test | defaults | API (crates.io, read 2026-12-01). Already in the lockfile at 0.11.1 through `rust-embed-utils` and `ed25519-dalek`, so the lock gains no package; RustCrypto's implementation |
+| `sha2` | `0.11.1` (0.11.3 is current) | 2026-10-12 | MIT OR Apache-2.0 | 1.88 | `kyubi-e2e`, dev-dependency: SHA-256 for the JA4 fingerprint of the ClientHello golden test. `kyubi-settings`: the digest of a theme's font files (D1006) | defaults | API (crates.io, read 2026-12-01). Already in the lockfile at 0.11.1 through `rust-embed-utils` and `ed25519-dalek`, so the lock gains no package; RustCrypto's implementation |
 
 Notes:
 
@@ -1121,6 +1161,18 @@ defaults off, reqwest with `rustls-no-provider`, and kyubi installing
 ring itself. Its Windows build needs and whether matrix-sdk works that
 way have not been checked, so it is not proposed.
 
+## matrix-sdk-crypto: a patched copy
+
+Since 2026-12-23 ([D444](architecture.md#decision-records))
+`[patch.crates-io]` of the root workspace puts
+[crates/matrix-sdk-crypto](../crates/matrix-sdk-crypto/README.md) in the
+place of `matrix-sdk-crypto` 0.20.1: upstream's source with five
+changes, each marked "Kyubi (D444)", so that a device the user blocked
+is given no room key under any setting. A bump of matrix-sdk copies the
+crate again with the same five, and the `device_block` tests of
+`kyubi-matrix` fail if one is forgotten. It goes when an upstream
+release keeps all five (upstream wait `sdk-device-block`).
+
 ## SQLite: bundled
 
 Both workspaces compile SQLite from source:
@@ -1142,6 +1194,21 @@ lockfile. The two workspaces compile different SQLite versions, which is
 fine because they are different processes. Since 2026-12-23 both hold
 SQLite 3.54.1: `tor/` through `libsqlite3-sys` 0.40.0 from crates.io,
 which the patch of the root workspace does not reach.
+
+## The message bus on Linux: two copied crates
+
+Since 2026-12-26 ([D990](architecture.md#decision-records))
+`[patch.crates-io]` puts two copies in the place of releases that cannot
+be given their connection to the message bus:
+
+- [crates/ashpd](../crates/ashpd/README.md) for `ashpd` 0.13.13, GPUI's
+  use of it included. A bump of GPUI that moves `ashpd` copies it again;
+- [crates/zbus-secret-service-keyring-store](../crates/zbus-secret-service-keyring-store/README.md)
+  for that crate's 1.0.1.
+
+The connection is a `zbus` one, which `kyubi` opens and `kyubi-matrix`
+passes on; the tests of `kyubi` ask `zbus` for `p2p` as well, to be a
+bus themselves.
 
 ## Rejected crates
 
@@ -1530,6 +1597,13 @@ allow-list: a crate in either graph that declares one fails the check.
 CI run and daily on the default branch. A vulnerability fails the check.
 An entry in `ignore` needs a reason and an expiry date, which the
 documented `ignore` table format supports.
+
+cargo-deny 0.22.2 skips a crate without a source
+(`src/advisories/helpers/db.rs`, read 2026-12-23), which is what
+`[patch.crates-io]` makes of the vendored `libsqlite3-sys` and
+`matrix-sdk-crypto`. So since 2026-12-23 `just deny` also runs
+`scripts/patched-advisories.py`, which asks osv.dev, where the RustSec
+database is carried, about each of them by name and version.
 
 **Sources (`[sources]`).** crates.io only. `unknown-git = "deny"` and
 `unknown-registry = "deny"`. A Zed git dependency (option B of

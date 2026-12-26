@@ -113,6 +113,618 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.custom.dark": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is read: timelines, lists and the room tree."
+        },
+        "surface_raised": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is lifted off it: the composer, chips and buttons."
+        },
+        "overlay": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What floats: the command palette, menus and dialogs."
+        },
+        "border": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The outline of a control. It needs 3:1 against every surface."
+        },
+        "divider": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The hairline between regions."
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text. It needs 4.5:1 against every surface."
+        },
+        "text_muted": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Secondary text: times, counts and placeholders."
+        },
+        "text_disabled": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The text of what is unavailable."
+        },
+        "link": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Links, references and the selection's edge."
+        },
+        "code_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind code and quoted text."
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The focused panel's frame and the primary button."
+        },
+        "on_accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text on accent and on highlight_badge."
+        },
+        "focus_ring": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The ring around what has the keyboard."
+        },
+        "selection": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The selected entry or row."
+        },
+        "hover": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What the pointer is over."
+        },
+        "danger": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+        },
+        "warning": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+        },
+        "success": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+        },
+        "mention_highlight": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind a message that mentions you."
+        },
+        "unread_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of unread messages."
+        },
+        "highlight_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of mentions."
+        },
+        "own_message": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind your own messages."
+        },
+        "spoiler": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A hidden spoiler."
+        },
+        "hint_label_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind the letters of a hint label."
+        },
+        "hint_label_text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The letters of a hint label."
+        },
+        "identity": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+          },
+          "minItems": 1,
+          "maxItems": 24,
+          "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+        }
+      },
+      "additionalProperties": false,
+      "title": "Dark",
+      "description": "Colours of the dark look, such as \"accent\": \"#5bc7c5\".",
+      "markdownDescription": "Colours of the dark look, such as `\"accent\": \"#5bc7c5\"`.",
+      "default": {},
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "deep-merge",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.custom.dark_high_contrast": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is read: timelines, lists and the room tree."
+        },
+        "surface_raised": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is lifted off it: the composer, chips and buttons."
+        },
+        "overlay": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What floats: the command palette, menus and dialogs."
+        },
+        "border": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The outline of a control. It needs 3:1 against every surface."
+        },
+        "divider": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The hairline between regions."
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text. It needs 4.5:1 against every surface."
+        },
+        "text_muted": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Secondary text: times, counts and placeholders."
+        },
+        "text_disabled": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The text of what is unavailable."
+        },
+        "link": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Links, references and the selection's edge."
+        },
+        "code_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind code and quoted text."
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The focused panel's frame and the primary button."
+        },
+        "on_accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text on accent and on highlight_badge."
+        },
+        "focus_ring": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The ring around what has the keyboard."
+        },
+        "selection": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The selected entry or row."
+        },
+        "hover": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What the pointer is over."
+        },
+        "danger": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+        },
+        "warning": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+        },
+        "success": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+        },
+        "mention_highlight": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind a message that mentions you."
+        },
+        "unread_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of unread messages."
+        },
+        "highlight_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of mentions."
+        },
+        "own_message": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind your own messages."
+        },
+        "spoiler": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A hidden spoiler."
+        },
+        "hint_label_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind the letters of a hint label."
+        },
+        "hint_label_text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The letters of a hint label."
+        },
+        "identity": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+          },
+          "minItems": 1,
+          "maxItems": 24,
+          "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+        }
+      },
+      "additionalProperties": false,
+      "title": "Dark, high contrast",
+      "description": "Colours of the dark look in high contrast.",
+      "markdownDescription": "Colours of the dark look in high contrast.",
+      "default": {},
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "deep-merge",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.custom.light": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is read: timelines, lists and the room tree."
+        },
+        "surface_raised": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is lifted off it: the composer, chips and buttons."
+        },
+        "overlay": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What floats: the command palette, menus and dialogs."
+        },
+        "border": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The outline of a control. It needs 3:1 against every surface."
+        },
+        "divider": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The hairline between regions."
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text. It needs 4.5:1 against every surface."
+        },
+        "text_muted": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Secondary text: times, counts and placeholders."
+        },
+        "text_disabled": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The text of what is unavailable."
+        },
+        "link": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Links, references and the selection's edge."
+        },
+        "code_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind code and quoted text."
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The focused panel's frame and the primary button."
+        },
+        "on_accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text on accent and on highlight_badge."
+        },
+        "focus_ring": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The ring around what has the keyboard."
+        },
+        "selection": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The selected entry or row."
+        },
+        "hover": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What the pointer is over."
+        },
+        "danger": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+        },
+        "warning": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+        },
+        "success": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+        },
+        "mention_highlight": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind a message that mentions you."
+        },
+        "unread_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of unread messages."
+        },
+        "highlight_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of mentions."
+        },
+        "own_message": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind your own messages."
+        },
+        "spoiler": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A hidden spoiler."
+        },
+        "hint_label_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind the letters of a hint label."
+        },
+        "hint_label_text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The letters of a hint label."
+        },
+        "identity": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+          },
+          "minItems": 1,
+          "maxItems": 24,
+          "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+        }
+      },
+      "additionalProperties": false,
+      "title": "Light",
+      "description": "Colours of the light look, such as \"accent\": \"#0d6a6d\".",
+      "markdownDescription": "Colours of the light look, such as `\"accent\": \"#0d6a6d\"`.",
+      "default": {},
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "deep-merge",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.custom.light_high_contrast": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is read: timelines, lists and the room tree."
+        },
+        "surface_raised": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What is lifted off it: the composer, chips and buttons."
+        },
+        "overlay": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What floats: the command palette, menus and dialogs."
+        },
+        "border": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The outline of a control. It needs 3:1 against every surface."
+        },
+        "divider": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The hairline between regions."
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text. It needs 4.5:1 against every surface."
+        },
+        "text_muted": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Secondary text: times, counts and placeholders."
+        },
+        "text_disabled": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The text of what is unavailable."
+        },
+        "link": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Links, references and the selection's edge."
+        },
+        "code_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind code and quoted text."
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The focused panel's frame and the primary button."
+        },
+        "on_accent": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Text on accent and on highlight_badge."
+        },
+        "focus_ring": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The ring around what has the keyboard."
+        },
+        "selection": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The selected entry or row."
+        },
+        "hover": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What the pointer is over."
+        },
+        "danger": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+        },
+        "warning": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+        },
+        "success": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+        },
+        "mention_highlight": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind a message that mentions you."
+        },
+        "unread_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of unread messages."
+        },
+        "highlight_badge": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A count of mentions."
+        },
+        "own_message": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind your own messages."
+        },
+        "spoiler": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "A hidden spoiler."
+        },
+        "hint_label_background": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "Behind the letters of a hint label."
+        },
+        "hint_label_text": {
+          "type": "string",
+          "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+          "description": "The letters of a hint label."
+        },
+        "identity": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+          },
+          "minItems": 1,
+          "maxItems": 24,
+          "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+        }
+      },
+      "additionalProperties": false,
+      "title": "Light, high contrast",
+      "description": "Colours of the light look in high contrast.",
+      "markdownDescription": "Colours of the light look in high contrast.",
+      "default": {},
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "deep-merge",
+      "x-kyubi-sync": "never"
+    },
     "appearance.emoji": {
       "description": "The face emoji are drawn in: the system's own, or the bundled\nBlobmoji, Noto, OpenMoji or Twemoji.",
       "type": "string",
@@ -181,6 +793,96 @@ expression: s
       "title": "Focused panel's border",
       "markdownDescription": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
       "default": "room",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.fonts.code": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "title": "Code font",
+      "description": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+      "markdownDescription": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+      "default": "Source Code Pro",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.fonts.interface": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "title": "Interface font",
+      "description": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+      "markdownDescription": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+      "default": "Source Sans 3",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.from.dark_colours": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+      "title": "Dark colours from",
+      "description": "The theme whose dark colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+      "markdownDescription": "The theme whose dark colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.from.fonts": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+      "title": "Fonts from",
+      "description": "The theme whose fonts are used where you set none. Empty for the\nchosen theme's.",
+      "markdownDescription": "The theme whose fonts are used where you set none. Empty for the\nchosen theme's.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.from.icons": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+      "title": "Icons from",
+      "description": "The theme whose icons, line thickness and emoji style are used where\nyou set none. Empty for the chosen theme's.",
+      "markdownDescription": "The theme whose icons, line thickness and emoji style are used where\nyou set none. Empty for the chosen theme's.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.from.light_colours": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+      "title": "Light colours from",
+      "description": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+      "markdownDescription": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.from.shape": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+      "title": "Shape from",
+      "description": "The theme whose corners, spacing, lines, shadows and focus border are\nused where you set none. Empty for the chosen theme's.",
+      "markdownDescription": "The theme whose corners, spacing, lines, shadows and focus border are\nused where you set none. Empty for the chosen theme's.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.from.window": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+      "title": "Window from",
+      "description": "The theme whose window effect, grain and use of the system's accent\ncolour are used where you set none. Empty for the chosen theme's.",
+      "markdownDescription": "The theme whose window effect, grain and use of the system's accent\ncolour are used where you set none. Empty for the chosen theme's.",
+      "default": "",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -562,6 +1264,76 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.shape.corners": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 16,
+      "title": "Rounded corners",
+      "description": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+      "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+      "default": 5,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.gaps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 14,
+      "title": "Gaps between panels",
+      "description": "The space between panels, from 0, where a line divides them, to 14.",
+      "markdownDescription": "The space between panels, from 0, where a line divides them, to 14.",
+      "default": 0,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.lines": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3,
+      "title": "Thickness of lines",
+      "description": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+      "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+      "default": 1,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.raised": {
+      "type": "boolean",
+      "title": "Raised edges",
+      "description": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+      "markdownDescription": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+      "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.shadows": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 32,
+      "title": "Shadows",
+      "description": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+      "markdownDescription": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+      "default": 15,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.spacing": {
+      "type": "integer",
+      "minimum": 70,
+      "maximum": 150,
+      "title": "Spacing",
+      "description": "How much room rows and messages have above and below, in percent of\nthe usual.",
+      "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual.",
+      "default": 100,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.status_bar.accounts": {
       "type": "boolean",
       "title": "Show accounts",
@@ -608,6 +1380,131 @@ expression: s
       "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
       "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
       "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.status_bar.tasks": {
+      "type": "boolean",
+      "title": "Show the background tasks button",
+      "description": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+      "markdownDescription": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.theme": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+      "title": "Theme",
+      "description": "The theme Kyubi is drawn in: one that comes with Kyubi, or one of\nyour own, by the name of its folder under themes.",
+      "markdownDescription": "The theme Kyubi is drawn in: one that comes with Kyubi, or one of\nyour own, by the name of its folder under `themes`.",
+      "default": "kyubi",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.effect": {
+      "description": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+      "type": "string",
+      "enum": [
+        "solid",
+        "wallpaper",
+        "blur",
+        "glass"
+      ],
+      "enumDescriptions": [
+        "Nothing.",
+        "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
+        "What is behind the window, blurred, where the system can do it.",
+        "The system's own glass, which is the blur until Kyubi can draw it."
+      ],
+      "markdownEnumDescriptions": [
+        "Nothing.",
+        "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
+        "What is behind the window, blurred, where the system can do it.",
+        "The system's own glass, which is the blur until Kyubi can draw it."
+      ],
+      "title": "See-through window",
+      "markdownDescription": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+      "default": "solid",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.grain": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20,
+      "title": "Grain",
+      "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+      "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+      "default": 0,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.keep_readable": {
+      "type": "boolean",
+      "title": "Keep text readable",
+      "description": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+      "markdownDescription": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.opacity": {
+      "type": "integer",
+      "minimum": 30,
+      "maximum": 100,
+      "title": "Opacity",
+      "description": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+      "markdownDescription": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+      "default": 80,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.picture": {
+      "type": "string",
+      "title": "Picture",
+      "description": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its images folder. none is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+      "markdownDescription": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its `images` folder. `none` is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.picture_fit": {
+      "description": "Whether the picture fills the window or is repeated.",
+      "type": "string",
+      "enum": [
+        "fill",
+        "tile"
+      ],
+      "enumDescriptions": [
+        "It fills the window, and is cut where it is too long.",
+        "It is repeated at its own size."
+      ],
+      "markdownEnumDescriptions": [
+        "It fills the window, and is cut where it is too long.",
+        "It is repeated at its own size."
+      ],
+      "title": "How the picture fits",
+      "markdownDescription": "Whether the picture fills the window or is repeated.",
+      "default": "fill",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.system_accent": {
+      "type": "boolean",
+      "title": "Use the system's accent colour",
+      "description": "Whether the accent, links and the focus ring take the colour you chose\nin the system's settings, made readable.",
+      "markdownDescription": "Whether the accent, links and the focus ring take the colour you chose\nin the system's settings, made readable.",
+      "default": false,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -872,6 +1769,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "composer.silly_commands": {
+      "type": "boolean",
+      "title": "Silly commands",
+      "description": "Offer /shrug, /tableflip, /unflip and /lenny, which put a\nface made of characters behind your message.",
+      "markdownDescription": "Offer `/shrug`, `/tableflip`, `/unflip` and `/lenny`, which put a\nface made of characters behind your message.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "composer.spellcheck.languages": {
       "type": "array",
       "uniqueItems": true,
@@ -1120,6 +2027,16 @@ expression: s
       "description": "Scrolling with ctrl held, or cmd on macOS, draws everything\nlarger or smaller.",
       "markdownDescription": "Scrolling with `ctrl` held, or `cmd` on macOS, draws everything\nlarger or smaller.",
       "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "navigator.follow_open_room": {
+      "type": "boolean",
+      "title": "Always show the open room",
+      "description": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+      "markdownDescription": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+      "default": false,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -1889,12 +2806,27 @@ expression: s
         "safe": false
       }
     },
-    "privacy.receipts.public": {
-      "type": "boolean",
-      "title": "Send public read receipts",
-      "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-      "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-      "default": false,
+    "privacy.receipts.send": {
+      "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+      "type": "string",
+      "enum": [
+        "none",
+        "private",
+        "public"
+      ],
+      "enumDescriptions": [
+        "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+        "Your homeserver, which tells the other apps of your account.",
+        "Everyone in the room, and your homeserver."
+      ],
+      "markdownEnumDescriptions": [
+        "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+        "Your homeserver, which tells the other apps of your account.",
+        "Everyone in the room, and your homeserver."
+      ],
+      "title": "Send read receipts",
+      "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+      "default": "private",
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "default",
@@ -1902,7 +2834,11 @@ expression: s
         "privacy"
       ],
       "x-kyubi-safe-order": {
-        "safe": false
+        "safest-first": [
+          "none",
+          "private",
+          "public"
+        ]
       }
     },
     "privacy.screen_capture.exclude": {
@@ -1935,6 +2871,42 @@ expression: s
       ],
       "x-kyubi-safe-order": {
         "safe": true
+      }
+    },
+    "privacy.tooltips.look_up": {
+      "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+      "type": "string",
+      "enum": [
+        "never",
+        "unencrypted",
+        "always"
+      ],
+      "enumDescriptions": [
+        "Never ask. A link shows what is on this computer.",
+        "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+        "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+      ],
+      "markdownEnumDescriptions": [
+        "Never ask. A link shows what is on this computer.",
+        "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+        "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+      ],
+      "title": "Load what a link names",
+      "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+      "default": "unencrypted",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "default",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "never",
+          "unencrypted",
+          "always"
+        ]
       }
     },
     "privacy.typing.send": {
@@ -2011,6 +2983,38 @@ expression: s
       "default": {},
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "deep-merge",
+      "x-kyubi-sync": "never"
+    },
+    "timeline.most_used_reactions": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 6,
+      "title": "Most used reactions",
+      "description": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+      "markdownDescription": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+      "default": 3,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ]
+    },
+    "timeline.quick_reactions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "title": "Quick reactions",
+      "description": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as :tada:. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+      "markdownDescription": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as `:tada:`. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+      "default": [
+        "👍",
+        "❤️",
+        "👎"
+      ],
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
     "timeline.show_membership_events": {
@@ -2169,6 +3173,618 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "custom.dark": {
+          "type": "object",
+          "properties": {
+            "background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+            },
+            "surface": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is read: timelines, lists and the room tree."
+            },
+            "surface_raised": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is lifted off it: the composer, chips and buttons."
+            },
+            "overlay": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What floats: the command palette, menus and dialogs."
+            },
+            "border": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The outline of a control. It needs 3:1 against every surface."
+            },
+            "divider": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The hairline between regions."
+            },
+            "text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text. It needs 4.5:1 against every surface."
+            },
+            "text_muted": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Secondary text: times, counts and placeholders."
+            },
+            "text_disabled": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The text of what is unavailable."
+            },
+            "link": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Links, references and the selection's edge."
+            },
+            "code_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind code and quoted text."
+            },
+            "accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The focused panel's frame and the primary button."
+            },
+            "on_accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text on accent and on highlight_badge."
+            },
+            "focus_ring": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The ring around what has the keyboard."
+            },
+            "selection": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The selected entry or row."
+            },
+            "hover": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What the pointer is over."
+            },
+            "danger": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+            },
+            "warning": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+            },
+            "success": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+            },
+            "mention_highlight": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind a message that mentions you."
+            },
+            "unread_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of unread messages."
+            },
+            "highlight_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of mentions."
+            },
+            "own_message": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind your own messages."
+            },
+            "spoiler": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A hidden spoiler."
+            },
+            "hint_label_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind the letters of a hint label."
+            },
+            "hint_label_text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The letters of a hint label."
+            },
+            "identity": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+              },
+              "minItems": 1,
+              "maxItems": 24,
+              "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+            }
+          },
+          "additionalProperties": false,
+          "title": "Dark",
+          "description": "Colours of the dark look, such as \"accent\": \"#5bc7c5\".",
+          "markdownDescription": "Colours of the dark look, such as `\"accent\": \"#5bc7c5\"`.",
+          "default": {},
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "deep-merge",
+          "x-kyubi-sync": "never"
+        },
+        "custom.dark_high_contrast": {
+          "type": "object",
+          "properties": {
+            "background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+            },
+            "surface": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is read: timelines, lists and the room tree."
+            },
+            "surface_raised": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is lifted off it: the composer, chips and buttons."
+            },
+            "overlay": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What floats: the command palette, menus and dialogs."
+            },
+            "border": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The outline of a control. It needs 3:1 against every surface."
+            },
+            "divider": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The hairline between regions."
+            },
+            "text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text. It needs 4.5:1 against every surface."
+            },
+            "text_muted": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Secondary text: times, counts and placeholders."
+            },
+            "text_disabled": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The text of what is unavailable."
+            },
+            "link": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Links, references and the selection's edge."
+            },
+            "code_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind code and quoted text."
+            },
+            "accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The focused panel's frame and the primary button."
+            },
+            "on_accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text on accent and on highlight_badge."
+            },
+            "focus_ring": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The ring around what has the keyboard."
+            },
+            "selection": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The selected entry or row."
+            },
+            "hover": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What the pointer is over."
+            },
+            "danger": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+            },
+            "warning": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+            },
+            "success": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+            },
+            "mention_highlight": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind a message that mentions you."
+            },
+            "unread_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of unread messages."
+            },
+            "highlight_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of mentions."
+            },
+            "own_message": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind your own messages."
+            },
+            "spoiler": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A hidden spoiler."
+            },
+            "hint_label_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind the letters of a hint label."
+            },
+            "hint_label_text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The letters of a hint label."
+            },
+            "identity": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+              },
+              "minItems": 1,
+              "maxItems": 24,
+              "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+            }
+          },
+          "additionalProperties": false,
+          "title": "Dark, high contrast",
+          "description": "Colours of the dark look in high contrast.",
+          "markdownDescription": "Colours of the dark look in high contrast.",
+          "default": {},
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "deep-merge",
+          "x-kyubi-sync": "never"
+        },
+        "custom.light": {
+          "type": "object",
+          "properties": {
+            "background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+            },
+            "surface": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is read: timelines, lists and the room tree."
+            },
+            "surface_raised": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is lifted off it: the composer, chips and buttons."
+            },
+            "overlay": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What floats: the command palette, menus and dialogs."
+            },
+            "border": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The outline of a control. It needs 3:1 against every surface."
+            },
+            "divider": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The hairline between regions."
+            },
+            "text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text. It needs 4.5:1 against every surface."
+            },
+            "text_muted": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Secondary text: times, counts and placeholders."
+            },
+            "text_disabled": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The text of what is unavailable."
+            },
+            "link": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Links, references and the selection's edge."
+            },
+            "code_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind code and quoted text."
+            },
+            "accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The focused panel's frame and the primary button."
+            },
+            "on_accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text on accent and on highlight_badge."
+            },
+            "focus_ring": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The ring around what has the keyboard."
+            },
+            "selection": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The selected entry or row."
+            },
+            "hover": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What the pointer is over."
+            },
+            "danger": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+            },
+            "warning": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+            },
+            "success": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+            },
+            "mention_highlight": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind a message that mentions you."
+            },
+            "unread_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of unread messages."
+            },
+            "highlight_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of mentions."
+            },
+            "own_message": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind your own messages."
+            },
+            "spoiler": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A hidden spoiler."
+            },
+            "hint_label_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind the letters of a hint label."
+            },
+            "hint_label_text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The letters of a hint label."
+            },
+            "identity": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+              },
+              "minItems": 1,
+              "maxItems": 24,
+              "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+            }
+          },
+          "additionalProperties": false,
+          "title": "Light",
+          "description": "Colours of the light look, such as \"accent\": \"#0d6a6d\".",
+          "markdownDescription": "Colours of the light look, such as `\"accent\": \"#0d6a6d\"`.",
+          "default": {},
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "deep-merge",
+          "x-kyubi-sync": "never"
+        },
+        "custom.light_high_contrast": {
+          "type": "object",
+          "properties": {
+            "background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+            },
+            "surface": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is read: timelines, lists and the room tree."
+            },
+            "surface_raised": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What is lifted off it: the composer, chips and buttons."
+            },
+            "overlay": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What floats: the command palette, menus and dialogs."
+            },
+            "border": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The outline of a control. It needs 3:1 against every surface."
+            },
+            "divider": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The hairline between regions."
+            },
+            "text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text. It needs 4.5:1 against every surface."
+            },
+            "text_muted": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Secondary text: times, counts and placeholders."
+            },
+            "text_disabled": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The text of what is unavailable."
+            },
+            "link": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Links, references and the selection's edge."
+            },
+            "code_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind code and quoted text."
+            },
+            "accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The focused panel's frame and the primary button."
+            },
+            "on_accent": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Text on accent and on highlight_badge."
+            },
+            "focus_ring": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The ring around what has the keyboard."
+            },
+            "selection": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The selected entry or row."
+            },
+            "hover": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What the pointer is over."
+            },
+            "danger": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+            },
+            "warning": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+            },
+            "success": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+            },
+            "mention_highlight": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind a message that mentions you."
+            },
+            "unread_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of unread messages."
+            },
+            "highlight_badge": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A count of mentions."
+            },
+            "own_message": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind your own messages."
+            },
+            "spoiler": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "A hidden spoiler."
+            },
+            "hint_label_background": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "Behind the letters of a hint label."
+            },
+            "hint_label_text": {
+              "type": "string",
+              "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+              "description": "The letters of a hint label."
+            },
+            "identity": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+              },
+              "minItems": 1,
+              "maxItems": 24,
+              "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+            }
+          },
+          "additionalProperties": false,
+          "title": "Light, high contrast",
+          "description": "Colours of the light look in high contrast.",
+          "markdownDescription": "Colours of the light look in high contrast.",
+          "default": {},
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "deep-merge",
+          "x-kyubi-sync": "never"
+        },
         "emoji": {
           "description": "The face emoji are drawn in: the system's own, or the bundled\nBlobmoji, Noto, OpenMoji or Twemoji.",
           "type": "string",
@@ -2237,6 +3853,96 @@ expression: s
           "title": "Focused panel's border",
           "markdownDescription": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
           "default": "room",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "fonts.code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "title": "Code font",
+          "description": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+          "markdownDescription": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+          "default": "Source Code Pro",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "fonts.interface": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "title": "Interface font",
+          "description": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+          "markdownDescription": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+          "default": "Source Sans 3",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "from.dark_colours": {
+          "type": "string",
+          "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+          "title": "Dark colours from",
+          "description": "The theme whose dark colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+          "markdownDescription": "The theme whose dark colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "from.fonts": {
+          "type": "string",
+          "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+          "title": "Fonts from",
+          "description": "The theme whose fonts are used where you set none. Empty for the\nchosen theme's.",
+          "markdownDescription": "The theme whose fonts are used where you set none. Empty for the\nchosen theme's.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "from.icons": {
+          "type": "string",
+          "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+          "title": "Icons from",
+          "description": "The theme whose icons, line thickness and emoji style are used where\nyou set none. Empty for the chosen theme's.",
+          "markdownDescription": "The theme whose icons, line thickness and emoji style are used where\nyou set none. Empty for the chosen theme's.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "from.light_colours": {
+          "type": "string",
+          "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+          "title": "Light colours from",
+          "description": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+          "markdownDescription": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "from.shape": {
+          "type": "string",
+          "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+          "title": "Shape from",
+          "description": "The theme whose corners, spacing, lines, shadows and focus border are\nused where you set none. Empty for the chosen theme's.",
+          "markdownDescription": "The theme whose corners, spacing, lines, shadows and focus border are\nused where you set none. Empty for the chosen theme's.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "from.window": {
+          "type": "string",
+          "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+          "title": "Window from",
+          "description": "The theme whose window effect, grain and use of the system's accent\ncolour are used where you set none. Empty for the chosen theme's.",
+          "markdownDescription": "The theme whose window effect, grain and use of the system's accent\ncolour are used where you set none. Empty for the chosen theme's.",
+          "default": "",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -2618,6 +4324,76 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "shape.corners": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16,
+          "title": "Rounded corners",
+          "description": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+          "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+          "default": 5,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.gaps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 14,
+          "title": "Gaps between panels",
+          "description": "The space between panels, from 0, where a line divides them, to 14.",
+          "markdownDescription": "The space between panels, from 0, where a line divides them, to 14.",
+          "default": 0,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3,
+          "title": "Thickness of lines",
+          "description": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+          "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+          "default": 1,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.raised": {
+          "type": "boolean",
+          "title": "Raised edges",
+          "description": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+          "markdownDescription": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.shadows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32,
+          "title": "Shadows",
+          "description": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+          "markdownDescription": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+          "default": 15,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.spacing": {
+          "type": "integer",
+          "minimum": 70,
+          "maximum": 150,
+          "title": "Spacing",
+          "description": "How much room rows and messages have above and below, in percent of\nthe usual.",
+          "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual.",
+          "default": 100,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "status_bar.accounts": {
           "type": "boolean",
           "title": "Show accounts",
@@ -2668,6 +4444,131 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "status_bar.tasks": {
+          "type": "boolean",
+          "title": "Show the background tasks button",
+          "description": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+          "markdownDescription": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "theme": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+          "title": "Theme",
+          "description": "The theme Kyubi is drawn in: one that comes with Kyubi, or one of\nyour own, by the name of its folder under themes.",
+          "markdownDescription": "The theme Kyubi is drawn in: one that comes with Kyubi, or one of\nyour own, by the name of its folder under `themes`.",
+          "default": "kyubi",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.effect": {
+          "description": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+          "type": "string",
+          "enum": [
+            "solid",
+            "wallpaper",
+            "blur",
+            "glass"
+          ],
+          "enumDescriptions": [
+            "Nothing.",
+            "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
+            "What is behind the window, blurred, where the system can do it.",
+            "The system's own glass, which is the blur until Kyubi can draw it."
+          ],
+          "markdownEnumDescriptions": [
+            "Nothing.",
+            "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
+            "What is behind the window, blurred, where the system can do it.",
+            "The system's own glass, which is the blur until Kyubi can draw it."
+          ],
+          "title": "See-through window",
+          "markdownDescription": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+          "default": "solid",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.grain": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20,
+          "title": "Grain",
+          "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+          "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+          "default": 0,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.keep_readable": {
+          "type": "boolean",
+          "title": "Keep text readable",
+          "description": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+          "markdownDescription": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.opacity": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 100,
+          "title": "Opacity",
+          "description": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+          "markdownDescription": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+          "default": 80,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.picture": {
+          "type": "string",
+          "title": "Picture",
+          "description": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its images folder. none is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+          "markdownDescription": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its `images` folder. `none` is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.picture_fit": {
+          "description": "Whether the picture fills the window or is repeated.",
+          "type": "string",
+          "enum": [
+            "fill",
+            "tile"
+          ],
+          "enumDescriptions": [
+            "It fills the window, and is cut where it is too long.",
+            "It is repeated at its own size."
+          ],
+          "markdownEnumDescriptions": [
+            "It fills the window, and is cut where it is too long.",
+            "It is repeated at its own size."
+          ],
+          "title": "How the picture fits",
+          "markdownDescription": "Whether the picture fills the window or is repeated.",
+          "default": "fill",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.system_accent": {
+          "type": "boolean",
+          "title": "Use the system's accent colour",
+          "description": "Whether the accent, links and the focus ring take the colour you chose\nin the system's settings, made readable.",
+          "markdownDescription": "Whether the accent, links and the focus ring take the colour you chose\nin the system's settings, made readable.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "zoom": {
           "type": "integer",
           "minimum": 50,
@@ -2679,6 +4580,726 @@ expression: s
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        },
+        "custom": {
+          "type": "object",
+          "properties": {
+            "dark": {
+              "type": "object",
+              "properties": {
+                "background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+                },
+                "surface": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is read: timelines, lists and the room tree."
+                },
+                "surface_raised": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is lifted off it: the composer, chips and buttons."
+                },
+                "overlay": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What floats: the command palette, menus and dialogs."
+                },
+                "border": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The outline of a control. It needs 3:1 against every surface."
+                },
+                "divider": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The hairline between regions."
+                },
+                "text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text. It needs 4.5:1 against every surface."
+                },
+                "text_muted": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Secondary text: times, counts and placeholders."
+                },
+                "text_disabled": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The text of what is unavailable."
+                },
+                "link": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Links, references and the selection's edge."
+                },
+                "code_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind code and quoted text."
+                },
+                "accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The focused panel's frame and the primary button."
+                },
+                "on_accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text on accent and on highlight_badge."
+                },
+                "focus_ring": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The ring around what has the keyboard."
+                },
+                "selection": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The selected entry or row."
+                },
+                "hover": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What the pointer is over."
+                },
+                "danger": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+                },
+                "warning": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+                },
+                "success": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+                },
+                "mention_highlight": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind a message that mentions you."
+                },
+                "unread_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of unread messages."
+                },
+                "highlight_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of mentions."
+                },
+                "own_message": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind your own messages."
+                },
+                "spoiler": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A hidden spoiler."
+                },
+                "hint_label_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind the letters of a hint label."
+                },
+                "hint_label_text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The letters of a hint label."
+                },
+                "identity": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 24,
+                  "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+                }
+              },
+              "additionalProperties": false,
+              "title": "Dark",
+              "description": "Colours of the dark look, such as \"accent\": \"#5bc7c5\".",
+              "markdownDescription": "Colours of the dark look, such as `\"accent\": \"#5bc7c5\"`.",
+              "default": {},
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "deep-merge",
+              "x-kyubi-sync": "never"
+            },
+            "dark_high_contrast": {
+              "type": "object",
+              "properties": {
+                "background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+                },
+                "surface": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is read: timelines, lists and the room tree."
+                },
+                "surface_raised": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is lifted off it: the composer, chips and buttons."
+                },
+                "overlay": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What floats: the command palette, menus and dialogs."
+                },
+                "border": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The outline of a control. It needs 3:1 against every surface."
+                },
+                "divider": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The hairline between regions."
+                },
+                "text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text. It needs 4.5:1 against every surface."
+                },
+                "text_muted": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Secondary text: times, counts and placeholders."
+                },
+                "text_disabled": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The text of what is unavailable."
+                },
+                "link": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Links, references and the selection's edge."
+                },
+                "code_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind code and quoted text."
+                },
+                "accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The focused panel's frame and the primary button."
+                },
+                "on_accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text on accent and on highlight_badge."
+                },
+                "focus_ring": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The ring around what has the keyboard."
+                },
+                "selection": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The selected entry or row."
+                },
+                "hover": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What the pointer is over."
+                },
+                "danger": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+                },
+                "warning": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+                },
+                "success": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+                },
+                "mention_highlight": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind a message that mentions you."
+                },
+                "unread_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of unread messages."
+                },
+                "highlight_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of mentions."
+                },
+                "own_message": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind your own messages."
+                },
+                "spoiler": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A hidden spoiler."
+                },
+                "hint_label_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind the letters of a hint label."
+                },
+                "hint_label_text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The letters of a hint label."
+                },
+                "identity": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 24,
+                  "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+                }
+              },
+              "additionalProperties": false,
+              "title": "Dark, high contrast",
+              "description": "Colours of the dark look in high contrast.",
+              "markdownDescription": "Colours of the dark look in high contrast.",
+              "default": {},
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "deep-merge",
+              "x-kyubi-sync": "never"
+            },
+            "light": {
+              "type": "object",
+              "properties": {
+                "background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+                },
+                "surface": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is read: timelines, lists and the room tree."
+                },
+                "surface_raised": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is lifted off it: the composer, chips and buttons."
+                },
+                "overlay": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What floats: the command palette, menus and dialogs."
+                },
+                "border": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The outline of a control. It needs 3:1 against every surface."
+                },
+                "divider": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The hairline between regions."
+                },
+                "text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text. It needs 4.5:1 against every surface."
+                },
+                "text_muted": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Secondary text: times, counts and placeholders."
+                },
+                "text_disabled": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The text of what is unavailable."
+                },
+                "link": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Links, references and the selection's edge."
+                },
+                "code_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind code and quoted text."
+                },
+                "accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The focused panel's frame and the primary button."
+                },
+                "on_accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text on accent and on highlight_badge."
+                },
+                "focus_ring": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The ring around what has the keyboard."
+                },
+                "selection": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The selected entry or row."
+                },
+                "hover": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What the pointer is over."
+                },
+                "danger": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+                },
+                "warning": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+                },
+                "success": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+                },
+                "mention_highlight": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind a message that mentions you."
+                },
+                "unread_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of unread messages."
+                },
+                "highlight_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of mentions."
+                },
+                "own_message": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind your own messages."
+                },
+                "spoiler": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A hidden spoiler."
+                },
+                "hint_label_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind the letters of a hint label."
+                },
+                "hint_label_text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The letters of a hint label."
+                },
+                "identity": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 24,
+                  "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+                }
+              },
+              "additionalProperties": false,
+              "title": "Light",
+              "description": "Colours of the light look, such as \"accent\": \"#0d6a6d\".",
+              "markdownDescription": "Colours of the light look, such as `\"accent\": \"#0d6a6d\"`.",
+              "default": {},
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "deep-merge",
+              "x-kyubi-sync": "never"
+            },
+            "light_high_contrast": {
+              "type": "object",
+              "properties": {
+                "background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind everything: the window bar, the space rail, tab bars and the status bar."
+                },
+                "surface": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is read: timelines, lists and the room tree."
+                },
+                "surface_raised": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What is lifted off it: the composer, chips and buttons."
+                },
+                "overlay": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What floats: the command palette, menus and dialogs."
+                },
+                "border": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The outline of a control. It needs 3:1 against every surface."
+                },
+                "divider": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The hairline between regions."
+                },
+                "text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text. It needs 4.5:1 against every surface."
+                },
+                "text_muted": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Secondary text: times, counts and placeholders."
+                },
+                "text_disabled": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The text of what is unavailable."
+                },
+                "link": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Links, references and the selection's edge."
+                },
+                "code_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind code and quoted text."
+                },
+                "accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The focused panel's frame and the primary button."
+                },
+                "on_accent": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Text on accent and on highlight_badge."
+                },
+                "focus_ring": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The ring around what has the keyboard."
+                },
+                "selection": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The selected entry or row."
+                },
+                "hover": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What the pointer is over."
+                },
+                "danger": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Errors and refusals. Warnings about encryption keep Kyubi's own colour."
+                },
+                "warning": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What needs care. Warnings about encryption keep Kyubi's own colour."
+                },
+                "success": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "What went well. The lock of an encrypted room keeps Kyubi's own colour."
+                },
+                "mention_highlight": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind a message that mentions you."
+                },
+                "unread_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of unread messages."
+                },
+                "highlight_badge": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A count of mentions."
+                },
+                "own_message": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind your own messages."
+                },
+                "spoiler": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "A hidden spoiler."
+                },
+                "hint_label_background": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "Behind the letters of a hint label."
+                },
+                "hint_label_text": {
+                  "type": "string",
+                  "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$",
+                  "description": "The letters of a hint label."
+                },
+                "identity": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})|oklch\\([^()]*\\))$"
+                  },
+                  "minItems": 1,
+                  "maxItems": 24,
+                  "description": "The colours of people, rooms and spaces, spread over the hues. Each needs 4.5:1 against every surface."
+                }
+              },
+              "additionalProperties": false,
+              "title": "Light, high contrast",
+              "description": "Colours of the light look in high contrast.",
+              "markdownDescription": "Colours of the light look in high contrast.",
+              "default": {},
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "deep-merge",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        },
+        "fonts": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Code font",
+              "description": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+              "markdownDescription": "The font of code in messages and of text files. One whose characters\nall have the same width lines up best.",
+              "default": "Source Code Pro",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "interface": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Interface font",
+              "description": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+              "markdownDescription": "The font of everything but code and Matrix IDs. IDs keep a font of\nKyubi's own, which tells look-alike characters apart.",
+              "default": "Source Sans 3",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        },
+        "from": {
+          "type": "object",
+          "properties": {
+            "dark_colours": {
+              "type": "string",
+              "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+              "title": "Dark colours from",
+              "description": "The theme whose dark colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+              "markdownDescription": "The theme whose dark colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+              "default": "",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "fonts": {
+              "type": "string",
+              "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+              "title": "Fonts from",
+              "description": "The theme whose fonts are used where you set none. Empty for the\nchosen theme's.",
+              "markdownDescription": "The theme whose fonts are used where you set none. Empty for the\nchosen theme's.",
+              "default": "",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "icons": {
+              "type": "string",
+              "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+              "title": "Icons from",
+              "description": "The theme whose icons, line thickness and emoji style are used where\nyou set none. Empty for the chosen theme's.",
+              "markdownDescription": "The theme whose icons, line thickness and emoji style are used where\nyou set none. Empty for the chosen theme's.",
+              "default": "",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "light_colours": {
+              "type": "string",
+              "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+              "title": "Light colours from",
+              "description": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+              "markdownDescription": "The theme whose light colours are used, those of high contrast among\nthem. Empty for the chosen theme's.",
+              "default": "",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "shape": {
+              "type": "string",
+              "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+              "title": "Shape from",
+              "description": "The theme whose corners, spacing, lines, shadows and focus border are\nused where you set none. Empty for the chosen theme's.",
+              "markdownDescription": "The theme whose corners, spacing, lines, shadows and focus border are\nused where you set none. Empty for the chosen theme's.",
+              "default": "",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "window": {
+              "type": "string",
+              "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+              "title": "Window from",
+              "description": "The theme whose window effect, grain and use of the system's accent\ncolour are used where you set none. Empty for the chosen theme's.",
+              "markdownDescription": "The theme whose window effect, grain and use of the system's accent\ncolour are used where you set none. Empty for the chosen theme's.",
+              "default": "",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
         },
         "identity_colours": {
           "type": "object",
@@ -3026,6 +5647,82 @@ expression: s
           },
           "additionalProperties": false
         },
+        "shape": {
+          "type": "object",
+          "properties": {
+            "corners": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 16,
+              "title": "Rounded corners",
+              "description": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+              "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 16. Menus, panels and small marks follow in proportion.",
+              "default": 5,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "gaps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 14,
+              "title": "Gaps between panels",
+              "description": "The space between panels, from 0, where a line divides them, to 14.",
+              "markdownDescription": "The space between panels, from 0, where a line divides them, to 14.",
+              "default": 0,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "lines": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3,
+              "title": "Thickness of lines",
+              "description": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+              "markdownDescription": "How thick the outlines of buttons, fields and panels are, from 1 to 3.",
+              "default": 1,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "raised": {
+              "type": "boolean",
+              "title": "Raised edges",
+              "description": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+              "markdownDescription": "Whether buttons and panels have a light and a dark edge, as if they\nstood out.",
+              "default": false,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "shadows": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32,
+              "title": "Shadows",
+              "description": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+              "markdownDescription": "How far the shadow of a menu or a dialog reaches, from 0 for none to\n32.",
+              "default": 15,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "spacing": {
+              "type": "integer",
+              "minimum": 70,
+              "maximum": 150,
+              "title": "Spacing",
+              "description": "How much room rows and messages have above and below, in percent of\nthe usual.",
+              "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual.",
+              "default": 100,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        },
         "status_bar": {
           "type": "object",
           "properties": {
@@ -3075,6 +5772,126 @@ expression: s
               "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
               "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
               "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "tasks": {
+              "type": "boolean",
+              "title": "Show the background tasks button",
+              "description": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+              "markdownDescription": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
+        },
+        "window": {
+          "type": "object",
+          "properties": {
+            "effect": {
+              "description": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+              "type": "string",
+              "enum": [
+                "solid",
+                "wallpaper",
+                "blur",
+                "glass"
+              ],
+              "enumDescriptions": [
+                "Nothing.",
+                "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
+                "What is behind the window, blurred, where the system can do it.",
+                "The system's own glass, which is the blur until Kyubi can draw it."
+              ],
+              "markdownEnumDescriptions": [
+                "Nothing.",
+                "The colours of your wallpaper: Mica on Windows 11, and the blur where\nthe system has none.",
+                "What is behind the window, blurred, where the system can do it.",
+                "The system's own glass, which is the blur until Kyubi can draw it."
+              ],
+              "title": "See-through window",
+              "markdownDescription": "What shows through the window bar, the navigator and the status bar.\nMessages stay solid, and so does the whole window in high contrast or\nwhere the system's own transparency is off.",
+              "default": "solid",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "grain": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20,
+              "title": "Grain",
+              "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+              "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 20.",
+              "default": 0,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "keep_readable": {
+              "type": "boolean",
+              "title": "Keep text readable",
+              "description": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+              "markdownDescription": "Covers more than the opacity says where text could be lost on what is\nbehind the window, and draws less grain. Security marks stay readable\neither way.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "opacity": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 100,
+              "title": "Opacity",
+              "description": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+              "markdownDescription": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
+              "default": 80,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "picture": {
+              "type": "string",
+              "title": "Picture",
+              "description": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its images folder. none is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+              "markdownDescription": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its `images` folder. `none` is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+              "default": "",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "picture_fit": {
+              "description": "Whether the picture fills the window or is repeated.",
+              "type": "string",
+              "enum": [
+                "fill",
+                "tile"
+              ],
+              "enumDescriptions": [
+                "It fills the window, and is cut where it is too long.",
+                "It is repeated at its own size."
+              ],
+              "markdownEnumDescriptions": [
+                "It fills the window, and is cut where it is too long.",
+                "It is repeated at its own size."
+              ],
+              "title": "How the picture fits",
+              "markdownDescription": "Whether the picture fills the window or is repeated.",
+              "default": "fill",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "system_accent": {
+              "type": "boolean",
+              "title": "Use the system's accent colour",
+              "description": "Whether the accent, links and the focus ring take the colour you chose\nin the system's settings, made readable.",
+              "markdownDescription": "Whether the accent, links and the focus ring take the colour you chose\nin the system's settings, made readable.",
+              "default": false,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -3339,6 +6156,16 @@ expression: s
           "markdownDescription": "The key that sends the message you are writing.",
           "default": "enter",
           "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "silly_commands": {
+          "type": "boolean",
+          "title": "Silly commands",
+          "description": "Offer /shrug, /tableflip, /unflip and /lenny, which put a\nface made of characters behind your message.",
+          "markdownDescription": "Offer `/shrug`, `/tableflip`, `/unflip` and `/lenny`, which put a\nface made of characters behind your message.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -3774,6 +6601,16 @@ expression: s
     "navigator": {
       "type": "object",
       "properties": {
+        "follow_open_room": {
+          "type": "boolean",
+          "title": "Always show the open room",
+          "description": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+          "markdownDescription": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "rows": {
           "description": "What each row of the list shows. The latest message and its\nsender's name are read from this computer; showing them asks no\nserver for anything.",
           "type": "string",
@@ -4580,12 +7417,27 @@ expression: s
             "safe": false
           }
         },
-        "receipts.public": {
-          "type": "boolean",
-          "title": "Send public read receipts",
-          "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "default": false,
+        "receipts.send": {
+          "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+          "type": "string",
+          "enum": [
+            "none",
+            "private",
+            "public"
+          ],
+          "enumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "markdownEnumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "title": "Send read receipts",
+          "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+          "default": "private",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "default",
@@ -4593,7 +7445,11 @@ expression: s
             "privacy"
           ],
           "x-kyubi-safe-order": {
-            "safe": false
+            "safest-first": [
+              "none",
+              "private",
+              "public"
+            ]
           }
         },
         "screen_capture.exclude": {
@@ -4626,6 +7482,42 @@ expression: s
           ],
           "x-kyubi-safe-order": {
             "safe": true
+          }
+        },
+        "tooltips.look_up": {
+          "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "type": "string",
+          "enum": [
+            "never",
+            "unencrypted",
+            "always"
+          ],
+          "enumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "markdownEnumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "title": "Load what a link names",
+          "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "default": "unencrypted",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "unencrypted",
+              "always"
+            ]
           }
         },
         "typing.send": {
@@ -4960,12 +7852,27 @@ expression: s
         "receipts": {
           "type": "object",
           "properties": {
-            "public": {
-              "type": "boolean",
-              "title": "Send public read receipts",
-              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "default": false,
+            "send": {
+              "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+              "type": "string",
+              "enum": [
+                "none",
+                "private",
+                "public"
+              ],
+              "enumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "markdownEnumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "title": "Send read receipts",
+              "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+              "default": "private",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "default",
@@ -4973,7 +7880,11 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-safe-order": {
-                "safe": false
+                "safest-first": [
+                  "none",
+                  "private",
+                  "public"
+                ]
               }
             }
           },
@@ -5018,6 +7929,48 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": true
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "tooltips": {
+          "type": "object",
+          "properties": {
+            "look_up": {
+              "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "type": "string",
+              "enum": [
+                "never",
+                "unencrypted",
+                "always"
+              ],
+              "enumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "markdownEnumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "title": "Load what a link names",
+              "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "default": "unencrypted",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "unencrypted",
+                  "always"
+                ]
               }
             }
           },
@@ -5123,6 +8076,38 @@ expression: s
           "x-kyubi-merge": "deep-merge",
           "x-kyubi-sync": "never"
         },
+        "most_used_reactions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "title": "Most used reactions",
+          "description": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+          "markdownDescription": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+          "default": 3,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "quick_reactions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "Quick reactions",
+          "description": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as :tada:. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+          "markdownDescription": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as `:tada:`. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+          "default": [
+            "👍",
+            "❤️",
+            "👎"
+          ],
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "show_membership_events": {
           "type": "boolean",
           "title": "Show membership changes",
@@ -5171,7 +8156,19 @@ expression: s
     }
   },
   "patternProperties": {
-    "^(\\[[a-z_]+\\])+$": {
+    "^(\\[os=(linux|macos|windows)\\])+$": {
+      "type": "object",
+      "properties": {
+        "(as in the section)": {
+          "without": [
+            "$schema",
+            "extends"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "^(\\[os=(linux|macos|windows)\\])*\\[[a-z_]+\\](\\[([a-z_]+|os=(linux|macos|windows))\\])*$": {
       "type": "object",
       "properties": {
         "composer.confirm_send": {
@@ -5963,12 +8960,27 @@ expression: s
             "safe": false
           }
         },
-        "privacy.receipts.public": {
-          "type": "boolean",
-          "title": "Send public read receipts",
-          "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-          "default": false,
+        "privacy.receipts.send": {
+          "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+          "type": "string",
+          "enum": [
+            "none",
+            "private",
+            "public"
+          ],
+          "enumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "markdownEnumDescriptions": [
+            "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+            "Your homeserver, which tells the other apps of your account.",
+            "Everyone in the room, and your homeserver."
+          ],
+          "title": "Send read receipts",
+          "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+          "default": "private",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "default",
@@ -5976,7 +8988,47 @@ expression: s
             "privacy"
           ],
           "x-kyubi-safe-order": {
-            "safe": false
+            "safest-first": [
+              "none",
+              "private",
+              "public"
+            ]
+          }
+        },
+        "privacy.tooltips.look_up": {
+          "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "type": "string",
+          "enum": [
+            "never",
+            "unencrypted",
+            "always"
+          ],
+          "enumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "markdownEnumDescriptions": [
+            "Never ask. A link shows what is on this computer.",
+            "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+            "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+          ],
+          "title": "Load what a link names",
+          "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+          "default": "unencrypted",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "unencrypted",
+              "always"
+            ]
           }
         },
         "privacy.typing.send": {
@@ -6023,6 +9075,38 @@ expression: s
           "default": {},
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "deep-merge",
+          "x-kyubi-sync": "never"
+        },
+        "timeline.most_used_reactions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "title": "Most used reactions",
+          "description": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+          "markdownDescription": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+          "default": 3,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ]
+        },
+        "timeline.quick_reactions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "Quick reactions",
+          "description": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as :tada:. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+          "markdownDescription": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as `:tada:`. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+          "default": [
+            "👍",
+            "❤️",
+            "👎"
+          ],
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
         "timeline.show_membership_events": {
@@ -6998,12 +10082,27 @@ expression: s
                 "safe": false
               }
             },
-            "receipts.public": {
-              "type": "boolean",
-              "title": "Send public read receipts",
-              "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-              "default": false,
+            "receipts.send": {
+              "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+              "type": "string",
+              "enum": [
+                "none",
+                "private",
+                "public"
+              ],
+              "enumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "markdownEnumDescriptions": [
+                "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                "Your homeserver, which tells the other apps of your account.",
+                "Everyone in the room, and your homeserver."
+              ],
+              "title": "Send read receipts",
+              "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+              "default": "private",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "default",
@@ -7011,7 +10110,47 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-safe-order": {
-                "safe": false
+                "safest-first": [
+                  "none",
+                  "private",
+                  "public"
+                ]
+              }
+            },
+            "tooltips.look_up": {
+              "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "type": "string",
+              "enum": [
+                "never",
+                "unencrypted",
+                "always"
+              ],
+              "enumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "markdownEnumDescriptions": [
+                "Never ask. A link shows what is on this computer.",
+                "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+              ],
+              "title": "Load what a link names",
+              "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+              "default": "unencrypted",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "unencrypted",
+                  "always"
+                ]
               }
             },
             "typing.send": {
@@ -7312,12 +10451,27 @@ expression: s
             "receipts": {
               "type": "object",
               "properties": {
-                "public": {
-                  "type": "boolean",
-                  "title": "Send public read receipts",
-                  "description": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                  "markdownDescription": "Send public read receipts, which tell everyone in the room how far\nyou have read. Off, Kyubi sends private receipts only.",
-                  "default": false,
+                "send": {
+                  "description": "Who learns how far you have read. With none, nothing is sent and\nrooms still become read in Kyubi on this computer. private tells\nyour homeserver, so that your other apps show the messages as read,\nand public tells everyone in the room too.",
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "private",
+                    "public"
+                  ],
+                  "enumDescriptions": [
+                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                    "Your homeserver, which tells the other apps of your account.",
+                    "Everyone in the room, and your homeserver."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Nobody. Kyubi keeps it on this computer alone. Other apps of your\naccount, and the notifications on your phone, keep showing the\nmessages as unread.",
+                    "Your homeserver, which tells the other apps of your account.",
+                    "Everyone in the room, and your homeserver."
+                  ],
+                  "title": "Send read receipts",
+                  "markdownDescription": "Who learns how far you have read. With `none`, nothing is sent and\nrooms still become read in Kyubi on this computer. `private` tells\nyour homeserver, so that your other apps show the messages as read,\nand `public` tells everyone in the room too.",
+                  "default": "private",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
                   "x-kyubi-sync": "default",
@@ -7325,7 +10479,53 @@ expression: s
                     "privacy"
                   ],
                   "x-kyubi-safe-order": {
-                    "safe": false
+                    "safest-first": [
+                      "none",
+                      "private",
+                      "public"
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "tooltips": {
+              "type": "object",
+              "properties": {
+                "look_up": {
+                  "description": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                  "type": "string",
+                  "enum": [
+                    "never",
+                    "unencrypted",
+                    "always"
+                  ],
+                  "enumDescriptions": [
+                    "Never ask. A link shows what is on this computer.",
+                    "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                    "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Never ask. A link shows what is on this computer.",
+                    "Ask for links in messages that are not encrypted, which your\nhomeserver can read anyway.",
+                    "Ask for links in encrypted messages too. Your homeserver then learns\nthat one of them links to what is asked for."
+                  ],
+                  "title": "Load what a link names",
+                  "markdownDescription": "While the pointer rests on a link to a message, Kyubi shows the\nmessage, and on a link to a person their name and picture. What is on\nthis computer is always shown. For what is not, Kyubi can ask your\nhomeserver, which then knows that you looked. Without that, a click\nstill opens the link.",
+                  "default": "unencrypted",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "default",
+                  "x-kyubi-tags": [
+                    "privacy",
+                    "network"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "never",
+                      "unencrypted",
+                      "always"
+                    ]
                   }
                 }
               },
@@ -7387,6 +10587,38 @@ expression: s
               "default": {},
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "deep-merge",
+              "x-kyubi-sync": "never"
+            },
+            "most_used_reactions": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6,
+              "title": "Most used reactions",
+              "description": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+              "markdownDescription": "How many of the reactions you send most are offered behind the quick\nones, up to six. Kyubi counts what you send from this computer, for\neach account apart, and keeps the counts encrypted on it. With 0\nnothing is counted, and an account set to 0 has its counts deleted.",
+              "default": 3,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ]
+            },
+            "quick_reactions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "title": "Quick reactions",
+              "description": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as :tada:. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+              "markdownDescription": "The reactions offered in a message's menu and under an image, in\norder; keys send the first three too. Each is an emoji or its name,\nsuch as `:tada:`. A custom emoji goes by its name, and is offered in\nthe rooms that have it. The first eight count.",
+              "default": [
+                "👍",
+                "❤️",
+                "👎"
+              ],
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
             "show_membership_events": {

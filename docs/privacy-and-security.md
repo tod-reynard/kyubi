@@ -266,7 +266,7 @@ message was read).
   random credentials, so other users cannot borrow kyubi's circuits.
   Secrets never appear in a process's command line or environment, which
   other users can often read. On Linux both processes mark themselves
-  non-dumpable.
+  non-dumpable (D990).
 - Does not defend: other users can see that kyubi and `kyubi-tor` are
   running and that a loopback port is open. A narrow race exists if the
   helper dies and another user binds its port before kyubi notices; see
@@ -1448,8 +1448,10 @@ user of this"
   derived from the browser where the server allows it, and otherwise
   leaves it; whether any server allows it is
   [Q12](open-questions.md#settled-by-a-test-or-prototype). kyubi never
-  sends `""`, which Synapse stores and returns to key queries
-  (**proposed**).
+  sends `""` by itself, which Synapse stores and returns to key queries.
+  The user may ask for it, to take an old name away: the dialog says
+  first that a blank name can be told from none
+  ([D545](architecture.md#decision-records)).
 - The setting is `privacy.device_name` (account scope, default none).
   With no value, kyubi sends no name.
 - The rename view offers two ways to set one. The first is a name from
@@ -1471,17 +1473,15 @@ user of this"
   list: the MXID localpart, the server name, the OS host name and the OS
   user name, compared case-insensitively over ASCII. The caller collects
   that list locally and never sends it anywhere.
-- Whether a typed name is sent at all is the core's decision too,
-  specified and proved since 2026-12-12 and not asked yet
+- Whether a typed name is sent at all is the core's decision too
   ([verification.md §5](verification.md#5-device-name-generator), DN-9
-  to DN-13): never an empty name (D23), and a flagged name only when the
-  user confirmed that very name. That the user went on past the warning,
-  and that the confirmation is for the text the dialog showed flagged,
-  is the core's too: the dialog's stage is specified there since
-  2026-12-22 (DN-14 to DN-16, not proved or used yet). Two rules more
-  are **proposed** there and wait for the owner
-  ([Q261](open-questions.md#for-the-user)): a name of white space alone
-  is never sent, nor one of more than 64 bytes.
+  to DN-17), asked since 2026-12-26: never an empty name as a typed one,
+  a flagged name only when the user confirmed that very name after the
+  dialog showed it flagged, and nothing before the user went on past the
+  warning. Nor is a name of white space alone sent, or one of more than
+  64 bytes ([Q261](open-questions.md#for-the-user)).
+- Taking a name away is a separate act with its own question (D545,
+  DN-18 to DN-21).
 - The specifications are in [verification.md](verification.md).
 - Q69 chose this over naming kyubi; the comparison is in
   [User-Agent and device display names](#user-agent-and-device-display-names).
@@ -1608,17 +1608,23 @@ sticker that is a reply does so since 2026-12-26
 
 **Read receipts.** Private receipts (`m.read.private`, spec v1.4:
 servers "MUST NOT send" them to others) are the default.
-`privacy.receipts.public` (room scope, default `false`) opts in to
-public receipts. It is read for the room, and for the thread where the
-receipt is a thread's, so a room or a `[thread]` block set to private
-holds for both (bugs B260, B261). Receipts are sent only from the
-focused panel's account (D11), or from a room's own account when the
-user marks the room read in the inbox, where marking all lets the
-accounts take turns ([D431](architecture.md#decision-records)). Other
-people's public receipts arrive with the sync and are drawn as their
-avatars ([D185](architecture.md#decision-records)), fetched like every
-avatar under `privacy.media.autoload`: so an open room also fetches the
-avatars of people who read and never write.
+`privacy.receipts.send` (room scope, default `private`) says otherwise:
+`public` lets the people in the room see how far the account read, and
+`none` sends nothing, so that the homeserver does not learn it either
+([D522](architecture.md#decision-records)). With `none` the account's
+encrypted store on this computer keeps how far each room and thread was
+read; other clients of the account, and a phone's notifications, go on
+showing the messages as unread. The setting is read for the room, and
+for the thread where the receipt is a thread's, so a room or a
+`[thread]` block set to private holds for both (bugs B260, B261).
+Receipts are sent only from the focused panel's account (D11), or from a
+room's own account when the user marks the room read in the inbox, where
+marking all lets the accounts take turns
+([D431](architecture.md#decision-records)). Other people's public
+receipts arrive with the sync and are drawn as their avatars
+([D185](architecture.md#decision-records)), fetched like every avatar
+under `privacy.media.autoload`: so an open room also fetches the avatars
+of people who read and never write.
 
 **Typing.** `privacy.typing.send` (room scope, default `false`). When it
 is on, typing notices still go only from the focused panel's account
@@ -1693,6 +1699,44 @@ links.
 - For `tor` and `tor-external` accounts, kyubi never opens the browser.
   The confirmation offers "Copy link" only, as for the OAuth hop
   ([Login without leaving Tor](#login-without-leaving-tor)).
+- A link to something in Kyubi, `kyubi://settings/<key>`
+  ([D710](architecture.md#decision-records)), only shows the reader's
+  own setting. It holds no value, account, room or action, contacts
+  nothing and asks no account, so it needs no confirmation, and a click
+  on one tells nobody. One that this version does not know does nothing.
+  Its tooltip names the setting by its title in the reader's Kyubi and
+  not by the sender's words. A key pressed out of habit, or the second
+  click of a double click, does not change the setting it opened: the
+  first key only says that a link did, and acts when pressed again a
+  second later (component 141, KL-9 to KL-12). What is left is
+  persuasion: a message can lead somebody to a setting and ask them to
+  change it. Who posts such a link tells the room that they use Kyubi.
+- While the pointer rests on a link to a message or a person, or the
+  card of a message's links is open, Kyubi shows what the link names
+  ([D713](architecture.md#decision-records)). What the account holds is
+  read without a request. For the rest the account's homeserver is asked
+  only where `privacy.tooltips.look_up` allows it: by default for a link
+  in a message that is not encrypted, whose text the homeserver has. For
+  one in an encrypted message the request would tell it what it links
+  to. A link in a text that only another account could decrypt asks
+  nothing. No other host is asked; a picture from another server is
+  fetched by the homeserver, under the settings for media of the room it
+  is known from. The name shown is the one the account's rooms know, and
+  never the words of the link. A link to a person shows their user ID
+  too; the sender of a linked message has a name alone, as over a reply.
+  Where the homeserver may not be asked, no key is asked of the backup
+  either for a message that only a link names.
+- A click on a link to a person, a mention among them, opens their
+  profile view ([D714](architecture.md#decision-records)), which asks
+  the account's homeserver for their profile (row 53) and never starts a
+  chat. When the person's server is another, it learns that somebody of
+  the asking server looked, and when. Who sends a link to a user of a
+  server they run can so learn that it was followed, though not by whom,
+  except that a homeserver of one person gives that person away. The
+  profile's other accounts ask nothing about somebody the panel's
+  account knew of no shared room with when the view opened, so that such
+  a click does not show that server which of its own users the reader
+  is. The tooltip has the user ID before the click.
 - `magnet:` links, which the spec allows in `a href`, are copied, never
   opened, because a torrent client's DHT exposes the address (inferred).
 - `file:` URLs and UNC paths (`\\host\share`) are never linkified. On
@@ -1939,7 +1983,7 @@ is open.
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | Client-Server API after login: sync, sending, keys, profile, account data, token refresh and account-management requests to the OAuth issuer, RTC transport discovery, and the server facts read again on each account's own timer (`/capabilities` only for a key a module's gate names, none in this release; [Q235](open-questions.md#for-the-user)). Since 2026-12-23 also a sliding sync request of kyubi's own for image packs under their older names, at most one in ten minutes for a room (D511) | the account's homeserver (the OAuth issuer may be another host it names) | TCP | To the homeserver: everything in [Adversaries](#adversaries). With `direct`, the real address. With `proxy`, the proxy operator sees the homeserver's host and `User-Agent: matrix-rust-sdk` (D23) in each `CONNECT` ([Fingerprinting](#fingerprinting)) | account slot | account slot | proxy | direct | on | D6 |
 | 2 | Before an account exists: server discovery (`.well-known/matrix/client`, then `/versions`) and the login itself (OAuth client registration, authorization-server metadata, token exchange, QR-login rendezvous, password `/login`). After a password login the onboarding client also gives the account a cross-signing identity if it has none, before the account's client starts (since 2026-12-02): device and one-time keys, a key query for the user, the cross-signing keys with the server's password challenge answered, and their signatures. The first key backup version is created by the account's client (row 1, since 2026-12-17) ([Cross-signing bootstrap](accounts-and-crypto.md#cross-signing-bootstrap)). A login that gave another user than the one typed is logged out again, before any of that is sent (since 2026-12-17, D96), and so is one that was stopped or could not be kept, in one `/logout` (since 2026-12-22, D310) | the account's homeserver (the server name's domain, the host it delegates to, and the OAuth issuer and rendezvous server it names) | TCP | To the domain owner: an address and a time, and that someone is considering this server; then the login, whose client metadata and device name are rows 40 and 41 | throwaway slot | throwaway slot | proxy | direct | on submit, after the policy is chosen ([Onboarding](#network-policies)) | P |
-| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred). Since 2026-12-22 also the previews of images in messages (D190): an unencrypted image's thumbnail, or an encrypted image's file or encrypted thumbnail, when its row is first drawn; and the whole file of a message, when the user saves it or opens it in the media viewer (D300, D301). Since 2026-12-23 also a text file of at most 256 KiB, for the first lines on its card, under the same setting as an image's preview and after the same random delay (D570). Since 2026-12-23 also the thumbnails of stickers, custom emoji and custom reactions, when the row is first drawn, and of the pictures of image packs, when a picker or the `:` menu first draws them (D510 to D512). They are not encrypted, so the homeserver can tell which one a message in an encrypted room showed. Since 2026-12-23, only where the user sets `privacy.media.check_own` to `fetch`, also each picture of up to 8 MiB that the account itself sent, once, after a random wait of half a minute to five minutes, to look for metadata in it (D581): the homeserver has the file, but sees the whole of it fetched where a small copy was drawn, a habit that can help it recognise kyubi. The same downloads, one every two to ten seconds, follow when the user starts a check of the account's older pictures (`media::CheckOlderPhotos`, D584), also under `downloaded` and where media waits for a click, but not in a room that says `never` | account slot | account slot | proxy | direct | `privacy.media.autoload = joined`, `privacy.media.check_own = downloaded` | D6 |
+| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred). Since 2026-12-22 also the previews of images in messages (D190): an unencrypted image's thumbnail, or an encrypted image's file or encrypted thumbnail, when its row is first drawn; and the whole file of a message, when the user saves it or opens it in the media viewer (D300, D301). Since 2026-12-23 also a text file of at most 256 KiB, for the first lines on its card, under the same setting as an image's preview and after the same random delay (D570). Since 2026-12-23 also the thumbnails of stickers, custom emoji and custom reactions, when the row is first drawn, since 2026-12-26 also those of the custom emoji in the message a reply answers, when the line over the reply is first drawn and unless a spoiler covers them (D696), and of the pictures of image packs, when a picker or the `:` menu first draws them (D510 to D512). They are not encrypted, so the homeserver can tell which one a message in an encrypted room showed. Since 2026-12-23, only where the user sets `privacy.media.check_own` to `fetch`, also each picture of up to 8 MiB that the account itself sent, once, after a random wait of half a minute to five minutes, to look for metadata in it (D581): the homeserver has the file, but sees the whole of it fetched where a small copy was drawn, a habit that can help it recognise kyubi. The same downloads, one every two to ten seconds, follow when the user starts a check of the account's older pictures (`media::CheckOlderPhotos`, D584), also under `downloaded` and where media waits for a click, but not in a room that says `never` | account slot | account slot | proxy | direct | `privacy.media.autoload = joined`, `privacy.media.check_own = downloaded` | D6 |
 | 4 | Server-side URL previews, `/preview_url` | the account's homeserver, which then fetches the site | TCP | The URL, to the homeserver. The site sees the homeserver's address and the timing | account slot | account slot | proxy | direct | off; never in encrypted rooms | P |
 | 5 | OAuth and SSO authorization page | the operating system: the browser contacts the homeserver's authorization server | TCP, outside kyubi | The real address, the browser's User-Agent and fingerprint. MAS derives a device name from that User-Agent (row 41). With a `logo_uri`, kyubi's project host would see them too, so none is set (D23; [Login without leaving Tor](#login-without-leaving-tor)). The browser's way back is a listener on `127.0.0.1`, which any local program can reach while the form waits, and whose port nobody else can take until the login ends (D311) | never opened: copy, paste back (a QR code is not built) | as `tor` | opened in the browser after a warning that it bypasses the proxy; copy, paste back | opened in the browser; copy, paste back | when the user presses the form's button for the page; and at an identity reset whose server wants an approval ([D390](architecture.md#decision-records)): the panel shows the page's address and a press opens or copies it by the link rules | D311 (built 2026-12-22) |
 | 6 | Tor bootstrap, directory, guards, bridges, pluggable transports | a third party: the Tor network | TCP; a pluggable transport may use other protocols | The real address, to the guard or bridge, by design. That Tor is in use, unless a bridge hides it. A pluggable transport reveals what its own design does, which differs per transport: snowflake, for example, also reaches a broker through a domain front, STUN servers over UDP and volunteer WebRTC proxies, and transport binaries resolve names through the system resolver (inferred; see each transport's documentation, [Q30](open-questions.md#for-the-user)) | the `kyubi-tor` helper | the user's Tor, outside kyubi | n/a | n/a | while a `tor` account runs | D5 |
@@ -1977,21 +2021,21 @@ is open.
 | 38 | Cross-verification: upload of the user-signing signature over the other account's master key (`UserIdentity::verify`, `/keys/signatures/upload`), once in each direction | the verifying account's homeserver | TCP | To that homeserver, which stores it: a lasting record that one account vouches for the other. Other users cannot see user-signing signatures ([spec v1.19, cross-signing](https://spec.matrix.org/v1.19/client-server-api/#cross-signing)) | account slot | account slot | proxy | direct | off, as row 37 | P |
 | 39 | *Withdrawn (2026-12-02).* It was the server-side backup upload of sessions D12's key share copied into another account. D46 replaced the copy with the local key pool, which writes no key into another account's store, so nothing pooled reaches a backup. Sessions an MSC4268 bundle delivers are the invitee's own keys and are backed up as row 1 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | D46 |
 | 40 | OAuth dynamic client registration: the client metadata kyubi registers. Part of row 2, listed because it is the one request that describes the client by default | the authorization server the homeserver names | TCP | To the authorization server's operator, and on its consent page and in its admin views: `application_type`, the loopback redirect URI and the required `client_uri`, which names kyubi: `https://tod-reynard.github.io/kyubi/`. No `client_name`, never a `logo_uri`, and `policy_uri` or `tos_uri` only if the server requires one. Byte-identical metadata makes MAS reuse one `client_id` for every kyubi install, which hides each user among kyubi users but labels the session as kyubi's. This is the residual fingerprint D23 accepts ([OAuth client metadata](#oauth-client-metadata)) | throwaway slot | throwaway slot | proxy | direct | at each OAuth login, which kyubi starts only where the server offers no single sign-on and the user agreed after a warning (AA-11) | D23, D311 |
-| 41 | Device display name: `initial_device_display_name` at password or SSO `/login`, the name of a dehydrated device, and renames through `PUT /devices/{deviceId}`. Part of rows 1 and 2, listed because other users can read it | the account's homeserver, which returns the name to every local user who queries the account's keys, and over federation only if it opts in | TCP | By default no name kyubi chose: none at login, and the SDK's constant "Dehydrated device" for a dehydrated device. After an OAuth login, the name the authorization server derived (MAS: from the browser and OS) unless the server lets kyubi clear it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A name the user generates or types reaches the same audience ([Device display name](#matrix-leak-controls)) | throwaway slot at login, account slot after | throwaway slot at login, account slot after | proxy | direct | none; a name only when the user sets one after the spec's warning | D23, [Q12](open-questions.md#settled-by-a-test-or-prototype) |
+| 41 | Device display name: `initial_device_display_name` at password or SSO `/login`, the name of a dehydrated device, and renames through `PUT /devices/{deviceId}`. Part of rows 1 and 2, listed because other users can read it | the account's homeserver, which returns the name to every local user who queries the account's keys, and over federation only if it opts in | TCP | By default no name kyubi chose: none at login, and the SDK's constant "Dehydrated device" for a dehydrated device. After an OAuth login, the name the authorization server derived (MAS: from the browser and OS) unless the server lets kyubi clear it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A name the user generates or types reaches the same audience ([Device display name](#matrix-leak-controls)) | throwaway slot at login, account slot after | throwaway slot at login, account slot after | proxy | direct | none; a name only when the user sets one after the spec's warning, and an empty one only when the user takes a name away after a question ([D545](architecture.md#decision-records)), which also reads the device (`GET /devices/{deviceId}`, three times at most) | D23, [Q12](open-questions.md#settled-by-a-test-or-prototype) |
 | 42 | Interactive verification with the account's own other devices, on the user's command (since 2026-12-17): a key query for the account's own user, the request and the SAS messages as to-device messages to each device its identity has signed, then the signature uploaded and the account's secrets asked of those devices. Interactive verification with another user ([accounts-and-crypto.md](accounts-and-crypto.md#verification)): a key query for that user (`request_user_identity`, `/keys/query`); the direct room the account already shares with them, never one created for the verification: with none, the request is refused before anything else is sent (since 2026-12-13, until the wait of [D47](architecture.md#decision-records) is decided, [Q313](open-questions.md#for-the-user)), and a direct room with the user is created only by row 47's paths, a link's question or the members view's (`room::StartDm`, since 2026-12-13); an invite into that room again when the other user has left it (the SDK's `request_verification`, `/invite`); the request and the SAS messages as encrypted events in that room, with the room keys to the other user's devices as to-device messages; the upload of the user-signing signature over their master key when the SAS succeeds (`/keys/signatures/upload`); and, since 2026-12-23, one short sync request after each step of the flow, and one for a room's events from a verification message on when a room key opens one that was there before it, in any room and without the user ([D395](architecture.md#decision-records); up to nine within ten minutes for a request the SDK does not take), which tells the server that the first of those events belongs to a verification ([D394](architecture.md#decision-records)). Part of row 1, listed because it creates a lasting record between two users | the account's homeserver, which reaches the other user's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that the two users verified each other, and when. The direct room and its events outlive the verification on both servers; the signature stays on the account's homeserver, and other users cannot see it ([spec v1.19, cross-signing](https://spec.matrix.org/v1.19/client-server-api/#cross-signing)). The event contents are encrypted | account slot | account slot | proxy | direct | only on the user's request in a context, or the user's acceptance of the other user's request | P |
 | 43 | Reports ([features-and-mscs.md](features-and-mscs.md#reporting)): of a room (`POST /rooms/{roomId}/report`, MSC4151), a user (`POST /users/{userId}/report`, MSC4260) or an event (`POST /rooms/{roomId}/report/{eventId}`), each with the reason the user typed, on the stable path or the unstable one the MSC names. Part of row 1, listed because the reason is the user's own text and the report is read by people | the account's homeserver alone, never the reported room's or user's server | TCP | To the homeserver and its administrators: the reporting account, the reported room, user or event, the reason as typed, and the time. They can read a reported event's content only in an unencrypted room. The reported user and the room's members are not told | account slot | account slot | proxy | direct | only when the user sends the report dialog | P |
-| 44 | Automatic read receipts and typing notices ([ui-and-keyboard.md](ui-and-keyboard.md#focus-rules)): `POST /rooms/{roomId}/receipt/{type}/{eventId}` (`m.read.private` by default, `m.read` with `privacy.receipts.public`; unthreaded, `main` or a thread root, D61), the `m.marked_unread` room account data the SDK clears when it marks a room read, and `PUT /rooms/{roomId}/typing/{userId}` while `privacy.typing.send` is on. Part of row 1, listed because each tells when the user read or typed, and only the focused panel's account may send them (D11). A room marked read by the user in the inbox (D431) sends one receipt, and one for each of its threads with a message in the inbox or a reply newer than the rest of the room, from its own account | the account's homeserver; a public receipt and a typing notice go on to the room's other servers over federation | TCP | To the homeserver: how far and when the account read each room or thread, and when it typed. A public receipt and a typing notice also to the room's members and their servers | account slot | account slot | proxy | direct | private receipts from the focused panel at its tail in an active window; no typing notices | P |
+| 44 | Automatic read receipts and typing notices ([ui-and-keyboard.md](ui-and-keyboard.md#focus-rules)): `POST /rooms/{roomId}/receipt/{type}/{eventId}` (`m.read.private` by default, `m.read` where `privacy.receipts.send` is `public`, and no request at all where it is `none` or cannot be read (D522); unthreaded, `main` or a thread root, D61), the `m.marked_unread` room account data the SDK clears when it marks a room read, and `PUT /rooms/{roomId}/typing/{userId}` while `privacy.typing.send` is on. Part of row 1, listed because each tells when the user read or typed, and only the focused panel's account may send them (D11). A room marked read by the user, in the inbox (D431) or from its own messages (D521), sends one receipt, and one for each of its threads with a message in the inbox or a reply newer than the rest of the room, from its own account | the account's homeserver; a public receipt and a typing notice go on to the room's other servers over federation | TCP | To the homeserver: how far and when the account read each room or thread, and when it typed. A public receipt and a typing notice also to the room's members and their servers | account slot | account slot | proxy | direct | private receipts from the focused panel at its tail in an active window; no typing notices | P |
 | 45 | Space edits ([features-and-mscs.md](features-and-mscs.md#spaces)): an `m.space.child` state event in the space, and only where the user ticked the add dialog's option an `m.space.parent` in the child (D81; until 2026-12-22 the SDK's `add_child_to_space` wrote it unasked). Part of row 1, listed because it links two rooms in the open, under the core's `SpaceAddPermit` (RL-22) or, for a removal, `SpaceEditPermit` (RL-15) | the account's homeserver, and the rooms' other servers over federation | TCP | To both rooms' members and servers: that the account linked or unlinked the child and the space, and the child's `via` servers | account slot | account slot | proxy | direct | only on the user's action | P |
 | 46 | Attachment uploads ([Metadata in content](#metadata-in-content)): the bytes `kyubi-media`'s processing step produced, or the file as the user gave it when the step left it as it is, to the account's media repository (`POST /_matrix/media/v3/upload`, encrypted on the device first in an encrypted room), then the `m.room.message` media event with its `body`, `filename` and MIME type, through the room's send queue (matrix-sdk 0.20.1 `RoomSendQueue::send_attachment`). Part of row 1, listed because it sends new content and metadata | the account's homeserver, which federates the event and serves the media to the room's members' servers on request | TCP | To the homeserver, in every room: the upload's size, its time, and that this account sent it. In an unencrypted room also the bytes, the MIME type and the event's `body` and `filename` (the neutral name, or the original name when the user kept it), which the room's members and their servers read. In an encrypted room the event's content and the file are encrypted, but the size and timing are not. The stored file outlives a redaction of the event. A long message sent as a file (since 2026-12-23, D670) is such an upload too: `message.md` or `message.txt`, with the text's beginning and the people it mentions as the caption. The upload request carries no file name (the plain upload's `filename` query parameter is not set by matrix-sdk 0.20.0's `upload_plain_media_and_thumbnail`). Before its first upload the client asks the homeserver for its media configuration (`GET /_matrix/client/v1/media/config`, or the legacy `/_matrix/media/v3/config`, for `m.upload.size`; matrix-sdk 0.20.0 `Client::load_or_fetch_max_upload_size`), once per client. Before the send the SDK keeps a copy of the bytes in its media cache and send-queue store, under the account's store key | account slot | account slot | proxy | direct | only on the user's `Send` in the review panel, or for each room the user chose after *Send to several rooms…* there (D232); for a text, on the user's answer to the question about a long message, on `/paste`, or on sending one where `composer.long_messages.send_as_file` is `automatic` | P |
 | 47 | A direct chat started from a Matrix link ([ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model)) or from the members view ([ui-and-keyboard.md](ui-and-keyboard.md#views), `room::StartDm`, since 2026-12-13), or from an address in the navigator's dialog (D177, since 2026-12-21), or from `/msg` (D461, since 2026-12-23): when the account has no joined direct room with the user a link names, or with the member the members view opens, and the user confirms the question, or presses the dialog's "Start a chat", the SDK's `create_dm` (`createRoom` with `is_direct`, encrypted, inviting the user, and the `m.direct` account data). Part of row 1, listed because it creates a lasting record between two users | the account's homeserver, which sends the invite to the user's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that the account opened a direct room with the user, and when; the user sees the invite. The room outlives the chat on both servers | account slot | account slot | proxy | direct | only when the user confirms the link's, the members view's or `/msg`'s question, or presses the navigator dialog's "Start a chat" | P |
 | 48 | The user's ffmpeg ([D51, D637](architecture.md#decision-records)): `kyubi-media` runs the program `privacy.attachments.ffmpeg_path` names, or an `ffmpeg` on `PATH` whose full path the user approved once, to convert a HEIC or AVIF attachment to one PNG frame or to copy a video's streams without its metadata. ffmpeg is a network client of its own ("all protocols are allowed by default"), and a crafted file can be probed as a playlist that fetches URLs | none intended; a third party a crafted file names, if the whitelists fail ([Q107](open-questions.md#settled-by-a-test-or-prototype)) | a process outside `kyubi-net`, started with an empty environment (Windows keeps `SystemRoot`), standard error discarded unread, stopped after 60 seconds or 512 MiB of output; input and output on pipes, HEIC and AVIF under `-protocol_whitelist pipe`, `-format_whitelist mov` and `-enable_drefs 0`, video under `-protocol_whitelist pipe` and `-format_whitelist mov,mp4` | Nothing, if the whitelists hold. If they failed on a crafted file: the real address, and that the file was opened, to whatever host the file names; the file's own URL may carry an identifier its sender chose | never (Q107; the core's `attachment_action` gives no ffmpeg action, and the run refuses one) | never (Q107) | allowed; a request it made would bypass the proxy | allowed | not run: the account actor gives `kyubi-media` no ffmpeg until the re-encode is built (AT-22 and AT-23 change first for [D85](architecture.md#decision-records), the answer to [Q260](open-questions.md#for-the-user)) and [Q300](open-questions.md#for-the-user) is answered. Then only for a HEIC, AVIF, MP4 or `QuickTime` file the user attached, with the strip on | D51, D637; Q107 |
 | 49 | A room or a space created from the navigator's dialog ([D177](architecture.md#decision-records), since 2026-12-21): matrix-sdk 0.20.1's `Client::create_room` (`POST /_matrix/client/v3/createRoom`) with the name the user typed, the `private_chat` preset, visibility `private`, `m.room.encryption` in the initial state unless the user turned it off, and for a space its type and power level 100 to send messages. No invitation, address, topic or room version. Not retried by itself. Part of row 1, listed because it sends new content and creates a lasting record | the account's homeserver; other servers only once someone there is invited | TCP | To the homeserver: that the account created a room or a space, when, and its name, which no room encrypts. Whoever joins later, and their servers, read the name and who created it | account slot | account slot | proxy | direct | only when the user presses the dialog's button | P |
-| 50 | Accepting an invitation ([D280](architecture.md#decision-records), listed since 2026-12-22): matrix-sdk 0.20.1's `Client::join_room_by_id` (`POST /_matrix/client/v3/rooms/{roomId}/join`), without a reason, repeated for at most two minutes while the homeserver answers with a fault of its own. Joining over `via` servers is row 29's. Part of row 1, listed because it makes the account a member. After it the client may fetch the history bundle its inviter shared (row 3's media path) and, for a direct chat, write `m.direct` | the account's homeserver, which joins through the servers in the room when it is not in it yet | TCP | To the homeserver, and to every server and member of the room: the account's user ID, display name and avatar URL, and when it joined | account slot | account slot | proxy | direct | only when the user accepts the invitation | P |
-| 51 | Declining an invitation, leaving a room and withdrawing a request to join ([D280, D281](architecture.md#decision-records), since 2026-12-22): for a room whose create event the client holds and that names no predecessor, where the user gives no reason, matrix-sdk 0.20.1's `Room::leave` (`POST /_matrix/client/v3/rooms/{roomId}/leave`, and for a declined invitation also `/forget` and perhaps `m.direct`); for any other room, and with a reason (D463, since 2026-12-23), that one `/leave` request alone, with the reason as it was typed. The reason `/join --reason` gives goes with row 29's join in the same way, and every server and member of the room can read it. A request is repeated for at most two minutes while the homeserver answers with a fault of its own. Before a leave question the client asks for the room's member list (`GET /members`) unless it holds it. Part of row 1, listed because it cannot be taken back | the account's homeserver, which tells the room's other servers | TCP | To the homeserver, and to the room's servers and members: that the account left or declined, when, and the reason typed, also in an encrypted room. The inviter sees that an invitation was declined | account slot | account slot | proxy | direct | only when the user presses Decline, Withdraw, or Leave in the question | P |
-| 52 | Acts on people in a room ([D470](architecture.md#decision-records), since 2026-12-22): an invitation, a removal, a ban, its lifting, and a power level (`POST /_matrix/client/v3/rooms/{roomId}/invite`, `/kick`, `/ban`, `/unban`, and `PUT /state/m.room.power_levels`), each after `GET /state` of the person's membership and, for a power level, of the room's power levels, so that the core judges what holds now; the other acts are judged by the power levels the client holds, and the homeserver has the last word. An invitation into an encrypted room whose history its members may read first shares the keys of the earlier messages, as row 1's invitations do, unless the user chose to invite without; where such an invitation has a reason, a second `/invite` with the reason follows it (D463, since 2026-12-23), and so it does after the invite dialog's. One request after another, waiting as long as a 429 asks. Part of row 1, listed because others see it and some of it cannot be taken back | the account's homeserver, which tells the room's other servers | TCP | To the homeserver, the room's servers and its members: who did what to whom, when, and the reason typed | account slot | account slot | proxy | direct | only when the user acts on somebody, and after the question where the core asks one | P |
+| 50 | Accepting an invitation ([D280](architecture.md#decision-records), listed since 2026-12-22): matrix-sdk 0.20.1's `Client::join_room_by_id` (`POST /_matrix/client/v3/rooms/{roomId}/join`), without a reason, repeated for at most two minutes while the homeserver answers with a fault of its own. Joining over `via` servers is row 29's. So is a `/join` of several rooms, before which the address of each room it names by one is looked up (since 2026-12-25, B690). Part of row 1, listed because it makes the account a member. After it the client may fetch the history bundle its inviter shared (row 3's media path) and, for a direct chat, write `m.direct` | the account's homeserver, which joins through the servers in the room when it is not in it yet | TCP | To the homeserver, and to every server and member of the room: the account's user ID, display name and avatar URL, and when it joined | account slot | account slot | proxy | direct | only when the user accepts the invitation | P |
+| 51 | Declining an invitation, leaving a room and withdrawing a request to join ([D280, D281](architecture.md#decision-records), since 2026-12-22): for a room whose create event the client holds and that names no predecessor, where the user gives no reason, matrix-sdk 0.20.1's `Room::leave` (`POST /_matrix/client/v3/rooms/{roomId}/leave`, and for a declined invitation also `/forget` and perhaps `m.direct`); for any other room, for each of several rooms that `/leave` names (since 2026-12-23, D681), and with a reason (D463, since 2026-12-23), that one `/leave` request alone, with the reason as it was typed. The reason `/join --reason` gives goes with row 29's join in the same way, and every server and member of the room can read it. A request is repeated for at most two minutes while the homeserver answers with a fault of its own. Before a leave question the client asks for the room's member list (`GET /members`) unless it holds it. Part of row 1, listed because it cannot be taken back | the account's homeserver, which tells the room's other servers | TCP | To the homeserver, and to the room's servers and members: that the account left or declined, when, and the reason typed, also in an encrypted room. The inviter sees that an invitation was declined | account slot | account slot | proxy | direct | only when the user presses Decline, Withdraw, or Leave in the question | P |
+| 52 | Acts on people in a room ([D470](architecture.md#decision-records), since 2026-12-22): an invitation, a removal, a ban, its lifting, and a power level (`POST /_matrix/client/v3/rooms/{roomId}/invite`, `/kick`, `/ban`, `/unban`, and `PUT /state/m.room.power_levels`), each after `GET /state` of the person's membership and, for a power level, of the room's power levels, so that the core judges what holds now, and once more after an invitation with the room's history that failed, to know whether it arrived (since 2026-12-25); the other acts are judged by the power levels the client holds, and the homeserver has the last word. An invitation into an encrypted room whose history its members may read first shares the keys of the earlier messages, as row 1's invitations do, unless the user chose to invite without; where such an invitation has a reason, a second `/invite` with the reason follows it (D463, since 2026-12-23), and so it does after the invite dialog's. One request after another, waiting as long as a 429 asks. Part of row 1, listed because others see it and some of it cannot be taken back | the account's homeserver, which tells the room's other servers | TCP | To the homeserver, the room's servers and its members: who did what to whom, when, and the reason typed | account slot | account slot | proxy | direct | only when the user acts on somebody, and after the question where the core asks one | P |
 | 53 | The profile of a person whose profile view the user opens ([D440, D441](architecture.md#decision-records), since 2026-12-22): matrix-sdk 0.20.1's `Account::fetch_user_profile_of` (`GET /_matrix/client/v3/profile/{userId}`). The SDK repeats it a few times on a fault, within one minute. The answer is not written to disk. The picture and the banner it names go through row 3 under `privacy.media.autoload` | the account's homeserver, which asks the person's own server when that is another | TCP | To the homeserver: whom the user looks at, and when. To the person's server: that somebody of the asking server looked, by the request's time and origin | account slot | account slot | proxy | direct | only when the user opens the view or presses Refresh; never when a saved window comes back | P |
 | 54 | The rooms the account and that person are both in (D441, since 2026-12-22): `GET /_matrix/client/v1/mutual_rooms`, or the path MSC2666 had before Matrix 1.19, at most 20 pages of it within one minute, only where the homeserver offers it, and never for the account's own user. Since 2026-12-23 ([D442](architecture.md#decision-records)) every other account of the window's profile asks its own homeserver the same, each at a turn of its own, 1 to 5 seconds after another (D332), and only while it is syncing. The pictures of the rooms the view lists are fetched (row 3) only through the view's own account | the account's homeserver, which answers from what it holds | TCP | To each homeserver: whom its account looks at, and when | account slot | account slot | proxy | direct | with row 53, for the other accounts too: never for a view that came back, for an account that joined the window later, or once the view is closed | P |
-| 55 | The devices of that person (D441, since 2026-12-22): matrix-sdk 0.20.1's `Encryption::request_user_identity` (`POST /_matrix/client/v3/keys/query`), only for a person whose device list the account does not keep up to date by itself. Since 2026-12-23 (D442) also the same request, sent as it is and past the crypto store, through one other account of the window's profile that is on the person's homeserver, for the names of devices the view's account has none for; of its answer only the names are read | the account's homeserver, which asks the person's own server when that is another; for the names, the person's homeserver alone, which is that account's too | TCP | To the homeserver and the person's server: that the account wants the person's device keys, as before a message to them | account slot | account slot | proxy | direct | the devices only when the user presses Ask for the devices; the names when they open the view, refresh it or press that, in the account's turn, and only where a device has no name | P |
+| 55 | The devices of that person (D441, since 2026-12-22): matrix-sdk 0.20.1's `Encryption::request_user_identity` (`POST /_matrix/client/v3/keys/query`), only for a person whose device list the account does not keep up to date by itself. Since 2026-12-23 (D442) also the same request, sent as it is and past the crypto store, through one other account of the window's profile that is on the person's homeserver, for the names of devices the view's account has none for; of its answer only the names are read. Since 2026-12-23 ([D444](architecture.md#decision-records)) also the first request, whatever the account keeps up to date, through any account of the profile that the user has block a device it does not know, once for each such act and at a turn of the account's own (D332) | the account's homeserver, which asks the person's own server when that is another; for the names, the person's homeserver alone, which is that account's too | TCP | To the homeserver and the person's server: that the account wants the person's device keys, as before a message to them | account slot | account slot | proxy | direct | the devices only when the user presses Ask for the devices; the names when they open the view, refresh it or press that, in the account's turn, and only where a device has no name; for a block, when the user answers that the account is to block the device | P |
 | 56 | The settings of a room or a space ([D471, D472](architecture.md#decision-records), since 2026-12-22): its name, topic, encryption, join rule, history visibility, power levels and server access list (`PUT /_matrix/client/v3/rooms/{roomId}/state/{eventType}`), each written on top of what `GET /state` just gave, and its place in the public list (`PUT /directory/list/room/{roomId}`). While a Manage view is open, the reads of these, and the room's member list (`GET /members`) where the client does not hold it, for the servers of its members. Before a server access list is written the member list is asked for again, in each room of a space it goes to. Part of row 1, listed because others see it and some of it cannot be taken back | the account's homeserver, which tells the room's other servers | TCP | To the homeserver: that the account looks at a room's settings. To the room's servers and members: what was changed, by whom and when | account slot | account slot | proxy | direct | the reads when the user opens a Manage view and when the room's settings change while it is open; an edit only when the user saves, or runs `/topic` or `/roomname` (D461, since 2026-12-23), which need no Manage view | P |
 | 57 | The account's own devices ([D543](architecture.md#decision-records), since 2026-12-23): matrix-sdk 0.20.1's `Client::devices` (`GET /_matrix/client/v3/devices`), and for an account logged in by OAuth, when the user asks for the server's account page, the metadata of its authorization server (row 1's), which name the page. The answer holds the address and the time each device was last seen with; it stays in memory, and the window shows an address only on request | the account's homeserver | TCP | To the homeserver: that the user looks at the devices, and when | account slot | account slot | proxy | direct | only by the button that lists them, or Refresh | P |
 | 58 | Signing other devices out and deactivating the account ([D543, D544](architecture.md#decision-records), since 2026-12-23): `POST /_matrix/client/v3/delete_devices` with the device IDs, and `POST /_matrix/client/v3/account/deactivate` with the user's choice whether the server hides the account's messages from people who join later, naming no identity server. Each goes out once, and once more with the account's password for each time the user gives it to the server's challenge. Part of row 1, listed because neither can be taken back. An OAuth account sends neither: its server's page is opened as row 5's is | the account's homeserver, which tells the other servers of the account's rooms | TCP | To the homeserver: which devices are ended, and the password. To the servers of the account's rooms: that the devices, or the account, are gone | account slot | account slot | proxy | direct | after a question; deactivation after a typed word | P |
@@ -2001,6 +2045,9 @@ is open.
 | 62 | What the homeserver says of a room the user may ask to join ([D740](architecture.md#decision-records), since 2026-12-23): its summary (`GET /_matrix/client/v1/room_summary/{roomIdOrAlias}`, with the `via` servers of the link or the space), and for an alias the room it names (`GET /directory/room/{roomAlias}`), each once and for at most 30 s | the account's homeserver, which asks the servers named where it does not know the room | TCP | To the homeserver: that the account looks at this room. To the servers it asks: that somebody of the asking server does | account slot | account slot | proxy | direct | only when the user presses Ask to join, runs `/knock`, or tried to join a room that refused them; and by itself for each room the account has asked to join and heard nothing of (D741): once after a start, 10 s after asking, 45 s after the homeserver first says the request is over, and once an hour | P |
 | 63 | A request to join a room ([D740](architecture.md#decision-records), since 2026-12-23): matrix-sdk 0.20.1's `Client::knock` (`POST /_matrix/client/v3/knock/{roomId}`, with `via` servers), and with it the reason the user typed. One request, for at most two minutes; within that matrix-sdk sends it again after a 429 or a server error | the account's homeserver, which asks through a server in the room | TCP | To the homeserver, and to every server and member of the room: the account's user ID, display name and avatar URL, the reason, unencrypted, and when it asked. It stays in the room's history when the request is withdrawn | account slot | account slot | proxy | direct | only when the user agrees to the question that names all this, or gives `/knock` its `--yes` | P |
 | 64 | Who asks to join a room the account may answer for ([D742](architecture.md#decision-records), since 2026-12-23): `GET /_matrix/client/v3/rooms/{roomId}/members?membership=knock`, for at most 60 s. The pictures it names go through row 3 under `privacy.media.autoload` | the account's homeserver, which answers from what it holds | TCP | To the homeserver: that this client reads the list; it says nothing about what the user looks at | account slot | account slot | proxy | direct | by itself: once after a start for each joined room whose join rule takes requests and where the account may let in, turn down or ban, and after a change there, at most once in ten seconds a room; and when a setting makes such a room no longer read-only; a failed read is tried again after 30 s, then after twice as long each time, up to 15 minutes | P |
+| 68 | A room's history, read back for the messages a `/delete` names ([D467](architecture.md#decision-records), since 2026-12-26): `GET /_matrix/client/v3/rooms/{roomId}/messages`, newest first, one page after another until the command's span or number is reached, 200 events in a row lie before the span, or the user stops it; where the command names people by whole user IDs only, a filter names those, so that the homeserver sends nobody else's events. Encrypted events come back encrypted and are read here | the account's homeserver | TCP | To the homeserver: that the account reads the room's history back, how far, when and, by the filter, whose events; a pattern stays here | account slot | account slot | proxy | direct | only when the user runs `/delete` | P |
+| 69 | Deleting several messages ([D468](architecture.md#decision-records), since 2026-12-26): `PUT /_matrix/client/v3/rooms/{roomId}/redact/{eventId}/{txnId}` for each message and each of its edits, after the room's power levels were read, one after another, waiting as long as a 429 asks. Part of row 1, listed because others see it and it cannot be taken back | the account's homeserver, which tells the room's other servers | TCP | To the homeserver, the room's servers and its members: who deleted which events, when, and the reason typed | account slot | account slot | proxy | direct | only after the question, or with `--yes` | P |
+| 70 | The account's own name and picture in one room ([D469](architecture.md#decision-records), since 2026-12-26): `GET`, then `PUT /_matrix/client/v3/rooms/{roomId}/state/m.room.member/{userId}` of the account's own event; before a picture `GET /_matrix/client/v1/media/config` and `POST /_matrix/media/v3/upload` of the file the user chose, unencrypted, cleaned as an attachment is by default and at most 1024 pixels a side, without a name; for `--clear` `GET /_matrix/client/v3/profile/{userId}` of the account itself | the account's homeserver, which tells the room's other servers and gives the picture to whoever asks for it | TCP | To the homeserver, the room's servers and its members: the name or the picture, and when it was changed. An uploaded picture stays on the server after `--clear` | account slot | account slot | proxy | direct | only when the user runs `/myroomnick` or `/myroomavatar` | P |
 
 **Row 43's review (2026-12-03).** Reporting sends new content, the
 reason, but only to the account's own homeserver, so D16 asks for its
@@ -2158,7 +2205,9 @@ as given:
   treat them as downloaded, while the media URL is not written to disk
   (inferred; that the marks are written is tested on each system). Linux
   has no such mark. A disk that cannot hold it still gets the file, and
-  the status line says so.
+  nothing is said ([D304](architecture.md#decision-records)). The status
+  line warns of a file that a disk with room for the mark holds without
+  it.
 - The file is written beside the chosen place and takes its name last. A
   save that fails leaves no part of it and an earlier file as it was.
 - What was fetched to be saved is not added to the media cache. kyubi
@@ -2212,7 +2261,7 @@ it.
 | 10 | `kyubi_matrix::account::links::permalink` (since 2026-12-13: writes a row's `matrix.to` permalink through the core's `of_event` and `format_matrix_to`, from the store alone; it sends nothing, and the UI puts the text on the clipboard only) |
 | 30 | `kyubi_automation::listen` |
 | 40 | `kyubi_matrix::account::login::browser_page` (the one call that registers a client with an authorization server, with `registration`'s metadata) |
-| 41 | `kyubi_matrix::account::login::send`, for a password and for single sign-on (no `initial_device_display_name`), and `kyubi_matrix::account::device::rename` (a name the user generated or typed, for this device or another of the account's, after the warning and the core's `check_typed`), on the account's own client |
+| 41 | `kyubi_matrix::account::login::send`, for a password and for single sign-on (no `initial_device_display_name`), and `kyubi_matrix::account::device::rename` (a name the user generated or typed, for this device or another of the account's, after the warning and with the core's `NamePermit`) and `kyubi_matrix::account::device::remove_name` (with its `RemovalPermit`), on the account's own client |
 | 42 | `kyubi_matrix::account::actor::request_verification` and `request_own_verification`, and `kyubi_matrix::account::actor::serve` for the verification commands on a request another user sent; `kyubi_matrix::account::crypto::watch_flow` and `kyubi_matrix::account::late::watch`, with `kyubi_matrix::account::actor::sync::send_replies` and `kyubi_matrix::account::actor::sync::read_again` (the short syncs) |
 | 43 | `kyubi_matrix::account::reporting::send_in`, on the account's own client |
 | 44 | `kyubi_matrix::account::receipts::command` (the `Receipts` of each account, the only automatic caller of the SDK's receipt and typing calls), on the account's own client, under `ReceiptPermit`; `kyubi_matrix::account::mark_read::run`, for the rooms the user marks read (D431) |
@@ -2220,14 +2269,15 @@ it.
 | 46 | `kyubi_matrix::account::attachments::upload` (the only call of the SDK's upload and attachment methods, under the core's `AttachmentPermit`, with the send-as permit and the processed item; called by the actor for one room, and since 2026-12-23 through `kyubi_matrix::account::broadcast::queue_file` and for a thread through `kyubi_matrix::account::threads::queue_reply`; a long text goes the same way as a file made in memory, `kyubi_matrix::account::long_messages::text_file`, D670), after `kyubi_matrix::account::attachments::prepare` (the processing step, which sends nothing), on the account's own client |
 | 47 | `kyubi_matrix::account::links::start_dm` (the one call of the SDK's `create_dm`, on the account's own client), from `kyubi_matrix::account::links::start_chat` for a link, the navigator's dialog or `/msg` and from `kyubi_matrix::account::members::command` for the members view's question (its start-chat command), each only when the core's `link_opens` answers `Chat`, which it does only for a confirmed question or the dialog's button |
 | 48 | `kyubi_media::ffmpeg::run` (since 2026-12-12: the one place kyubi starts ffmpeg, with an empty environment, from the methods `still_to_png` and `remux` of `Ffmpeg`, which refuse a `tor` or `tor-external` account), reached only from `kyubi_media::process::process` where the core's `attachment_action` answers an ffmpeg action. The account actor (`kyubi_matrix::account::attachments::settings`) gives it no ffmpeg yet, so nothing in the running client reaches it |
-| 1 | also `kyubi_matrix::account::search::load_older` (since 2026-12-22: loading older messages for a search pages back through one room, the `/messages` request scrolling back makes; the query is in no request, D360); `kyubi_matrix::account::quotes::fetch` (since 2026-12-23: the one message a reply on screen answers, where neither the timeline nor the device holds it, once, D690) |
+| 1 | also `kyubi_matrix::account::search::load_older` (since 2026-12-22: loading older messages for a search pages back through one room, the `/messages` request scrolling back makes; the query is in no request, D360); `kyubi_matrix::account::quotes::fetch` (since 2026-12-23: the one message a reply on screen answers, where neither the timeline nor the device holds it, once, D690; since 2026-12-25 also the message that a link names while its tooltip or its entry in the card of links is on screen, where EG-30 allows it, D713) |
 | 49 | `kyubi_matrix::account::new_room::create` (the one call of the SDK's `create_room` in the app; `create_dm` is row 47's), from the actor's command to create a room, which only the navigator's dialog sends, on the account's own client |
+| 29 | also `kyubi_matrix::account::links::join_listed` (since 2026-12-23: the join of row 29 for each of several rooms the user agreed to, by one join request with no retry of its own; an invited account takes the SDK's join), on the account's own client |
 | 50 | `kyubi_matrix::account::membership::join` (the one call of the SDK's `join_room_by_id`), from `kyubi_matrix::account::membership::accept` for the actor's command to change a membership, and from its command to join a room, which nothing in the window sends, on the account's own client |
-| 51 | `kyubi_matrix::account::membership::leave` (the one function that leaves a room, under the core's `LeavePermit`), from the actor's command to change a membership and, for the rooms the user ticked in a space's leave question, from `kyubi_matrix::account::membership::leave_listed`, on the account's own client |
+| 51 | `kyubi_matrix::account::membership::leave` (the one function that leaves a room, under the core's `LeavePermit`), from the actor's command to change a membership, from `leave_in_turn` for one of several rooms, and, for the rooms the user ticked in a space's leave question, from `kyubi_matrix::account::membership::leave_listed`, on the account's own client |
 | 52 | `kyubi_matrix::account::moderation::run_batch` (the one function that invites, removes, bans, unbans or gives a level to somebody in a list, under the core's `ActPermit` or `LevelsPermit`), from the actor's command to act, which the members view, a message's menu, the slash commands and the question before them send, on the account's own client. The invite dialog's reason goes out through `kyubi_matrix::room::invite_without_history`, from the actor's command to invite |
 | 53 | `kyubi_matrix::account::person::profile`, from the actor's people followed for profile views, when the core's `person_asks` answers that the profile is asked for, on the account's own client |
 | 54 | `kyubi_matrix::account::person::mutual`, from the same place and by the same answer, on the account's own client; and for a view of another account of the profile, when the core's `look_asks` answers so at the account's turn |
-| 55 | `kyubi_matrix::account::person::devices`, from the same place and by the same answer, on the account's own client; and `kyubi_matrix::account::person::names`, when `look_asks` answers that the names are asked for |
+| 55 | `kyubi_matrix::account::person::devices`, from the same place and by the same answer, on the account's own client; and `kyubi_matrix::account::person::names`, when `look_asks` answers that the names are asked for; and `kyubi_matrix::account::person::request_devices` from `kyubi_matrix::account::device_blocks::carry_out`, when the core's `block_step` answers `AskDevices` at the account's turn |
 | 56 | `kyubi_matrix::account::room_admin::run_edits` (the one function that writes a room's settings, under the core's `EditPermit`, `LevelsPermit` or `AclPermit`), and `kyubi_matrix::account::room_admin::read`, which reads a followed room, from the actor's commands of the Manage view, and the edit alone from `/topic` and `/roomname`, on the account's own client |
 | 57 | `kyubi_matrix::account::devices::command`, from the actor's commands about devices, on the account's own client; the server's account page opens in the browser through row 5's `open_in_browser`, from the account manager |
 | 58 | `kyubi_matrix::account::deed::send` (the one function that ends a device other than this one, or the account), when the core's `step` answers with a request to send, on the account's own client with the SDK's retries off |
@@ -2237,6 +2287,9 @@ it.
 | 62 | `kyubi_matrix::account::knocking::summary` and `kyubi_matrix::account::knocking::room_id`, from the actor's command to look at a room or to ask to join it, and `kyubi_matrix::account::knocking::now_in`, from the task that follows requests, on the account's own client |
 | 63 | `kyubi_matrix::account::knocking::send` (the one call of the SDK's `knock`, under the core's `KnockPermit`), from the actor's command to ask to join, on the account's own client |
 | 64 | `kyubi_matrix::account::requests::read`, from the task that follows requests to join while the account runs, on the account's own client |
+| 68 | `kyubi_matrix::account::deleting::run_search`, from the actor's command to find messages, which `/delete` sends, on the account's own client |
+| 69 | `kyubi_matrix::account::deleting::run_batch` (the one function that deletes messages of a list, each as the core's `delete_step` answers right before it), from the actor's command to delete messages, which the question before it sends, on the account's own client |
+| 70 | `kyubi_matrix::account::own_member::change_own` (the one function that writes the account's own member event, as the core's `kyubi_core::own_member::step` and `carries` answer), and `kyubi_matrix::account::attachments::upload_own` under the core's `AttachmentPermit`, from the actor's command to change it, which `/myroomnick` and `/myroomavatar` send, on the account's own client |
 | 25 | `kyubi_matrix::account::notify::watch` (the facts of a flagged event, read from local state), `kyubi_ui::notify::init` (the process's identity, activation, and the history cleared on exit) and `kyubi_ui::notify::clear_history` (the Windows toast history); the notifier posts through GPUI's `show_system_notification` |
 | 27 | `kyubi_platform::received::write_received` (since 2026-12-22: writes a saved file and its mark from the internet, D300; kyubi opens no saved file) |
 
@@ -2885,6 +2938,12 @@ pack's `info` stays behind, since the pack's author wrote it for the
 pack. A message sent to several rooms, and a forwarded one, take
 `:name:` alone.
 
+**A custom emoji among the quick reactions** (2026-12-25,
+[D515](architecture.md#decision-records)) has its picture fetched as row
+3 says, when a message's menu or the media viewer first draws it. Where
+the user's list names one, the room's packs are asked for when the room
+is opened, by the request below.
+
 The request for packs under their older names (D511) goes to the
 account's homeserver, on the account's own client, and names the room,
 its spaces and the rooms the account enabled a pack of. The homeserver
@@ -3313,12 +3372,13 @@ in encrypted rooms and in others.
    own that reaches no network, opens no file, starts no program and
    holds no key or token. It gets bytes and gives back pixels and sound,
    and kyubi checks the sizes it names before it uses them. It is
-   sandboxed on Windows, Linux and macOS. The pictures of one profile
-   share a process, and each video gets a fresh one, because a process
-   that is broken into sees whatever else it decodes. Decoding runs on
-   the CPU, which keeps the graphics driver out of the sandbox. Where
-   that process cannot be started or locked down, the file is shown as a
-   file and not decoded.
+   sandboxed on Windows, Linux and macOS. Every file gets a new process,
+   which ends with its answer, because a process that is broken into
+   sees whatever else it decodes
+   ([D850](architecture.md#decision-records)). Decoding runs on the CPU,
+   which keeps the graphics driver out of the sandbox. Where that
+   process cannot be started or locked down, the file is shown as a file
+   and not decoded.
 3. **No decrypted or decoded byte reaches the disk unencrypted**, unless
    the user saves the file or opens it in another program. This covers
    temporary files, caches, a decoder's own scratch files, logs and
@@ -3343,8 +3403,7 @@ isolation, and memory that the system writes to its page file. The
 second is a matter for
 [on-device data security](plans/on-device-data-security.md).
 
-**Today** (read in the source on 2026-12-23, at `f95a3d63`; what D637
-changed is named):
+**Today** (read in the source on 2026-12-25):
 
 - Rule 3 holds for pictures, avatars and files as far as was read and
   tested. They are kept in matrix-sdk's media store, which opens with
@@ -3359,11 +3418,22 @@ changed is named):
   store, and a store made without the account's key.
 - Rule 4 holds for whole files: a file that does not have its hash is
   not shown, kept, saved or sent on. Nothing streams yet.
-- Rule 2 does not hold. JPEG, PNG, GIF and WebP are decoded in kyubi's
-  main process, by the `image` crate's decoders under limits of size and
-  memory (`kyubi-media`, `decode.rs`). Until the locked-down process
-  exists they stay there, and no other format and no other decoder of
-  received media is added outside it.
+- Rule 2 holds for pictures: avatars, previews, the viewer, stickers and
+  thumbnails, as JPEG, PNG, GIF or WebP. Where `kyubi-decoder` is
+  missing or cannot be confined, no received picture is shown.
+  `clippy.toml` refuses the decoders everywhere else. The confinement
+  was tested on Linux and Windows; the test for macOS has not run.
+- One reader is outside it: what a received file gives away
+  ([D580](architecture.md#decision-records)) is read from its metadata
+  in the main process, and only the kinds of what was found are shown
+  for other people's files ([TODO.md](../TODO.md)).
+- The font files that a theme brings are no received media, but as
+  hostile (D1005, D1006). They are used only after the user said yes to
+  those very files, the locked-down process cleans them, and Kyubi looks
+  at the result again before the system reads it. The system's own font
+  reader then runs in Kyubi's process: that is what the question is
+  about.
+- No video and no sound is played.
 - `kyubi-media`'s `ffmpeg.rs` passes a file the user *sends* through a
   pipe and writes no file ([D637](architecture.md#decision-records)).
   Nothing in the app runs it, and received media never goes through it.
@@ -3373,7 +3443,7 @@ the core and is proved (D15); the rest is tested on every system.
 
 | Rule | Proved in the core | Tested |
 |---|---|---|
-| 2 | a decode is allowed only under a permit, and the permit is given only while the process is up and reports that it is locked down | on Windows, Linux and macOS, the process itself tries to open a file, to connect and to start a program, and fails at each; the decoders are fuzzed |
+| 2 | a decode is allowed only under a permit, which is spent on one file, and the permit is given only while the process is up and reports that it is locked down | on Windows, Linux and macOS, the process itself tries to open a file, to connect and to start a program, and fails at each; the decoders are fuzzed, and so is what kyubi reads of the process's answers; `clippy.toml` refuses the decoders elsewhere |
 | 3 | bytes of received media go to a place on disk only under a permit, given for an encrypted store or for a file the user chose | a picture with known bytes, encrypted and as pixels, is received, shown and closed, and then no file under the data, cache and temporary directories holds them; `clippy.toml` lists the functions that write files, so each place that calls one is named with its reason |
 | 4 | the state of a stream: it reads "checked" only after every byte was hashed and the hash matched, a mismatch is never left, and saving, keeping, opening and forwarding need "checked" | a file altered in one byte plays, then stops with the warning, and leaves nothing behind |
 
@@ -3425,7 +3495,7 @@ D14 (**decided**): every matrix-sdk store is opened with a random
 |---|---|---|
 | Windows | `windows-native-keyring-store` 1.1.0 (Credential Manager) | Create entries with `persistence` set to `Local`. The crate's default is Enterprise, which roams the credential to the user's other machines ([crate docs](https://docs.rs/windows-native-keyring-store/1.1.0/windows_native_keyring_store/)). A credential blob may not exceed 2,560 bytes ([CREDENTIALW](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw)) |
 | macOS | `apple-native-keyring-store` 1.0.3 (Keychain) | |
-| Linux and BSD | `zbus-secret-service-keyring-store` 1.0.1 (Secret Service) | `linux-keyutils-keyring-store` does not persist across reboot and is not used for keys |
+| Linux and BSD | `zbus-secret-service-keyring-store` 1.0.1 (Secret Service), a copy that takes its connection (D990) | `linux-keyutils-keyring-store` does not persist across reboot and is not used for keys |
 
 **Entry names (decided by D23; format proposed).** Service `kyubi`. User
 `acct-<uuid>/store-key` and `acct-<uuid>/session`. Credential managers
@@ -3610,6 +3680,15 @@ is proposed:*
   values unencrypted (matrix-sdk-sqlite 0.20.0 `set_custom_value`). A
   value that does not open is read as an empty memory, and the next
   write replaces it.
+- **How often each reaction was sent** (2026-12-25,
+  [D516](architecture.md#decision-records),
+  `kyubi_matrix::account::reaction_uses`): at most 64 emoji or addresses
+  of custom ones, each with a count up to 63, is one sealed value of the
+  same kind, with the purpose label `kyubi reaction uses v1`. It has no
+  time, room or person, and is written after a reaction was sent from
+  this computer. It is deleted when `timeline.most_used_reactions` is 0
+  for the account, and goes with the store. A value that does not open
+  is read as no counts.
 - **The drafts** (2026-12-22, [D412](architecture.md#decision-records),
   `kyubi_matrix::account::drafts`): the unsent text of each room's and
   thread's composer, with the user and room IDs it mentions and the
@@ -3670,7 +3749,13 @@ is proposed:*
   either. The layout the last one opened replaced is kept in memory
   alone, with its unsent drafts, and an account that leaves closes its
   panels there too. For a profile view (D440) an entry holds the room ID
-  and the person's user ID.
+  and the person's user ID. Since 2026-12-25 (D682) an entry also holds
+  the commands on several people or rooms that had not ended: the
+  account's `acct-id`, what is done, the reason, and for each step the
+  room ID or the address that was typed, the user ID, the name on screen
+  and what came of it. A command goes from the file once it has ended,
+  is cleared or is asked about again, and with its account. Nothing of
+  it is in a log line.
 - **The room settings** (2026-12-22, D146, in
   `kyubi_matrix::storage::rooms`). `rooms.enc` holds the room and space
   IDs of the rooms the account has settings of its own for, and those
@@ -3848,13 +3933,14 @@ everything down. Only full disk encryption helps against that.
 and `kyubi-tor` call first thing in a release build. The event
 `process.hardened` says what the system granted.
 
-- **Linux.** Neither program leaves a core dump. `kyubi-tor` also calls
-  `prctl(PR_SET_DUMPABLE, 0)`: it cannot be attached to, and other
-  programs of the user cannot read its `/proc/<pid>` files
+- **Linux.** Neither program leaves a core dump. Both also call
+  `prctl(PR_SET_DUMPABLE, 0)`: they cannot be attached to, and other
+  programs of the user cannot read their `/proc/<pid>` files
   ([PR_SET_DUMPABLE(2const)](https://man7.org/linux/man-pages/man2/PR_SET_DUMPABLE.2const.html)).
-  `kyubi` does not, since the desktop portal would refuse it file
-  dialogs; there Yama's `ptrace_scope` keeps others out where the system
-  sets it.
+  The desktop portal refuses its file dialogs and the system's dark mode
+  to such a program, so a second `kyubi` process, which holds no secret,
+  opens the connection to the message bus
+  ([D990](architecture.md#decision-records)).
 - **Windows.** `WerSetFlags(WER_FAULT_REPORTING_FLAG_NOHEAP)` and
   `WerAddExcludedApplication(<exe>, FALSE)` for the program that calls
   it. The second excludes it from Windows Error Reporting for the
@@ -4323,8 +4409,9 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.media.check_own` | `downloaded`, which asks the homeserver for nothing; `fetch` downloads the account's own pictures to look at them ([D581](architecture.md#decision-records)) | room | replace | D581 |
 | `privacy.media.mark_exposed` | `false` ([D582](architecture.md#decision-records)) | room | replace | P |
 | `privacy.media.autoload_other_servers` | `true` | room | replace\* | D78 |
-| `privacy.receipts.public` | `false` (private receipts) | room | replace\* | P |
+| `privacy.receipts.send` | `private` (`none` sends no receipt, [D522](architecture.md#decision-records)) | room | replace\* | P |
 | `privacy.typing.send` | `false` | room | replace\* | P |
+| `privacy.tooltips.look_up` | `unencrypted`: what a link names is asked of the homeserver only for a link in a message that is not encrypted ([D713](architecture.md#decision-records)) | room | replace | P |
 | `privacy.presence.publish` | `false` (offline before first sync) | account | replace\* | P |
 | `privacy.profile.publish_timezone` | `false`; an opt-in, not a fixed "never" ([Q68](open-questions.md#for-the-user)) | account | replace\* | P |
 | `privacy.identity_server.url` | none; `.well-known` advertisement ignored | account | replace | P |

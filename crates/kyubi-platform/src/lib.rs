@@ -21,10 +21,12 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
+mod confined;
 #[cfg(target_os = "macos")]
 pub mod dock;
 mod harden;
 mod instance;
+mod opener;
 mod received;
 pub mod secret_mem;
 mod session;
@@ -36,8 +38,12 @@ mod wake;
 #[cfg(windows)]
 mod windows;
 
+pub use confined::{
+    Attempts, Confined, Pipes, Reach, STARTED_BY_REACH, confine_self, reach, spawn_confined,
+};
 pub use harden::{Hardened, Program, harden_process};
 pub use instance::{INSTANCE_LOCK, InstanceError, SoleInstance, hold_instance, runs_on};
+pub use opener::{Opened, open_text};
 pub use received::{InternetMark, Writes, write_received};
 pub use session::{SessionEvent, SessionSink, SessionWatch, SleepHold, watch_session};
 pub use wake::{WakeCause, WakeSink, WakeWatch, watch_wakes};
@@ -291,6 +297,100 @@ pub fn high_contrast() -> Option<bool> {
     }
 }
 
+/// What the operating system says of a window's looks (D884, D1001).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WindowLooks {
+    /// Whether the user allows see-through windows, or `None` where the
+    /// system has no such setting. Where it has one that cannot be read,
+    /// `false`.
+    pub transparency: Option<bool>,
+    /// Whether a window can show the colours of the wallpaper: Mica, from
+    /// Windows build 22621.
+    pub wallpaper: bool,
+    /// Whether a window can show what is behind it blurred: from Windows
+    /// build 17763, and on macOS.
+    pub blur: bool,
+    /// The accent colour the user chose, in red, green and blue.
+    pub accent: Option<[u8; 3]>,
+}
+
+/// What Windows draws behind a window.
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backdrop {
+    /// Nothing.
+    Nothing,
+    /// The colours of the wallpaper: Mica.
+    Wallpaper,
+    /// What is behind the window, blurred: Acrylic.
+    Blur,
+}
+
+/// Whether [`draw_behind`] does anything: from Windows build 22621.
+#[cfg(windows)]
+#[must_use]
+pub fn draws_behind() -> bool {
+    windows::draws_behind()
+}
+
+/// Has Windows draw `what` behind the window whose `HWND` is `window`, in its
+/// dark or its light form, and nothing where [`draws_behind`] says no.
+///
+/// # Errors
+///
+/// When Windows refuses, as for a window that is gone.
+#[cfg(windows)]
+pub fn draw_behind(window: isize, what: Backdrop, dark: bool) -> io::Result<()> {
+    windows::draw_behind(window, what, dark)
+}
+
+/// What the operating system says of a window's looks. Where a desktop is
+/// asked over its own protocols, which is no call of this crate's, nothing.
+#[must_use]
+pub fn window_looks() -> WindowLooks {
+    #[cfg(windows)]
+    {
+        windows::window_looks()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+        WindowLooks {
+            transparency: Some(!workspace.accessibilityDisplayShouldReduceTransparency()),
+            wallpaper: false,
+            blur: true,
+            accent: mac_accent(),
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        WindowLooks::default()
+    }
+}
+
+/// The accent colour of macOS, in sRGB.
+#[cfg(target_os = "macos")]
+fn mac_accent() -> Option<[u8; 3]> {
+    use objc2_app_kit::{NSColor, NSColorSpace};
+
+    let colour =
+        NSColor::controlAccentColor().colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())?;
+    let byte = |share: f64| {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "clamped to 0..=255 first"
+        )]
+        let byte = (share * 255.).round().clamp(0., 255.) as u8;
+        byte
+    };
+    Some([
+        byte(colour.redComponent()),
+        byte(colour.greenComponent()),
+        byte(colour.blueComponent()),
+    ])
+}
+
 /// Shows `text` in an error dialog titled `title` and returns when the
 /// user closes it: for a start refused where nobody reads stderr. Windows
 /// only; elsewhere it goes to stderr.
@@ -304,6 +404,22 @@ pub fn error_dialog(title: &str, text: &str) {
         use std::io::Write as _;
         drop(writeln!(io::stderr(), "{title}: {text}"));
     }
+}
+
+/// Held while this process starts another, by every place that does.
+///
+/// A handle or descriptor meant for one child is, for a moment, one that any
+/// child would get: Windows gives a process started with inherited handles
+/// all that are marked so, and macOS cannot make a pipe that is closed in a
+/// child from the start. One that got a decoding process's pipe would keep
+/// it open, and kyubi would wait for an answer from a process long gone
+/// (B863).
+#[must_use = "it holds only as long as it is kept"]
+pub fn starting() -> impl Drop {
+    static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    STARTING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// A child process started by [`spawn_detached`].
@@ -362,6 +478,7 @@ pub fn spawn_detached(
     env_remove: &[&str],
     stderr: Option<File>,
 ) -> io::Result<DetachedChild> {
+    let _alone = starting();
     #[cfg(windows)]
     {
         windows::spawn_detached(program, args, env_remove, stderr)

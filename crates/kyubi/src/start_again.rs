@@ -61,7 +61,7 @@ fn arguments(own: impl Iterator<Item = OsString>, again: Again) -> Vec<OsString>
 /// The program to start: this one's file, or the one that took its place in
 /// an update meanwhile. Linux marks a file that was replaced or deleted by
 /// adding to its name; with none in its place, the running one still starts.
-fn program(running: PathBuf) -> PathBuf {
+pub(crate) fn program(running: PathBuf) -> PathBuf {
     if !cfg!(target_os = "linux") || running.exists() {
         return running;
     }
@@ -85,7 +85,12 @@ pub(crate) fn start(again: Again) -> io::Result<()> {
 
 /// Starts `next` with the pipe that says when this process is gone.
 fn hand_over(mut next: Command) -> io::Result<()> {
-    let mut next = next.stdin(Stdio::piped()).spawn()?;
+    let started = {
+        // It would hold the ends of pipes made for another program (B863).
+        let _alone = kyubi_platform::starting();
+        next.stdin(Stdio::piped()).spawn()
+    };
+    let mut next = started?;
     // Held until this process is gone, and nothing is ever written to it.
     if let Some(end) = next.stdin.take() {
         let _held: &'static mut _ = Box::leak(Box::new(end));

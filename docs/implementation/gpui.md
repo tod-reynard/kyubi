@@ -603,7 +603,9 @@ is no substitute for it: at the tail of a bottom-aligned list it gives
 the item count (`gpui-pre` 0.3.14, `StateInner::logical_scroll_top`,
 read 2026-12-07). The thresholds (within 10 items,
 `paginate_backwards(20)`, one request in flight) are in
-[Applying VectorDiffs](../ui-and-keyboard.md#applying-vectordiffs).
+[Applying VectorDiffs](../ui-and-keyboard.md#applying-vectordiffs). A
+thread panel's list keeps the same record and steps a watch of its
+thread the same way (`workspace/thread_paging.rs`, since 2026-12-25).
 
 Do not use gpui-component's `MessageScroller` for the timeline: it fixes
 `ListAlignment::Top`, and kyubi needs direct control of
@@ -786,7 +788,13 @@ tooltip with its key alone. The bundled faces are
 window. A row's parts that depend on its width, such as its buttons, ask
 a `container_query`.
 
-Kyubi's theme tokens are mapped onto gpui-component's `Theme` at load
+Themes are read by `kyubi_settings::theme` (files, schema, colours) and
+`kyubi_ui::theme::library` (bundled and user themes, `extends`, faults).
+A view takes its colours from `Tokens` and never writes one itself. A
+mark that says something about encryption or verification is drawn by
+`theme::mark_icon`, or takes its ink from `theme::mark_over` with every
+surface it can lie on (D885). The tokens are mapped onto
+gpui-component's `Theme` at load
 ([Theme files and tokens](../ui-and-keyboard.md#theme-files-and-tokens)).
 gpui-component's `ThemeRegistry` is not exposed to users, because it
 reads only JSON and kyubi's theme files are JSONC, YAML or TOML through

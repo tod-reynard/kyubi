@@ -34,7 +34,7 @@ use super::{Workspace, id_draw};
 use crate::a11y::{self, Pressable as _};
 use crate::assets::{Icon, MONO};
 use crate::scroll::scrolled;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// How wide the lines get, in design pixels: a value is found beside its
 /// label, however wide the panel is.
@@ -173,7 +173,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .px(scaled(6.))
-            .pb(scaled(16.))
+            .pb(spaced(16.))
             .children(children);
         let foot = self.render_manage_foot(p, &base, state, cx);
         column
@@ -211,12 +211,12 @@ impl Workspace {
         div()
             .flex_none()
             .px(scaled(12.))
-            .py(scaled(8.))
+            .py(spaced(8.))
             .flex()
             .flex_row()
             .items_start()
             .gap(scaled(8.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .child(
                 div()
@@ -316,8 +316,8 @@ impl Workspace {
         div()
             .max_w(scaled(WIDTH))
             .px(scaled(8.))
-            .pt(scaled(10.))
-            .pb(scaled(2.))
+            .pt(spaced(10.))
+            .pb(spaced(2.))
             .text_size(scaled(11.5))
             .text_color(self.tokens.text_muted)
             .child(text)
@@ -328,7 +328,7 @@ impl Workspace {
         div()
             .max_w(scaled(WIDTH))
             .px(scaled(8.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .text_size(scaled(12.))
             .text_color(self.tokens.text_muted)
             .child(text)
@@ -365,8 +365,8 @@ impl Workspace {
         div()
             .max_w(scaled(WIDTH))
             .px(scaled(8.))
-            .pt(scaled(16.))
-            .pb(scaled(4.))
+            .pt(spaced(16.))
+            .pb(spaced(4.))
             .flex()
             .flex_col()
             .gap(scaled(3.))
@@ -495,7 +495,7 @@ impl Workspace {
             .selectable(id, Some(p), select)
             .max_w(scaled(WIDTH))
             .px(scaled(8.))
-            .py(scaled(if tall { 6. } else { 4. }))
+            .py(spaced(if tall { 6. } else { 4. }))
             .rounded(RADIUS_CONTROL)
             .when(selected, |d| d.bg(t.hover))
             .flex()
@@ -790,12 +790,12 @@ impl Workspace {
             .child(a11y::field_target(id.to_owned(), focus))
             .min_h(scaled(30.))
             .px(scaled(8.))
-            .py(scaled(4.))
+            .py(spaced(4.))
             .flex()
             .flex_col()
             .justify_center()
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .bg(t.background)
     }
@@ -835,7 +835,7 @@ impl Workspace {
                 // A long one wraps in a narrow panel.
                 .max_w_full()
                 .px(scaled(8.))
-                .py(scaled(3.))
+                .py(spaced(3.))
                 .rounded(RADIUS_CONTROL)
                 .text_color(if chosen { t.text } else { t.text_muted })
                 .when(chosen && !stacked, |d| d.bg(t.selection))
@@ -848,7 +848,7 @@ impl Workspace {
                             .items_center()
                             .justify_center()
                             .rounded_full()
-                            .border_1()
+                            .border(OUTLINE)
                             .border_color(if chosen { t.accent } else { t.border })
                             .when(chosen, |d| {
                                 d.child(div().size(scaled(7.)).rounded_full().bg(t.accent))
@@ -922,7 +922,7 @@ impl Workspace {
             )
             .cursor_pointer()
             .px(scaled(8.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .rounded(RADIUS_CONTROL)
             .text_color(t.text_muted)
             .hover(|d| d.bg(t.hover))
@@ -982,11 +982,16 @@ impl Workspace {
                 ])),
                 Stage::Saving => {
                     let done = saving.changes.iter().filter(|(_, a)| a.is_some()).count();
-                    bar.child(said(format!(
-                        "Saving {done} of {}\u{2026}",
-                        saving.changes.len()
-                    )))
-                    .child(answers(vec![cancel("Stop")]))
+                    let mut text = format!("Saving {done} of {}\u{2026}", saving.changes.len());
+                    let mut then = Vec::new();
+                    if let Some(task) = self.manage.task(p) {
+                        then.extend(self.pause_answer(task));
+                        if let Some(note) = self.task_note(task) {
+                            text = format!("{text} {note}");
+                        }
+                    }
+                    then.push(cancel("Stop"));
+                    bar.child(said(text)).child(answers(then))
                 }
             }),
         };
@@ -1004,8 +1009,8 @@ impl Workspace {
             div()
                 .flex_none()
                 .px(scaled(14.))
-                .py(scaled(10.))
-                .border_t_1()
+                .py(spaced(10.))
+                .border_t(OUTLINE)
                 .border_color(t.divider)
                 .bg(t.overlay)
                 .flex()

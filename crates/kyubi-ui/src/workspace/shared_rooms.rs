@@ -50,7 +50,7 @@ use super::switcher::{Destination, How};
 use super::timeline_list::Ask;
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// The side of an account's badge, in design pixels.
 const BADGE: f32 = 18.;
@@ -58,6 +58,9 @@ const BADGE: f32 = 18.;
 pub(super) const BADGES: usize = 5;
 /// What a room is called that has no name.
 const UNNAMED_ROOM: &str = "A room without a name";
+/// What is said where only the view's own account was asked.
+const STRANGER: &str = "This account knew of no room it shares with them when you opened this, so \
+                        your other accounts were not asked. Refresh asks them too";
 
 /// A room or a space the person shares with accounts of the profile.
 pub(super) struct Shared {
@@ -120,6 +123,8 @@ pub(super) struct SharedWith {
     pub spaces: Vec<Shared>,
     /// The account the devices' names came through.
     names: Option<usize>,
+    /// Which accounts are in which rooms, as the core is told of it.
+    pub entries: Vec<In>,
 }
 
 /// One act of the user, for which other accounts take turns.
@@ -152,6 +157,10 @@ struct Acts {
     /// Whether the user asked for the devices and the panel's account has not
     /// been answered.
     awaits_keys: bool,
+    /// Whether the user opened the view of somebody the panel's account has
+    /// not met, so that the others were not asked (PV-39). It stands until
+    /// the user refreshes, whatever room the account learns of meanwhile.
+    unmet: bool,
 }
 
 /// What the person views take from other accounts.
@@ -200,9 +209,16 @@ impl ThroughUi {
         number
     }
 
-    fn seen(&self, account: usize, who: &PersonRef) -> Option<&Seen> {
+    /// What `account` knows of a person, once it said.
+    pub(super) fn seen(&self, account: usize, who: &PersonRef) -> Option<&Seen> {
         self.looks.get(&(account, who.clone()))?.as_deref()
     }
+}
+
+/// Whether the view's own account has met the person: it is them, or it knows
+/// of a room they share.
+fn met(details: &PersonDetails) -> bool {
+    details.own || details.rooms.iter().any(|room| room.person)
 }
 
 /// Whether a device the account lists has no name there.
@@ -212,7 +228,7 @@ fn unnamed(details: &PersonDetails) -> bool {
 
 impl Workspace {
     /// The accounts of the profile, as the core is told of them.
-    fn locals(&self, who: &PersonRef) -> Vec<Local> {
+    pub(super) fn locals(&self, who: &PersonRef) -> Vec<Local> {
         self.accounts
             .iter()
             .enumerate()
@@ -339,6 +355,24 @@ impl Workspace {
         awaited && asked == Some(Asked::Answered)
     }
 
+    /// Whether the user opened `whom`'s view before their own account had met
+    /// them (PV-39).
+    fn opened_unmet(&self, whom: Whom) -> bool {
+        self.through.acts.get(&whom).is_some_and(|acts| acts.unmet)
+    }
+
+    /// What the view of `whom` says of the rooms shared with them: that the
+    /// other accounts were not asked, or [`Self::shared_note`]. How asking
+    /// through the view's own account went comes first.
+    pub(super) fn rooms_note(&self, whom: Whom, details: &PersonDetails) -> Option<String> {
+        let asking = matches!(details.mutual_asked, Asked::Running | Asked::Failed);
+        let others = !self.looked_through(whom, details).rooms.is_empty();
+        if !asking && others && self.opened_unmet(whom) {
+            return Some(STRANGER.to_owned());
+        }
+        self.shared_note(whom, details)
+    }
+
     /// Puts together again what the accounts share with every followed person.
     fn share_all(&mut self) {
         let people: Vec<Whom> = self.person.people.keys().copied().collect();
@@ -364,7 +398,7 @@ impl Workspace {
         // Names that came stay when their account goes offline.
         let gives = |account: &usize| {
             let seen = self.through.seen(*account, &details.who);
-            seen.is_some_and(|seen| !seen.names.is_empty())
+            seen.is_some_and(|seen| !seen.names.called.is_empty())
                 && locals.get(*account).is_some_and(|local| !local.gone)
         };
         let before = self.through.shared.get(&whom).and_then(|with| with.names);
@@ -411,6 +445,7 @@ impl Workspace {
         for list in [&mut with.rooms, &mut with.spaces] {
             list.sort_by_cached_key(|shared| (shared.name().to_lowercase(), shared.number));
         }
+        with.entries = entries;
         self.through.shared.insert(whom, with);
         self.data_revision += 1;
     }
@@ -423,7 +458,8 @@ impl Workspace {
 
     /// The user opened `whom`'s view or refreshed it, or the devices they asked
     /// for have come (`Cause::KeysAsked`): each account looked through now
-    /// takes one turn, or for the devices the one the names come through.
+    /// takes one turn, or for the devices the one the names come through, where
+    /// the core has them ask (`others_asked`).
     pub(super) fn others_take_turns(
         &mut self,
         whom: Whom,
@@ -433,6 +469,15 @@ impl Workspace {
         let Some(Followed::Read(details)) = self.person.people.get(&whom) else {
             return;
         };
+        // Whoever wrote the link can bring the person into a room of the
+        // reader's after the click, so what the view opened with stands.
+        let late = cause == Cause::KeysAsked && self.opened_unmet(whom);
+        if !person::others_asked(cause, met(details) && !late) {
+            if cause == Cause::Opened {
+                self.through.acts.entry(whom).or_default().unmet = true;
+            }
+            return;
+        }
         let through = self.looked_through(whom, details);
         let mut turns = match cause {
             Cause::Opened | Cause::Refreshed => through.rooms,
@@ -464,6 +509,7 @@ impl Workspace {
                 asked: Some(act),
                 keys: None,
                 awaits_keys: acts.awaits_keys,
+                unmet: false,
             };
         }
         self.ask_in_turn(asks, cx);
@@ -611,6 +657,7 @@ impl Workspace {
         let account = self.shared_with(whom)?.names?;
         let seen = self.through.seen(account, &details.who)?;
         seen.names
+            .called
             .get(&device.id)
             .map(|name| (one_line(name), true))
     }
@@ -739,7 +786,7 @@ impl Workspace {
             .pressable(id.clone(), crate::a11y::click_handler(Some(p), open(None)))
             .cursor_pointer()
             .px(scaled(6.))
-            .py(scaled(5.))
+            .py(spaced(5.))
             .flex()
             .flex_row()
             .items_center()
@@ -846,8 +893,8 @@ impl Workspace {
                         )
                         .cursor_pointer()
                         .p(scaled(1.))
-                        .rounded(scaled(6.))
-                        .border_1()
+                        .rounded(crate::theme::shape::Corner::Small(6.))
+                        .border(OUTLINE)
                         .border_color(if account == as_account {
                             t.border
                         } else {

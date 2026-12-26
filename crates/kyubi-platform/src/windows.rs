@@ -30,7 +30,9 @@ use windows::Win32::Security::{
     SECURITY_MAX_SID_SIZE, TOKEN_QUERY, TOKEN_USER, TokenUser, WELL_KNOWN_SID_TYPE,
     WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
 };
-use windows::Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW};
+use windows::Win32::Storage::FileSystem::{
+    GetVolumeInformationByHandleW, GetVolumeInformationW, GetVolumePathNameW,
+};
 use windows::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE,
 };
@@ -53,17 +55,24 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::System::WindowsProgramming::GetUserNameW;
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+use windows::Win32::UI::Shell::{
+    ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR, ASSOCSTR_APPID, ASSOCSTR_EXECUTABLE, AssocQueryStringW,
+    ShellExecuteW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW, SPI_GETHIGHCONTRAST,
+    MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW, SPI_GETHIGHCONTRAST, SW_SHOWNORMAL,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
-use windows::core::{PCWSTR, PWSTR};
+use windows::core::{PCWSTR, PWSTR, w};
 
-use crate::{AceFact, AceKind, AclFacts, FolderFacts, Owner, Rights, Trustee};
+use crate::{AceFact, AceKind, AclFacts, FolderFacts, Opened, Owner, Rights, Trustee};
 
 /// `ACCESS_ALLOWED_ACE_TYPE` and `ACCESS_DENIED_ACE_TYPE` (winnt.h).
 const ACCESS_ALLOWED: u8 = 0;
 const ACCESS_DENIED: u8 = 1;
+
+/// The volume flag of a file system with named streams (winnt.h).
+const FILE_NAMED_STREAMS: u32 = 0x0004_0000;
 
 fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
@@ -73,7 +82,7 @@ fn wide(s: &OsStr) -> Vec<u16> {
 /// its number is wrapped in (`HRESULT_FROM_WIN32`, `0x8007` and the number),
 /// which the standard library takes for a number of its own and knows no kind
 /// for: a missing file would not be [`io::ErrorKind::NotFound`].
-fn win_err(e: &windows::core::Error) -> io::Error {
+pub(crate) fn win_err(e: &windows::core::Error) -> io::Error {
     let code = e.code().0;
     let number = code & 0xFFFF;
     io::Error::from_raw_os_error(if code.cast_unsigned() >> 16 == 0x8007 {
@@ -81,6 +90,28 @@ fn win_err(e: &windows::core::Error) -> io::Error {
     } else {
         code
     })
+}
+
+// --- Files -------------------------------------------------------------------
+
+/// Whether the file system an open file is on keeps named streams.
+#[expect(unsafe_code, reason = "Win32 volume query (D304)")]
+pub(crate) fn holds_streams(file: &File) -> io::Result<bool> {
+    let mut flags = 0;
+    // SAFETY: the handle is `file`'s, open for the call, and `flags` is a
+    // writable `u32`; nothing else is asked for.
+    unsafe {
+        GetVolumeInformationByHandleW(
+            HANDLE(file.as_raw_handle()),
+            None,
+            None,
+            None,
+            Some(&raw mut flags),
+            None,
+        )
+    }
+    .map_err(|e| win_err(&e))?;
+    Ok(flags & FILE_NAMED_STREAMS != 0)
 }
 
 // --- Console and dialog ------------------------------------------------------
@@ -136,22 +167,104 @@ pub(crate) fn high_contrast() -> Option<bool> {
     Some(answer.dwFlags.contains(HCF_HIGHCONTRASTON))
 }
 
+/// The transparency setting, the effects this build can draw and the accent
+/// colour. A setting that cannot be read counts as off.
+pub(crate) fn window_looks() -> crate::WindowLooks {
+    use windows::UI::ViewManagement::{UIColorType, UISettings};
+
+    let build = build_number().unwrap_or(0);
+    let settings = UISettings::new();
+    let settings = settings.as_ref().ok();
+    let transparency = settings.and_then(|s| s.AdvancedEffectsEnabled().ok());
+    let accent = settings.and_then(|s| s.GetColorValue(UIColorType::Accent).ok());
+    crate::WindowLooks {
+        transparency: Some(transparency.unwrap_or(false)),
+        wallpaper: build >= 22621,
+        blur: build >= 17763,
+        accent: accent.map(|c| [c.R, c.G, c.B]),
+    }
+}
+
+/// Whether this build of Windows has `DWMWA_SYSTEMBACKDROP_TYPE`.
+pub(crate) fn draws_behind() -> bool {
+    build_number().is_some_and(|build| build >= 22621)
+}
+
+/// More pixels than a window is high.
+const TALL: i32 = 20_000;
+
+/// Sets what the window manager draws behind a window, and extends the
+/// window's frame under all of it: Windows draws a backdrop only where the
+/// frame is, and GPUI 0.3.0 doesn't extend it (B915). It is extended from
+/// below, since a frame that reaches in from above, or from every side at
+/// once, has Windows' own buttons on it (B916).
+#[expect(unsafe_code, reason = "Win32 window backdrop (D35, D1001)")]
+pub(crate) fn draw_behind(window: isize, what: crate::Backdrop, dark: bool) -> io::Result<()> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+        DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE, DwmExtendFrameIntoClientArea,
+        DwmSetWindowAttribute,
+    };
+    use windows::Win32::UI::Controls::MARGINS;
+
+    if !draws_behind() {
+        return Ok(());
+    }
+    let window = HWND(std::ptr::without_provenance_mut(window.cast_unsigned()));
+    let (kind, height) = match what {
+        crate::Backdrop::Nothing => (DWMSBT_NONE, 0),
+        crate::Backdrop::Wallpaper => (DWMSBT_MAINWINDOW, TALL),
+        crate::Backdrop::Blur => (DWMSBT_TRANSIENTWINDOW, TALL),
+    };
+    let margins = MARGINS {
+        cyBottomHeight: height,
+        ..Default::default()
+    };
+    let set = |name: DWMWINDOWATTRIBUTE, value: i32| {
+        // SAFETY: both attributes used here are four bytes wide, read during
+        // the call from `value`. The call checks the handle.
+        unsafe { DwmSetWindowAttribute(window, name, (&raw const value).cast(), 4) }
+    };
+    set(DWMWA_USE_IMMERSIVE_DARK_MODE, i32::from(dark))?;
+    set(DWMWA_SYSTEMBACKDROP_TYPE, kind.0)?;
+    // SAFETY: `margins` is read during the call, which checks the handle.
+    unsafe { DwmExtendFrameIntoClientArea(window, &raw const margins) }?;
+    Ok(())
+}
+
+/// The build of Windows, such as 22621.
+#[expect(unsafe_code, reason = "the system's version (D35, D1001)")]
+fn build_number() -> Option<u32> {
+    use windows::Wdk::System::SystemServices::RtlGetVersion;
+    use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
+
+    let mut version = OSVERSIONINFOW {
+        dwOSVersionInfoSize: u32::try_from(size_of::<OSVERSIONINFOW>()).ok()?,
+        ..Default::default()
+    };
+    // SAFETY: `version` has its size set and is filled before the call
+    // returns.
+    unsafe { RtlGetVersion(&raw mut version) }.ok().ok()?;
+    Some(version.dwBuildNumber)
+}
+
 // --- SIDs --------------------------------------------------------------------
 
 /// A SID in an owned, suitably aligned buffer.
-struct OwnedSid {
+pub(crate) struct OwnedSid {
     // u64 storage keeps the SID's u32 sub-authorities aligned.
     buf: Vec<u64>,
 }
 
 impl OwnedSid {
-    fn psid(&self) -> PSID {
+    pub(crate) fn psid(&self) -> PSID {
         PSID(self.buf.as_ptr().cast_mut().cast())
     }
 }
 
 #[expect(unsafe_code, reason = "Win32 SID construction (D35)")]
-fn well_known_sid(kind: WELL_KNOWN_SID_TYPE) -> io::Result<OwnedSid> {
+pub(crate) fn well_known_sid(kind: WELL_KNOWN_SID_TYPE) -> io::Result<OwnedSid> {
     let mut buf = vec![0u64; (SECURITY_MAX_SID_SIZE as usize).div_ceil(8)];
     let mut size = SECURITY_MAX_SID_SIZE;
     // SAFETY: `buf` holds SECURITY_MAX_SID_SIZE writable bytes, the size the
@@ -170,7 +283,7 @@ fn well_known_sid(kind: WELL_KNOWN_SID_TYPE) -> io::Result<OwnedSid> {
 
 /// The SID of the user this process runs as, from its token.
 #[expect(unsafe_code, reason = "Win32 token query (D35)")]
-fn current_user_sid() -> io::Result<OwnedSid> {
+pub(crate) fn current_user_sid() -> io::Result<OwnedSid> {
     let mut token = HANDLE::default();
     // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no closing.
     let process = unsafe { GetCurrentProcess() };
@@ -511,16 +624,22 @@ pub(crate) fn read_process_acl() -> io::Result<AclFacts> {
 }
 
 /// Keeps this process's memory out of Windows Error Reporting: no report is
-/// made for this program under this user, and one made all the same (an
+/// made for this program under this user, nor for `others`, which cannot ask
+/// for themselves, and one of this program's made all the same (an
 /// administrator's setting) leaves the heap out.
 #[expect(unsafe_code, reason = "Windows Error Reporting (D632)")]
-pub(crate) fn no_crash_reports() -> io::Result<()> {
+pub(crate) fn no_crash_reports(others: &[&str]) -> io::Result<()> {
     // SAFETY: the call takes no pointer.
     unsafe { WerSetFlags(WER_FAULT_REPORTING_FLAG_NOHEAP) }.map_err(|e| win_err(&e))?;
     let program = std::env::current_exe()?;
-    let name = wide(program.file_name().ok_or(io::ErrorKind::NotFound)?);
-    // SAFETY: `name` is NUL-terminated and outlives the call.
-    unsafe { WerAddExcludedApplication(PCWSTR(name.as_ptr()), false) }.map_err(|e| win_err(&e))
+    let own = program.file_name().ok_or(io::ErrorKind::NotFound)?;
+    for name in others.iter().map(OsStr::new).chain([own]) {
+        let name = wide(name);
+        // SAFETY: `name` is NUL-terminated and outlives the call.
+        unsafe { WerAddExcludedApplication(PCWSTR(name.as_ptr()), false) }
+            .map_err(|e| win_err(&e))?;
+    }
+    Ok(())
 }
 
 /// Has Windows refuse to load a library from another machine, or one that a
@@ -714,7 +833,7 @@ pub(crate) fn user_name() -> io::Result<String> {
 
 /// An owned process or thread handle, closed on drop.
 #[derive(Debug)]
-struct Handle(HANDLE);
+pub(crate) struct Handle(pub(crate) HANDLE);
 
 impl Drop for Handle {
     #[expect(unsafe_code, reason = "Win32 handle close (D35)")]
@@ -767,28 +886,29 @@ fn make_inheritable(file: &File) -> io::Result<HANDLE> {
 }
 
 /// A process thread attribute list with one slot, freed on drop.
-struct AttributeList {
+pub(crate) struct AttributeList {
     // usize storage keeps the opaque list pointer-aligned.
     buf: Vec<usize>,
 }
 
 impl AttributeList {
-    fn ptr(&mut self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
+    pub(crate) fn ptr(&mut self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
         LPPROC_THREAD_ATTRIBUTE_LIST(self.buf.as_mut_ptr().cast())
     }
 
     #[expect(unsafe_code, reason = "Win32 attribute list (D35)")]
-    fn with_one_attribute() -> io::Result<Self> {
+    pub(crate) fn with_attributes(count: u32) -> io::Result<Self> {
         let mut size = 0usize;
         // SAFETY: a null list asks only for the size, written to `size`; the
         // call fails with ERROR_INSUFFICIENT_BUFFER by design.
-        let _sizing = unsafe { InitializeProcThreadAttributeList(None, 1, None, &raw mut size) };
+        let _sizing =
+            unsafe { InitializeProcThreadAttributeList(None, count, None, &raw mut size) };
         let mut list = Self {
             buf: vec![0usize; size.div_ceil(size_of::<usize>())],
         };
         let ptr = list.ptr();
         // SAFETY: `buf` holds at least `size` writable, aligned bytes.
-        unsafe { InitializeProcThreadAttributeList(Some(ptr), 1, None, &raw mut size) }
+        unsafe { InitializeProcThreadAttributeList(Some(ptr), count, None, &raw mut size) }
             .map_err(|e| win_err(&e))?;
         Ok(list)
     }
@@ -805,7 +925,7 @@ impl Drop for AttributeList {
 
 /// Quotes one argument for `CommandLineToArgvW` and the MSVC runtime: the
 /// rules in "Parsing C++ command-line arguments".
-fn push_arg(line: &mut Vec<u16>, arg: &OsStr) {
+pub(crate) fn push_arg(line: &mut Vec<u16>, arg: &OsStr) {
     let units: Vec<u16> = arg.encode_wide().collect();
     let quote = units.is_empty()
         || units
@@ -890,7 +1010,7 @@ pub(crate) fn spawn_detached(
         make_inheritable(&stderr)?,
     ];
 
-    let mut list = AttributeList::with_one_attribute()?;
+    let mut list = AttributeList::with_attributes(1)?;
     let list_ptr = list.ptr();
     // SAFETY: `list` is initialized with one slot; `handles` lives until
     // after CreateProcessW below, as the attribute requires.
@@ -956,6 +1076,87 @@ pub(crate) fn spawn_detached(
         process: Handle(process.hProcess),
         pid: process.dwProcessId,
     })
+}
+
+/// What the system knows of the program that opens files of an extension
+/// (`.toml`), as `what` asks: `None` when no program is registered for it.
+/// `ASSOCF_INIT_IGNOREUNKNOWN` keeps the "How do you want to open this
+/// file?" dialog from counting as one.
+#[expect(unsafe_code, reason = "the shell's file associations (D35)")]
+fn association(extension: &OsStr, what: ASSOCSTR) -> Option<OsString> {
+    use std::os::windows::ffi::OsStringExt as _;
+    let extension = wide(extension);
+    let mut text = vec![0_u16; 1024];
+    let mut length = u32::try_from(text.len()).ok()?;
+    // SAFETY: `extension` ends in NUL, `text` is writable for the `length`
+    // units given, and both outlive the call.
+    let answer = unsafe {
+        AssocQueryStringW(
+            ASSOCF_INIT_IGNOREUNKNOWN,
+            what,
+            PCWSTR(extension.as_ptr()),
+            w!("open"),
+            Some(PWSTR(text.as_mut_ptr())),
+            &raw mut length,
+        )
+    };
+    answer.ok().ok()?;
+    let end = text.iter().position(|&unit| unit == 0)?;
+    let text = OsString::from_wide(text.get(..end)?);
+    (!text.is_empty()).then_some(text)
+}
+
+/// Opens `path` in the program registered for its extension.
+#[expect(unsafe_code, reason = "the shell starts the program (D35)")]
+fn open_in_registered(path: &Path) -> bool {
+    let Some(extension) = path.extension() else {
+        return false;
+    };
+    let mut dotted = OsString::from(".");
+    dotted.push(extension);
+    // A desktop program has a path, and one from the store an app ID.
+    let program = association(&dotted, ASSOCSTR_EXECUTABLE)
+        .filter(|program| {
+            let name = Path::new(program).file_name().unwrap_or_default();
+            !name.eq_ignore_ascii_case("OpenWith.exe")
+        })
+        .or_else(|| association(&dotted, ASSOCSTR_APPID));
+    if program.is_none() {
+        return false;
+    }
+    let file = wide(path.as_os_str());
+    // SAFETY: both strings end in NUL and outlive the call, and no window
+    // is named as the owner of a dialog.
+    let answer = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(file.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // "If the function succeeds, it returns a value greater than 32."
+    answer.0.addr() > 32
+}
+
+pub(crate) fn open_text(path: &Path) -> io::Result<Opened> {
+    use std::process::Command;
+    if open_in_registered(path) {
+        return Ok(Opened::Editor);
+    }
+    let system = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let system = Path::new(&system);
+    let notepad = system.join("System32").join("notepad.exe");
+    if Command::new(notepad).arg(path).spawn().is_ok() {
+        return Ok(Opened::Editor);
+    }
+    let folder = path.parent().unwrap_or(path);
+    Command::new(system.join("explorer.exe"))
+        .arg(folder)
+        .spawn()
+        .map(|_explorer| Opened::Folder)
 }
 
 /// Converts a wide NUL-terminated buffer, for tests of the quoting.

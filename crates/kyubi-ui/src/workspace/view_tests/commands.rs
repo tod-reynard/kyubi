@@ -24,7 +24,8 @@ use kyubi_matrix::account::membership::{
     ChangeMembership, MembershipAsk, MembershipChange, MembershipError, MembershipOutcome,
 };
 use kyubi_matrix::account::mentions::{DraftText, MentionTo, SentAs};
-use kyubi_matrix::account::moderation::{Answer, Batch, ModerationCommand, Rights};
+use kyubi_matrix::account::moderation::{Answer, Batch, Failure, ModerationCommand, Rights};
+use kyubi_matrix::account::own_member::{OwnChange, OwnChanged, OwnError};
 use kyubi_matrix::account::room_admin::{EditAnswer, RoomEdit};
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::reason::Reason;
@@ -36,7 +37,12 @@ use super::{draft, workspace};
 use crate::accounts::composer;
 use crate::snapshot::ModelSnap;
 use crate::workspace::ActingSnap;
-use crate::workspace::room_commands_actions as rooms;
+use crate::workspace::{room_commands_actions as rooms, tasks_actions};
+
+mod deleting;
+mod own_member;
+mod silly;
+mod whois;
 
 /// What the fake account was asked, and what it answers next.
 #[derive(Default)]
@@ -60,6 +66,13 @@ struct Asked {
     changed: Vec<(RoomKey, RoomEdit, bool)>,
     /// The reasons the links and the leaves came with.
     why: Vec<String>,
+    /// The searches for messages and the deletions, which a test answers.
+    searches: Vec<deleting::Searching>,
+    deletions: Vec<deleting::Deletion>,
+    /// The changes of the account's own name and picture, and what the next
+    /// is answered.
+    own: Vec<(RoomKey, OwnChange)>,
+    own_refused: bool,
     /// What waits for its answer; `None` where everything is answered at
     /// once.
     late: Option<Vec<Command>>,
@@ -129,7 +142,7 @@ fn judged(batch: &Batch, at: usize) -> Answer {
         membership: Some(Membership::Joined),
         lasting: None,
     };
-    if asks && (!batch.yes || batch.pattern) && pair.agreed != Some(question) {
+    if asks && !batch.yes && pair.agreed != Some(question) {
         Answer::Asks(question)
     } else {
         Answer::Ready
@@ -186,6 +199,33 @@ impl Asked {
                     let _answered = answers.send((at, answer));
                     self.changed.push((change.room, change.edit, !dry));
                 }
+            }
+            ModerationCommand::Own {
+                room, change, done, ..
+            } => {
+                self.own.push((room, change));
+                let came = if self.own_refused {
+                    Err(OwnError::NotJoined)
+                } else {
+                    Ok(OwnChanged::Done)
+                };
+                let _answered = done.send(came);
+            }
+            ModerationCommand::FindMessages { search, stop, told } => {
+                self.searches
+                    .push(deleting::Searching { search, stop, told });
+            }
+            ModerationCommand::DeleteMessages {
+                batch,
+                stop,
+                answers,
+            } => {
+                let deletion = deleting::Deletion {
+                    batch,
+                    stop,
+                    answers,
+                };
+                self.deletions.push(deletion);
             }
             _ => {}
         }
@@ -269,12 +309,24 @@ impl Asked {
                 let answer = asked.opens.pop_front().expect("an answer to a link");
                 let _answered = done.send(answer);
             }
+            Command::Links(LinkCommand::Join {
+                href, reason, done, ..
+            }) => {
+                asked.why.extend(reason.map(|why| why.text().to_owned()));
+                asked.links.push((href, true));
+                let answer = asked.opens.pop_front().expect("an answer to a link");
+                let _answered = done.send(match answer {
+                    Ok(_) => Ok(()),
+                    Err(_) => Err(Failure::Refused),
+                });
+            }
             Command::ChangeMembership(ChangeMembership {
                 room,
                 ask: MembershipAsk::Leave,
                 confirmed,
                 reason,
                 done,
+                ..
             }) => {
                 assert!(confirmed || reason.is_none(), "no reason before the answer");
                 asked.why.extend(reason.map(|why| why.text().to_owned()));
@@ -515,10 +567,6 @@ fn a_message_command_sends_its_message(cx: &mut TestAppContext) {
     };
     assert_eq!(w.asked().sent, [waves]);
     assert_eq!(w.text(), "");
-    w.typed("/shrug");
-    w.keys("enter");
-    assert_eq!(w.asked().sent[1].text, "¯\\_(ツ)_/¯");
-    assert_eq!(w.text(), "");
 }
 
 /// What is wrong is never sent: a name nobody has, a slash behind a space, a
@@ -528,8 +576,8 @@ fn a_mistake_sends_nothing_and_keeps_the_draft(cx: &mut TestAppContext) {
     let mut w = Window::new(cx);
     for (typed, said) in [
         (
-            "/shurg oh well",
-            "Refused: there is no command /shurg. Did you mean /shrug?",
+            "/bann oh well",
+            "Refused: there is no command /bann. Did you mean /ban?",
         ),
         (
             "/xyzzy oh well",
@@ -801,6 +849,41 @@ fn each_room_joined_is_told_why(cx: &mut TestAppContext) {
     assert_eq!(w.asked().why.len(), 3);
 }
 
+/// A command that is asked about again from the background tasks starts with
+/// the reason it had.
+#[gpui::test]
+fn what_is_left_keeps_its_reason(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let joined = |room| Ok(LinkTarget::Room { room, event: None });
+    w.asked().opens = VecDeque::from([joined(GARDEN), Err(LinkError::JoinFailed)]);
+    w.asked().left = VecDeque::from([Err(MembershipError::NotAllowed)]);
+    // One room alone would not be listed.
+    for (line, why) in [
+        ("/join -r hello #a:example.org #b:example.org", "hello"),
+        ("/leave -r bye #garden:example.org #shed:example.org", "bye"),
+    ] {
+        w.write();
+        w.run(line);
+        w.keys("y");
+        w.keys("escape");
+        let task = w.workspace.read_with(w.cx, |ws, _| {
+            let tasks = ws.tasks_snap().tasks;
+            let left = tasks.iter().find(|t| t.offers.contains(&"try_again"));
+            left.map(|task| task.id)
+        });
+        assert!(task.is_some(), "{line}");
+        w.asked().why.clear();
+        w.asked().opens = VecDeque::from([joined(SHED)]);
+        w.cx.dispatch_action(tasks_actions::TryAgain { task });
+        w.cx.run_until_parked();
+        let chars = w.snaps().2.expect("the question").reason_chars;
+        assert_eq!(chars, Some(why.len()));
+        w.keys("y");
+        assert_eq!(w.asked().why, [why]);
+        assert_eq!(w.question(), None);
+    }
+}
+
 /// `/invite` takes a reason as the other commands about people do: behind
 /// them, or behind its flag, where it may start with anything.
 #[gpui::test]
@@ -934,12 +1017,11 @@ fn a_person_is_removed_after_the_question(cx: &mut TestAppContext) {
 }
 
 /// A pattern stands for the members it matches whom there is something to do
-/// to: not the account itself, nor whoever is banned already. `--yes` does
-/// not skip its question.
+/// to: not the account itself, nor whoever is banned already.
 #[gpui::test]
 fn a_pattern_lists_whom_it_matches(cx: &mut TestAppContext) {
     let mut w = Window::new(cx);
-    w.typed("/ban -y -r spam @*:spam.example");
+    w.typed("/ban -r spam @*:spam.example");
     w.keys("enter");
     let asked = w.acting().expect("a pattern always asks");
     let listed: Vec<u64> = asked.listed.iter().map(|(_, user, _)| *user).collect();
@@ -972,8 +1054,44 @@ fn a_pattern_lists_whom_it_matches(cx: &mut TestAppContext) {
     assert!(w.acting().is_none());
 }
 
+/// `*` is everybody there is something to do to, and `--yes` answers for a
+/// pattern as well (D466). Roles take patterns too.
+#[gpui::test]
+fn everybody_is_acted_on_without_a_question(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.typed("/kick * -y raid");
+    w.keys("enter");
+    assert!(w.acting().is_none(), "--yes answered");
+    let batch = w.asked().acted.pop().expect("nobody was asked");
+    let people: Vec<u64> = pairs(&batch).iter().map(|(_, user)| *user).collect();
+    assert_eq!(people, [1, 5, 6], "not the account, nor who is gone");
+    assert_eq!(batch.reason.as_ref().map(Reason::text), Some("raid"));
+
+    w.write();
+    w.typed("/kick *");
+    w.keys("enter");
+    let asked = w.acting().expect("without it the user is asked");
+    assert_eq!((asked.stage, asked.going), ("asked", 3));
+    w.keys("n");
+
+    w.write();
+    w.typed("/op @*:spam.example --level 10 -y");
+    w.keys("enter");
+    let batch = w.asked().acted.pop().expect("a role by a pattern");
+    assert_eq!(batch.act, Act::SetLevel(10));
+
+    // Only a member can be matched, so an invitation takes no pattern.
+    w.write();
+    w.typed("/invite *");
+    w.keys("enter");
+    assert_eq!(
+        w.said().as_deref(),
+        Some("Refused: /invite: this command takes no pattern")
+    );
+}
+
 /// `--in` acts in the rooms it names and not here, and a space stands for
-/// itself and its rooms, which is always asked about.
+/// itself and its rooms.
 #[gpui::test]
 fn people_are_acted_on_in_several_rooms(cx: &mut TestAppContext) {
     let mut w = Window::new(cx);
@@ -994,7 +1112,15 @@ fn people_are_acted_on_in_several_rooms(cx: &mut TestAppContext) {
     w.write();
     w.typed("/ban -y @carol:example.org --in #space:example.org");
     w.keys("enter");
-    let asked = w.acting().expect("a space always asks");
+    assert!(w.acting().is_none(), "--yes answers for a space too");
+    let batch = w.asked().acted.pop().expect("nobody was asked");
+    let rooms: Vec<u64> = batch.pairs.iter().map(|pair| pair.room.0).collect();
+    assert_eq!(rooms, [4, 2, 3]);
+
+    w.write();
+    w.typed("/ban @carol:example.org --in #space:example.org");
+    w.keys("enter");
+    let asked = w.acting().expect("a space asks");
     let rooms: Vec<u64> = asked.listed.iter().map(|(room, ..)| *room).collect();
     assert_eq!(rooms, [4, 2, 3]);
     assert_eq!(w.asked().acted.len(), 0);
@@ -1297,6 +1423,32 @@ fn the_end_of_a_run_leaves_the_palette_open(cx: &mut TestAppContext) {
     assert_eq!(w.question(), None);
 }
 
+/// A command on rooms that is paused asks for the next one only once the
+/// user goes on, and its panel is free meanwhile.
+#[gpui::test]
+fn a_paused_command_asks_for_no_other_room(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.typed("/leave #garden:example.org #shed:example.org");
+    w.keys("enter");
+    w.wait();
+    w.keys("y");
+    w.keys("p b");
+    assert_eq!(w.question(), None);
+    let left = |w: &Window<'_>| w.asked().leaves.iter().filter(|(_, sent)| *sent).count();
+    w.answer();
+    assert_eq!(left(&w), 1, "what was under way is answered");
+    let state = |w: &mut Window<'_>| {
+        let snap = w.workspace.read_with(w.cx, |ws, _| ws.tasks_snap());
+        let task = snap.tasks.first().expect("it is listed");
+        (task.state, task.done)
+    };
+    assert_eq!(state(&mut w), ("paused", 1));
+    w.cx.dispatch_action(tasks_actions::TogglePauseAll);
+    w.cx.run_until_parked();
+    assert_eq!(left(&w), 2);
+    assert_eq!(state(&mut w), ("done", 2));
+}
+
 /// A flag behind the text is a mistake, not a part of a room's topic.
 #[gpui::test]
 fn a_flag_behind_a_topic_is_refused(cx: &mut TestAppContext) {
@@ -1370,12 +1522,114 @@ fn a_name_that_may_be_an_address_is_not_repeated(cx: &mut TestAppContext) {
     assert_eq!(w.text(), "/@carol:example.org hello");
 }
 
+/// A sum's answers stand in the menu while it is typed. `enter` puts one in
+/// the composer in the command's place and sends nothing; the next one sends
+/// it as any message (D464).
+#[gpui::test]
+fn an_answer_takes_the_place_of_its_sum(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.typed("/calculate 2*3");
+    assert_eq!(w.offered(), ["2×3 = 6", "6, Only the answer"]);
+    // Wherever the caret is, the answer is that of the whole.
+    w.keys("left left");
+    assert_eq!(w.offered(), ["2×3 = 6", "6, Only the answer"]);
+    w.typed("1");
+    assert_eq!(w.offered()[0], "21×3 = 63");
+    w.keys("down enter");
+    assert_eq!(w.text(), "63");
+    assert_eq!(w.asked().sent, []);
+    w.keys("enter");
+    assert_eq!(w.asked().sent, [DraftText::from("63")]);
+    assert_eq!(w.text(), "");
+
+    w.typed("/convert 5 ft");
+    assert_eq!(
+        w.offered(),
+        ["5 ft = 1.524 m", "5 ft = 152.4 cm", "5 ft = 60 inches"]
+    );
+    w.typed(" to cm");
+    w.keys("tab");
+    assert_eq!(w.text(), "5 ft = 152.4 cm");
+    // One undo brings the command back.
+    w.keys("ctrl-z");
+    assert_eq!(w.text(), "/convert 5 ft to cm");
+}
+
+/// A click takes an answer, as `enter` does.
+#[gpui::test]
+fn an_answer_is_taken_by_a_click(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.typed("/calc 2+2");
+    let panel = w.focused().raw();
+    let entry: &'static str = Box::leak(format!("completion-{panel}-1").into_boxed_str());
+    let entry = w.cx.debug_bounds(entry).expect("the second answer");
+    w.cx.simulate_click(entry.center(), gpui::Modifiers::none());
+    w.cx.run_until_parked();
+    assert_eq!(w.text(), "4");
+    assert_eq!(w.asked().sent, []);
+}
+
+/// `enter` finds the answer where the menu was closed, and says what is
+/// wrong with a sum that has none. What an action runs answers in an empty
+/// composer, and never over a draft.
+#[gpui::test]
+fn a_sum_without_a_menu_is_answered_too(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.typed("/convert 5 in to cm");
+    w.keys("escape");
+    assert_eq!(w.offered(), [""; 0]);
+    w.write();
+    w.keys("enter");
+    assert_eq!(w.text(), "5 in = 12.7 cm");
+    w.clear();
+
+    for (typed, why, early) in [
+        (
+            "/calc 1,5 + 1",
+            "a comma only groups thousands, as in 1,234. Write decimals with a point",
+            true,
+        ),
+        ("/calc 5 +", "it cannot be read as a sum", false),
+        (
+            "/convert 5 kg to m",
+            "these units do not measure the same thing",
+            false,
+        ),
+    ] {
+        w.typed(typed);
+        assert!(w.offered().is_empty(), "{typed}");
+        assert_eq!(w.hint().problem.as_deref(), early.then_some(why), "{typed}");
+        w.keys("enter");
+        let name = typed.split(' ').next().expect("a name");
+        assert_eq!(w.said(), Some(format!("Refused: {name}: {why}")));
+        assert_eq!(w.text(), typed);
+        w.clear();
+    }
+
+    w.run("/calculate 7*6");
+    assert_eq!(w.text(), "7×6 = 42");
+    w.run("/calculate 1+1");
+    assert_eq!(w.text(), "7×6 = 42");
+    assert_eq!(
+        w.said().as_deref(),
+        Some("Refused: the answer goes in the composer, which holds a draft")
+    );
+    assert_eq!(w.asked().sent, []);
+}
+
 /// A word that nothing completes changes nothing from frame to frame, so
 /// that whoever waits for the window to be idle is answered.
 #[gpui::test]
 fn a_word_nothing_completes_leaves_the_window_idle(cx: &mut TestAppContext) {
     let mut w = Window::new(cx);
-    for typed in ["/xyzzy", "/topic", "/ban @*:spam.example", "@nobody"] {
+    for typed in [
+        "/xyzzy",
+        "/topic",
+        "/ban @*:spam.example",
+        "@nobody",
+        "/calculate 5 +",
+        "/convert 5 ft",
+    ] {
         w.typed(typed);
         let workspace = &w.workspace;
         let mut drawn = || {

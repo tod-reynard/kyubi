@@ -24,6 +24,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, BorrowAppContext as _, Context, Entity, FocusHandle, Global,
     InteractiveElement as _, IntoElement, MouseDownEvent, MouseMoveEvent, ParentElement as _,
@@ -55,7 +56,7 @@ use crate::at_rest::{Again, IdleWatch};
 use crate::capture;
 use crate::settings::SettingsGlobal;
 use crate::taskbar;
-use crate::theme::scaled;
+use crate::theme::{scaled, spaced};
 use crate::workspace::{LastShown, Seat, Windows, Workspace};
 
 mod apart;
@@ -991,7 +992,6 @@ impl Stage {
     }
 
     /// Whether the window is hidden from capture for a switch.
-    #[cfg(test)]
     pub(crate) const fn hides(&self) -> bool {
         self.hidden_since.is_some()
     }
@@ -1498,7 +1498,10 @@ impl Stage {
         shown.update(cx, |ws, cx| ws.see_window(window, cx));
         let mut saves = Vec::new();
         for ws in self.seats.values() {
-            saves.extend(ws.update(cx, |ws, cx| ws.save_now(cx)));
+            saves.extend(ws.update(cx, |ws, cx| {
+                ws.cut_tasks(cx);
+                ws.save_now(cx)
+            }));
             saves.extend(ws.update(cx, Workspace::save_drafts_now));
         }
         if self.seats.len() <= 1 {
@@ -1624,9 +1627,13 @@ fn write_label(name: &str, label: Option<&str>, cx: &mut App) -> Result<(), Stri
 impl Render for Stage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let resting = self.table().shown().is_none();
+        let ground = gpui_component::Theme::global(cx).background;
         div()
             .relative()
             .size_full()
+            // Without a workspace nothing else paints a ground where the
+            // window is see-through.
+            .when(resting, |d| d.bg(ground))
             // Each workspace hears every key that goes down, one that is not
             // shown too, and must hear it let go, also in the switcher.
             .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, cx| {
@@ -1713,7 +1720,7 @@ impl Render for Stage {
                         .flex_row()
                         .items_start()
                         .justify_center()
-                        .pt(scaled(48.))
+                        .pt(spaced(48.))
                         .child(switcher)
                 } else {
                     over.left(scaled(SWITCHER_LEFT)).child(switcher)

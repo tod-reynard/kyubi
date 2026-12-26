@@ -33,8 +33,9 @@ use kyubi_core::send_queue::switch_due;
 use kyubi_core::sync_restart::restart_due;
 use kyubi_core::timeline_list::Screen;
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::one_line::Run;
 use kyubi_matrix::account::quotes::QuoteCommand;
-use kyubi_matrix::account::rows::{QuoteShown, QuoteText, Quoted, ReplyPreview};
+use kyubi_matrix::account::rows::{QuoteShown, QuoteText, Quoted, ReplyPreview, RoomKey};
 use tokio::sync::oneshot;
 
 use super::Workspace;
@@ -42,6 +43,7 @@ use super::id_draw;
 use super::identity::Element;
 use super::messages_at::MessagesAt;
 use super::navigator_view::id_tip;
+use super::rich_rows::line_words;
 use super::row_actions::badge_text;
 use super::timeline_list::Ask;
 use super::timeline_view::{AVATAR_GAP, ROW_GAP, SENDER_AVATAR, click_all, come_late};
@@ -148,7 +150,7 @@ impl QuotesUi {
 
     /// An element that covers a quote and notes it when it is painted, if
     /// any of it shows.
-    fn noted(&self, account: usize, quoted: Quoted) -> AnyElement {
+    pub(super) fn noted(&self, account: usize, quoted: Quoted) -> AnyElement {
         let painted = Rc::clone(&self.painted);
         canvas(
             |_, _, _| (),
@@ -167,6 +169,14 @@ impl QuotesUi {
     }
 }
 
+/// The formatted line of a message that a quote shows, if it is one (D696).
+fn line_of(reply: &ReplyPreview) -> Option<&[Run]> {
+    match (reply.shown, &reply.text) {
+        (QuoteShown::Own | QuoteShown::Pooled, Some(QuoteText::Line(runs))) => Some(runs),
+        _ => None,
+    }
+}
+
 /// What a quote says, on one line (D691).
 pub(super) fn words(reply: &ReplyPreview) -> String {
     let said = match reply.shown {
@@ -175,6 +185,7 @@ pub(super) fn words(reply: &ReplyPreview) -> String {
             Some(QuoteText::Said(text)) => {
                 return text.split_whitespace().collect::<Vec<_>>().join(" ");
             }
+            Some(QuoteText::Line(runs)) => return line_words(runs),
             Some(QuoteText::Location) => "A shared location",
             Some(QuoteText::Sticker) => "A sticker",
             Some(QuoteText::Wordless) | None => "A message without text",
@@ -255,12 +266,12 @@ impl Whose {
 
 impl Workspace {
     /// The message a row replies to, on one line, over row `row` of panel
-    /// `p`, which shows a room of `account`.
+    /// `p`, which shows `room` of `account`.
     pub(super) fn render_quote(
         &self,
         reply: &ReplyPreview,
         (p, row): (u64, u64),
-        account: usize,
+        (account, room): (usize, RoomKey),
     ) -> AnyElement {
         let t = &self.tokens;
         let id = format!("kyubi.panel.{}.{p}.row.{row}.quote", self.message_view(p));
@@ -273,8 +284,10 @@ impl Workspace {
             .debug_selector(|| format!("quote-{p}-{row}-words"))
             .flex_1()
             .min_w_0()
-            .truncate()
-            .child(crate::emoji::text(words(reply)));
+            .child(match line_of(reply) {
+                Some(runs) => self.draw_line(account, room, runs),
+                None => div().truncate().child(crate::emoji::text(words(reply))),
+            });
         // What the device holds comes in a moment, and is not announced as
         // loading first.
         let text = if reply.shown == QuoteShown::Loading {

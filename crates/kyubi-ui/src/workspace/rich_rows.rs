@@ -55,10 +55,11 @@ use gpui::{
     AnyElement, App, Bounds, Context, DispatchPhase, FontStyle, FontWeight, HighlightStyle, Hsla,
     InteractiveText, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement, Pixels,
     Rems, Rgba, Role, SharedString, StrikethroughStyle, StyledText, TextLayout, UnderlineStyle,
-    Window, canvas, div, fill, point, prelude::*, px,
+    WeakEntity, Window, canvas, div, fill, point, prelude::*, px,
 };
+use kyubi_core::app_link::{self, AppLink};
 use kyubi_core::copied::copied_pieces;
-use kyubi_core::egress::{LinkAction, link_action_for};
+use kyubi_core::egress::{LinkAction, LinkShows, link_action_for, link_shows};
 use kyubi_core::ids::{MatrixUri, UriKind};
 use kyubi_core::layout::OpenKind;
 use kyubi_core::message_text::{looked_through, only_emoji};
@@ -68,15 +69,20 @@ use kyubi_feature_api::dispatch::{Choice, Fallback};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::knocking::Place;
-use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkTarget, LinkedEvent, link_reply};
+use kyubi_matrix::account::links::{
+    LinkCame, LinkCommand, LinkError, LinkTarget, LinkedEvent, link_reply,
+};
+use kyubi_matrix::account::one_line::Run;
+use kyubi_matrix::account::previews::PreviewKey;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler, quote_name,
 };
 use kyubi_matrix::markdown::emoji_text;
 use kyubi_matrix::typed_links::typed_links;
+use tokio::sync::oneshot;
 
-use super::custom_emoji::{ReactionKey, over_text};
+use super::custom_emoji::{ReactionKey, over_text, when_seen};
 use super::emoji_large::{self, Large};
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
@@ -88,14 +94,16 @@ use super::page_turns::AskedBy;
 use super::previews::Shown;
 use super::staged::InPlace as _;
 use super::text_select::{self, Picked, Said, Selectable};
-use super::{PanelKind, Workspace};
+use super::{PanelKind, Workspace, link_tips};
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
 use crate::emoji::PLACE;
 use crate::picture::Picture;
+use crate::settings::SettingsGlobal;
+use crate::settings_editor;
 use crate::snapshot::RichSnap;
 use crate::syntax::{self, Syntax};
-use crate::theme::{TEXT, Tokens, scaled};
+use crate::theme::{OUTLINE, TEXT, Tokens, scaled, spaced};
 
 pub(super) mod document;
 
@@ -308,15 +316,19 @@ struct Fold {
 
 impl Fold {
     /// Where a block finished now stands: inside each `details` open on the
-    /// walk, and the summary of `summary`, which it is not inside.
-    fn at(details: &[(usize, usize)], summary: Option<usize>) -> Self {
+    /// walk but for those whose own `summary`, among `summaries`, holds it,
+    /// and the summary of the innermost, if that is one of those.
+    fn at(details: &[(usize, usize)], summaries: &[usize]) -> Self {
         Self {
             inside: details
                 .iter()
                 .map(|(d, _)| *d)
-                .filter(|d| Some(*d) != summary)
+                .filter(|d| !summaries.contains(d))
                 .collect(),
-            summary,
+            summary: details
+                .last()
+                .map(|(d, _)| *d)
+                .filter(|d| summaries.contains(d)),
         }
     }
 }
@@ -468,6 +480,23 @@ impl Block {
     fn meets_spoiler(&self, range: &Range<usize>) -> bool {
         let over = |s: &Range<usize>| s.start < range.end && range.start < s.end;
         self.spoilers.iter().any(over)
+    }
+
+    /// The text as it is drawn, and which of it takes the blank face: the
+    /// places of its pictures and, unless its spoilers are `revealed`, those
+    /// of the emoji in them. An emoji is drawn in colours of its own, so one
+    /// under a mask would show through it (B1069). Every byte offset into
+    /// the text holds in this one.
+    fn masked_text(&self, revealed: bool) -> (String, Vec<(Range<usize>, SharedString)>) {
+        let covered: &[Range<usize>] = if revealed { &[] } else { &self.spoilers };
+        let (text, blanks) = crate::emoji::without_colour(&self.text, covered);
+        let mut blanks: Vec<Range<usize>> = blanks
+            .into_iter()
+            .chain(self.pictures.iter().map(|place| place.range.clone()))
+            .collect();
+        blanks.sort_unstable_by_key(|range| range.start);
+        let blank = |range| (range, SharedString::from(crate::assets::BLANK));
+        (text, blanks.into_iter().map(blank).collect())
     }
 
     /// Whether every stretch of the block's text that is not white space
@@ -650,6 +679,54 @@ impl Block {
             }
         }
     }
+}
+
+/// The line over a reply as a block (D696): what the account made of the
+/// message, with a place for each custom emoji that has a picture.
+fn line_block(runs: &[Run]) -> Block {
+    let mut block = Block::new(BlockKind::Text, 0);
+    for run in runs {
+        let start = block.text.len();
+        block.text.push_str(match &run.picture {
+            Some(_) => PLACE,
+            None => &run.text,
+        });
+        let range = start..block.text.len();
+        if let Some(emoji) = &run.picture {
+            block.pictures.push(InlinePicture {
+                range: range.clone(),
+                uri: Arc::clone(&emoji.uri),
+                name: Arc::clone(&run.text),
+            });
+        }
+        let style = run.style;
+        if style.spoiler {
+            match block.spoilers.last_mut() {
+                Some(last) if last.end == start => last.end = range.end,
+                _ => block.spoilers.push(range.clone()),
+            }
+        }
+        let inline = Inline {
+            bold: style.bold,
+            italic: style.italic,
+            strike: style.strike,
+            code: style.code,
+            mention: style.mention,
+            spoiler: style.spoiler,
+            ..Inline::default()
+        };
+        block.styles.push((range, inline));
+    }
+    block
+}
+
+/// What the line over a reply says, with its spoilers masked and its custom
+/// emoji by name.
+pub(super) fn line_words(runs: &[Run]) -> String {
+    let block = line_block(runs);
+    let mut out = String::new();
+    block.push_shown(&mut out, &(0..block.text.len()), false);
+    out
 }
 
 /// An emoji of Unicode's as it is shown large.
@@ -1108,10 +1185,10 @@ fn prepare_tokens(
     // The marker of a list item, put before the item's first text.
     let mut marker: Option<String> = None;
     // The `details` open on the walk, with the number of blocks drawn
-    // before each, the one whose `summary` is open, and how many there
+    // before each, those whose `summary` is open, and how many there
     // have been (D139).
     let mut details: Vec<(usize, usize)> = Vec::new();
-    let mut summary: Option<usize> = None;
+    let mut summaries: Vec<usize> = Vec::new();
     let mut folds = 0_usize;
     // The table open on the walk, as its last cell, and how many there have
     // been. A table inside a cell is text of that cell.
@@ -1231,7 +1308,7 @@ fn prepare_tokens(
                         );
                     }
                     let level = indent(&stack, quote);
-                    let fold = Fold::at(&details, summary);
+                    let fold = Fold::at(&details, &summaries);
                     finish(&mut current, &mut blocks, block_kind, level, fold);
                     let folding = match kind {
                         Kind::Details => {
@@ -1241,7 +1318,7 @@ fn prepare_tokens(
                         }
                         // A summary is its innermost details' own.
                         Kind::Summary => {
-                            summary = details.last().map(|(d, _)| *d);
+                            summaries.extend(details.last().map(|(d, _)| *d));
                             Some(Folding::Summary)
                         }
                         _ => None,
@@ -1275,7 +1352,7 @@ fn prepare_tokens(
                         && (1..=MOST_ROWS).contains(&table.row)
                     {
                         let level = indent(&stack, quote);
-                        let fold = Fold::at(&details, summary);
+                        let fold = Fold::at(&details, &summaries);
                         finish(&mut current, &mut blocks, BlockKind::Text, level, fold);
                         current.cell = Some(TableCell {
                             header: *header,
@@ -1304,7 +1381,7 @@ fn prepare_tokens(
                         }
                     }
                     Kind::Superscript | Kind::Subscript => inline.small = true,
-                    Kind::Link { .. } => inline.link = true,
+                    Kind::Link { .. } | Kind::AppLink { .. } => inline.link = true,
                     Kind::Colour { colour } => inline.colour = Some(*colour),
                     Kind::Spoiler { .. } => inline.spoiler = true,
                     _ => {}
@@ -1316,7 +1393,7 @@ fn prepare_tokens(
                         names_user = user_of(href).is_some().then_some(href.as_str());
                         Some(href)
                     }
-                    Kind::Link { href } => Some(href),
+                    Kind::Link { href } | Kind::AppLink { href } => Some(href),
                     _ => None,
                 };
                 if let Some(href) = href {
@@ -1332,7 +1409,7 @@ fn prepare_tokens(
                 Some(Open::Cell(before)) => {
                     inline = before;
                     let level = indent(&stack, quote);
-                    let fold = Fold::at(&details, summary);
+                    let fold = Fold::at(&details, &summaries);
                     let kind = if quote > 0 {
                         BlockKind::Quote
                     } else {
@@ -1382,12 +1459,14 @@ fn prepare_tokens(
                     } else {
                         BlockKind::Text
                     };
-                    let fold = Fold::at(&details, summary);
+                    let fold = Fold::at(&details, &summaries);
                     finish(&mut current, &mut blocks, kind, level, fold);
                     match folding {
-                        Some(Folding::Summary) => summary = None,
+                        Some(Folding::Summary) => {
+                            summaries.pop();
+                        }
                         Some(Folding::Details) => {
-                            close_details(&mut blocks, &mut details, level);
+                            close_details(&mut blocks, &mut details, &summaries, level);
                         }
                         None => {}
                     }
@@ -1419,7 +1498,7 @@ fn prepare_tokens(
             RichToken::Break { .. } => current.text.push('\n'),
             RichToken::Rule { .. } => {
                 let level = indent(&stack, quote);
-                let fold = Fold::at(&details, summary);
+                let fold = Fold::at(&details, &summaries);
                 finish(
                     &mut current,
                     &mut blocks,
@@ -1461,11 +1540,11 @@ fn prepare_tokens(
         &mut blocks,
         BlockKind::Text,
         level,
-        Fold::at(&details, summary),
+        Fold::at(&details, &summaries),
     );
     // A body cut short may leave `details` open.
     while !details.is_empty() {
-        close_details(&mut blocks, &mut details, level);
+        close_details(&mut blocks, &mut details, &summaries, level);
     }
     Prepared {
         blocks,
@@ -1478,7 +1557,12 @@ fn prepare_tokens(
 
 /// Ends the innermost `details` of the walk: one that drew no summary gets
 /// [`DETAILS_LABEL`] where it began, as a browser shows it (D139).
-fn close_details(blocks: &mut Vec<Block>, details: &mut Vec<(usize, usize)>, indent: usize) {
+fn close_details(
+    blocks: &mut Vec<Block>,
+    details: &mut Vec<(usize, usize)>,
+    summaries: &[usize],
+    indent: usize,
+) {
     let Some((d, start)) = details.pop() else {
         return;
     };
@@ -1491,7 +1575,10 @@ fn close_details(blocks: &mut Vec<Block>, details: &mut Vec<(usize, usize)>, ind
     if !summarised {
         let mut label = Block::new(BlockKind::Text, indent);
         label.text.push_str(DETAILS_LABEL);
-        label.fold = Fold::at(details, Some(d));
+        label.fold = Fold {
+            summary: Some(d),
+            ..Fold::at(details, summaries)
+        };
         blocks.insert(start, label);
     }
 }
@@ -1516,7 +1603,7 @@ fn draw_table(cells: Vec<(TableCell, AnyElement)>, t: &Tokens) -> AnyElement {
         .grid_cols_max_content(columns.unwrap_or(1))
         .min_w_0()
         .rounded(crate::theme::RADIUS_CONTROL)
-        .border_1()
+        .border(OUTLINE)
         .border_color(lines)
         .overflow_hidden();
     // The grid's lines: each row's, with a rule's between two rows.
@@ -1537,7 +1624,7 @@ fn draw_table(cells: Vec<(TableCell, AnyElement)>, t: &Tokens) -> AnyElement {
             .row_start(line)
             .min_w_0()
             .px(scaled(8.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .flex()
             .flex_col()
             .gap(scaled(4.))
@@ -1562,6 +1649,10 @@ fn draw_table(cells: Vec<(TableCell, AnyElement)>, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
+/// The link or emoji whose name the pointer shows: the block of text it is
+/// in, by its panel, row and place, and where in the text it starts.
+pub(super) type NamedUnder = ((u64, RowKey, usize), usize);
+
 /// The user ID a Matrix link names, if it names a user.
 fn user_of(href: &str) -> Option<String> {
     let uri = MatrixUri::parse_link(href)?;
@@ -1569,6 +1660,29 @@ fn user_of(href: &str) -> Option<String> {
         UriKind::User => std::str::from_utf8(uri.id()).ok().map(ToOwned::to_owned),
         UriKind::RoomAlias | UriKind::RoomId => None,
     }
+}
+
+/// What a link to something in Kyubi opens, as its tooltip says it (D710):
+/// the setting by its section and title here, never by the sender's words.
+pub(super) fn in_kyubi(href: &str, cx: &App) -> Option<String> {
+    let named = match app_link::parse(href)? {
+        AppLink::Setting { key } => cx
+            .try_global::<SettingsGlobal>()
+            .and_then(|settings| settings_editor::called(&settings.0, key.as_str())),
+        AppLink::Unknown => None,
+    };
+    Some(named.map_or_else(
+        || "This version of Kyubi does not know what this link opens".to_owned(),
+        |(section, title)| format!("Open the setting \u{201c}{title}\u{201d} ({section})"),
+    ))
+}
+
+/// What the tooltip of a link to `href` says without asking its account:
+/// whom or what it names, or its address.
+pub(super) fn said_of(href: &str, cx: &App) -> String {
+    user_of(href)
+        .or_else(|| in_kyubi(href, cx))
+        .unwrap_or_else(|| href.to_owned())
 }
 
 /// Where the pill of the stretch `range` of `text` is drawn, once its
@@ -1643,6 +1757,11 @@ struct Spot<'a> {
     actor: HighlightStyle,
     /// What is shown for the custom emoji of an address (D510).
     emoji: &'a dyn Fn(&str) -> Option<Shown>,
+    /// What keeps which link the pointer is over (B722).
+    workspace: &'a WeakEntity<Workspace>,
+    /// The account, the room its links stand in, and how the message came
+    /// (D713).
+    links_in: Option<(usize, RoomKey, LinkCame)>,
 }
 
 /// The parts of `block` at `spot` that a click acts on, in the order its
@@ -2261,6 +2380,7 @@ impl Workspace {
         };
         // A `details` is closed until the panel opens it (D139).
         let open = |d: usize| self.details_open(p, key, d);
+        let workspace = cx.weak_entity();
         let mut column = div().flex().flex_col().gap(scaled(4.)).min_w_0();
         // The cells of the table being drawn, which goes into the column once
         // a block outside it follows.
@@ -2296,8 +2416,10 @@ impl Workspace {
                 presses: &presses,
                 actor,
                 emoji: &emoji,
+                workspace: &workspace,
+                links_in: Some((account, room, link_tips::came(row))),
             };
-            let line = self.draw_block(&rich, block, &spot).ml(left);
+            let line = self.draw_block(&rich, block, &spot, cx).ml(left);
             let line = match block.fold.summary {
                 Some(d) => self.summary_line(line, view, (p, key, d), open(d)),
                 None => line.into_any_element(),
@@ -2355,9 +2477,100 @@ impl Workspace {
         column.into_any_element()
     }
 
+    /// The line over a reply in `room` of `account`, in the colour of the
+    /// text around it (D696). Nothing in it is pressed or opened by itself: a
+    /// spoiler stays covered, and a custom emoji under one is not asked for.
+    pub(super) fn draw_line(&self, account: usize, room: RoomKey, runs: &[Run]) -> gpui::Div {
+        let t = &self.tokens;
+        let block = line_block(runs);
+        let block = if t.high_contrast {
+            block.labelled()
+        } else {
+            block
+        };
+        let pictures: HashMap<&str, PreviewKey> = runs
+            .iter()
+            .filter_map(|run| run.picture.as_ref())
+            .map(|emoji| (&*emoji.uri, emoji.preview))
+            .collect();
+        let mut loaded = Vec::new();
+        let mut coming = Vec::new();
+        let mut gone = Vec::new();
+        for place in &block.pictures {
+            if block.meets_spoiler(&place.range) {
+                continue;
+            }
+            let preview = pictures.get(&*place.uri).map(|key| (account, room, *key));
+            let shown = preview.map(|preview| (preview, self.previews.known(preview, self.frames)));
+            match shown {
+                Some((_, Shown::Picture(pixels))) => loaded.push((Arc::clone(&place.uri), pixels)),
+                Some((preview, Shown::Loading)) => coming.push((Arc::clone(&place.uri), preview)),
+                _ => gone.push(place.range.start),
+            }
+        }
+        let block = if gone.is_empty() {
+            block
+        } else {
+            block.with_names(&gone)
+        };
+        let highlights = block.styles.iter().map(|(range, inline)| {
+            let mut style = highlight(*inline, false, t);
+            // A mention looks like a name and not like something to press.
+            if inline.mention && !inline.spoiler {
+                style.color = None;
+            }
+            (range.clone(), style)
+        });
+        let code = block.styles.iter().filter(|(_, inline)| inline.code);
+        let code: Vec<(Range<usize>, SharedString)> = code
+            .map(|(range, _)| (range.clone(), SharedString::from(crate::assets::MONO)))
+            .collect();
+        let (text, blanks) = block.masked_text(false);
+        let faces = crate::emoji::merge(&code, &blanks);
+        let styled = crate::emoji::styled(text.clone().into(), highlights.collect(), faces);
+        let clear = |place: &&InlinePicture| !block.meets_spoiler(&place.range);
+        let of = |uri: &Arc<str>| {
+            let places = block.pictures.iter().filter(clear);
+            let places = places.filter(move |place| place.uri == *uri);
+            places.map(|place| place.range.clone()).collect::<Vec<_>>()
+        };
+        let mut over: Vec<(Range<usize>, Rc<Picture>)> = Vec::new();
+        for (uri, pixels) in &loaded {
+            over.extend(of(uri).into_iter().map(|range| (range, Rc::clone(pixels))));
+        }
+        // The window cuts the line where its room ends: only a picture that
+        // has a place on it is asked for.
+        let mut wanted = Vec::new();
+        for (uri, preview) in &coming {
+            wanted.extend(of(uri).into_iter().map(|range| (range, *preview)));
+        }
+        let asks = (!wanted.is_empty()).then(|| {
+            let asker = self.previews.asker();
+            when_seen(
+                styled.layout().clone(),
+                text.clone(),
+                wanted,
+                move |preview| asker.ask(*preview),
+            )
+        });
+        let over = (!over.is_empty()).then(|| over_text(styled.layout().clone(), text, over));
+        div()
+            .relative()
+            .truncate()
+            .child(styled)
+            .children(over)
+            .children(asks)
+    }
+
     /// A block of `rich` that is no rule, drawn at `spot`, with its links and
     /// spoilers as `spot` says and its text selectable (D207).
-    fn draw_block(&self, rich: &Arc<Prepared>, block: &Block, spot: &Spot<'_>) -> gpui::Div {
+    fn draw_block(
+        &self,
+        rich: &Arc<Prepared>,
+        block: &Block,
+        spot: &Spot<'_>,
+        cx: &App,
+    ) -> gpui::Div {
         let t = &self.tokens;
         let (at, name) = (spot.place.2, spot.name);
         let (revealed, actor) = (spot.revealed, spot.actor);
@@ -2406,17 +2619,12 @@ impl Workspace {
             .styles
             .iter()
             .filter(|(_, s)| s.code)
-            .map(|(r, _)| (r.clone(), SharedString::from(crate::assets::MONO)))
+            .map(|(r, _)| (r.clone(), crate::theme::fonts::code()))
             .collect();
-        let places: Vec<(Range<usize>, SharedString)> = block
-            .pictures
-            .iter()
-            .map(|p| (p.range.clone(), SharedString::from(crate::assets::BLANK)))
-            .collect();
-        let faces = crate::emoji::merge(&code, &places);
+        let (drawn, blanks) = block.masked_text(revealed);
+        let faces = crate::emoji::merge(&code, &blanks);
         // Emoji take the emoji face, inside a code span too (D133).
-        let styled =
-            crate::emoji::styled(SharedString::from(block.text.clone()), highlights, faces);
+        let styled = crate::emoji::styled(drawn.into(), highlights, faces);
         let over_places = block.pictures.iter().filter(|p| !masked(&p.range));
         let pictures: Vec<(Range<usize>, Rc<Picture>)> = over_places
             .filter_map(|p| Some((p.range.clone(), Rc::clone(loaded.get(&p.uri)?))))
@@ -2455,18 +2663,27 @@ impl Workspace {
             .inset_0()
         });
         // What each link names, but for those a spoiler still hides.
-        let named: Vec<(Range<usize>, SharedString)> = block
+        let look_at = |href: &str| {
+            let (account, room, came) = spot.links_in?;
+            link_tips::has_look(href).then(|| link_tips::LinkAt {
+                account,
+                room,
+                came,
+                href: href.to_owned().into(),
+            })
+        };
+        let named: Vec<(Range<usize>, SharedString, Option<link_tips::LinkAt>)> = block
             .links
             .iter()
             .filter(|(r, _)| !masked(r))
             .filter_map(|(r, place)| {
                 let href = rich.links.get(*place)?;
-                let said = user_of(href).unwrap_or_else(|| href.clone());
-                Some((r.clone(), said.into()))
+                let said = said_of(href, cx);
+                Some((r.clone(), said.into(), look_at(href)))
             })
             .collect();
         // The emoji outside those, which show themselves large (D514).
-        let linked = |r: &Range<usize>| named.iter().any(|(l, _)| l.contains(&r.start));
+        let linked = |r: &Range<usize>| named.iter().any(|(l, ..)| l.contains(&r.start));
         let emoji = block.emoji(&masked, |picture| {
             let pixels = loaded.get(&picture.uri).cloned();
             pixels.map_or(Shown::Loading, Shown::Picture)
@@ -2506,10 +2723,40 @@ impl Workspace {
             spot.picked,
         );
         let layout_of_clicks = styled.layout().clone();
-        let drawn = InteractiveText::new(SharedString::from(format!("rich-{name}-{at}")), styled)
+        // GPUI keeps a tooltip while the pointer stays on one text, so the
+        // text is another element for each link under the pointer: the
+        // address of one link is never shown over the next (B722).
+        let block_at = spot.place;
+        let under_now = self.named_under.filter(|(of, _)| *of == block_at);
+        let part = under_now.map_or_else(String::new, |(_, start)| format!("-{start}"));
+        let places = named.iter().map(|(r, _, link)| (r.clone(), link.clone()));
+        let places: Vec<(Range<usize>, Option<link_tips::LinkAt>)> = places.collect();
+        let (hovers, workspace) = (spot.workspace.clone(), spot.workspace.clone());
+        let element = SharedString::from(format!("rich-{name}-{at}{part}"));
+        let drawn = InteractiveText::new(element, styled)
+            .on_hover(move |ix, _, _, cx| {
+                let under = ix.and_then(|ix| places.iter().find(|(r, _)| r.contains(&ix)));
+                let over = under.map(|(r, _)| (block_at, r.start));
+                let _gone = hovers.update(cx, |ws, cx| {
+                    if ws.named_under != over {
+                        ws.named_under = over;
+                        // What it names is read before the tooltip comes.
+                        if let Some((_, Some(link))) = under {
+                            ws.look_at_link(link.clone(), cx);
+                        }
+                        cx.notify();
+                    }
+                });
+            })
             .tooltip(move |ix, window, cx| {
-                let (_, said) = named.iter().find(|(r, _)| r.contains(&ix))?;
-                Some(tip(said.clone())(window, cx))
+                let (_, said, link) = named.iter().find(|(r, ..)| r.contains(&ix))?;
+                Some(match link {
+                    Some(link) => {
+                        let (workspace, link) = (workspace.clone(), link.clone());
+                        link_tips::link_tip(workspace, link, said.clone(), window, cx)
+                    }
+                    None => tip(said.clone())(window, cx),
+                })
             })
             .into_any_element();
         let id = SharedString::from(format!("press-{name}-{at}"));
@@ -2548,12 +2795,12 @@ impl Workspace {
                 .text_color(t.text_muted),
             BlockKind::Code => line
                 .px(scaled(10.))
-                .py(scaled(8.))
+                .py(spaced(8.))
                 .rounded(crate::theme::RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.divider)
                 .bg(t.code_background)
-                .font_family(crate::assets::MONO)
+                .font_family(crate::theme::fonts::code())
                 .text_size(scaled(11.5)),
             BlockKind::Small => line.text_xs().text_color(t.text_muted),
             BlockKind::Text | BlockKind::Rule => line,
@@ -2632,6 +2879,45 @@ impl Workspace {
         }
         all.retain(|(_, which, _)| seen.insert(Arc::clone(which)));
         all.into_iter().map(|(.., large)| large).collect()
+    }
+
+    /// The links that `row` shows in panel `p`, each address once, with its
+    /// place for [`actions::OpenLink`]: none of a masked spoiler or a closed
+    /// `details`.
+    pub(super) fn links_of(&self, p: u64, row: &TimelineRow) -> Vec<(usize, String)> {
+        let parsed = RichSource::of(row)
+            .and_then(|source| cached(&source.text, reading(&self.tokens)))
+            .and_then(|slot| match slot {
+                Slot::Done(rich) => rich,
+                Slot::Pending => None,
+            });
+        let Some(rich) = parsed else {
+            return Vec::new();
+        };
+        let revealed = self.spoilers_revealed(p, row.key);
+        let mut seen = HashSet::new();
+        let mut all = Vec::new();
+        for block in rich.drawn(revealed) {
+            if !block
+                .fold
+                .inside
+                .iter()
+                .all(|d| self.details_open(p, row.key, *d))
+            {
+                continue;
+            }
+            for (range, place) in &block.links {
+                if !revealed && block.meets_spoiler(range) {
+                    continue;
+                }
+                if let Some(href) = rich.links.get(*place)
+                    && seen.insert(href.as_str())
+                {
+                    all.push((*place, href.clone()));
+                }
+            }
+        }
+        all
     }
 
     /// A `details`' summary line, `(p, key, d)` naming the panel, the row
@@ -2932,7 +3218,8 @@ impl Workspace {
         RichSource::of(self.row_at(found)?)
     }
 
-    /// `timeline::OpenLink`: does with a link of a message, in the panel
+    /// `timeline::OpenLink`: shows what a link to something in Kyubi names
+    /// (D710), and does with any other link of a message, in the panel
     /// that shows it, what the core's `link_action_for` answers for the panel's
     /// network policy (LA-1 to LA-11): a Matrix link opens in the app
     /// through the panel's account; a link to confirm or to copy waits
@@ -2951,8 +3238,15 @@ impl Workspace {
                 return;
             }
         };
+        if let Some(link) = app_link::parse(&href) {
+            self.open_app_link(&link, window, cx);
+            return;
+        }
         let policy = self.panel_policy(account, cx);
         match link_action_for(&facts(&href), policy) {
+            LinkAction::OpenInApp if names_a_person(&href) => {
+                self.show_linked_person(panel, account, href, window, cx);
+            }
             LinkAction::OpenInApp => {
                 let row = self.message_row(action.panel, action.row).ok();
                 let from = (panel, row.map(|found| found.row));
@@ -3121,6 +3415,43 @@ impl Workspace {
         .detach();
     }
 
+    /// Shows the person `href` names, which panel `panel` holds a link to, in
+    /// the view `person::Open` shows a sender in (D714).
+    pub(super) fn show_linked_person(
+        &mut self,
+        panel: u64,
+        account: usize,
+        href: String,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        let (done, answer) = oneshot::channel();
+        let command = Command::Links(LinkCommand::Person { href, done });
+        if model.handle.command(command).is_err() {
+            self.say("Refused: the account is not connected", cx);
+            return;
+        }
+        let asked = self.panel_numbered(panel).map(|p| self.asked_at(p));
+        cx.spawn_in(window, async move |this, cx| {
+            let outcome = answer.await;
+            let _updated = this.in_place(cx, |this, window, cx| match outcome {
+                // The user went elsewhere while the answer was under way.
+                Ok(Ok(_)) if !asked.is_some_and(|asked| this.still_asking(asked)) => {}
+                Ok(Ok(user)) => {
+                    this.status = None;
+                    this.open_person((Some(panel), Some(user.0)), false, window, cx);
+                    cx.notify();
+                }
+                Ok(Err(e)) => this.say(format!("Refused: {e}"), cx),
+                Err(_gone) => this.say("Refused: the account is not connected", cx),
+            });
+        })
+        .detach();
+    }
+
     /// After the answer that a link, a search result or the unread place led
     /// to (`account`, `room`), open in the focused panel: selects
     /// the event it names where the room's timeline has loaded it, and
@@ -3149,6 +3480,11 @@ impl Workspace {
             }
         }
     }
+}
+
+/// Whether following `href` shows a person (LA-12).
+pub(super) fn names_a_person(href: &str) -> bool {
+    MatrixUri::parse_link(href).is_some_and(|uri| link_shows(&uri) == LinkShows::Person)
 }
 
 #[cfg(test)]
@@ -3657,6 +3993,26 @@ mod tests {
                 ("Outer".to_owned(), fold(&[], Some(0))),
                 (DETAILS_LABEL.to_owned(), fold(&[0], Some(1))),
                 ("inner".to_owned(), fold(&[0, 1], None)),
+            ]
+        );
+    }
+
+    /// What a summary holds stays in sight around a `details` inside it,
+    /// which folds its own content alone (B1068).
+    #[test]
+    fn a_details_in_a_summary_folds_its_own() {
+        let inner = "<details><summary>Inner</summary>one</details>";
+        let (blocks, _) = folds(&format!(
+            "<details><summary>Outer{inner}more</summary>two</details>"
+        ));
+        assert_eq!(
+            blocks,
+            vec![
+                ("Outer".to_owned(), fold(&[], Some(0))),
+                ("Inner".to_owned(), fold(&[], Some(1))),
+                ("one".to_owned(), fold(&[1], None)),
+                ("more".to_owned(), fold(&[], Some(0))),
+                ("two".to_owned(), fold(&[0], None)),
             ]
         );
     }

@@ -12,7 +12,7 @@
 //! and every `ctrl-w` sequence is bound `TabGroup && !Input`, and with
 //! Vim's keys in a composer's Normal mode too. They are bound after
 //! `gpui_component::init`, so they win over the components' at equal depth.
-//! The user keymap file and its loader come later.
+//! The user's keymap file ([`user`]) is bound after them.
 //!
 //! One table holds every row, each marked with what has it: [`bind_preset`]
 //! binds the rows of a choice, and [`texts`] gives the same rows as written
@@ -422,6 +422,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_ROWS: &str = "SettingsEditor && !Input && !choosing && !resetting";
     const SET_CHOICES: &str = "SettingsEditor && choosing && !Input";
     const SET_VALUE: &str = "SettingsValue > Input";
+    const SET_FIND: &str = "SettingsFind > Input";
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
     const COMPLETING: &str = "(Composer && completing) > Input";
@@ -686,6 +687,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         vim("space n s", navigator::NextSort, WS),
         vim("space n u", navigator::UseUsualOrder, WS),
         vim("space n v", navigator::ToggleRows, WS),
+        vim("space n a", navigator::ToggleFollow, WS),
         vim("space n c", create_join::OpenCreateJoin, WS),
         bare("v", navigator::OpenRight, NAV),
         bare("s", navigator::OpenBelow, NAV),
@@ -799,6 +801,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // Its emoji in the same kind of card (D514).
         bare("g e", accounts::ShowEmoji, TL),
         bare("g e", accounts::ShowEmoji, THREAD_ROW),
+        // And what its links open (D713).
+        bare("g k", accounts::ShowLinks, TL),
+        bare("g k", accounts::ShowLinks, THREAD_ROW),
         all("escape", reactions::Close, REACTED),
         all("pagedown", reactions::ScrollDown, REACTED),
         all("pageup", reactions::ScrollUp, REACTED),
@@ -867,6 +872,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("ctrl-p", menu::SelectPrev, MENU),
             bare("j", menu::SelectNext, MENU),
             bare("k", menu::SelectPrev, MENU),
+            // Along the quick reactions of a message's menu (D515).
+            all("left", menu::SelectLeft, MENU),
+            all("right", menu::SelectRight, MENU),
+            bare("h", menu::SelectLeft, MENU),
+            bare("l", menu::SelectRight, MENU),
             all("enter", menu::Confirm, MENU),
             all("escape", menu::Close, MENU),
         ]);
@@ -983,6 +993,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("g u", accounts::GoToUnread, TL),
             bare("g b", accounts::ReturnToRow, TL),
             bare("g b", accounts::ReturnToRow, THREAD_ROW),
+            bare("g shift-u", accounts::MarkRead, TL),
             bare("g @", accounts::GoToNextMention, TL),
             bare("g o", accounts::GoToReplied::default(), MESSAGES),
             all("enter", report::Send, REPORT),
@@ -1065,8 +1076,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::person_actions as person;
         const FROM: &str = "(Timeline || Invitation || ThreadPanel && !send_confirming || EventPanel \
              || Members && !chat_asking) && !Input";
-        const PERSON: &str = "Person && !Input && !chat_asking";
+        const PERSON: &str = "Person && !Input && !chat_asking && !block_asking";
         const ASKING: &str = "Person && chat_asking && !Input";
+        const BLOCKING: &str = "Person && block_asking && !Input";
         rows.extend([
             bare("u", person::Open::default(), FROM),
             bare("shift-u", person::OpenRight::default(), FROM),
@@ -1096,6 +1108,20 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("end", source::ScrollToBottom, PERSON),
             all("enter", person::StartChat, ASKING),
             all("escape", person::CancelChat, ASKING),
+            bare("]", person::SelectNextDevice, PERSON),
+            all("alt-shift-down", person::SelectNextDevice, PERSON),
+            bare("[", person::SelectPreviousDevice, PERSON),
+            all("alt-shift-up", person::SelectPreviousDevice, PERSON),
+            bare("shift-b", person::BlockDevice::default(), PERSON),
+            all("shift-delete", person::BlockDevice::default(), PERSON),
+            all("enter", person::BlockHere, BLOCKING),
+            bare("y", person::BlockHere, BLOCKING),
+            all("alt-enter", person::BlockForAll, BLOCKING),
+            bare("a", person::BlockForAll, BLOCKING),
+            all("shift-enter", person::BlockForOthers, BLOCKING),
+            bare("o", person::BlockForOthers, BLOCKING),
+            all("escape", person::CancelBlock, BLOCKING),
+            bare("n", person::CancelBlock, BLOCKING),
         ]);
     }
     // The log viewer (`workspace/log_view.rs`, D108): its query line
@@ -1282,6 +1308,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::membership_actions as room;
         const PAGE: &str = "Invitation && !Input";
         use crate::workspace::room_commands_actions as rooms;
+        use crate::workspace::tasks_actions as tasks;
         const ASKING: &str = "LeavingRoom && !Input";
         const ROOMS: &str = "RoomsQuestion && !Input";
         // The inbox's tab of invitations (D437).
@@ -1334,11 +1361,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("secondary-enter", rooms::Confirm, ROOMS),
             bare("n", rooms::Cancel, ROOMS),
             all("escape", rooms::Cancel, ROOMS),
+            bare("p", tasks::TogglePause::default(), ROOMS),
+            bare("b", tasks::ToBackground, ROOMS),
         ]);
     }
     // The field for a reason in the questions that have one (D463): the
     // keys start on the answers, so a letter typed as one is never text.
     {
+        use crate::workspace::deleting_actions as deleting;
         use crate::workspace::membership_actions::leave_question;
         use crate::workspace::reason_actions as reason;
         use crate::workspace::room_commands_actions as rooms;
@@ -1346,6 +1376,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         for asking in [
             "LeavingRoom && !Input",
             "RoomsQuestion && !Input",
+            "DeletingMessages && !Input",
             "SpaceBrowser && leaving && !Input",
             "Timeline && deleting && !Input",
             "ThreadPanel && deleting && !Input",
@@ -1370,6 +1401,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 rooms::Confirm,
                 "RoomsQuestion > ReasonField > Input",
             ),
+            all(
+                "secondary-enter",
+                deleting::Confirm,
+                "DeletingMessages > ReasonField > Input",
+            ),
         ]);
     }
     // Acts on people (ui-and-keyboard.md, Removing, banning and roles;
@@ -1378,17 +1414,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     {
         use crate::workspace::acting_actions as moderate;
         use crate::workspace::members_actions as members;
+        use crate::workspace::tasks_actions as tasks;
         const MEMBERS: &str = "Members && !Input && !chat_asking";
+        // Elsewhere among the members `u` and `shift-u` open a profile.
+        const MARKED: &str = "Members && members_marked && !Input && !chat_asking";
+        const BANNED: &str = "Members && members_banned && !Input && !chat_asking";
         const ASKING: &str = "Acting && !Input";
         const FIELD: &str = "ActingField > Input";
         rows.extend([
             bare("x", members::Mark, MEMBERS),
             all("secondary-a", members::MarkAll, MEMBERS),
-            bare("u", members::ClearMarks, MEMBERS),
+            bare("u", members::ClearMarks, MARKED),
             bare("a", members::LetIn, MEMBERS),
             bare("shift-x", members::Remove, MEMBERS),
             bare("shift-b", members::Ban, MEMBERS),
-            bare("shift-u", members::Unban, MEMBERS),
+            bare("shift-u", members::Unban, BANNED),
             bare("shift-r", members::SetRole, MEMBERS),
             vim("space o m", members::OpenMembers, NAV),
             vim("space o shift-m", members::OpenRequests, NAV),
@@ -1399,6 +1439,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("secondary-enter", moderate::Confirm, FIELD),
             bare("n", moderate::Cancel, ASKING),
             all("escape", moderate::Cancel, ASKING),
+            bare("p", tasks::TogglePause::default(), ASKING),
+            bare("b", tasks::ToBackground, ASKING),
             bare("r", moderate::FocusField, ASKING),
             all("tab", moderate::FocusField, ASKING),
             all("enter", moderate::LeaveField, FIELD),
@@ -1413,6 +1455,23 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, FIELD),
+        ]);
+    }
+    // The question before several messages are deleted (D467). `enter` alone
+    // never deletes.
+    {
+        use crate::workspace::deleting_actions as deleting;
+        use crate::workspace::tasks_actions as tasks;
+        const ASKING: &str = "DeletingMessages && !Input";
+        rows.extend([
+            bare("y", deleting::Confirm, ASKING),
+            all("secondary-enter", deleting::Confirm, ASKING),
+            bare("n", deleting::Cancel, ASKING),
+            all("escape", deleting::Cancel, ASKING),
+            bare("s", deleting::StopReading, ASKING),
+            all("alt-s", deleting::StopReading, ASKING),
+            bare("p", tasks::TogglePause::default(), ASKING),
+            bare("b", tasks::ToBackground, ASKING),
         ]);
     }
     // Asking to join a room (`knocking.rs`, D740). `enter` alone never
@@ -1441,6 +1500,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // `escape` goes back to the lines, and saving works from everywhere.
     {
         use crate::workspace::manage_actions as manage;
+        use crate::workspace::tasks_actions as tasks;
         const LINES: &str = "Manage && !Input && !manage_asking && !manage_saving";
         const OPEN: &str = "Manage && !manage_asking && !manage_saving";
         const ASKING: &str = "Manage && manage_asking && !Input";
@@ -1474,6 +1534,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("n", manage::Cancel, ASKING),
             all("escape", manage::Cancel, ASKING),
             all("escape", manage::Cancel, SAVING),
+            bare("p", tasks::TogglePause::default(), SAVING),
             all("enter", manage::LeaveField, NAME),
             all("enter", manage::ShutOut, ENTRY),
             all("secondary-enter", manage::LetIn, ENTRY),
@@ -1687,9 +1748,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("alt-r", removal::SetUpRecoveryFirst, REMOVING),
             all("escape", removal::Cancel, REMOVING),
             all("enter", rename::Continue, DIALOG),
+            all("alt-enter", rename::ConfirmRemoval, DIALOG),
             all("escape", rename::Cancel, DIALOG),
             all("enter", rename::Submit, FIELD),
             all("alt-g", rename::Generate, FIELD),
+            all("alt-r", rename::RemoveName, FIELD),
             all("ctrl-enter", rename::SendAnyway, FIELD),
             all("escape", rename::Cancel, FIELD),
         ]);
@@ -1765,17 +1828,53 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("e", settings_editor::Edit, SET_ROWS),
         bare("x", settings_editor::Reset, SET_ROWS),
         all("delete", settings_editor::Reset, SET_ROWS),
+        bare("shift-y", settings_editor::CopyLink, SET_ROWS),
+        all("secondary-c", settings_editor::CopyLink, SET_ROWS),
         bare("/", settings_editor::FocusSearch, SET_ROWS),
         all("secondary-f", settings_editor::FocusSearch, SET_ROWS),
         all("escape", settings_editor::ClearSearch, SET_ROWS),
+        bare("o", settings_editor::OpenFile, SET_ROWS),
         all("enter", settings_editor::Apply, SET_CHOICES),
         all("escape", settings_editor::Cancel, SET_CHOICES),
         all("enter", settings_editor::Apply, SET_VALUE),
         all("escape", settings_editor::Cancel, SET_VALUE),
+        all("down", settings_editor::SelectNext, SET_FIND),
+        all("up", settings_editor::SelectPrev, SET_FIND),
+        all("enter", settings_editor::Apply, SET_FIND),
+        all("escape", settings_editor::Cancel, SET_FIND),
         all("enter", settings_editor::LeaveSearch, SET_SEARCH),
         all("down", settings_editor::LeaveSearch, SET_SEARCH),
         all("escape", settings_editor::ClearSearch, SET_SEARCH),
     ]);
+    // The background tasks (D680).
+    {
+        use crate::workspace::tasks_actions as tasks;
+        const IN: &str = "BackgroundTasks && !Input";
+        rows.extend([
+            vim("space o t", tasks::Open, WS),
+            vim("space d t", tasks::Toggle, WS),
+            bare("j", tasks::SelectNext, IN),
+            all("down", tasks::SelectNext, IN),
+            bare("k", tasks::SelectPrev, IN),
+            all("up", tasks::SelectPrev, IN),
+            bare("g g", tasks::SelectFirst, IN),
+            all("home", tasks::SelectFirst, IN),
+            bare("shift-g", tasks::SelectLast, IN),
+            all("end", tasks::SelectLast, IN),
+            bare("l", tasks::Unfold, IN),
+            all("right", tasks::Unfold, IN),
+            bare("h", tasks::Fold, IN),
+            all("left", tasks::Fold, IN),
+            all("enter", tasks::OpenSelected, IN),
+            bare("p", tasks::TogglePause::default(), IN),
+            bare("shift-p", tasks::TogglePauseAll, IN),
+            bare("x", tasks::Cancel::default(), IN),
+            bare("r", tasks::TryAgain::default(), IN),
+            bare("d", tasks::Clear::default(), IN),
+            all("delete", tasks::Clear::default(), IN),
+            bare("shift-d", tasks::ClearFinished, IN),
+        ]);
+    }
     // The inbox (D430) and "do not disturb".
     {
         use crate::notify::actions as inbox;
@@ -1873,6 +1972,61 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("d", privacy::ToggleDismissed, IN),
             bare("]", privacy::NextFilter, IN),
             bare("[", privacy::PrevFilter, IN),
+        ]);
+    }
+    // The theme editor (D889).
+    {
+        use crate::workspace::theme_editor_actions as theme;
+        const IN: &str = "ThemeEditor && !Input";
+        const ROWS: &str = "ThemeEditor && !Input && !choosing";
+        const CHOICES: &str = "ThemeEditor && choosing && !Input";
+        const POINTING: &str = "ThemeEditor && pointing && !Input";
+        const TYPED: &str = "ThemeField > Input";
+        const FIND: &str = "ThemeFind > Input";
+        let by = |by| theme::Adjust { by };
+        rows.extend([
+            vim("space o shift-t", theme::Open, WS),
+            bare("j", theme::SelectNext, IN),
+            all("down", theme::SelectNext, IN),
+            bare("k", theme::SelectPrev, IN),
+            all("up", theme::SelectPrev, IN),
+            bare("g g", theme::SelectFirst, IN),
+            all("home", theme::SelectFirst, IN),
+            bare("shift-g", theme::SelectLast, IN),
+            all("end", theme::SelectLast, IN),
+            bare("h", by(-1), ROWS),
+            all("left", by(-1), ROWS),
+            bare("l", by(1), ROWS),
+            all("right", by(1), ROWS),
+            bare("shift-h", by(-10), ROWS),
+            all("shift-left", by(-10), ROWS),
+            bare("shift-l", by(10), ROWS),
+            all("shift-right", by(10), ROWS),
+            bare("s", theme::NextSlider, ROWS),
+            all("shift-down", theme::NextSlider, ROWS),
+            bare("shift-s", theme::PrevSlider, ROWS),
+            all("shift-up", theme::PrevSlider, ROWS),
+            bare("]", theme::NextTab, ROWS),
+            all("pagedown", theme::NextTab, ROWS),
+            bare("[", theme::PrevTab, ROWS),
+            all("pageup", theme::PrevTab, ROWS),
+            all("enter", theme::Edit, ROWS),
+            bare("e", theme::Edit, ROWS),
+            bare("x", theme::Reset, ROWS),
+            all("delete", theme::Reset, ROWS),
+            bare("f", theme::Fix, ROWS),
+            bare("u", theme::UndoAll, ROWS),
+            bare("p", theme::PointAt, ROWS),
+            all("secondary-s", theme::Save, ROWS),
+            all("escape", theme::Cancel, POINTING),
+            all("enter", theme::Apply, CHOICES),
+            all("escape", theme::Cancel, CHOICES),
+            all("enter", theme::Apply, TYPED),
+            all("escape", theme::Cancel, TYPED),
+            all("down", theme::SelectNext, FIND),
+            all("up", theme::SelectPrev, FIND),
+            all("enter", theme::Apply, FIND),
+            all("escape", theme::Cancel, FIND),
         ]);
     }
     // Timed mutes, and why something notified (D340, D342), with the
@@ -2100,12 +2254,13 @@ fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
         kyubi("enter", accounts::Reply, VIEWER),
     ];
     for row in [ROW, THREAD_ROW, VIEWER] {
-        rows.extend(accounts::QUICK_REACTIONS.iter().map(|quick| {
-            let action = accounts::React {
-                key: quick.reaction.to_owned(),
-            };
-            yields(quick.keys, action, row)
-        }));
+        // The first of the user's quick reactions, as the setting's default
+        // has them: like, heart, dislike (D515).
+        rows.extend(
+            (1..)
+                .zip(["l", "h", "d"])
+                .map(|(nth, keys)| yields(keys, accounts::QuickReact { nth }, row)),
+        );
     }
     rows.extend(panel_rows(os));
     rows.extend(app_rows());
@@ -2273,9 +2428,15 @@ fn app_rows() -> Vec<Row> {
         kyubi("secondary-,", actions::OpenSettings, WS),
         kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
         kyubi("secondary-shift-m", crate::notify::actions::OpenInbox, WS),
+        kyubi("secondary-shift-l", actions::OpenLog, WS),
         kyubi("secondary-shift-o", actions::OpenLayout::default(), WS),
         kyubi("secondary-shift-h", navigator::ShowOutside, WS),
         kyubi("secondary-shift-d", navigator::ShowDirect, WS),
+        kyubi(
+            "secondary-shift-b",
+            crate::workspace::tasks_actions::Open,
+            WS,
+        ),
         kyubi(
             "secondary-n",
             crate::workspace::create_join::actions::OpenCreateJoin,
@@ -2397,6 +2558,9 @@ const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 /// `secondary` with each digit: the centre's groups in `standard`.
 const SECONDARY_DIGITS: [&str; 9] = nine!("secondary-");
+
+pub mod schema;
+pub mod user;
 
 #[cfg(test)]
 mod tests;

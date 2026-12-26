@@ -85,7 +85,7 @@ use crate::accounts::{Reader, Text};
 use crate::features::ModulesGlobal;
 use crate::scroll::scrolled;
 use crate::snapshot::{LeaveRoomSnap, ModelSnap, SpaceEntrySnap, SpaceLeaveSnap, SpacePreviewSnap};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{RADIUS_CONTROL, scaled, spaced};
 use crate::views::ViewKind;
 
 /// What the box says that writes the room's `m.space.parent` (D81).
@@ -2423,7 +2423,7 @@ impl Workspace {
                         .pressable(format!("{base}.leave.{k}"), click_all(p, press))
                         .cursor_pointer()
                         .px(scaled(6.))
-                        .py(scaled(3.))
+                        .py(spaced(3.))
                         .rounded(RADIUS_CONTROL)
                         .flex()
                         .flex_row()
@@ -2541,7 +2541,7 @@ impl Workspace {
                         .aria_label(format!("Rooms of {space_name}, as {label}"))
                         .flex()
                         .flex_col()
-                        .py(scaled(6.))
+                        .py(spaced(6.))
                         .children(entries),
                 )
                 .follow(Some(selection)),
@@ -2554,7 +2554,7 @@ impl Workspace {
                         div()
                             .flex_none()
                             .px(scaled(12.))
-                            .pb(scaled(8.))
+                            .pb(spaced(8.))
                             .child(asked)
                     }),
             )
@@ -2568,7 +2568,7 @@ impl Workspace {
                     .text_size(scaled(12.))
                     .flex_none()
                     .px(scaled(12.))
-                    .when(more.is_some() || !footer.is_empty(), |d| d.pb(scaled(8.)))
+                    .when(more.is_some() || !footer.is_empty(), |d| d.pb(spaced(8.)))
                     .flex()
                     .flex_row()
                     .items_center()

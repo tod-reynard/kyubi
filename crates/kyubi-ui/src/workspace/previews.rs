@@ -26,6 +26,7 @@ use gpui::{
     prelude::FluentBuilder as _, relative,
 };
 use image::RgbaImage;
+use kyubi_core::account_state::AccountState;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewWant};
 use kyubi_matrix::account::rows::{RoomKey, RowImage, RowKey, TimelineRow};
@@ -35,7 +36,7 @@ use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::device_px::preview_size;
 use crate::picture::{Cut, Picture, pictured_later};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled};
 
 /// The longest a preview is drawn on either side, in design pixels.
 const MOST: f32 = 320.;
@@ -124,8 +125,41 @@ pub(super) struct PreviewsUi {
     answers: HashMap<Place, Entry>,
     /// What was asked for and is not asked for again. Drawing only reads
     /// the workspace, so it is behind a cell.
-    asked: RefCell<HashSet<Place>>,
+    asked: Rc<RefCell<HashSet<Place>>>,
+    /// What each room of a connected account waits for, and whether one of
+    /// those that came meanwhile could not be loaded.
+    on_way: HashMap<(usize, RoomKey), (HashSet<PreviewKey>, bool)>,
     wants: mpsc::UnboundedSender<(usize, PreviewWant)>,
+}
+
+/// Asks for previews that are drawn, each once ([`PreviewsUi::asker`]).
+pub(super) struct Asker {
+    asked: Rc<RefCell<HashSet<Place>>>,
+    wants: mpsc::UnboundedSender<(usize, PreviewWant)>,
+}
+
+impl Asker {
+    /// Asks for the preview at `place`, if nothing did yet.
+    pub(super) fn ask(&self, place: Place) {
+        if self.asked.borrow_mut().insert(place) {
+            want(&self.wants, place, false);
+        }
+    }
+}
+
+/// Tells the account of `place` that its preview is wanted.
+fn want(
+    wants: &mpsc::UnboundedSender<(usize, PreviewWant)>,
+    (account, room, preview): Place,
+    clicked: bool,
+) {
+    let want = PreviewWant {
+        preview,
+        room,
+        clicked,
+    };
+    // The task ends only with the workspace.
+    let _closed = wants.send((account, want));
 }
 
 impl PreviewsUi {
@@ -140,12 +174,17 @@ impl PreviewsUi {
                     by_account.entry(account).or_default().push(want);
                     next = asked.try_recv().ok();
                 }
-                let told = this.update(cx, |this, _| {
+                let told = this.update(cx, |this, cx| {
                     for (account, wants) in by_account {
                         if let Some(model) = this.accounts.get(account).filter(|m| !m.removed) {
+                            let places: Vec<(RoomKey, PreviewKey)> =
+                                wants.iter().map(|want| (want.room, want.preview)).collect();
                             // A stopped account's images stay "loading"
                             // until it syncs again.
-                            let _stopped = model.handle.command(Command::LoadPreviews { wants });
+                            let sent = model.handle.command(Command::LoadPreviews { wants });
+                            if sent.is_ok() && model.state == AccountState::Syncing {
+                                this.previews_on_way(account, places, cx);
+                            }
                         }
                     }
                 });
@@ -157,7 +196,8 @@ impl PreviewsUi {
         .detach();
         Self {
             answers: HashMap::new(),
-            asked: RefCell::default(),
+            asked: Rc::default(),
+            on_way: HashMap::new(),
             wants,
         }
     }
@@ -165,14 +205,29 @@ impl PreviewsUi {
     /// What a row shows for the preview at `place`, having asked for it if
     /// nothing did yet. `frame` counts the window's frames.
     pub(super) fn draw(&self, place: Place, frame: u64) -> Shown {
-        if let Some(entry) = self.answers.get(&place) {
-            entry.drawn.set(frame);
-            return entry.shown.clone();
+        let shown = self.known(place, frame);
+        if matches!(shown, Shown::Loading) {
+            self.asker().ask(place);
         }
-        if self.asked.borrow_mut().insert(place) {
-            self.ask(place, false);
+        shown
+    }
+
+    /// As [`Self::draw`], asking for nothing: for a preview that may turn out
+    /// to have no room, and is asked for by [`Self::asker`] once it has.
+    pub(super) fn known(&self, place: Place, frame: u64) -> Shown {
+        let Some(entry) = self.answers.get(&place) else {
+            return Shown::Loading;
+        };
+        entry.drawn.set(frame);
+        entry.shown.clone()
+    }
+
+    /// What asks for previews while the window is painted.
+    pub(super) fn asker(&self) -> Asker {
+        Asker {
+            asked: Rc::clone(&self.asked),
+            wants: self.wants.clone(),
         }
-        Shown::Loading
     }
 
     /// What a row shows for the preview at `place`, asking for nothing.
@@ -180,16 +235,6 @@ impl PreviewsUi {
         self.answers
             .get(&place)
             .map_or(Shown::Loading.name(), |entry| entry.shown.name())
-    }
-
-    fn ask(&self, (account, room, preview): Place, clicked: bool) {
-        let want = PreviewWant {
-            preview,
-            room,
-            clicked,
-        };
-        // The task ends only with the workspace.
-        let _closed = self.wants.send((account, want));
     }
 
     /// Whether [`Self::insist`] would ask for the preview at `place`.
@@ -205,7 +250,7 @@ impl PreviewsUi {
         if waits {
             self.answers.remove(&place);
             self.asked.borrow_mut().insert(place);
-            self.ask(place, true);
+            want(&self.wants, place, true);
         }
         waits
     }
@@ -271,10 +316,16 @@ impl PreviewsUi {
             .retain(|place, entry| stays(place, Some(&entry.shown)));
     }
 
+    /// Waits for nothing more of account `account`.
+    fn let_go(&mut self, account: usize) {
+        self.on_way.retain(|(of, _), _| *of != account);
+    }
+
     /// Drops a removed account's previews and what was asked for it.
     pub(super) fn forget_account(&mut self, account: usize) {
         self.answers.retain(|(of, ..), _| *of != account);
         self.asked.borrow_mut().retain(|(of, ..)| *of != account);
+        self.let_go(account);
     }
 }
 
@@ -321,6 +372,32 @@ const fn shows_text(captioned: bool, shown: &Shown) -> bool {
 }
 
 impl Workspace {
+    /// Lists the images at `places` of `account` as on their way.
+    fn previews_on_way(
+        &mut self,
+        account: usize,
+        places: Vec<(RoomKey, PreviewKey)>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let rooms: HashSet<RoomKey> = places.iter().map(|(room, _)| *room).collect();
+        for (room, preview) in places {
+            let (left, _) = self.previews.on_way.entry((account, room)).or_default();
+            left.insert(preview);
+        }
+        for room in rooms {
+            let on_way = self.previews.on_way.get(&(account, room));
+            let left = on_way.map_or(0, |(left, _)| left.len());
+            self.images_load(account, room, left, false, cx);
+        }
+    }
+
+    /// Account `account` is not connected, or asks anew: its images are not
+    /// on their way any more.
+    pub(super) fn previews_let_go(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        self.previews.let_go(account);
+        self.images_let_go(account, cx);
+    }
+
     /// Takes what came of a preview `account`'s actor was asked for, unless
     /// the account has been removed since, and measures the rows that show
     /// it again.
@@ -330,13 +407,25 @@ impl Workspace {
         room: RoomKey,
         preview: PreviewKey,
         answer: PreviewAnswer,
+        cx: &mut Context<'_, Self>,
     ) {
         if self.accounts.get(account).is_none_or(|m| m.removed) {
             return;
         }
+        let missed = matches!(answer, PreviewAnswer::Failed);
         let loaded = matches!(answer, PreviewAnswer::Loaded(_));
         self.previews
             .answered((account, room, preview), answer, self.frames);
+        if let Some((left, any_missed)) = self.previews.on_way.get_mut(&(account, room))
+            && left.remove(&preview)
+        {
+            *any_missed |= missed;
+            let (left, missed) = (left.len(), *any_missed);
+            if left == 0 {
+                self.previews.on_way.remove(&(account, room));
+            }
+            self.images_load(account, room, left, missed, cx);
+        }
         if loaded {
             self.preview_came(account, room, preview);
         }
@@ -454,7 +543,7 @@ impl Workspace {
             .justify_center()
             .overflow_hidden()
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .bg(t.surface_raised)
             .text_color(t.text_muted)

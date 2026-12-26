@@ -50,7 +50,7 @@ fn inventory_collects_every_first_setting() {
         "privacy.media.autoload_other_servers",
         "privacy.media.check_own",
         "privacy.media.mark_exposed",
-        "privacy.receipts.public",
+        "privacy.receipts.send",
         "privacy.attachments.strip",
         "privacy.attachments.original_quality",
         "privacy.attachments.keep_filenames",
@@ -115,6 +115,7 @@ fn defaults_are_the_documented_ones() {
         ("appearance.status_bar.shown", json!(true)),
         ("appearance.status_bar.keys", json!(true)),
         ("appearance.status_bar.log", json!(true)),
+        ("appearance.status_bar.tasks", json!(true)),
         ("appearance.status_bar.accounts", json!(true)),
         ("appearance.status_bar.keep_messages", json!(false)),
         (
@@ -161,7 +162,7 @@ fn defaults_are_the_documented_ones() {
         ("privacy.media.autoload_other_servers", json!(true)),
         ("privacy.media.check_own", json!("downloaded")),
         ("privacy.media.mark_exposed", json!(false)),
-        ("privacy.receipts.public", json!(false)),
+        ("privacy.receipts.send", json!("private")),
         ("privacy.attachments.strip", json!(true)),
         ("privacy.attachments.original_quality", json!(false)),
         ("privacy.attachments.keep_filenames", json!(false)),
@@ -237,6 +238,7 @@ fn documented_scopes_and_merge_kinds() {
         .map(|m| m.key)
         .collect();
     let mut expected = [
+        "appearance.fonts.files",
         "log.filter",
         "keymap.preset",
         "keymap.modal",
@@ -756,5 +758,10 @@ fn free_text_says_whether_it_identifies_someone() {
             identifying.push(meta.key);
         }
     }
-    assert_eq!(identifying, ["accounts.marker_tag", "privacy.device_name"]);
+    let pinned = [
+        "accounts.marker_tag",
+        "privacy.device_name",
+        "timeline.quick_reactions",
+    ];
+    assert_eq!(identifying, pinned);
 }

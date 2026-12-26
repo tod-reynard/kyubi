@@ -30,7 +30,7 @@ use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, ActorGone, Command, SendError, Tab,
 };
 use kyubi_matrix::account::attachments::RoomAttachments;
-use kyubi_matrix::account::device::{Avoided, RenameCommand, RenameError};
+use kyubi_matrix::account::device::{RemoveNameCommand, RenameCommand, rename_step};
 use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, SpaceTab};
 use kyubi_matrix::account::spaces::{
     JoinRule, JoinedRoom, Membership, Paging, SpaceChild, SpaceRef,
@@ -166,7 +166,9 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         out: Vec::new(),
         tab_rooms_for: None,
         space_children: Vec::new(),
+        told: crate::accounts::Told::default(),
         own_profile: None,
+        most_used: Vec::new(),
         gone: Vec::new(),
         user_id: None,
     };
@@ -1951,6 +1953,10 @@ mod moderation;
 /// sidebar (`view_tests/navigator.rs`).
 pub(super) mod navigator;
 
+/// The navigator that shows the open room by itself, and the selection that
+/// stays on its room (`navigator.rs`).
+mod follow;
+
 /// Identity colours: each element's switch, the focused panel's border,
 /// round avatars and the rails' choices without a ring, and an account's
 /// colours in every order of its facts (`view_tests/identity.rs`, D116,
@@ -1963,6 +1969,12 @@ mod links;
 /// The question about a long message, and `/paste`
 /// (`view_tests/long_messages.rs`, D670).
 mod long_messages;
+
+/// Links to a setting (`view_tests/setting_links.rs`, D710).
+mod setting_links;
+
+/// What a link names (`view_tests/link_tips.rs`, D713).
+mod link_tips;
 
 /// What is marked by what is on screen and what was used last: docks'
 /// buttons, dimmed panels, the keys' row, fields and the way back
@@ -2028,6 +2040,7 @@ mod threads;
 mod room_sidebar;
 
 /// Reactions to a thread's messages (`thread_reactions.rs`).
+mod thread_paging;
 mod thread_reactions;
 
 /// The event panel's "in thread" link, reopening, pool marks and paging
@@ -2046,6 +2059,7 @@ mod switches;
 
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
+mod tasks;
 
 /// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
 mod privacy;
@@ -2068,6 +2082,9 @@ pub(super) mod person;
 /// What it takes from the profile's other accounts
 /// (`view_tests/shared_rooms.rs`, D442, D443).
 mod shared_rooms;
+
+/// Blocking one device of a person.
+mod device_blocks;
 
 /// The search view and the room info view.
 mod search;
@@ -2905,7 +2922,8 @@ impl AccountHandle for PageHolding {
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         match command {
-            Command::Paginate { room, done } => {
+            Command::Paginate { room, done }
+            | Command::Threads(ThreadCommand::Page { room, done, .. }) => {
                 let answer: Answer = Box::new(move |outcome| {
                     let _answered = done.send(outcome);
                 });
@@ -3278,13 +3296,10 @@ impl AccountHandle for Renaming {
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         if let Command::RenameDevice(rename) = command {
             if let Ok(mut seen) = self.seen.lock() {
-                seen.push((rename.name.clone(), rename.confirmed));
+                seen.push((rename.ask.name().to_owned(), rename.ask.confirmed()));
             }
-            let answer = if !rename.confirmed && rename.name.contains("alice") {
-                Err(RenameError::Flagged(Avoided::Localpart))
-            } else {
-                Ok(())
-            };
+            let avoid = ["alice".to_owned()];
+            let answer = rename_step(rename.ask, self.acct, &avoid).map(|_| ());
             let _answered = rename.done.send(answer);
         }
         Ok(())
@@ -3511,8 +3526,10 @@ fn a_late_answer_leaves_a_later_rename_dialog_alone(cx: &mut TestAppContext) {
         acct: AcctId::new_random(),
         kept: Arc::default(),
     };
-    let answer = |cx: &mut VisualTestContext, answer: Result<(), RenameError>| {
+    // The actor's check flags a name that holds this.
+    let answer = |cx: &mut VisualTestContext, holds: &str| {
         let first = actor.kept.lock().expect("no test panics").remove(0);
+        let answer = rename_step(first.ask, actor.acct, &[holds.to_owned()]).map(|_| ());
         first.done.send(answer).expect("the window waits");
         cx.run_until_parked();
     };
@@ -3540,12 +3557,122 @@ fn a_late_answer_leaves_a_later_rename_dialog_alone(cx: &mut TestAppContext) {
             cx.run_until_parked();
         }
     }
-    answer(cx, Err(RenameError::Flagged(Avoided::Localpart)));
+    answer(cx, "first");
     assert_eq!(stage(cx), Some("sending"), "the first was flagged");
-    answer(cx, Ok(()));
+    answer(cx, "");
     assert_eq!(stage(cx), Some("sending"), "the second was renamed");
-    answer(cx, Err(RenameError::Flagged(Avoided::Localpart)));
+    answer(cx, "third");
     assert_eq!(stage(cx), Some("flagged"), "its own answer");
+}
+
+/// An actor that keeps what it is asked for of a device's name.
+#[derive(Clone)]
+struct Removing {
+    acct: AcctId,
+    removals: Arc<Mutex<Vec<RemoveNameCommand>>>,
+    renames: Arc<Mutex<Vec<RenameCommand>>>,
+}
+
+impl AccountHandle for Removing {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        match (command, self.removals.lock(), self.renames.lock()) {
+            (Command::RemoveDeviceName(c), Ok(mut removals), _) => removals.push(c),
+            (Command::RenameDevice(c), _, Ok(mut renames)) => renames.push(c),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// A device's name is taken away by an empty field and `enter`, or by the
+/// button, and in both only after the question is answered (D545): neither
+/// `enter` again nor a held key answers it, and going back or a removal that
+/// came to nothing leaves the text typed before.
+#[gpui::test]
+fn a_devices_name_is_taken_away_after_a_question(cx: &mut TestAppContext) {
+    use kyubi_core::device_name::RemovalOutcome;
+
+    let actor = Removing {
+        acct: AcctId::new_random(),
+        removals: Arc::default(),
+        renames: Arc::default(),
+    };
+    let removals = || actor.removals.lock().expect("no panic").len();
+    let answer = |cx: &mut VisualTestContext, outcome: RemovalOutcome| {
+        let asked = actor.removals.lock().expect("no panic").remove(0);
+        assert_eq!(asked.device, None, "this device");
+        asked.done.send(outcome).expect("the window waits");
+        cx.run_until_parked();
+    };
+    let (workspace, cx) = workspace(cx, Arc::new(actor.clone()));
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::AccountManager, window, cx);
+    });
+    cx.run_until_parked();
+    let stage = |cx: &mut VisualTestContext| rename_snap(&workspace, cx).map(|s| s.stage);
+    let said = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let text = |line: &super::status::StatusLine| line.text().to_string();
+            (ws.notice.as_ref().map(text), ws.status.as_ref().map(text))
+        })
+    };
+
+    // By keys alone: an empty field and `enter`.
+    cx.simulate_keystrokes("r enter enter");
+    assert_eq!(stage(cx), Some("question"));
+    cx.simulate_keystrokes("enter enter");
+    assert_eq!((stage(cx), removals()), (Some("question"), 0));
+    cx.simulate_keystrokes("escape ctrl-enter ctrl-enter");
+    assert_eq!((stage(cx), removals()), (Some("question"), 0));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(stage(cx), Some("naming"), "back at the field");
+    // The field has the keys again.
+    cx.simulate_keystrokes("enter");
+    assert_eq!(stage(cx), Some("question"));
+    cx.simulate_keystrokes("alt-enter");
+    assert_eq!((stage(cx), removals()), (Some("removing"), 1));
+    cx.simulate_keystrokes("alt-enter");
+    assert_eq!(removals(), 1, "asked once");
+    answer(cx, RemovalOutcome::EmptyName { already: false });
+    assert_eq!(stage(cx), None);
+    let (notice, _) = said(cx);
+    assert!(notice.is_some_and(|text| text.contains("blank")));
+
+    // By clicks alone, with a name in the field, which stays.
+    click(cx, ".account.rename");
+    click(cx, ".rename.continue");
+    type_name(&workspace, cx, "quiet-otter");
+    click(cx, ".rename.remove");
+    assert_eq!(stage(cx), Some("question"));
+    click(cx, ".rename.cancel");
+    assert_eq!(stage(cx), Some("naming"));
+    click(cx, ".rename.remove");
+    click(cx, ".rename.confirm");
+    assert_eq!((stage(cx), removals()), (Some("removing"), 1));
+    answer(cx, RemovalOutcome::StillNamed);
+    let kept = rename_snap(&workspace, cx).expect("the dialog stays");
+    assert_eq!((kept.stage, kept.name_chars), ("naming", 11));
+    let (_, failed) = said(cx);
+    assert!(failed.is_some_and(|text| text.contains("Try again")));
+
+    // The answer of a dialog that was closed leaves a later one alone.
+    cx.simulate_keystrokes("alt-r alt-enter escape");
+    assert_eq!((stage(cx), removals()), (None, 1));
+    cx.simulate_keystrokes("r enter alt-r alt-enter");
+    answer(cx, RemovalOutcome::NoName { already: false });
+    assert_eq!((stage(cx), removals()), (Some("removing"), 1));
+    answer(cx, RemovalOutcome::NoName { already: true });
+    assert_eq!(stage(cx), None);
+    assert!(actor.renames.lock().expect("no panic").is_empty());
 }
 
 /// `device_rename::Generate` offers a name from the verified generator,

@@ -32,7 +32,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use kyubi_core::send::PrivacyRead;
-use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_core::settings::{
+    Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph, System,
+};
 use matrix_sdk::deserialized_responses::SyncOrStrippedState;
 use matrix_sdk::ruma::events::room::join_rules::JoinRule as SdkJoinRule;
 use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
@@ -573,6 +575,7 @@ impl RoomSettingsLookups {
         keys: &[String],
     ) -> Option<Vec<Option<Value>>> {
         const NO_ROOM: Facts = Facts {
+            os: SYSTEM,
             direct: false,
             encrypted: false,
             join_rule: JoinRule::Other,
@@ -663,6 +666,22 @@ impl RoomSettingsLookups {
     }
 }
 
+/// What reading the room-scope setting `key` for `room` gave: its value,
+/// or none when nothing answers; and nothing at all without a `route`, the
+/// account's `acct-id` and its settings route.
+pub(crate) async fn value(
+    client: &Client,
+    route: Option<&(String, RoomSettingsLookups)>,
+    room: &Room,
+    target: LookupFor,
+    key: &str,
+) -> Option<Option<Value>> {
+    let (account, lookups) = route?;
+    let inputs = read_inputs_for(client, room, target).await;
+    let values = lookups.ask(account, &inputs, &[key.to_owned()]).await;
+    Some(values.and_then(|values| values.into_iter().next().flatten()))
+}
+
 /// What reading the boolean room-scope setting `key` for `room` gave: its
 /// value; a read that failed, when nothing answers or the value is no
 /// boolean; or no settings to read, when `route`, the account's `acct-id`
@@ -674,15 +693,10 @@ pub(crate) async fn privacy(
     target: LookupFor,
     key: &str,
 ) -> PrivacyRead {
-    let Some((account, lookups)) = route else {
+    let Some(value) = value(client, route, room, target, key).await else {
         return PrivacyRead::Absent;
     };
-    let inputs = read_inputs_for(client, room, target).await;
-    let value = lookups
-        .ask(account, &inputs, &[key.to_owned()])
-        .await
-        .and_then(|values| values.into_iter().next().flatten())
-        .and_then(|value| value.as_bool());
+    let value = value.and_then(|value| value.as_bool());
     value.map_or(PrivacyRead::Failed, PrivacyRead::Value)
 }
 
@@ -952,9 +966,14 @@ pub(crate) async fn read_space_inputs(client: &Client) -> SpaceInputs {
     inputs
 }
 
+/// The system in the facts this file gathers, which are a room's. The settings
+/// store that answers a lookup puts in the one it answers for (D530).
+const SYSTEM: System = System::Linux;
+
 /// A room's condition facts, for a lookup for itself or for a thread of it.
 async fn facts(room: &Room, target: LookupFor) -> Facts {
     Facts {
+        os: SYSTEM,
         // An unreadable store reads as "not direct": a condition that does
         // not hold applies nothing.
         direct: room.is_direct().await.unwrap_or(false),

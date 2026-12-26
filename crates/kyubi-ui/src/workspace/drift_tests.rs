@@ -76,6 +76,16 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["navigator::NextTab", "navigator::PrevTab"],
     ),
     (
+        "theme_editor::Select",
+        "absolute select",
+        &["theme_editor::SelectNext", "theme_editor::SelectPrev"],
+    ),
+    (
+        "theme_editor::Slide",
+        "what a press on a slider does; the keyboard moves the same slider",
+        &["theme_editor::Adjust", "theme_editor::NextSlider"],
+    ),
+    (
         "privacy::Select",
         "absolute select",
         &["privacy::SelectNext", "privacy::SelectPrev"],
@@ -168,6 +178,11 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         "notifications::Select",
         "absolute select",
         &["notifications::SelectNext", "notifications::SelectPrev"],
+    ),
+    (
+        "tasks::Select",
+        "absolute select",
+        &["tasks::SelectNext", "tasks::SelectPrev"],
     ),
     (
         "search::Select",

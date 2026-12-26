@@ -53,9 +53,9 @@ fn codes(read: &kyubi_settings::read::ReadFile) -> Vec<&'static str> {
 #[test]
 fn flat_nested_and_mixed_keys_read_the_same() {
     for text in [
-        r#"{ "privacy.receipts.public": true }"#,
-        r#"{ "privacy": { "receipts": { "public": true } } }"#,
-        r#"{ "privacy": { "receipts.public": true } }"#,
+        r#"{ "privacy.typing.send": true }"#,
+        r#"{ "privacy": { "typing": { "send": true } } }"#,
+        r#"{ "privacy": { "typing.send": true } }"#,
     ] {
         let read = read_jsonc(text, FileKind::Application);
         assert!(
@@ -64,7 +64,7 @@ fn flat_nested_and_mixed_keys_read_the_same() {
             read.diagnostics
         );
         assert_eq!(
-            read.top().and_then(|t| t.get("privacy.receipts.public")),
+            read.top().and_then(|t| t.get("privacy.typing.send")),
             Some(&json!(true))
         );
     }
@@ -235,7 +235,7 @@ fn new_files_reference_their_schema_relative_to_themselves() {
     );
     assert_eq!(
         new_file(SchemaFile::Profile, FileFormat::Toml),
-        "#:schema ../../schemas/profile.schema.json\n"
+        "#:schema ../../schemas/profile.schema.json\n\n"
     );
     assert_eq!(
         new_file(SchemaFile::Account, FileFormat::Yaml),
@@ -269,7 +269,7 @@ fn new_files_reference_their_schema_relative_to_themselves() {
     let edited =
         kyubi_settings::toml::edit(&toml, FileKind::Account, &registry(), &edit).expect("edits");
     assert!(
-        edited.starts_with("#:schema ../../schemas/account.schema.json\n"),
+        edited.starts_with("#:schema ../../schemas/account.schema.json\n\n"),
         "{edited}"
     );
 }

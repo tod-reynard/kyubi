@@ -433,9 +433,20 @@ impl PassphraseStore {
     /// or whose numbers the core refuses before any memory is taken for them;
     /// otherwise when memory or the disk fails.
     pub fn open<'a>(data: &Path, with: impl Into<Unlocking<'a>>) -> Result<Self, KeyFileError> {
+        Self::open_from(KEYS_FILE, data, with.into())
+    }
+
+    /// Opens the key file that has the name `name` in `data` for now. What
+    /// this store writes goes to the key file's own name, which the caller
+    /// gives it before anybody has the store.
+    pub(super) fn open_from(
+        name: &str,
+        data: &Path,
+        with: Unlocking<'_>,
+    ) -> Result<Self, KeyFileError> {
         let path = data.join(KEYS_FILE);
-        let bytes = std::fs::read(&path).map_err(|e| KeyFileError::Io("read", e))?;
-        let seal = Seal::of(&bytes, with.into())?;
+        let bytes = std::fs::read(data.join(name)).map_err(|e| KeyFileError::Io("read", e))?;
+        let seal = Seal::of(&bytes, with)?;
         let keys = seal.opened(&bytes)?;
         Ok(Self {
             path,

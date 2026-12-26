@@ -41,6 +41,10 @@
 //! refuse an identifier the core's grammar allows, which is an error here,
 //! never a panic.
 //!
+//! What a link's tooltip shows is read here as well (D713): the person, or
+//! the message as `quotes.rs` finds one. That asks no server. It says
+//! whether the window may have the homeserver asked for the rest.
+//!
 //! The way back is here too: the permalink of a row (`timeline::CopyPermalink`,
 //! `shift-y`) is written by the core, `MatrixUri::of_event` and
 //! `format_matrix_to` (ID-13, ID-14), from the room ID, the event ID and
@@ -54,9 +58,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use kyubi_core::egress::{HeldRoom, LinkOpens, link_opens};
+use kyubi_core::egress::{
+    HeldRoom, LinkLookUp, LinkOpens, LinkShows, link_looked_up, link_opens, link_shows,
+};
 use kyubi_core::ids::{self as core_ids, MatrixUri, UriKind};
-use kyubi_core::notify::SharedEvent;
+use kyubi_core::notify::{Read, SharedEvent};
 use kyubi_core::wrong_account::Act;
 use matrix_sdk::Client;
 use matrix_sdk::config::RequestConfig;
@@ -71,13 +77,17 @@ use matrix_sdk::{Room, RoomState};
 use matrix_sdk_ui::timeline::{Timeline, TimelineItem};
 use tokio::sync::oneshot;
 
+use super::moderation::{Failure, Sent, Stop, Tries, failure, once, patiently};
 use super::notify::ProfileIds;
 use super::quiet::Shown;
 use super::read_only::ReadOnly;
-use super::rows::{Keys, RoomKey, RowKey};
+use super::readers::person_in;
+use super::room_settings::{self, RoomSettingsLookups};
+use super::rows::{Keys, Person, ReplyPreview, RoomKey, RowKey, UserKey};
 use super::threads::ThreadKey;
 use crate::log_events;
 use crate::reason::Reason;
+use crate::storage::AcctId;
 
 /// A link command from the UI.
 #[derive(Debug)]
@@ -94,6 +104,19 @@ pub enum LinkCommand {
         reason: Option<Reason>,
         /// Answered with what the link opens, or why it opens nothing.
         done: oneshot::Sender<LinkOutcome>,
+    },
+    /// Join the room a link names, as one of a list the user agreed to, for
+    /// `/join` ([`join_listed`]). It runs beside the account's other
+    /// commands.
+    Join {
+        /// The link to the room.
+        href: String,
+        /// Why the user joins, as for [`Self::Open`].
+        reason: Option<Reason>,
+        /// Pauses and cancels the list.
+        stop: Stop,
+        /// Answered with how it went.
+        done: oneshot::Sender<Result<(), Failure>>,
     },
     /// Find an event the profile's interner has named, as the inbox names
     /// a message (D430), for the UI to go to it in its room.
@@ -119,6 +142,27 @@ pub enum LinkCommand {
         /// Answered with where the message is, or nothing where the row is
         /// not there or is no reply.
         done: oneshot::Sender<Option<LinkedEvent>>,
+    },
+    /// Read what a Matrix link names, for its tooltip (D713), from what the
+    /// account holds. It asks no server.
+    Look {
+        /// The link's target, as the message gave it.
+        href: String,
+        /// The room the link stands in.
+        room: RoomKey,
+        /// How the message it stands in came.
+        came: LinkCame,
+        /// Answered with what the link names, or nothing where that is
+        /// neither a person nor a message of a room the account is in.
+        done: oneshot::Sender<Option<LinkLook>>,
+    },
+    /// Read which person a link the user follows names (D714), for the UI
+    /// to open their view. It asks no server, whoever they are.
+    Person {
+        /// The link's target, as the message gave it.
+        href: String,
+        /// Answered with the person, or why the link names none.
+        done: oneshot::Sender<Result<UserKey, LinkError>>,
     },
     /// Write the `matrix.to` permalink of a row of the room's live
     /// timeline, for the UI to copy (`timeline::CopyPermalink`).
@@ -191,6 +235,42 @@ pub(super) async fn reach<T>(
             Err(_) => return None,
         }
     }
+}
+
+/// How the message that a link stands in came to the account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LinkCame {
+    /// Whether it arrived encrypted, or nobody knows.
+    pub encrypted: bool,
+    /// Whether only another account's keys decrypted it (D46).
+    pub pooled: bool,
+}
+
+/// What a link's tooltip shows (D713).
+#[derive(Clone, Debug)]
+pub struct LinkLook {
+    /// What the link names.
+    pub names: LinkNames,
+    /// The room whose name and picture of the person or of the message's
+    /// sender these are: its settings say whether the picture is loaded.
+    pub face_in: RoomKey,
+    /// Whether the homeserver may be asked, without a click, for what the
+    /// device does not hold of it: the core's answer (EG-30).
+    pub asks: bool,
+}
+
+/// What a Matrix link names, as the account knows it.
+#[derive(Clone, Debug)]
+pub enum LinkNames {
+    /// A person, as the link's room or a direct chat with them has them.
+    Person(Person),
+    /// A message of a room the account has joined.
+    Message {
+        /// The room.
+        room: RoomKey,
+        /// The message, as a quote shows one.
+        preview: Arc<ReplyPreview>,
+    },
 }
 
 /// Why a row has no permalink. The messages name no identifier.
@@ -333,9 +413,25 @@ pub(super) struct Links(Arc<Mutex<LinksInner>>);
 struct LinksInner {
     events: HashMap<u64, (RoomKey, OwnedEventId)>,
     next: u64,
+    /// Where the homeserver may be asked for what a link names (D713), once
+    /// the account's actor said it. Without one it isn't asked.
+    look_ups: Option<LookUps>,
 }
 
 impl Links {
+    /// Has account `acct` ask its homeserver for what a link names where
+    /// `settings` allow it.
+    pub(super) fn look_up_with(&self, acct: AcctId, settings: Option<RoomSettingsLookups>) {
+        let mut links = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        links.look_ups = Some(LookUps { acct, settings });
+    }
+
+    /// Where the homeserver may be asked for what a link names.
+    fn look_ups(&self) -> Option<LookUps> {
+        let links = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        links.look_ups.clone()
+    }
+
     /// The number of `event` in `room`, made on first sight.
     pub(super) fn number(&mut self, room: RoomKey, event: OwnedEventId) -> u64 {
         let mut links = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -361,6 +457,134 @@ impl Links {
             .filter(|(r, _)| *r == room)
             .map(|(_, e)| e.clone())
     }
+}
+
+/// What reads the settings of a link's room.
+#[derive(Clone)]
+struct LookUps {
+    acct: AcctId,
+    settings: Option<RoomSettingsLookups>,
+}
+
+/// Where the homeserver may be asked for what a link names.
+const LOOK_UP: &str = "privacy.tooltips.look_up";
+
+impl LookUps {
+    /// Whether the homeserver may be asked for what a link in `room` names:
+    /// the core's answer (EG-30).
+    async fn asks(&self, client: &Client, room: &Room, came: LinkCame) -> bool {
+        let setting = match &self.settings {
+            None => Read::Absent,
+            Some(lookups) => {
+                let inputs = room_settings::read_inputs(client, room).await;
+                let wanted = [LOOK_UP.to_owned()];
+                let values = lookups.ask(&self.acct.to_string(), &inputs, &wanted).await;
+                let value = values.and_then(|values| values.into_iter().next().flatten());
+                match value.as_ref().and_then(serde_json::Value::as_str) {
+                    Some("never") => Read::Value(LinkLookUp::Never),
+                    Some("unencrypted") => Read::Value(LinkLookUp::Unencrypted),
+                    Some("always") => Read::Value(LinkLookUp::Always),
+                    _ => Read::Failed,
+                }
+            }
+        };
+        link_looked_up(
+            &setting,
+            super::notify::encryption(room),
+            came.encrypted,
+            came.pooled,
+        )
+    }
+}
+
+/// What `href`, a link in the room `at`, names, from what the client holds
+/// (D713). It asks no server, so an alias is that of the one joined room
+/// that claims it: the tooltip names the room the message is in, and where
+/// a click goes is [`named`]'s to say.
+async fn look(
+    client: &Client,
+    keys: &Keys,
+    look_ups: Option<LookUps>,
+    (href, at, came): (&str, RoomKey, LinkCame),
+) -> Option<LinkLook> {
+    let uri = MatrixUri::parse_link(href)?;
+    let id = id_text(&uri).ok()?;
+    let here = client.get_room(&keys.room_id(at)?)?;
+    let asks = match look_ups {
+        Some(look_ups) => look_ups.asks(client, &here, came).await,
+        None => false,
+    };
+    let (names, face_in) = match uri.kind() {
+        UriKind::User => {
+            let user = OwnedUserId::try_from(id).ok()?;
+            let (person, of) = known_as(client, keys, &here, &user).await;
+            (LinkNames::Person(person), of)
+        }
+        UriKind::RoomId | UriKind::RoomAlias => {
+            let event = event_id(&uri).ok()??;
+            let room = joined(client, uri.kind(), id)?;
+            let room = keys.room(room.room_id());
+            let mut face_in = room;
+            let mut preview = keys.quotes().linked(keys, room, &event, asks);
+            // Its room may hold the names of those alone who wrote lately.
+            if preview.named_by_id
+                && let Ok(sender) = OwnedUserId::try_from(preview.sender_name.as_str())
+            {
+                let (known, of) = known_as(client, keys, &here, &sender).await;
+                if let Some(name) = known.display_name() {
+                    name.clone_into(&mut preview.sender_name);
+                    preview.named_by_id = false;
+                    preview.face = known.face;
+                    face_in = of;
+                }
+            }
+            let preview = Arc::new(preview);
+            (LinkNames::Message { room, preview }, face_in)
+        }
+    };
+    Some(LinkLook {
+        names,
+        face_in,
+        asks,
+    })
+}
+
+/// `user` as the room `here` has them, or else as a direct chat with them
+/// does, where that alone has a name; and which of the rooms that is.
+async fn known_as(client: &Client, keys: &Keys, here: &Room, user: &UserId) -> (Person, RoomKey) {
+    let person = person_in(here, keys, user).await;
+    let here = keys.room(here.room_id());
+    if person.display_name().is_some() {
+        return (person, here);
+    }
+    for chat in client.get_dm_rooms(user) {
+        let known = person_in(&chat, keys, user).await;
+        if known.display_name().is_some() {
+            return (known, keys.room(chat.room_id()));
+        }
+    }
+    (person, here)
+}
+
+/// The one room the account has joined that has the ID or claims the alias
+/// `id`.
+fn joined(client: &Client, kind: UriKind, id: &str) -> Option<Room> {
+    if matches!(kind, UriKind::RoomId) {
+        let room = client.get_room(&OwnedRoomId::try_from(id).ok()?)?;
+        return (room.state() == RoomState::Joined).then_some(room);
+    }
+    let alias = OwnedRoomAliasId::try_from(id).ok()?;
+    let mut claim = client
+        .joined_rooms()
+        .into_iter()
+        .filter(|room| claims(room, &alias));
+    claim.next().filter(|_| claim.next().is_none())
+}
+
+/// Whether `room` says that `alias` is its own, which anyone who may set its
+/// aliases can have it say.
+fn claims(room: &Room, alias: &OwnedRoomAliasId) -> bool {
+    room.canonical_alias().as_ref() == Some(alias) || room.alt_aliases().contains(alias)
 }
 
 /// Carries out a link command. `open` gives a room's live timeline or
@@ -394,6 +618,16 @@ pub(super) async fn command(
             let _gone = done.send(answer);
             return;
         }
+        LinkCommand::Join {
+            href,
+            reason,
+            stop,
+            done,
+        } => {
+            let joined = join_listed(client, keys, read_only, &href, reason.as_ref(), &stop);
+            let _gone = done.send(joined.await);
+            return;
+        }
         LinkCommand::Replied {
             room,
             shown,
@@ -406,6 +640,26 @@ pub(super) async fn command(
                 None => None,
             };
             let _gone = done.send(answer);
+            return;
+        }
+        LinkCommand::Look {
+            href,
+            room,
+            came,
+            done,
+        } => {
+            let look_ups = links.look_ups();
+            let _gone = done.send(look(client, keys, look_ups, (&href, room, came)).await);
+            return;
+        }
+        LinkCommand::Person { href, done } => {
+            let person = linked_user(&href).map(|user| keys.user(&user));
+            log_events::ended!(
+                person.is_ok(), debug | warn,
+                name: log_events::ACCOUNT_LINK_PERSON,
+                ok = person.is_ok()
+            );
+            let _gone = done.send(person);
             return;
         }
         LinkCommand::Permalink { room, row, done } => {
@@ -527,6 +781,15 @@ async fn carry_out(
     }
 }
 
+/// The user the link `href` names.
+fn linked_user(href: &str) -> Result<OwnedUserId, LinkError> {
+    let uri = MatrixUri::parse_link(href).ok_or(LinkError::NotMatrix)?;
+    if link_shows(&uri) != LinkShows::Person {
+        return Err(LinkError::Identifier);
+    }
+    OwnedUserId::try_from(id_text(&uri)?).map_err(|_refused| LinkError::Identifier)
+}
+
 /// The link's identifier as text.
 fn id_text(uri: &MatrixUri) -> Result<&str, LinkError> {
     std::str::from_utf8(uri.id()).map_err(|_not_utf8| LinkError::Identifier)
@@ -560,10 +823,8 @@ pub async fn named(client: &Client, uri: &MatrixUri) -> Result<Vec<Room>, LinkEr
         }
         UriKind::RoomAlias => {
             let alias = OwnedRoomAliasId::try_from(id).map_err(|_refused| LinkError::Identifier)?;
-            let claimed = client.joined_rooms().into_iter().any(|room| {
-                room.canonical_alias().as_ref() == Some(&alias)
-                    || room.alt_aliases().contains(&alias)
-            });
+            let mut rooms = client.joined_rooms().into_iter();
+            let claimed = rooms.any(|room| claims(&room, &alias));
             if claimed {
                 resolve(client, alias).await.into_iter().collect()
             } else {
@@ -680,9 +941,8 @@ pub async fn join(
     if let Some(reason) = reason {
         return join_with_reason(client, id, via, reason).await;
     }
-    client
-        .join_room_by_id_or_alias(&id, &via)
-        .await
+    let joined = with_the_sdk(client, &id, &via).await;
+    joined
         .map(|room| room.room_id().to_owned())
         .map_err(|error| refused(error.client_api_error_kind()))
 }
@@ -693,6 +953,16 @@ const fn refused(kind: Option<&ErrorKind>) -> LinkError {
         Some(ErrorKind::Forbidden) => LinkError::JoinForbidden,
         _ => LinkError::JoinFailed,
     }
+}
+
+/// The SDK's join, which for an invitation also takes the history the
+/// inviter shared.
+async fn with_the_sdk(
+    client: &Client,
+    id: &OwnedRoomOrAliasId,
+    via: &[OwnedServerName],
+) -> matrix_sdk::Result<Room> {
+    client.join_room_by_id_or_alias(id, via).await
 }
 
 /// How long a room that was joined with a reason may take to come with the
@@ -743,6 +1013,118 @@ async fn join_with_reason(
     };
     let _late = tokio::time::timeout(ARRIVES_WITHIN, came).await;
     Ok(joined)
+}
+
+/// The room `id` names, where the account's store has it. The homeserver
+/// says which room an alias names, as the SDK's join asks it first, too.
+async fn held(
+    client: &Client,
+    id: &OwnedRoomOrAliasId,
+    stop: &mut Stop,
+) -> Result<Option<Room>, Failure> {
+    let room = match OwnedRoomId::try_from(id.clone()) {
+        Ok(room) => room,
+        Err(alias) => {
+            let ask = || {
+                let request = client.send(get_alias::v3::Request::new(alias.clone()));
+                let request = request.with_request_config(once());
+                async move { request.await.map_err(Into::into) }
+            };
+            let asked = patiently(stop, ask).await;
+            // Without an answer nothing was joined: that is no doubt.
+            asked
+                .map_err(|failure| match failure {
+                    Failure::Unclear => Failure::Refused,
+                    known => known,
+                })?
+                .room_id
+        }
+    };
+    Ok(client.get_room(&room))
+}
+
+/// How long the SDK's join may take, which sends its request again by itself
+/// while the homeserver wants a pause.
+const JOIN_WAITS: Duration = Duration::from_secs(120);
+
+/// Joins the room `href` names, one of a list the user agreed to (inventory
+/// row 29). The core judges it as it does a link (LA-8 to LA-10), again
+/// after each pause. Only an invited account takes the SDK's join, which then
+/// takes the history the inviter shared: for any other room it is the one
+/// request alone, so that a pause the homeserver wants is seen and counted
+/// down (D681), and the sync brings the room. A `reason` goes with that one
+/// request, so none can go with an invitation taken up (D463).
+///
+/// # Errors
+///
+/// [`Failure::ReasonForInvitation`] and [`Failure::ReasonForJoined`] where
+/// there is no join to send the reason with, and what the core, the user's
+/// cancel or the homeserver refuses it for.
+pub async fn join_listed(
+    client: &Client,
+    keys: &Keys,
+    read_only: &ReadOnly,
+    href: &str,
+    reason: Option<&Reason>,
+    stop: &Stop,
+) -> Result<(), Failure> {
+    let mut tries = Tries::new(stop, vec![0]);
+    loop {
+        let _kept = tries.stop.keep().await?;
+        let (uri, answer) = decide(client, keys, href, true)
+            .await
+            .map_err(|_unnamed| Failure::UnknownRoom)?;
+        match answer {
+            // It is in the room already.
+            LinkOpens::Room { .. } if reason.is_none() => return Ok(()),
+            LinkOpens::Room { .. } => return Err(Failure::ReasonForJoined),
+            LinkOpens::Join => {}
+            LinkOpens::AskJoin | LinkOpens::AskChat | LinkOpens::Chat => {
+                return Err(Failure::UnknownRoom);
+            }
+        }
+        read_only.check_account(Act::Join).await?;
+        let (id, via) = address(&uri).map_err(|_unnamed| Failure::UnknownRoom)?;
+        let held = held(client, &id, &mut tries.stop).await?;
+        let state = held.as_ref().map(|room| room.state());
+        let invited = held.filter(|room| room.state() == RoomState::Invited);
+        match state {
+            Some(RoomState::Invited) if reason.is_some() => {
+                return Err(Failure::ReasonForInvitation);
+            }
+            Some(RoomState::Joined) if reason.is_some() => return Err(Failure::ReasonForJoined),
+            _ => {}
+        }
+        let sent = if let Some(room) = invited {
+            let join = Box::pin(with_the_sdk(client, &id, &via));
+            match tries.sdk(JOIN_WAITS, join).await {
+                Ok(Sent::Paused) => Sent::Paused,
+                Ok(Sent::Got(Ok(_joined))) => Sent::Got(()),
+                // What the SDK does after the request may fail, or its
+                // answer be lost: whether the account joined is read from
+                // the room.
+                Ok(Sent::Got(Err(_))) | Err(Failure::Unclear)
+                    if room.state() == RoomState::Joined =>
+                {
+                    Sent::Got(())
+                }
+                Ok(Sent::Got(Err(error))) => return Err(failure(&error)),
+                Err(failure) => return Err(failure),
+            }
+        } else {
+            let mut request = join_room_by_id_or_alias::v3::Request::new(id);
+            request.via = via;
+            request.reason = Reason::field(reason);
+            let request = client.send(request).with_request_config(once());
+            tries
+                .act(async move { request.await.map(|_joined| ()).map_err(Into::into) })
+                .await?
+        };
+        if let Sent::Got(()) = sent {
+            tracing::info!(name: log_events::ACCOUNT_LINK_JOINED, ok = true);
+            return Ok(());
+        }
+    }
 }
 
 /// Starts a direct chat with the user the link names (inventory row 47):

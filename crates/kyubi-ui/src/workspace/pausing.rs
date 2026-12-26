@@ -41,7 +41,7 @@ use super::account_page::actions as account;
 use super::reroute::For;
 use super::{PanelKind, Workspace};
 use crate::settings::SettingsGlobal;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 use crate::views::ViewKind;
 use crate::waking::{Asked, Look, after_waking};
 
@@ -336,7 +336,7 @@ impl Workspace {
         if again || !runs {
             return self.replace_actor(index, For::Pause, cx);
         }
-        if model.handle.busy() > 0 {
+        if model.handle.busy() > 0 || self.tasks.go_on_at(index) {
             self.rests.warned = Some((index, now));
             return Err(held_back(0));
         }
@@ -477,6 +477,7 @@ impl Workspace {
         };
         let busy = sends
             || handle.busy() > 0
+            || self.tasks.go_on_at(index)
             || self.account_changes(index)
             || self.recoveries.get(&index) == Some(&"recovering")
             || self.verification.under_way(index);
@@ -585,9 +586,9 @@ impl Workspace {
                 .flex_none()
                 .m(scaled(6.))
                 .px(scaled(11.))
-                .py(scaled(6.))
+                .py(spaced(6.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.divider)
                 .flex()
                 .flex_row()

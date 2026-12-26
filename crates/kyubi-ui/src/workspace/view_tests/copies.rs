@@ -201,6 +201,14 @@ fn a_withheld_copy_reaches_no_clipboard(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.dispatch_action(link::Copy);
     refused(cx, "Link");
+    cx.dispatch_action(link::OpenUri {
+        uri: "kyubi://settings/composer.send_key".to_owned(),
+    });
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    cx.dispatch_action(crate::settings_editor::CopyLink);
+    refused(cx, "Link");
 
     cx.dispatch_action(crate::actions::palette::Open);
     cx.simulate_input("typed");

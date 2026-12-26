@@ -22,6 +22,7 @@ use kyubi_matrix::account::actor::{AccountEvent, Busy};
 use kyubi_matrix::account::avatars::{AvatarWant, Avatars};
 use kyubi_matrix::account::build_client;
 use kyubi_matrix::account::downloads::{Downloads, SentFile, Writes};
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewFiles, PreviewWant, Previews};
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::storage::AcctId;
@@ -187,12 +188,14 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
     let (events, mut sent) = mpsc::unbounded_channel();
 
     let rules = Some(settings("joined", "joined", true));
+    let pictures = Pictures::new(kyubi_decoder::Decoder::in_process());
     let mut previews = Previews::new(
         client.clone(),
         acct,
         keys.clone(),
         events.clone(),
         rules.clone(),
+        pictures.clone(),
     );
     let preview = keys.preview(PreviewFiles {
         image: source.clone(),
@@ -223,6 +226,7 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
         keys.clone(),
         Busy::default(),
         rules.clone(),
+        pictures.clone(),
     );
     let file = keys.file(SentFile {
         source: source.clone(),
@@ -248,18 +252,18 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
         .expect("it is fetched");
 
     if let MediaSource::Plain(uri) = source {
-        let mut avatars = Avatars::new(client.clone(), acct, keys.clone(), events, rules);
+        let mut avatars = Avatars::new(client.clone(), acct, keys.clone(), events, rules, pictures);
         avatars.load(vec![AvatarWant {
             avatar: keys.avatar(uri),
             room: Some(room),
+            asks: true,
         }]);
         let image = match in_time(sent.recv()).await {
             Some(AccountEvent::Avatar { image, .. }) => Some(image),
             _ => None,
         }
         .expect("the avatar is shown");
-        let decoded = image::load_from_memory(&image.0).expect("a PNG kyubi wrote");
-        pixels.push(decoded.into_rgba8().into_raw());
+        pixels.push(rgba(&image.0));
         pixels.push(image.0.to_vec());
         avatars.stop().await;
     }
@@ -336,13 +340,22 @@ async fn no_picture_that_arrives_is_on_disk_in_the_clear() {
     look();
 }
 
+/// The pixels in a PNG.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test decodes a picture it or kyubi made"
+)]
+fn rgba(png: &[u8]) -> Vec<u8> {
+    let decoded = image::load_from_memory(png).expect("a PNG");
+    decoded.into_rgba8().into_raw()
+}
+
 /// The search above finds what is there: a picture the user saves is in the
 /// clear, as a file and, uncompressed, as pixels.
 #[test]
 fn the_search_finds_a_picture_in_the_clear() {
     let bytes = picture(99, ImageFormat::Png);
-    let decoded = image::load_from_memory(&bytes).expect("it is read");
-    let rgba = decoded.into_rgba8().into_raw();
+    let rgba = rgba(&bytes);
     let mut pieces = Pieces::default();
     pieces.of("the file", &bytes);
     pieces.of_pixels("its pixels", &rgba);

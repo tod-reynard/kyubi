@@ -10,21 +10,24 @@
 //! the account a room opens as and who is asked for the names are the core's,
 //! proved there (PV-18 to PV-29).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::account_state::AccountState;
-use kyubi_core::person::DeviceReads;
+use kyubi_core::person::{DeviceReads, Trust};
 use kyubi_matrix::account::avatars::{AvatarKey, Face};
 use kyubi_matrix::account::members::{Membership, Power, Role};
 use kyubi_matrix::account::person::{
-    Asked, CutText, DeviceOf, PersonDetails, PersonEvent, PersonRef, RoleThere, Seen, SeenRoom,
+    Asked, CutText, DeviceNotes, DeviceOf, PersonDetails, PersonEvent, PersonRef, RoleThere, Seen,
+    SeenRoom,
 };
 use kyubi_matrix::account::rows::{RoomKey, SpaceTab};
 
 use super::super::person::actions as person;
 use super::super::{PanelKind, Workspace};
+use super::device_blocks::facts;
 use super::person::{
     HANA, Heard, details, focused, in_room_of, knowing, model, said, seen, settle, status, tell,
     text,
@@ -50,8 +53,16 @@ fn without(room: SeenRoom) -> SeenRoom {
     }
 }
 
+/// What an account knows whose devices of the person are called `called`.
+fn called(called: BTreeMap<String, CutText>) -> Arc<DeviceNotes> {
+    Arc::new(DeviceNotes {
+        called,
+        blocked: BTreeSet::new(),
+    })
+}
+
 /// What an account that asked nothing yet knows: that it is in `rooms`.
-fn knows(rooms: Vec<SeenRoom>) -> Seen {
+pub(super) fn knows(rooms: Vec<SeenRoom>) -> Seen {
     Seen {
         own: false,
         rooms: Arc::new(rooms),
@@ -63,7 +74,7 @@ fn knows(rooms: Vec<SeenRoom>) -> Seen {
 }
 
 /// The view of the first of `count` accounts on Hana, opened by key.
-fn viewed(
+pub(super) fn viewed(
     cx: &mut TestAppContext,
     count: usize,
 ) -> (Entity<Workspace>, Vec<Heard>, &mut VisualTestContext) {
@@ -80,7 +91,7 @@ fn viewed(
 
 /// What the first account knows of Hana, whose devices have names, in
 /// `rooms`.
-fn in_rooms(rooms: Vec<SeenRoom>) -> PersonDetails {
+pub(super) fn in_rooms(rooms: Vec<SeenRoom>) -> PersonDetails {
     PersonDetails {
         rooms: Arc::new(rooms),
         ..details()
@@ -96,7 +107,12 @@ fn nameless(rooms: Vec<SeenRoom>) -> PersonDetails {
     read
 }
 
-fn looked(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, account: usize, seen: Seen) {
+pub(super) fn looked(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    account: usize,
+    seen: Seen,
+) {
     workspace.update(cx, |ws, cx| {
         let event = PersonEvent::Looked {
             who: who(),
@@ -107,7 +123,7 @@ fn looked(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, account: us
     settle(cx);
 }
 
-fn wait(cx: &mut VisualTestContext, time: Duration) {
+pub(super) fn wait(cx: &mut VisualTestContext, time: Duration) {
     cx.executor().advance_clock(time);
     settle(cx);
 }
@@ -154,7 +170,7 @@ fn names(
     }
 }
 
-fn click(cx: &mut VisualTestContext, selector: String) {
+pub(super) fn click(cx: &mut VisualTestContext, selector: String) {
     let selector: &'static str = selector.leak();
     let at = cx
         .debug_bounds(selector)
@@ -262,7 +278,7 @@ fn one_account_has_no_badges(cx: &mut TestAppContext) {
 #[gpui::test(iterations = 5)]
 fn every_other_account_asks_at_its_own_turn(cx: &mut TestAppContext) {
     let (workspace, heard, cx) = viewed(cx, 3);
-    tell(&workspace, cx, in_rooms(Vec::new()));
+    tell(&workspace, cx, in_rooms(vec![seen("tea", 1, "Tea")]));
     assert_eq!(said(&heard[0]), ["open 5 opened"]);
     for other in &heard[1..] {
         assert_eq!(said(other), ["look"], "nothing is asked yet");
@@ -385,7 +401,7 @@ fn an_account_that_leaves_takes_along_what_it_gave(cx: &mut TestAppContext) {
     let (workspace, heard, cx) = viewed(cx, 2);
     tell(&workspace, cx, nameless(vec![seen("tea", 1, "Tea")]));
     let gave = Seen {
-        names: Arc::new([("TABLETID".to_owned(), text("Kitchen tablet"))].into()),
+        names: called([("TABLETID".to_owned(), text("Kitchen tablet"))].into()),
         names_asked: Asked::Answered,
         ..knows(vec![seen("tea", 41, "Tea"), seen("yarn", 42, "Yarn")])
     };
@@ -421,7 +437,7 @@ fn an_account_that_comes_back_is_looked_through_at_once(cx: &mut TestAppContext)
     });
     tell(&workspace, cx, nameless(Vec::new()));
     let gave = |name: &str| Seen {
-        names: Arc::new([("TABLETID".to_owned(), text(name))].into()),
+        names: called([("TABLETID".to_owned(), text(name))].into()),
         names_asked: Asked::Answered,
         ..knows(Vec::new())
     };
@@ -445,12 +461,13 @@ fn an_account_that_comes_back_is_looked_through_at_once(cx: &mut TestAppContext)
 #[gpui::test]
 fn names_come_through_an_account_on_the_persons_server(cx: &mut TestAppContext) {
     let (workspace, heard, cx) = viewed(cx, 3);
-    let mut read = nameless(Vec::new());
+    let mut read = nameless(vec![seen("tea", 1, "Tea")]);
     read.devices.push(DeviceOf {
         name: Some(text("Own name")),
         id: "THIRD".to_owned(),
         reads: DeviceReads::Reads,
         this: false,
+        facts: facts(Trust::Unset),
     });
     tell(&workspace, cx, read);
     for account in [1, 2] {
@@ -460,14 +477,14 @@ fn names_come_through_an_account_on_the_persons_server(cx: &mut TestAppContext) 
     assert_eq!(said(&heard[1]), ["look", "turn opened online rooms names"]);
     assert_eq!(said(&heard[2]), ["look", "turn opened online rooms"]);
     let name = |id: &str, name: &str| (id.to_owned(), text(name));
-    let gave: std::collections::BTreeMap<String, CutText> =
+    let gave: BTreeMap<String, CutText> =
         [name("TABLETID", "Kitchen tablet"), name("THIRD", "Another")].into();
     looked(
         &workspace,
         cx,
         1,
         Seen {
-            names: Arc::new(gave),
+            names: called(gave),
             names_asked: Asked::Answered,
             ..knows(Vec::new())
         },
@@ -486,12 +503,13 @@ fn names_come_through_an_account_on_the_persons_server(cx: &mut TestAppContext) 
     });
     settle(cx);
     tell(&workspace, cx, {
-        let mut read = nameless(Vec::new());
+        let mut read = nameless(vec![seen("tea", 1, "Tea")]);
         read.devices.push(DeviceOf {
             name: Some(text("Own name")),
             id: "THIRD".to_owned(),
             reads: DeviceReads::Reads,
             this: false,
+            facts: facts(Trust::Unset),
         });
         read
     });
@@ -508,7 +526,7 @@ fn names_are_asked_for_when_the_devices_have_come(cx: &mut TestAppContext) {
         devices_followed: false,
         devices_askable: true,
         devices_asked: asked,
-        ..nameless(Vec::new())
+        ..nameless(vec![seen("tea", 1, "Tea")])
     };
     let empty = PersonDetails {
         devices: Vec::new(),
@@ -556,6 +574,40 @@ fn names_are_asked_for_when_the_devices_have_come(cx: &mut TestAppContext) {
     tell(&workspace, cx, read(Asked::Answered));
     wait(cx, LONG);
     assert_eq!(said(&heard[1]), ["turn keys online rooms names"]);
+}
+
+/// Somebody the view's account has not met, as a link may name them: the
+/// others ask nothing until the user asks again (PV-39, D714). That the
+/// account learns of a room it shares with them changes nothing: whoever wrote
+/// the link can bring them into one after the click (B724).
+#[gpui::test]
+fn nobody_else_asks_about_a_stranger(cx: &mut TestAppContext) {
+    for learns in [true, false] {
+        let mut cx = cx.clone();
+        let (workspace, heard, cx) = viewed(&mut cx, 2);
+        let stranger = || nameless(vec![without(seen("tea", 1, "Tea"))]);
+        tell(&workspace, cx, stranger());
+        // What another account knows of them changes nothing.
+        looked(&workspace, cx, 1, knows(vec![seen("yarn", 42, "Yarn")]));
+        wait(cx, LONG);
+        assert_eq!(said(&heard[1]), ["look"]);
+        let (_, _, note) = lists(&workspace, cx);
+        assert!(note.is_some_and(|note| note.contains("were not asked")));
+        if learns {
+            tell(&workspace, cx, nameless(vec![seen("tea", 1, "Tea")]));
+            settle(cx);
+            wait(cx, LONG);
+            assert_eq!(said(&heard[1]), Vec::<String>::new(), "met too late");
+        }
+        cx.simulate_keystrokes("r");
+        let turn = "turn refreshed online rooms names";
+        settle(cx);
+        wait(cx, LONG);
+        assert_eq!(said(&heard[1]), [turn]);
+        tell(&workspace, cx, stranger());
+        wait(cx, LONG);
+        assert_eq!(said(&heard[1]), Vec::<String>::new(), "once");
+    }
 }
 
 /// The picture of a room is asked for through the view's own account alone,

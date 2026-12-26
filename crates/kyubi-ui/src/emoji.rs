@@ -347,6 +347,33 @@ fn without_tags(text: &str, emoji: &[(Range<usize>, SharedString)]) -> Option<St
     out
 }
 
+/// `text` with nothing that is drawn in colours of its own inside `covered`,
+/// for a text whose colour hides it: each character of an emoji there is one
+/// of as many bytes that has no colour, so that every byte offset into the
+/// text still holds. Beside it are the places of those that take the
+/// [`BLANK`](crate::assets::BLANK) face.
+pub(crate) fn without_colour(text: &str, covered: &[Range<usize>]) -> (String, Vec<Range<usize>>) {
+    let mut out = String::with_capacity(text.len());
+    let mut blanks = Vec::new();
+    for (at, c) in text.char_indices() {
+        // `U+FE0F` and `U+20E3` make an emoji of a digit too.
+        let coloured = !c.is_ascii() && is_emoji(c) || matches!(c, '\u{fe0f}' | '\u{20e3}');
+        if !coloured || !covered.iter().any(|range| range.contains(&at)) {
+            out.push(c);
+            continue;
+        }
+        match c.len_utf8() {
+            4 => {
+                blanks.push(at..at + 4);
+                out.push_str(PLACE);
+            }
+            3 => out.push('\u{2014}'),
+            _ => out.push('\u{a7}'),
+        }
+    }
+    (out, blanks)
+}
+
 /// `text` with `highlights` and face `overrides`, its emoji drawn in the
 /// emoji face the setting chooses (D133). Without emoji it is the text as
 /// GPUI would draw it from the highlights and overrides alone.
@@ -368,13 +395,10 @@ fn styled_as(
     #[cfg(test)]
     drawn::note(&text);
     let emoji = self::overrides(&text, kind);
-    if emoji.is_empty() {
-        let styled = StyledText::new(text).with_highlights(highlights);
-        return if overrides.is_empty() {
-            styled
-        } else {
-            styled.with_font_family_overrides(overrides)
-        };
+    #[cfg(test)]
+    drawn::masks_hold(&highlights, &emoji);
+    if emoji.is_empty() && overrides.is_empty() {
+        return StyledText::new(text).with_highlights(highlights);
     }
     let text = DROPS_TAGS
         .then(|| without_tags(&text, &emoji))
@@ -406,6 +430,9 @@ pub(crate) fn reaction_key(key: impl Into<SharedString>) -> StyledText {
 pub(crate) mod drawn {
     use std::cell::RefCell;
     use std::collections::BTreeSet;
+    use std::ops::Range;
+
+    use gpui::{HighlightStyle, SharedString};
 
     thread_local! {
         static DRAWN: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
@@ -413,6 +440,23 @@ pub(crate) mod drawn {
 
     pub(super) fn note(text: &str) {
         DRAWN.with_borrow_mut(|drawn| drawn.insert(text.to_owned()));
+    }
+
+    /// Fails where one of `highlights` hides its words in the colour of its
+    /// background and one of the `emoji` ranges is under it: an emoji keeps
+    /// its own colours there (B1069).
+    pub(super) fn masks_hold(
+        highlights: &[(Range<usize>, HighlightStyle)],
+        emoji: &[(Range<usize>, SharedString)],
+    ) {
+        for (mask, style) in highlights {
+            let masks = style.color.is_some() && style.color == style.background_color;
+            let shows = |range: &Range<usize>| mask.start < range.end && range.start < mask.end;
+            assert!(
+                !masks || !emoji.iter().any(|(range, _)| shows(range)),
+                "an emoji shows through a mask"
+            );
+        }
     }
 
     /// The texts drawn on this thread since the last call.
@@ -433,8 +477,8 @@ mod tests {
     use kyubi_settings::groups::EmojiStyle;
 
     use super::{
-        NEWER, TAG_FLAGS, chars, from_number, merge, number, overrides_with, partition,
-        without_tags,
+        NEWER, PLACE, TAG_FLAGS, chars, from_number, merge, number, overrides_with, partition,
+        without_colour, without_tags,
     };
     use crate::assets::{BLOBMOJI, NOTO, OPENMOJI, TWEMOJI};
 
@@ -648,6 +692,40 @@ mod tests {
         let emoji = SharedString::new_static("Twemoji");
         let merged = merge(&[(10..12, mono.clone())], &[(0..4, emoji.clone())]);
         assert_eq!(merged, [(0..4, emoji), (10..12, mono)]);
+    }
+
+    /// Nothing inside a covered stretch is drawn in an emoji face, whatever
+    /// makes it an emoji, and no byte offset moves (B1069).
+    #[test]
+    fn nothing_covered_keeps_its_colours() {
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let england = TAG_FLAGS[0].0;
+        for emoji in [
+            "\u{1f98a}",
+            "\u{2764}\u{fe0f}",
+            "\u{2764}",
+            "\u{a9}\u{fe0f}",
+            "1\u{fe0f}\u{20e3}",
+            "\u{1f1ef}\u{1f1f5}",
+            "\u{1f44b}\u{1f3fd}",
+            family,
+            england,
+            "\u{1f6d8}",
+        ] {
+            let text = format!("a {emoji} b {emoji}");
+            let covered = 2..2 + emoji.len();
+            let (drawn, blanks) = without_colour(&text, std::slice::from_ref(&covered));
+            assert_eq!(drawn.len(), text.len());
+            assert_eq!(drawn.get(covered.end..), text.get(covered.end..));
+            assert!(blanks.iter().all(|r| drawn.get(r.clone()) == Some(PLACE)));
+            for kind in [TextKind::Prose, TextKind::ReactionKey] {
+                let faces = overrides_with(&drawn, kind, EmojiStyle::Twemoji, WINDOWS);
+                assert!(
+                    faces.iter().all(|(range, _)| range.start >= covered.end),
+                    "{emoji:?}: {faces:?}"
+                );
+            }
+        }
     }
 
     /// The highlights are cut at each override's edges, keep their styles

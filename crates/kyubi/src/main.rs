@@ -26,8 +26,12 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod authenticate;
+#[cfg(target_os = "linux")]
+mod bus_caller;
 mod config;
 mod contrast;
+#[cfg(test)]
+mod core_rules_tests;
 mod features;
 mod folders;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -41,6 +45,7 @@ mod start_again;
 mod start_rules_tests;
 mod vault;
 mod wakes;
+mod window_looks;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
@@ -54,6 +59,7 @@ use std::time::Duration;
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_core::storage::{KeyStorage, OldFileStep, PassphraseStart};
+use kyubi_decoder::{Decoder, Program};
 use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
 use kyubi_matrix::account::tor_service::{LINGER, TorService, TorSetup};
 use kyubi_matrix::account::{BackupDownload, KeyExchange, ReceiveFrom, SendTo, Threading};
@@ -302,7 +308,7 @@ fn load_settings(config: &Path) -> Result<Settings, String> {
         config: config.to_path_buf(),
         machine_policy: None,
         env: kyubi_net::environment_findings(),
-        new_file_format: kyubi_settings::schema::FileFormat::Jsonc,
+        new_file_format: kyubi_settings::schema::FileFormat::Toml,
     })
     .map_err(|e| format!("the settings did not load: {e}"))
 }
@@ -468,6 +474,12 @@ fn tor_service(
             },
         )
     }))
+}
+
+/// What decodes received pictures: `kyubi-decoder` beside the running
+/// executable (D850). Without the executable's own path no picture is shown.
+fn picture_decoder() -> Decoder {
+    Program::beside_executable().map_or_else(|_unknown| Decoder::default(), Decoder::new)
 }
 
 /// Whether the account of `context` waits its own random time before it
@@ -789,35 +801,43 @@ fn choose_secrets(
     let look = |e: std::io::Error| format!("could not look into the data directory: {e}");
     let own = harness.is_none();
     let keyring = keyring_of(source, dirs, own, who)?;
+    let mut opens = keyring.is_ok();
     let mut old_file = OldFileStep::Nothing;
-    if own && who == For::Start {
-        // What a move of the keys left behind, before it is asked where they
-        // are (ST-30).
-        old_file = key_move::see_to_old_file(
-            keyring
-                .as_ref()
-                .ok()
-                .map(|keyring| keyring as &dyn SecretStore),
-            &dirs.data,
-        )
-        .map_err(|e| {
-            format!(
-                "could not see to the key file that an earlier move left: {e}; nothing was changed"
-            )
-        })?;
-    }
-    let keys_file = kyubi_matrix::storage::key_file_exists(&dirs.data).map_err(look)?;
     let registry = dirs
         .data
         .join(kyubi_matrix::storage::registry::REGISTRY_FILE)
         .try_exists()
         .map_err(look)?;
+    if own && who == For::Start {
+        // What a move of the keys left behind, before it is asked where they
+        // are (ST-30).
+        let place = keyring
+            .as_ref()
+            .ok()
+            .map(|keyring| keyring as &dyn SecretStore);
+        old_file = match key_move::see_to_old_file(place, &dirs.data) {
+            Ok(step) => step,
+            // Locked, for example. The accounts' keys are in it, and it is
+            // not asked again: the window says so, and has the way back.
+            Err(key_move::OldFileError::Silent) if registry => {
+                opens = false;
+                OldFileStep::Nothing
+            }
+            Err(e) => {
+                return Err(format!(
+                    "could not see to the key file that an earlier move left: {e}; nothing was \
+                     changed"
+                ));
+            }
+        };
+    }
+    let keys_file = kyubi_matrix::storage::key_file_exists(&dirs.data).map_err(look)?;
     let choice = kyubi_core::storage::choose_secret_store(
         build,
         source,
         harness.is_some(),
         kyubi_core::storage::key_storage_at_start(wanted, registry, keys_file),
-        keyring.is_ok(),
+        opens,
         keys_file,
     );
     let secrets = match choice.store {
@@ -965,10 +985,21 @@ fn hold(data: &Path) -> Result<SoleInstance, String> {
 }
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == bus_caller::FLAG)
+    {
+        return bus_caller::serve();
+    }
     // Before anything is read (D632). A debugger has to reach a development
     // build.
     let hardened = (!cfg!(debug_assertions))
         .then(|| kyubi_platform::harden_process(kyubi_platform::Program::App));
+    #[cfg(target_os = "linux")]
+    if hardened.is_some() {
+        bus_caller::use_it();
+    }
     let run = parse_args(std::env::args_os().skip(1));
     // Before anything touches the standard streams, which connecting to a
     // console may replace on Windows: standard input is what tells.
@@ -1178,10 +1209,6 @@ fn main() -> ExitCode {
         },
         (Some(ask), _) => Ready::Locked(ask, note, Box::new(start), Box::new(settings)),
         (None, Secrets::Passphrase(ask)) => {
-            let note = note.or_else(|| {
-                (ask == PassphraseStart::Refuse && key_move::old_file_left(&start.dirs.data))
-                    .then_some(OLD_FILE_HELPS)
-            });
             Ready::Locked(Ask::Start(ask), note, Box::new(start), Box::new(settings))
         }
     };
@@ -1203,12 +1230,24 @@ fn main() -> ExitCode {
         kyubi_ui::init(cx, delivery, keys);
         gpui_tokio::init_from_handle(cx, handle.clone());
         contrast::watch(cx);
+        window_looks::watch(cx);
         // Quitting ends the process on macOS (`terminate:`), and what follows
-        // `run` below never happens there: the log is closed here.
+        // `run` below never happens there: it is done here. GPUI waits 200 ms
+        // for its hooks. The accounts write the last drafts in the first 150,
+        // and are ended then. One poll of a hook is never cut short, so that
+        // has the time it needs.
         if cfg!(target_os = "macos") {
-            cx.on_app_quit(move |_| {
-                let writing = Rc::clone(&writing_in_app);
-                async move { writing.borrow_mut().end() }
+            let left = Rc::clone(&left_in_app);
+            cx.on_app_quit(move |cx| {
+                let (left, writing) = (Rc::clone(&left), Rc::clone(&writing_in_app));
+                let drafts = cx.background_executor().timer(Duration::from_millis(150));
+                async move {
+                    drafts.await;
+                    if let Some(manager) = left.manager.get() {
+                        manager.end();
+                    }
+                    writing.borrow_mut().end();
+                }
             })
             .detach();
         }
@@ -1243,11 +1282,22 @@ fn main() -> ExitCode {
     }
 }
 
-/// What the window adds where the keyring did not open and the key file from
-/// before the keys moved there is still kept (D634). Kyubi does not go back to
-/// it by itself: accounts that were added since have their keys in the keyring
-/// alone.
-const OLD_FILE_HELPS: &str = "If the keyring is gone for good: the file keys.enc.old in Kyubi's data folder still opens with your earlier passphrase. Rename it to keys.enc, and Kyubi asks for that at its next start.";
+/// Writes the schemas that a text editor reads beside the settings and the
+/// keymap files, off the main thread. A start without them works as well, so
+/// a failure is only logged.
+fn write_schemas(config: PathBuf, cx: &gpui::App) {
+    cx.background_executor()
+        .spawn(async move {
+            let written = config::write_schemas(&config);
+            if written.is_err() {
+                tracing::warn!(
+                    name: log_events::CONFIG_SCHEMAS_NOT_WRITTEN,
+                    "schemas not written"
+                );
+            }
+        })
+        .detach();
+}
 
 /// What the application leaves for the end of the process.
 #[derive(Default)]
@@ -1278,6 +1328,8 @@ struct Start {
 
 /// The start with its accounts opened: what the main window needs.
 struct Opened {
+    /// The configuration directory.
+    config: PathBuf,
     manager: Arc<Manager>,
     settings: Settings,
     lookups:
@@ -1391,12 +1443,14 @@ impl Start {
             manager
                 .with_detect_environment(detect_environment)
                 .with_room_settings(sender)
+                .with_decoder(picture_decoder())
                 // The window tells the pool `key_pool.enabled` for each
                 // profile (kyubi-ui, when an account starts and after a
                 // settings write).
                 .with_key_pool(kyubi_matrix::key_pool::KeyPool::new()),
         );
         Ok(Opened {
+            config: dirs.config,
             manager,
             settings,
             lookups,
@@ -1416,6 +1470,7 @@ impl Opened {
     /// once it is open: the last window's end is the application's.
     fn show(self, left: &Rc<Left>, before: Option<gpui::AnyWindowHandle>, cx: &mut gpui::App) {
         let Self {
+            config,
             manager,
             settings,
             lookups,
@@ -1442,6 +1497,11 @@ impl Opened {
         // The linked feature modules, frozen, with their default bindings
         // bound after the core's (features-and-mscs.md, Build tier).
         kyubi_ui::features::install(modules, cx);
+        // Every built-in binding is made; the user's come after them (D531).
+        kyubi_ui::keymap::user::install(Some(config.clone()), cx);
+        kyubi_ui::live_files::install(cx);
+        kyubi_ui::theme::live::install(cx);
+        write_schemas(config, cx);
         // GPUI opens the window on the executor's next turn; the rest of
         // the start follows once it is open.
         let opening = kyubi_ui::open_main_window(cx, presence, profile.as_deref());
@@ -1617,7 +1677,11 @@ fn unlock(
             };
             let settings = cx.remove_global::<kyubi_ui::settings::SettingsGlobal>().0;
             match start.open(settings, store, Vec::new()) {
-                Ok(opened) => opened.show(&left_later, before.take(), cx),
+                Ok(opened) => {
+                    // It may have begun as a start that was refused.
+                    left_later.failed.set(false);
+                    opened.show(&left_later, before.take(), cx);
+                }
                 Err(reason) => {
                     let _reported = refuse(&reason);
                     left_later.failed.set(true);

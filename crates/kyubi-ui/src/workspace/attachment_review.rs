@@ -95,7 +95,7 @@ use crate::a11y::{Pressable as _, field_border, ring_around};
 use crate::accounts::{AccountModel, Text};
 use crate::device_px::preview_size;
 use crate::picture::{Cut, Picture, pictured_later};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// The longest side the picture is drawn at, in design pixels.
 const PICTURE_MOST: f32 = 160.;
@@ -432,10 +432,19 @@ impl Workspace {
             prompt: None,
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
-                return;
+            let chosen = match chosen.await {
+                Ok(Ok(paths)) => paths,
+                Ok(Err(_no_dialog)) => {
+                    let _said = this.update(cx, |this, cx| {
+                        let why = "Not attached: the system's file dialog did not open";
+                        this.status = Some(StatusLine::failed(why));
+                        cx.notify();
+                    });
+                    return;
+                }
+                Err(_) => return,
             };
-            let Some(path) = paths.into_iter().next() else {
+            let Some(path) = chosen.and_then(|paths| paths.into_iter().next()) else {
                 return;
             };
             let _opened = this.in_place(cx, |_, window, cx| {
@@ -1149,7 +1158,7 @@ impl Workspace {
                 .accessibility_id(base.clone())
                 .key_context("AttachmentReview")
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.divider)
                 .bg(t.surface_raised)
                 .p(scaled(12.))
@@ -1193,7 +1202,7 @@ impl Workspace {
                         .relative()
                         .child(field_border(&draft.caption, t.divider))
                         .min_h(scaled(30.))
-                        .py(scaled(4.))
+                        .py(spaced(4.))
                         .px(scaled(8.))
                         .flex()
                         .items_center()
@@ -1320,7 +1329,7 @@ impl Workspace {
         };
         lines.push(
             line("status", status.into())
-                .pt(scaled(3.))
+                .pt(spaced(3.))
                 .into_any_element(),
         );
         lines

@@ -619,7 +619,7 @@ disallowed-methods = [
   # Room keys never move between accounts (D46); export and import are the user's own, one account at a time.
   { path = "matrix_sdk::encryption::Encryption::export_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own export of one account" },
   { path = "matrix_sdk::encryption::Encryption::import_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own import into one account" },
-  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114), or an account's own fetched message (D690)" },
+  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114), or an account's own fetched message (D690, D467)" },
   { path = "matrix_sdk::Room::leave", reason = "also leaves every predecessor the room's creator named; only kyubi_matrix::account::membership, under a LeavePermit (D281)" },
   # Socket and DNS entries: reasons cite D6. GPUI's open_url and open_with_system:
   { path = "gpui::App::open_url", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy" },
@@ -667,9 +667,10 @@ Each sanctioned function carries
   and by the requesting account in its own client under an
   `OwnReadPermit` (KS-45, D114), and by an account in its own client for
   a replied-to message it fetched, once a key of its own came
-  (`read_quoted`, D690). `clippy.toml` holds the entry since 2026-12-02
-  (path `matrix_sdk::Room::decrypt_event`), with the second use in its
-  reason since D114 and the third since D690.
+  (`read_quoted`, D690), or for the type of an event that its search for
+  messages to delete read (`read_type`, D467). `clippy.toml` holds the
+  entry since 2026-12-02 (path `matrix_sdk::Room::decrypt_event`), with
+  the second use in its reason since D114 and the third since D690.
 - **Requests to join**: `Client::knock` only in
   `kyubi-matrix/src/account/knocking.rs`, under the core's
   `KnockPermit`, which names the room and the reason
@@ -683,25 +684,49 @@ Each sanctioned function carries
   `Client::upload_encrypted_file`, and the account's and a room's
   `upload_avatar`) only in `kyubi_matrix::account::attachments::upload`,
   which takes the core's `AttachmentPermit` by value with the send-as
-  permit and the processed item
-  ([verification.md §17](../verification.md#17-attachment-decisions),
+  permit and the processed item, and, for the picture the account is
+  shown with in one room, in `upload_own` beside it, which asks the core
+  for that permit itself ([D469](../architecture.md#decision-records);
+  [verification.md §17](../verification.md#17-attachment-decisions),
   AT-7). It takes the processed bytes; an `AttachmentSource`, which may
   name a path and which no lint can see, is caught by `kyubi-e2e`'s
   inventory test (`no_upload_path_lacks_the_attachment_permit`). Two
   dev-only exceptions upload eight bytes they made to test the
   transport: the leak probe's `account` and `wire.rs`'s header
   comparison.
+- **Decoding a file** (since 2026-12-25, D841, D850): the functions of
+  `kyubi-media` that decode or parse one, `image`'s own and GPUI's. A
+  received picture goes through `kyubi_decoder::Decoder`. The sites
+  elsewhere are the decoders themselves (`kyubi-media`'s `decode.rs`),
+  or read a file the user sends (`kyubi-media`'s `item.rs` and
+  `process.rs`, `kyubi_matrix::account::attachments::picture`) or a PNG
+  kyubi wrote itself (`kyubi-ui`'s `avatars.rs`). The font files of a
+  theme are cleaned in the same process, by `kyubi_decoder::clean_font`
+  (D1005). One reads received files: `file_facts.rs`, until its TODO.md
+  item is done. `kyubi-e2e`'s inventory test lists every site.
+- **Sockets that must fail** (since 2026-12-25, D850):
+  `kyubi_platform::reach` tries to bind and connect one in the confined
+  process.
+- **Starting a process** (since 2026-12-25, D850, B863): shipping code
+  that starts one holds `kyubi_platform::starting()` from before it
+  makes the child's pipes until the child has started. No lint sees
+  this.
 - **The OS time zone** (proposed): only `kyubi-ui`'s display formatter.
   `impl TryFrom<SystemTime> for jiff::ZonedDateTime` reads it through a
   trait impl the list cannot catch, so review does. Built 2026-12-13:
   `kyubi_ui::workspace::labels::system_zone`, for a timeline row's
   accessible label, under an `#[expect]` naming this reason.
+- **Decrypting an event in a test** (2026-12-23, dev-only): the `reads`
+  of `kyubi-matrix/tests/device_block.rs`, by which an invented account
+  shows whether it got the key of an invented message.
 - **`open_url` and `open_with_system`** (proposed): only the link
   opener, which asks `kyubi-core` whether the account's network policy
   allows leaving through the browser. Built 2026-12-07:
   `kyubi_ui::workspace::link_opener::open_in_browser` calls `open_url`
-  only on the core's `Confirm` (`link_action_for`), and nothing calls
-  `open_with_system` ([D6](../architecture.md#decision-records),
+  only on the core's `Confirm` (`link_action_for`). `open_with_system`
+  is called once, by `workspace::commands::show_folder`, with the folder
+  of the user's themes, which Kyubi made (2026-12-25)
+  ([D6](../architecture.md#decision-records),
   [D16](../architecture.md#decision-records)).
 - **Leaving a room** (D281, 2026-12-22): `Room::leave`, which follows
   the `predecessor` a room's creator wrote and leaves those rooms too,
@@ -801,8 +826,9 @@ commit with its reason:
 
 | Crate | Unsafe allowed for | Design |
 |---|---|---|
-| `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`); the parent's console and the dialog for a refused start, for the windowed release build (`AttachConsole`, `MessageBoxW`; 2026-12-17); the lock that keeps a second kyubi off a data directory (D790, `std`'s safe `File::try_lock`, here because `kyubi-ctl` asks it too); the locked pages that hold keys (`mmap`, `mlock` and `madvise` on Unix, `VirtualAlloc` and `VirtualLock` on Windows; D639, 2026-12-25); reading the host name and the OS user name for the device rename's check (`GetComputerNameExW` and `GetUserNameW` on Windows, `gethostname` and `getpwuid_r` on Unix; M6, 2026-12-12); the taskbar button's picture and flashing on Windows (`ITaskbarList3::SetOverlayIcon`, `ITaskbarList::ActivateTab`, `FlashWindowEx`, `GetForegroundWindow`, and a window subclass that hears `TaskbarButtonCreated`; 2026-12-23) | [D832](../architecture.md#decision-records), [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions), [keys in memory](../privacy-and-security.md#keys-in-memory) |
+| `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`); starting the decoding process with nothing but its two pipes, confining it (a restricted token, an integrity level, a job and mitigations on Windows, `seccomp` and `setrlimit` on Linux, a sandbox profile on macOS) and its attempts at what must fail (`confined.rs`, D850); the parent's console and the dialog for a refused start, for the windowed release build (`AttachConsole`, `MessageBoxW`; 2026-12-17); the lock that keeps a second kyubi off a data directory (D790, `std`'s safe `File::try_lock`, here because `kyubi-ctl` asks it too); the locked pages that hold keys (`mmap`, `mlock` and `madvise` on Unix, `VirtualAlloc` and `VirtualLock` on Windows; D639, 2026-12-25); reading the host name and the OS user name for the device rename's check (`GetComputerNameExW` and `GetUserNameW` on Windows, `gethostname` and `getpwuid_r` on Unix; M6, 2026-12-12); the taskbar button's picture and flashing on Windows (`ITaskbarList3::SetOverlayIcon`, `ITaskbarList::ActivateTab`, `FlashWindowEx`, `GetForegroundWindow`, and a window subclass that hears `TaskbarButtonCreated`; 2026-12-23) | [D832](../architecture.md#decision-records), [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions), [received media](../privacy-and-security.md#received-media), [keys in memory](../privacy-and-security.md#keys-in-memory) |
 | `kyubi-sqlite` | `sqlite3_auto_extension`, `sqlite3_db_filename` and `sqlite3_key_v2`, which `rusqlite` has no safe form of, and the function SQLite calls for each new connection (2026-12-23) | [the SDK's databases](../privacy-and-security.md#the-sdks-databases), [D631](../architecture.md#decision-records) |
+| `kyubi-platform`, for the window's look | What Windows 11 draws behind a see-through window (`DwmSetWindowAttribute`, `DwmExtendFrameIntoClientArea`; 2026-12-26) | [D1001](../architecture.md#decision-records) |
 | `kyubi-tor` | `prctl(PR_SET_DUMPABLE, 0)` on Linux | [crash dumps](../privacy-and-security.md#crash-dumps) |
 | `kyubi-ui` | `SetWindowDisplayAffinity` on Windows, in the `cfg(windows)` module `kyubi_ui::capture::platform` (built, M4, 2026-12-01; D42); platform clipboard calls that mark secret copies, and that make a plain copy whose outcome is known (`kyubi_ui::clipboard`, 2026-12-15), in the `cfg(windows)` module `kyubi_ui::secret_clipboard::platform` (built, M6, 2026-12-07; Q40) | [screen capture](../privacy-and-security.md#screen-capture), [clipboard](../privacy-and-security.md#clipboard) |
 

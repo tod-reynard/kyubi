@@ -85,7 +85,7 @@ use super::timeline_list::{Ask, OnScreen, Record, RowMove, screen_of, waits};
 use super::timeline_view::{ROW_ABOUT, RowFrame};
 use super::{PanelKind, Workspace, row_actions};
 use crate::accounts::Reader;
-use crate::scroll::list_scroll_bar;
+use crate::scroll::{list_scroll_bar, past_inset};
 use crate::snapshot::{ModelSnap, RowSnap};
 
 /// The view name of the event panel, for its accessibility IDs and key
@@ -829,7 +829,7 @@ impl Workspace {
                 )
             })
             .child(
-                div()
+                past_inset(div())
                     .id(SharedString::from(format!("event-{p}-rows")))
                     .role(Role::List)
                     .aria_label("The message and those around it")

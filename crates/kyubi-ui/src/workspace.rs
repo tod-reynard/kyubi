@@ -41,18 +41,23 @@ use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState};
+use kyubi_settings::theme::Token;
 
 use self::context_menu::HasMenu as _;
 use self::context_menu::actions::Subject;
+use self::pointing::Shows as _;
 use crate::a11y::Pressable as _;
 use crate::accounts::navigator as nav_actions;
-use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, Reader, composer, pooled_row};
+use crate::accounts::{
+    self, AccountModel, AccountsGlobal, Marker, Reader, Told, composer, pooled_row,
+};
 use crate::actions::{self, RegionArg};
 use crate::capture::{self, Capture, FirstHiddenShown};
 use crate::emoji::faces::EmojiFaces as _;
 use crate::features::FeatureState;
 use crate::module_rows;
 use crate::os_contrast::{self, SystemContrast};
+use crate::os_window;
 use crate::palette::{Listing, Palette};
 use crate::scroll::scrolled;
 use crate::settings::SettingsGlobal;
@@ -61,7 +66,10 @@ use crate::snapshot::{
     AccountSnap, ConfirmSnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap, RegionSnap,
     RowSnap, SendAsSnap, TabSnap, WorkspaceSnap,
 };
-use crate::theme::{Look, Tokens, scaled};
+use crate::theme::brought::AssetsLooked;
+use crate::theme::live::ThemesRead;
+use crate::theme::shape::{self, Depth as _};
+use crate::theme::{OUTLINE, RADIUS_OVERLAY, RADIUS_SMALL, Tokens, Wanted, scaled, spaced};
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 use chrome::TAB_BAR;
@@ -76,6 +84,11 @@ mod acting;
 mod acting_view;
 mod add_account;
 mod add_account_view;
+mod delete_command;
+mod deleting;
+mod deleting_view;
+mod own_member;
+mod whois;
 pub use add_account::AddSnap;
 #[cfg(test)]
 mod add_account_tests;
@@ -107,6 +120,7 @@ mod create_join_tests;
 mod custom_emoji;
 pub use attachment_review::ReviewSnap;
 mod deed_dialog;
+mod device_blocks;
 mod devices_sheet;
 mod dividers;
 mod draft_text;
@@ -116,6 +130,9 @@ mod drag;
 mod drag_tests;
 #[cfg(test)]
 mod drift_tests;
+#[cfg(test)]
+mod edge_tests;
+mod edges;
 mod emoji_large;
 mod emoji_picker;
 #[cfg(test)]
@@ -153,6 +170,8 @@ mod knocking_view;
 mod membership;
 pub use acting::ActingSnap;
 pub use acting::actions as acting_actions;
+pub use deleting::actions as deleting_actions;
+pub use deleting::{DeletedSnap, DeletingSnap};
 pub use knocking::KnockSnap;
 pub use knocking::actions as knocking_actions;
 pub use membership::actions as membership_actions;
@@ -163,6 +182,8 @@ pub use requests::RequestsSnap;
 mod invite_tests;
 pub(crate) mod key_tip;
 pub(crate) use key_tip::plain_tip;
+#[cfg(test)]
+mod kept_tasks_tests;
 mod keys_mark;
 pub(crate) mod labels;
 mod landing;
@@ -173,6 +194,7 @@ pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
 mod link_opener;
+mod link_tips;
 mod log_view;
 mod long_message;
 mod manage;
@@ -215,6 +237,7 @@ mod people;
 mod person;
 mod pins;
 mod pointed;
+mod pointing;
 mod poll_dialog;
 #[cfg(test)]
 mod preset_tests;
@@ -226,6 +249,9 @@ mod privacy_words;
 pub use broadcast::{BroadcastFlowSnap, BroadcastRowSnap, BroadcastRunSnap, BroadcastSnap};
 pub use privacy::actions as privacy_actions;
 pub use privacy::{PrivacyAccountSnap, PrivacyFindingSnap, PrivacySnap};
+pub use theme_editor::actions as theme_editor_actions;
+pub use theme_editor::{ThemeEditorSnap, ThemeRowSnap};
+pub use theme_fonts::ThemeFontsSnap;
 mod questions;
 mod quotes;
 pub use poll_dialog::PollDraftSnap;
@@ -237,6 +263,7 @@ mod receipts;
 mod removal;
 pub use removal::RemovalSnap;
 mod people_commands;
+mod quick_reactions;
 mod quiet;
 mod reading;
 #[cfg(test)]
@@ -251,6 +278,8 @@ mod rich_rows;
 mod room_commands;
 pub use room_commands::RoomsSnap;
 pub use room_commands::actions as room_commands_actions;
+pub use tasks::actions as tasks_actions;
+pub use tasks::{TaskSnap, TasksSnap};
 mod room_info;
 mod room_picker;
 mod room_settings;
@@ -298,14 +327,27 @@ mod start;
 mod status;
 pub(crate) mod status_bar;
 mod stickers;
+mod sums;
 pub(crate) mod switcher;
 #[cfg(test)]
 mod taskbar_tests;
+mod tasks;
+mod tasks_view;
 mod text_dialog;
 mod text_line;
 mod text_page;
 mod text_select;
 mod texts;
+mod theme_editor;
+#[cfg(test)]
+mod theme_editor_tests;
+mod theme_editor_view;
+#[cfg(test)]
+mod theme_files_tests;
+mod theme_fonts;
+#[cfg(test)]
+mod theme_fonts_tests;
+mod thread_paging;
 mod thread_reactions;
 mod thread_rows;
 mod threads;
@@ -317,10 +359,17 @@ mod typed_in;
 mod typing;
 mod unread;
 mod verification;
+#[cfg(test)]
+mod window_tests;
 pub use verification::{FlowSnap, ResetSnap, VerificationSnap};
 #[cfg(test)]
 mod contract_tests;
+#[cfg(test)]
+mod live_files_tests;
 mod unsent;
+mod user_files;
+#[cfg(test)]
+mod user_files_tests;
 #[cfg(test)]
 mod verification_tests;
 mod view_place;
@@ -387,6 +436,7 @@ use status::{Serial, StatusLine};
 pub use text_dialog::actions as message_text_actions;
 pub use threads::actions as thread_select_actions;
 pub use unsent::actions as unsent_actions;
+pub use user_files::actions as user_files_actions;
 pub use verification::actions as verification_actions;
 pub use vim::actions as vim_actions;
 pub(crate) use vim::{Everywhere as VimEverywhere, Modes as VimModes};
@@ -521,6 +571,10 @@ pub struct Workspace {
     list_keys: Option<u64>,
     /// How many frames `render` has drawn (`frames`).
     frames: u64,
+    /// What the pointer is over in a message's text.
+    named_under: Option<rich_rows::NamedUnder>,
+    /// What the links that were looked at name (D713).
+    link_tips: link_tips::LinkTips,
     /// How far each text of a row's head is moved down to share one
     /// baseline, measured in `render` (D125).
     head_baseline: head_line::HeadBaseline,
@@ -530,13 +584,23 @@ pub struct Workspace {
     /// Which elements take identity colours (`appearance.identity_colours`,
     /// D116), as of the last read.
     identity_colours: kyubi_settings::groups::IdentityColours,
+    /// What was wrong with the themes the settings name when the colours were
+    /// last applied, so that it is said once.
+    theme_faults: Vec<crate::theme::library::Fault>,
     /// `appearance.focus_border` (D117), as of the last read.
     focus_border: kyubi_settings::groups::FocusBorder,
+    /// The picture behind the window, where there is one (D1004).
+    behind: crate::theme::behind::BehindWindow,
+    /// The fonts of a theme that the settings name (D1006).
+    brought_fonts: Vec<crate::theme::fonts::Brought>,
     /// `appearance.zoom` (D170), as of the last read: what everything is
     /// drawn at.
     zoom: kyubi_settings::groups::Zoom,
     /// What the last action said, refused or not, shown in the status line.
     status: Option<StatusLine>,
+    /// Whether the mouse button that is down was pressed at the window's edge
+    /// ([`edges`]).
+    edge_press: std::rc::Rc<std::cell::Cell<bool>>,
     /// A notice that is not a refusal (the screen-capture notice, D42),
     /// shown in the status line while no refusal is, until its time is over
     /// or the next successful edit. The automation endpoint never reports it
@@ -595,6 +659,9 @@ pub struct Workspace {
     window_units: (u32, u32),
     /// How thick a collapsed group's strip is in this frame, in pixels.
     strip: f32,
+    /// How many pixels lie between two panels as of the last frame: the
+    /// theme's gap, or a line.
+    seam: f32,
     /// Each timeline panel's composer, by `PanelId`.
     composers: HashMap<u64, Entity<TextareaState>>,
     /// What each composer's Markdown colours were made from
@@ -604,6 +671,8 @@ pub struct Workspace {
     drafts: drafts::DraftsUi,
     /// The composers' completion menu (D410).
     completion: completion::CompletionUi,
+    /// `/calculate` and `/convert`.
+    sums: sums::Sums,
     vim: vim::VimUi,
     /// The question before rooms are joined or left, and what `/msg`
     /// carries to a chat (`room_commands.rs`).
@@ -694,6 +763,8 @@ pub struct Workspace {
     room_info: room_info::RoomInfoUi,
     /// The person views (`person.rs`).
     person: person::PersonUi,
+    /// The acts on people's devices (D444).
+    blocks: device_blocks::DeviceBlocks,
     /// What the person views take from the profile's other accounts.
     through: shared_rooms::ThroughUi,
     /// The source panels (`source.rs`).
@@ -722,6 +793,8 @@ pub struct Workspace {
     /// The question before people are removed, banned or given another
     /// role (`acting.rs`).
     acting: acting::ActingUi,
+    /// The question before several messages are deleted (`deleting.rs`).
+    deleting: deleting::DeletingUi,
     /// The question before a request to join, and what became of the
     /// accounts' own requests (`knocking.rs`).
     knocking: knocking::KnockUi,
@@ -768,6 +841,10 @@ pub struct Workspace {
     landing: landing::LandingUi,
     /// The privacy dashboard (`privacy.rs`, D590).
     privacy: privacy::PrivacyUi,
+    /// The background tasks of the window's profile (`tasks.rs`).
+    tasks: tasks::TasksUi,
+    /// The theme editor (`theme_editor.rs`, D889).
+    theme_editor: theme_editor::ThemeEditorUi,
     /// The window, which a notification's tag names.
     window: gpui::WindowId,
     /// Saving and restoring the layout (`session.rs`, D110).
@@ -843,10 +920,12 @@ impl Workspace {
         let which_key = cx.new(|cx| WhichKey::new(Tokens::for_look(ThemeMode::Light), window, cx));
         let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
             os_contrast::refresh(cx);
+            os_window::refresh(cx);
             this.apply_appearance(window, cx);
         });
         let activation = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
             os_contrast::refresh(cx);
+            os_window::refresh(cx);
             if !window.is_window_active() {
                 this.hide_addresses(cx);
             }
@@ -854,6 +933,8 @@ impl Workspace {
             this.see_focused_put_out(window, cx);
         });
         let contrast = cx.observe_global_in::<SystemContrast>(window, Self::apply_appearance);
+        let looks = cx.observe_global_in::<os_window::Asked>(window, Self::apply_appearance);
+        let fonts = cx.observe_global_in::<AssetsLooked>(window, Self::apply_appearance);
         let dnd_end = notifier::observe_dnd_end(cx);
         let tor = require_tor::observe(cx);
         let held_keys = std::rc::Rc::default();
@@ -878,20 +959,29 @@ impl Workspace {
             this.privacy_changed(cx);
             this.look_at_uses(cx);
         });
+        let keymap = cx.observe_global::<crate::keymap::user::UserKeymap>(Self::keymap_read);
+        let files = cx.observe_global_in::<crate::live_files::FilesRead>(window, Self::files_read);
+        let themes = cx.observe_global_in::<ThemesRead>(window, Self::themes_read);
         let mut this = Self {
             layout,
             focus_handles: HashMap::new(),
             list_keys: None,
             frames: 0,
+            named_under: None,
+            link_tips: link_tips::LinkTips::default(),
             head_baseline: head_line::HeadBaseline::default(),
             mode: ThemeMode::Light,
             tokens: Tokens::for_look(ThemeMode::Light),
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
+            theme_faults: Vec::new(),
             focus_border: kyubi_settings::groups::FocusBorder::default(),
+            behind: crate::theme::behind::BehindWindow::default(),
+            brought_fonts: Vec::new(),
             zoom: kyubi_settings::groups::Zoom::default(),
             status,
             notice: None,
             capture_said: None,
+            edge_press: std::rc::Rc::default(),
             message_clock: status_bar::MessageClock::default(),
             status_bar: kyubi_settings::groups::StatusBar::default(),
             revision: 0,
@@ -921,10 +1011,12 @@ impl Workspace {
             viewer: None,
             window_units: window_units(window),
             strip: 0.,
+            seam: 1.,
             composers: HashMap::new(),
             composer_marks: composer_marks::ComposerMarks::default(),
             drafts: drafts::DraftsUi::default(),
             completion: completion::CompletionUi::default(),
+            sums: sums::Sums::default(),
             vim: vim::VimUi::default(),
             room_commands: room_commands::RoomCommandsUi::default(),
             people_commands: people_commands::PeopleCommandsUi::default(),
@@ -964,6 +1056,7 @@ impl Workspace {
             search: search::SearchUi::default(),
             room_info: room_info::RoomInfoUi::default(),
             person: person::PersonUi::default(),
+            blocks: device_blocks::DeviceBlocks::default(),
             through: shared_rooms::ThroughUi::default(),
             source: source::SourceUi::default(),
             log: log_view::LogUi::default(),
@@ -977,6 +1070,7 @@ impl Workspace {
             membership: membership::MembershipUi::default(),
             put_out: put_out::PutOutUi::default(),
             acting: acting::ActingUi::default(),
+            deleting: deleting::DeletingUi::default(),
             knocking: knocking::KnockUi::default(),
             requests: requests::RequestsUi::default(),
             poll_dialogs: poll_dialog::PollDialogs::default(),
@@ -998,6 +1092,8 @@ impl Workspace {
             inbox: inbox::InboxUi::default(),
             landing: landing::LandingUi::default(),
             privacy: privacy::PrivacyUi::new(cx),
+            tasks: tasks::TasksUi::new(cx.background_executor().now()),
+            theme_editor: theme_editor::ThemeEditorUi::default(),
             window: window.window_handle().window_id(),
             session,
             lost_rooms: std::collections::BTreeSet::new(),
@@ -1009,13 +1105,14 @@ impl Workspace {
             shown: false,
             covered: false,
             _subscriptions: vec![
-                appearance, activation, contrast, dnd_end, tor, keystrokes, counted, quit, moved,
-                settings,
+                appearance, activation, contrast, looks, fonts, dnd_end, tor, keystrokes, counted,
+                quit, moved, settings, keymap, files, themes,
             ],
         };
         this.listen_for_badges(window, cx);
         this.say_unread_settings(cx);
         this.say_lost(cx);
+        this.say_keymap_problems(cx);
         this
     }
 
@@ -1197,7 +1294,11 @@ impl Workspace {
         if !self.shown {
             return;
         }
-        let (setting, identity, status_bar) = {
+        let (wanted, mut shape_faults) = {
+            let draft = &self.theme_editor.draft;
+            Wanted::with_theme(self.window_profile(), draft, cx)
+        };
+        let (identity, status_bar) = {
             let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
                 settings
                     .0
@@ -1207,10 +1308,6 @@ impl Workspace {
                     .ok()
             });
             (
-                stack
-                    .as_ref()
-                    .and_then(|stack| stack.group::<kyubi_settings::groups::Appearance>().ok())
-                    .unwrap_or_default(),
                 stack
                     .as_ref()
                     .and_then(|stack| {
@@ -1227,17 +1324,39 @@ impl Workspace {
         };
         self.identity_colours = identity;
         self.status_bar = status_bar;
+        let setting = &wanted.appearance;
         self.focus_border = setting.focus_border;
         crate::emoji::set_style(setting.emoji);
         crate::assets::set_icon_stroke(setting.icon_stroke);
-        let expand = setting.expand_palette;
         let zoom = setting.zoom;
-        let look = Look::wanted(&setting, window, cx);
+        let fonts = wanted.draw_fonts(cx);
+        let mut missing = fonts.faults;
+        self.brought_fonts = fonts.brought;
+        crate::theme::brought::start(fonts.work, cx);
+        let reshaped = shape::set(&wanted.shape) || fonts.changed;
+        let look = crate::theme::Look::wanted(&wanted.appearance, window, cx);
+        let ground = wanted.colour(look, Token::Background, cx);
+        let picture = (!look.high_contrast).then_some((&wanted.window, ground.into()));
+        self.behind
+            .ask(picture, Self::behind, Self::apply_appearance, window, cx);
+        let (look, tokens, mut faults) =
+            wanted.colours(self.theme_editor.moving, self.behind.shades(), window, cx);
+        faults.append(&mut shape_faults);
+        faults.append(&mut missing);
+        faults.extend(self.behind.why_not().map(|why| {
+            crate::theme::library::Fault(format!("The picture behind the window: {why}"))
+        }));
+        faults.dedup();
         self.mode = look.mode;
-        self.tokens = Tokens::with_expansion(look, expand);
+        // Windows forgets the dark or light form when the system's changes.
+        if tokens.made.is_through() || self.tokens.made.is_through() {
+            tokens.made.draw(window, look.mode == ThemeMode::Dark);
+        }
+        self.tokens = tokens;
+        self.tell_theme_faults(faults);
         self.which_key
             .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
-        if self.zoom != zoom {
+        if self.zoom != zoom || reshaped {
             self.zoom = zoom;
             // The lists keep each row's height, and every height changed.
             self.lists.remeasure();
@@ -1251,7 +1370,7 @@ impl Workspace {
                 editor.remeasure();
             }
         }
-        crate::theme::apply_to_components(look, zoom, window, cx);
+        crate::theme::apply_to_components(&self.tokens, look.mode, zoom, window, cx);
         cx.notify();
     }
 
@@ -1314,6 +1433,7 @@ impl Workspace {
             + self.room_commands.pending()
             + self.people_commands.pending()
             + self.acting.pending()
+            + self.deleting.pending()
             + self.knocking.pending()
             + self.manage.pending()
             + self.manager.pending
@@ -1323,6 +1443,8 @@ impl Workspace {
             + self.rests.pending()
             + self.account_page.waiting()
             + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
+        // Of a command that the user paused nothing is awaited.
+        let busy = busy.saturating_sub(self.tasks.held());
         (busy, self.data_revision)
     }
 
@@ -1553,10 +1675,12 @@ impl Workspace {
             rooms: eyeball_im::Vector::new(),
             timelines: HashMap::new(),
             typing: HashMap::new(),
+            most_used: Vec::new(),
             redact_rights: HashMap::new(),
             held: HashMap::new(),
             spaces: eyeball_im::Vector::new(),
             space_children: Vec::new(),
+            told: Told::default(),
             own_profile: None,
             gone: Vec::new(),
             strip: eyeball_im::Vector::new(),
@@ -1627,6 +1751,11 @@ impl Workspace {
             .map(|a| (a.acct.to_string(), Arc::clone(&a.handle), a.state))
             .collect();
         self.features.settings_changed(&accounts, cx);
+        for model in self.accounts.iter().filter(|m| !m.removed) {
+            // It may be set to count no reactions now (D516). A stopped one
+            // looks when it starts.
+            let _stopped = model.handle.command(Command::LookAtReactionUses);
+        }
         // A setting may change what the rows show
         // (`timeline.unsupported_events`).
         for index in 0..self.accounts.len() {
@@ -1720,6 +1849,8 @@ impl Workspace {
         // A setting may have held an avatar or an image back
         // (`privacy.media`).
         self.avatars.ask_again(None);
+        // One says whether a link's account may ask what it names.
+        self.link_tips.forget_all();
         self.previews.ask_again(None);
         self.texts.ask_again(None);
         // And whether a file is looked at, or marked, is one.
@@ -2221,6 +2352,7 @@ impl Workspace {
         self.keep_membership(&live, cx);
         self.room_commands.keep(&live);
         self.acting.keep(&live);
+        self.deleting.keep(&live);
         self.knocking.keep(&live);
         self.file_facts.keep(&live);
         self.keep_poll_dialogs(&live);
@@ -2237,6 +2369,7 @@ impl Workspace {
                     let state = cx.new(|cx| composer_marks::new_composer(window, cx));
                     self.composers.insert(panel.raw(), state);
                 }
+                PanelKind::View(ViewKind::ThemeEditor) => self.make_theme_field(window, cx),
                 PanelKind::Settings(of) if !self.editors.contains_key(&panel.raw()) => {
                     self.make_editor(panel.raw(), of, window, cx);
                 }
@@ -2274,11 +2407,19 @@ impl Workspace {
                 let _gone = stage.update(cx, |stage, cx| stage.settings_written(&this, cx));
             });
         }
-        self.refresh_markers(cx);
-        self.notifications_settings_changed(cx);
-        self.refresh_features(cx);
+        self.read_settings_again(window, cx);
+    }
+
+    /// Reads again what the window takes from the settings.
+    fn read_settings_again(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.settings_written_elsewhere(cx);
         self.apply_appearance(window, cx);
-        self.apply_capture(window, cx);
+        // The window stays hidden for a switch between profiles until the
+        // stage lets go of it, which asks again.
+        let stage = self.stage.as_ref().and_then(WeakEntity::upgrade);
+        if !stage.is_some_and(|stage| stage.read(cx).hides()) {
+            self.apply_capture(window, cx);
+        }
     }
 
     fn handle_for(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
@@ -2361,6 +2502,7 @@ impl Workspace {
                     .get(&panel.raw())
                     .and_then(|editor| editor.field_handle(cx))
             })
+            .or_else(|| self.theme_field_handle(panel, cx))
             .or_else(|| self.edits.keys_in_reason(panel.raw(), cx));
         match (sidebar, field) {
             (Some(sidebar), _) => sidebar,
@@ -2400,6 +2542,7 @@ impl Workspace {
         all.extend(self.membership.panel_keys());
         all.extend(self.room_commands.panel_keys());
         all.extend(self.acting.panel_keys());
+        all.extend(self.deleting.panel_keys());
         all.extend(self.knocking.panel_keys());
         all.extend(self.manage.panel_keys());
         all.extend(self.poll_dialogs.panel_keys());
@@ -2472,6 +2615,7 @@ impl Workspace {
             || self.membership.question(panel).is_some()
             || self.room_commands.asks(panel)
             || self.acting.question(panel).is_some()
+            || self.deleting.question(panel).is_some()
             || self.knocking.question(panel).is_some()
     }
 
@@ -2802,7 +2946,9 @@ impl Workspace {
             hints: [self.hints.snap(), self.badges.snap()].concat(),
             announcement: self.announcer.said(),
             viewer: self.viewer_snap(cx),
+            theme_fonts: self.theme_fonts_snap(),
             acting: self.acting_snap(cx),
+            deleting: self.deleting_snap(cx),
             knock: self.knock_snap(cx),
             requests: self.requests_snap(),
             notifications: {
@@ -3074,6 +3220,10 @@ impl Workspace {
             PanelKind::View(ViewKind::PrivacyDashboard) => {
                 Some(ModelSnap::Privacy(self.privacy_snap()))
             }
+            PanelKind::View(ViewKind::Tasks) => Some(ModelSnap::Tasks(self.tasks_snap())),
+            PanelKind::View(ViewKind::ThemeEditor) => {
+                Some(ModelSnap::ThemeEditor(self.theme_editor_snap(cx)))
+            }
             PanelKind::View(_) | PanelKind::Kept(_) => None,
         }
     }
@@ -3220,7 +3370,31 @@ impl Workspace {
         }
     }
 
+    /// A tab group, as a card of its own where panels have gaps between them.
     fn render_group(
+        &mut self,
+        id: NodeId,
+        shown: (&[PanelId], usize),
+        within: Option<Axis>,
+        win: (u32, u32),
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let group = self.render_group_itself(id, shown, within, win, cx);
+        if shape::gap().is_none() {
+            return group;
+        }
+        div()
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .child(group)
+            .child(shape::card(
+                (!self.tokens.made.has_picture()).then_some(self.tokens.background),
+            ))
+            .into_any_element()
+    }
+
+    fn render_group_itself(
         &mut self,
         id: NodeId,
         (panels, active): (&[PanelId], usize),
@@ -3249,8 +3423,13 @@ impl Workspace {
             // quiet colour (D141): on the group's own edge, where the
             // navigator's target beacon of the mockup stands inside it,
             // dashed, wider and in another colour.
-            .border_1()
+            .border(OUTLINE)
             .border_color(self.group_frame(id, panels.get(active).copied()))
+            // Nothing can cover the corners of what is in it with a picture.
+            .when(
+                shape::gap().is_some() && !self.tokens.made.has_picture(),
+                |d| d.rounded(RADIUS_OVERLAY),
+            )
             .debug_selector(|| format!("group-{}", node_name(id)))
             .when(self.drags_group(panels), |d| {
                 d.opacity(drag::SOURCE_OPACITY)
@@ -3271,6 +3450,7 @@ impl Workspace {
                 _ if self.membership.question(panel.raw()).is_some() => "LeavingRoom",
                 _ if self.room_commands.asks(panel.raw()) => "RoomsQuestion",
                 _ if self.acting.question(panel.raw()).is_some() => "Acting",
+                _ if self.deleting.question(panel.raw()).is_some() => "DeletingMessages",
                 _ if self.knocking.question(panel.raw()).is_some() => "KnockQuestion",
                 PanelKind::Timeline(account, room) if self.request_ended(account, room) => {
                     "Invitation request_ended"
@@ -3305,6 +3485,7 @@ impl Workspace {
                     "Navigation NavigatorDialog"
                 }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
+                PanelKind::View(ViewKind::ThemeEditor) => self.theme_key_context(),
                 // Its question alone takes keys.
                 PanelKind::View(ViewKind::Notifications) if self.inbox.asking.is_some() => {
                     "MarkingAllRead"
@@ -3371,10 +3552,7 @@ impl Workspace {
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
                 PanelKind::Event(..) if self.link_asking(panel.raw()) => "EventPanel link_asking",
                 PanelKind::Event(..) => "EventPanel",
-                PanelKind::Members(..) if self.member_chat_asking(panel.raw()) => {
-                    "Navigation Members chat_asking"
-                }
-                PanelKind::Members(..) => "Navigation Members",
+                PanelKind::Members(..) => self.members_key_context(panel.raw()),
                 PanelKind::Manage(..) if self.manage.asking(panel.raw()) => "Manage manage_asking",
                 PanelKind::Manage(..) if self.manage.busy(panel.raw()) => "Manage manage_saving",
                 PanelKind::Manage(..) => "Manage",
@@ -3382,6 +3560,9 @@ impl Workspace {
                 PanelKind::RoomInfo(..) => "Navigation RoomInfo",
                 PanelKind::Person(..) if self.person_chat_asking(panel.raw()) => {
                     "Navigation Person chat_asking"
+                }
+                PanelKind::Person(..) if self.person_block_asking(panel.raw()) => {
+                    "Navigation Person block_asking"
                 }
                 PanelKind::Person(..) => "Navigation Person",
                 PanelKind::Verification(account) => self.verification_key_context(account),
@@ -3405,9 +3586,9 @@ impl Workspace {
                 .child(self.panel_area(panel))
                 .flex()
                 .flex_col()
-                // The navigator, the inbox, a timeline, a thread, the members,
-                // a search, a room's info, a person, the settings and a space's
-                // rooms run to the panel's edges.
+                // The navigator, the inbox, the background tasks, a timeline, a
+                // thread, the members, a search, a room's info, a person, the
+                // settings and a space's rooms run to the panel's edges.
                 .when(
                     !matches!(
                         kind,
@@ -3415,6 +3596,8 @@ impl Workspace {
                             ViewKind::Navigator
                                 | ViewKind::Notifications
                                 | ViewKind::PrivacyDashboard
+                                | ViewKind::Tasks
+                                | ViewKind::ThemeEditor
                         ) | PanelKind::Timeline(..)
                             | PanelKind::Thread(..)
                             | PanelKind::ThreadList(..)
@@ -3431,7 +3614,17 @@ impl Workspace {
                 .flex_grow(1.)
                 .min_h_0()
                 .min_w_0()
-                .bg(t.surface)
+                .map(|d| {
+                    if !self.shows_through(panel) {
+                        d.bg(t.surface).children(t.grain())
+                    } else if kind == PanelKind::View(ViewKind::Navigator) {
+                        // It paints its own grounds.
+                        d
+                    } else {
+                        d.bg(t.through(t.surface))
+                    }
+                })
+                .shows(Token::Surface)
                 .text_color(t.text)
                 // A press anywhere in a panel focuses it, as `ctrl-w` and a
                 // direction do; what is under the pointer then acts.
@@ -3552,6 +3745,12 @@ impl Workspace {
                 PanelKind::View(ViewKind::PrivacyDashboard) => {
                     body.child(self.render_privacy(panel))
                 }
+                PanelKind::View(ViewKind::Tasks) => body
+                    .child(self.render_tasks(panel, cx))
+                    .children(self.render_rooms_question(panel.raw(), view)),
+                PanelKind::View(ViewKind::ThemeEditor) => {
+                    body.child(self.render_theme_editor(panel, cx))
+                }
                 PanelKind::View(ViewKind::Features) if !self.live_accounts().is_empty() => {
                     body.child(self.render_features(panel, cx))
                 }
@@ -3641,7 +3840,9 @@ impl Workspace {
             // A timeline draws the question over its composer.
             let acting = match kind {
                 PanelKind::Timeline(..) => None,
-                _ => self.render_acting(panel.raw(), view, cx),
+                _ => self
+                    .render_acting(panel.raw(), view, cx)
+                    .or_else(|| self.render_deleting(panel.raw(), view, cx)),
             };
             let knock = match kind {
                 PanelKind::Timeline(..) => None,
@@ -3675,15 +3876,15 @@ impl Workspace {
             .items_center()
             .gap_1()
             .px_1()
-            .border_1()
-            .rounded_sm()
+            .border(OUTLINE)
+            .rounded(RADIUS_SMALL)
             .border_color(if strong { colour } else { t.divider })
             .text_color(if strong { t.text } else { t.text_muted })
             .child(
                 div()
                     .flex_none()
                     .size_2()
-                    .rounded_sm()
+                    .rounded(RADIUS_SMALL)
                     .bg(colour)
                     .debug_selector(|| format!("marker-{account}-swatch")),
             )
@@ -3775,7 +3976,7 @@ impl Workspace {
                         .items_center()
                         .gap(scaled(10.))
                         .px(scaled(8.))
-                        .py(scaled(6.))
+                        .py(spaced(6.))
                         .rounded(crate::theme::RADIUS_CONTROL)
                         .when(chosen, |d| d.bg(t.selection))
                         .selectable(
@@ -3849,7 +4050,58 @@ impl Workspace {
             div().size_full().min_h_0(),
             body,
         )
+        .past_inset()
         .into_any_element()
+    }
+
+    /// The picture behind the window, for what comes of asking for it.
+    const fn behind(&mut self) -> &mut crate::theme::behind::BehindWindow {
+        &mut self.behind
+    }
+
+    /// Whether something shows through the navigator (D884): where the
+    /// window is made so, but what is behind it not where panels have gaps
+    /// between them, whose colour covers the panels' corners. A picture does
+    /// there too (D1004).
+    fn is_through(&self) -> bool {
+        let made = self.tokens.made;
+        made.has_picture() || made.is_through() && shape::gap().is_none()
+    }
+
+    /// Whether something shows through panel `panel`: a picture through each,
+    /// and what is behind the window through the navigator in a dock.
+    fn shows_through(&self, panel: PanelId) -> bool {
+        let picture = self.tokens.made.has_picture();
+        let navigator = self.panel_kind(panel) == PanelKind::View(ViewKind::Navigator);
+        let Some(group) = self.layout.group_of(panel) else {
+            return false;
+        };
+        let docked = self.layout.region_of(group) != Some(Region::Centre);
+        self.is_through() && (picture || navigator && docked) && self.lies_beside(group)
+    }
+
+    /// Whether tab group `group` is in the centre or in a dock beside it, and
+    /// not in one that lies over it.
+    fn lies_beside(&self, group: NodeId) -> bool {
+        let (em, lines) = self.window_units;
+        let docks = self.layout.dock_extents(em, lines);
+        match self.layout.region_of(group) {
+            Some(Region::Left) => !docks.left.overlay,
+            Some(Region::Right) => !docks.right.overlay,
+            Some(Region::Bottom) => !docks.bottom.overlay,
+            Some(Region::Centre) => true,
+            None => false,
+        }
+    }
+
+    /// `ground`, the background or the surface, as the tabs of group `group`
+    /// and the line in their place have it: a picture shows through.
+    fn ground_in(&self, group: NodeId, ground: gpui::Hsla) -> gpui::Hsla {
+        if self.tokens.made.has_picture() && self.lies_beside(group) {
+            self.tokens.through(ground)
+        } else {
+            ground
+        }
     }
 
     /// Dock `r` as the core draws it in a window of `win` text units
@@ -3879,7 +4131,14 @@ impl Workspace {
             .accessibility_id(format!("kyubi.dock.{}", region_name(r)))
             .flex()
             .flex_shrink_0()
-            .bg(self.tokens.surface);
+            .when(extent.overlay || !self.is_through(), |d| {
+                let gaps = shape::gap().is_some() && !extent.overlay;
+                d.bg(if gaps {
+                    self.tokens.background
+                } else {
+                    self.tokens.surface
+                })
+            });
         // EX-1: text units become rems.
         #[expect(
             clippy::cast_precision_loss,
@@ -3896,15 +4155,15 @@ impl Workspace {
             let over = dock
                 .absolute()
                 .occlude()
-                .shadow_lg()
+                .floats()
                 .max_w_full()
                 .max_h_full()
                 .border_color(self.tokens.divider)
                 .child(crate::paint::overlay_mark());
             match r {
-                Region::Left => over.top_0().left_0().border_r_1(),
-                Region::Right => over.top_0().right_0().border_l_1(),
-                _ => over.bottom_0().left_0().border_t_1(),
+                Region::Left => over.top_0().left_0().border_r(OUTLINE),
+                Region::Right => over.top_0().right_0().border_l(OUTLINE),
+                _ => over.bottom_0().left_0().border_t(OUTLINE),
             }
         } else {
             dock.relative()
@@ -3990,10 +4249,14 @@ impl Render for Workspace {
         rich_rows::forget_gone();
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
         self.window_units = window_units(window);
+        self.theme_editor.window = window.viewport_size();
+        self.begin_pointing();
         self.strip = f32::from(scaled(TAB_BAR).to_pixels(window.rem_size()));
+        self.seam = shape::gap().map_or(1., |gap| scaled(gap).to_pixels(window.rem_size()).into());
         self.settle_drag(cx);
         self.reconcile_viewer(window, cx);
         self.reconcile_navigator(window, cx);
+        self.follow_open_room(None, cx);
         self.reconcile_composers(window, cx);
         self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
@@ -4020,6 +4283,7 @@ impl Render for Workspace {
         self.reconcile_source();
         self.reconcile_log(window, cx);
         self.refresh_inbox();
+        self.refresh_tasks(cx);
         self.read_inbox_invitations(cx);
         self.settle_landing(cx);
         self.update_receipts(window, cx);
@@ -4039,6 +4303,7 @@ impl Render for Workspace {
         let centre_root = zoomed.or_else(|| self.layout.root(Region::Centre));
         let centre = centre_root.map(|root| self.render_node(root, None, win, cx));
         self.time_message(window, cx);
+        self.tasks_drawn(cx);
         Self::drag_root(div().id("workspace"), cx)
             // The digits of a count, wherever no field takes them (D563).
             .on_key_down(cx.listener(|this, event, window, cx| {
@@ -4077,9 +4342,12 @@ impl Render for Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .bg(t.background)
+            .when(!t.made.is_through(), |d| d.bg(t.background))
+            .children(self.behind.picture())
+            .children(self.hear_pointing(cx))
+            .shows(Token::Background)
             .text_color(t.text)
-            .font_family(crate::assets::SANS)
+            .font_family(crate::theme::fonts::interface())
             .emoji_faces()
             .text_size(scaled(crate::theme::TEXT))
             .on_action(cx.listener(|this, _: &actions::FocusLeft, w, cx| {
@@ -4397,6 +4665,17 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &actions::OpenSettings, w, cx| {
                 this.open_settings(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &settings_editor::OpenFile, _, cx| {
+                this.open_settings_file(cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &user_files::actions::OpenFile, _, cx| {
+                    this.open_keymap_file(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &user_files::actions::Reload, _, cx| this.reload_keymap(cx)),
+            )
             .on_action(
                 cx.listener(|this, a: &settings::actions::OpenSettings, w, cx| {
                     this.open_account_settings(a.account, w, cx);
@@ -4483,6 +4762,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &settings_editor::Reset, w, cx| {
                 this.editor_action(EditorAction::Reset, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &settings_editor::CopyLink, _, cx| {
+                this.copy_setting_link(cx);
             }))
             .on_action(
                 cx.listener(|this, _: &settings_editor::FocusSearch, w, cx| {
@@ -4757,6 +5039,10 @@ impl Render for Workspace {
                 this.show_navigator(w, cx);
                 this.toggle_nav_rows(cx);
             }))
+            .on_action(cx.listener(|this, _: &nav_actions::ToggleFollow, w, cx| {
+                this.show_navigator(w, cx);
+                this.toggle_follow(cx);
+            }))
             .on_action(cx.listener(|this, a: &nav_actions::SetRows, w, cx| {
                 this.show_navigator(w, cx);
                 this.set_nav_row_style(a.rows, cx);
@@ -4777,6 +5063,41 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &actions::appearance::SetContrast, w, cx| {
                     this.set_contrast(a.contrast, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &actions::appearance::SelectTheme, w, cx| {
+                    this.select_theme(&a.theme, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::appearance::UseKyubiTheme, w, cx| {
+                    this.use_kyubi_theme(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::appearance::RemoveOwnColours, w, cx| {
+                    this.remove_own_colours(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::appearance::OpenThemesFolder, _, cx| {
+                    this.open_themes_folder(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::appearance::ReloadThemes, w, cx| {
+                    this.reload_themes(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::appearance::UseThemeFonts, w, cx| {
+                    this.answer_theme_fonts(true, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::appearance::KeepOwnFonts, w, cx| {
+                    this.answer_theme_fonts(false, w, cx);
                 }),
             )
             .on_action(cx.listener(|this, a: &status_bar::actions::Toggle, w, cx| {
@@ -4921,6 +5242,7 @@ impl Render for Workspace {
                 this.mention_sender(w, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::ShowEmoji, _, cx| this.show_emoji(cx)))
+            .on_action(cx.listener(|this, _: &accounts::ShowLinks, _, cx| this.show_links(cx)))
             .on_action(cx.listener(|this, _: &accounts::ShowReactions, _, cx| {
                 this.show_reactions(cx);
             }))
@@ -4947,6 +5269,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &accounts::React, w, cx| {
                 this.react(a.key.clone(), w, cx);
             }))
+            .on_action(cx.listener(|this, a: &accounts::QuickReact, w, cx| {
+                this.quick_react(a.nth, w, cx);
+            }))
             .on_action(cx.listener(|this, _: &pooled_row::Continue, w, cx| {
                 this.confirm_continue(w, cx);
             }))
@@ -4968,6 +5293,8 @@ impl Render for Workspace {
             )
             .map(|root| inbox::on_actions(root, cx))
             .map(|root| privacy::on_actions(root, cx))
+            .map(|root| tasks::on_actions(root, cx))
+            .map(|root| theme_editor::on_actions(root, cx))
             .on_action(cx.listener(|this, a: &quiet::actions::Mute, w, cx| {
                 this.mute(a, w, cx);
             }))
@@ -5126,6 +5453,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::ReturnToRow, _, cx| {
                 this.return_to_row(cx);
             }))
+            .on_action(cx.listener(|this, _: &accounts::MarkRead, _, cx| {
+                this.mark_focused_read(cx);
+            }))
             .on_action(cx.listener(|this, _: &accounts::GoToNextMention, _, cx| {
                 this.go_to_next_mention(cx);
             }))
@@ -5272,6 +5602,39 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &person::actions::CancelChat, _, cx| {
                 this.cancel_person_chat(cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &person::actions::SelectNextDevice, _, cx| {
+                    this.step_device(Step::Next, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::SelectPreviousDevice, _, cx| {
+                    this.step_device(Step::Prev, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &person::actions::BlockDevice, _, cx| {
+                    this.ask_to_block(a.device, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &person::actions::BlockHere, _, cx| {
+                this.answer_block(device_blocks::BlockAnswer::Here, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &person::actions::BlockForAll, _, cx| {
+                    this.answer_block(device_blocks::BlockAnswer::All, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::BlockForOthers, _, cx| {
+                    this.answer_block(device_blocks::BlockAnswer::Others, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::CancelBlock, _, cx| {
+                    this.cancel_block(cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &person::actions::Verify, w, cx| {
                 this.verify_person(w, cx);
             }))
@@ -5362,6 +5725,7 @@ impl Render for Workspace {
             .map(|d| room_commands::on_actions(d, cx))
             .map(|d| reason_field::on_actions(d, cx))
             .map(|d| acting::on_actions(d, cx))
+            .map(|d| deleting::on_actions(d, cx))
             .map(|d| knocking::on_actions(d, cx))
             .map(|d| manage::on_actions(d, cx))
             .map(|d| members::on_acts(d, cx))
@@ -5809,6 +6173,16 @@ impl Render for Workspace {
                     this.rename_step(account_manager::RenameAct::SendAnyway, w, cx);
                 },
             ))
+            .on_action(cx.listener(
+                |this, _: &account_manager::rename_actions::RemoveName, w, cx| {
+                    this.rename_step(account_manager::RenameAct::RemoveName, w, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &account_manager::rename_actions::ConfirmRemoval, w, cx| {
+                    this.rename_step(account_manager::RenameAct::ConfirmRemoval, w, cx);
+                },
+            ))
             .on_action(
                 cx.listener(|this, _: &account_manager::rename_actions::Cancel, w, cx| {
                     this.rename_step(account_manager::RenameAct::Cancel, w, cx);
@@ -5916,6 +6290,11 @@ impl Render for Workspace {
                     this.dismiss_unsent(cx);
                 }),
             )
+            // Before all that hears the pointer.
+            .child(edges::edges(
+                self.viewer.is_some(),
+                std::rc::Rc::clone(&self.edge_press),
+            ))
             .child(Self::side_buttons(cx))
             .child(self.render_window_bar(window, cx))
             .child(
@@ -5924,6 +6303,17 @@ impl Render for Workspace {
                     .flex_row()
                     .flex_grow(1.)
                     .min_h_0()
+                    // Only the bars and the navigator let anything through.
+                    .when(!self.is_through(), |d| d.bg(t.background))
+                    .when_some(shape::gap(), |d, gap| {
+                        // In a maximized window what is at the screen's edge
+                        // stays there, where the pointer finds it without
+                        // aiming (D812).
+                        let filled = window.is_maximized() || window.is_fullscreen();
+                        d.gap(scaled(gap))
+                            .pt(scaled(gap))
+                            .when(!filled, |d| d.px(scaled(gap)).pb(scaled(gap)))
+                    })
                     .children(left.beside)
                     .child(
                         div()
@@ -5932,6 +6322,8 @@ impl Render for Workspace {
                             .flex_col()
                             .flex_grow(1.)
                             .min_w_0()
+                            .when(!t.made.has_picture(), |d| d.bg(t.background))
+                            .when_some(shape::gap(), |d, gap| d.gap(scaled(gap)))
                             .child(
                                 div()
                                     .id("region-centre")
@@ -5952,13 +6344,16 @@ impl Render for Workspace {
             )
             // Heard, and drawn as nothing, also while the bar is hidden.
             .child(self.render_announcer())
+            .child(self.render_tasks_said())
             .children(self.vim_spoken())
+            .children(self.render_theme_fonts())
             .children(self.render_status_bar(cx))
             .child(self.which_key.clone())
             .children(self.palette.clone())
             .children(self.viewer.clone())
             // Over the viewer, whose elements it labels too.
             .children(self.render_hints(cx))
+            .children(self.render_pointing(window))
             .children(self.menu.clone())
             .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())
@@ -6017,9 +6412,14 @@ async fn drain_events(
             current
         });
         if !applied.unwrap_or(false) {
-            break;
+            return;
         }
     }
+    let _gone = this.update(cx, |this, cx| {
+        if this.reroutes.run_of(index) == run {
+            this.actor_gone(index, cx);
+        }
+    });
 }
 
 impl Workspace {
@@ -6066,7 +6466,7 @@ impl Workspace {
                 room,
                 answer,
             } => {
-                this.preview_answered(index, room, preview, answer);
+                this.preview_answered(index, room, preview, answer, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::TextPreview { file, room, answer } => {
@@ -6087,6 +6487,7 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Quotes { room } => {
                 this.drafts.quotes_changed(index, room);
+                this.linked_changed(index, room, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Pins(event) => {
@@ -6200,6 +6601,7 @@ impl Workspace {
             event => Some(event),
         };
         let place = this.nav_place();
+        let before = this.open_row_before(index);
         if let (Some(event), Some(account)) = (event, this.accounts.get_mut(index)) {
             let acct = account.acct.to_string();
             this.features
@@ -6282,11 +6684,12 @@ impl Workspace {
                 this.reader_page_lost(account, room, cx);
             }
             if index == this.nav.account {
-                this.note_strayed(place);
+                this.keep_selected(place);
             }
             this.settle_reveal(cx);
             this.settle_arrival(cx);
             this.settle_joined(index, cx);
+            this.follow_open_room(before, cx);
             if levels {
                 this.inbox_is_stale();
             }
@@ -6306,6 +6709,7 @@ impl Workspace {
             if synced {
                 this.avatars.ask_again(Some(index));
                 this.previews.ask_again(Some(index));
+                this.previews_let_go(index, cx);
                 this.texts.ask_again(Some(index));
                 this.file_facts.ask_again(Some(index), None);
                 this.packs.ask_again(index);

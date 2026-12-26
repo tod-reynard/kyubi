@@ -42,7 +42,8 @@
 //! and the edits of the query its quick keys make ([`log_filter`]), and
 //! the order its table shows them in and the sort a press gives
 //! ([`log_order`]), and which rows a click or a key chooses
-//! ([`log_select`]). For
+//! ([`log_select`]). For the log's button: how many warnings and errors
+//! nobody has seen ([`log_badge`]). For
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
 //! For every text the window draws through its own text elements: which
@@ -56,7 +57,8 @@
 //! ([`vim`]).
 //! For the panel of one person: what it asks the homeserver, which rooms are
 //! mutual, whether a device reads what the account sends, where a long text is
-//! cut, and which rooms and names it takes from the profile's other accounts
+//! cut, which rooms and names it takes from the profile's other accounts, and
+//! which device can be blocked, by which accounts and in which steps
 //! ([`person`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
@@ -83,9 +85,9 @@
 //! rendered and highlighted ([`text_file`]).
 //! For a message sent to several rooms: which rooms a flag or the picker names,
 //! through which account each goes, whether the user is asked first, and in
-//! which order they are sent ([`broadcast`]); and whether a room's send queue
-//! takes such a message, and what one that failed there comes to
-//! ([`broadcast_queue`]). For a room an account is invited to, has joined or
+//! which order they are sent, also after a pause ([`broadcast`]); and whether a
+//! room's send queue takes such a message, and what one that failed there comes
+//! to ([`broadcast_queue`]). For a room an account is invited to, has joined or
 //! has asked to join: what it may do about it, which way it is left, and what
 //! leaving it warns of ([`membership`]). Against acting as
 //! the wrong account: what an account may do where it is read-only, and when a
@@ -116,7 +118,9 @@
 //! For the text of a message: where the web addresses in it stand, which text
 //! of a formatted body is looked through for them, and whether a text is only
 //! emoji ([`message_text`]); and where the Matrix links and names stand that
-//! somebody typed in it, and where each leads. For completing what is typed in
+//! somebody typed in it, and where each leads. For the links that open a place
+//! in Kyubi: what one names, how one is written, and where they stand in a text
+//! ([`app_link`]). For completing what is typed in
 //! the composer: what a menu offers and which bytes an entry replaces, the
 //! moves in the menu and in the emoji grid, and when a draft is shown, stored
 //! and mirrored ([`completion`]). For slash commands: what the text behind a
@@ -144,8 +148,13 @@
 //! ([`knocking`]). For what lies on the disk: what locks kyubi, and how long
 //! until a time without input does ([`lock`]); and what a log file is by its
 //! first bytes, which of its frames is read next, and what a run does with its
-//! own ([`log_file`]). For the reactions to a message: which keys are shown as
-//! one, who is counted for it, and what a press on one does ([`reactions`]).
+//! own ([`log_file`]). For the background tasks view: how far a task is, what
+//! may be done to it, when its next request may begin, what of it is left, and
+//! which tasks are listed and for how long ([`tasks`]). For the reactions to a
+//! message: which keys are shown as one, who is counted for it, and what a
+//! press on one does ([`reactions`]). For the quick reactions: which are
+//! offered and which one a key sends, how the most used are counted, and the
+//! moves in a menu with a row of them ([`quick_reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -158,9 +167,24 @@
 //! For the quote over a reply: when the message it answers is asked of the
 //! homeserver, what came of it, and what is shown ([`replied`]).
 //!
+//! For `/calculate` and `/convert`: which commas a sum may hold, which `in` is
+//! the inch, and where the amount of a conversion ends ([`sums`]).
+//!
+//! For deleting many messages: how far back a room is read, which of its events
+//! are deleted, when enough was read, and whether one message is deleted, asked
+//! about or left ([`sweep`]).
+//!
 //! For a long message: whether it goes as a message or as a file or is asked
 //! about first, what of the answer is remembered and where, and the file's
 //! kind and caption ([`long_message`]).
+//!
+//! For received pictures and video, which a confined process of its own
+//! decodes: when it may be given a file, which of its answers are believed,
+//! and when it is asked or started again ([`decoding`]).
+//!
+//! For the fonts a theme brings: which files may be one font, when the user is
+//! asked about it, when it is cleaned and drawn in, and which font a name means
+//! ([`theme_fonts`]).
 //!
 //! For when an account is connected: how it starts with its profile, what
 //! connects one that rests, when one pauses by itself, and which profiles never
@@ -211,6 +235,8 @@ pub mod address_facts;
 
 pub mod announce;
 
+pub mod app_link;
+
 pub mod appearance;
 
 pub mod attachment;
@@ -239,6 +265,8 @@ pub mod custom_event;
 
 pub mod database;
 
+pub mod decoding;
+
 pub mod device_name;
 
 pub mod dirs;
@@ -265,6 +293,8 @@ pub mod inbox;
 
 pub mod invite;
 
+pub mod kept_read;
+
 pub mod key_pool;
 
 pub mod key_verification;
@@ -278,6 +308,8 @@ pub mod lock;
 pub mod log_file;
 
 pub mod levels;
+
+pub mod log_badge;
 
 pub mod log_filter;
 
@@ -311,6 +343,8 @@ pub mod network;
 
 pub mod notify;
 
+pub mod own_member;
+
 pub mod palette;
 
 pub mod person;
@@ -322,6 +356,8 @@ pub mod poll;
 pub mod privacy_audit;
 
 pub mod profiles;
+
+pub mod quick_reactions;
 
 pub mod quiet;
 
@@ -357,6 +393,8 @@ pub mod saved_layouts;
 
 pub mod sealed_settings;
 
+pub mod see_through;
+
 pub mod send;
 
 pub mod send_queue;
@@ -373,17 +411,29 @@ pub mod status_bar;
 
 pub mod storage;
 
+pub mod strong_scheme;
+
+pub mod sums;
+
 pub mod switch;
+
+pub mod sweep;
 
 pub mod switcher;
 
 pub mod sync_restart;
+
+pub mod tasks;
 
 pub mod text_file;
 
 pub mod taskbar;
 
 pub mod theme;
+
+pub mod theme_fonts;
+
+pub mod theme_lookup;
 
 pub mod thread_rules;
 

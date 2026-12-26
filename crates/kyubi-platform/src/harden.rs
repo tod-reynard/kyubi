@@ -19,8 +19,7 @@ pub enum Program {
 pub struct Hardened {
     /// A crash leaves no copy of the memory on the disk.
     pub no_dumps: bool,
-    /// The user's other programs cannot read the memory. Never so for
-    /// [`Program::App`] on Linux.
+    /// The user's other programs cannot read the memory.
     pub closed_to_others: bool,
     /// No library is loaded from another machine. Asked for on Windows alone,
     /// and `false` elsewhere.
@@ -32,32 +31,34 @@ pub struct Hardened {
 /// any secret read. Programs started afterwards inherit the limit on core
 /// dumps, on Unix, and nothing else.
 ///
-/// On Linux [`Program::App`] is not closed to the user's other programs. The
-/// desktop portal opens `/proc/<pid>/root` of whoever calls it, to tell a
-/// sandboxed program from others, and refuses the call where it cannot
-/// (`open_flatpak_info` in xdg-desktop-portal 1.20.3), and a process that is
-/// not dumpable has none that it may open. Kyubi would have no file dialog and
-/// no dark mode. Where Yama's `ptrace_scope` is 1 or more, as on Ubuntu and
-/// Arch, the kernel refuses the memory all the same.
+/// It has to come first: whoever opened `/proc/<pid>/mem` before it goes on
+/// reading there. On Linux the desktop portal then refuses this process, whose
+/// `/proc/<pid>/root` it cannot open (`open_flatpak_info` in
+/// xdg-desktop-portal 1.20.3), so kyubi has another process connect it to the
+/// message bus (D990).
 #[must_use]
 pub fn harden_process(program: Program) -> Hardened {
     #[cfg(unix)]
     {
         use crate::unix;
-        let open = cfg!(target_os = "linux") && program == Program::App;
+        // Both programs may ask all of it here.
+        let (Program::App | Program::Helper) = program;
         Hardened {
             no_dumps: unix::no_core_dumps().is_ok(),
-            closed_to_others: !open && unix::refuse_others().is_ok(),
+            closed_to_others: unix::refuse_others().is_ok(),
             no_foreign_libraries: false,
         }
     }
     #[cfg(windows)]
     {
         use crate::windows;
-        // Both programs may ask all of it here.
-        let (Program::App | Program::Helper) = program;
+        // The decoding process has no right to ask for itself (D850).
+        let others: &[&str] = match program {
+            Program::App => &["kyubi-decoder.exe"],
+            Program::Helper => &[],
+        };
         Hardened {
-            no_dumps: windows::no_crash_reports().is_ok(),
+            no_dumps: windows::no_crash_reports(others).is_ok(),
             closed_to_others: windows::refuse_others().is_ok(),
             no_foreign_libraries: windows::no_foreign_libraries().is_ok(),
         }

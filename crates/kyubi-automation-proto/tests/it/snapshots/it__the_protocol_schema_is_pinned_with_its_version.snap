@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 79,
+  "protocol_version": 83,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -922,7 +922,7 @@ expression: schema
                 ]
               },
               "reply_bell": {
-                "description": "What the bell on the reply says, while one is shown: `notifies`\nor `silent` (protocol 79).",
+                "description": "What the bell on the reply says, while one is shown: `notifies`\nor `silent` (protocol 83).",
                 "type": [
                   "string",
                   "null"
@@ -1651,7 +1651,7 @@ expression: schema
                 "default": null
               },
               "attachment": {
-                "description": "The attachment review dialog, while it is open (protocol 77).",
+                "description": "The attachment review dialog, while it is open (protocol 83).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/AttachmentReviewSnapshot"
@@ -2240,6 +2240,24 @@ expression: schema
                   "null"
                 ]
               },
+              "device": {
+                "description": "`device:<k>`: the selected device (protocol 65).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "block": {
+                "description": "The question about a device, while it waits (protocol 65).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/BlockAskSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "chat": {
                 "description": "The question before a new direct chat, while it waits.",
                 "anyOf": [
@@ -2766,6 +2784,110 @@ expression: schema
               "waiting",
               "invites",
               "to_look",
+              "rows"
+            ]
+          },
+          {
+            "description": "The background tasks (D680): nobody and no room by name\n(protocol 74).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "tasks"
+              },
+              "tasks": {
+                "description": "The tasks that are listed, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/TaskSnapshot"
+                }
+              },
+              "selected": {
+                "description": "The selected row's position among the tasks and the steps that\nare listed.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint",
+                "minimum": 0
+              },
+              "active": {
+                "description": "How many tasks go on.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "missed": {
+                "description": "How many ended with a part not done and were not looked at since.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "tasks",
+              "active",
+              "missed"
+            ]
+          },
+          {
+            "description": "The theme editor (D889).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "theme_editor"
+              },
+              "theme": {
+                "description": "The id of the theme that the tab's part comes from.",
+                "type": "string"
+              },
+              "own": {
+                "description": "Whether that is the user's own.",
+                "type": "boolean"
+              },
+              "tab": {
+                "description": "`colours`, `shape`, `text` or `icons`.",
+                "type": "string"
+              },
+              "slider": {
+                "description": "The slider the keys move: `lightness`, `colourfulness` or `hue`.",
+                "type": "string"
+              },
+              "open": {
+                "description": "`field`, `choices` or `name`, while one is open.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pointing": {
+                "description": "Whether a click in the window selects the colour drawn there.",
+                "type": "boolean"
+              },
+              "unsaved": {
+                "description": "How many changes are not saved.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "rows": {
+                "description": "The values of the tab, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ThemeRowSnapshot"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "theme",
+              "own",
+              "tab",
+              "slider",
+              "pointing",
+              "unsaved",
               "rows"
             ]
           },
@@ -4170,7 +4292,7 @@ expression: schema
             "minimum": 0
           },
           "replies": {
-            "description": "Whether it goes as the answer to the message the composer replies to\n(protocol 77).",
+            "description": "Whether it goes as the answer to the message the composer replies to\n(protocol 83).",
             "type": "boolean",
             "default": false
           }
@@ -4895,6 +5017,10 @@ expression: schema
         "description": "A device in a person view (protocol 51).",
         "type": "object",
         "properties": {
+          "ref": {
+            "description": "`device:<k>`: `k` is what `person::BlockDevice` takes (protocol 65).",
+            "type": "string"
+          },
           "name": {
             "description": "The name its owner gave it, or a length marker.",
             "type": [
@@ -4909,11 +5035,61 @@ expression: schema
           "this": {
             "description": "Whether it is the device kyubi runs as.",
             "type": "boolean"
+          },
+          "button": {
+            "description": "What its button does, `block` or `unblock`; none for a device of the\nuser's own (protocol 65).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blocked_by": {
+            "description": "`acct:<n>`: the accounts of the profile that block it (protocol 65).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "blocking": {
+            "description": "Those that are blocking it or lifting its block (protocol 65).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "block_failed": {
+            "description": "Those that could not (protocol 65).",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/BlockFailedSnapshot"
+            }
           }
         },
         "required": [
+          "ref",
           "reads",
-          "this"
+          "this",
+          "blocked_by",
+          "blocking",
+          "block_failed"
+        ]
+      },
+      "BlockFailedSnapshot": {
+        "description": "An account that could not block a device, or not lift its block (protocol\n65).",
+        "type": "object",
+        "properties": {
+          "account": {
+            "description": "`acct:<n>`.",
+            "type": "string"
+          },
+          "why": {
+            "description": "`offline`, `request_failed`, `not_listed`, `store`, `stopped` or\n`no_turn`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "why"
         ]
       },
       "PersonRoomSnapshot": {
@@ -4967,6 +5143,45 @@ expression: schema
           "name",
           "account",
           "accounts"
+        ]
+      },
+      "BlockAskSnapshot": {
+        "description": "A person view's question about a device (protocol 65).",
+        "type": "object",
+        "properties": {
+          "device": {
+            "description": "`device:<k>`.",
+            "type": "string"
+          },
+          "act": {
+            "description": "`block` or `unblock`.",
+            "type": "string"
+          },
+          "all": {
+            "description": "`acct:<n>`: the accounts it could be done for, the view's own among\nthem; `person::BlockForAll` covers them where there are several.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "others": {
+            "description": "The others for which the reverse could be done, which\n`person::BlockForOthers` does.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "text": {
+            "description": "The question's text, or a length marker.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device",
+          "act",
+          "all",
+          "others",
+          "text"
         ]
       },
       "ThreadEntrySnapshot": {
@@ -5057,7 +5272,7 @@ expression: schema
             "default": false
           },
           "stage": {
-            "description": "`warning`, `naming`, `flagged` or `sending`.",
+            "description": "`warning`, `naming`, `flagged`, `sending`, `question` (whether to take\nthe name away) or `removing` (the last two since protocol 82).",
             "type": "string"
           },
           "name_chars": {
@@ -5656,6 +5871,129 @@ expression: schema
           "read"
         ]
       },
+      "TaskSnapshot": {
+        "description": "One background task.",
+        "type": "object",
+        "properties": {
+          "task": {
+            "description": "Its number: what `tasks::Select` and the other actions take.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "account": {
+            "description": "`acct:<n>`; none for a message that goes out through several.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`people`, `rooms`, `settings`, `broadcast`, `save` or `images`.",
+            "type": "string"
+          },
+          "state": {
+            "description": "`running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,\n`cancelled` or `cut_off`.",
+            "type": "string"
+          },
+          "put_off": {
+            "description": "Whether it waits because the homeserver asked for a pause.",
+            "type": "boolean"
+          },
+          "steps": {
+            "description": "How many steps it has.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "done": {
+            "description": "How many were done.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "not_done": {
+            "description": "How many were refused or failed.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "unclear": {
+            "description": "How many may be done, since no answer came.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "not_sent": {
+            "description": "How many were never sent.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "open": {
+            "description": "Whether its steps are listed.",
+            "type": "boolean"
+          },
+          "offers": {
+            "description": "What it offers now: `pause`, `go_on`, `cancel` and `try_again`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task",
+          "kind",
+          "state",
+          "put_off",
+          "steps",
+          "done",
+          "not_done",
+          "unclear",
+          "not_sent",
+          "open",
+          "offers"
+        ]
+      },
+      "ThemeRowSnapshot": {
+        "description": "One value of the theme editor.",
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "What `theme_editor::Select` takes.",
+            "type": "string"
+          },
+          "title": {
+            "description": "What it is called.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its value as text.",
+            "type": "string"
+          },
+          "changed": {
+            "description": "Whether it is changed and not saved.",
+            "type": "boolean"
+          },
+          "hard_to_read": {
+            "description": "Whether it is a colour that is hard to read.",
+            "type": "boolean"
+          },
+          "selected": {
+            "description": "Whether it is selected.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "value",
+          "changed",
+          "hard_to_read",
+          "selected"
+        ]
+      },
       "PrivacyAccountSnapshot": {
         "description": "One account of the privacy dashboard's table.",
         "type": "object",
@@ -6219,6 +6557,127 @@ expression: schema
           "user"
         ]
       },
+      "DeletingSnapshot": {
+        "description": "The question before several messages are deleted (D467): nobody by name,\nand no message.",
+        "type": "object",
+        "properties": {
+          "panel": {
+            "description": "The panel it stands in.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "stage": {
+            "description": "`reading`, `asked`, `acting` or `finished`.",
+            "type": "string"
+          },
+          "read": {
+            "description": "How many events were read to find them.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "messages": {
+            "description": "How many messages were found so far, or are on the list.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "edits": {
+            "description": "How many edits go with them.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "going": {
+            "description": "How many of all these agreeing would delete.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "people": {
+            "description": "Of each person in each room.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/DeletedSnapshot"
+            }
+          },
+          "missed_rooms": {
+            "description": "How many rooms could not be read to their end.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "dry_run": {
+            "description": "Whether it only shows what would happen, as `--dry-run` asks for.",
+            "type": "boolean"
+          },
+          "reason_chars": {
+            "description": "The reason's length.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "panel",
+          "stage",
+          "read",
+          "messages",
+          "edits",
+          "going",
+          "people",
+          "missed_rooms",
+          "dry_run",
+          "reason_chars"
+        ]
+      },
+      "DeletedSnapshot": {
+        "description": "What the question before messages are deleted says of one person in one\nroom.",
+        "type": "object",
+        "properties": {
+          "room": {
+            "description": "The room, as `room:N`.",
+            "type": "string"
+          },
+          "user": {
+            "description": "The person, as `user:N`.",
+            "type": "string"
+          },
+          "listed": {
+            "description": "How many messages and edits of theirs are on the list.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "refused": {
+            "description": "How many of those the account may not delete.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "done": {
+            "description": "How many are deleted.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "failed": {
+            "description": "How many could not be.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "room",
+          "user",
+          "listed",
+          "refused",
+          "done",
+          "failed"
+        ]
+      },
       "KnockSnapshot": {
         "description": "The question before a request to join is sent (D740).",
         "type": "object",
@@ -6604,6 +7063,18 @@ expression: schema
             "anyOf": [
               {
                 "$ref": "#/$defs/ActingSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "deleting": {
+            "description": "The question before several messages are deleted, while it is open\n(D467, protocol 77).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DeletingSnapshot"
               },
               {
                 "type": "null"

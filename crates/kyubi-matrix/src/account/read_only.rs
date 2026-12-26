@@ -183,12 +183,15 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::CancelVerification { .. } => Asks::Account(Act::Verify),
         // `super::links` and `super::receipts` ask, the latter also for a
         // thread and for rooms that are marked read. Where a message is,
-        // is read from the account's own store.
+        // and what a link names, is read from the account's own store.
         Command::Links(
             LinkCommand::Open { .. }
+            | LinkCommand::Join { .. }
             | LinkCommand::Permalink { .. }
             | LinkCommand::Locate { .. }
-            | LinkCommand::Replied { .. },
+            | LinkCommand::Replied { .. }
+            | LinkCommand::Look { .. }
+            | LinkCommand::Person { .. },
         )
         | Command::Receipts(_)
         | Command::MarkRead(_)
@@ -203,6 +206,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ResetIdentity { .. }
         | Command::Recover { .. }
         | Command::RenameDevice(_)
+        | Command::RemoveDeviceName(_)
         | Command::Exposure(_)
         | Command::Devices(_)
         | Command::Deed(_)
@@ -223,6 +227,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::OlderPhotos(_)
         | Command::LocateFile { .. }
         | Command::LoadImagePacks { .. }
+        | Command::HeldImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }
         | Command::BrowseTab { .. }
@@ -261,6 +266,7 @@ fn asks(command: &Command) -> Asks<'_> {
             | ThreadCommand::RoomActive { .. }
             | ThreadCommand::Open { .. }
             | ThreadCommand::Close { .. }
+            | ThreadCommand::Page { .. }
             | ThreadCommand::OpenList { .. }
             | ThreadCommand::Paginate { .. }
             | ThreadCommand::CloseList { .. }
@@ -276,7 +282,11 @@ fn asks(command: &Command) -> Asks<'_> {
             | PersonCommand::Close { .. }
             | PersonCommand::Look { .. }
             | PersonCommand::LookAsk { .. }
-            | PersonCommand::EndLook { .. },
+            | PersonCommand::EndLook { .. }
+            // The user's own trust, on this computer alone.
+            | PersonCommand::Block { .. }
+            | PersonCommand::BlockTurn { .. }
+            | PersonCommand::EndBlock { .. },
         )
         | Command::Search(
             SearchCommand::Open { .. }
@@ -293,6 +303,9 @@ fn asks(command: &Command) -> Asks<'_> {
             ModerationCommand::Act { .. }
             | ModerationCommand::Plan { .. }
             | ModerationCommand::Edit { .. }
+            | ModerationCommand::FindMessages { .. }
+            | ModerationCommand::DeleteMessages { .. }
+            | ModerationCommand::Own { .. }
             | ModerationCommand::Person { .. }
             | ModerationCommand::Rights { .. }
             | ModerationCommand::Follow { .. }
@@ -327,6 +340,8 @@ fn asks(command: &Command) -> Asks<'_> {
             | DraftCommand::Settle { .. }
             | DraftCommand::FindReply { .. },
         )
+        // How often each reaction was sent is kept here too (D516).
+        | Command::LookAtReactionUses
         | Command::Saved(_)
         | Command::ReadKeyLoss { .. }
         | Command::Shutdown

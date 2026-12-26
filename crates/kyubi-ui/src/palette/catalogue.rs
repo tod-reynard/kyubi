@@ -69,7 +69,9 @@ const VERIFICATION: &str = "Verification";
 const SETTINGS: &str = "Settings";
 const LOG: &str = "Log";
 const INBOX: &str = "Inbox";
+const TASKS: &str = "Background tasks";
 const PRIVACY: &str = "Privacy";
+const THEME: &str = "Theme";
 const SEARCH: &str = "Search";
 /// The group whose first row the modules' entries stand before.
 pub(super) const LAYOUT: &str = "Layout";
@@ -93,7 +95,12 @@ const IN_ACCOUNTS: &str = "AccountManager";
 const IN_DEVICES: &str = "AccountManager && devices";
 const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
+const IN_TASKS: &str = "BackgroundTasks";
+/// Where a command that goes on has its question or its row.
+const AT_TASK: &str =
+    "BackgroundTasks || Acting || RoomsQuestion || DeletingMessages || manage_saving";
 const IN_PRIVACY: &str = "PrivacyDashboard";
+const IN_THEME: &str = "ThemeEditor";
 const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";
 const IN_PERSON: &str = "Person";
@@ -282,6 +289,49 @@ pub(crate) const ROWS: &[Row] = &[
     each(ROOM, ANYWHERE, "notifications::SetLevel", set_level),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
     each(APP, ANYWHERE, "appearance::SetContrast", contrasts),
+    each(APP, ANYWHERE, "appearance::SelectTheme", themes),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::UseKyubiTheme",
+        "Use Kyubi's own theme",
+        "colours look reset default",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::RemoveOwnColours",
+        "Remove your own colours",
+        "theme look reset custom",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::OpenThemesFolder",
+        "Open the folder of your themes",
+        "colours look file add install",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::ReloadThemes",
+        "Read your themes again",
+        "reload refresh colours look file",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::UseThemeFonts",
+        "Use the fonts that the theme brings",
+        "typeface allow yes trust",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::KeepOwnFonts",
+        "Keep Kyubi's own fonts in place of the theme's",
+        "typeface refuse no deny",
+    ),
     found_by(
         APP,
         ANYWHERE,
@@ -384,9 +434,144 @@ pub(crate) const ROWS: &[Row] = &[
     found_by(
         GO,
         ANYWHERE,
+        "tasks::Open",
+        "Open the background tasks",
+        "queue progress running jobs bulk downloads activity",
+    ),
+    found_by(
+        TASKS,
+        ANYWHERE,
+        "tasks::Toggle",
+        "Show or hide the background tasks",
+        "progress queue toggle",
+    ),
+    found_by(
+        TASKS,
+        AT_TASK,
+        "tasks::TogglePause",
+        "Pause this task or go on with it",
+        "resume continue hold",
+    ),
+    found_by(
+        TASKS,
+        IN_TASKS,
+        "tasks::Cancel",
+        "Cancel the selected task",
+        "stop abort end",
+    ),
+    found_by(
+        TASKS,
+        IN_TASKS,
+        "tasks::TryAgain",
+        "Try the rest of the selected task again",
+        "retry continue",
+    ),
+    one(
+        TASKS,
+        IN_TASKS,
+        "tasks::Clear",
+        "Take the selected task off the list",
+    ),
+    one(
+        TASKS,
+        IN_TASKS,
+        "tasks::OpenSelected",
+        "Open the selected task or its room",
+    ),
+    one(
+        TASKS,
+        IN_TASKS,
+        "tasks::Unfold",
+        "Show the steps of the selected task",
+    ),
+    one(
+        TASKS,
+        IN_TASKS,
+        "tasks::Fold",
+        "Hide the steps of the selected task",
+    ),
+    found_by(
+        TASKS,
+        ANYWHERE,
+        "tasks::TogglePauseAll",
+        "Pause all background tasks or go on with them",
+        "resume continue hold",
+    ),
+    one(
+        TASKS,
+        ANYWHERE,
+        "tasks::ClearFinished",
+        "Clear the finished background tasks",
+    ),
+    found_by(
+        TASKS,
+        AT_TASK,
+        "tasks::ToBackground",
+        "Continue this command in the background",
+        "hide close question",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
         "privacy::OpenDashboard",
         "Open the privacy dashboard",
         "security audit exposure findings sessions address",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "theme_editor::Open",
+        "Edit the theme",
+        "editor colours colors fonts icons corners shape appearance",
+    ),
+    each(THEME, IN_THEME, "theme_editor::ShowTab", theme_tabs),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Edit",
+        "Type or choose the selected value",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Fix",
+        "Make the selected colour readable",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::PointAt",
+        "Point at a colour in the window",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Reset",
+        "Take back the change of the selected value",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::UndoAll",
+        "Take back every change that is not saved",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Save",
+        "Save the changes in your own theme",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::SaveAsNew",
+        "Save the changes as a new theme",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::PutAside",
+        "Put your own copy of the theme aside",
     ),
     each(PRIVACY, IN_PRIVACY, "privacy::Fix", fix_findings),
     one(
@@ -596,6 +781,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Mention the selected message's sender",
         "ping @",
     ),
+    each(MESSAGE, REACTABLE, "timeline::QuickReact", quick_reactions),
     each(
         MESSAGE,
         REACTABLE,
@@ -756,6 +942,10 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ShowEmoji",
         "Show the selected message's emoji large, with their names",
     ),
+    on_reactable(
+        "timeline::ShowLinks",
+        "Show what the selected message's links name",
+    ),
     on_message(
         "timeline::ViewSource",
         "Show or hide the selected message's source",
@@ -789,6 +979,12 @@ pub(crate) const ROWS: &[Row] = &[
         "Timeline || ThreadPanel",
         "timeline::ReturnToRow",
         "Go back to the message selected before",
+    ),
+    one(
+        ROOM,
+        IN_TIMELINE,
+        "timeline::MarkRead",
+        "Mark the room read",
     ),
     one(
         ROOM,
@@ -1231,6 +1427,48 @@ pub(crate) const ROWS: &[Row] = &[
         "person::CancelChat",
         "Do not start the direct chat",
     ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::SelectNextDevice",
+        "Select this person's next device",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::SelectPreviousDevice",
+        "Select this person's previous device",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::BlockDevice",
+        "Block the selected device, or lift its block",
+    ),
+    one(
+        MEMBERS,
+        "Person && block_asking",
+        "person::BlockHere",
+        "Block or unblock the device for this account",
+    ),
+    one(
+        MEMBERS,
+        "Person && block_asking",
+        "person::BlockForAll",
+        "Block or unblock the device for all of your accounts",
+    ),
+    one(
+        MEMBERS,
+        "Person && block_asking",
+        "person::BlockForOthers",
+        "Do the reverse for your other accounts alone",
+    ),
+    one(
+        MEMBERS,
+        "Person && block_asking",
+        "person::CancelBlock",
+        "Leave the device as it is",
+    ),
     // The navigator.
     each(NAVIGATOR, ANYWHERE, "navigator::SetSort", room_orders),
     one(
@@ -1240,6 +1478,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Sort this space in the usual order again",
     ),
     each(NAVIGATOR, ANYWHERE, "navigator::SetRows", room_rows),
+    each(NAVIGATOR, ANYWHERE, "navigator::ToggleFollow", follow_open),
     one(
         NAVIGATOR,
         IN_NAVIGATOR,
@@ -1296,11 +1535,12 @@ pub(crate) const ROWS: &[Row] = &[
         "Connect the account as before",
     ),
     // The account manager.
-    one(
+    found_by(
         ACCOUNTS,
         IN_ACCOUNTS,
         "account_manager::RenameDevice",
         "Rename the selected account's device",
+        "remove clear blank name",
     ),
     found_by(
         ACCOUNTS,
@@ -1315,7 +1555,7 @@ pub(crate) const ROWS: &[Row] = &[
         IN_DEVICES,
         "account_devices::Rename",
         "Rename the selected device",
-        "session",
+        "session remove clear blank name",
     ),
     found_by(
         ACCOUNTS,
@@ -1469,6 +1709,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         SETTINGS,
         IN_SETTINGS,
+        "settings_editor::CopyLink",
+        "Copy a link to the selected setting",
+    ),
+    one(
+        SETTINGS,
+        IN_SETTINGS,
         "settings_editor::NextTarget",
         "Edit the next, narrower scope",
     ),
@@ -1477,6 +1723,27 @@ pub(crate) const ROWS: &[Row] = &[
         IN_SETTINGS,
         "settings_editor::PrevTarget",
         "Edit the previous, broader scope",
+    ),
+    found_by(
+        SETTINGS,
+        ANYWHERE,
+        "settings_editor::OpenFile",
+        "Edit the settings file",
+        "open config configuration toml jsonc yaml text editor",
+    ),
+    found_by(
+        SETTINGS,
+        ANYWHERE,
+        "keymap::OpenFile",
+        "Edit keyboard shortcuts",
+        "open keymap keybindings keys hotkeys file text editor",
+    ),
+    found_by(
+        SETTINGS,
+        ANYWHERE,
+        "keymap::Reload",
+        "Read the keyboard shortcuts file again",
+        "reload keymap keybindings keys hotkeys",
     ),
     one(
         SETTINGS,
@@ -1723,16 +1990,22 @@ pub(crate) const ROWS: &[Row] = &[
 ];
 
 /// Words for the actions that a sequence of keys runs and that no row
-/// above names with its arguments: the which-key overlay's. The palette
-/// offers none of them as they are.
+/// above names with its arguments, or only by what a setting says now: the
+/// which-key overlay's.
 const BY_KEYS: &[(&str, &str)] = &[
     ("event::SelectOldestRow", "Go to the oldest loaded message"),
     ("log::SelectFirst", "Go to the first entry"),
     ("navigator::NextSort", "Put the rooms in the next order"),
     ("notifications::SelectFirst", "Go to the first notification"),
+    (
+        "navigator::ToggleFollow",
+        "Always show the open room, or stop that",
+    ),
+    ("tasks::SelectFirst", "Go to the first task"),
     ("navigator::ToggleRows", "Show or hide the latest messages"),
     ("privacy::SelectFirst", "Go to the first finding"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
+    ("theme_editor::SelectFirst", "Go to the first value"),
     ("source::ScrollToTop", "Go to the top"),
     ("media_viewer::Top", "Go to the top"),
     ("tab_group::FocusDown", "Go to the group below"),
@@ -1936,6 +2209,18 @@ fn set_level(offer: &Offer) -> Vec<Filled> {
     .collect()
 }
 
+fn themes(offer: &Offer) -> Vec<Filled> {
+    let themes = offer.themes.iter().cloned();
+    themes
+        .map(|(theme, name)| {
+            filled(
+                appearance::SelectTheme { theme },
+                format!("Use the theme {name}"),
+            )
+        })
+        .collect()
+}
+
 fn theme_modes(_: &Offer) -> Vec<Filled> {
     use appearance::{Mode, SetMode};
     [
@@ -1995,6 +2280,19 @@ fn fix_findings(_: &Offer) -> Vec<Filled> {
     ]
     .into_iter()
     .map(|(way, title)| filled(Fix { finding: None, way }, title))
+    .collect()
+}
+
+fn theme_tabs(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::theme_editor_actions::{ShowTab, TabArg};
+    [
+        (TabArg::Colours, "Show the theme's colours"),
+        (TabArg::Shape, "Show the theme's shape"),
+        (TabArg::Text, "Show the theme's fonts"),
+        (TabArg::Icons, "Show the theme's icons"),
+    ]
+    .into_iter()
+    .map(|(tab, title)| filled(ShowTab { tab }, title))
     .collect()
 }
 
@@ -2257,11 +2555,31 @@ fn room_rows(offer: &Offer) -> Vec<Filled> {
     .collect()
 }
 
+/// Whether the navigator shows the open room by itself, the other way.
+fn follow_open(offer: &Offer) -> Vec<Filled> {
+    let title = match offer.listed.as_ref().map(|listed| listed.follow_open_room) {
+        Some(true) => "Stop always showing the open room in the navigator",
+        Some(false) => "Always show the open room in the navigator",
+        None => return Vec::new(),
+    };
+    vec![filled(navigator::ToggleFollow, title)]
+}
+
 fn reveal_room(offer: &Offer) -> Vec<Filled> {
     offer
         .room
         .then(|| filled(navigator::RevealFocused, "Show this room in the navigator"))
         .into_iter()
+        .collect()
+}
+
+fn quick_reactions(offer: &Offer) -> Vec<Filled> {
+    let quick = offer.quick_reactions.iter();
+    quick
+        .map(|(nth, name)| {
+            let title = format!("React to the selected message with {name}");
+            filled(accounts::QuickReact { nth: *nth }, title)
+        })
         .collect()
 }
 

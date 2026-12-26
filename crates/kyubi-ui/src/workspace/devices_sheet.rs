@@ -36,8 +36,8 @@ use super::staged::InPlace as _;
 use super::{Workspace, move_in};
 use crate::a11y::Pressable as _;
 use crate::accounts::Text;
-use crate::assets::{Icon, icon};
-use crate::theme::scaled;
+use crate::assets::Icon;
+use crate::theme::{Mark, mark_icon, scaled, spaced};
 
 /// The list's actions.
 pub mod actions {
@@ -214,8 +214,10 @@ pub(super) fn device_name(device: &ListedDevice) -> String {
         name.push('…');
     }
     let name = plain_name(&name);
-    let name = if name.is_empty() {
+    let name = if device.name.is_none() {
         "Device without a name".to_owned()
+    } else if name.is_empty() {
+        "Device with a blank name".to_owned()
     } else {
         name
     };
@@ -550,9 +552,14 @@ impl Workspace {
             None => format!("{name}: {words}"),
         };
         let (mark, ink) = if device.signed == Some(true) {
-            (Icon::Lock, t.success)
+            (Icon::Lock, Mark::Safe)
         } else {
-            (Icon::ShieldWarning, t.warning)
+            (Icon::ShieldWarning, Mark::Careful)
+        };
+        let ground = if chosen {
+            &[t.selection][..]
+        } else {
+            &t.grounds()
         };
         div()
             .id(SharedString::from(format!("{base}-device-{at}")))
@@ -562,7 +569,7 @@ impl Workspace {
             .aria_position_in_set(at + 1)
             .aria_size_of_set(total)
             .px(scaled(8.))
-            .py(scaled(6.))
+            .py(spaced(6.))
             .rounded(crate::theme::RADIUS_CONTROL)
             .when(chosen, |d| d.bg(t.selection))
             .flex()
@@ -574,7 +581,7 @@ impl Workspace {
                 Some(p),
                 Box::new(actions::Select { place: at + 1 }),
             )
-            .child(icon(mark, 15.).text_color(ink))
+            .child(mark_icon(t, mark, 15., ink, ground))
             .child(
                 div()
                     .flex_1()

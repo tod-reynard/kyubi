@@ -172,7 +172,8 @@ pub struct Asked {
     pub many: bool,
     /// Whether the list came from a pattern or from "everywhere".
     pub pattern: bool,
-    /// Whether a command came with `--yes`.
+    /// Whether a command came with `--yes`, which answers whatever is asked but
+    /// for what is lasting.
     pub yes: bool,
 }
 
@@ -315,12 +316,12 @@ pub closed spec fn spec_asks_first(act: Act, lasting: Option<Lasting>, asked: As
 
 /// MO-9. Whether the question as it is now has its answer: the user agreed to
 /// one about the same room, person, act and membership that warned of
-/// everything that is lasting now, or gave `--yes` where that stands for the
-/// answer.
+/// everything that is lasting now, or gave `--yes` and nothing is lasting. One
+/// `--yes` stands for one person, for many and for a pattern alike (D466).
 pub closed spec fn spec_answered(now: ActQuestion, asked: Asked) -> bool {
     ||| asked.agreed matches Some(agreed) && (now.lasting is None || agreed.lasting == now.lasting)
         && agreed == (ActQuestion { lasting: agreed.lasting, ..now })
-    ||| asked.yes && !asked.pattern && now.lasting is None
+    ||| asked.yes && now.lasting is None
 }
 
 /// MO-9. Whether what the user agreed to is about this act on this person in
@@ -683,7 +684,7 @@ fn answered(now: ActQuestion, asked: Asked) -> (is_answered: bool)
             || same_lasting(agreed.lasting, now.lasting)),
         None => false,
     };
-    agreed || asked.yes && !asked.pattern && now.lasting.is_none()
+    agreed || asked.yes && now.lasting.is_none()
 }
 
 /// Decides what an act on a person in a room leads to. `room` and `user` are
@@ -694,7 +695,8 @@ fn answered(now: ActQuestion, asked: Asked) -> (is_answered: bool)
 /// - MO-1: outside the room nothing is done, and to oneself nothing but
 ///   setting one's level.
 /// - MO-2: nothing is done to a creator, but that one who is not in the room
-///   can be invited.
+///   can be invited. An invitation is never refused with `Creator`: for one
+///   who is in the room the reason is MO-3's.
 /// - MO-3: an act with nothing to do is refused, with the reason.
 /// - MO-4: the account's power reaches the level the room asks for, for
 ///   lifting a ban both a ban's and a removal's.
@@ -709,8 +711,8 @@ fn answered(now: ActQuestion, asked: Asked) -> (is_answered: bool)
 ///   what is lasting ask first, and nothing else does.
 /// - MO-9: the user's agreement answers the question where it was given to one
 ///   about the same room, person, act and membership, unless something is
-///   lasting now that it was not warned of; `--yes` answers it but for a
-///   pattern and for what is lasting.
+///   lasting now that it was not warned of; `--yes` answers it too, for one
+///   person, many or a pattern, but for what is lasting.
 /// - MO-10: the permit names this room, this person and this act, and was
 ///   issued under these facts.
 /// - MO-21: the function has no precondition and never panics.
@@ -774,21 +776,12 @@ pub fn act_step(
             &&& own.power is Level && own.power->Level_0 < needs.kick
         }),
         // MO-8 and MO-9. Without an answer about this very act nothing of this
-        // kind is done, and `--yes` is none for a pattern and what is lasting.
-        answer is Do && (act is Remove || act is Ban || asked.many) ==> asked.yes || spec_is_about(
-            asked.agreed,
-            room,
-            user,
-            act,
-            person.membership,
-        ),
-        answer is Do && asked.pattern ==> spec_is_about(
-            asked.agreed,
-            room,
-            user,
-            act,
-            person.membership,
-        ),
+        // kind is done, and `--yes` is none for what is lasting.
+        answer is Do && (act is Remove || act is Ban || asked.many || asked.pattern) ==> asked.yes
+            || spec_is_about(asked.agreed, room, user, act, person.membership),
+        // MO-9. Behind `--yes` nothing asks but what is lasting, a pattern no more
+        // than a name.
+        answer is Ask && asked.yes ==> answer->Ask_0.lasting is Some,
         answer is Do && act is SetLevel && person.own ==> spec_is_about(
             asked.agreed,
             room,
@@ -2307,8 +2300,8 @@ pub proof fn lemma_mo7_lasting_in_values(person: Person, needs: Needs)
 /// MO-8 and MO-9. What asks, case by case, of an allowed act the user has not
 /// agreed to yet: a removal and a ban ask but for `--yes`; an invitation, the
 /// lifting of a ban and a change of role that is not lasting do not ask when
-/// they stand alone and by name; many ask but for `--yes`; and a pattern and
-/// what is lasting ask always.
+/// they stand alone and by name; many ask but for `--yes`, and so does a
+/// pattern, also one of a single person; and what is lasting asks always.
 pub proof fn lemma_mo8_what_asks_first(
     room: u64,
     user: u64,
@@ -2348,13 +2341,58 @@ pub proof fn lemma_mo8_what_asks_first(
             &&& act is SetLevel && lasting is None ==> done(false, false, false)
             &&& asks(true, false, false)
             &&& asks(false, true, false) && asks(true, true, false)
-            &&& asks(false, true, true) && asks(true, true, true)
             &&& lasting is None ==> done(false, false, true) && done(true, false, true)
-            &&& lasting is Some ==> asks(false, false, false) && asks(false, false, true) && asks(
+            &&& lasting is None ==> done(false, true, true) && done(true, true, true)
+            &&& lasting is Some ==> asks(false, false, false) && asks(false, false, true)
+            &&& lasting is Some ==> asks(true, false, true) && asks(false, true, true) && asks(
                 true,
-                false,
+                true,
                 true,
             )
+        }),
+{
+}
+
+/// MO-9. D466 in values: `/ban @*:a` with `--yes` bans the members it matches,
+/// one after another, though a pattern named them. The same command without
+/// `--yes` asks. And `/op` of a pattern to the account's own level asks with
+/// `--yes` too, since it could not be taken back, and is done once the user
+/// agreed to that.
+pub proof fn lemma_mo9_yes_answers_for_a_pattern(room: u64, user: u64)
+    ensures
+        ({
+            let own = Own { joined: true, power: Power::Level(50) };
+            let needs = Needs { invite: 0, kick: 50, ban: 50, power_levels: 50 };
+            let person = Person {
+                own: false,
+                membership: Some(Membership::Joined),
+                power: Power::Level(0),
+                listed: false,
+            };
+            let step = |act: Act, agreed: Option<ActQuestion>, yes: bool|
+                spec_act_step(
+                    room,
+                    user,
+                    act,
+                    own,
+                    needs,
+                    person,
+                    Asked { agreed, many: true, pattern: true, yes },
+                );
+            let raised = ActQuestion {
+                room,
+                user,
+                act: Act::SetLevel(50),
+                membership: Some(Membership::Joined),
+                lasting: Some(Lasting::Equal),
+            };
+            &&& step(Act::Ban, None, true) == ActStepModel::Do(
+                ActModel { room, user, act: Act::Ban },
+            )
+            &&& step(Act::Ban, None, false) is Ask
+            &&& step(Act::SetLevel(49), None, true) is Do
+            &&& step(Act::SetLevel(50), None, true) == ActStepModel::Ask(raised)
+            &&& step(Act::SetLevel(50), Some(raised), true) is Do
         }),
 {
 }
@@ -2497,8 +2535,8 @@ pub proof fn lemma_mo9_a_request_turned_down_removes_no_member(room: u64, user: 
 
 /// MO-10. What a permit stands for, in literal terms: the account is in the
 /// room, a removal, a ban or its lifting is of someone else below it who is no
-/// creator, the user agreed to this very removal or ban or gave `--yes`, and
-/// to what came from a pattern and to what is lasting they agreed.
+/// creator, the user agreed to this very removal or ban or gave `--yes`, and so
+/// with many and with a pattern, and to what is lasting they agreed.
 pub proof fn lemma_mo10_what_a_permit_stands_for(facts: ActFacts, act: ActModel)
     requires
         spec_act_allowed(facts, act),
@@ -2521,7 +2559,7 @@ pub proof fn lemma_mo10_what_a_permit_stands_for(facts: ActFacts, act: ActModel)
             }
             &&& act.act is Remove || act.act is Ban ==> agreed || facts.asked.yes
             &&& facts.asked.many ==> agreed || facts.asked.yes
-            &&& facts.asked.pattern ==> agreed
+            &&& facts.asked.pattern ==> agreed || facts.asked.yes
             &&& act.act is SetLevel && facts.person.own ==> agreed && warned == Some(
                 Lasting::OwnLevel,
             )

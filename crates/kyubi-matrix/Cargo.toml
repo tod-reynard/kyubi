@@ -29,8 +29,10 @@ eyeball-im.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
 html5ever.workspace = true
+image.workspace = true
 keyring-core.workspace = true
 kyubi-core.workspace = true
+kyubi-decoder.workspace = true
 kyubi-media.workspace = true
 kyubi-net.workspace = true
 kyubi-platform.workspace = true
@@ -57,10 +59,13 @@ windows-native-keyring-store.workspace = true
 apple-native-keyring-store.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))'.dependencies]
+zbus.workspace = true
 zbus-secret-service-keyring-store.workspace = true
 
 [dev-dependencies]
-image.workspace = true
+# Pictures decoded in the test itself, where the test is not about the
+# decoding process.
+kyubi-decoder = { workspace = true, features = ["in-process"] }
 insta.workspace = true
 matrix-sdk = { workspace = true, features = ["testing"] }
 matrix-sdk-test.workspace = true

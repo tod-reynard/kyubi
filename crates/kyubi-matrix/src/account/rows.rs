@@ -53,6 +53,7 @@ use super::downloads::{FileKey, SentFile};
 use super::edits::{Replaces, Unsent};
 use super::latest::{Latest, latest};
 pub use super::mentions::SentAs;
+use super::one_line;
 use super::polls::PollRelations;
 use super::previews::{PreviewFiles, PreviewKey, unsent};
 pub use super::quotes::QuoteText;
@@ -1417,6 +1418,15 @@ impl Keys {
         live.find(|((of, _), row)| *of == room && **row == key)
             .map(|((_, event), _)| event.clone())
     }
+
+    /// The event whose row in a thread's timeline of `room` `key` is.
+    pub(crate) fn threaded_event(&self, room: RoomKey, key: RowKey) -> Option<OwnedEventId> {
+        let inner = self.inner.lock().unwrap();
+        let mut threaded = inner.threaded.iter();
+        threaded
+            .find(|((of, _), row)| *of == room && **row == key)
+            .map(|((_, event), _)| event.clone())
+    }
 }
 
 /// The avatar of the one other person in a direct room, by how many people
@@ -1631,13 +1641,14 @@ fn html_body(event: &EventTimelineItem) -> Option<Arc<str>> {
 }
 
 /// The custom emoji in `html`: each `img` that names the emoji attribute,
-/// whatever its value, and has a Matrix content address (D510).
+/// whatever its value, and has a Matrix content address (D510). None where
+/// the HTML costs too much to parse: they are then their names.
 fn emoji_in(keys: &Keys, html: &str) -> Arc<[RowEmoji]> {
     if !names(html, EMOTICON) {
         return Arc::default();
     }
     let mut found: Vec<RowEmoji> = Vec::new();
-    for token in crate::html::tokens(html) {
+    for token in one_line::tokens_of(html).unwrap_or_default() {
         let HtmlToken::Open { tag, attrs } = token else {
             continue;
         };

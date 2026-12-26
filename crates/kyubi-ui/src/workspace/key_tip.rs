@@ -19,16 +19,17 @@ use super::id_draw::{self, Drawn};
 use super::navigator_view::{Tip, id_ranges};
 use crate::a11y::shortcut;
 use crate::assets::MONO;
-use crate::theme::{Tokens, scaled};
+use crate::theme::shape::Depth as _;
+use crate::theme::{OUTLINE, RADIUS_SMALL, Tokens, scaled, spaced};
 
 /// A key, or keys pressed in turn, as a small cap.
 pub(crate) fn key_cap(tokens: &Tokens, keys: &str) -> Div {
     div()
         .flex_none()
         .px(scaled(5.))
-        .py(scaled(1.))
-        .rounded(scaled(3.))
-        .border_1()
+        .py(spaced(1.))
+        .rounded(RADIUS_SMALL)
+        .border(OUTLINE)
         .border_color(tokens.divider)
         .bg(tokens.surface_raised)
         .font_family(MONO)
@@ -49,7 +50,8 @@ pub(crate) trait ButtonLook: Styled + InteractiveElement + FluentBuilder + Sized
         } else {
             (t.surface_raised, t.divider, t.hover)
         };
-        self.border_1()
+        self.border(OUTLINE)
+            .stands_out(false)
             .border_color(line)
             .bg(fill)
             .hover(|d| d.bg(pointed))

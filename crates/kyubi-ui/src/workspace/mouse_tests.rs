@@ -394,6 +394,39 @@ fn a_scroll_bar_is_dragged(cx: &mut TestAppContext) {
     assert!(found(cx, &newest).is_some() && found(cx, &oldest).is_none());
 }
 
+/// A press on the window's last pixel takes the thumb of the scroll bar
+/// there and drags it, also while the pointer stays at the edge, and the
+/// wheel scrolls there (D812).
+#[gpui::test]
+fn a_scroll_bar_is_dragged_from_the_edge(cx: &mut TestAppContext) {
+    let rows: Vec<_> = (1..=80).map(|key| message_row(key, false)).collect();
+    let (_ws, cx, p) = room(cx, rows);
+    let newest = format!("row-{p}-80-frame");
+    let oldest = format!("row-{p}-1-frame");
+    let list = bounds(cx, &format!("rows-{p}"));
+    let edge = cx.update(|window, _| window.viewport_size().width) - px(0.5);
+    // A little into the thumb, which a press beside it would bring under the
+    // pointer by its middle: by as much as that, the list would then move.
+    let end = point(edge, list.bottom() - px(8.));
+    point_at(cx, end);
+    let before = bounds(cx, &newest);
+    cx.simulate_mouse_down(end, MouseButton::Left, NONE);
+    cx.simulate_mouse_up(end, MouseButton::Left, NONE);
+    settle(cx);
+    assert_eq!(bounds(cx, &newest), before, "a press alone moves nothing");
+    drag(cx, end, point(edge, list.top() + px(2.)));
+    assert!(found(cx, &oldest).is_some() && found(cx, &newest).is_none());
+
+    let top = bounds(cx, &oldest).top();
+    cx.simulate_event(gpui::ScrollEvent {
+        position: point(edge, list.center().y),
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-40.))),
+        ..gpui::ScrollEvent::default()
+    });
+    settle(cx);
+    assert!(found(cx, &oldest).is_none_or(|row| row.top() < top));
+}
+
 /// `shift-v` opens the selected message's text for the keys: `shift` and an
 /// arrow select, `y` or `enter` copies and closes, and `escape` closes.
 #[gpui::test]

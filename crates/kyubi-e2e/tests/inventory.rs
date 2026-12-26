@@ -43,16 +43,25 @@ enum Class {
     /// client, under an `OwnReadPermit` (KS-45, D114).
     OwnRead,
     /// An account's call of `Room::decrypt_event` in its own client, for a
-    /// replied-to message it fetched (D690).
+    /// replied-to message it fetched (D690), or for the type of an event
+    /// that its search for messages to delete read (D467).
     QuotedRead,
+    /// A test's look at whether an invented account got a message's key.
+    DevRead,
     /// The one upload of an attachment, under its `AttachmentPermit`
     /// (verification.md section 17, AT-7).
     AttachmentUpload,
+    /// The one upload of a picture the account is shown with, which asks
+    /// the core for its `AttachmentPermit` itself (D469).
+    OwnPictureUpload,
     /// A dev-only probe of the transport that uploads bytes it made itself.
     DevUpload,
     /// The one hand-over of a link to the operating system's browser, on
     /// the core's `Confirm` (inventory row 9).
     LinkOpener,
+    /// A folder Kyubi made, shown in the file manager: no address, no
+    /// browser (rust.md, `open_with_system`).
+    OwnFolder,
     /// The one reader of the OS time zone: the display formatter of a
     /// timeline row's accessible label, which never leaves the machine.
     OsTimeZone,
@@ -66,6 +75,12 @@ enum Class {
     RoomKnock,
     /// A scripted peer's call of it, on the test homeserver.
     DevKnock,
+    /// Decodes or parses a file (D841, D850): the decoding process's own
+    /// code, a file the user sends, one kyubi wrote itself, or a test's.
+    Decoding,
+    /// The sockets a confined process tries to open, none of which it can
+    /// (D850).
+    TriedConfined,
 }
 
 /// Every exception site: file, the item that follows the attribute (or
@@ -103,9 +118,24 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::QuotedRead,
     ),
     (
+        "crates/kyubi-matrix/src/key_pool.rs",
+        "read_type",
+        Class::QuotedRead,
+    ),
+    (
+        "crates/kyubi-matrix/tests/device_block.rs",
+        "reads",
+        Class::DevRead,
+    ),
+    (
         "crates/kyubi-matrix/src/account/attachments.rs",
         "upload",
         Class::AttachmentUpload,
+    ),
+    (
+        "crates/kyubi-matrix/src/account/attachments.rs",
+        "upload_own",
+        Class::OwnPictureUpload,
     ),
     (
         "crates/kyubi-e2e/src/bin/kyubi-leak-probe.rs",
@@ -173,6 +203,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::LinkOpener,
     ),
     (
+        "crates/kyubi-ui/src/workspace/commands.rs",
+        "show_folder",
+        Class::OwnFolder,
+    ),
+    (
         "crates/kyubi-ui/src/workspace/labels.rs",
         "system_zone",
         Class::OsTimeZone,
@@ -194,6 +229,104 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::RoomKnock,
     ),
     ("crates/kyubi-e2e-peer/src/lib.rs", "knock", Class::DevKnock),
+    (
+        "crates/kyubi-media/src/decode.rs",
+        "prepare_within",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-media/src/decode.rs",
+        "dimensions",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-media/src/decode.rs",
+        "png_header",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-media/src/avatar.rs",
+        "the_shorter_side_is_the_one_asked_for",
+        Class::Decoding,
+    ),
+    ("crates/kyubi-media/src/item.rs", "new", Class::Decoding),
+    (
+        "crates/kyubi-media/src/process.rs",
+        "animated",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-media/src/process.rs",
+        "re_encode",
+        Class::Decoding,
+    ),
+    ("crates/kyubi-media/src/sized.rs", "png", Class::Decoding),
+    (
+        "crates/kyubi-media/tests/it/main.rs",
+        "unknown",
+        Class::Decoding,
+    ),
+    ("crates/kyubi-decoder/src/lib.rs", "decode", Class::Decoding),
+    (
+        "crates/kyubi-decoder/src/lib.rs",
+        "clean_font",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-fonts/tests/it/main.rs",
+        "crate",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-matrix/src/account/attachments.rs",
+        "picture",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-matrix/src/account/file_facts.rs",
+        "read",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-matrix/tests/attachments.rs",
+        "a_picture_goes_out_re_encoded_with_its_own_size",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-matrix/tests/attachments.rs",
+        "photo",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-matrix/tests/media_on_disk.rs",
+        "rgba",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/avatars.rs",
+        "loaded",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/pasted.rs",
+        "a_screenshot_is_opaque_and_a_broken_one_refused",
+        Class::Decoding,
+    ),
+    (
+        "crates/kyubi-platform/src/confined.rs",
+        "reach",
+        Class::TriedConfined,
+    ),
+    (
+        "crates/kyubi-decoder/src/bin/hostile.rs",
+        "crate",
+        Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-decoder/tests/it/confinement.rs",
+        "ends",
+        Class::BlockingSleep,
+    ),
 ];
 
 /// Text that builds a client or opens an outgoing socket, and the only
@@ -222,9 +355,11 @@ const CONSTRUCTORS: &[(&str, &[&str])] = &[
             "crates/kyubi-matrix/tests/adding.rs",
             "crates/kyubi-matrix/tests/require_tor.rs",
             "crates/kyubi-net/tests/loopback.rs",
+            // What a confined process tries and must fail at (D850).
+            "crates/kyubi-platform/src/confined.rs",
         ],
     ),
-    ("UdpSocket", &[]),
+    ("UdpSocket", &["crates/kyubi-platform/src/confined.rs"]),
     ("TcpSocket", &[]),
     ("lookup_host", &[]),
     ("to_socket_addrs", &[]),
@@ -291,6 +426,10 @@ const WRITERS: &[(&str, &str)] = &[
     (
         "crates/kyubi-matrix/src/storage/sealed.rs",
         "sealed files: the registry, sessions, keys and window layouts",
+    ),
+    (
+        "crates/kyubi-platform/src/confined.rs",
+        "an empty file the decoding process tries to make, which must fail",
     ),
     (
         "crates/kyubi-platform/src/instance.rs",
@@ -795,6 +934,14 @@ fn no_upload_path_lacks_the_attachment_permit() {
         .filter(|(_, _, class)| *class == Class::AttachmentUpload)
         .collect();
     assert_eq!(uploads.len(), 1, "one shipping upload site");
+    let own = upload
+        .split("async fn upload_own(")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .expect("the upload of an own picture");
+    let asked = own.find("attachment_permit(").expect("it asks the core");
+    let sent = own.find(".upload(").expect("it uploads");
+    assert!(asked < sent, "the permit comes before the upload");
     let mut stray = Vec::new();
     for (path, text) in &files {
         if path == "crates/kyubi-e2e/tests/inventory.rs" {

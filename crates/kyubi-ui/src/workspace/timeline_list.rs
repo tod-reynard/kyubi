@@ -89,9 +89,12 @@ use kyubi_core::timeline_list::{
     move_selection, page_selection, selection_after, selection_place,
 };
 use kyubi_matrix::account::actor::{Command, PageAnswer, page_reply};
+use kyubi_matrix::account::device_blocks::BlockOf;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
+use kyubi_matrix::account::threads::ThreadKey;
 
+use super::device_blocks::{Part, Parts, Why};
 use super::drafts::ReplyTo;
 use super::page_turns::AskedBy;
 use super::person::Whom;
@@ -349,6 +352,21 @@ pub(super) enum Ask {
         cause: Cause,
         act: Weak<Act>,
     },
+    /// A thread panel's, for its thread's watch.
+    Thread {
+        account: usize,
+        room: RoomKey,
+        thread: ThreadKey,
+        watch: Weak<RefCell<PageWatch>>,
+    },
+    /// An account's, about a person whose device it is to block and does not
+    /// know (D444), for the user's act `id`.
+    Block {
+        account: usize,
+        of: Box<BlockOf>,
+        id: u64,
+        parts: Weak<Parts>,
+    },
     /// The next replied-to message of an account's line, for the messages
     /// that wait in it (`quotes.rs`, D690).
     Quotes {
@@ -365,6 +383,8 @@ impl Ask {
             Self::Timeline { account, .. }
             | Self::Event { account, .. }
             | Self::Person { account, .. }
+            | Self::Thread { account, .. }
+            | Self::Block { account, .. }
             | Self::Quotes { account, .. }
             | Self::Pressed { account, .. } => *account,
         }
@@ -374,9 +394,12 @@ impl Ask {
     /// closed nor built again. For replied-to messages, whether any waits.
     pub(super) fn is_wanted(&self) -> bool {
         match self {
-            Self::Timeline { watch, .. } | Self::Event { watch, .. } => watch.strong_count() > 0,
+            Self::Timeline { watch, .. }
+            | Self::Event { watch, .. }
+            | Self::Thread { watch, .. } => watch.strong_count() > 0,
             // The view is still there and the user did not ask again since.
             Self::Person { act, .. } => act.strong_count() > 0,
+            Self::Block { parts, .. } => parts.strong_count() > 0,
             Self::Quotes { waiting, .. } => waiting
                 .upgrade()
                 .is_some_and(|waiting| !waiting.borrow().is_empty()),
@@ -388,7 +411,8 @@ impl Ask {
     /// replied-to messages that wait go on waiting, and since they do, no
     /// frame takes another turn for them.
     pub(super) fn fail(&self) {
-        if let Self::Timeline { watch, .. } | Self::Event { watch, .. } = self
+        if let Self::Timeline { watch, .. } | Self::Event { watch, .. } | Self::Thread { watch, .. } =
+            self
             && let Some(watch) = watch.upgrade()
         {
             let _again = watch.borrow_mut().answered(PageOutcome::Failed);
@@ -397,6 +421,12 @@ impl Ask {
             && let Some(act) = act.upgrade()
         {
             act.ends(*account, true);
+        }
+        if let Self::Block { account, parts, .. } = self
+            && let Some(parts) = parts.upgrade()
+        {
+            let failed = Part::Failed(Why::NoTurn);
+            parts.borrow_mut().insert(*account, failed);
         }
     }
 }
@@ -714,7 +744,7 @@ impl Workspace {
         }
     }
 
-    /// After a frame: each timeline and event panel takes the moves that
+    /// After a frame: each timeline, event and thread panel takes the moves that
     /// waited for a layout, and each whose list was laid out with its rows
     /// as they are and drew other rows on screen, or other rows, than its
     /// previous step saw, steps its watch. The requests of those moves and
@@ -745,7 +775,9 @@ impl Workspace {
             asks.extend(self.step_paging(panel, account, room, &rows, selected));
         }
         asks.extend(self.focused_laid_out(cx));
+        asks.extend(self.threads_laid_out(cx));
         asks.extend(self.quotes_laid_out());
+        self.links_laid_out(cx);
         self.ask_in_turn(asks, cx);
     }
 
@@ -946,6 +978,7 @@ impl Workspace {
             .filter(|(_, a, _)| *a == account)
             .map(|(p, _, room)| (p, room))
             .collect();
+        self.threads.rows_shown_changed(account);
         for (panel, room) in panels {
             let rows = self.list_rows(account, room, cx);
             let keys: Vec<u64> = rows.iter().map(|r| r.key).collect();

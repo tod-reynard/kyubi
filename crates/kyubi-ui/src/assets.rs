@@ -20,11 +20,15 @@
 //! colour the view gives them.
 
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::sync::{PoisonError, RwLock};
 
 use gpui::{App, AssetSource, SharedString, Styled, Svg, rems, svg};
 use kyubi_matrix::log_events;
 use kyubi_settings::groups::IconStroke;
+use kyubi_settings::theme::ThemeIcon;
 
 /// The family name of the bundled sans-serif face.
 pub const SANS: &str = "Source Sans 3";
@@ -98,8 +102,7 @@ macro_rules! icons {
         }
 
         impl Icon {
-            /// Every icon, for the test that each loads.
-            #[cfg(test)]
+            /// Every icon.
             const ALL: &'static [Self] = &[$(Self::$name,)*];
 
             /// The asset path GPUI asks [`Assets`] for.
@@ -193,6 +196,12 @@ icons! {
     Report => "lucide/flag",
     /// A tray: the inbox (D430).
     Inbox => "lucide/inbox",
+    /// A list with check marks: the background tasks.
+    Tasks => "lucide/list-checks",
+    /// Two bars: pause.
+    Pause => "lucide/pause",
+    /// A triangle to the right: go on.
+    Play => "lucide/play",
     /// A scroll with lines on it: the log.
     Log => "lucide/scroll-text",
     /// A crosshair: reveal the focused room.
@@ -258,6 +267,43 @@ icons! {
     Restore => "lucide/copy",
 }
 
+impl Icon {
+    /// The name of its file, by which a theme brings one of its own.
+    fn name(self) -> &'static str {
+        let path = self.path();
+        let file = path.rsplit_once('/').map_or(path, |(_, file)| file);
+        file.trim_end_matches(".svg")
+    }
+
+    /// Whether it is Kyubi's own in every theme: its mark, and what says
+    /// that something is encrypted, verified or neither (D885).
+    const fn is_kept(self) -> bool {
+        matches!(
+            self,
+            Self::Kamon
+                | Self::Lock
+                | Self::Unlock
+                | Self::Shield
+                | Self::ShieldCheck
+                | Self::ShieldWarning
+                | Self::Key
+        )
+    }
+
+    /// The icons a theme can bring, by their names.
+    pub(crate) fn themed() -> impl Iterator<Item = (&'static str, Self)> {
+        Self::ALL
+            .iter()
+            .filter(|icon| !icon.is_kept())
+            .map(|icon| (icon.name(), *icon))
+    }
+
+    /// Whether `name` is an icon that no theme can bring.
+    pub(crate) fn keeps(name: &str) -> bool {
+        Self::ALL.iter().any(|i| i.is_kept() && i.name() == name)
+    }
+}
+
 /// The icons gpui-component's title bar asks for by its own paths
 /// (gpui-component 1.0.0, `title_bar.rs`), answered with kyubi's.
 const COMPONENT_ICONS: [(&str, Icon); 4] = [
@@ -287,12 +333,39 @@ pub(crate) fn set_icon_stroke(stroke: IconStroke) {
     ICON_STROKE.set(stroke.get());
 }
 
+/// The theme's icons, by the paths GPUI asks for them with.
+static THEME_ICONS: RwLock<BTreeMap<SharedString, ThemeIcon>> = RwLock::new(BTreeMap::new());
+
+thread_local! {
+    /// The path of the theme's icon in the place of a bundled one's.
+    static THEME_PATHS: RefCell<HashMap<&'static str, SharedString>> = RefCell::default();
+}
+
+/// Draws the theme's `icons` in the place of the bundled ones from the next
+/// frame on.
+pub(crate) fn set_theme_icons(icons: &[(Icon, &ThemeIcon)]) {
+    let mut files = BTreeMap::new();
+    let mut paths = HashMap::new();
+    for (icon, theirs) in icons {
+        // GPUI keeps a drawn icon by its path, so another file has another.
+        let mut hasher = DefaultHasher::new();
+        theirs.svg(100).hash(&mut hasher);
+        let path: SharedString = format!("theme/{}-{:x}.svg", icon.name(), hasher.finish()).into();
+        files.insert(path.clone(), (*theirs).clone());
+        paths.insert(icon.path(), path);
+    }
+    *THEME_ICONS.write().unwrap_or_else(PoisonError::into_inner) = files;
+    THEME_PATHS.set(paths);
+}
+
 /// The asset path of `icon` in the thickness last recorded. GPUI keeps a
 /// drawn icon by its path and size and asks for its file once, so the
 /// thickness is part of the path: `kyubi/lucide/pin.svg#100`.
 pub(crate) fn icon_path(icon: Icon) -> SharedString {
     let stroke = ICON_STROKE.get();
-    format!("{}#{stroke}", icon.path()).into()
+    let themed = THEME_PATHS.with_borrow(|paths| paths.get(icon.path()).cloned());
+    let path = themed.unwrap_or_else(|| icon.path().into());
+    format!("{path}#{stroke}").into()
 }
 
 /// The file of the icon at `path` as GPUI is given it: a Lucide file with
@@ -334,6 +407,11 @@ impl AssetSource for Assets {
             .rsplit_once('#')
             .and_then(|(path, stroke)| Some((path, stroke.parse().ok()?)))
             .unwrap_or((path, DEFAULT_STROKE));
+        if path.starts_with("theme/") {
+            let icons = THEME_ICONS.read().unwrap_or_else(PoisonError::into_inner);
+            let icon = icons.get(path).map(|icon| icon.svg(stroke).into_bytes());
+            return Ok(icon.map(Cow::Owned));
+        }
         Ok(ICONS
             .iter()
             .find(|(name, _)| *name == path)

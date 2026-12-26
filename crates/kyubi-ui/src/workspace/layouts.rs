@@ -316,6 +316,7 @@ impl Workspace {
         self.sidebars.forget_panels();
         self.manage.forget_panels();
         self.acting.keep(&none);
+        self.deleting.keep(&none);
         self.knocking.keep(&none);
         self.file_facts.keep(&none);
         self.end_searches(|_| false);

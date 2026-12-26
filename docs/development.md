@@ -23,7 +23,7 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | Path | What it is |
 |---|---|
 | [docs/](README.md) | The design record. Start with [architecture.md](architecture.md): requirements, crate map, glossary, decision records |
-| [docs/design/](design/README.md) | Living visual specification edited in place (D98): brand marks (`brand/`), canonical theme TOMLs (`themes/`), token showcase (`index.html`), and interactive offline workspace mockups (`mockups/`) |
+| [docs/design/](design/README.md) | Living visual specification edited in place (D98): brand marks (`brand/`), sketches of themes (`themes/`), token showcase (`index.html`), and interactive offline workspace mockups (`mockups/`) |
 | [open-questions.md](open-questions.md) | Every open question, numbered `Q1`, `Q2`, ..., with who can answer it |
 | [research/](research/) | The dated research records the design cites. They are frozen evidence and are not maintained |
 | [TODO.md](../TODO.md) | Planned work, in den's TODO format |
@@ -33,7 +33,7 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | [.claude/agents/verus-prover.md](../.claude/agents/verus-prover.md) | The subagent for Verus proof work against a frozen spec (Opus 5.5 at `high`) |
 | [.claude/agents/shell-reviewer.md](../.claude/agents/shell-reviewer.md) | The subagent that reviews a change to unverified code touching networking, Tor, keys, account separation or what leaves the machine, once, before it lands (Opus 5.6 at `high`, D90, D195) |
 | [.agents/skills/](../.agents/skills/) | Canonical skills for agents working here; `.claude/skills/` is a byte-for-byte mirror |
-| `Cargo.toml`, [crates/](../crates/) | The root workspace: every crate of the crate map except the two in `tor/`, and the vendored `gpui_tokio` and `libsqlite3-sys` |
+| `Cargo.toml`, [crates/](../crates/) | The root workspace: every crate of the crate map except the two in `tor/`, and the vendored `gpui_tokio`, `libsqlite3-sys` and `matrix-sdk-crypto` |
 | [tor/](../tor/) | The second workspace (D5): `kyubi-tor` and `kyubi-socks` |
 | `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `tor/clippy.toml`, `deny.toml`, `.cargo/config.toml` | The pinned toolchain (D1), formatter, lint, supply-chain and Cargo settings ([implementation/rust.md](implementation/rust.md)) |
 | `lint-canary/` | A crate outside both workspaces that clippy must reject (Q54) |

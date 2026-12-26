@@ -98,12 +98,29 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("notifications::SelectFirst", &[]),
     ("notifications::SelectLast", &[]),
     ("notifications::OpenSelected", &[]),
+    ("tasks::SelectNext", &[]),
+    ("tasks::SelectPrev", &[]),
+    ("tasks::SelectFirst", &[]),
+    ("tasks::SelectLast", &[]),
     ("notifications::ConfirmMarkAll", &[]),
     ("notifications::CancelMarkAll", &[]),
     ("notifications::NextTab", &["notifications::SetTab"]),
     ("notifications::PrevTab", &["notifications::SetTab"]),
     ("notifications::NextFilter", &["notifications::SetFilter"]),
     ("notifications::PrevFilter", &["notifications::SetFilter"]),
+    ("theme_editor::SelectNext", &[]),
+    ("theme_editor::SelectPrev", &[]),
+    ("theme_editor::SelectFirst", &[]),
+    ("theme_editor::SelectLast", &[]),
+    ("theme_editor::NextTab", &["theme_editor::ShowTab"]),
+    ("theme_editor::PrevTab", &["theme_editor::ShowTab"]),
+    // The keys themselves.
+    ("theme_editor::Set", &["theme_editor::Edit"]),
+    ("theme_editor::Adjust", &["theme_editor::Edit"]),
+    ("theme_editor::NextSlider", &[]),
+    ("theme_editor::PrevSlider", &[]),
+    ("theme_editor::Apply", &[]),
+    ("theme_editor::Cancel", &[]),
     ("privacy::SelectNext", &[]),
     ("privacy::SelectPrev", &[]),
     ("privacy::SelectFirst", &[]),
@@ -124,6 +141,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ),
     ("context_menu::SelectNext", &[]),
     ("context_menu::SelectPrev", &[]),
+    ("context_menu::SelectLeft", &[]),
+    ("context_menu::SelectRight", &[]),
     ("context_menu::Confirm", &[]),
     ("context_menu::Close", &[]),
     ("quiet_dialog::SelectNext", &[]),
@@ -223,7 +242,11 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("message_text::Close", &[]),
     (
         "reactions::Close",
-        &["timeline::ShowReactions", "timeline::ShowEmoji"],
+        &[
+            "timeline::ShowReactions",
+            "timeline::ShowEmoji",
+            "timeline::ShowLinks",
+        ],
     ),
     ("reactions::ScrollDown", &[]),
     ("reactions::ScrollUp", &[]),
@@ -241,6 +264,9 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("link::Confirm", &[]),
     ("link::Copy", &[]),
     ("link::Cancel", &[]),
+    ("delete_messages::Confirm", &[]),
+    ("delete_messages::Cancel", &[]),
+    ("delete_messages::StopReading", &[]),
     ("knock::Confirm", &[]),
     ("knock::Cancel", &[]),
     ("knock::FocusReason", &[]),
@@ -345,6 +371,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("device_rename::Generate", &[]),
     ("device_rename::Submit", &[]),
     ("device_rename::SendAnyway", &[]),
+    ("device_rename::RemoveName", &[]),
+    ("device_rename::ConfirmRemoval", &[]),
     ("device_rename::Cancel", &[]),
     ("verification::SelectNext", &[]),
     ("verification::SelectPrev", &[]),
@@ -1028,6 +1056,135 @@ fn the_contrast_entry_saves_it_and_draws_in_it(cx: &mut TestAppContext) {
         });
         assert_eq!(offered(cx), high);
     }
+}
+
+/// The palette offers the themes that are not chosen. One of them is saved
+/// for the window's profile and drawn at once, under the user's own colours,
+/// and the way back is offered with it (D880).
+#[gpui::test]
+fn a_theme_is_chosen_from_the_palette(cx: &mut TestAppContext) {
+    use actions::appearance::{RemoveOwnColours, SelectTheme, UseKyubiTheme};
+    use kyubi_core::rich_text::Rgb;
+    use kyubi_settings::theme::Token;
+
+    use crate::theme::library::{KYUBI, Wish, bundled};
+
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let offered = |cx: &mut VisualTestContext| -> Vec<String> {
+        let ids = open_palette(&workspace, cx);
+        cx.dispatch_action(actions::palette::Close);
+        cx.run_until_parked();
+        let ids = ids.into_iter();
+        ids.filter_map(|id| Some(id.split_once("appearance::")?.1.to_owned()))
+            .filter(|id| id.contains("Theme") || id.contains("Colours"))
+            .collect()
+    };
+    let link = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| crate::theme::to_rgb(workspace.read(cx).tokens.link))
+    };
+    let said = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            workspace
+                .read(cx)
+                .status
+                .as_ref()
+                .map(|s| s.text().to_string())
+        })
+    };
+    let look = cx.update(|_, cx| crate::theme::Look::from(workspace.read(cx).mode));
+    let of = |theme: &str| {
+        bundled()
+            .colours(&Wish::only(theme), look)
+            .0
+            .of(Token::Link)
+    };
+
+    let themes = |ids: &[String]| ids.iter().filter(|id| id.contains("SelectTheme")).count();
+    let before = offered(cx);
+    assert_eq!(themes(&before), bundled().listed().len() - 1);
+    assert!(!before.iter().any(|id| id.contains("UseKyubiTheme")));
+    assert!(!before.iter().any(|id| id.contains("RemoveOwnColours")));
+
+    let select = |theme: &str| SelectTheme {
+        theme: theme.to_owned(),
+    };
+    cx.dispatch_action(select("nord"));
+    cx.run_until_parked();
+    assert_eq!(link(cx), of("nord"));
+    assert_eq!(said(cx).as_deref(), Some("Using the theme Nord"));
+    let after = offered(cx);
+    assert_eq!(themes(&after), themes(&before));
+    assert!(after.iter().any(|id| id.contains("UseKyubiTheme")));
+
+    // The user's own colour is over it, in this look and in no other.
+    let own = |mode: &str| SettingsEdit {
+        target: Target::Profile(kyubi_core::settings::DEFAULT_PROFILE.to_owned()),
+        condition: None,
+        key: format!("appearance.custom.{mode}"),
+        op: EditOp::Set(serde_json::json!({ "link": "#010203" })),
+    };
+    cx.update(|_, cx| {
+        cx.update_global::<SettingsGlobal, _>(|settings, _| {
+            settings.0.write(&own("light"))?;
+            settings.0.write(&own("dark"))
+        })
+        .expect("the colours are written");
+    });
+    cx.dispatch_action(select("gruvbox"));
+    cx.run_until_parked();
+    let mine = Rgb {
+        red: 1,
+        green: 2,
+        blue: 3,
+    };
+    assert_eq!(link(cx), mine);
+    assert!(offered(cx).iter().any(|id| id.contains("RemoveOwnColours")));
+    cx.dispatch_action(RemoveOwnColours);
+    cx.run_until_parked();
+    assert_eq!(link(cx), of("gruvbox"));
+
+    cx.dispatch_action(select("not_there"));
+    cx.run_until_parked();
+    assert_eq!(
+        said(cx).as_deref(),
+        Some("Refused: there is no theme called not_there")
+    );
+    assert_eq!(link(cx), of("gruvbox"));
+    cx.dispatch_action(UseKyubiTheme);
+    cx.run_until_parked();
+    assert_eq!(link(cx), of(KYUBI));
+}
+
+/// A theme that the settings name and that is not there is told once, and
+/// the window is drawn in Kyubi's own colours (D881).
+#[gpui::test]
+fn a_theme_that_is_gone_is_told(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let text = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            (crate::theme::to_rgb(ws.tokens.text), ws.mode)
+        })
+    };
+    let (before, _) = text(cx);
+    let write = |theme: &str| SettingsEdit {
+        target: Target::Profile(kyubi_core::settings::DEFAULT_PROFILE.to_owned()),
+        condition: None,
+        key: "appearance.theme".to_owned(),
+        op: EditOp::Set(theme.into()),
+    };
+    cx.update(|_, cx| {
+        cx.update_global::<SettingsGlobal, _>(|settings, _| settings.0.write(&write("gone")))
+            .expect("the theme is written");
+    });
+    workspace.update_in(cx, Workspace::apply_appearance);
+    cx.run_until_parked();
+    let said = cx.update(|_, cx| {
+        let status = workspace.read(cx).status.as_ref();
+        status.map(|s| s.text().to_string())
+    });
+    assert_eq!(said.as_deref(), Some("There is no theme called gone"));
+    assert_eq!(text(cx).0, before);
 }
 
 /// The overlay of pending keys opens when its delay is over, on the timer's
