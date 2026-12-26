@@ -3515,6 +3515,34 @@ impl fmt::Debug for crate::poll::VoteRefusal {
     }
 }
 
+// The poll form (PO-1 to PO-10): keys it gave out itself, and whether a field
+// holds text. It never holds the text.
+impl fmt::Debug for crate::poll::PollField {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Question => f.write_str("Question"),
+            Self::Answer(row) => f.debug_tuple("Answer").field(row).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::poll::PollForm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PollForm")
+            .field("rows", &self.rows())
+            .field("answers", &self.answers())
+            .field("several", &self.several())
+            .field("max_selections", &self.max_selections())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::poll::PollFormModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PollFormModel").finish_non_exhaustive()
+    }
+}
+
 // Attachment decisions (AT-1 to AT-8). A poll's question and answers, a
 // caption and an original file name are the user's: kinds are named and
 // lengths counted, no such text is written. A permit's name, `body` and

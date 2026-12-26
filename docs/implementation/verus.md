@@ -275,6 +275,8 @@ From
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
 - **`TF-`** is the prefix of text files (component 124).
+- **`PO-`** is the prefix of the poll form (component 181, in `poll`'s
+  `form` module).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before

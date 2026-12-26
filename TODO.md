@@ -959,6 +959,27 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] Prove PO-1 to PO-10 of component 181, the form of a new poll
+      ([verification.md §181](docs/verification.md#181-the-poll-form),
+      D1050). `kyubi-core::poll::form` is specified with stub bodies
+      (2026-12-26). Done when `just verify` passes with the bodies
+      written, and the mutants of the ledger entry "The poll form, not
+      verified" are rejected in the next independent mutation pass
+      (D84).
+
+- [ ] The property test of the poll form (PO-1 to PO-9, component 181;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      in `kyubi-ui`, by neither Verus role and by somebody who has not
+      read the specification functions of `kyubi-core::poll::form`
+      (D77), written from [D1050](docs/architecture.md#decision-records)
+      and the prose of section 181: random runs of all the calls, with
+      blank and other texts, against a plain list of texts, up to and
+      past 20 rows, with each answer asked for after each call; every
+      poll that has a question and an answer passed by
+      `check_poll_draft`; and the worked cases of the readings. Done
+      when it fails on the frozen spec's stub bodies and passes on the
+      proved ones.
+
 - [ ] The property test of the privacy audit (PD-1 to PD-14, component
       126;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),

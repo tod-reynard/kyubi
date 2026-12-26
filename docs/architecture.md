@@ -14232,17 +14232,17 @@ plain text, and could only take out the last.
   one answer to the next. `up` and `down` go through the fields too.
 - **One answer or several** is a tick (`alt-m`). Ticked, a person may
   choose as many as there are, whatever is added later, until a lower
-  number is set (`alt-pagedown`, `alt-pageup`, or the buttons beside
-  it). It is at least 2, and a number above the answers there are counts
-  as all of them.
+  number is set (`alt--`, `alt-=`, or the buttons beside it). It is at
+  least 2, and a number above the answers there are counts as all of
+  them.
 - **What is missing is said** beside the button that sends, which is
   faint until then. Pressing it all the same goes to the field that is
   missing. This departs from D261, by which an answer that cannot be
   given is not drawn: a form whose button is not there yet does not say
   how it ends.
 - **Closing keeps what was written** (**proposed**) while the panel is
-  open, as the composer keeps a draft; *Discard* empties it. Before,
-  `escape` threw a half-written poll away.
+  open, as the composer keeps a draft; *Discard* (`alt-shift-x`) empties
+  it. Before, `escape` threw a half-written poll away.
 - **Keys are in the tooltips**, except on the two buttons at the end:
   key caps took as much room as the labels.
 - **Writing in it keeps a preview**, as writing in the composer does
