@@ -114,6 +114,8 @@ account.avatar debug outcome:string
 account.preview debug outcome:string
 account.older_pictures_checked info left:number,stopped:boolean
 account.text_preview debug outcome:string
+account.reaction_uses_written debug 
+account.reaction_uses_failed warn 
 account.image_packs debug packs:number
 account.image_packs_asked debug rooms:number,ok:boolean
 account.file debug outcome:string

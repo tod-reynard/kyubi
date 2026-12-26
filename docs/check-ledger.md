@@ -7294,6 +7294,50 @@ Backfilled on 2026-12-19 (issue 2).
   beside clippy before a push from here on.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, `the_viewer_is_worked_from_the_windows_edges` beside the quick reactions, slip
+
+- **Check**: `kyubi-ui`'s view tests on two features that waited for one
+  landing, put together by another thread.
+- **Change under test**: the quick reactions (D515), with the clicks at
+  the window's edge (D812).
+- **What failed**: a click at the bottom edge under *Reply* in the image
+  viewer did not press it.
+- **Cause**: the quick reactions are drawn at 16 px, the emoji they
+  replace at 14, and with the same padding they made the row 3 px
+  higher. *Reply*, in its middle, ended above the band at the edge.
+- **Bug**: none on master; found before either landed.
+- **Follow-up**: they have a height that is no larger than that of
+  *Reply*, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the quick reactions do not say whether they identify someone, slip
+
+- **Check**: `kyubi-settings`'
+  `registry::free_text_says_whether_it_identifies_someone`, in a cloud
+  container, in the full run before the landing.
+- **Change under test**: `timeline.quick_reactions` (D515).
+- **What failed**: a setting that takes free text and can be set for a
+  room must declare `identifies` (D621), and the list did not.
+- **Cause**: only the tests of the schemas ran while it was written.
+- **Bug**: none of its own, nothing had landed: the check asked for the
+  decision before anything could go wrong.
+- **Follow-up**: the list is declared as identifying, since a custom
+  emoji may be named after a person or a room, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, a new account event is not named in the end-to-end tests, slip
+
+- **Check**: clippy over the workspace, in a cloud container, before the
+  landing.
+- **Change under test**: `AccountEvent::ReactionUses` (D516).
+- **What failed**: two matches over every event in `kyubi-e2e`'s tests
+  lack it (E0004). Clippy also found two closures that name a method, an
+  unneeded path and an `assert!` on an empty list in new tests.
+- **Cause**: only the crates being written were built until then.
+- **Bug**: none.
+- **Follow-up**: named and rewritten, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, a proof that ends a block and a long type, clippy
 
 - **Check**: `check.yml`'s clippy, on two pushes.

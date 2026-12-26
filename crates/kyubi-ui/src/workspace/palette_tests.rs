@@ -128,6 +128,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ),
     ("context_menu::SelectNext", &[]),
     ("context_menu::SelectPrev", &[]),
+    ("context_menu::SelectLeft", &[]),
+    ("context_menu::SelectRight", &[]),
     ("context_menu::Confirm", &[]),
     ("context_menu::Close", &[]),
     ("quiet_dialog::SelectNext", &[]),

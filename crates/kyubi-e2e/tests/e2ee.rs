@@ -318,6 +318,7 @@ impl Account {
             | AccountEvent::FileFacts { .. }
             | AccountEvent::OlderPhotos(_)
             | AccountEvent::ImagePacks { .. }
+            | AccountEvent::ReactionUses(_)
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
             | AccountEvent::Quotes { .. }
