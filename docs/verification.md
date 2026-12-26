@@ -25819,13 +25819,21 @@ written in the same milestone. The core assumes, and does not prove:
   `Room::get_state_events_static` of matrix-sdk 0.20.1 reads them from
   the store and can fail (both read on 2026-12-26). Nothing promises an
   order, and the core needs none.
+- `listings` also has an entry for each joined space that a room or
+  space of the account names in an `m.space.parent` event, whether or
+  not the space lists it and whoever sent the event: the room tree may
+  show it there, and one entry more only keeps more out. So a space that
+  is on because of the parent it names keeps its rooms out too.
 - `says` has an entry for each of these spaces that has a value of its
   own, or one a policy gives it, and none for a space whose value comes
   from a space above it, the account or anything wider. A space whose
-  own value cannot be read has one that keeps out.
-- When what the spaces list or say cannot be read at all, the shell
-  gives `Failed` as `read`, unless `own`: the core cannot tell a list
-  that failed from an empty one.
+  own value is not a value of the setting has one that keeps out, as
+  such a value in the room's own table reads as `true`, the setting's
+  safe value.
+- When what one joined space lists cannot be read, or what the spaces
+  say, the shell gives `Failed` as `read` for every room of the account,
+  unless `own`: the core cannot tell a list that failed from an empty
+  one, and any room may have stood in it.
 - What `keeps_out` is asked with, and so what an entry of `told` holds,
   is the `read` of `read_with_spaces`, in the picker's list and again in
   the actor before each message.

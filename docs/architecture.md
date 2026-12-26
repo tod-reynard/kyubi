@@ -6579,7 +6579,9 @@ a message cannot be begun is one that none can ever reach.
   is kept out if its ordinary value says so, or if a joined space that
   holds it does; a space nearer to the room that sets it off ends the
   way up through that space, and not through another one the room is in.
-  So what a space's admins list can only keep more rooms out.
+  So what a space's admins list can only keep more rooms out. An account
+  speaks for the rooms it is in: one that only another account of the
+  profile has joined follows that account's settings.
 - **What it covers.** Everything that sends one thing to several rooms:
   a message (D132), a file (D232) and a forwarded message (D235). What
   goes to that room alone is not touched: writing there, attaching a
@@ -6618,7 +6620,7 @@ a message cannot be begun is one that none can ever reach.
   again.
 
 What the setting's value means, whom it keeps out and why a row cannot
-be ticked are the core's: BR-3, BR-19 and BR-20 of
+be ticked are the core's: BR-3 and BR-19 to BR-21 of
 [component 49](verification.md#49-sending-to-several-rooms).
 
 Reason: a room with many people, or one with a customer in it, should
