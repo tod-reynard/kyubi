@@ -3427,16 +3427,6 @@ What M6 built is under Done. What is left of the rules in
       panel goes, not verified" plans. Done when both have run with each
       survivor fixed or explained.
 
-- [ ] The property test of how a sum is spelled, component 164 (SU-1 to
-      SU-7;
-      [verification.md §164](docs/verification.md#164-how-a-sum-is-spelled),
-      [D464, D465](docs/architecture.md#decision-records)), by neither
-      Verus role and by an agent that has not read the specification
-      functions of `kyubi-core::sums` (D77). What it covers is in the
-      row "How a sum is spelled" of
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell).
-      Done when it stands in `kyubi-ui` and passes on the proved bodies.
-
 - [ ] Mutate the spec of how a sum is spelled, component 164 (SU-1 to
       SU-7;
       [verification.md §164](docs/verification.md#164-how-a-sum-is-spelled)).
@@ -6279,6 +6269,16 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] The property test of how a sum is spelled, component 164 (SU-1 to
+      SU-7), by neither Verus role (D77), done 2026-12-26:
+      `tests/core/sums.rs` in `kyubi-ui`, written from
+      [D464, D465](docs/architecture.md#decision-records) and the prose
+      of [§164](docs/verification.md#164-how-a-sum-is-spelled). Of 31
+      wrong bodies, one after another in a copy of `kyubi-core`, 30 each
+      failed a test, one of them only once the texts held a `_`; the
+      last, an `fl` and an `oz` with no space between, can't be told
+      apart, since `floz` is one word.
 
 - [x] The tests of deleting many messages (DL-1 to DL-10, component 176)
       and of the account's own name and picture in one room (OM-1 to
