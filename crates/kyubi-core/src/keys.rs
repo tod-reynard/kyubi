@@ -6,29 +6,47 @@
 //! reports, and which chords an operating system reserves.
 //!
 //! Component 15 of [verification.md](../../../docs/verification.md):
-//! properties KT-1 to KT-3 and KT-8 for [`which_key`], KT-9 to KT-11 for
-//! [`rank`], KT-4 to KT-8 and KT-19 for [`hint_labels`] and [`hint_narrow`],
-//! which are in the `hints` module, KT-12 to KT-18 for [`conflict_findings`]
-//! and [`finding_severity`], which are in the `conflicts` module, and KT-20
-//! to KT-22 for [`reserved_chord`] and [`first_reserved`], which are in the
-//! `chords` module.
+//! properties KT-1 to KT-3 and KT-8 for [`which_key`], KT-23 to KT-27 for
+//! [`rank`] and [`rank_named`] (they replace KT-9 to KT-11), KT-4 to KT-8 and
+//! KT-19 for [`hint_labels`] and [`hint_narrow`], which are in the `hints`
+//! module, KT-12 to KT-18 for [`conflict_findings`] and [`finding_severity`],
+//! which are in the `conflicts` module, and KT-20 to KT-22 for
+//! [`reserved_chord`] and [`first_reserved`], which are in the `chords`
+//! module. Component 154, properties KB-1 to KB-9 for [`key_badge`] and
+//! [`badge_step`], is in the `badges` module.
 //!
 //! The shell interns keystrokes, actions and group names to integers before it
 //! calls [`which_key`]. It numbers keystrokes in the order their entries must
-//! appear, so ordering by number is ordering by keystroke. For [`rank`] it
-//! case-folds the query and each entry's name into code points.
+//! appear, so ordering by number is ordering by keystroke. For [`rank`] and
+//! [`rank_named`] it case-folds the query and each entry's texts into code
+//! points.
 use vstd::prelude::*;
 
+mod badges;
 mod chords;
 mod conflicts;
+mod fits;
 mod hints;
+mod sorting;
 
+pub use badges::{
+    BadgeEvent, BadgeState, BadgeStep, HeldModifiers, KeyBadge, badge_step, key_badge,
+};
 pub use chords::{Chord, ChordKey, System, first_reserved, reserved_chord};
 pub use conflicts::{
     BindingSeen, Finding, FindingKind, Layer, Match, Owner, Probe, Severity, Site,
     conflict_findings, finding_severity,
 };
 pub use hints::{HintError, HintKey, HintLabel, HintState, HintTarget, hint_labels, hint_narrow};
+
+pub(crate) use fits::{Fit, fit_of};
+#[cfg(verus_only)]
+use fits::{inside_by, lemma_alone_in_other_words, lemma_as_close, piece_by};
+#[cfg(verus_only)]
+pub(crate) use fits::{lemma_step_by, lemma_steps_in_other_words, step_by};
+pub(crate) use sorting::{Leads, sorted_positions};
+#[cfg(verus_only)]
+pub(crate) use sorting::{spec_apart, spec_in_order, spec_sorted};
 
 verus! {
 
@@ -196,7 +214,7 @@ pub closed spec fn no_group_is(groups: Seq<KeyGroup>, target: Seq<u32>) -> bool 
     forall|k: int| 0 <= k < groups.len() ==> (#[trigger] groups[k]).prefix@ != target
 }
 
-/// KT-9. `at` places the first `at.len()` code points of `query` in `entry`:
+/// KT-24. `at` places the first `at.len()` code points of `query` in `entry`:
 /// `at[k]` is the position of `query[k]`, and the positions increase.
 pub closed spec fn is_partial_matching(query: Seq<u32>, entry: Seq<u32>, at: Seq<int>) -> bool {
     &&& at.len() <= query.len()
@@ -205,156 +223,339 @@ pub closed spec fn is_partial_matching(query: Seq<u32>, entry: Seq<u32>, at: Seq
     &&& forall|k: int, l: int| #![trigger at[k], at[l]] 0 <= k < l < at.len() ==> at[k] < at[l]
 }
 
-/// KT-9. `at` is one way of matching `query` as a subsequence of `entry`: it
+/// KT-24. `at` is one way of matching `query` as a subsequence of `entry`: it
 /// places every code point of the query.
 pub closed spec fn is_matching(query: Seq<u32>, entry: Seq<u32>, at: Seq<int>) -> bool {
     is_partial_matching(query, entry, at) && at.len() == query.len()
 }
 
-/// KT-9. `query` is a subsequence of `entry`. An empty query is one of every
+/// KT-25. `query` is a subsequence of `entry`. An empty query is one of every
 /// entry.
 pub closed spec fn is_subsequence(query: Seq<u32>, entry: Seq<u32>) -> bool {
     exists|at: Seq<int>| is_matching(query, entry, at)
 }
 
-/// KT-11. What the matched code point `k` earns: one point, two more when it
-/// sits directly after the previous matched code point, and three more when
-/// it is the first matched code point and sits at the entry's first position.
-pub closed spec fn point(at: Seq<int>, k: int) -> int {
-    1 + (if k > 0 && at[k] == at[k - 1] + 1 {
-        2int
-    } else {
-        0int
-    }) + (if k == 0 && at[0] == 0 {
-        3int
-    } else {
-        0int
-    })
+/// KT-23. Whether a later word starts after the code point `c`: an ASCII one
+/// that is no letter or digit, or one of the spaces and marks of U+2010 to
+/// U+206F and U+3000 to U+303F.
+pub open spec fn spec_separates(c: u32) -> bool {
+    let digit = '0' as u32 <= c <= '9' as u32;
+    let capital = 'A' as u32 <= c <= 'Z' as u32;
+    let small = 'a' as u32 <= c <= 'z' as u32;
+    ||| c < 0x80 && !digit && !capital && !small
+    ||| 0x2010 <= c <= 0x206F
+    ||| 0x3000 <= c <= 0x303F
 }
 
-/// KT-11. What the matched code points from `k` on earn together.
-pub closed spec fn total_from(at: Seq<int>, k: int) -> int
-    decreases at.len() - k,
-{
-    if k < 0 || k >= at.len() {
-        0
-    } else {
-        point(at, k) + total_from(at, k + 1)
-    }
+/// KT-23. Whether the piece of `text` from place `at` on, as long as `query`,
+/// is `query`.
+pub closed spec fn spec_cut_is(query: Seq<u32>, text: Seq<u32>, at: int) -> bool {
+    0 <= at <= text.len() - query.len() && text.subrange(at, at + query.len()) == query
 }
 
-/// KT-11. The total of one matching.
-pub closed spec fn matching_total(at: Seq<int>) -> int {
-    total_from(at, 0)
+/// KT-24. How many code points of the entry one matching takes, from the first
+/// it places to the last, both counted. It places at least one.
+pub closed spec fn spec_reach_of(at: Seq<int>) -> int {
+    at.last() - at.first() + 1
 }
 
-/// KT-11. `total` is the best total over the ways of matching `query` as a
-/// subsequence of `entry`: some matching has it, and none has more.
-pub closed spec fn is_best_total(query: Seq<u32>, entry: Seq<u32>, total: int) -> bool {
-    &&& exists|at: Seq<int>| #[trigger] is_matching(query, entry, at) && matching_total(at) == total
-    &&& forall|at: Seq<int>| #[trigger]
-        is_matching(query, entry, at) ==> matching_total(at) <= total
+/// KT-24. `span` is the least number of code points a matching of `query` in
+/// `text` takes: some matching takes it, and none takes fewer.
+pub closed spec fn is_least_span(query: Seq<u32>, text: Seq<u32>, span: int) -> bool {
+    &&& exists|at: Seq<int>| #[trigger] is_matching(query, text, at) && spec_reach_of(at) == span
+    &&& forall|at: Seq<int>| #[trigger] is_matching(query, text, at) ==> span <= spec_reach_of(at)
 }
 
-/// KT-10, KT-11. The score of `entry` for `query`: the best total when the
-/// query is a subsequence of the entry. It is 0 otherwise, for an entry the
-/// ranking leaves out.
-pub closed spec fn score(query: Seq<u32>, entry: Seq<u32>) -> int {
-    if is_subsequence(query, entry) {
-        choose|total: int| is_best_total(query, entry, total)
+/// KT-24. The least span of `query` in `text`, and 0 where there is none.
+pub closed spec fn spec_span(query: Seq<u32>, text: Seq<u32>) -> int {
+    if query.len() > 0 && is_subsequence(query, text) {
+        choose|span: int| is_least_span(query, text, span)
     } else {
         0
     }
 }
 
-/// KT-10. The entry `first` is ranked before the entry `second`: it scores
-/// higher, or the same with the lower index.
-pub closed spec fn ranks_before(
+/// How one text fits what is typed, the best way first.
+pub ghost enum Way {
+    /// It is what is typed. Nothing typed fits every text so.
+    Exact,
+    /// It starts with it.
+    Start,
+    /// One of its later words starts with it.
+    Word,
+    /// It has it in one piece somewhere else.
+    Inside,
+    /// It has its letters in their order, within twice their number.
+    Close,
+    /// It has its letters in their order, further apart.
+    Loose,
+    /// It has not all of them in their order.
+    Not,
+}
+
+/// KT-23 and KT-24. How `text` fits `query`.
+pub closed spec fn spec_way(query: Seq<u32>, text: Seq<u32>) -> Way {
+    if query.len() == 0 || text == query {
+        Way::Exact
+    } else if spec_cut_is(query, text, 0) {
+        Way::Start
+    } else if exists|at: int|
+        at > 0 && spec_separates(text[at - 1]) && #[trigger] spec_cut_is(query, text, at) {
+        Way::Word
+    } else if exists|at: int| #[trigger] spec_cut_is(query, text, at) {
+        Way::Inside
+    } else if !is_subsequence(query, text) {
+        Way::Not
+    } else if spec_span(query, text) <= 2 * query.len() {
+        Way::Close
+    } else {
+        Way::Loose
+    }
+}
+
+/// KT-27. The step of an entry whose name fits so, by its name alone; 13 for
+/// none.
+pub closed spec fn spec_name_step(way: Way) -> int {
+    match way {
+        Way::Exact => 1,
+        Way::Start => 2,
+        Way::Word => 4,
+        Way::Inside => 6,
+        Way::Close => 9,
+        Way::Loose => 11,
+        Way::Not => 13,
+    }
+}
+
+/// KT-27. The step of an entry whose other text fits so, by that alone; 13 for
+/// none.
+pub closed spec fn spec_other_step(way: Way) -> int {
+    match way {
+        Way::Exact => 3,
+        Way::Start => 5,
+        Way::Word => 7,
+        Way::Inside => 8,
+        Way::Close => 10,
+        Way::Loose => 12,
+        Way::Not => 13,
+    }
+}
+
+/// KT-27. The step of an entry, from 1, the best, to 12, and 13 where neither
+/// of its texts fits: the better of its name's and its other text's.
+pub closed spec fn spec_step(query: Seq<u32>, name: Seq<u32>, other: Seq<u32>) -> int {
+    let by_name = spec_name_step(spec_way(query, name));
+    let by_other = spec_other_step(spec_way(query, other));
+    if by_name <= by_other {
+        by_name
+    } else {
+        by_other
+    }
+}
+
+/// KT-26. How far the letters stand apart in the text an entry has its step
+/// by: the least span in the steps of scattered letters, and 0 in the others.
+pub closed spec fn spec_spread(query: Seq<u32>, name: Seq<u32>, other: Seq<u32>) -> int {
+    let step = spec_step(query, name, other);
+    if step == 9 || step == 11 {
+        spec_span(query, name)
+    } else if step == 10 || step == 12 {
+        spec_span(query, other)
+    } else {
+        0
+    }
+}
+
+/// KT-26. Whether the entry with the texts `one` fits better than the one with
+/// the texts `other`, each a name and what else finds the entry: it has the
+/// better step, or the same with its letters closer together.
+pub open spec fn spec_fits_better(
     query: Seq<u32>,
-    entries: Seq<Vec<u32>>,
-    first: int,
-    second: int,
+    one: (Seq<u32>, Seq<u32>),
+    other: (Seq<u32>, Seq<u32>),
 ) -> bool {
-    let first_score = score(query, entries[first]@);
-    let second_score = score(query, entries[second]@);
-    first_score > second_score || (first_score == second_score && first < second)
+    let first = spec_step(query, one.0, one.1);
+    let second = spec_step(query, other.0, other.1);
+    first < second || (first == second && spec_spread(query, one.0, one.1) < spec_spread(
+        query,
+        other.0,
+        other.1,
+    ))
 }
 
-/// KT-10. `order` lists entries from the highest score to the lowest, ties by
-/// the lower index first. The order is strict, so no index is listed twice.
-pub closed spec fn in_rank_order(
+/// KT-25. Whether the entry `i` is listed: it is in one of the first ten
+/// steps, or it is loose, in one of the last two, and no entry is in the first
+/// ten. `texts` holds each entry's name and what else finds it.
+pub open spec fn spec_ranked(query: Seq<u32>, texts: Seq<(Seq<u32>, Seq<u32>)>, i: int) -> bool {
+    &&& 0 <= i < texts.len()
+    &&& {
+        ||| spec_step(query, texts[i].0, texts[i].1) <= 10
+        ||| spec_step(query, texts[i].0, texts[i].1) <= 12 && forall|j: int|
+            0 <= j < texts.len() ==> spec_step(query, (#[trigger] texts[j]).0, texts[j].1) > 10
+    }
+}
+
+/// KT-26. Whether the entry `i` stands before the entry `j`: it fits better,
+/// or neither does and it has the lower index.
+pub open spec fn spec_ranks_before(
     query: Seq<u32>,
-    entries: Seq<Vec<u32>>,
+    texts: Seq<(Seq<u32>, Seq<u32>)>,
+    i: int,
+    j: int,
+) -> bool {
+    ||| spec_fits_better(query, texts[i], texts[j])
+    ||| !spec_fits_better(query, texts[j], texts[i]) && i < j
+}
+
+/// KT-25 and KT-26. Whether `order` is the ranking of the entries: it holds
+/// exactly those that are listed, each once, and each stands before those
+/// after it.
+pub open spec fn spec_ranking(
+    query: Seq<u32>,
+    texts: Seq<(Seq<u32>, Seq<u32>)>,
     order: Seq<usize>,
 ) -> bool {
-    forall|a: int, b: int|
-        #![trigger order[a], order[b]]
-        0 <= a < b < order.len() ==> ranks_before(query, entries, order[a] as int, order[b] as int)
+    &&& forall|i: usize| #[trigger] order.contains(i) <==> spec_ranked(query, texts, i as int)
+    &&& order.no_duplicates()
+    &&& forall|a: int, b: int|
+        0 <= a < b < order.len() ==> spec_ranks_before(
+            query,
+            texts,
+            #[trigger] order[a] as int,
+            #[trigger] order[b] as int,
+        )
 }
 
-/// Whether the entry `index` is in the ranking `order`.
-pub closed spec fn is_ranked(order: Seq<usize>, index: int) -> bool {
-    exists|j: int| 0 <= j < order.len() && (#[trigger] order[j]) == index
+/// The texts of entries that have a name and nothing else that finds them.
+pub open spec fn spec_alone(entries: Seq<Vec<u32>>) -> Seq<(Seq<u32>, Seq<u32>)> {
+    Seq::new(entries.len(), |i: int| (entries[i]@, Seq::empty()))
 }
 
-/// The better of two optional totals, where `None` is no matching.
-spec fn better(a: Option<int>, b: Option<int>) -> Option<int> {
-    if a is None {
-        b
-    } else if b is None {
-        a
-    } else if a->0 >= b->0 {
-        a
-    } else {
-        b
-    }
+/// The texts of entries with a name and what else finds them.
+pub open spec fn spec_named(entries: Seq<Named>) -> Seq<(Seq<u32>, Seq<u32>)> {
+    Seq::new(entries.len(), |i: int| (entries[i].name@, entries[i].other@))
 }
 
-/// What matching code point `i` at position `j` earns, `after` saying that
-/// code point `i - 1` was matched at position `j - 1`.
-spec fn gain(i: int, j: int, after: bool) -> int {
-    1 + (if after {
-        2int
-    } else {
-        0int
-    }) + (if i == 0 && j == 0 {
-        3int
-    } else {
-        0int
-    })
+// The second statements' own words (D77): a piece is compared here code point
+// by code point, and how close letters stand is said by a piece of the text
+// that has them, not by places.
+/// Whether the code points of `query` stand in `text` from place `at` on, one
+/// directly after the other.
+pub open spec fn spec_piece_at(query: Seq<u32>, text: Seq<u32>, at: int) -> bool {
+    &&& 0 <= at
+    &&& at + query.len() <= text.len()
+    &&& forall|k: int| 0 <= k < query.len() ==> #[trigger] query[k] == text[at + k]
 }
 
-/// The table [`rank`] fills: the best total of matching `query` from code
-/// point `i` on within `entry` from position `j` on, `after` saying that code
-/// point `i - 1` was matched at position `j - 1`; `None` when there is no such
-/// matching. Position `j` is either skipped or, when it holds code point `i`,
-/// taken.
-spec fn best_tail(query: Seq<u32>, entry: Seq<u32>, i: int, j: int, after: bool) -> Option<int>
-    decreases entry.len() - j,
-{
-    if i >= query.len() {
-        Some(0)
-    } else if j >= entry.len() {
-        None
-    } else {
-        let skip = best_tail(query, entry, i, j + 1, false);
-        let rest = best_tail(query, entry, i + 1, j + 1, true);
-        let take = if entry[j] == query[i] && rest is Some {
-            Some(rest->0 + gain(i, j, after))
+/// Whether `query` stands in `text` in one piece.
+pub open spec fn spec_has_piece(query: Seq<u32>, text: Seq<u32>) -> bool {
+    exists|at: int| #[trigger] spec_piece_at(query, text, at)
+}
+
+/// Whether `query` stands in `text` in one piece at the start of a word, the
+/// first one or a later one.
+pub open spec fn spec_has_word(query: Seq<u32>, text: Seq<u32>) -> bool {
+    exists|at: int| #[trigger]
+        spec_piece_at(query, text, at) && (at == 0 || spec_separates(text[at - 1]))
+}
+
+/// KT-24 in other words: whether some piece of `text` of at most `most` code
+/// points has those of `query` in their order.
+pub open spec fn spec_within(query: Seq<u32>, text: Seq<u32>, most: nat) -> bool {
+    exists|from: int, to: int|
+        0 <= from <= to <= text.len() && to - from <= most && is_subsequence(
+            query,
+            #[trigger] text.subrange(from, to),
+        )
+}
+
+/// KT-23, KT-24 and KT-27 in other words: whether an entry is in one of the
+/// first `step` steps, for something typed. Each line is one step.
+pub open spec fn spec_reaches(query: Seq<u32>, name: Seq<u32>, other: Seq<u32>, step: int) -> bool {
+    ||| step >= 1 && name == query
+    ||| step >= 2 && spec_piece_at(query, name, 0)
+    ||| step >= 3 && other == query
+    ||| step >= 4 && spec_has_word(query, name)
+    ||| step >= 5 && spec_piece_at(query, other, 0)
+    ||| step >= 6 && spec_has_piece(query, name)
+    ||| step >= 7 && spec_has_word(query, other)
+    ||| step >= 8 && spec_has_piece(query, other)
+    ||| step >= 9 && spec_within(query, name, 2 * query.len())
+    ||| step >= 10 && spec_within(query, other, 2 * query.len())
+    ||| step >= 11 && is_subsequence(query, name)
+    ||| step >= 12 && is_subsequence(query, other)
+}
+
+/// The code points of a text, for the lemmas in values.
+pub open spec fn spec_spelled(text: &str) -> Seq<u32> {
+    text@.map_values(|c: char| c as u32)
+}
+
+/// Whether a fit is that of an entry with these texts.
+pub(crate) open spec fn spec_is_fit(
+    fit: Fit,
+    query: Seq<u32>,
+    texts: (Seq<u32>, Seq<u32>),
+) -> bool {
+    &&& fit.step == spec_step(query, texts.0, texts.1)
+    &&& fit.spread == spec_spread(query, texts.0, texts.1)
+}
+
+/// An entry that is listed, with what decides where it stands.
+#[derive(Clone, Copy)]
+struct Found {
+    /// The entry's index.
+    entry: usize,
+    /// Its step (KT-27).
+    step: u8,
+    /// How far its letters stand apart (KT-26).
+    spread: usize,
+}
+
+impl Leads for Found {
+    closed spec fn spec_leads(self, other: Self) -> bool {
+        if self.step != other.step {
+            self.step < other.step
+        } else if self.spread != other.spread {
+            self.spread < other.spread
         } else {
-            None
-        };
-        better(skip, take)
+            self.entry < other.entry
+        }
+    }
+
+    proof fn lemma_leads_on(one: Self, two: Self, three: Self) {
+    }
+
+    fn leads(&self, other: &Self) -> (before: bool) {
+        if self.step != other.step {
+            self.step < other.step
+        } else if self.spread != other.spread {
+            self.spread < other.spread
+        } else {
+            self.entry < other.entry
+        }
     }
 }
 
-/// Whether a table cell the code computed holds the value the table has:
-/// one more than the total, or 0 for no matching.
-spec fn agrees(have: u128, want: Option<int>) -> bool {
-    match want {
-        Some(total) => 0 <= total && have == total + 1,
-        None => have == 0,
-    }
+/// Whether an entry that fits so is listed (KT-25).
+spec fn spec_lists(fit: Fit, some_close: bool) -> bool {
+    fit.step <= 10 || (!some_close && fit.step <= 12)
+}
+
+/// Whether `found` holds the listed entries among the first `upto`, by index.
+spec fn spec_all_found(fits: Seq<Fit>, some_close: bool, found: Seq<Found>, upto: int) -> bool {
+    &&& forall|k: int|
+        0 <= k < found.len() ==> {
+            &&& (#[trigger] found[k]).entry < upto
+            &&& spec_lists(fits[found[k].entry as int], some_close)
+            &&& found[k].step == fits[found[k].entry as int].step
+            &&& found[k].spread == fits[found[k].entry as int].spread
+        }
+    &&& forall|k: int, l: int|
+        0 <= k < l < found.len() ==> (#[trigger] found[k]).entry < (#[trigger] found[l]).entry
+    &&& forall|i: usize|
+        i < upto && spec_lists(#[trigger] fits[i as int], some_close) ==> exists|k: int|
+            0 <= k < found.len() && (#[trigger] found[k]).entry == i
 }
 
 /// Whether a total is still to be listed: it is below the level listed last
@@ -395,21 +596,6 @@ pub(crate) open spec fn marked_before(
     one > other || (one == other && first < second)
 }
 
-/// The matching that places code point `k` at position `k`.
-spec fn straight(len: nat) -> Seq<int> {
-    Seq::new(len, |k: int| k)
-}
-
-/// The most the code points from `k` on can earn: three each, and one more
-/// for the first.
-spec fn most_from(len: int, k: int) -> int {
-    3 * (len - k) + if k == 0 && len > 0 {
-        1int
-    } else {
-        0int
-    }
-}
-
 /// A key binding whose sequence the pending keystrokes may be starting.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PendingBinding {
@@ -426,6 +612,16 @@ pub struct KeyGroup {
     pub prefix: Vec<u32>,
     /// The interned group name.
     pub name: u32,
+}
+
+/// An entry of [`rank_named`]: a name and what else finds it, as the local
+/// part of a person's user ID, both with the case folded, as code points.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Named {
+    /// The name that is shown.
+    pub name: Vec<u32>,
+    /// What else finds the entry; empty for nothing.
+    pub other: Vec<u32>,
 }
 
 /// What a which-key entry is labelled with.
@@ -748,175 +944,6 @@ pub fn which_key(
     Some(entries)
 }
 
-/// A row of the table with no matching in it.
-fn empty_row(len: usize) -> (row: Vec<u128>)
-    ensures
-        row@.len() == len,
-        forall|k: int| 0 <= k < len ==> (#[trigger] row@[k]) == 0,
-{
-    let mut row: Vec<u128> = Vec::with_capacity(len);
-    let mut filled: usize = 0;
-    while filled < len
-        invariant
-            filled <= len,
-            row@.len() == filled,
-            forall|k: int| 0 <= k < filled ==> (#[trigger] row@[k]) == 0,
-        decreases len - filled,
-    {
-        row.push(0);
-        filled += 1;
-    }
-    row
-}
-
-/// Decides whether `query` is a subsequence of `entry` in one pass: each code
-/// point of the query is matched at the first position left that holds it.
-fn is_found(query: &[u32], entry: &[u32]) -> (found: bool)
-    ensures
-        found == is_subsequence(query@, entry@),
-{
-    proof {
-        lemma_score_is_best_tail(query@, entry@);
-    }
-    let mut i: usize = 0;
-    let mut j: usize = 0;
-    while i < query.len() && j < entry.len()
-        invariant
-            i <= query@.len(),
-            j <= entry@.len(),
-            best_tail(query@, entry@, 0, 0, false) is Some <==> best_tail(
-                query@,
-                entry@,
-                i as int,
-                j as int,
-                false,
-            ) is Some,
-        decreases entry@.len() - j,
-    {
-        if entry[j] == query[i] {
-            proof {
-                lemma_best_tail_of_fewer(query@, entry@, i as int, j + 1);
-            }
-            i += 1;
-        }
-        j += 1;
-    }
-    i == query.len()
-}
-
-/// The best total of matching `query` as a subsequence of `entry`, or `None`
-/// when it is not one, which one pass over the entry tells. It fills the
-/// table of `best_tail` from the last position of `entry` back to the first,
-/// keeping one row for each value of `after`. A cell holds one more than the
-/// total, and 0 where there is no matching. Totals are `u128`: a total is at
-/// most six points a code point, so it fits whatever the lengths are.
-pub(crate) fn best_total(query: &[u32], entry: &[u32]) -> (r: Option<u128>)
-    ensures
-        r is Some <==> is_subsequence(query@, entry@),
-        r matches Some(total) ==> total == score(query@, entry@),
-{
-    let query_len = query.len();
-    proof {
-        lemma_score_is_best_tail(query@, entry@);
-    }
-    if query_len == 0 {
-        return Some(0);
-    }
-    if !is_found(query, entry) {
-        return None;
-    }
-    // `plain` and `after` hold the row for position `j`. The row for position
-    // `j - 1` is written over it from the first cell on: a cell reads the
-    // same cell and the next one of the old row.
-
-    let mut plain = empty_row(query_len);
-    let mut after = empty_row(query_len);
-    let mut j: usize = entry.len();
-    while j > 0
-        invariant
-            query_len == query@.len(),
-            query_len > 0,
-            j <= entry@.len(),
-            plain@.len() == query_len,
-            after@.len() == query_len,
-            forall|k: int|
-                0 <= k < query_len ==> agrees(
-                    #[trigger] plain@[k],
-                    best_tail(query@, entry@, k, j as int, false),
-                ),
-            forall|k: int|
-                0 <= k < query_len ==> agrees(
-                    #[trigger] after@[k],
-                    best_tail(query@, entry@, k, j as int, true),
-                ),
-        decreases j,
-    {
-        j -= 1;
-        let here = entry[j];
-        let mut i: usize = 0;
-        while i < query_len
-            invariant
-                query_len == query@.len(),
-                j < entry@.len(),
-                here == entry@[j as int],
-                i <= query_len,
-                plain@.len() == query_len,
-                after@.len() == query_len,
-                forall|k: int|
-                    i <= k < query_len ==> agrees(
-                        #[trigger] plain@[k],
-                        best_tail(query@, entry@, k, j + 1, false),
-                    ),
-                forall|k: int|
-                    i <= k < query_len ==> agrees(
-                        #[trigger] after@[k],
-                        best_tail(query@, entry@, k, j + 1, true),
-                    ),
-                forall|k: int|
-                    0 <= k < i ==> agrees(
-                        #[trigger] plain@[k],
-                        best_tail(query@, entry@, k, j as int, false),
-                    ),
-                forall|k: int|
-                    0 <= k < i ==> agrees(
-                        #[trigger] after@[k],
-                        best_tail(query@, entry@, k, j as int, true),
-                    ),
-            decreases query_len - i,
-        {
-            let skip = plain[i];
-            let mut now_after = skip;
-            if here == query[i] {
-                let rest: u128 = if i + 1 < query_len {
-                    after[i + 1]
-                } else {
-                    1
-                };
-                if rest > 0 {
-                    proof {
-                        lemma_best_tail_range(query@, entry@, i + 1, j + 1, true);
-                    }
-                    let first: u128 = if i == 0 && j == 0 {
-                        3
-                    } else {
-                        0
-                    };
-                    let take = rest + 1 + first;
-                    if take > skip {
-                        plain[i] = take;
-                    }
-                    if take + 2 > skip {
-                        now_after = take + 2;
-                    }
-                }
-            }
-            after[i] = now_after;
-            i += 1;
-        }
-    }
-    Some(plain[0] - 1)
-}
-
 /// The greatest of `marks` that is still to be listed under `ceiling`, if
 /// there is one.
 fn greatest_below(marks: &[Option<u128>], ceiling: Option<u128>) -> (r: Option<u128>)
@@ -969,8 +996,8 @@ fn greatest_below(marks: &[Option<u128>], ceiling: Option<u128>) -> (r: Option<u
 }
 
 /// The places in `marks` that have a mark, from the highest mark to the
-/// lowest, ties by the lower place first. The second pass of [`rank`], which
-/// the palette's order (component 122) shares.
+/// lowest, ties by the lower place first. The second pass of the palette's
+/// order (component 122).
 ///
 /// It lists one level of marks at a time from the highest down, which takes
 /// time proportional to the number of places times the number of distinct
@@ -1057,76 +1084,688 @@ pub(crate) fn highest_first(marks: &[Option<u128>]) -> (order: Vec<usize>)
     order
 }
 
-/// Ranks the entries of the command palette or the quick switcher for a
-/// query. `query` and each entry are case-folded code points; the answer
-/// lists indices into `entries`.
+/// Ranks the entries of a list for a query: rows that have a name alone.
+/// `query` and each entry are case-folded code points; the answer lists
+/// indices into `entries`, the best first.
 ///
-/// KT-9: an index is in the answer exactly when the query is a subsequence of
-/// its entry, an empty query being one of every entry, and no index is there
-/// twice. KT-10: the answer is sorted by `score` from the highest to the
-/// lowest, ties broken by the lower index first. KT-11: the score is the best
-/// total over the ways of matching the query. KT-8: the function has no
-/// precondition and never panics.
+/// - KT-23: an entry fits, the best way first, when it is the query; starts
+///   with it; has a later word that starts with it; has it in one piece
+///   somewhere else; or has its code points in their order with others between
+///   them. A later word starts after an ASCII code point that is no letter or
+///   digit, or after one of U+2010 to U+206F or U+3000 to U+303F. An empty
+///   query fits every entry equally.
+/// - KT-24: how far scattered code points stand apart is the least span, over
+///   all ways to place them, from the first to the last, both counted. More
+///   than twice the query's length is loose.
+/// - KT-25: the answer holds exactly the entries that fit, each once, and of
+///   these the loose ones only when all are loose.
+/// - KT-26: it is ordered by the way, then scattered ones by the smaller span,
+///   then by the lower index, and the arguments leave one answer.
+/// - KT-8: the function has no precondition and never panics.
 ///
-/// It scores every entry, then lists the matching entries one score level at
-/// a time from the highest down (`highest_first`), which takes time
-/// proportional to the number of entries times the number of distinct scores
-/// among the matching ones.
+/// It is [`rank_named`] with nothing else that finds an entry.
 pub fn rank(query: &[u32], entries: &[Vec<u32>]) -> (r: Vec<usize>)
     ensures
-        in_rank_order(query@, entries@, r@),  // KT-10. Order.
-        // KT-9. Matches: only entries the query is a subsequence of,
-        forall|j: int|
-            0 <= j < r@.len() ==> (#[trigger] r@[j]) < entries@.len() && is_subsequence(
+        spec_ranking(query@, spec_alone(entries@), r@),
+        // KT-25. Indices of entries, each once.
+        forall|a: int| 0 <= a < r@.len() ==> (#[trigger] r@[a]) < entries@.len(),
+        forall|a: int, b: int| 0 <= a < b < r@.len() ==> #[trigger] r@[a] != #[trigger] r@[b],
+        // KT-25. Those with a piece of at most twice the query's length that
+        // has it, scattered or not; where there is none, those that have it.
+        forall|i: usize|
+            i < entries@.len() ==> (#[trigger] r@.contains(i) <==> spec_within(
                 query@,
-                entries@[r@[j] as int]@,
-            ),
-        // KT-9. every such entry,
-        forall|i: int|
-            0 <= i < entries@.len() && is_subsequence(query@, (#[trigger] entries@[i])@)
-                ==> is_ranked(r@, i),
-        // KT-9. and each index at most once.
-        forall|a: int, b: int| #![trigger r@[a], r@[b]] 0 <= a < b < r@.len() ==> r@[a] != r@[b],
+                entries@[i as int]@,
+                2 * query@.len(),
+            ) || is_subsequence(query@, entries@[i as int]@) && forall|j: int|
+                0 <= j < entries@.len() ==> !spec_within(
+                    query@,
+                    (#[trigger] entries@[j])@,
+                    2 * query@.len(),
+                )),
+        // KT-23. Nothing typed lists every entry by index.
+        query@.len() == 0 ==> r@ == Seq::new(entries@.len(), |i: int| i as usize),
+        // KT-26. Whatever way an entry fits, those before it fit so or better,
+        query@.len() > 0 ==> forall|a: int, b: int, step: int|
+            #![trigger r@[a], spec_reaches(query@, entries@[r@[b] as int]@, Seq::empty(), step)]
+            0 <= a < b < r@.len() && spec_reaches(
+                query@,
+                entries@[r@[b] as int]@,
+                Seq::empty(),
+                step,
+            ) ==> spec_reaches(query@, entries@[r@[a] as int]@, Seq::empty(), step),
+        // KT-24 and KT-26. and however close it has the letters, those before
+        // it have them as close.
+        forall|a: int, b: int, most: nat|
+            #![trigger r@[a], spec_within(query@, entries@[r@[b] as int]@, most)]
+            0 <= a < b < r@.len() && spec_within(query@, entries@[r@[b] as int]@, most)
+                ==> spec_within(query@, entries@[r@[a] as int]@, most),
 {
-    // First pass: the score of each entry the query is a subsequence of.
-    let mut marks: Vec<Option<u128>> = Vec::with_capacity(entries.len());
+    let mut fits: Vec<Fit> = Vec::with_capacity(entries.len());
     let mut i: usize = 0;
     while i < entries.len()
         invariant
             i <= entries@.len(),
-            marks@.len() == i,
+            fits@.len() == i,
             forall|k: int|
-                0 <= k < i ==> ((#[trigger] marks@[k]) is Some <==> is_subsequence(
-                    query@,
-                    entries@[k]@,
-                )),
-            forall|k: int|
-                0 <= k < i && (#[trigger] marks@[k]) is Some ==> marks@[k]->0 == score(
-                    query@,
-                    entries@[k]@,
-                ),
+                0 <= k < i ==> spec_is_fit(#[trigger] fits@[k], query@, spec_alone(entries@)[k]),
         decreases entries@.len() - i,
     {
-        marks.push(best_total(query, entries[i].as_slice()));
+        let nothing: &[u32] = &[];
+        assert(nothing@ =~= Seq::empty());
+        fits.push(fit_of(query, entries[i].as_slice(), nothing));
         i += 1;
     }
-    // Second pass: from the highest score down, ties by the lower index.
-    let order = highest_first(marks.as_slice());
+    let order = ranked(fits.as_slice(), Ghost(query@), Ghost(spec_alone(entries@)));
     proof {
-        assert forall|j: int| 0 <= j < order@.len() implies (#[trigger] order@[j]) < entries@.len()
-            && is_subsequence(query@, entries@[order@[j] as int]@) by {
-            assert(order@.contains(order@[j]));
-        }
-        assert forall|x: int|
-            0 <= x < entries@.len() && is_subsequence(
-                query@,
-                (#[trigger] entries@[x])@,
-            ) implies is_ranked(order@, x) by {
-            assert(marks@[x] is Some);
-            assert(order@.contains(x as usize));
-        }
+        let texts = spec_alone(entries@);
+        lemma_a_ranking_in_other_words(query@, texts, order@);
+        lemma_a_ranking_by_pieces(query@, texts, order@);
+        assert(forall|j: int| 0 <= j < entries@.len() ==> (#[trigger] entries@[j])@ == texts[j].0);
     }
     order
+}
+
+/// Ranks the entries of a list for a query as [`rank`] does, where each has a
+/// name and another text that finds it too. The answer lists indices into
+/// `entries`, the best first.
+///
+/// - KT-27: an entry has the best of these twelve steps that holds of it: 1
+///   its name is the query, 2 its name starts with it, 3 its other text is it,
+///   4 a later word of its name starts with it, 5 its other text starts with
+///   it, 6 it is inside the name, 7 a later word of the other text starts with
+///   it, 8 it is inside the other text, 9 its letters are scattered close
+///   together in the name, 10 in the other text, 11 loosely in the name, 12
+///   in the other text.
+/// - KT-25: the answer holds exactly the entries with a step, each once, and
+///   those of steps 11 and 12 only when no entry has a better one.
+/// - KT-26: it is ordered by the step, in steps 9 to 12 by the smaller span in
+///   the text of that step, and then by the lower index.
+/// - KT-23, KT-24 and KT-8 as in [`rank`].
+pub fn rank_named(query: &[u32], entries: &[Named]) -> (r: Vec<usize>)
+    ensures
+        spec_ranking(query@, spec_named(entries@), r@),
+        // KT-25. Indices of entries, each once.
+        forall|a: int| 0 <= a < r@.len() ==> (#[trigger] r@[a]) < entries@.len(),
+        forall|a: int, b: int| 0 <= a < b < r@.len() ==> #[trigger] r@[a] != #[trigger] r@[b],
+        // KT-25. Those in the first ten steps; where there is none, the others.
+        forall|i: usize|
+            i < entries@.len() ==> (#[trigger] r@.contains(i) <==> spec_reaches(
+                query@,
+                entries@[i as int].name@,
+                entries@[i as int].other@,
+                10,
+            ) || spec_reaches(query@, entries@[i as int].name@, entries@[i as int].other@, 12)
+                && forall|j: int|
+                0 <= j < entries@.len() ==> !spec_reaches(
+                    query@,
+                    (#[trigger] entries@[j]).name@,
+                    entries@[j].other@,
+                    10,
+                )),
+        // KT-23. Nothing typed lists every entry by index.
+        query@.len() == 0 ==> r@ == Seq::new(entries@.len(), |i: int| i as usize),
+        // KT-27. Whatever step an entry has, those before it have it or a
+        // better one.
+        query@.len() > 0 ==> forall|a: int, b: int, step: int|
+            #![trigger r@[a], spec_reaches(query@, entries@[r@[b] as int].name@, entries@[r@[b] as int].other@, step)]
+            0 <= a < b < r@.len() && spec_reaches(
+                query@,
+                entries@[r@[b] as int].name@,
+                entries@[r@[b] as int].other@,
+                step,
+            ) ==> spec_reaches(
+                query@,
+                entries@[r@[a] as int].name@,
+                entries@[r@[a] as int].other@,
+                step,
+            ),
+{
+    let mut fits: Vec<Fit> = Vec::with_capacity(entries.len());
+    let mut i: usize = 0;
+    while i < entries.len()
+        invariant
+            i <= entries@.len(),
+            fits@.len() == i,
+            forall|k: int|
+                0 <= k < i ==> spec_is_fit(#[trigger] fits@[k], query@, spec_named(entries@)[k]),
+        decreases entries@.len() - i,
+    {
+        fits.push(fit_of(query, entries[i].name.as_slice(), entries[i].other.as_slice()));
+        i += 1;
+    }
+    let order = ranked(fits.as_slice(), Ghost(query@), Ghost(spec_named(entries@)));
+    proof {
+        let texts = spec_named(entries@);
+        lemma_a_ranking_in_other_words(query@, texts, order@);
+        assert(forall|j: int|
+            0 <= j < entries@.len() ==> (#[trigger] entries@[j]).name@ == texts[j].0
+                && entries@[j].other@ == texts[j].1);
+    }
+    order
+}
+
+/// The ranking of entries, by how each fits (KT-25 and KT-26). `texts` are
+/// those that `fits` was worked out from.
+pub(crate) fn ranked(
+    fits: &[Fit],
+    Ghost(query): Ghost<Seq<u32>>,
+    Ghost(texts): Ghost<Seq<(Seq<u32>, Seq<u32>)>>,
+) -> (order: Vec<usize>)
+    requires
+        texts.len() == fits@.len(),
+        forall|i: int| 0 <= i < fits@.len() ==> spec_is_fit(#[trigger] fits@[i], query, texts[i]),
+    ensures
+        spec_ranking(query, texts, order@),
+{
+    let some_close = has_close(fits);
+    let mut found: Vec<Found> = Vec::new();
+    let mut i: usize = 0;
+    while i < fits.len()
+        invariant
+            i <= fits@.len(),
+            some_close == exists|j: int| 0 <= j < fits@.len() && (#[trigger] fits@[j]).step <= 10,
+            spec_all_found(fits@, some_close, found@, i as int),
+        decreases fits@.len() - i,
+    {
+        let fit = fits[i];
+        let ghost before = found@;
+        if fit.step <= 10 || (!some_close && fit.step <= 12) {
+            found.push(Found { entry: i, step: fit.step, spread: fit.spread });
+        }
+        proof {
+            if spec_lists(fit, some_close) {
+                assert(found@[before.len() as int].entry == i);
+                assert forall|k: int| 0 <= k < before.len() implies found@[k] == before[k] by {}
+            }
+        }
+        i += 1;
+    }
+    let sorted = sorted_positions(found.as_slice(), 0, found.len());
+    let mut order: Vec<usize> = Vec::with_capacity(sorted.len());
+    let mut at: usize = 0;
+    while at < sorted.len()
+        invariant
+            at <= sorted@.len(),
+            order@.len() == at,
+            spec_sorted(found@, 0, found@.len() as int, sorted@),
+            forall|k: int| 0 <= k < at ==> #[trigger] order@[k] == found@[sorted@[k] as int].entry,
+        decreases sorted@.len() - at,
+    {
+        order.push(found[sorted[at]].entry);
+        at += 1;
+    }
+    proof {
+        lemma_sorted_entries_are_the_ranking(
+            query,
+            texts,
+            fits@,
+            some_close,
+            found@,
+            sorted@,
+            order@,
+        );
+    }
+    order
+}
+
+/// Whether an entry is in one of the first ten steps, so that the loose ones
+/// are left out (KT-25).
+fn has_close(fits: &[Fit]) -> (r: bool)
+    ensures
+        r == exists|j: int| 0 <= j < fits@.len() && (#[trigger] fits@[j]).step <= 10,
+{
+    let mut i: usize = 0;
+    while i < fits.len()
+        invariant
+            i <= fits@.len(),
+            forall|j: int| 0 <= j < i ==> (#[trigger] fits@[j]).step > 10,
+        decreases fits@.len() - i,
+    {
+        if fits[i].step <= 10 {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// The entries of the sorted ones are the ranking.
+proof fn lemma_sorted_entries_are_the_ranking(
+    query: Seq<u32>,
+    texts: Seq<(Seq<u32>, Seq<u32>)>,
+    fits: Seq<Fit>,
+    some_close: bool,
+    found: Seq<Found>,
+    sorted: Seq<usize>,
+    order: Seq<usize>,
+)
+    requires
+        texts.len() == fits.len() <= usize::MAX,
+        found.len() <= usize::MAX,
+        forall|i: int| 0 <= i < fits.len() ==> spec_is_fit(#[trigger] fits[i], query, texts[i]),
+        some_close == exists|j: int| 0 <= j < fits.len() && (#[trigger] fits[j]).step <= 10,
+        spec_all_found(fits, some_close, found, fits.len() as int),
+        spec_sorted(found, 0, found.len() as int, sorted),
+        order.len() == sorted.len(),
+        forall|k: int|
+            0 <= k < order.len() ==> #[trigger] order[k] == found[sorted[k] as int].entry,
+    ensures
+        spec_ranking(query, texts, order),
+{
+    assert forall|a: int, b: int| 0 <= a < b < order.len() implies spec_ranks_before(
+        query,
+        texts,
+        #[trigger] order[a] as int,
+        #[trigger] order[b] as int,
+    ) && order[a] != order[b] by {
+        let one = found[sorted[a] as int];
+        let other = found[sorted[b] as int];
+        assert(one.spec_leads(other));
+        assert(spec_is_fit(fits[one.entry as int], query, texts[one.entry as int]));
+        assert(spec_is_fit(fits[other.entry as int], query, texts[other.entry as int]));
+    }
+    if some_close {
+        let j = choose|j: int| 0 <= j < fits.len() && (#[trigger] fits[j]).step <= 10;
+        assert(spec_is_fit(fits[j], query, texts[j]));
+        assert(spec_step(query, texts[j].0, texts[j].1) <= 10);
+    } else {
+        assert forall|j: int| 0 <= j < texts.len() implies spec_step(
+            query,
+            (#[trigger] texts[j]).0,
+            texts[j].1,
+        ) > 10 by {
+            assert(spec_is_fit(fits[j], query, texts[j]));
+        }
+    }
+    assert forall|i: usize| #[trigger]
+        order.contains(i) <==> spec_ranked(query, texts, i as int) by {
+        if i < texts.len() {
+            assert(spec_is_fit(fits[i as int], query, texts[i as int]));
+        }
+        if order.contains(i) {
+            let a = choose|a: int| 0 <= a < order.len() && order[a] == i;
+            assert(found[sorted[a] as int].entry == i);
+        }
+        if spec_ranked(query, texts, i as int) {
+            assert(spec_lists(fits[i as int], some_close));
+            let k = choose|k: int| 0 <= k < found.len() && (#[trigger] found[k]).entry == i;
+            assert(sorted.contains(k as usize));
+            let a = choose|a: int| 0 <= a < sorted.len() && sorted[a] == k as usize;
+            assert(order[a] == i);
+        }
+    }
+}
+
+/// KT-25. Which entries are in the first ten steps, in other words.
+proof fn lemma_the_first_ten_in_other_words(query: Seq<u32>, texts: Seq<(Seq<u32>, Seq<u32>)>)
+    ensures
+        forall|j: int|
+            0 <= j < texts.len() ==> (spec_reaches(query, (#[trigger] texts[j]).0, texts[j].1, 10)
+                <==> spec_step(query, texts[j].0, texts[j].1) <= 10),
+{
+    assert forall|j: int| 0 <= j < texts.len() implies (spec_reaches(
+        query,
+        (#[trigger] texts[j]).0,
+        texts[j].1,
+        10,
+    ) <==> spec_step(query, texts[j].0, texts[j].1) <= 10) by {
+        lemma_steps_in_other_words(query, texts[j].0, texts[j].1, 10);
+    }
+}
+
+/// The clauses of [`rank`] that say its list by the pieces of each text, for
+/// entries that have a name and nothing else, as the commands of component 122.
+pub(crate) proof fn lemma_a_ranking_by_pieces(
+    query: Seq<u32>,
+    texts: Seq<(Seq<u32>, Seq<u32>)>,
+    order: Seq<usize>,
+)
+    requires
+        forall|j: int| 0 <= j < texts.len() ==> (#[trigger] texts[j]).1 == Seq::<u32>::empty(),
+        spec_ranking(query, texts, order),
+    ensures
+        forall|i: usize|
+            i < texts.len() ==> (#[trigger] order.contains(i) <==> spec_within(
+                query,
+                texts[i as int].0,
+                2 * query.len(),
+            ) || is_subsequence(query, texts[i as int].0) && forall|j: int|
+                0 <= j < texts.len() ==> !spec_within(
+                    query,
+                    (#[trigger] texts[j]).0,
+                    2 * query.len(),
+                )),
+        forall|a: int, b: int, most: nat|
+            #![trigger order[a], spec_within(query, texts[order[b] as int].0, most)]
+            0 <= a < b < order.len() && spec_within(query, texts[order[b] as int].0, most)
+                ==> spec_within(query, texts[order[a] as int].0, most),
+{
+    assert forall|i: usize| i < texts.len() implies (#[trigger] order.contains(i) <==> spec_within(
+        query,
+        texts[i as int].0,
+        2 * query.len(),
+    ) || is_subsequence(query, texts[i as int].0) && forall|j: int|
+        0 <= j < texts.len() ==> !spec_within(query, (#[trigger] texts[j]).0, 2 * query.len())) by {
+        assert forall|j: int| 0 <= j < texts.len() implies (spec_step(
+            query,
+            (#[trigger] texts[j]).0,
+            texts[j].1,
+        ) <= 10 <==> spec_within(query, texts[j].0, 2 * query.len())) by {
+            lemma_alone_in_other_words(query, texts[j].0);
+        }
+        lemma_alone_in_other_words(query, texts[i as int].0);
+        if forall|j: int|
+            0 <= j < texts.len() ==> !spec_within(query, (#[trigger] texts[j]).0, 2 * query.len()) {
+            assert forall|j: int| 0 <= j < texts.len() implies spec_step(
+                query,
+                (#[trigger] texts[j]).0,
+                texts[j].1,
+            ) > 10 by {
+                assert(!spec_within(query, texts[j].0, 2 * query.len()));
+            }
+        } else {
+            let j = choose|j: int|
+                0 <= j < texts.len() && spec_within(
+                    query,
+                    (#[trigger] texts[j]).0,
+                    2 * query.len(),
+                );
+            assert(spec_step(query, texts[j].0, texts[j].1) <= 10);
+        }
+    }
+    assert forall|a: int, b: int, most: nat|
+        #![trigger order[a], spec_within(query, texts[order[b] as int].0, most)]
+        0 <= a < b < order.len() && spec_within(
+            query,
+            texts[order[b] as int].0,
+            most,
+        ) implies spec_within(query, texts[order[a] as int].0, most) by {
+        assert(order.contains(order[a]) && order.contains(order[b]));
+        assert(spec_ranks_before(query, texts, order[a] as int, order[b] as int));
+        lemma_as_close(query, texts[order[a] as int].0, texts[order[b] as int].0, most);
+    }
+}
+
+/// Of the entries among the first `upto`, whether one is in the first ten
+/// steps, as the code works it out.
+spec fn some_close_by(query: Seq<u32>, texts: Seq<(Seq<u32>, Seq<u32>)>, upto: int) -> bool
+    decreases upto,
+{
+    upto > 0 && (step_by(query, texts[upto - 1].0, texts[upto - 1].1).0 <= 10 || some_close_by(
+        query,
+        texts,
+        upto - 1,
+    ))
+}
+
+/// Whether a list has an index among its first `upto`.
+spec fn has_by(list: Seq<usize>, i: int, upto: int) -> bool
+    decreases upto,
+{
+    upto > 0 && (list[upto - 1] == i || has_by(list, i, upto - 1))
+}
+
+/// Whether the first `upto` entries are in the list exactly when they are to be
+/// listed.
+spec fn members_by(
+    query: Seq<u32>,
+    texts: Seq<(Seq<u32>, Seq<u32>)>,
+    list: Seq<usize>,
+    some_close: bool,
+    upto: int,
+) -> bool
+    decreases upto,
+{
+    upto <= 0 || {
+        let step = step_by(query, texts[upto - 1].0, texts[upto - 1].1).0;
+        &&& has_by(list, upto - 1, list.len() as int) == (step <= 10 || (!some_close && step <= 12))
+        &&& members_by(query, texts, list, some_close, upto - 1)
+    }
+}
+
+/// Whether each of the first `upto` of the list is an entry and stands before
+/// the next.
+spec fn in_line_by(
+    query: Seq<u32>,
+    texts: Seq<(Seq<u32>, Seq<u32>)>,
+    list: Seq<usize>,
+    upto: int,
+) -> bool
+    decreases upto,
+{
+    upto <= 0 || {
+        let j = list[upto - 1];
+        &&& j < texts.len()
+        &&& in_line_by(query, texts, list, upto - 1)
+        &&& upto >= 2 ==> {
+            let i = list[upto - 2];
+            let one = step_by(query, texts[i as int].0, texts[i as int].1);
+            let other = step_by(query, texts[j as int].0, texts[j as int].1);
+            one.0 < other.0 || (one.0 == other.0 && (one.1 < other.1 || (one.1 == other.1 && i
+                < j)))
+        }
+    }
+}
+
+/// Whether a list is the ranking, for the lemmas in values, which compute it.
+spec fn ranking_by(query: Seq<u32>, texts: Seq<(Seq<u32>, Seq<u32>)>, list: Seq<usize>) -> bool {
+    &&& members_by(
+        query,
+        texts,
+        list,
+        some_close_by(query, texts, texts.len() as int),
+        texts.len() as int,
+    )
+    &&& in_line_by(query, texts, list, list.len() as int)
+}
+
+/// What [`some_close_by`] says.
+proof fn lemma_some_close_by(query: Seq<u32>, texts: Seq<(Seq<u32>, Seq<u32>)>, upto: int)
+    requires
+        upto <= texts.len(),
+    ensures
+        some_close_by(query, texts, upto) <==> exists|j: int|
+            0 <= j < upto && spec_step(query, (#[trigger] texts[j]).0, texts[j].1) <= 10,
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_some_close_by(query, texts, upto - 1);
+        lemma_step_by(query, texts[upto - 1].0, texts[upto - 1].1);
+    }
+}
+
+/// What [`has_by`] says.
+proof fn lemma_has_by(list: Seq<usize>, i: int, upto: int)
+    requires
+        upto <= list.len(),
+    ensures
+        has_by(list, i, upto) <==> exists|k: int| 0 <= k < upto && #[trigger] list[k] == i,
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_has_by(list, i, upto - 1);
+    }
+}
+
+/// What [`members_by`] says.
+proof fn lemma_members_by(
+    query: Seq<u32>,
+    texts: Seq<(Seq<u32>, Seq<u32>)>,
+    list: Seq<usize>,
+    some_close: bool,
+    upto: int,
+)
+    requires
+        members_by(query, texts, list, some_close, upto),
+    ensures
+        forall|i: usize|
+            i < upto ==> (#[trigger] list.contains(i) <==> {
+                let step = spec_step(query, texts[i as int].0, texts[i as int].1);
+                step <= 10 || (!some_close && step <= 12)
+            }),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_members_by(query, texts, list, some_close, upto - 1);
+        lemma_step_by(query, texts[upto - 1].0, texts[upto - 1].1);
+        lemma_has_by(list, upto - 1, list.len() as int);
+    }
+}
+
+/// What [`in_line_by`] says of every two places of the list.
+proof fn lemma_in_line_by(
+    query: Seq<u32>,
+    texts: Seq<(Seq<u32>, Seq<u32>)>,
+    list: Seq<usize>,
+    upto: int,
+)
+    requires
+        upto <= list.len(),
+        in_line_by(query, texts, list, upto),
+    ensures
+        forall|a: int| 0 <= a < upto ==> (#[trigger] list[a]) < texts.len(),
+        forall|a: int, b: int|
+            0 <= a < b < upto ==> spec_ranks_before(
+                query,
+                texts,
+                #[trigger] list[a] as int,
+                #[trigger] list[b] as int,
+            ),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_in_line_by(query, texts, list, upto - 1);
+    }
+    if upto >= 2 {
+        let i = list[upto - 2] as int;
+        let j = list[upto - 1] as int;
+        lemma_step_by(query, texts[i].0, texts[i].1);
+        lemma_step_by(query, texts[j].0, texts[j].1);
+        assert forall|a: int, b: int| 0 <= a < b < upto implies spec_ranks_before(
+            query,
+            texts,
+            #[trigger] list[a] as int,
+            #[trigger] list[b] as int,
+        ) by {
+            if b == upto - 1 && a < upto - 2 {
+                assert(spec_ranks_before(query, texts, list[a] as int, i));
+            }
+        }
+    }
+}
+
+/// A list that is computed to be the ranking is the one there is.
+proof fn lemma_ranking_by(
+    query: Seq<u32>,
+    texts: Seq<(Seq<u32>, Seq<u32>)>,
+    order: Seq<usize>,
+    list: Seq<usize>,
+)
+    requires
+        texts.len() <= usize::MAX,
+        spec_ranking(query, texts, order),
+        ranking_by(query, texts, list),
+    ensures
+        order == list,
+{
+    let some_close = some_close_by(query, texts, texts.len() as int);
+    lemma_some_close_by(query, texts, texts.len() as int);
+    lemma_members_by(query, texts, list, some_close, texts.len() as int);
+    lemma_in_line_by(query, texts, list, list.len() as int);
+    assert forall|a: int, b: int|
+        0 <= a < list.len() && 0 <= b < list.len() && a != b implies list[a] != list[b] by {
+        if a < b {
+            assert(spec_ranks_before(query, texts, list[a] as int, list[b] as int));
+        } else {
+            assert(spec_ranks_before(query, texts, list[b] as int, list[a] as int));
+        }
+    }
+    lemma_kt26_the_ranking_is_the_only_one(query, texts, order, list);
+}
+
+/// The clauses of [`rank`] and [`rank_named`] that say a ranking in other
+/// words.
+proof fn lemma_a_ranking_in_other_words(
+    query: Seq<u32>,
+    texts: Seq<(Seq<u32>, Seq<u32>)>,
+    order: Seq<usize>,
+)
+    requires
+        texts.len() <= usize::MAX,
+        spec_ranking(query, texts, order),
+    ensures
+        forall|a: int| 0 <= a < order.len() ==> (#[trigger] order[a]) < texts.len(),
+        forall|a: int, b: int|
+            0 <= a < b < order.len() ==> #[trigger] order[a] != #[trigger] order[b],
+        query.len() == 0 ==> order == Seq::new(texts.len(), |i: int| i as usize),
+        forall|i: usize|
+            i < texts.len() ==> (#[trigger] order.contains(i) <==> spec_reaches(
+                query,
+                texts[i as int].0,
+                texts[i as int].1,
+                10,
+            ) || spec_reaches(query, texts[i as int].0, texts[i as int].1, 12) && forall|j: int|
+                0 <= j < texts.len() ==> !spec_reaches(
+                    query,
+                    (#[trigger] texts[j]).0,
+                    texts[j].1,
+                    10,
+                )),
+        query.len() > 0 ==> forall|a: int, b: int, step: int|
+            #![trigger order[a], spec_reaches(query, texts[order[b] as int].0, texts[order[b] as int].1, step)]
+            0 <= a < b < order.len() && spec_reaches(
+                query,
+                texts[order[b] as int].0,
+                texts[order[b] as int].1,
+                step,
+            ) ==> spec_reaches(query, texts[order[a] as int].0, texts[order[a] as int].1, step),
+{
+    assert forall|a: int| 0 <= a < order.len() implies (#[trigger] order[a]) < texts.len() by {
+        assert(order.contains(order[a]));
+    }
+    if query.len() == 0 {
+        let all = Seq::new(texts.len(), |i: int| i as usize);
+        assert(query =~= Seq::empty());
+        assert forall|i: int| 0 <= i < texts.len() implies spec_step(
+            query,
+            (#[trigger] texts[i]).0,
+            texts[i].1,
+        ) == 1 && spec_spread(query, texts[i].0, texts[i].1) == 0 by {
+            lemma_kt23_nothing_typed_fits_every_entry(texts[i].0, texts[i].1);
+        }
+        assert forall|i: usize| #[trigger]
+            all.contains(i) <==> spec_ranked(query, texts, i as int) by {
+            if i < texts.len() {
+                assert(all[i as int] == i);
+            }
+        }
+        lemma_kt26_the_ranking_is_the_only_one(query, texts, order, all);
+    }
+    assert forall|i: usize| i < texts.len() implies (#[trigger] order.contains(i) <==> spec_reaches(
+        query,
+        texts[i as int].0,
+        texts[i as int].1,
+        10,
+    ) || spec_reaches(query, texts[i as int].0, texts[i as int].1, 12) && forall|j: int|
+        0 <= j < texts.len() ==> !spec_reaches(query, (#[trigger] texts[j]).0, texts[j].1, 10)) by {
+        lemma_the_first_ten_in_other_words(query, texts);
+        lemma_steps_in_other_words(query, texts[i as int].0, texts[i as int].1, 12);
+    }
+    assert forall|a: int, b: int, step: int|
+        #![trigger order[a], spec_reaches(query, texts[order[b] as int].0, texts[order[b] as int].1, step)]
+        query.len() > 0 && 0 <= a < b < order.len() && spec_reaches(
+            query,
+            texts[order[b] as int].0,
+            texts[order[b] as int].1,
+            step,
+        ) implies spec_reaches(query, texts[order[a] as int].0, texts[order[a] as int].1, step) by {
+        let one = texts[order[a] as int];
+        let other = texts[order[b] as int];
+        lemma_steps_in_other_words(query, one.0, one.1, step);
+        lemma_steps_in_other_words(query, other.0, other.1, step);
+        assert(spec_ranks_before(query, texts, order[a] as int, order[b] as int));
+    }
 }
 
 /// A list that is extended keeps the places it had, and has the new one.
@@ -1141,25 +1780,6 @@ proof fn lemma_contains_push(order: Seq<usize>, value: usize)
         let j = choose|j: int| 0 <= j < order.len() && order[j] == i;
         assert(longer[j] == i);
     }
-}
-
-/// KT-10 in terms other modules can read: what `in_rank_order` and
-/// `is_ranked`, which are closed, say of a list.
-pub(crate) proof fn lemma_rank_order_unfolds(
-    query: Seq<u32>,
-    entries: Seq<Vec<u32>>,
-    order: Seq<usize>,
-)
-    ensures
-        in_rank_order(query, entries, order) ==> forall|a: int, b: int|
-            #![trigger order[a], order[b]]
-            0 <= a < b < order.len() ==> {
-                let first = score(query, entries[order[a] as int]@);
-                let second = score(query, entries[order[b] as int]@);
-                first > second || (first == second && order[a] < order[b])
-            },
-        forall|i: usize| #[trigger] order.contains(i) <==> is_ranked(order, i as int),
-{
 }
 
 /// A binding under the entry for `next` among the first `upto` makes the
@@ -1295,210 +1915,359 @@ pub proof fn lemma_kt3_label_is_first_binding_else_first_group(
     }
 }
 
-/// Every table value is a total of at most six points for each code point
-/// still to match, which keeps the arithmetic of [`best_total`] in range.
-proof fn lemma_best_tail_range(query: Seq<u32>, entry: Seq<u32>, i: int, j: int, after: bool)
-    requires
-        0 <= i <= query.len(),
+/// KT-23. Nothing typed fits every entry the best way, whatever its texts are.
+pub proof fn lemma_kt23_nothing_typed_fits_every_entry(name: Seq<u32>, other: Seq<u32>)
     ensures
-        best_tail(query, entry, i, j, after) matches Some(total) ==> 0 <= total <= 6 * (query.len()
-            - i),
-    decreases entry.len() - j,
+        is_subsequence(Seq::<u32>::empty(), name),
+        spec_step(Seq::empty(), name, other) == 1,
+        spec_spread(Seq::empty(), name, other) == 0,
 {
-    if i < query.len() && j < entry.len() {
-        lemma_best_tail_range(query, entry, i, j + 1, false);
-        lemma_best_tail_range(query, entry, i + 1, j + 1, true);
-    }
+    assert(is_matching(Seq::empty(), name, Seq::<int>::empty()));
 }
 
-/// Where the table has a matching from code point `i` on, it has one from the
-/// next code point on.
-proof fn lemma_best_tail_of_fewer(query: Seq<u32>, entry: Seq<u32>, i: int, j: int)
-    requires
-        0 <= i < query.len(),
-        0 <= j <= entry.len(),
+/// KT-23 in values, `b` typed over `a`, one code point and `b`: a later word
+/// starts after a control character, a space and each ASCII mark, after U+2010
+/// to U+206F and after U+3000 to U+303F. After any other, as a digit or a
+/// letter of any script, `b` is inside a word.
+pub proof fn lemma_kt23_where_a_word_starts_in_values(c: u32)
     ensures
-        best_tail(query, entry, i, j, false) is Some ==> best_tail(
-            query,
-            entry,
-            i + 1,
-            j,
-            false,
-        ) is Some,
-        best_tail(query, entry, i + 1, j, true) is Some <==> best_tail(
-            query,
-            entry,
-            i + 1,
-            j,
-            false,
-        ) is Some,
-    decreases entry.len() - j,
-{
-    if j < entry.len() {
-        lemma_best_tail_of_fewer(query, entry, i, j + 1);
-    }
-}
-
-/// The table bounds every matching: one that places code point `i` at
-/// position `j` or later, and code point `i - 1` before `j`, earns from `i` on
-/// no more than the table's value there.
-proof fn lemma_best_tail_bounds(query: Seq<u32>, entry: Seq<u32>, at: Seq<int>, i: int, j: int)
-    requires
-        is_matching(query, entry, at),
-        0 <= i <= query.len(),
-        0 <= j <= entry.len(),
-        i < query.len() ==> j <= at[i],
-        i > 0 ==> at[i - 1] < j,
-    ensures
-        best_tail(query, entry, i, j, i > 0 && at[i - 1] == j - 1) is Some,
-        total_from(at, i) <= best_tail(query, entry, i, j, i > 0 && at[i - 1] == j - 1)->0,
-    decreases entry.len() - j,
-{
-    if i < query.len() {
-        if at[i] == j {
-            lemma_best_tail_bounds(query, entry, at, i + 1, j + 1);
+        spec_step(seq!['b' as u32], seq!['a' as u32, c, 'b' as u32], Seq::empty()) == (if c <= 0x2F
+            || 0x3A <= c <= 0x40 || 0x5B <= c <= 0x60 || 0x7B <= c <= 0x7F || 0x2010 <= c <= 0x206F
+            || 0x3000 <= c <= 0x303F {
+            4int
         } else {
-            lemma_best_tail_bounds(query, entry, at, i, j + 1);
-        }
-    }
+            6
+        }),
+{
+    let query = seq!['b' as u32];
+    let text = seq!['a' as u32, c, 'b' as u32];
+    lemma_step_by(query, text, Seq::empty());
+    reveal_with_fuel(piece_by, 2);
+    reveal_with_fuel(inside_by, 4);
 }
 
-/// The table's value is the total of a real matching: a partial matching
-/// `pre` that ends before position `j` extends to a whole matching that earns,
-/// from code point `pre.len()` on, exactly the table's value there.
-proof fn lemma_best_tail_achieved(query: Seq<u32>, entry: Seq<u32>, pre: Seq<int>, j: int) -> (at:
-    Seq<int>)
+/// KT-25 in values: `logs` typed. "lost images" has the letters over eleven
+/// code points, more than twice four, so beside "server logs" it is left out,
+/// and alone it is listed.
+pub proof fn lemma_kt25_logs_in_values(both: Seq<usize>, alone: Seq<usize>)
     requires
-        is_partial_matching(query, entry, pre),
-        0 <= j <= entry.len(),
-        forall|k: int| 0 <= k < pre.len() ==> #[trigger] pre[k] < j,
-        best_tail(query, entry, pre.len() as int, j, pre.len() > 0 && pre.last() == j - 1) is Some,
+        spec_ranking(
+            spec_spelled("logs"),
+            seq![
+                (spec_spelled("lost images"), Seq::empty()),
+                (spec_spelled("server logs"), Seq::empty()),
+            ],
+            both,
+        ),
+        spec_ranking(
+            spec_spelled("logs"),
+            seq![(spec_spelled("lost images"), Seq::empty())],
+            alone,
+        ),
     ensures
-        is_matching(query, entry, at),
-        forall|k: int| 0 <= k < pre.len() ==> #[trigger] at[k] == pre[k],
-        total_from(at, pre.len() as int) == best_tail(
-            query,
-            entry,
-            pre.len() as int,
-            j,
-            pre.len() > 0 && pre.last() == j - 1,
-        )->0,
-    decreases entry.len() - j,
+        both == seq![1usize],
+        alone == seq![0usize],
 {
-    let i = pre.len() as int;
-    let after = i > 0 && pre.last() == j - 1;
-    if i >= query.len() {
-        pre
-    } else {
-        let skip = best_tail(query, entry, i, j + 1, false);
-        let rest = best_tail(query, entry, i + 1, j + 1, true);
-        if entry[j] == query[i] && rest is Some && (skip is None || skip->0 < rest->0 + gain(
-            i,
-            j,
-            after,
-        )) {
-            lemma_best_tail_achieved(query, entry, pre.push(j), j + 1)
-        } else {
-            lemma_best_tail_achieved(query, entry, pre, j + 1)
-        }
-    }
+    reveal_strlit("logs");
+    reveal_strlit("lost images");
+    reveal_strlit("server logs");
+    assert(spec_spelled("logs") =~= seq![108u32, 111, 103, 115]);
+    assert(spec_spelled("lost images") =~= seq![
+        108u32,
+        111,
+        115,
+        116,
+        32,
+        105,
+        109,
+        97,
+        103,
+        101,
+        115,
+    ]);
+    assert(spec_spelled("server logs") =~= seq![
+        115u32,
+        101,
+        114,
+        118,
+        101,
+        114,
+        32,
+        108,
+        111,
+        103,
+        115,
+    ]);
+    assert({
+        let lost_images = seq![108u32, 111, 115, 116, 32, 105, 109, 97, 103, 101, 115];
+        let server_logs = seq![115u32, 101, 114, 118, 101, 114, 32, 108, 111, 103, 115];
+        ranking_by(
+            seq![108u32, 111, 103, 115],
+            seq![(lost_images, Seq::empty()), (server_logs, Seq::empty())],
+            seq![1usize],
+        )
+    }) by (compute_only);
+    assert({
+        let lost_images = seq![108u32, 111, 115, 116, 32, 105, 109, 97, 103, 101, 115];
+        ranking_by(seq![108u32, 111, 103, 115], seq![(lost_images, Seq::empty())], seq![0usize])
+    }) by (compute_only);
+    lemma_ranking_by(
+        spec_spelled("logs"),
+        seq![
+            (spec_spelled("lost images"), Seq::empty()),
+            (spec_spelled("server logs"), Seq::empty()),
+        ],
+        both,
+        seq![1usize],
+    );
+    lemma_ranking_by(
+        spec_spelled("logs"),
+        seq![(spec_spelled("lost images"), Seq::empty())],
+        alone,
+        seq![0usize],
+    );
 }
 
-/// The table's first cell is the score: it holds a value exactly when `query`
-/// is a subsequence of `entry`, and the value is then the best total.
-proof fn lemma_score_is_best_tail(query: Seq<u32>, entry: Seq<u32>)
-    ensures
-        is_subsequence(query, entry) <==> best_tail(query, entry, 0, 0, false) is Some,
-        is_subsequence(query, entry) ==> is_best_total(query, entry, score(query, entry)) && score(
-            query,
-            entry,
-        ) == best_tail(query, entry, 0, 0, false)->0,
-{
-    let best = best_tail(query, entry, 0, 0, false);
-    if is_subsequence(query, entry) {
-        let any = choose|at: Seq<int>| is_matching(query, entry, at);
-        lemma_best_tail_bounds(query, entry, any, 0, 0);
-    }
-    if best is Some {
-        lemma_best_tail_achieved(query, entry, Seq::<int>::empty(), 0);
-        assert forall|at: Seq<int>| #[trigger] is_matching(query, entry, at) implies matching_total(
-            at,
-        ) <= best->0 by {
-            lemma_best_tail_bounds(query, entry, at, 0, 0);
-        }
-        assert(is_best_total(query, entry, best->0));
-    }
-}
-
-/// No matching earns more, from `k` on, than three points a code point and
-/// one more for the first.
-proof fn lemma_total_at_most(at: Seq<int>, k: int)
+/// KT-26. The query and the texts leave one ranking, so it depends on nothing
+/// else.
+pub proof fn lemma_kt26_the_ranking_is_the_only_one(
+    query: Seq<u32>,
+    texts: Seq<(Seq<u32>, Seq<u32>)>,
+    one: Seq<usize>,
+    other: Seq<usize>,
+)
     requires
-        0 <= k <= at.len(),
+        spec_ranking(query, texts, one),
+        spec_ranking(query, texts, other),
     ensures
-        total_from(at, k) <= most_from(at.len() as int, k),
-    decreases at.len() - k,
+        one == other,
 {
-    if k < at.len() {
-        lemma_total_at_most(at, k + 1);
-    }
+    let before = |i: usize, j: usize| spec_ranks_before(query, texts, i as int, j as int);
+    lemma_strictly_ordered_lists_agree(one, other, before);
 }
 
-/// The matching that places code point `k` at position `k` earns the most
-/// there is to earn.
-proof fn lemma_straight_total(len: nat, k: int)
+/// KT-23 to KT-27 in values: `ann` typed over fifteen entries, a name and what
+/// else finds it. By index from the last, the best: 14 is "ann"; 13 and 12
+/// start with it, the lower index first though "annette" is longer; 11 is
+/// "zed", found by "ann"; 10 has it as a later word; 9 has it at the start of
+/// the other text, and so has 7, whose name has it inside; 8 has it inside; 6
+/// and 5 have it so in the other text. 4 has the letters over four code points
+/// and 3 over five; 2 has them over five in the other text. 1 and 0 have them
+/// over eight, which is loose, and are left out.
+pub proof fn lemma_kt27_the_steps_in_values(order: Seq<usize>)
     requires
-        0 <= k <= len,
+        spec_ranking(
+            spec_spelled("ann"),
+            seq![
+                (spec_spelled("zed"), spec_spelled("a long name")),
+                (spec_spelled("a long name"), spec_spelled("zed")),
+                (spec_spelled("zed"), spec_spelled("a nine")),
+                (spec_spelled("a nine"), spec_spelled("zed")),
+                (spec_spelled("an nut"), spec_spelled("zed")),
+                (spec_spelled("zed"), spec_spelled("joanna")),
+                (spec_spelled("zed"), spec_spelled("mary ann")),
+                (spec_spelled("joanna"), spec_spelled("annette")),
+                (spec_spelled("joanna"), spec_spelled("zed")),
+                (spec_spelled("zed"), spec_spelled("annette")),
+                (spec_spelled("mary ann"), spec_spelled("zed")),
+                (spec_spelled("zed"), spec_spelled("ann")),
+                (spec_spelled("annette"), spec_spelled("zed")),
+                (spec_spelled("anna"), spec_spelled("zed")),
+                (spec_spelled("ann"), spec_spelled("zed")),
+            ],
+            order,
+        ),
     ensures
-        total_from(straight(len), k) == most_from(len as int, k),
-    decreases len - k,
+        order == seq![14usize, 12, 13, 11, 10, 7, 9, 8, 6, 5, 4, 3, 2],
 {
-    if k < len {
-        lemma_straight_total(len, k + 1);
-    }
+    reveal_strlit("ann");
+    reveal_strlit("zed");
+    reveal_strlit("a long name");
+    reveal_strlit("a nine");
+    reveal_strlit("an nut");
+    reveal_strlit("joanna");
+    reveal_strlit("mary ann");
+    reveal_strlit("annette");
+    reveal_strlit("anna");
+    assert(spec_spelled("ann") =~= seq![97u32, 110, 110]);
+    assert(spec_spelled("zed") =~= seq![122u32, 101, 100]);
+    assert(spec_spelled("a long name") =~= seq![
+        97u32,
+        32,
+        108,
+        111,
+        110,
+        103,
+        32,
+        110,
+        97,
+        109,
+        101,
+    ]);
+    assert(spec_spelled("a nine") =~= seq![97u32, 32, 110, 105, 110, 101]);
+    assert(spec_spelled("an nut") =~= seq![97u32, 110, 32, 110, 117, 116]);
+    assert(spec_spelled("joanna") =~= seq![106u32, 111, 97, 110, 110, 97]);
+    assert(spec_spelled("mary ann") =~= seq![109u32, 97, 114, 121, 32, 97, 110, 110]);
+    assert(spec_spelled("annette") =~= seq![97u32, 110, 110, 101, 116, 116, 101]);
+    assert(spec_spelled("anna") =~= seq![97u32, 110, 110, 97]);
+    assert({
+        let zed = seq![122u32, 101, 100];
+        let a_long_name = seq![97u32, 32, 108, 111, 110, 103, 32, 110, 97, 109, 101];
+        let a_nine = seq![97u32, 32, 110, 105, 110, 101];
+        let an_nut = seq![97u32, 110, 32, 110, 117, 116];
+        let joanna = seq![106u32, 111, 97, 110, 110, 97];
+        let mary_ann = seq![109u32, 97, 114, 121, 32, 97, 110, 110];
+        let annette = seq![97u32, 110, 110, 101, 116, 116, 101];
+        let ann = seq![97u32, 110, 110];
+        let anna = seq![97u32, 110, 110, 97];
+        ranking_by(
+            seq![97u32, 110, 110],
+            seq![
+                (zed, a_long_name),
+                (a_long_name, zed),
+                (zed, a_nine),
+                (a_nine, zed),
+                (an_nut, zed),
+                (zed, joanna),
+                (zed, mary_ann),
+                (joanna, annette),
+                (joanna, zed),
+                (zed, annette),
+                (mary_ann, zed),
+                (zed, ann),
+                (annette, zed),
+                (anna, zed),
+                (ann, zed),
+            ],
+            seq![14usize, 12, 13, 11, 10, 7, 9, 8, 6, 5, 4, 3, 2],
+        )
+    }) by (compute_only);
+    lemma_ranking_by(
+        spec_spelled("ann"),
+        seq![
+            (spec_spelled("zed"), spec_spelled("a long name")),
+            (spec_spelled("a long name"), spec_spelled("zed")),
+            (spec_spelled("zed"), spec_spelled("a nine")),
+            (spec_spelled("a nine"), spec_spelled("zed")),
+            (spec_spelled("an nut"), spec_spelled("zed")),
+            (spec_spelled("zed"), spec_spelled("joanna")),
+            (spec_spelled("zed"), spec_spelled("mary ann")),
+            (spec_spelled("joanna"), spec_spelled("annette")),
+            (spec_spelled("joanna"), spec_spelled("zed")),
+            (spec_spelled("zed"), spec_spelled("annette")),
+            (spec_spelled("mary ann"), spec_spelled("zed")),
+            (spec_spelled("zed"), spec_spelled("ann")),
+            (spec_spelled("annette"), spec_spelled("zed")),
+            (spec_spelled("anna"), spec_spelled("zed")),
+            (spec_spelled("ann"), spec_spelled("zed")),
+        ],
+        order,
+        seq![14usize, 12, 13, 11, 10, 7, 9, 8, 6, 5, 4, 3, 2],
+    );
 }
 
-/// KT-9. Matches: an empty query is a subsequence of every entry, and scores
-/// 0 on it.
-pub proof fn lemma_kt9_empty_query_matches_every_entry(entry: Seq<u32>)
-    ensures
-        is_subsequence(Seq::<u32>::empty(), entry),
-        score(Seq::<u32>::empty(), entry) == 0,
-{
-    lemma_score_is_best_tail(Seq::<u32>::empty(), entry);
-}
-
-/// KT-11. Score: when `query` is a subsequence of `entry`, the score is the
-/// best total over the ways of matching it.
-pub proof fn lemma_kt11_score_is_best_total(query: Seq<u32>, entry: Seq<u32>)
+/// KT-25 to KT-27 in values: `ann` typed where nothing fits better than
+/// loosely. All that have the letters are listed: first the names, 3 with them
+/// over eight code points before 1 over twelve, then the other texts, 2 over
+/// eight before 0 over twelve. 4 has not the letters.
+pub proof fn lemma_kt27_loose_steps_in_values(order: Seq<usize>)
     requires
-        is_subsequence(query, entry),
+        spec_ranking(
+            spec_spelled("ann"),
+            seq![
+                (spec_spelled("zed"), spec_spelled("a very long name")),
+                (spec_spelled("a very long name"), spec_spelled("zed")),
+                (spec_spelled("zed"), spec_spelled("a long name")),
+                (spec_spelled("a long name"), spec_spelled("zed")),
+                (spec_spelled("zed"), Seq::empty()),
+            ],
+            order,
+        ),
     ensures
-        is_best_total(query, entry, score(query, entry)),
+        order == seq![3usize, 1, 2, 0],
 {
-    lemma_score_is_best_tail(query, entry);
-}
-
-/// KT-11. An entry equal to the query, or having it as a prefix, scores at
-/// least as high as any other entry.
-pub proof fn lemma_kt11_prefix_scores_highest(query: Seq<u32>, prefixed: Seq<u32>, other: Seq<u32>)
-    requires
-        query.len() <= prefixed.len(),
-        forall|k: int| 0 <= k < query.len() ==> prefixed[k] == query[k],
-    ensures
-        is_subsequence(query, prefixed),
-        score(query, prefixed) >= score(query, other),
-{
-    let at = straight(query.len());
-    assert(is_matching(query, prefixed, at));
-    lemma_score_is_best_tail(query, prefixed);
-    lemma_straight_total(query.len(), 0);
-    if is_subsequence(query, other) {
-        lemma_score_is_best_tail(query, other);
-        let best = choose|at: Seq<int>| #[trigger]
-            is_matching(query, other, at) && matching_total(at) == score(query, other);
-        lemma_total_at_most(best, 0);
-    }
+    reveal_strlit("ann");
+    reveal_strlit("zed");
+    reveal_strlit("a very long name");
+    reveal_strlit("a long name");
+    assert(spec_spelled("ann") =~= seq![97u32, 110, 110]);
+    assert(spec_spelled("zed") =~= seq![122u32, 101, 100]);
+    assert(spec_spelled("a very long name") =~= seq![
+        97u32,
+        32,
+        118,
+        101,
+        114,
+        121,
+        32,
+        108,
+        111,
+        110,
+        103,
+        32,
+        110,
+        97,
+        109,
+        101,
+    ]);
+    assert(spec_spelled("a long name") =~= seq![
+        97u32,
+        32,
+        108,
+        111,
+        110,
+        103,
+        32,
+        110,
+        97,
+        109,
+        101,
+    ]);
+    assert({
+        let zed = seq![122u32, 101, 100];
+        let a_very_long_name = seq![
+            97u32,
+            32,
+            118,
+            101,
+            114,
+            121,
+            32,
+            108,
+            111,
+            110,
+            103,
+            32,
+            110,
+            97,
+            109,
+            101,
+        ];
+        let a_long_name = seq![97u32, 32, 108, 111, 110, 103, 32, 110, 97, 109, 101];
+        ranking_by(
+            seq![97u32, 110, 110],
+            seq![
+                (zed, a_very_long_name),
+                (a_very_long_name, zed),
+                (zed, a_long_name),
+                (a_long_name, zed),
+                (zed, Seq::empty()),
+            ],
+            seq![3usize, 1, 2, 0],
+        )
+    }) by (compute_only);
+    lemma_ranking_by(
+        spec_spelled("ann"),
+        seq![
+            (spec_spelled("zed"), spec_spelled("a very long name")),
+            (spec_spelled("a very long name"), spec_spelled("zed")),
+            (spec_spelled("zed"), spec_spelled("a long name")),
+            (spec_spelled("a long name"), spec_spelled("zed")),
+            (spec_spelled("zed"), Seq::empty()),
+        ],
+        order,
+        seq![3usize, 1, 2, 0],
+    );
 }
 
 /// Two lists in the same strict order that have the same members are the
@@ -1615,47 +2384,6 @@ pub proof fn lemma_kt3_order_depends_only_on_keystrokes(
     assert forall|j: int| 0 <= j < a.len() implies (#[trigger] a[j]).next == b[j].next by {
         assert(a_keys[j] == b_keys[j]);
     }
-}
-
-/// KT-10. Order: the ranking depends only on the query and the entries. Two
-/// lists in rank order that rank the same entries are the same list.
-pub proof fn lemma_kt10_order_depends_only_on_inputs(
-    query: Seq<u32>,
-    entries: Seq<Vec<u32>>,
-    a: Seq<usize>,
-    b: Seq<usize>,
-)
-    requires
-        in_rank_order(query, entries, a),
-        in_rank_order(query, entries, b),
-        forall|index: int|
-            #![trigger is_ranked(a, index)]
-            #![trigger is_ranked(b, index)]
-            is_ranked(a, index) <==> is_ranked(b, index),
-    ensures
-        a == b,
-{
-    let before = |x: usize, y: usize| ranks_before(query, entries, x as int, y as int);
-    assert forall|x: usize|
-        #![trigger a.contains(x)]
-        #![trigger b.contains(x)]
-        a.contains(x) <==> b.contains(x) by {
-        if a.contains(x) {
-            assert(is_ranked(a, x as int));
-        }
-        if b.contains(x) {
-            assert(is_ranked(b, x as int));
-        }
-    }
-    assert forall|i: int, j: int| 0 <= i < j < a.len() implies before(
-        #[trigger] a[i],
-        #[trigger] a[j],
-    ) by {}
-    assert forall|i: int, j: int| 0 <= i < j < b.len() implies before(
-        #[trigger] b[i],
-        #[trigger] b[j],
-    ) by {}
-    lemma_strictly_ordered_lists_agree(a, b, before);
 }
 
 } // verus!

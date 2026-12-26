@@ -39,6 +39,7 @@ functions they call may differ from those in the code.
 - [Images](#images)
 - [Selecting text](#selecting-text)
 - [The composer](#the-composer)
+- [Emoji faces](#emoji-faces)
 - [Appearance and themes](#appearance-and-themes)
 - [Accessibility](#accessibility)
 - [gpui-component pieces](#gpui-component-pieces)
@@ -142,7 +143,9 @@ vendored bridge's dependencies are the `gpui` alias, `gpui_util`,
 // Illustrative; GPUI calls adapted from gpui-pre/examples/hello_world.rs.
 // Unchecked against a compiler.
 fn run(tokio: tokio::runtime::Handle) {
-    gpui_platform::application().run(move |cx: &mut gpui::App| {
+    // `kyubi_ui::platform` puts the emoji faces under GPUI's text (D640).
+    let platform = kyubi_ui::platform::with_emoji_faces(gpui_platform::current_platform(false));
+    gpui::Application::with_platform(platform).run(move |cx: &mut gpui::App| {
         gpui_component::init(cx);                 // before any window, and before kyubi's keymap
         gpui_tokio::init_from_handle(cx, tokio);  // kyubi owns the runtime
         kyubi_ui::keymap::load_all(cx);           // snapshot component bindings, then layer kyubi's
@@ -389,15 +392,16 @@ keyboard ([Q344](../open-questions.md#for-the-user)):
   `simulate_keystrokes` parses what it is given, so a test proves that a
   binding is there for both forms, not what a platform reports.
 
-So `kyubi`'s shifted digit chords are bound as written and, on Linux and
-macOS, again with the US layout's shifted character (`keymap.rs`,
-`digit_rows`). Linux and macOS on other layouts report other characters,
-which neither form matches. Since D119 (2026-12-20) Windows has the
-written form alone: the layout mapping already makes it match, and a
-typed form such as `ctrl-@` would map to the key that types `@`, which
-is `AltGr` (`ctrl-alt`) on German and other layouts. The keymap is built
-for the system `cx.platform_info().os` names (`keymap::defaults_for`),
-so a test can walk each system's table.
+So `kyubi`'s shifted digit chords are bound as written and, on Linux,
+again with the US layout's shifted character (`keymap.rs`, `list_rows`).
+Linux on other layouts reports other characters, which neither form
+matches. Since D119 (2026-12-20) Windows has the written form alone: the
+layout mapping already makes it match, and a typed form such as `ctrl-@`
+would map to the key that types `@`, which is `AltGr` (`ctrl-alt`) on
+German and other layouts. Since D860 (2026-12-23) the only such chords
+are `alt-shift-1` … `alt-shift-9`, which open rooms; macOS has none. The
+keymap is built for the system `cx.platform_info().os` names
+(`keymap::defaults_for`), so a test can walk each system's table.
 
 ### Which-key
 
@@ -724,6 +728,34 @@ its bindings in the
   `<account>`", and its header names the sending account with its marker
   ([Accessibility](../ui-and-keyboard.md#accessibility) role table).
 
+## Emoji faces
+
+Emoji are drawn in the face `appearance.emoji` names
+([D133, D640, D641](../architecture.md#decision-records)), in two ways:
+
+- **Text of kyubi's own elements** goes through `crate::emoji::text` or
+  `styled`, never to a `div` as a plain string.
+- **Input fields** can't be told a face for part of their text
+  (gpui-base 1.0.0 and 1.1.0). `kyubi_ui::platform::with_emoji_faces`
+  wraps the platform `main` hands to GPUI, and its text system
+  (`emoji/faces.rs`) cuts each line into emoji runs as it lays it out,
+  if the line's font asks for it.
+
+A font asks through `.emoji_faces()`, which goes right after
+`.font_family(SANS)` and is inherited. A new window, and anything drawn
+outside the workspace's root such as what is dragged, needs it too. Text
+that is measured by hand takes `emoji::faces::with_emoji(font)`. The
+mark travels as a font fallback, so a `.font(..)` further down that sets
+its own fallbacks drops it, while `.font_family(..)` keeps it.
+
+The same wrapper draws the bundled faces' glyphs at four times their
+size and averages them. After a bump of GPUI, `clippy` names each new
+method of `Platform` and `PlatformTextSystem` that the wrappers must
+pass on (`missing_trait_methods`), on each OS.
+
+GPUI keeps a laid-out line by its text and font, so a test that reads
+what the platform was asked for needs a text that no other field shows.
+
 ## Appearance and themes
 
 The mode is decided by `kyubi-core::appearance` over two enums: the
@@ -747,10 +779,12 @@ own would not last, and a test that needs the zoom drawn puts the
 workspace under a `Root`. A `list` keeps each row's height, so a new
 zoom needs `ListState::remeasure`. A paint closure turns a size into
 pixels with `to_pixels(window.rem_size())`. A new button takes its
-tooltip from `Workspace::key_tip`, which adds its key. The bundled faces
-are `crate::assets::{SANS, MONO}`, added to the text system before the
-first window. A row's parts that depend on its width, such as its
-buttons, ask a `container_query`.
+tooltip and its key's badge from `Workspace::badge_tip`, passed to
+`key_tipped`; a button that each row has takes `Workspace::key_tip`, the
+tooltip with its key alone. The bundled faces are
+`crate::assets::{SANS, MONO}`, added to the text system before the first
+window. A row's parts that depend on its width, such as its buttons, ask
+a `container_query`.
 
 Kyubi's theme tokens are mapped onto gpui-component's `Theme` at load
 ([Theme files and tokens](../ui-and-keyboard.md#theme-files-and-tokens)).
@@ -790,7 +824,8 @@ summarises them for tests. In code:
   outside the overdraw are not in the tree. How NVDA, Orca and VoiceOver
   cope is [Q11](../open-questions.md#settled-by-a-test-or-prototype).
 - **No `.cached(..)` views** for anything a test or assistive technology
-  must see, while zed issue #66690 drops their nodes.
+  must see, while zed issue #66690 drops their nodes (upstream wait
+  `gpui-cached-views`).
 - **Inputs carry their own semantics.** gpui-base's `Input` and
   `Textarea` take role, label, placeholder and `accessibility_id` from
   `InputBaseState::set_accessibility(InputAccessibility)`, which also

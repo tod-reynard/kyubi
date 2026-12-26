@@ -87,10 +87,23 @@ impl Listing {
     /// The places of the parts a strip leaves out: those the keep list drops
     /// and those after the end.
     pub(crate) fn dropped(&self) -> Vec<usize> {
-        let kept = self.kept();
+        // Both run in the file's order, so one pass is enough: a file can
+        // have millions of parts (B581).
+        let mut kept = self.kept().into_iter().peekable();
         (0..self.parts.len())
-            .filter(|i| !kept.contains(i))
+            .filter(|place| kept.next_if_eq(place).is_none())
             .collect()
+    }
+
+    /// The place of the last part, where that is the bytes after the part
+    /// that ends the file.
+    pub(crate) fn after_end(&self) -> Option<usize> {
+        let last = self.parts.len().checked_sub(1)?;
+        self.parts
+            .iter()
+            .take(last)
+            .any(|part| part.verdict == Verdict::End)
+            .then_some(last)
     }
 
     /// Whether the parts inside a WebP animation frame include one the
@@ -148,11 +161,12 @@ pub(crate) fn exif_payload(
             Png::from_bytes(Bytes::from(one)).ok()?.exif()
         }
         ImageFormat::Webp => {
-            let webp = &listing.webp.as_ref()?.file;
-            let mut one = webp.clone();
-            let chunk = webp.chunks().get(place)?.clone();
-            *one.chunks_mut() = vec![chunk];
-            one.exif()
+            let chunk = listing.webp.as_ref()?.file.chunks().get(place)?.clone();
+            let one = RiffContent::List {
+                kind: Some(*b"WEBP"),
+                subchunks: vec![chunk],
+            };
+            WebP::new(RiffChunk::new(*b"RIFF", one)).ok()?.exif()
         }
         ImageFormat::Gif => None,
     }
@@ -201,7 +215,10 @@ fn strip_webp(webp: &WebPListing, listing: &Listing, block: Option<Vec<u8>>) -> 
     let mut chunks = Vec::with_capacity(kept.len() + 1);
     for place in kept {
         let mut chunk = webp.file.chunks().get(place)?.clone();
-        if let Some((_, frame)) = webp.frames.iter().find(|(at, _)| *at == place) {
+        // The frames are in the file's order.
+        if let Ok(at) = webp.frames.binary_search_by_key(&place, |(at, _)| *at)
+            && let Some((_, frame)) = webp.frames.get(at)
+        {
             let verdicts: Vec<Verdict> = frame.chunks.iter().map(|c| c.0).collect();
             let mut data = frame.header.to_vec();
             for inner in kept_places(&verdicts) {
@@ -410,6 +427,27 @@ fn frame_chunk_spans(data: &[u8]) -> Option<Vec<(Verdict, Range<usize>)>> {
     Some(chunks)
 }
 
+/// Whether a WebP file holds all of the colour profile and the EXIF block it
+/// says it has. `image-webp` 0.2.4 takes as much memory as such a chunk
+/// claims, up to 4 GiB, before it reads the first byte (B688), and cannot be
+/// given a limit through `image` 0.25.10. It looks for chunks at the places
+/// this walk visits.
+pub(crate) fn webp_details_fit(b: &[u8]) -> bool {
+    let mut at = 12_u64;
+    while let Some(head) = usize::try_from(at)
+        .ok()
+        .and_then(|at| b.get(at..)?.get(..8))
+    {
+        let size = u64::from(u32::from_le_bytes([head[4], head[5], head[6], head[7]]));
+        let end = at + 8 + size;
+        if matches!(&head[..4], b"ICCP" | b"EXIF") && end > b.len() as u64 {
+            return false;
+        }
+        at = end + size % 2;
+    }
+    true
+}
+
 fn gif(b: &[u8]) -> Option<Listing> {
     // The header ("GIF87a" or "GIF89a") and the logical screen descriptor,
     // whose packed byte says whether a global colour table follows.
@@ -520,7 +558,7 @@ fn sub_blocks(b: &[u8], mut at: usize) -> Option<usize> {
 mod model_check {
     use std::mem::ManuallyDrop;
 
-    use super::{Listing, frame_chunk_spans, gif, jpeg};
+    use super::{Listing, frame_chunk_spans, gif, jpeg, webp_details_fit};
 
     /// Checks that `listing` lists `bytes` in order: the head first, then
     /// parts that are not empty and do not overlap, the last ending the
@@ -639,5 +677,45 @@ mod model_check {
     #[kani::unwind(6)]
     fn a_frame_of_40_bytes_reads_as_whole_chunks() {
         frame_of::<40>();
+    }
+
+    /// Every file of `N` bytes: the walk never panics or loops for ever, and
+    /// a profile or an EXIF block that is the first or the second chunk and
+    /// claims more than the file holds is found.
+    fn details_of<const N: usize>() {
+        let file: [u8; N] = kani::any();
+        let fits = webp_details_fit(&file);
+        let claims = |at: usize| {
+            let size = u32::from_le_bytes([file[at + 4], file[at + 5], file[at + 6], file[at + 7]]);
+            let named = file[at..at + 4] == *b"ICCP" || file[at..at + 4] == *b"EXIF";
+            (named, size as usize)
+        };
+        let (named, size) = claims(12);
+        if named && size > N - 20 {
+            assert!(!fits);
+        }
+        if N >= 28 && size == 0 {
+            let (named, size) = claims(20);
+            if named && size > N - 28 {
+                assert!(!fits);
+            }
+        }
+        if N < 28 && !(named && size > N - 20) {
+            assert!(fits);
+        }
+    }
+
+    /// One chunk with no data.
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn a_webp_of_20_bytes_holds_what_it_claims() {
+        details_of::<20>();
+    }
+
+    /// Two chunks and a few bytes.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn a_webp_of_32_bytes_holds_what_it_claims() {
+        details_of::<32>();
     }
 }

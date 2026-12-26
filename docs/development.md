@@ -33,25 +33,30 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | [.claude/agents/verus-prover.md](../.claude/agents/verus-prover.md) | The subagent for Verus proof work against a frozen spec (Opus 5.5 at `high`) |
 | [.claude/agents/shell-reviewer.md](../.claude/agents/shell-reviewer.md) | The subagent that reviews a change to unverified code touching networking, Tor, keys, account separation or what leaves the machine, once, before it lands (Opus 5.6 at `high`, D90, D195) |
 | [.agents/skills/](../.agents/skills/) | Canonical skills for agents working here; `.claude/skills/` is a byte-for-byte mirror |
-| `Cargo.toml`, [crates/](../crates/) | The root workspace: every crate of the crate map except the two in `tor/`, and the vendored `gpui_tokio` |
+| `Cargo.toml`, [crates/](../crates/) | The root workspace: every crate of the crate map except the two in `tor/`, and the vendored `gpui_tokio` and `libsqlite3-sys` |
 | [tor/](../tor/) | The second workspace (D5): `kyubi-tor` and `kyubi-socks` |
 | `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `tor/clippy.toml`, `deny.toml`, `.cargo/config.toml` | The pinned toolchain (D1), formatter, lint, supply-chain and Cargo settings ([implementation/rust.md](implementation/rust.md)) |
 | `lint-canary/` | A crate outside both workspaces that clippy must reject (Q54) |
 | `fuzz/` | The fuzz targets, a third workspace on the nightly toolchain (`just fuzz`) |
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
 | `scripts/make-small-mark.py` | Draws the nine-stroke mark (D129): `docs/design/brand/kyubi-icon-mono.svg`, its bundled copy `crates/kyubi-ui/assets/icons/kamon.svg`, and the small application icon `kyubi-icon-small.svg`; run it with `python3` when its parameters change, then render `kyubi-icon-small.png` (1024 px) and make the `.ico` again |
-| `scripts/make-windows-icon.py` | Makes `crates/kyubi/resources/kyubi.ico`, the icon the `kyubi` binary's build script embeds, from the small icon at 48 px and below and the detailed icon above (D129); run it with `uv run --no-project --with pillow python scripts/make-windows-icon.py` when either changes |
+| `scripts/make-icons.py` | Makes `crates/kyubi/resources/kyubi.ico`, the icon the `kyubi` binary's build script embeds, and the Linux menu's `packaging/linux/icons/`, from the small icon at 48 px and below and the detailed icon above (D129); run it with `uv run --no-project --with pillow python scripts/make-icons.py` when either changes |
 | `scripts/check-target.sh`, `scripts/check-seed.py` | Name the worktree's own target directory for `just check`, and seed a new one from the main checkout's registry-crate units; `scripts/check-target-test.sh` tests both (`just check-target-test`) |
 | `scripts/check-plan.py` | Chooses the cargo stages of `just check` and the files of `just lint`'s format check from the changes since the merge base with `origin/master` (D83); `scripts/check-plan-test.py` tests it (`just check-plan-test`) |
 | `scripts/ctl-fetch.sh` | Installs CI's automation build of a pushed commit for a live session (`just ctl-fetch`; tested end to end with a launch on Windows, 2026-12-14) |
 | `scripts/land.py`, `scripts/app-install.py` | Land a feature through CI and install the landed app (D93; `just land`, `just app-install`); `scripts/land-test.py` tests both (`just land-test`) |
+| `scripts/release_build.py`, `scripts/build_paths.py` | The one way to make a release binary, and the check that it holds no path of the machine that built it (D801); `build_paths.py --self-test` tests the check |
+| `scripts/package.py`, `scripts/third_party.py`, `packaging/` | Make the Windows installer and the Linux AppImage from the built programs, with the licences of others, and try them on clean machines (D800; `packaging/windows/try.ps1`, `packaging/linux/try.py`) |
 | `scripts/attention.py` | Lists what no landing waits for: failed nightlies, issues workflows filed, security alerts (`just attention`) |
+| `docs/upstream.toml`, `scripts/upstream.py` | What kyubi waits for in other projects, and the check of it (D760; `just upstream`); `scripts/upstream-test.py` tests it (`just upstream-test`) |
 | `scripts/origin_repo.py` | Names this clone's own repository to `gh`, in a fork too (`just gh`) |
 | `REUSE.toml`, [LICENSES/](../LICENSES/) | REUSE licence metadata and texts |
 | `.github/workflows/ci.yml` | The full CI for Windows and Linux (macOS nightly, in `ci-macos.yml`); its `gate` job decides whether a commit may reach `origin/master` (D93) |
+| `.github/workflows/packages.yml` | Makes the installer and the AppImage from the programs `app.yml` built and tries them on new machines (D800) |
 | `.github/workflows/check.yml`, `check-verus.yml` | Feedback on a push to a working branch; gates nothing |
 | `.github/workflows/on-ci.yml` | Runs any command on a CI machine on request |
 | `.github/workflows/app.yml` | Builds the app `just app-install` installs, after each landing |
+| `.github/workflows/upstream.yml` | Checks each Monday what kyubi waits for in other projects, and keeps one issue on what has come |
 | `.github/workflows/landing-lock.yml` | Deletes `ci/landing` and the requests `land/*` once their landing is over (D142, D220) |
 | `justfile` | The build, check and harness recipes below |
 | [LICENSE](../LICENSE) | GPL-3.0; kyubi is GPL-3.0-or-later (D21) |
@@ -70,10 +75,10 @@ checks (D25), are in
 - `just md-check` runs `rumdl check .` and enforces the 22,000-byte cap
   on [AGENTS.md](../AGENTS.md).
 - `just lint` (D83) runs what builds nothing: `md-check`,
-  `skills-check`, `reuse`, `fmt-check-changed` (the format check
-  narrowed to the Rust files changed since the merge base with
-  `origin/master`: `cargo fmt --check` on each changed crate formatted
-  as Rust, verusfmt on each changed file of `kyubi-core` and
+  `skills-check`, `reuse`, `upstream-lint`, `fmt-check-changed` (the
+  format check narrowed to the Rust files changed since the merge base
+  with `origin/master`: `cargo fmt --check` on each changed crate
+  formatted as Rust, verusfmt on each changed file of `kyubi-core` and
   `kyubi-socks`; the whole `fmt-check` when a formatter setting, the
   toolchain, a workspace manifest or the justfile changed) and
   `api-check` (`scripts/verus-api-check.py`, D75). Use it while
@@ -168,6 +173,12 @@ checks (D25), are in
 - `just attention` lists what the nightly and after-landing runs and
   GitHub's scanners have found on master
   ([testing-and-automation.md](testing-and-automation.md#what-the-runs-after-a-landing-find)).
+- `just upstream` checks what kyubi waits for in other projects
+  ([docs/upstream.toml](upstream.toml), D760) and says what has come and
+  what to do then; `just upstream <name>` checks one entry.
+  `just upstream-lint`, part of `just lint`, finds a wait that is not on
+  the list
+  ([testing-and-automation.md](testing-and-automation.md#what-kyubi-waits-for-in-other-projects)).
 - `just gh <args>` is `gh` on this clone's `origin`. Use it for every
   `gh` call, so that a fork's clone uses the fork.
 - `just ctl-fetch [<commit>]` downloads CI's automation build of a

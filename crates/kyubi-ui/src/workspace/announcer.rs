@@ -5,10 +5,8 @@
 //! ([ui-and-keyboard.md, Accessibility](../../../../docs/ui-and-keyboard.md#accessibility);
 //! [verification.md §34](../../../../docs/verification.md#34-announcements)).
 //!
-//! What it writes is two [`LiveRegion`]s (D25): `kyubi.announcer`, polite,
-//! for messages, and `kyubi.announcer.failures`, assertive. Each keeps its
-//! own text, since a message that comes in the same frame as a failure
-//! would otherwise take its place before a screen reader heard of it.
+//! What it writes is a [`LiveRegion`] with the `accessibility_id`
+//! `kyubi.announcer` (D25).
 //!
 //! What it says, when, and how politely is the core's decision:
 //! `kyubi_core::announce::Announcer::step` takes the focused panel's
@@ -27,7 +25,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use eyeball_im::{Vector, VectorDiff};
-use gpui::{Context, SharedString, Task};
+use gpui::{Context, IntoElement, SharedString, Task};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::announce::{
     Announcement, Announcer, CarriedRow, Focus, Heard, HeldRow, KeyMove, Politeness, RowDivider,
@@ -43,22 +41,10 @@ use crate::accounts::list_diff;
 use crate::live_region::LiveRegion;
 
 /// The announcer's `accessibility_id`.
-const ANNOUNCER_ID: &str = "kyubi.announcer";
+pub(super) const ANNOUNCER_ID: &str = "kyubi.announcer";
 
-/// The `accessibility_id` of the region that says failures.
-const FAILURES_ID: &str = "kyubi.announcer.failures";
-
-/// The regions' labels while they have said nothing.
+/// The live region's label while it has said nothing.
 const EMPTY_LABEL: &str = "Announcements";
-const NO_FAILURE_LABEL: &str = "Failures";
-
-/// What a live region says.
-#[derive(Default)]
-struct Said {
-    text: SharedString,
-    /// Turned over by each announcement: see [`LiveRegion::again`].
-    again: bool,
-}
 
 /// The announcer's state in the workspace.
 pub(super) struct AnnouncerUi {
@@ -68,11 +54,11 @@ pub(super) struct AnnouncerUi {
     started: Instant,
     /// The focus the core last saw.
     focus: Option<Focus>,
-    /// What the polite region says now, and the assertive one.
-    polite: Said,
-    failure: Said,
-    /// The last of the two, for the snapshot.
-    last: SharedString,
+    /// What the region says now.
+    text: SharedString,
+    assertive: bool,
+    /// Turned over by each announcement: see [`LiveRegion::again`].
+    again: bool,
     /// Each account's watch over its Tor connection (AN-11), by its place
     /// in the workspace. An account without one was never connected.
     tor: HashMap<usize, TorWatch>,
@@ -89,9 +75,9 @@ impl Default for AnnouncerUi {
             announcer: Some(Announcer::start()),
             started: Instant::now(),
             focus: None,
-            polite: Said::default(),
-            failure: Said::default(),
-            last: SharedString::default(),
+            text: SharedString::default(),
+            assertive: false,
+            again: false,
             tor: HashMap::new(),
             names: HashMap::new(),
             wake: None,
@@ -118,15 +104,9 @@ impl AnnouncerUi {
         }
     }
 
-    /// The text said last, for the snapshot.
+    /// The text the region says now, for the snapshot.
     pub(super) fn said(&self) -> Option<String> {
-        (!self.last.is_empty()).then(|| self.last.to_string())
-    }
-
-    /// What the polite region holds, and the assertive one.
-    #[cfg(test)]
-    pub(super) fn regions(&self) -> [&str; 2] {
-        [&self.polite.text, &self.failure.text]
+        (!self.text.is_empty()).then(|| self.text.to_string())
     }
 }
 
@@ -316,14 +296,9 @@ impl Workspace {
         self.announcer.focus = focus;
         if let Some(say) = stepped.say {
             let account = focus.map_or(0, |f| f.account);
-            let text: SharedString = self.announcer.text_of(account, &say).into();
-            self.announcer.last = text.clone();
-            let region = match politeness(say) {
-                Politeness::Assertive => &mut self.announcer.failure,
-                Politeness::Polite => &mut self.announcer.polite,
-            };
-            region.text = text;
-            region.again = !region.again;
+            self.announcer.text = self.announcer.text_of(account, &say).into();
+            self.announcer.assertive = politeness(say) == Politeness::Assertive;
+            self.announcer.again = !self.announcer.again;
             cx.notify();
         }
         self.announcer.wake = stepped.wake_in_ms.map(|ms| {
@@ -432,17 +407,11 @@ impl Workspace {
         }
     }
 
-    /// The live regions, always in the tree so a screen reader knows them.
-    pub(super) fn render_announcer(&self) -> [LiveRegion; 2] {
-        let AnnouncerUi {
-            polite, failure, ..
-        } = &self.announcer;
-        [
-            LiveRegion::new(ANNOUNCER_ID, EMPTY_LABEL, polite.text.clone()).again(polite.again),
-            LiveRegion::new(FAILURES_ID, NO_FAILURE_LABEL, failure.text.clone())
-                .assertive(true)
-                .again(failure.again),
-        ]
+    /// The live region, always in the tree so a screen reader knows it.
+    pub(super) fn render_announcer(&self) -> impl IntoElement {
+        LiveRegion::new(ANNOUNCER_ID, EMPTY_LABEL, self.announcer.text.clone())
+            .assertive(self.announcer.assertive)
+            .again(self.announcer.again)
     }
 }
 

@@ -95,7 +95,7 @@ use kyubi_matrix::account::members::{
 use kyubi_matrix::account::moderation::Rights;
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
-use super::acting::{ROLES, Target, Wanted};
+use super::acting::{ROLES, RoleWords, Target, Wanted, role_words};
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
 use super::navigator_view::{id_text, id_tip};
@@ -103,7 +103,7 @@ use super::questions::Answer;
 use super::room_sidebar::MEMBERS_WIDTH;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::{PanelKind, Workspace, move_in};
+use super::{CLEAR_FILTER, PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO, icon};
 use crate::palette::fold;
@@ -499,6 +499,10 @@ impl PanelState {
 /// What the status line says while a direct chat is being created.
 const CHAT_STARTING: &str = "Refused: a direct chat is being started from this panel";
 
+/// What the status line says of a chat that was started while the user went
+/// elsewhere.
+const CHAT_STARTED: &str = "The direct chat was started";
+
 /// A members panel's filter field.
 pub(super) struct Filter {
     pub(super) input: Entity<InputState>,
@@ -776,6 +780,21 @@ impl Workspace {
         }
     }
 
+    /// Has account `account`'s actor, which is another than before, follow
+    /// the members shown of it.
+    pub(super) fn members_again(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        let rooms: Vec<RoomKey> = self
+            .members
+            .lists
+            .keys()
+            .filter(|(of, _)| *of == account)
+            .map(|(_, room)| *room)
+            .collect();
+        for room in rooms {
+            self.ask_members(account, room, MembersCommand::Open { room }, cx);
+        }
+    }
+
     /// Asks the account's actor, and no other (D11), to read the room's
     /// members: to follow them (`Open`), or to read them again (`Refresh`).
     fn ask_members(
@@ -789,7 +808,7 @@ impl Workspace {
             return;
         };
         if model.handle.command(Command::Members(command)).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1220,6 +1239,34 @@ impl Workspace {
             .is_some_and(|(account, room)| !self.acted_on(panel, account, room).is_empty())
     }
 
+    /// The role of whom panel `panel` would act on, where that is one joined
+    /// member.
+    pub(super) fn chosen_role(&self, panel: u64) -> Option<RoleWords> {
+        let (account, room) = self.members_of_raw(panel)?;
+        match self.acted_on(panel, account, room).as_slice() {
+            [member] if member.membership == Membership::Joined => {
+                // Without the room's levels it is not known what the ordinary
+                // one is called.
+                let rights = self.members.lists.get(&(account, room))?.rights?;
+                Some(role_words(member.role, member.power, rights.users_default))
+            }
+            _ => None,
+        }
+    }
+
+    /// The role `user` has in `room` now, by the account's member list, if
+    /// that was read.
+    pub(super) fn role_now(
+        &self,
+        account: usize,
+        room: RoomKey,
+        user: UserKey,
+    ) -> Option<(MemberRole, Power)> {
+        let members = self.member_list(account, room);
+        let member = members.iter().find(|m| m.user == user)?;
+        Some((member.role, member.power))
+    }
+
     /// The acts panel `panel` offers for whom it would take, with what each
     /// is called: those the core allows for one of them at least.
     pub(super) fn member_acts(&self, panel: u64) -> Vec<(MemberAct, &'static str)> {
@@ -1425,24 +1472,28 @@ impl Workspace {
             .command(Command::Members(MembersCommand::OpenChat { member, done }))
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
-        let at = self.panel_at(panel);
+        let asked = self.asked_at(panel);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
                 match outcome {
+                    // The user went elsewhere while the answer was under way.
+                    Ok(Ok(_)) if !this.still_asking(asked) => {}
                     Ok(Ok(room)) => {
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);
                     }
                     // The question is of the panel's account.
-                    Ok(Err(ChatError::NoChat)) if !this.still_shows(at, cx) => {}
+                    Ok(Err(ChatError::NoChat)) if !this.still_shows(asked.at, cx) => {}
                     Ok(Err(ChatError::NoChat)) => this.ask_member_chat(panel.raw(), member, cx),
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
-                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
                 }
                 cx.notify();
             });
@@ -1516,7 +1567,7 @@ impl Workspace {
             .command(Command::Members(MembersCommand::StartChat { member, done }))
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1526,6 +1577,7 @@ impl Workspace {
         self.status = Some("Starting the direct chat".into());
         cx.notify();
         let at = self.panel_at(self.layout.focused_panel());
+        let asked = self.asked_at(self.layout.focused_panel());
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
@@ -1535,12 +1587,17 @@ impl Workspace {
                     state.starting = false;
                 }
                 match outcome {
+                    Ok(Ok(_)) if !this.still_asking(asked) => {
+                        this.status = Some(CHAT_STARTED.into());
+                    }
                     Ok(Ok(room)) => {
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);
                     }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
-                    Err(_gone) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_gone) => {
+                        this.status = Some("Refused: the account is not connected".into());
+                    }
                 }
                 cx.notify();
             });
@@ -2022,15 +2079,43 @@ impl Workspace {
                                 .overflow_hidden()
                                 .child(Input::new(&filter.input)),
                         )
-                        .children(
-                            self.frame_keys
-                                .member_filter(p)
-                                .map(|keys| self.key_cap(&keys)),
-                        ),
+                        .map(|d| {
+                            let clear = self.clear_button(
+                                p,
+                                format!("{id}.filter.clear"),
+                                CLEAR_FILTER,
+                                &filter.input,
+                                Box::new(actions::ClearFilter),
+                                cx,
+                            );
+                            match clear {
+                                Some(clear) => d.child(clear),
+                                None => d.children(
+                                    self.frame_keys
+                                        .member_filter(p)
+                                        .map(|keys| self.key_cap(&keys)),
+                                ),
+                            }
+                        }),
                 )
             })
             .children(self.render_member_lists(p, &id, account, room, membership))
             .children(status.map(|status| note("state", status)))
+            .when(count == 0 && filtered && !reading, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .px(scaled(12.))
+                        .flex()
+                        .child(self.text_button(
+                            p,
+                            format!("{id}.show_all"),
+                            CLEAR_FILTER,
+                            false,
+                            Box::new(actions::ClearFilter),
+                        )),
+                )
+            })
             .child(
                 div()
                     .id(SharedString::from(format!("members-{p}-list")))
@@ -2048,7 +2133,7 @@ impl Workspace {
             )
             // Under the list, so that no row moves from under the pointer as
             // the first mark brings it up.
-            .children(self.render_marked_bar(p, &id))
+            .children(self.render_marked_bar(p, &id, account, room))
             .children(self.render_member_chat(p))
             .into_any_element()
     }
@@ -2127,11 +2212,23 @@ impl Workspace {
 
     /// How many members are marked, and what can be done to them. Its labels
     /// leave out where, since a sidebar is narrow and the question says it.
-    fn render_marked_bar(&self, p: u64, id: &str) -> Option<AnyElement> {
-        let count = self.members.panels.get(&p)?.marked.len();
+    fn render_marked_bar(
+        &self,
+        p: u64,
+        id: &str,
+        account: usize,
+        room: RoomKey,
+    ) -> Option<AnyElement> {
+        let state = self.members.panels.get(&p)?;
+        let count = state.marked.len();
         if count == 0 {
             return None;
         }
+        // With everybody marked, `MarkAll` would take the marks off.
+        let every = self
+            .listed_members(p, account, room)
+            .iter()
+            .all(|m| state.marked.contains(&m.user.0));
         let t = &self.tokens;
         let text = format!("{count} marked");
         let acts = self.member_acts(p).into_iter().map(|(act, label)| {
@@ -2169,6 +2266,15 @@ impl Workspace {
                         .child(text),
                 )
                 .children(acts)
+                .children((!every).then(|| {
+                    self.text_button(
+                        p,
+                        format!("{id}.marked.all"),
+                        "Mark all",
+                        false,
+                        Box::new(actions::MarkAll),
+                    )
+                }))
                 .child(self.text_button(
                     p,
                     format!("{id}.marked.clear"),

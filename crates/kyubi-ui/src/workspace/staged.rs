@@ -21,6 +21,7 @@ use kyubi_matrix::account::actor::AccountHandle;
 use super::session_file::Windows;
 use super::status::StatusLine;
 use super::{Workspace, threads};
+use crate::emoji::faces::EmojiFaces as _;
 use crate::stage::Stage;
 
 /// Where a workspace stands.
@@ -116,23 +117,33 @@ impl Workspace {
         kyubi_core::capture::capture_exclusion(self.capture_read(cx))
     }
 
+    /// `key` was let go in the window.
+    pub(crate) fn key_released(&self, key: &gpui::Keystroke) {
+        self.held_keys.borrow_mut().released(key);
+    }
+
+    /// The modifiers held in the window changed.
+    pub(crate) fn key_modifiers_changed(&self) {
+        self.held_keys.borrow_mut().modifiers_changed();
+    }
+
     /// Gives the focus to the focused panel.
     pub(crate) fn give_focus(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.sync_focus(window, cx);
     }
 
     /// The workspace is the one the window shows from now on: it takes the
-    /// window's title, theme, module host and focus. Capture exclusion waits
+    /// window's theme, module host and focus. Capture exclusion waits
     /// for the stage, which knows what is still on screen.
     pub(crate) fn come_forward(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.shown = true;
         self.covered = false;
-        self.title = None;
         self.held_keys.borrow_mut().forget();
         threads::register_host(window, cx.entity().downgrade(), cx);
         self.apply_appearance(window, cx);
         self.sync_focus(window, cx);
         self.open_state_changed(cx);
+        self.window_activity(window, cx);
         cx.notify();
     }
 
@@ -144,14 +155,17 @@ impl Workspace {
         self.end_presence();
         self.hand_back_first_hidden(cx);
         self.palette = None;
+        let _ticks = self.end_list();
         self.menu = None;
         self.room_picker = None;
         self.emoji_picker = None;
         self.layout_list = None;
         self.layout_list_back = None;
         drop(self.save_now(cx));
+        self.quotes.step_back();
         self.shown = false;
         self.covered = false;
+        self.follow_focus(cx);
         cx.notify();
     }
 
@@ -163,6 +177,7 @@ impl Workspace {
         // Nothing of it is saved after this: its accounts stop, and what
         // they no longer answer must not read as gone from the layout.
         self.session.saving = super::session_plan::Saving::Off;
+        self.rests.leave();
         self.accounts
             .iter()
             .filter(|a| !a.removed)
@@ -220,10 +235,11 @@ impl Workspace {
         Some(parted)
     }
 
-    /// Whether an account of it is being added, read or removed, which
+    /// Whether an account of it is being added, read, reconnected or
+    /// removed, which
     /// disconnecting it would leave running or half done.
-    pub(crate) const fn changes_accounts(&self) -> bool {
-        self.pending_logins > 0 || self.removal.pending > 0
+    pub(crate) fn changes_accounts(&self) -> bool {
+        self.pending_logins > 0 || self.removal.pending > 0 || self.reroutes.any()
     }
 
     /// The theme's colours it draws with.
@@ -240,7 +256,6 @@ impl Workspace {
     ) -> AnyElement {
         self.frames = self.frames.wrapping_add(1);
         self.window_units = super::window_units(window);
-        self.update_title(window);
         self.hints.begin_frame(window, cx);
         self.read_frame_keys(window, cx);
         let t = self.tokens.clone();
@@ -254,6 +269,7 @@ impl Workspace {
             .bg(t.background)
             .text_color(t.text)
             .font_family(crate::assets::SANS)
+            .emoji_faces()
             .text_size(crate::theme::scaled(crate::theme::TEXT))
             .child(self.render_window_bar(window, cx))
             .into_any_element()

@@ -53,9 +53,7 @@ use std::time::Duration;
 use gpui::{AppContext as _, Context, Entity, Focusable as _, Role, Window};
 use gpui_base::input::{InputAccessibility, InputState};
 use kyubi_core::key_verification::{self, FlowAction, FlowStep};
-use kyubi_core::layout::{
-    AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
-};
+use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::{AccountEvent, Command};
 use kyubi_matrix::account::crypto::{
@@ -357,6 +355,22 @@ impl VerificationUi {
             .map(|a| PanelKind::Verification(*a))
     }
 
+    /// Whether account `account` is verifying a device or a person.
+    pub(super) fn under_way(&self, account: usize) -> bool {
+        self.accounts.get(&account).is_some_and(|state| {
+            state.flows.iter().any(|flow| {
+                flow.step.as_ref().is_some_and(|step| {
+                    !matches!(
+                        step,
+                        VerificationStep::SasDone { .. }
+                            | VerificationStep::Done
+                            | VerificationStep::Cancelled { .. }
+                    )
+                })
+            })
+        })
+    }
+
     /// Commands in flight.
     pub(super) fn pending(&self) -> usize {
         self.pending
@@ -606,7 +620,7 @@ impl Workspace {
     pub(super) fn panel_account(&self, panel: PanelId) -> Option<usize> {
         match self.panel_kind(panel) {
             PanelKind::Timeline(account, _)
-            | PanelKind::Settings(SettingsOf::Account(account) | SettingsOf::Room(account, _))
+            | PanelKind::Settings(SettingsOf::Room(account, _))
             | PanelKind::Thread(account, ..)
             | PanelKind::ThreadList(account, _)
             | PanelKind::Event(account, ..)
@@ -636,28 +650,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let from = self.layout.focused_panel();
-        let account = match open.account {
-            Some(n) => n.checked_sub(1).filter(|i| *i < self.accounts.len()),
-            None => self
-                .panel_account(from)
-                .or_else(|| self.manager_selection(from.raw()))
-                .or_else(|| match self.live_accounts().as_slice() {
-                    [only] => Some(*only),
-                    _ => None,
-                }),
-        };
-        let Some(account) = account else {
-            self.status = Some("Refused: select an account first, or open a panel of one".into());
-            cx.notify();
-            return;
-        };
-        if self.accounts.get(account).is_none_or(|m| m.removed) {
-            self.status = Some("Refused: that account was removed".into());
-            cx.notify();
-            return;
+        match self.account_meant(open.account) {
+            Ok(account) => self.open_verification_of(account, window, cx),
+            Err(why) => {
+                self.status = Some(why.into());
+                cx.notify();
+            }
         }
-        self.open_verification_of(account, window, cx);
     }
 
     /// Drops everything the panel holds for a removed account: its flows, a
@@ -669,19 +668,36 @@ impl Workspace {
         self.invites.forget_account(account);
     }
 
-    /// Opens account `account`'s verification panel from the focused
-    /// panel.
+    /// Account `account` has another actor than before: the verifications of
+    /// the last one ended with it, and so did what it was asked. A recovery
+    /// key that is shown stays, since nothing could show it again.
+    pub(super) fn verification_again(&mut self, account: usize) {
+        if let Some(state) = self.verification.accounts.get_mut(&account) {
+            *state = AccountCrypto {
+                device: state.device,
+                recovery: state.recovery,
+                backup: state.backup,
+                key: state.key.take(),
+                key_seen: state.key_seen,
+                entry: state.entry.take(),
+                ..AccountCrypto::default()
+            };
+        }
+    }
+
+    /// Opens account `account`'s verification panel where every click
+    /// leads (D205), and not in a split beside what was clicked. It stays a
+    /// preview, which the next click replaces, until something is done in it
+    /// or asked of it ([`Self::keep_verification`]).
     fn open_verification_of(
         &mut self,
         account: usize,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let from = self.layout.focused_panel();
-        let Some(facts) = self.verification_facts(account) else {
-            return;
-        };
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        if let Some(facts) = self.verification_facts(account) {
+            self.open_in_preview(facts, window, cx);
+        }
     }
 
     /// What account `account`'s verification panel is to the core, its
@@ -743,6 +759,7 @@ impl Workspace {
     /// notice alone says it (Q251).
     fn open_verification_behind(&mut self, account: usize, cx: &mut Context<'_, Self>) {
         if self.verification_shown(account) {
+            self.keep_verification(account, cx);
             return;
         }
         let Some(facts) = self.verification_facts(account) else {
@@ -777,6 +794,29 @@ impl Workspace {
         match self.panel_kind(self.layout.focused_panel()) {
             PanelKind::Verification(account) => Some(account),
             _ => None,
+        }
+    }
+
+    /// The focused verification panel's account, for an action that does
+    /// something there: from then on the panel is an ordinary tab.
+    fn acting_verification(&mut self, cx: &mut Context<'_, Self>) -> Option<usize> {
+        let account = self.focused_verification()?;
+        self.keep_verification(account, cx);
+        Some(account)
+    }
+
+    /// Makes account `account`'s verification panel an ordinary tab if it is
+    /// a preview: the next click would replace a preview, and with it end
+    /// unseen what goes on there, or drop a recovery key that is shown once
+    /// (D811).
+    fn keep_verification(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        let panel = self
+            .layout
+            .panels()
+            .into_iter()
+            .find(|p| self.panel_kind(*p) == PanelKind::Verification(account));
+        if let Some(panel) = panel {
+            self.keep_preview(panel.raw(), cx);
         }
     }
 
@@ -817,7 +857,7 @@ impl Workspace {
     /// to the panel's account's actor, and no other (D11). The flow it acts
     /// on is then the selected one.
     pub(super) fn flow_action(&mut self, action: FlowAction, cx: &mut Context<'_, Self>) {
-        let Some(account) = self.focused_verification() else {
+        let Some(account) = self.acting_verification(cx) else {
             return;
         };
         let row = self
@@ -848,7 +888,7 @@ impl Workspace {
             FlowAction::Cancel => Command::CancelVerification { flow, done },
         };
         if model.handle.command(command).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -860,7 +900,7 @@ impl Workspace {
                 match outcome {
                     Ok(Ok(())) => {}
                     Ok(Err(e)) => this.command_failed(account, &format!("Refused: {e}")),
-                    Err(_) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_) => this.status = Some("Refused: the account is not connected".into()),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -915,18 +955,20 @@ impl Workspace {
             .command(Command::RequestMemberVerification { user, done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
         self.open_verification_of(account, window, cx);
+        // The request is sent, though its flow is not known yet.
+        self.keep_verification(account, cx);
         self.await_flow(account, false, answer, cx);
     }
 
     /// `verification::VerifyDevice`: asks the focused panel's account's own
     /// other devices to verify this one. The flow appears in the panel.
     pub(super) fn verify_device(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(account) = self.focused_verification() else {
+        let Some(account) = self.acting_verification(cx) else {
             self.status = Some("Refused: verify this device from the verification panel".into());
             cx.notify();
             return;
@@ -950,7 +992,7 @@ impl Workspace {
             .command(Command::RequestOwnVerification { done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -983,7 +1025,7 @@ impl Workspace {
                         this.notice = Some("Verification requested".into());
                     }
                     Ok(Err(e)) => this.command_failed(account, &format!("Request failed: {e}")),
-                    Err(_) => this.status = Some("Refused: the account has stopped".into()),
+                    Err(_) => this.status = Some("Refused: the account is not connected".into()),
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -1006,7 +1048,7 @@ impl Workspace {
     /// `verification::SetUpRecovery`: has the focused panel's account set
     /// up recovery, and keeps the key it answers with for its one display.
     pub(super) fn set_up_recovery(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(account) = self.focused_verification() else {
+        let Some(account) = self.acting_verification(cx) else {
             return;
         };
         let Some(model) = self.accounts.get(account) else {
@@ -1018,7 +1060,7 @@ impl Workspace {
             .command(Command::EnableRecovery { done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1047,7 +1089,7 @@ impl Workspace {
         let why = match outcome {
             Ok(Ok(key)) => return self.recovery_key_came(account, key),
             Ok(Err(e)) => format!("{failed}: {e}"),
-            Err(_) => "Refused: the account has stopped".to_owned(),
+            Err(_) => "Refused: the account is not connected".to_owned(),
         };
         self.verification.accounts.entry(account).or_default().task = Some("setup_failed");
         self.command_failed(account, &why);
@@ -1058,7 +1100,7 @@ impl Workspace {
     /// `privacy.clipboard.secret_clear_secs` ([`secret_clear_secs`]) if the
     /// clipboard still holds it. Refused where marking is not built.
     pub(super) fn copy_recovery_key(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(account) = self.focused_verification() else {
+        let Some(account) = self.acting_verification(cx) else {
             return;
         };
         if self.copy_withheld("Recovery key", cx) {
@@ -1135,6 +1177,7 @@ impl Workspace {
         let PanelKind::Verification(account) = self.panel_kind(panel) else {
             return;
         };
+        self.keep_verification(account, cx);
         let id = format!(
             "kyubi.panel.{VERIFICATION_VIEW}.{}.recovery_entry",
             panel.raw()
@@ -1206,7 +1249,7 @@ impl Workspace {
             .command(Command::Recover { key, done })
             .is_err()
         {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -1225,7 +1268,7 @@ impl Workspace {
                 } else {
                     let why = match outcome {
                         Ok(Err(e)) => e.to_string(),
-                        _ => "the account has stopped".to_owned(),
+                        _ => "the account is not connected".to_owned(),
                     };
                     this.command_failed(account, &format!("Recovery failed: {why}"));
                 }
@@ -1262,6 +1305,17 @@ impl Workspace {
             .copied()
             .filter(|account| self.verification_on_screen(*account))
             .collect();
+        // A key that came while no panel was open is shown by the next one,
+        // the one time it is; a verification or a reset that still runs may
+        // have begun before this panel opened.
+        for account in &drawn {
+            let state = self.verification.accounts.get(account);
+            if state.is_some_and(|s| {
+                s.key.is_some() || s.flows.iter().any(FlowRow::live) || s.reset.running()
+            }) {
+                self.keep_verification(*account, cx);
+            }
+        }
         for (account, state) in &mut self.verification.accounts {
             if drawn.contains(account) {
                 state.key_seen = state.key.is_some();

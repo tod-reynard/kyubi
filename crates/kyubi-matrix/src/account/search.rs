@@ -310,7 +310,7 @@ pub enum SearchEvent {
 
 /// The messages found so far, each by the number the UI has for it.
 #[derive(Default)]
-struct Numbers {
+pub(super) struct Numbers {
     next: u64,
     events: HashMap<u64, (RoomKey, OwnedEventId)>,
     numbers: HashMap<(RoomKey, OwnedEventId), u64>,
@@ -375,6 +375,13 @@ impl Searches {
             open: HashMap::new(),
             tasks: JoinSet::new(),
         }
+    }
+
+    /// Goes on with the numbers of the account's last actor (D541).
+    #[must_use]
+    pub(super) fn with_numbers(mut self, numbers: Arc<Mutex<Numbers>>) -> Self {
+        self.numbers = numbers;
+        self
     }
 
     /// Starts the search numbered `search`, in place of one open under the
@@ -1121,7 +1128,8 @@ impl Task {
                 }
             }
         }
-        tracing::info!(
+        log_events::ended!(
+            !failed, debug | warn,
             name: log_events::ACCOUNT_SEARCH_OLDER,
             pages = OLDER_PAGES - left,
             brought,
@@ -1272,7 +1280,7 @@ impl Task {
 
 /// Logs a finished run by its counts.
 fn log_run(scope: &'static str, run: &Run) {
-    tracing::info!(
+    tracing::debug!(
         name: log_events::ACCOUNT_SEARCH_RUN,
         scope,
         looked = run.looked,

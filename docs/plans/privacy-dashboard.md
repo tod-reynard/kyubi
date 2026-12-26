@@ -1,8 +1,39 @@
 # Plan: privacy dashboard
 
-Status: **proposed** (researched 2026-12-09). No code depends on this
-plan yet. Tracked in
+Status: the first phase is **decided** and built
+([D590 to D593](../architecture.md#decision-records), 2026-12-23;
+[ui-and-keyboard.md](../ui-and-keyboard.md#the-privacy-dashboard)), and
+so is the second ([D594 to D596](../architecture.md#decision-records),
+2026-12-25); the third is **proposed**. Researched 2026-12-09 and
+checked against `master` on 2026-12-23: see
+[What changed since](#what-changed-since-this-plan-was-written). Where
+the two disagree, the decision records win. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
+
+## What changed since this plan was written
+
+- **Profiles are the boundary** (D134). Accounts of one profile may be
+  linkable, so a shared homeserver, address or room is worth a note
+  there, and serious only across profiles. A window shows one profile's
+  accounts (D240), so the dashboard has no filter by profile, and says
+  of other profiles only that one of their accounts is concerned.
+- **"Require Tor"** stops an account that does not use Tor at once
+  (D322), so its being off is a setting like any other, not a check of
+  its own.
+- **Devices and the connection** are changed in the account manager
+  (D540 to D543), which has the list of devices, renaming, signing out
+  and a new Tor circuit. The dashboard leads there and has no copy.
+- **The start delays** are off by default (D134), and "Same startup
+  schedule" is therefore the rule within a profile and not a finding.
+- **Settings of single rooms** are sealed (D145), so "plaintext room IDs
+  in user-edited files" is gone but for old plain tables.
+- **Settings the plan names that do not exist**: `privacy.presence`,
+  `privacy.profile.publish_timezone`, `privacy.identity_server.url`,
+  `privacy.url_previews` and `privacy.logs.to_file`. The features they
+  would switch are not built. A published time zone is a finding
+  whatever its setting would say, since kyubi never publishes one.
+- **Pictures' own metadata** (D580) adds a row: how many of the user's
+  own pictures that kyubi looked at say where they were taken.
 
 ## Problem and goals
 
@@ -363,6 +394,10 @@ mitigations:
 
 ## Architecture and verified core boundary
 
+*As built, the first phase has the interface and the properties of
+[verification.md §126](../verification.md#126-the-privacy-audit); what
+follows is the draft of 2026-12-09, kept for the later phases.*
+
 Following [D15](../architecture.md#decision-records) and
 [D18](../architecture.md#decision-records):
 
@@ -450,13 +485,12 @@ Following [D15](../architecture.md#decision-records) and
 
 ## Phased delivery
 
-1. **Phase 1 — Local-only audit and quick fixes (zero third-party
-   egress):** `kyubi-core::privacy_audit` proofs (`PA-1`..`PA-6` core
-   subset), `ViewKind::PrivacyDashboard`, cached `/devices` display-name
-   scan reusing `device_name::check_typed` + clear / neutral rename,
-   `m.tz` detection + one-click `delete_profile_field`, `get_3pids`
-   listing, settings posture diff, same-homeserver & shared-room linkage
-   warnings, and `last_seen_ip` display (masked by default).
+1. **Phase 1 — What kyubi and the homeserver know (no third party):**
+   `kyubi-core::privacy_audit` (component 126), the view, the findings
+   of D590, *Check* for one account and in turns for all (D591), relaxed
+   settings with *Restore the default* (D592), dismissals (D593), the
+   time zone taken off the profile, `last_seen_ip` masked until asked
+   for, and the status bar's count.
 2. **Phase 2 — `accounts.start_mode` (`paused` / `on_demand`) and
    exclusive groups:** lifecycle integration in
    `kyubi-core::account_state` and actor manager, navigator paused pill,
@@ -477,8 +511,8 @@ Following [D15](../architecture.md#decision-records) and
 Not yet assigned `Q`-numbers in
 [open-questions.md](../open-questions.md):
 
-1. Should the status bar show a quiet badge count for `High` privacy
-   findings by default, or only when opened on demand?
+1. Answered by D590 (proposed): the status bar shows the number of open
+   `High` findings, and nothing at zero.
 2. Which third-party IP check endpoint(s), if any, should ship as
    built-in presets (Tor Check, Mullvad `am.i.mullvad.net`, IVPN
    `geo-lookup`, or user-entered URL only) once reviewed under D16?

@@ -127,7 +127,8 @@ pub(crate) fn shrunk(image: RgbaImage, width: u32, height: u32, filter: FilterTy
 /// mean weighed by alpha. The rows and columns past the last whole square
 /// are cut off, fewer than `times` of them. `times` is at least 1, and at
 /// most each side.
-fn averaged(image: &RgbaImage, times: u32) -> RgbaImage {
+#[must_use]
+pub fn averaged(image: &RgbaImage, times: u32) -> RgbaImage {
     let count = u64::from(times) * u64::from(times);
     RgbaImage::from_fn(image.width() / times, image.height() / times, |x, y| {
         let mut sums = [0_u64; 3];
@@ -233,7 +234,8 @@ mod tests {
 
     use super::{averaged, cover, inside, picture, preview};
     use crate::MediaError;
-    use crate::decode::{Bounds, ImageFormat, prepare_within};
+    use crate::decode::{Bounds, ImageFormat, dimensions, prepare_within};
+    use crate::parts::webp_details_fit;
 
     /// A PNG of `image`.
     fn png(image: &RgbaImage) -> Vec<u8> {
@@ -424,6 +426,48 @@ mod tests {
         let within = |alloc| prepare_within(ImageFormat::Png, &deep, Bounds { side: 8, alloc });
         within(512).expect("its pixels are within the bound");
         assert!(matches!(within(511), Err(MediaError::Decode)));
+    }
+
+    /// A WebP picture whose profile or EXIF block claims to be longer than
+    /// the file is refused before the decoder takes that much memory (B688).
+    /// The first file is the fuzzer's, whose EXIF block claims 3.8 GB.
+    #[test]
+    fn a_webp_file_cannot_claim_the_memory() {
+        let found = include_bytes!("../../../fuzz/seeds/attachment/exif-past-the-end.webp");
+        assert!(!webp_details_fit(found));
+        assert!(matches!(preview(found, 640), Err(MediaError::Decode)));
+        assert_eq!(dimensions(ImageFormat::Webp, found), None);
+
+        // A picture of one pixel with one more chunk, 4 bytes of it there.
+        let mut pixel = std::io::Cursor::new(Vec::new());
+        DynamicImage::new_rgb8(1, 1)
+            .write_to(&mut pixel, Codec::WebP)
+            .expect("a WebP encodes");
+        let with = |code: &[u8; 4], claimed: u32| {
+            let mut file = pixel.get_ref().clone();
+            let extended = [
+                b'V', b'P', b'8', b'X', 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            ];
+            file.splice(12..12, extended);
+            file.extend_from_slice(code);
+            file.extend_from_slice(&claimed.to_le_bytes());
+            file.extend_from_slice(&[0; 4]);
+            let size = u32::try_from(file.len() - 8).expect("it is small");
+            file[4..8].copy_from_slice(&size.to_le_bytes());
+            file
+        };
+        for code in [b"ICCP", b"EXIF"] {
+            assert!(webp_details_fit(&with(code, 4)));
+            for claimed in [5, 0x7fff_ffff, u32::MAX] {
+                let file = with(code, claimed);
+                assert!(!webp_details_fit(&file));
+                assert!(matches!(preview(&file, 640), Err(MediaError::Decode)));
+            }
+        }
+        // What the decoder does not read may claim what it likes.
+        let drawn = preview(&with(b"junk", u32::MAX), 640).expect("it is drawn");
+        assert_eq!(drawn.dimensions(), (1, 1));
+        preview(&with(b"EXIF", 4), 640).expect("its EXIF block is whole");
     }
 
     /// The mean of a square counts a pixel's colour by its alpha.

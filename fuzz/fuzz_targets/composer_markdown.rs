@@ -17,6 +17,10 @@
 
 use libfuzzer_sys::fuzz_target;
 
+#[expect(
+    dead_code,
+    reason = "a Markdown file's bounds are fuzzed with received messages"
+)]
 #[path = "../../crates/kyubi-matrix/src/html.rs"]
 mod html;
 #[path = "../../crates/kyubi-matrix/src/markdown.rs"]
@@ -75,7 +79,7 @@ fn check(draft: &str, message: &Outgoing) {
                 assert!(!html.contains(|c| stand_in(&c)), "a stand-in is left");
                 assert!(!message.body.contains(|c| stand_in(&c)), "in the body");
             }
-            if html.contains("<span data-mx-spoiler>") {
+            if message.hides() {
                 assert!(message.body.contains("[Spoiler]"), "a spoiler unsaid");
             } else {
                 assert_eq!(message.body, draft, "the body is the draft");

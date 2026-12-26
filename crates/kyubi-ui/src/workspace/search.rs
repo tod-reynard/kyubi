@@ -52,6 +52,7 @@ use kyubi_matrix::account::search::{
     Found, Has, Older, SearchCommand, SearchEvent, SearchResults, SearchScope, locate_reply,
 };
 
+use super::badges::Badged as _;
 use super::key_tip::Words;
 use super::staged::InPlace as _;
 use super::{PanelKind, ViewKind, Workspace, labels, move_in};
@@ -480,6 +481,27 @@ impl Workspace {
         self.search.panels.retain(|_, s| s.account != index);
     }
 
+    /// Starts account `index`'s searches over with its actor, which is
+    /// another than before. What was found stays until it answers.
+    pub(super) fn searches_again(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        for panel in self.layout.panels() {
+            let p = panel.raw();
+            let Some(state) = self.search.panels.get_mut(&p) else {
+                continue;
+            };
+            if state.account != index {
+                continue;
+            }
+            // The new actor knows nothing of the search before.
+            state.search = 0;
+            let typed = !state.input.read(cx).value().is_empty();
+            self.start_search(panel, cx);
+            if typed {
+                self.send_query(p, cx);
+            }
+        }
+    }
+
     /// Forgets the state of every search panel `keep` does not hold, and
     /// ends its search.
     pub(super) fn end_searches(&mut self, keep: impl Fn(u64) -> bool) {
@@ -508,7 +530,7 @@ impl Workspace {
             .get(account)
             .is_some_and(|m| m.handle.command(Command::Search(command)).is_ok());
         if !sent {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
         }
         cx.notify();
         sent
@@ -603,7 +625,7 @@ impl Workspace {
         let to = move_in(at, state.hits().len(), step);
         state.selected = to.and_then(|i| state.hits().get(i)).map(|f| f.hit);
         if let Some(i) = to {
-            state.list.scroll_to_reveal_item(i);
+            super::timeline_list::reveal_row(&state.list, i);
         }
         self.data_revision += 1;
         cx.notify();
@@ -617,7 +639,7 @@ impl Workspace {
         let at = state.hits().iter().position(|f| f.hit == result);
         if let Some(at) = at {
             state.selected = Some(result);
-            state.list.scroll_to_reveal_item(at);
+            super::timeline_list::reveal_row(&state.list, at);
             self.status = None;
         } else {
             self.status = Some("Refused: the search shows no such message".into());
@@ -784,7 +806,7 @@ impl Workspace {
                         this.status = Some("Refused: the message is no longer known".into());
                     }
                     Err(_gone) => {
-                        this.status = Some("Refused: the account has stopped".into());
+                        this.status = Some("Refused: the account is not connected".into());
                     }
                 }
                 cx.notify();
@@ -1046,7 +1068,15 @@ impl Workspace {
             .bg(t.background)
             .text_size(scaled(12.5))
             .child(icon(Icon::Search, 14.).text_color(t.text_muted))
-            .child(div().flex_1().min_w_0().child(Input::new(&state.input)));
+            .child(div().flex_1().min_w_0().child(Input::new(&state.input)))
+            .children(self.clear_button(
+                p,
+                format!("{id}.field.clear"),
+                "Clear the search",
+                &state.input,
+                Box::new(actions::ClearField),
+                cx,
+            ));
         let scope = room.is_some().then(|| {
             div()
                 .id(SharedString::from(format!("search-{p}-scope")))
@@ -1057,7 +1087,7 @@ impl Workspace {
                     format!("{id}.scope"),
                     crate::a11y::click_handler(Some(p), Box::new(actions::ToggleScope)),
                 )
-                .tooltip(self.key_tip(
+                .key_tipped(self.badge_tip(
                     Words::say(if everywhere {
                         "Search only this room"
                     } else {
@@ -1184,7 +1214,7 @@ impl Workspace {
                     id,
                     crate::a11y::click_handler(Some(p), Box::new(actions::LoadOlder)),
                 )
-                .tooltip(self.key_tip(
+                .key_tipped(self.badge_tip(
                     Words::OnButton(text.into()),
                     Some(p),
                     Box::new(actions::LoadOlder),

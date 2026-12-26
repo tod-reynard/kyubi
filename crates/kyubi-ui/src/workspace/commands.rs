@@ -91,7 +91,7 @@ impl Workspace {
                 .collect(),
             _ => Vec::new(),
         };
-        let row = self.selected_row();
+        let row = self.focused_message().map(|(_, row)| row);
         let browsing = self.browses_an_account();
         let (mutable, muted) = self.quiet_offer();
         Offer {
@@ -107,6 +107,18 @@ impl Workspace {
                 Listing::Actions => Places::default(),
             },
             accounts,
+            over_tor: (0..self.accounts.len())
+                .filter(|i| self.uses_tor(*i))
+                .map(|i| i + 1)
+                .collect(),
+            pausable: (0..self.accounts.len())
+                .filter(|i| self.can_pause(*i))
+                .map(|i| i + 1)
+                .collect(),
+            resting: (0..self.accounts.len())
+                .filter(|i| self.rests(*i))
+                .map(|i| i + 1)
+                .collect(),
             browsed: self.nav.account + 1,
             account_known: known.is_some(),
             spaces,
@@ -125,6 +137,7 @@ impl Workspace {
             room: self.room_in_view().is_some(),
             message: row.is_some(),
             mutable,
+            on_space: browsing && matches!(self.nav.tab, Tab::Space(_)),
             muted,
             muted_accounts: (0..self.accounts.len())
                 .filter(|account| self.account_mute_holds(*account))
@@ -197,7 +210,7 @@ impl Workspace {
     /// The actions that would be refused, or would do nothing, if they ran
     /// now, for want of what is named with each. The palette leaves them
     /// out; their keys still say why.
-    fn idle(&self, cx: &App) -> Vec<&'static str> {
+    pub(super) fn idle(&self, cx: &App) -> Vec<&'static str> {
         let group = self.layout.focus();
         let panel = self.layout.focused_panel();
         let region = self.layout.region_of(group).unwrap_or(Region::Centre);
@@ -215,8 +228,8 @@ impl Workspace {
             }
         };
 
-        let connected = self
-            .listed_profiles(cx)
+        let profiles = self.listed_profiles(cx);
+        let connected = profiles
             .iter()
             .filter(|row| matches!(row.state, ProfileState::Shown | ProfileState::Background))
             .count();
@@ -230,6 +243,10 @@ impl Workspace {
             ],
         );
         needs(connected > 1, &["profile::Next", "profile::Previous"]);
+        let waits = profiles
+            .iter()
+            .any(|row| matches!(row.state, ProfileState::Waiting(_)));
+        needs(waits, &["profile::ConnectNow"]);
         needs(
             self.stage().is_some() && self.account_to_move(None).is_some(),
             &["profile::MoveAccount"],
@@ -250,7 +267,17 @@ impl Workspace {
             !self.lost_here(cx).is_empty(),
             &["workspace::DiscardUnreadRoomSettings"],
         );
+        needs(
+            !self.lost_own(cx).is_empty(),
+            &["workspace::DiscardUnreadAccountSettings"],
+        );
         let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();
+        let passphrase = crate::at_rest::has_passphrase(cx);
+        needs(passphrase == Some(false), &["passphrase::Set"]);
+        needs(
+            passphrase == Some(true),
+            &["app::Lock", "passphrase::Change", "passphrase::UseKeyring"],
+        );
         needs(zooms(ZoomStep::In), &["app::ZoomIn"]);
         needs(zooms(ZoomStep::Out), &["app::ZoomOut"]);
         needs(zooms(ZoomStep::Reset), &["app::ResetZoom"]);
@@ -271,14 +298,41 @@ impl Workspace {
             line.is_some_and(|line| self.inbox_marks(line)),
             &["notifications::MarkRead"],
         );
+        needs(
+            line.is_some_and(|line| self.inbox_has_more(line)),
+            &["notifications::ShowMore"],
+        );
+        needs(
+            line.is_some_and(|line| self.inbox_has_older(line)),
+            &["notifications::LookFurther"],
+        );
         needs(self.inbox.can_mark(), &["notifications::MarkAllRead"]);
+        needs(
+            self.privacy_can_act(),
+            &["privacy::Fix", "privacy::Dismiss"],
+        );
+        needs(self.privacy_account().is_some(), &["privacy::Check"]);
         needs(
             self.manager_selection(panel.raw()).is_some(),
             &[
                 "account_manager::RenameDevice",
-                "account_manager::RemoveAccount",
                 "account_manager::ForgetAccount",
+                "account::Deactivate",
             ],
+        );
+        needs(
+            (0..self.accounts.len()).any(|i| self.reroutes.left_stopped(i)),
+            &["account::ConnectAsBefore"],
+        );
+        let devices = self.device_offers(panel.raw());
+        needs(devices.rename, &["account_devices::Rename"]);
+        needs(devices.sign_out, &["account_devices::SignOut"]);
+        needs(devices.others, &["account_devices::SignOutOthers"]);
+        needs(devices.by_page, &["account_devices::ManageOnPage"]);
+        needs(devices.addresses, &["account_devices::ToggleAddresses"]);
+        needs(
+            devices.page,
+            &["account_devices::OpenPage", "account_devices::CopyPage"],
         );
         let room = self.nav_selected();
         needs(
@@ -352,10 +406,15 @@ impl Workspace {
             &["person::SelectNextRoom", "person::SelectPreviousRoom"],
         );
         needs(self.mutual_selected(), &["person::OpenRoom"]);
+        needs(self.mutual_has_others(), &["person::NextAccount"]);
         let offered = self.membership_offers();
         needs(offered.accept, &["room::AcceptInvitation"]);
-        needs(offered.decline, &["room::DeclineInvitation"]);
+        needs(
+            offered.decline,
+            &["room::DeclineInvitation", "room::DeclineWithReason"],
+        );
         needs(offered.withdraw, &["room::WithdrawRequest"]);
+        needs(self.can_rejoin(), &["room::JoinAgain"]);
         needs(offered.leave, &["room::Leave"]);
         needs(matches!(self.nav.tab, Tab::Space(_)), &["room::LeaveSpace"]);
         needs(self.pins_offered(), &["timeline::ShowPinned"]);
@@ -382,6 +441,10 @@ impl Workspace {
                 .is_some_and(|row| matches!(row.thread, Some(RowThread::Reply { .. }))),
             &["timeline::SelectThreadRoot"],
         );
+        needs(
+            self.selected_row().is_some_and(|row| row.reply.is_some()),
+            &["timeline::GoToReplied"],
+        );
         let (edit, delete) = self.message_changes_offered();
         needs(self.focused_message().is_some(), &["timeline::CopyText"]);
         needs(
@@ -402,9 +465,15 @@ impl Workspace {
         );
 
         needs(self.image_waits(), &["timeline::ShowImage"]);
+        needs(self.replied_failed(), &["timeline::LoadReplied"]);
         let (file, opens) = self.media_offered();
         needs(file, &["media::Save"]);
         needs(opens, &["media::Open"]);
+        let (sent, warned, tells) = self.file_facts_offered();
+        needs(sent, &["media::ShowDetails"]);
+        needs(warned, &["media::HideWarning"]);
+        needs(tells, &["media::TellSender"]);
+        needs(self.has_exposed(), &["media::ShowExposed"]);
         needs(self.offers_forward(), &["timeline::Forward"]);
 
         needs(self.preview_to_keep(None).is_some(), &["panel::KeepOpen"]);

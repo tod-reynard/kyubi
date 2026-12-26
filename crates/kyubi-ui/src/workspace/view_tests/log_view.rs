@@ -487,7 +487,7 @@ fn a_redacted_copy_of_all_records_holds_the_tags(cx: &mut TestAppContext) {
 
 /// `log::FilterFocusedAccount` keeps the records of the account of the
 /// panel focused before the log, through the core's `acct:` term, and the
-/// keys of the `VimLike` preset reach the log's actions.
+/// keys of Vim's layer reach the log's actions.
 #[gpui::test]
 fn the_focused_panels_account_and_the_keys_filter_the_log(cx: &mut TestAppContext) {
     let (workspace, cx, _, ours) = logging(cx);
@@ -654,7 +654,8 @@ fn session_store(cx: &mut TestAppContext, name: &str, policy: Option<&str>) -> R
         },
         new_file_format: FileFormat::Jsonc,
     })
-    .expect("the settings load");
+    .expect("the settings load")
+    .with_memory_accounts();
     let reloads = Rc::new(Reloads {
         reloaded: RefCell::default(),
         fail: std::cell::Cell::new(false),
@@ -926,4 +927,73 @@ fn a_new_listing_keeps_the_selected_records(cx: &mut TestAppContext) {
 
     cx.dispatch_action(log::ToggleFollow);
     assert_eq!(now(cx), (vec![6], true));
+}
+
+/// The filter is emptied by the button in its field, and by the one where no
+/// record matches (D200).
+#[gpui::test]
+fn the_filter_is_emptied_by_mouse(cx: &mut TestAppContext) {
+    let (workspace, cx, _, _) = logging(cx);
+    super::super::mouse_alone_tests::empties(cx, "log", ".filter", true);
+    assert_eq!(model(&workspace, cx).1.kept, 5);
+}
+
+/// What the log has no button for is in the menu that its "More" button and
+/// a right click on a record open: following, the least level shown and one
+/// account's records (D200). A menu on a record not selected selects it.
+#[gpui::test]
+fn the_logs_menu_does_what_its_keys_do(cx: &mut TestAppContext) {
+    use super::super::context_menu_tests::{click, drawn, entries, pick, right_click};
+
+    let (workspace, cx, _, _) = logging(cx);
+    let more = |cx: &mut VisualTestContext, entry: &str| {
+        let at = drawn(cx, "kyubi.panel.log.", ".more");
+        click(cx, at);
+        pick(cx, entry);
+        model(&workspace, cx).1
+    };
+    assert!(model(&workspace, cx).1.follow);
+    assert!(!more(cx, "follow").follow);
+    assert!(more(cx, "follow").follow);
+    assert_eq!(seqs(&more(cx, "warnings")), [2, 3, 4]);
+    assert_eq!(seqs(&more(cx, "account")), [2, 3]);
+
+    let at = drawn(cx, "kyubi.panel.log.", ".record.2");
+    right_click(cx, at);
+    let offered = entries(&workspace, cx);
+    assert!(!offered.contains(&"follow"), "{offered:?}");
+    pick(cx, "fields");
+    let shown = model(&workspace, cx).1;
+    assert_eq!((shown.selected, shown.follow), (Some(2), false));
+    more(cx, "select_all");
+    let at = drawn(cx, "kyubi.panel.log.", ".record.2");
+    right_click(cx, at);
+    pick(cx, "fields");
+    assert_eq!(chosen(&model(&workspace, cx).1), [2, 3], "it was selected");
+}
+
+/// The session's filter is opened, given up, applied and reset by mouse.
+#[gpui::test]
+fn what_is_logged_is_changed_by_mouse(cx: &mut TestAppContext) {
+    use super::super::context_menu_tests::{click, drawn, pick};
+
+    let _reloads = session_store(cx, "log-filter-mouse", None);
+    let (_workspace, cx, _, _) = logging(cx);
+    let press = |cx: &mut VisualTestContext, end: &str| {
+        let at = drawn(cx, "kyubi.panel.log.", end);
+        click(cx, at);
+    };
+    press(cx, ".more");
+    pick(cx, "logged");
+    press(cx, ".session_filter.cancel");
+    assert_eq!(session(cx), None);
+    press(cx, ".more");
+    pick(cx, "logged");
+    press(cx, ".session_filter");
+    cx.simulate_input("debug");
+    press(cx, ".session_filter.apply");
+    assert!(session(cx).is_some());
+    press(cx, ".more");
+    pick(cx, "logged_reset");
+    assert_eq!(session(cx), None);
 }

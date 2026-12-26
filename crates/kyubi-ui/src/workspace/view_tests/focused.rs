@@ -415,6 +415,53 @@ fn the_rows_carry_pool_marks_and_page_through_the_watch(cx: &mut TestAppContext)
     assert_eq!(items(&workspace, cx), Some(5), "the list left as it was");
 }
 
+/// Older rows that come to rows that fit the panel go above what it shows:
+/// it stays there and does not go on asking until the room's first row
+/// (B521).
+#[gpui::test]
+fn older_rows_do_not_move_a_panel_its_rows_fit(cx: &mut TestAppContext) {
+    let (workspace, cx, heard, _acct) = setup(cx);
+    let timeline = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    workspace.update_in(cx, |ws, window, cx| {
+        let target = FocusTarget::Link(3);
+        ws.open_focused(timeline, 0, RoomKey(1), target, window, cx);
+    });
+    cx.run_until_parked();
+    let (_, _, focus) = last_focus(&heard).expect("asked for");
+    said(&heard);
+    let rows = |keys: std::ops::Range<u64>| keys.map(|k| message_row(k, false));
+    workspace.update(cx, |ws, cx| {
+        let around = [divider(1)].into_iter().chain(rows(500..505)).collect();
+        ws.show_focused_rows(focus, 0, around, Some(RowKey(502)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(said(&heard), [format!("page {focus}")]);
+
+    workspace.update(cx, |ws, cx| {
+        let page = rows(460..500).rev();
+        let diffs = page.map(|value| VectorDiff::Insert { index: 1, value });
+        ws.change_focused_rows(focus, 0, diffs.collect());
+        cx.notify();
+    });
+    let answer = heard.lock().ok().and_then(|mut h| h.pages.pop());
+    answer.expect("a request")(PageAnswer::Loaded {
+        reached_start: false,
+    });
+    cx.run_until_parked();
+    let shown = cx.update(|_, cx| {
+        let list = workspace.read(cx).focused.list_of(focus);
+        list.map(|list| list.logical_scroll_top().item_ix)
+    });
+    assert!(shown.is_some_and(|top| top > 0), "not at the oldest row");
+    let bounds = cx.update(|_, cx| {
+        let list = workspace.read(cx).focused.list_of(focus);
+        list.is_some_and(|list| list.bounds_for_item(43).is_some())
+    });
+    assert!(bounds, "the message is still drawn");
+    assert_eq!(said(&heard), Vec::<String>::new(), "nothing more is asked");
+}
+
 /// The event panel's selection moves as a timeline panel's does (D25):
 /// `event::SelectPrevRow` and `SelectNextRow` step over a row that draws
 /// nothing and over a membership row, and rest on a row the panel draws
@@ -535,65 +582,4 @@ fn the_keys_move_the_selection_and_page_through_the_watch(cx: &mut TestAppContex
     cx.dispatch_action(event::SelectPrevRow);
     assert_eq!(selected(&workspace, cx), Some(100), "no wrap at the oldest");
     assert_eq!(said(&heard), Vec::<String>::new(), "one request at a time");
-}
-
-/// The selection of an event panel stays where it is as rows come and go,
-/// and goes to the nearest row left once its own is gone or draws nothing:
-/// the next one, else the one before (TL-8 to TL-10; B479). The focused
-/// event, which is selected until the user moves, is no exception.
-#[gpui::test]
-fn the_selection_goes_to_the_nearest_row_left(cx: &mut TestAppContext) {
-    use super::super::event_panel_actions as event;
-
-    let (workspace, cx, heard, _acct) = setup(cx);
-    let timeline = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
-    workspace.update_in(cx, |ws, window, cx| {
-        let target = FocusTarget::Pinned(RowKey(901));
-        ws.open_focused(timeline, 0, RoomKey(1), target, window, cx);
-    });
-    cx.run_until_parked();
-    let (_, _, focus) = last_focus(&heard).expect("asked for");
-    workspace.update(cx, |ws, cx| {
-        let rows = (100..110).map(|k| message_row(k, false)).collect();
-        ws.show_focused_rows(focus, 0, rows, Some(RowKey(105)));
-        cx.notify();
-    });
-    cx.run_until_parked();
-    let after = |cx: &mut VisualTestContext, diff: VectorDiff<TimelineRow>| {
-        workspace.update(cx, |ws, cx| {
-            ws.change_focused_rows(focus, 0, vec![diff]);
-            cx.notify();
-        });
-        cx.run_until_parked();
-        cx.update(|_, cx| workspace.read(cx).focused.selected(focus).map(|k| k.0))
-    };
-    let front = VectorDiff::PushFront {
-        value: message_row(99, false),
-    };
-    assert_eq!(after(cx, front), Some(105), "older rows came");
-    assert_eq!(
-        after(cx, VectorDiff::Remove { index: 6 }),
-        Some(106),
-        "the focused event went"
-    );
-    let redacted = TimelineRow {
-        content: RowContent::Other,
-        ..message_row(106, false)
-    };
-    let index = 6;
-    let value = redacted;
-    assert_eq!(
-        after(cx, VectorDiff::Set { index, value }),
-        Some(107),
-        "it draws nothing now"
-    );
-    assert_eq!(
-        after(cx, VectorDiff::Truncate { length: 6 }),
-        Some(104),
-        "none is left after it"
-    );
-    cx.dispatch_action(event::SelectPrevRow);
-    cx.run_until_parked();
-    let at = cx.update(|_, cx| workspace.read(cx).focused.selected(focus));
-    assert_eq!(at, Some(RowKey(103)), "k goes on from there");
 }

@@ -72,7 +72,7 @@ use kyubi_core::layout::{
 };
 use kyubi_core::timeline::refills_first_screen;
 use kyubi_core::timeline_list::{
-    ListCall, ListRow, PageOutcome, PageSeen, PageWatch, Screen, list_call, selection_after,
+    ListCall, ListRow, PageOutcome, PageSeen, PageWatch, Screen, list_call,
 };
 use kyubi_matrix::account::actor::{Command, PageAnswer, diff_kind, page_reply};
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
@@ -170,6 +170,35 @@ impl FocusedPanel {
         self.rows.iter().position(|r| r.key == at)
     }
 
+    /// The message at the top of the view, where the list's own place is a
+    /// row above it that is no message: how many of those there are, and
+    /// its key.
+    fn first_shown(&self) -> Option<(usize, RowKey)> {
+        let top = self.list.logical_scroll_top().item_ix;
+        let mut rows = self.rows.iter().skip(top).enumerate();
+        rows.find(|(_, row)| !matches!(row.content, RowContent::Virtual(_)))
+            .filter(|(above, _)| *above > 0)
+            .map(|(above, row)| (above, row.key))
+    }
+
+    /// Keeps the message `held`, as [`Self::first_shown`] gave it, at the
+    /// top once older rows came between it and the divider the list holds
+    /// its place by. The view would show the oldest of them otherwise, and
+    /// so ask for more and more until the room's first (B521).
+    fn keep_first(&self, held: Option<(usize, RowKey)>) {
+        let Some((above, key)) = held else {
+            return;
+        };
+        let top = self.list.logical_scroll_top().item_ix;
+        let place = self.rows.iter().position(|row| row.key == key);
+        if let Some(place) = place.filter(|place| *place > top + above) {
+            self.list.scroll_to(ListOffset {
+                item_ix: place,
+                offset_in_item: px(0.),
+            });
+        }
+    }
+
     /// What the list's latest layout says of the rows on screen.
     fn on_screen(&self) -> OnScreen {
         self.record.on_screen(&self.list, self.revision)
@@ -232,25 +261,6 @@ impl FocusedPanel {
     /// The selected row: the one selected, or else the focused event's.
     fn chosen(&self) -> Option<RowKey> {
         self.selected.or(self.at)
-    }
-
-    /// Has the core say where the selection stands after the rows changed
-    /// from those with the keys `before` (`selection_after`, TL-8 to
-    /// TL-10), as a timeline panel does after a batch. `chosen` is the row
-    /// that was selected; one that was not among them is kept, since the
-    /// focused event may be named before its row comes.
-    fn settle(&mut self, before: &[u64], chosen: Option<RowKey>) {
-        let Some(chosen) = chosen.filter(|key| before.contains(&key.0)) else {
-            return;
-        };
-        let rows = self.list_rows();
-        let to = selection_after(before, &rows, Some(chosen.0))
-            .and_then(|to| rows.get(to.place))
-            .map(|row| RowKey(row.key));
-        // The focused event stays selected without being stored as such.
-        if to != self.chosen() {
-            self.selected = to;
-        }
     }
 
     /// The rows as the core's moves read them, oldest first.
@@ -357,8 +367,7 @@ impl FocusedUi {
                     && panel.account == index
                     && !panel.unfit
                 {
-                    let before: Vec<u64> = panel.rows.iter().map(|r| r.key.0).collect();
-                    let chosen = panel.chosen();
+                    let held = panel.first_shown();
                     let mut len = panel.rows.len();
                     let mut kinds = Vec::with_capacity(diffs.len());
                     for diff in diffs {
@@ -383,7 +392,7 @@ impl FocusedUi {
                     if !panel.unfit {
                         panel.at = target;
                     }
-                    panel.settle(&before, chosen);
+                    panel.keep_first(held);
                 }
             }
             FocusEvent::Failed { focus } => {
@@ -549,6 +558,21 @@ impl Workspace {
             .retain(|_, (account, ..)| *account != index);
     }
 
+    /// Asks account `index`'s actor, which is another than before, for every
+    /// event panel of it. The rows shown stay until the new ones come.
+    pub(super) fn focused_again(&mut self, index: usize) {
+        let of_it: Vec<(u64, RoomKey, FocusTarget)> = self
+            .focused
+            .contexts
+            .iter()
+            .filter(|(_, f)| f.account == index)
+            .map(|(key, f)| (*key, f.room, f.target))
+            .collect();
+        for (key, room, target) in of_it {
+            self.ask_focused(key, index, room, target);
+        }
+    }
+
     /// Makes the state of event panel `key`, which has no rows yet.
     /// A scroll needs no handler: the layout that follows it steps the
     /// watch (`laid_out`).
@@ -593,7 +617,7 @@ impl Workspace {
             focus: key,
         }));
         if sent.is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
         }
     }
 
@@ -769,7 +793,7 @@ impl Workspace {
             Loading::Shown if focused.at.is_none() => Some("The message is not among those loaded"),
             Loading::Shown => None,
         };
-        let runs = runs::runs(&focused.rows, |_, row| {
+        let runs = runs::runs(&focused.rows, None, |_, row| {
             row_text(self, panel.raw(), Reader::Eye, row).is_some()
         });
         focused.runs.settle(&focused.list, &focused.rows, &runs);
@@ -817,7 +841,7 @@ impl Workspace {
                     // A selection stays in its list (D207).
                     .contain_text_selection("text"),
             )
-            .children(self.render_link_ask(p))
+            .children(self.render_link_ask(p, false))
             .into_any_element()
     }
 
@@ -896,6 +920,7 @@ impl Workspace {
     pub(super) fn focused_model(&self, panel: u64, focus: u64, cx: &App) -> Option<ModelSnap> {
         let focused = self.focused.contexts.get(&focus)?;
         let model = self.accounts.get(focused.account)?;
+        let pins = self.pins_shown(focused.account, focused.room);
         let rows = focused
             .rows
             .iter()
@@ -921,7 +946,7 @@ impl Workspace {
                     _ => None,
                 },
                 undecryptable: r.content == RowContent::Undecryptable,
-                pinned: r.pinned,
+                pinned: r.pinned && pins,
                 pool: r.pool.map(|pool| self.pool_snap(pool)),
                 thread: None,
                 rich: Some(self.rich_snap(panel, (focused.account, focused.room), r, cx)),
@@ -1012,7 +1037,7 @@ impl Workspace {
         let screen = screen_of(panel.on_screen());
         if let Some(to) = step.to(&rows, panel.chosen().map(|k| k.0), screen) {
             panel.selected = rows.get(to.place).map(|r| RowKey(r.key));
-            panel.list.scroll_to_reveal_item(to.place);
+            super::timeline_list::reveal_row(&panel.list, to.place);
         }
         let ask = self.step_focused_paging(focus);
         self.data_revision += 1;

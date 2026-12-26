@@ -229,6 +229,14 @@ pub struct SettingMeta {
     pub session: bool,
     /// Only from local files and policy.
     pub restricted: bool,
+    /// Whether a value can say who the user is, or name a room or a person.
+    /// Such a value never goes into a text file outside kyubi (D621). `None`:
+    /// not declared, which a registry test allows only for a setting that
+    /// takes no free text, or that no account, space or room can set.
+    ///
+    /// Sealed settings keep such a value beside their text, where it wins.
+    /// A setting that stops identifying anyone needs a move of what is kept.
+    pub identifies: Option<bool>,
     /// The scopes at which a non-empty value counts; `None` is every scope.
     pub nonempty_scopes: Option<&'static [Scope]>,
     /// Settings sync.

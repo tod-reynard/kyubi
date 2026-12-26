@@ -118,7 +118,7 @@ fn outcome_text(outcome: Result<Result<(), ReportError>, impl Sized>) -> String 
     match outcome {
         Ok(Ok(())) => "Report sent to your homeserver".to_owned(),
         Ok(Err(e)) => format!("Report not sent: {e}"),
-        Err(_) => "Report not sent: the account has stopped".to_owned(),
+        Err(_) => "Report not sent: the account is not connected".to_owned(),
     }
 }
 
@@ -408,6 +408,20 @@ impl Workspace {
         self.render_report(p, &name)
     }
 
+    /// Closes the report dialogs of accounts whose reporting was switched
+    /// off while they were open: nothing is sent for a feature that is off
+    /// (D650).
+    pub(super) fn close_reports_off(&mut self) {
+        let before = self.reports.dialogs.len();
+        let features = &self.features;
+        self.reports
+            .dialogs
+            .retain(|_, dialog| features.account_active(dialog.account, MODULE) != Some(false));
+        if self.reports.dialogs.len() != before {
+            self.data_revision += 1;
+        }
+    }
+
     /// Sends the focused panel's report and closes its dialog.
     pub(super) fn send_report(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
@@ -432,7 +446,7 @@ impl Workspace {
         window.focus(&handle, cx);
         if !sent {
             self.status = Some(StatusLine::refused(
-                "Report not sent: the account has stopped",
+                "Report not sent: the account is not connected",
             ));
             cx.notify();
             return;
@@ -497,7 +511,8 @@ impl Workspace {
         )
     }
 
-    /// The reason field of panel `panel`'s open dialog.
+    /// The reason field of panel `panel`'s open dialog, for a view test.
+    #[cfg(test)]
     pub(super) fn reason_input(&self, panel: u64) -> Option<Entity<InputState>> {
         self.reports.dialogs.get(&panel).map(|d| d.input.clone())
     }

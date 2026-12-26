@@ -6,7 +6,7 @@
 //! every profile with what it is doing, filtered as typed, to show, connect,
 //! rename or disconnect one, or to make a new one. It shares the palette's
 //! keys, and the core's `kyubi_core::keys::rank` orders what fits the query
-//! (KT-9 to KT-11). While no profile is connected it fills the window and
+//! (KT-23 to KT-27). While no profile is connected it fills the window and
 //! does not close.
 //!
 //! A row says how many accounts choosing it connects, because nothing else
@@ -14,9 +14,9 @@
 //! has the profile's number and never its name.
 
 use gpui::{
-    AnyElement, App, Context, Entity, Focusable as _, FontWeight, IntoElement, ParentElement as _,
-    Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    WeakEntity, Window, div, prelude::*, px,
+    AnyElement, App, Context, Entity, FocusHandle, Focusable as _, FontWeight, IntoElement,
+    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, WeakEntity, Window, div, prelude::*, px,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
@@ -24,6 +24,7 @@ use super::{ProfileRow, ProfileState, Stage};
 use crate::a11y::Pressable as _;
 use crate::actions::{self, profile};
 use crate::assets::{Icon, icon};
+use crate::emoji::faces::EmojiFaces as _;
 use crate::live_region;
 use crate::palette::fold;
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
@@ -44,6 +45,73 @@ pub(crate) enum Asking {
     MoveTo(Moving),
     /// What to call the new one an account moves to.
     NewFor(Moving),
+    /// Whether to disconnect others for one that never runs with them (D596).
+    Part(Part),
+    /// Whether to leave out the rest of a wait.
+    Now(Part),
+}
+
+/// A profile that is to be connected, and those it never runs together with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Part {
+    /// The profile's name.
+    pub name: String,
+    /// What it is called.
+    pub title: String,
+    /// The names of the others that run.
+    pub others: Vec<String>,
+    /// What they are called, in one phrase.
+    pub titles: String,
+    /// Whether one of them is still to be disconnected, and is not
+    /// disconnecting already.
+    pub disconnects: bool,
+    /// Between how many and how many minutes it waits.
+    pub minutes: (u32, u32),
+}
+
+impl Part {
+    /// What the button does that goes on.
+    fn yes(&self, now: bool) -> String {
+        match (now, self.disconnects) {
+            (true, _) => format!("Connect {} now", self.title),
+            (false, true) => format!("Disconnect {} and wait", self.titles),
+            (false, false) => "Wait and connect".to_owned(),
+        }
+    }
+
+    /// What the question says.
+    fn says(&self, now: bool) -> String {
+        let (title, titles) = (&self.title, &self.titles);
+        if now {
+            return format!(
+                "The wait keeps {title} from connecting right after the profile it never runs \
+                 together with. Without it, whoever sees both can tell more easily that they \
+                 belong together."
+            );
+        }
+        let how = if self.disconnects {
+            format!("Kyubi disconnects {titles}")
+        } else {
+            format!("{titles} is still disconnecting. Kyubi")
+        };
+        let (from, to) = self.minutes;
+        let (from, to) = (from.min(to), from.max(to));
+        let wait = match (from, to) {
+            (1, 1) => "a minute".to_owned(),
+            _ if from == to => format!("{from} minutes"),
+            _ => format!("a random time between {from} and {to} minutes"),
+        };
+        let waits = if self.disconnects {
+            ", waits"
+        } else {
+            " waits"
+        };
+        format!(
+            "Your settings say that {title} never runs together with {titles}. {how}{waits} \
+             {wait} and then connects {title}. Whoever sees both still sees that one goes when \
+             the other comes."
+        )
+    }
 }
 
 /// The account a move is about.
@@ -63,6 +131,16 @@ impl Asking {
         matches!(self, Self::Which | Self::MoveTo(_))
     }
 
+    /// The question it asks, which is answered with yes or no, and whether
+    /// that is to connect at once.
+    const fn question(&self) -> Option<(&Part, bool)> {
+        match self {
+            Self::Part(part) => Some((part, false)),
+            Self::Now(part) => Some((part, true)),
+            _ => None,
+        }
+    }
+
     /// The heading, drawn and as the accessibility tree has it.
     fn title(&self) -> (String, String) {
         match self {
@@ -77,6 +155,10 @@ impl Asking {
                 format!("Move {} to a new profile", who.drawn),
                 format!("Move {} to a new profile", who.label),
             ),
+            Self::Part(part) | Self::Now(part) => {
+                let title = format!("Connect {}", part.title);
+                (title.clone(), title)
+            }
         }
     }
 }
@@ -90,14 +172,16 @@ pub(crate) struct Switcher {
     /// Whether no profile is connected: the switcher is all there is.
     resting: bool,
     input: Entity<InputState>,
+    /// The focus of a question, which has no field.
+    question: FocusHandle,
     rows: Vec<ProfileRow>,
     /// Places in `rows`, in the core's order for the query.
     order: Vec<usize>,
     /// The place in `order` of the row `enter` chooses; one past its end is
     /// "New profile".
     selected: usize,
-    /// Why the last choice was refused.
-    refused: Option<SharedString>,
+    /// What the last choice led to, and whether it was refused or failed.
+    answer: Option<(SharedString, bool)>,
     tokens: Tokens,
     _subscription: Subscription,
 }
@@ -150,6 +234,7 @@ fn says(row: &ProfileRow, moving: bool) -> String {
             format!("Not connected, {}", accounts(row.accounts))
         }
         ProfileState::Inactive => format!("Connects {}", accounts(row.accounts)),
+        ProfileState::Waiting(wait) => wait.says(),
     };
     match row.shares_address_with.as_deref().filter(|_| !moving) {
         Some(other) => format!("{what}. Same internet address as {other}"),
@@ -180,7 +265,7 @@ impl Switcher {
         let input = cx.new(|cx| InputState::new(window, cx));
         let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
-                this.refused = None;
+                this.answer = None;
                 this.refilter(cx);
             }
         });
@@ -190,10 +275,11 @@ impl Switcher {
             from_list: false,
             resting,
             input,
+            question: cx.focus_handle(),
             rows,
             order: Vec::new(),
             selected: 0,
-            refused: None,
+            answer: None,
             tokens,
             _subscription: subscription,
         };
@@ -231,6 +317,7 @@ impl Switcher {
             Asking::NewLabel | Asking::NewFor(_) => {
                 ("New profile's name", "Name", typed.to_owned())
             }
+            Asking::Part(_) | Asking::Now(_) => ("", "", String::new()),
             Asking::LabelOf(name) => {
                 let now = self.rows.iter().find(|row| row.name == *name);
                 (
@@ -251,19 +338,20 @@ impl Switcher {
             state.set_value(typed, window, cx);
         });
         self.asking = asking;
-        self.refused = None;
+        self.answer = None;
         self.refilter(cx);
     }
 
-    /// Puts focus in the field.
+    /// Puts focus in the field, or on the question.
     pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
-        let handle = self.input.read(cx).focus_handle(cx);
+        let handle = self.focus_handle(cx);
         window.focus(&handle, cx);
     }
 
-    /// Says why the last choice was refused.
-    pub(super) fn refuse(&mut self, why: SharedString, cx: &mut Context<'_, Self>) {
-        self.refused = Some(why);
+    /// Says what the last choice led to: `bad` where it was refused or
+    /// failed.
+    pub(super) fn answer(&mut self, says: SharedString, bad: bool, cx: &mut Context<'_, Self>) {
+        self.answer = Some((says, bad));
         cx.notify();
     }
 
@@ -274,7 +362,7 @@ impl Switcher {
             Vec::new()
         };
         let folded: Vec<Vec<u32>> = self.rows.iter().map(|row| fold(&row.title)).collect();
-        self.order = kyubi_core::keys::rank(&query, &folded);
+        self.order = crate::matching::best(&query, &folded);
         // An account does not move to where it is.
         if matches!(self.asking, Asking::MoveTo(_)) {
             let rows = &self.rows;
@@ -350,6 +438,7 @@ impl Switcher {
                 };
                 Box::new(profile::Switch {
                     name: row.name.clone(),
+                    ..Default::default()
                 })
             }
             Asking::NewLabel => Box::new(profile::Create { label: Some(typed) }),
@@ -374,6 +463,14 @@ impl Switcher {
                 name: Some(name.clone()),
                 label: Some(typed),
             }),
+            Asking::Part(part) => Box::new(profile::Switch {
+                name: part.name.clone(),
+                disconnect: part.others.clone(),
+            }),
+            Asking::Now(part) => Box::new(profile::ConnectNow {
+                name: Some(part.name.clone()),
+                agreed: true,
+            }),
         };
         window.dispatch_action(action, cx);
     }
@@ -388,7 +485,8 @@ impl Switcher {
             return self.ask(Asking::MoveTo(who), "", window, cx);
         }
         if !self.asking.lists() && (self.from_list || self.resting) {
-            return self.ask(Asking::Which, "", window, cx);
+            self.ask(Asking::Which, "", window, cx);
+            return self.focus(window, cx);
         }
         self.close(window, cx);
     }
@@ -418,6 +516,29 @@ impl Switcher {
         {
             let name = Some(row.name.clone());
             window.dispatch_action(Box::new(profile::Unload { name }), cx);
+        }
+    }
+
+    /// Asks a question in the place of what it asked, and comes back to the
+    /// list from it.
+    pub(super) fn ask_about(
+        &mut self,
+        asking: Asking,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.from_list = true;
+        self.ask(asking, "", window, cx);
+        self.focus(window, cx);
+    }
+
+    fn connect_selected_now(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.asking == Asking::Which
+            && let Some(row) = self.selected_row()
+        {
+            let name = Some(row.name.clone());
+            let agreed = false;
+            window.dispatch_action(Box::new(profile::ConnectNow { name, agreed }), cx);
         }
     }
 
@@ -482,10 +603,11 @@ impl Switcher {
         let moving = matches!(self.asking, Asking::MoveTo(_));
         let said = says(row, moving);
         let connected = matches!(row.state, ProfileState::Shown | ProfileState::Background);
+        let waits = matches!(row.state, ProfileState::Waiting(_));
         let mentions = row.mentions.filter(|n| *n > 0);
         let field = self.input.read(cx).focus_handle(cx);
         let key = |action: &dyn gpui::Action| crate::a11y::shortcut(action, &field, window, cx);
-        let (rename, unload) = (row.name.clone(), row.name.clone());
+        let (rename, unload, now) = (row.name.clone(), row.name.clone(), row.name.clone());
         let switcher = cx.entity().downgrade();
         div()
             .id(SharedString::from(format!("switcher-{number}")))
@@ -571,10 +693,24 @@ impl Switcher {
                     }),
                 )
             }))
-            .children((connected && !moving).then(|| {
+            .children((waits && !moving).then(|| {
+                self.row_button(
+                    format!("kyubi.switcher.now.{number}"),
+                    format!("Connect {} now", row.title),
+                    Icon::Check,
+                    key(&profile::ConnectSelectedNow),
+                    move |_, window, cx| {
+                        let name = Some(now.clone());
+                        let agreed = false;
+                        window.dispatch_action(Box::new(profile::ConnectNow { name, agreed }), cx);
+                    },
+                )
+            }))
+            .children(((connected || waits) && !moving).then(|| {
+                let does = if waits { "Don't connect" } else { "Disconnect" };
                 self.row_button(
                     format!("kyubi.switcher.unload.{number}"),
-                    format!("Disconnect {}", row.title),
+                    format!("{does} {}", row.title),
                     Icon::Close,
                     key(&profile::UnloadSelected),
                     move |_, window, cx| {
@@ -625,11 +761,14 @@ impl Switcher {
             .into_any_element()
     }
 
-    /// The line under the field of a form, or the reason of a refusal.
+    /// The line under the field of a form, or what the last choice led to.
     fn render_note(&self) -> Option<AnyElement> {
         let t = &self.tokens;
-        let (text, colour) = match (&self.refused, &self.asking) {
-            (Some(why), _) => (why.clone(), t.danger),
+        let (text, colour) = match (&self.answer, &self.asking) {
+            (Some((why, true)), _) => (why.clone(), t.danger),
+            (Some((says, false)), _) => (says.clone(), t.text),
+            (None, Asking::Part(part)) => (part.says(false).into(), t.text),
+            (None, Asking::Now(part)) => (part.says(true).into(), t.text),
             (None, Asking::Which) if self.resting => (
                 "No profile is connected. Choose one to connect its accounts.".into(),
                 t.text_muted,
@@ -668,9 +807,77 @@ impl Switcher {
     }
 }
 
+impl Switcher {
+    /// The two answers of a question.
+    fn render_answers(&self, window: &Window, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let (part, now) = self.asking.question()?;
+        let t = &self.tokens;
+        let answer = |id: &'static str, text: String, strong: bool, keys: Option<SharedString>| {
+            div()
+                .id(id)
+                .role(Role::Button)
+                .aria_label(text.clone())
+                .debug_selector(|| id.to_owned())
+                .px(scaled(11.))
+                .py(scaled(5.))
+                .rounded(RADIUS_CONTROL)
+                .cursor_pointer()
+                .border_1()
+                .when(strong, |d| d.border_color(t.border).bg(t.selection))
+                .when(!strong, |d| d.border_color(t.divider))
+                .hover(|d| d.bg(t.hover))
+                .flex()
+                .gap(scaled(6.))
+                .child(crate::emoji::text(text))
+                .children(keys.map(|keys| div().text_color(t.text_muted).child(keys)))
+        };
+        let key =
+            |action: &dyn gpui::Action| crate::a11y::shortcut(action, &self.question, window, cx);
+        Some(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .justify_end()
+                .gap(scaled(8.))
+                .px(scaled(9.))
+                .py(scaled(5.))
+                .child(
+                    answer(
+                        "switcher-no",
+                        "Cancel".to_owned(),
+                        false,
+                        key(&actions::palette::Close),
+                    )
+                    .pressable(
+                        "kyubi.switcher.no",
+                        cx.listener(|this, _, window, cx| this.leave(window, cx)),
+                    ),
+                )
+                .child(
+                    answer(
+                        "switcher-yes",
+                        part.yes(now),
+                        true,
+                        key(&actions::palette::Confirm),
+                    )
+                    .pressable(
+                        "kyubi.switcher.yes",
+                        cx.listener(|this, _, window, cx| this.confirm(window, cx)),
+                    ),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
 impl gpui::Focusable for Switcher {
-    fn focus_handle(&self, cx: &App) -> gpui::FocusHandle {
-        self.input.read(cx).focus_handle(cx)
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        if self.asking.question().is_some() {
+            self.question.clone()
+        } else {
+            self.input.read(cx).focus_handle(cx)
+        }
     }
 }
 
@@ -714,7 +921,11 @@ impl Render for Switcher {
             .aria_label(label)
             .accessibility_id("kyubi.switcher")
             .debug_selector(|| "switcher".to_owned())
-            .key_context("Palette mode=profiles ProfileSwitcher")
+            .key_context(if self.asking.question().is_some() {
+                "Palette mode=profiles ProfileSwitcher asking"
+            } else {
+                "Palette mode=profiles ProfileSwitcher"
+            })
             .child(crate::paint::overlay_mark())
             .w(scaled(400.))
             .max_w_full()
@@ -726,6 +937,7 @@ impl Render for Switcher {
             .bg(t.overlay)
             .text_color(t.text)
             .font_family(crate::assets::SANS)
+            .emoji_faces()
             .text_size(scaled(crate::theme::TEXT))
             .border_1()
             .border_color(if resting { t.divider } else { t.border })
@@ -753,6 +965,12 @@ impl Render for Switcher {
             .on_action(cx.listener(|this, _: &profile::RenameSelected, w, cx| {
                 this.rename_selected(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &profile::ConnectSelectedNow, w, cx| {
+                this.connect_selected_now(w, cx);
+            }))
+            .when(self.asking.question().is_some(), |d| {
+                d.track_focus(&self.question)
+            })
             .children((self.asking != Asking::Which).then(|| {
                 div()
                     .px(scaled(9.))
@@ -761,7 +979,7 @@ impl Render for Switcher {
                     .truncate()
                     .child(crate::emoji::text(title))
             }))
-            .child(
+            .children(self.asking.question().is_none().then(|| {
                 div()
                     .h(scaled(34.))
                     .flex_none()
@@ -776,9 +994,10 @@ impl Render for Switcher {
                         list.is_some()
                             .then(|| icon(Icon::Search, 14.).text_color(t.text_muted)),
                     )
-                    .child(div().flex_1().child(Input::new(&self.input))),
-            )
+                    .child(div().flex_1().child(Input::new(&self.input)))
+            }))
             .children(self.render_note())
+            .children(self.render_answers(window, cx))
             .children(list)
             .children(chosen)
     }

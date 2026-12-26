@@ -29,24 +29,28 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
     AttachmentReviewSnapshot, BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot,
     BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, CommandSnapshot,
-    CompletionSnapshot, ConfirmSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeletionSnapshot,
-    Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
-    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InboxRowSnapshot,
-    InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline,
-    LogRowSnapshot, ManageLineSnapshot, MemberSnapshot, NewTabEntrySnapshot, NodeSnapshot,
-    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
-    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
-    ProfileSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
-    RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot,
-    RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
-    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp,
-    SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot,
+    CompletionSnapshot, ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR,
+    DeedSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
+    EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
+    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot,
+    InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, LeavingSnapshot, LinkAskSnapshot,
+    LogOutline, LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot, MemberSnapshot,
+    MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION,
+    PanelModel, PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot,
+    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot,
+    PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot, QuietDialogSnapshot, RailSnapshot,
+    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, ResetSnapshot,
+    Response, RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
+    SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
+    ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_ui::snapshot::{
-    CompletionSnap, EmojiPickerSnap, ModelSnap, NodeSnap, UnsentSnap, WorkspaceSnap,
+    CompletionSnap, EmojiPickerSnap, ModelSnap, NodeSnap, PersonRoomSnap, UnsentSnap, VimSnap,
+    WorkspaceSnap,
 };
 use kyubi_ui::workspace::{CommandSnap, RoomsSnap};
 use kyubi_ui::{ActionAnswer, Stage};
@@ -858,10 +862,21 @@ async fn answer(
             // one now; otherwise the PNG can lag the snapshot by an edit.
             let image = cx.update(|cx| rasterize(pixels, window, cx));
             match image {
-                Ok(Ok(image)) => match image.save_with_format(&path, image::ImageFormat::Png) {
-                    Ok(()) => Response::Done,
-                    Err(e) => error(ErrorCode::Failed, &format!("could not write the PNG: {e}")),
-                },
+                Ok(Ok(image)) => {
+                    let mut png = std::io::Cursor::new(Vec::new());
+                    let written = image
+                        .write_to(&mut png, image::ImageFormat::Png)
+                        .map_err(|e| e.to_string())
+                        .and_then(|()| {
+                            std::fs::write(&path, png.get_ref()).map_err(|e| e.to_string())
+                        });
+                    match written {
+                        Ok(()) => Response::Done,
+                        Err(e) => {
+                            error(ErrorCode::Failed, &format!("could not write the PNG: {e}"))
+                        }
+                    }
+                }
                 Ok(Err(e)) => error(ErrorCode::Failed, &format!("render_to_image failed: {e}")),
                 Err(_) => error(ErrorCode::Failed, "the window is gone"),
             }
@@ -1108,6 +1123,17 @@ fn keystroke_for(c: char) -> Keystroke {
     }
 }
 
+/// The question about a long message, which quotes nothing of it.
+fn long_message_snapshot(asked: &kyubi_ui::snapshot::LongMessageSnap) -> LongMessageSnapshot {
+    LongMessageSnapshot {
+        text: asked.text.clone(),
+        note: asked.note.map(str::to_owned),
+        message: asked.message,
+        remember_in: asked.remember_in.map(str::to_owned),
+        remember: asked.remember,
+    }
+}
+
 /// A link's question as the protocol carries it.
 fn link_ask(
     asked: &kyubi_ui::snapshot::LinkAskSnap,
@@ -1128,6 +1154,16 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
         details: r.details.iter().map(|d| (*d).to_owned()).collect(),
         image: r.image.map(str::to_owned),
         file: r.file.map(str::to_owned),
+        text: r.text.map(str::to_owned),
+        metadata: r.metadata.as_ref().map(|m| MetadataSnapshot {
+            state: m.state.to_owned(),
+            open: m.open,
+            warned: m.warned,
+            marked: m.marked,
+            asks_chat: m.asks_chat,
+            kinds: m.kinds.iter().map(|k| (*k).to_owned()).collect(),
+        }),
+        quote: r.quote.map(str::to_owned),
     }
 }
 
@@ -1161,6 +1197,14 @@ fn completion_snapshot(menu: &CompletionSnap, clear: Option<&RevealPermit>) -> C
     }
 }
 
+/// The mode of a composer, for the wire.
+fn vim_snapshot(vim: &VimSnap) -> VimSnapshot {
+    VimSnapshot {
+        mode: vim.mode.to_owned(),
+        pending: vim.pending.clone(),
+    }
+}
+
 /// The slash command a composer holds. What is wrong with it can repeat a
 /// word of the draft: a name no command has, or a flag's.
 fn command_snapshot(command: &CommandSnap, clear: Option<&RevealPermit>) -> CommandSnapshot {
@@ -1178,6 +1222,7 @@ fn rooms_snapshot(question: &RoomsSnap) -> RoomsSnapshot {
         stage: question.stage.to_owned(),
         dry_run: question.dry_run,
         rooms: question.rooms.iter().map(|r| (*r).to_owned()).collect(),
+        reason_chars: question.reason_chars,
     }
 }
 
@@ -1275,7 +1320,10 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             posted: snap.notifications.posted,
             withheld: snap.notifications.withheld,
             do_not_disturb: snap.notifications.do_not_disturb,
-            badge: snap.notifications.badge,
+            badge: snap.notifications.icon.total,
+            icon_badge: snap.notifications.icon.badge.to_owned(),
+            icon_flashing: snap.notifications.icon.flashing,
+            icon_flashes: snap.notifications.icon.flashes,
             latest_title: snap
                 .notifications
                 .latest
@@ -1297,6 +1345,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                     title: shown(&d.title, clear),
                     text: d.text.clone(),
                     choices: d.choices.iter().map(|&id| id.to_owned()).collect(),
+                    current: d.current.map(str::to_owned),
                     selected: d.selected,
                 }),
         },
@@ -1306,6 +1355,8 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             panel: v.panel,
             row: v.row.map(|row| format!("msg:{row}")),
             image: v.image.to_owned(),
+            text: v.text.map(str::to_owned),
+            line: v.line,
             scale: v.scale,
             nth: v.nth,
             count: v.count,
@@ -1373,11 +1424,32 @@ fn convert_broadcast(snap: &kyubi_ui::workspace::BroadcastSnap) -> BroadcastSnap
     }
 }
 
+fn common_snapshot((all, listed): &(usize, Vec<u64>)) -> InCommonSnapshot {
+    InCommonSnapshot {
+        all: *all,
+        listed: listed.iter().map(|room| format!("room:{room}")).collect(),
+    }
+}
+
+/// What a panel says of a room its account was put out of, for the wire.
+fn put_out_snapshot(out: &kyubi_ui::workspace::PutOutSnap) -> PutOutSnapshot {
+    PutOutSnapshot {
+        how: out.how.to_owned(),
+        lifted: out.lifted,
+        by: out.by,
+        reason_chars: out.reason_chars,
+        rejoins: out.rejoins,
+        rejoining: out.rejoining,
+    }
+}
+
 fn leaving_snapshot(question: &kyubi_ui::workspace::LeavingSnap) -> LeavingSnapshot {
     LeavingSnapshot {
         room: format!("room:{}", question.room),
+        ask: question.ask.to_owned(),
         state: question.state.to_owned(),
         warnings: question.warnings.iter().map(|w| (*w).to_owned()).collect(),
+        reason_chars: question.reason_chars,
     }
 }
 
@@ -1432,6 +1504,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                         t.name.clone()
                     },
                     selected: t.selected,
+                    unread: t.unread,
+                    mentions: t.mentions,
                 })
                 .collect(),
             filter: (!filter.is_empty()).then(|| shown(filter, clear)),
@@ -1449,6 +1523,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     count: e.count,
                     mentions: e.mentions,
                     muted: e.muted,
+                    level: e.level.map(str::to_owned),
                     membership: (e.membership != "joined").then(|| e.membership.to_owned()),
                     latest: e.latest.as_deref().map(|line| shown(line, clear)),
                 })
@@ -1477,11 +1552,14 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             deletion,
             unsent,
             completion,
+            vim,
             command,
             rooms,
             emoji_picker,
             send_as,
+            long_message,
             read_only,
+            put_out,
             paste,
             link,
             poll,
@@ -1499,6 +1577,10 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     space: i.space,
                     inviter: i.inviter,
                     reason_chars: i.reason_chars,
+                    verified: i.verified.map(str::to_owned),
+                    encrypted: i.encrypted,
+                    rooms: common_snapshot(&i.rooms),
+                    spaces: common_snapshot(&i.spaces),
                     sending: i.sending.map(str::to_owned),
                 })
             }),
@@ -1563,6 +1645,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
+            vim: vim.as_ref().map(vim_snapshot),
             command: command
                 .as_ref()
                 .map(|c| Box::new(command_snapshot(c, clear))),
@@ -1575,7 +1658,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 account: format!("acct:{account}"),
                 text: shown(&s.text, clear),
             }),
+            long_message: long_message.as_ref().map(long_message_snapshot),
             read_only: *read_only,
+            put_out: put_out.as_ref().map(put_out_snapshot),
             paste: paste.as_deref().map(|text| shown(text, clear)),
             link: link.as_ref().map(|l| Box::new(link_ask(l, clear))),
             pinned: pinned.as_ref().map(|p| PinnedSnapshot {
@@ -1623,6 +1708,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             }),
             invite: invite.as_ref().map(|i| InviteDialogSnapshot {
                 user_chars: i.chars,
+                reason_chars: i.reason_chars,
                 sending: i.sending,
             }),
             failed_invites: failed_invites
@@ -1755,6 +1841,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .as_ref()
                 .map(|l| kyubi_automation_proto::SpaceLeaveSnapshot {
                     loading: l.loading,
+                    reason_chars: l.reason_chars,
                     rooms: l
                         .rooms
                         .iter()
@@ -1790,11 +1877,14 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             deletion,
             unsent,
             completion,
+            vim,
             command,
             rooms,
             emoji_picker,
             send_as,
+            long_message,
             read_only,
+            put_out,
             paste,
             link,
         } => PanelModel::Thread {
@@ -1848,6 +1938,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
+            vim: vim.as_ref().map(vim_snapshot),
             command: command
                 .as_ref()
                 .map(|c| Box::new(command_snapshot(c, clear))),
@@ -1861,7 +1952,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 account: format!("acct:{account}"),
                 text: shown(&s.text, clear),
             }),
+            long_message: long_message.as_ref().map(long_message_snapshot),
             read_only: *read_only,
+            put_out: put_out.as_ref().map(put_out_snapshot),
             paste: paste.as_deref().map(|text| shown(text, clear)),
         },
         ModelSnap::Members {
@@ -2023,7 +2116,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             banner,
             verified,
             membership,
-            role,
             profile,
             profile_name,
             status,
@@ -2035,13 +2127,30 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             devices,
             devices_followed,
             devices_asked,
+            names_through,
             rooms,
+            spaces,
             rooms_asked,
+            rooms_note,
             selected,
             chat,
             report,
         } => {
             let text = |text: &Option<String>| text.as_deref().map(|t| shown(t, clear));
+            let shared = |rooms: &[PersonRoomSnap]| -> Vec<PersonRoomSnapshot> {
+                rooms
+                    .iter()
+                    .map(|room| PersonRoomSnapshot {
+                        reference: format!("shared:{}", room.room),
+                        name: shown(&room.name, clear),
+                        account: format!("acct:{}", room.account),
+                        accounts: room.accounts.iter().map(|n| format!("acct:{n}")).collect(),
+                        nick: text(&room.nick),
+                        role: room.role.map(str::to_owned),
+                        power: room.power,
+                    })
+                    .collect()
+            };
             PanelModel::Person {
                 account: format!("acct:{account}"),
                 account_label: shown(account_label, clear),
@@ -2055,7 +2164,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 banner: banner.map(str::to_owned),
                 verified: verified.map(str::to_owned),
                 membership: membership.map(str::to_owned),
-                role: role.map(str::to_owned),
                 profile: profile.map(str::to_owned),
                 profile_name: text(profile_name),
                 status: text(status),
@@ -2074,15 +2182,12 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     .collect(),
                 devices_followed: *devices_followed,
                 devices_asked: devices_asked.map(str::to_owned),
-                rooms: rooms
-                    .iter()
-                    .map(|room| PersonRoomSnapshot {
-                        reference: format!("room:{}", room.room),
-                        name: shown(&room.name, clear),
-                    })
-                    .collect(),
+                names_through: names_through.map(|n| format!("acct:{n}")),
+                rooms: shared(rooms),
+                spaces: shared(spaces),
                 rooms_asked: rooms_asked.map(str::to_owned),
-                selected: selected.map(|k| format!("room:{k}")),
+                rooms_note: text(rooms_note),
+                selected: selected.map(|k| format!("shared:{k}")),
                 chat: chat.as_ref().map(|c| ChatAskSnapshot {
                     member: format!("user:{}", c.member),
                     text: shown(&c.text, clear),
@@ -2184,6 +2289,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             selected: manager.selected.map(|a| format!("acct:{a}")),
             rename: manager.rename.as_ref().map(|r| RenameSnapshot {
                 account: format!("acct:{}", r.account),
+                other_device: r.other_device,
                 stage: r.stage.to_owned(),
                 name_chars: r.name_chars,
                 flagged: r.flagged.map(str::to_owned),
@@ -2191,7 +2297,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             removal: manager.removal.as_ref().map(|r| RemovalSnapshot {
                 account: format!("acct:{}", r.account),
                 kind: r.kind.to_owned(),
-                keep_settings: r.keep_settings,
                 stage: r.stage.to_owned(),
                 step: r.step.map(str::to_owned),
             }),
@@ -2211,6 +2316,43 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 problem: a.problem.map(str::to_owned),
                 left: a.left.map(str::to_owned),
             }),
+            connection: manager.connection.as_ref().map(|c| ConnectionSnapshot {
+                account: format!("acct:{}", c.account),
+                now: c.now.to_owned(),
+                connection: c.connection.to_owned(),
+                connections: c.connections.iter().map(|c| (*c).to_owned()).collect(),
+                endpoint_chars: c.endpoint_chars,
+                warnings: c.warnings.iter().map(|w| (*w).to_owned()).collect(),
+                problem: c.problem,
+            }),
+            devices: manager.devices.as_ref().map(|d| DevicesSnapshot {
+                account: format!("acct:{}", d.account),
+                state: d.state.to_owned(),
+                devices: d
+                    .devices
+                    .iter()
+                    .map(|device| DeviceSnapshot {
+                        device: device.device,
+                        this: device.this,
+                        verified: device.verified,
+                        selected: device.selected,
+                    })
+                    .collect(),
+                by_page: d.by_page,
+                addresses: d.addresses,
+                page: d.page.map(str::to_owned),
+            }),
+            deed: manager.deed.as_ref().map(|d| DeedSnapshot {
+                account: format!("acct:{}", d.account),
+                kind: d.kind.to_owned(),
+                devices: d.devices,
+                stage: d.stage.to_owned(),
+                erase: d.erase,
+                warnings: d.warnings.iter().map(|w| (*w).to_owned()).collect(),
+                page: d.page.map(str::to_owned),
+            }),
+            reconnecting: manager.reconnecting,
+            left_stopped: manager.left_stopped,
         },
         ModelSnap::Features { rows } => PanelModel::Features {
             rows: rows
@@ -2255,9 +2397,12 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             selected: *selected,
         },
         ModelSnap::Inbox(inbox) => PanelModel::Inbox {
+            tab: inbox.tab.to_owned(),
             filter: inbox.filter.to_owned(),
             show_read: inbox.show_read,
             waiting: inbox.waiting,
+            invites: inbox.invites,
+            to_look: inbox.to_look,
             rows: inbox
                 .rows
                 .iter()
@@ -2276,6 +2421,46 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .collect(),
             selected: inbox.selected,
             asking: inbox.asking,
+            leaving: inbox
+                .leaving
+                .as_deref()
+                .map(|q| Box::new(leaving_snapshot(q))),
+        },
+        ModelSnap::Privacy(privacy) => PanelModel::Privacy {
+            severity: privacy.severity.to_owned(),
+            account: privacy.account.map(|account| format!("acct:{account}")),
+            shows_addresses: privacy.shows_addresses,
+            shows_dismissed: privacy.shows_dismissed,
+            dismissed: privacy.dismissed,
+            high: privacy.high,
+            accounts: privacy
+                .accounts
+                .iter()
+                .map(|account| PrivacyAccountSnapshot {
+                    account: format!("acct:{}", account.account),
+                    route: account.route.to_owned(),
+                    checked: account.checked.to_owned(),
+                    selected: account.selected,
+                })
+                .collect(),
+            findings: privacy
+                .findings
+                .iter()
+                .map(|finding| PrivacyFindingSnapshot {
+                    number: finding.number,
+                    kind: finding.kind.to_owned(),
+                    severity: finding.severity.to_lowercase(),
+                    accounts: finding
+                        .accounts
+                        .iter()
+                        .map(|account| format!("acct:{account}"))
+                        .collect(),
+                    title: shown(&finding.title, clear),
+                    dismissed: finding.dismissed,
+                    ways: finding.ways.iter().map(|way| (*way).to_owned()).collect(),
+                })
+                .collect(),
+            selected: privacy.selected,
         },
         ModelSnap::Source {
             account,
@@ -2427,6 +2612,8 @@ fn convert_node(node: &NodeSnap, clear: Option<&RevealPermit>) -> NodeSnapshot {
                         shown(&p.label, clear)
                     },
                     preview: p.preview,
+                    unread: p.unread,
+                    mentions: p.mentions,
                     model: p.model.as_ref().map(|m| convert_model(m, clear)),
                 })
                 .collect(),
@@ -3281,6 +3468,15 @@ mod reveal {
             version: None,
         };
         let some = |text: &str| Some(text.to_owned());
+        let shared_room = |name: &str, nick| kyubi_ui::snapshot::PersonRoomSnap {
+            room: 2,
+            name: name.to_owned(),
+            account: 1,
+            accounts: vec![1],
+            nick,
+            role: Some("user"),
+            power: Some(0),
+        };
         let person = ModelSnap::Person {
             account: 1,
             account_label: "first".to_owned(),
@@ -3294,7 +3490,6 @@ mod reveal {
             banner: None,
             verified: None,
             membership: None,
-            role: None,
             profile: Some("answered"),
             profile_name: some("Hana on tour"),
             status: some("Out for tea"),
@@ -3310,11 +3505,11 @@ mod reveal {
             }],
             devices_followed: true,
             devices_asked: None,
-            rooms: vec![kyubi_ui::snapshot::PersonRoomSnap {
-                room: 2,
-                name: "gardening".to_owned(),
-            }],
+            names_through: None,
+            rooms: vec![shared_room("gardening", some("Hana of the garden"))],
+            spaces: vec![shared_room("allotments", None)],
             rooms_asked: None,
+            rooms_note: some("Asking for more rooms"),
             selected: None,
             chat: None,
             report: None,
@@ -3334,6 +3529,9 @@ mod reveal {
                     "09:00",
                     "Kitchen tablet",
                     "gardening",
+                    "Hana of the garden",
+                    "allotments",
+                    "Asking for more rooms",
                     "general",
                 ][..],
             ),
@@ -3372,6 +3570,7 @@ mod reveal {
                 count: 0,
                 mentions: 0,
                 muted: false,
+                level: Some("mentions"),
                 membership: "joined",
                 latest: Some("hello".to_owned()),
             }],

@@ -12,11 +12,13 @@ use gpui::{
     VisualTestContext, point, px,
 };
 use kyubi_core::layout::{NodeView, Region, Visibility};
+use kyubi_matrix::account::members::MembersEvent;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::context_menu::actions::{At, Open, Subject};
 use super::drag_tests::{groups, open, panel_of, press, reading, rooms, run, status, two_and_one};
 use super::navigator::tab_key;
+use super::view_tests::commands::ordinary;
 use super::view_tests::{feed, members_two, message_row};
 use super::{Workspace, node_name};
 use crate::a11y::Pressables;
@@ -34,7 +36,10 @@ fn menu(
 }
 
 /// The entries of the open menu.
-fn entries(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<&'static str> {
+pub(super) fn entries(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Vec<&'static str> {
     menu(workspace, cx).map_or_default(|(entries, _)| entries)
 }
 
@@ -119,7 +124,10 @@ fn focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (u64, u
 }
 
 /// The centre's root split: its name and its weights.
-fn split(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (String, Vec<u32>) {
+pub(super) fn split(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> (String, Vec<u32>) {
     cx.update(|_, cx| {
         let layout = &workspace.read(cx).layout;
         let root = layout.root(Region::Centre).expect("the centre has a tree");
@@ -396,6 +404,7 @@ fn a_rooms_menu_opens_it(cx: &mut TestAppContext) {
                 "manage",
                 "search",
                 "info",
+                "levels",
                 "mute",
                 "why",
                 "settings",
@@ -451,7 +460,7 @@ fn a_menu_is_used_by_keys(cx: &mut TestAppContext) {
     // The navigator has the keys again.
     press(cx, "j .");
     press(cx, "up");
-    assert_eq!(menu(&workspace, cx).map(|m| m.1), Some(12), "wraps");
+    assert_eq!(menu(&workspace, cx).map(|m| m.1), Some(13), "wraps");
     press(cx, "down down enter");
     assert_eq!(menu(&workspace, cx), None);
     assert_eq!(open(&workspace, cx), [(2, false)], "in a new tab");
@@ -666,11 +675,37 @@ fn docks_and_accounts_have_menus(cx: &mut TestAppContext) {
     run(cx, actions::OpenNavigator);
     let at = drawn(cx, "kyubi.panel.navigator.", ".account.1");
     right_click(cx, at);
-    assert_eq!(
-        entries(&workspace, cx),
-        ["browse", "verify", "mute", "manage"]
-    );
+    let direct = [
+        "browse",
+        "pause",
+        "connection",
+        "devices",
+        "verify",
+        "settings",
+        "mute",
+        "manage",
+        "remove",
+    ];
+    assert_eq!(entries(&workspace, cx), direct);
     press(cx, "escape");
+    // The status bar has the same menu, and an account over Tor a new
+    // circuit in it. Neither ends an account on its homeserver (D540).
+    workspace.update(cx, |ws, cx| {
+        ws.accounts[0].policy = kyubi_core::egress::NetworkPolicy::Tor;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let mut over_tor = direct.to_vec();
+    over_tor.insert(2, "new_circuit");
+    for (start, end) in [
+        ("kyubi.panel.navigator.", ".account.1"),
+        ("kyubi.status", ".account.1"),
+    ] {
+        let at = drawn(cx, start, end);
+        right_click(cx, at);
+        assert_eq!(entries(&workspace, cx), over_tor, "{start}");
+        press(cx, "escape");
+    }
     // An account that is not there has none.
     let on = Some(Subject::Account { account: 9 });
     run(cx, Open { on, at: None });
@@ -698,15 +733,23 @@ fn a_member_has_a_menu(cx: &mut TestAppContext) {
     let (workspace, cx) = rooms(cx);
     press(cx, "shift-enter");
     run(cx, super::members::actions::OpenMembers);
-    workspace.update(cx, |ws, cx| ws.members_event(0, members_two(), cx));
+    let mut read = members_two();
+    let MembersEvent::List { rights, .. } = &mut read;
+    *rights = Some(ordinary());
+    workspace.update(cx, |ws, cx| ws.members_event(0, read, cx));
     cx.run_until_parked();
     let (panel, _) = focused(&workspace, cx);
     let at = drawn(cx, "kyubi.panel.", ".member.42");
     right_click(cx, at);
     assert_eq!(
         entries(&workspace, cx),
-        ["profile", "profile_right", "chat", "verify"]
+        ["profile", "profile_right", "chat", "verify", "role"]
     );
+    // The role is only said here: the keys go past it.
+    press(cx, "k");
+    assert_eq!(menu(&workspace, cx).map(|(_, at)| at), Some(3));
+    press(cx, "j");
+    assert_eq!(menu(&workspace, cx).map(|(_, at)| at), Some(0));
     let selected = cx.update(|_, cx| workspace.read(cx).members_selected(panel));
     assert_eq!(selected.map(|m| m.0), Some(42));
 }

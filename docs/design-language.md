@@ -73,11 +73,11 @@ one of the four bundled ones, as `appearance.emoji` says
 ([D133](architecture.md#decision-records)). Panels are square with 1 px
 dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
 
-Icons are Lucide's outlines, drawn a little heavier than Lucide draws
-them, or as thick as `appearance.icon_stroke` says, and in the colour of
-the text they stand with
-([D210, D600](architecture.md#decision-records)); only the nine-tails
-mark is kyubi's own ([how to add one](dependencies.md#bundled-icons)).
+Icons are Lucide's outlines, as thick as Lucide draws them unless
+`appearance.icon_stroke` says otherwise, and in the colour of the text
+they stand with ([D210, D600, D601](architecture.md#decision-records));
+only the nine-tails mark is kyubi's own
+([how to add one](dependencies.md#bundled-icons)).
 
 Every size above and below is at a zoom of 100 %: all but the one-pixel
 lines grow and shrink with the interface zoom
@@ -90,8 +90,9 @@ panel draw.
 - The **window bar** holds the monochrome nine-tails mark
   ([design/brand/kyubi-icon-mono.svg](design/brand/kyubi-icon-mono.svg))
   and sentence-cased **Kyubi**, a field that opens the command palette
-  and names its key, the settings button, the buttons of the docks that
-  hold panels, and the window's own buttons.
+  and names its key, the privacy dashboard's button (D599), the settings
+  button, the buttons of the docks that hold panels, and the window's
+  own buttons.
 - A **tab bar** is drawn only over a group with more than one panel, so
   a single room, or two side by side, has no bar to read past. The
   active tab of the focused group carries the accent along its top.
@@ -191,6 +192,12 @@ does not draw it.
   border while it has the keyboard. The sections are listed at the left
   where the panel is at least 640 px wide; a narrower panel leaves them
   out.
+- The **panel** is called "Settings" and has the settings icon in its
+  tab and header, no account's avatar, badge or colour
+  ([D660](architecture.md#decision-records)). Among the scope tabs an
+  account's has its avatar and its user ID in the monospaced face; the
+  tab shown has a line under it in the link colour. Tabs that do not fit
+  go on in another line, and none is hidden behind a menu.
 - A setting is read top to bottom: title, description, widget, then one
   quiet line with its key in the monospaced face and its notes. A
   checkbox stands before the description, which is its label.

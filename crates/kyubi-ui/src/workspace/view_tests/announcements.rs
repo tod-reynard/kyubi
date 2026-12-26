@@ -13,7 +13,7 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountEvent, AccountState};
-use kyubi_matrix::account::rows::{RoomKey, SendFailure, SendState, TimelineRow, UserKey};
+use kyubi_matrix::account::rows::{RoomKey, SendFailure, SendState, TimelineRow};
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
@@ -119,53 +119,4 @@ fn a_panel_of_no_account_hears_nothing(cx: &mut TestAppContext) {
     events(&workspace, cx, a_send_fails());
     events(&workspace, cx, tor_goes());
     assert_eq!(said(&workspace, cx), None);
-}
-
-/// Alice's message comes in the same turn as a failed send, before a frame
-/// is drawn: the failure is still there for a screen reader to speak (B680).
-#[gpui::test]
-fn a_message_does_not_take_a_failures_place(cx: &mut TestAppContext) {
-    let (workspace, cx) = over_tor(cx);
-    workspace.update_in(cx, |ws, window, cx| {
-        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
-    });
-    cx.run_until_parked();
-    let [sending, fails] = a_send_fails();
-    let message = AccountEvent::Timeline {
-        room: RoomKey(1),
-        diffs: vec![VectorDiff::Insert {
-            index: 1,
-            value: TimelineRow {
-                sender: Some(UserKey(5)),
-                ..message_row(2, false)
-            },
-        }],
-        carried: Vec::new(),
-    };
-    // An event that is shown, so that what comes after it is new.
-    let shown = AccountEvent::Timeline {
-        room: RoomKey(1),
-        diffs: vec![VectorDiff::PushFront {
-            value: message_row(3, false),
-        }],
-        carried: Vec::new(),
-    };
-    let fails = match fails {
-        AccountEvent::Timeline { room, carried, .. } => AccountEvent::Timeline {
-            room,
-            diffs: vec![VectorDiff::Set {
-                index: 1,
-                value: own(SendState::Failed(SendFailure::Other)),
-            }],
-            carried,
-        },
-        other => other,
-    };
-    events(&workspace, cx, [sending, shown, fails, message]);
-    let regions = cx.update(|_, cx| {
-        let regions = workspace.read(cx).announcer.regions();
-        regions.map(str::to_owned)
-    });
-    assert!(regions[0].starts_with("New message from "), "{regions:?}");
-    assert_eq!(regions[1], "Message not sent");
 }

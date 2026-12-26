@@ -18,9 +18,10 @@
 //! One question waits a window, in the panel the paste was made in: another
 //! paste that asks takes its place.
 
-use gpui::{AnyElement, App, Context, FocusHandle, Focusable as _, Window};
+use gpui::{AnyElement, App, Context, FocusHandle, Window};
 use gpui_base::input;
 use kyubi_core::layout::PanelId;
+use kyubi_core::vim;
 use kyubi_matrix::account::room_settings::LookupFor;
 
 use super::questions::Answer;
@@ -31,9 +32,6 @@ use crate::paste_check::{self, Asked, Origin, PASTE_CHECK};
 /// What the status line says when the clipboard changed under the question.
 const CHANGED: &str = "Refused: the clipboard has changed since the question";
 
-/// What it says when the field the paste was made in has gone.
-const GONE: &str = "Refused: the field you were pasting into is closed";
-
 /// The paste that waits for the user.
 struct Ask {
     /// The panel it was made in, and what the panel showed.
@@ -41,10 +39,10 @@ struct Ask {
     kind: PanelKind,
     /// The copy it is of.
     asked: Asked,
-    /// The field it was made in, and whether that is in the panel's member
-    /// sidebar.
+    /// The field it was made in.
     field: Option<FocusHandle>,
-    sidebar: bool,
+    /// What puts the text, where Vim's keys do and not the field.
+    command: Option<vim::Command>,
 }
 
 /// The window's one question.
@@ -52,7 +50,7 @@ struct Ask {
 pub(super) struct PasteUi(Option<Ask>);
 
 /// The text on the clipboard, if it holds any.
-fn held(cx: &App) -> Option<String> {
+pub(super) fn held(cx: &App) -> Option<String> {
     cx.read_from_clipboard().and_then(|item| item.text())
 }
 
@@ -72,72 +70,22 @@ impl Workspace {
             .and_then(|account| self.origin(account))
     }
 
-    /// A field of `panel` is about to copy, or to `cut`. The field writes the
-    /// clipboard itself, so what it holds once the action is over is noted.
-    /// Where it holds what it held before, a field may have taken the action
-    /// and written nothing (a cut with nothing selected, a masked field), so
-    /// the text is noted again only if it is what a field had selected
-    /// ([`Self::selects`]). The window's text selection, copied instead, has
-    /// a note of its own that says whose it is.
-    pub(super) fn field_copies(
-        &self,
-        panel: PanelId,
-        cut: bool,
-        window: &Window,
-        cx: &mut Context<'_, Self>,
-    ) {
+    /// A field of `panel` is about to copy or cut. The field writes the
+    /// clipboard itself, so what it holds once the action is over is noted,
+    /// unless nothing was selected and it holds what it did, or the window's
+    /// text selection was copied instead, whose note says whose it is.
+    pub(super) fn field_copies(&self, panel: PanelId, cx: &mut Context<'_, Self>) {
         let (before, noted) = (held(cx), paste_check::noted(cx));
         let from = self.panel_account(panel).and_then(|a| self.origin(a));
-        let again = before
-            .as_ref()
-            .is_some_and(|text| self.selects(panel, text, cut, window, cx));
         // Runs once the field has handled the action.
         cx.defer(move |cx| {
             if paste_check::noted(cx) != noted {
                 return;
             }
-            if let Some(text) = held(cx).filter(|text| again || before.as_ref() != Some(text)) {
+            if let Some(text) = held(cx).filter(|text| before.as_ref() != Some(text)) {
                 paste_check::note(&text, from.as_ref(), cx);
             }
         });
-    }
-
-    /// Whether the field of `panel` that has the focus gives `text` to a copy
-    /// or a `cut`: it is what is selected there, and neither masked nor, for a
-    /// cut, only to be read. It knows the fields whose text is written to be
-    /// sent and the one a message's text is read in, and not the filters.
-    fn selects(&self, panel: PanelId, text: &str, cut: bool, window: &Window, cx: &App) -> bool {
-        macro_rules! gives {
-            ($field:expr) => {{
-                let field = $field.read(cx);
-                field.focus_handle(cx).is_focused(window)
-                    && field.is_copyable()
-                    && *field.selected_value() == *text
-            }};
-        }
-        let p = panel.raw();
-        let acting = self.acting.question(p);
-        let poll = self.poll_dialogs.dialogs.get(&p);
-        let (report, invite) = (self.reason_input(p), self.invite_input(p));
-        let lines = [
-            acting.map(|asked| &asked.reason),
-            acting.map(|asked| &asked.level),
-            poll.map(|poll| &poll.question),
-            poll.map(|poll| &poll.answer),
-            self.edits.reason_field(p),
-            report.as_ref(),
-            invite.as_ref(),
-        ];
-        let review = self.review_dialogs.dialogs.get(&p);
-        let thread = self.thread_composer(panel);
-        let areas = [
-            self.composers.get(&p),
-            thread.as_ref(),
-            review.map(|review| &review.caption),
-            self.text_dialogs.field(p).filter(|_| !cut),
-        ];
-        lines.into_iter().flatten().any(|field| gives!(field))
-            || areas.into_iter().flatten().any(|field| gives!(field))
     }
 
     /// A field of `panel` is about to paste: asks first where the core says
@@ -148,35 +96,50 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if let Some(text) = held(cx)
+            && self.asks_paste(panel, &text, None, window, cx)
+        {
+            cx.stop_propagation();
+        }
+    }
+
+    /// Asks before `text`, which the clipboard holds, is put in `panel`,
+    /// where the core says so. Whether it asks. `command` is the one of
+    /// Vim's keys that puts it, and none for a field's own paste.
+    pub(super) fn asks_paste(
+        &mut self,
+        panel: PanelId,
+        text: &str,
+        command: Option<vim::Command>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
         let kind = self.panel_kind(panel);
         let (account, room, target) = match kind {
             PanelKind::Timeline(account, room) => (account, room, LookupFor::Room),
             PanelKind::Thread(account, room, _) => (account, room, LookupFor::Thread),
-            _ => return,
+            _ => return false,
         };
-        let (Some(text), Some(into)) = (held(cx), self.origin(account)) else {
-            return;
+        let Some(into) = self.origin(account) else {
+            return false;
         };
         let setting = self.features.room_value(account, room, target, PASTE_CHECK);
-        let Some(asked) = paste_check::check(&text, &into, setting, cx) else {
-            return;
+        let Some(asked) = paste_check::check(text, &into, setting, cx) else {
+            return false;
         };
-        cx.stop_propagation();
         self.pastes.0 = Some(Ask {
             panel: panel.raw(),
             kind,
             asked,
             field: window.focused(cx),
-            sidebar: self.active_sidebar(panel.raw()).is_some(),
+            command,
         });
         self.status = None;
         self.data_revision += 1;
-        // The question takes the keys: focus leaves the field for the panel
-        // itself, also from the member sidebar and the emoji picker.
-        self.activate_sidebar(panel.raw(), false);
-        let own = self.handle_for(panel, cx);
-        window.focus(&own, cx);
+        // The question takes the keys: focus leaves the field for the panel.
+        self.sync_focus(window, cx);
         cx.notify();
+        true
     }
 
     /// Whether `panel` asks about a paste.
@@ -208,34 +171,12 @@ impl Workspace {
         self.pastes.0.take()
     }
 
-    /// Gives the field `ask` came from its focus back. `false` when it has
-    /// gone meanwhile, such as with the dialog it was in: the keys then go
-    /// where the panel's rule puts them.
-    fn back_to_field(
-        &mut self,
-        ask: &Ask,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> bool {
-        self.activate_sidebar(ask.panel, ask.sidebar);
-        let field = ask.field.as_ref().filter(|field| field.is_rendered(window));
-        if let Some(field) = field {
-            window.focus(field, cx);
-        } else {
-            self.sync_focus(window, cx);
-        }
-        field.is_some()
-    }
-
     /// `paste::Confirm`: pastes in the field the question came from, and the
     /// core asks no more about this copy for this account.
     pub(super) fn paste_confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(ask) = self.take_paste(cx) else {
             return;
         };
-        if !self.back_to_field(&ask, window, cx) {
-            return self.refuse(GONE, cx);
-        }
         let into = match ask.kind {
             PanelKind::Timeline(account, _) | PanelKind::Thread(account, ..) => {
                 self.origin(account)
@@ -245,8 +186,14 @@ impl Workspace {
         let allowed = held(cx)
             .zip(into)
             .is_some_and(|(text, into)| paste_check::allow(&text, ask.asked, &into, cx));
+        if let Some(field) = &ask.field {
+            window.focus(field, cx);
+        }
         if allowed {
-            window.dispatch_action(Box::new(input::Paste), cx);
+            match ask.command {
+                Some(command) => self.vim_put(ask.panel, command, window, cx),
+                None => window.dispatch_action(Box::new(input::Paste), cx),
+            }
         } else {
             self.refuse(CHANGED, cx);
         }
@@ -254,8 +201,8 @@ impl Workspace {
 
     /// `paste::Cancel`: pastes nothing.
     pub(super) fn paste_cancel(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if let Some(ask) = self.take_paste(cx) {
-            let _there = self.back_to_field(&ask, window, cx);
+        if let Some(field) = self.take_paste(cx).and_then(|ask| ask.field) {
+            window.focus(&field, cx);
         }
     }
 

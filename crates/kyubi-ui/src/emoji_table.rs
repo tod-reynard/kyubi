@@ -4,9 +4,9 @@
 //! Every emoji by its names, for the composer's completion and the emoji
 //! picker ([D411](../../../docs/architecture.md#decision-records)). The
 //! table is the `emojis` crate's: Unicode's names and groups, and GitHub's
-//! short codes. The order for a query is the core's `keys::rank`.
+//! short codes. The order for a query is the core's `keys::rank_named` (D551).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use emojis::{Emoji, SkinTone};
@@ -97,77 +97,75 @@ pub(crate) fn code(emoji: &'static Emoji) -> &'static str {
     plain.shortcode().unwrap_or(plain.name())
 }
 
-/// One of the names an emoji is found by.
-type Named = (Vec<Vec<u32>>, Vec<&'static Emoji>);
+/// What an emoji is found by, case-folded: a short code, and its name with the
+/// words of [`COMMON`].
+type Entry = (Vec<u32>, Vec<u32>, &'static Emoji);
 
-/// The short codes, and the emoji each stands for.
-fn codes() -> &'static Named {
-    static CODES: OnceLock<Named> = OnceLock::new();
-    CODES.get_or_init(|| {
-        emojis::iter()
-            .flat_map(|emoji| emoji.shortcodes().map(move |code| (fold(code), emoji)))
-            .unzip()
+/// An entry for each short code, with `_` as the space a person types, and
+/// one for each emoji without a short code, by its name.
+fn entries() -> &'static [Entry] {
+    static ENTRIES: OnceLock<Vec<Entry>> = OnceLock::new();
+    ENTRIES.get_or_init(|| {
+        let common: HashMap<&str, &str> = COMMON
+            .iter()
+            .filter_map(|(text, words)| Some((emojis::get(text)?.as_str(), *words)))
+            .collect();
+        let mut entries = Vec::new();
+        for emoji in emojis::iter() {
+            let more = common.get(emoji.as_str()).copied().unwrap_or_default();
+            let other = fold(&format!("{}, {more}", emoji.name()));
+            let mut codes = emoji.shortcodes().peekable();
+            if codes.peek().is_none() {
+                entries.push((fold(emoji.name()), other, emoji));
+                continue;
+            }
+            for code in codes {
+                entries.push((fold(&code.replace('_', " ")), other.clone(), emoji));
+            }
+        }
+        entries
     })
 }
 
-/// Unicode's names and the words of [`COMMON`], and the emoji each names.
-fn names() -> &'static Named {
-    static NAMES: OnceLock<Named> = OnceLock::new();
-    NAMES.get_or_init(|| {
-        let words = COMMON.iter().filter_map(|(text, words)| {
-            let emoji = emojis::get(text)?;
-            Some((fold(words), emoji))
-        });
-        emojis::iter()
-            .map(|emoji| (fold(emoji.name()), emoji))
-            .chain(words)
-            .unzip()
-    })
-}
-
-/// The emoji of `of` whose name `query` stands in, the best first and each
-/// once. A name holds the query as it is typed: with some two thousand
-/// names, letters scattered over one would match too many.
-fn found(query: &str, (folded, emoji): &'static Named) -> Vec<&'static Emoji> {
-    let query = fold(query);
-    let holds =
-        |name: &&Vec<u32>| query.is_empty() || name.windows(query.len()).any(|w| w == query);
-    let (names, places): (Vec<Vec<u32>>, Vec<usize>) = folded
+/// The emoji of the entries whose texts, as `texts` gives them, hold `query`,
+/// the best first and each once. A text holds the query as it is typed: with
+/// some two thousand names, letters scattered over one would match too many.
+fn found(
+    query: &str,
+    texts: impl Fn(&'static Entry) -> Option<(&'static [u32], &'static [u32])>,
+) -> Vec<&'static Emoji> {
+    let query = fold(&query.trim().replace('_', " "));
+    let holds = |text: &[u32]| query.is_empty() || text.windows(query.len()).any(|w| w == query);
+    let (texts, emoji): (Vec<_>, Vec<_>) = entries()
         .iter()
-        .zip(0..)
-        .filter(|(name, _)| holds(name))
-        .map(|(name, place)| (name.clone(), place))
+        .filter_map(|entry| Some((texts(entry)?, entry.2)))
+        .filter(|((name, other), _)| holds(name) || holds(other))
+        .map(|((name, other), emoji)| ((name.to_vec(), other.to_vec()), emoji))
         .unzip();
     let mut seen = HashSet::new();
-    kyubi_core::keys::rank(&query, &names)
+    crate::matching::best_named(&query, texts)
         .into_iter()
-        .filter_map(|at| emoji.get(*places.get(at)?).copied())
+        .filter_map(|at| emoji.get(at).copied())
         .filter(|emoji| seen.insert(emoji.as_str()))
         .collect()
 }
 
 /// The emoji whose short code `query` stands in.
 pub(crate) fn by_code(query: &str) -> Vec<&'static Emoji> {
-    found(query, codes())
+    found(query, |(code, _, emoji)| {
+        emoji.shortcode().map(|_| (code.as_slice(), &[][..]))
+    })
 }
 
 /// The emoji whose short code is `code`, in any case.
 pub(crate) fn with_code(code: &str) -> Option<&'static Emoji> {
-    let code = fold(code);
-    let (names, emoji) = codes();
-    let at = names.iter().position(|name| *name == code)?;
-    emoji.get(at).copied()
+    let code = code.to_lowercase();
+    emojis::iter().find(|emoji| emoji.shortcodes().any(|known| known == code))
 }
 
-/// The emoji whose short code or name `query` stands in, those by their
-/// short code first.
+/// The emoji whose short code or name `query` stands in.
 pub(crate) fn by_any_name(query: &str) -> Vec<&'static Emoji> {
-    // A short code has `_` where a person types a space.
-    let mut all = found(&query.trim().replace(' ', "_"), codes());
-    let seen: HashSet<&str> = all.iter().map(|emoji| emoji.as_str()).collect();
-    let named = found(query.trim(), names());
-    all.extend(named.into_iter().filter(|e| !seen.contains(e.as_str())));
-    all
+    found(query, |(code, name, _)| Some((code, name)))
 }
 
 #[cfg(test)]
@@ -205,6 +203,18 @@ mod tests {
         assert_eq!(texts(by_code("flag_jp")).len(), 0);
         assert_eq!(texts(by_code("no such emoji")).len(), 0);
         assert!(texts(by_code("heart")).contains(&"❤\u{FE0F}"));
+        // Whole before a part, whichever of its names it is (D551).
+        assert_eq!(texts(by_code("heart"))[0], "❤\u{FE0F}");
+        assert_eq!(texts(by_any_name("fire"))[0], "🔥");
+        let red = by_any_name("red");
+        let place = |code: &str| {
+            let at = red.iter().position(|e| e.shortcodes().any(|c| c == code));
+            at.expect("listed")
+        };
+        assert!(
+            place("heart") < place("credit_card"),
+            "a word before a part"
+        );
         // `joy` is the code of one and in the name of others.
         assert_eq!(texts(by_any_name("joy"))[0], "😂");
         assert!(texts(by_any_name("tears of joy")).contains(&"😂"));

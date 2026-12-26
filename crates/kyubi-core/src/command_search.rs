@@ -9,15 +9,16 @@
 //! them into code points (EX-3), and calls [`command_order`] with every
 //! command it offers. The answer holds indices into the commands, the first
 //! to show first. Where no command fits by words, the rule is component 15's:
-//! KT-9 to KT-11, that of [`rank`](crate::keys::rank).
+//! KT-23 to KT-26, that of [`rank`](crate::keys::rank).
 //!
 //! What is typed and the titles may hold a user's names: nothing here is
 //! written to a log.
-use crate::keys::{best_total, highest_first};
+use crate::keys::{Fit, fit_of, highest_first, ranked};
 #[cfg(verus_only)]
 use crate::keys::{
-    in_rank_order, is_ranked, is_subsequence, lemma_kt9_empty_query_matches_every_entry,
-    lemma_rank_order_unfolds, lemma_strictly_ordered_lists_agree, marked_before, score,
+    is_subsequence, lemma_a_ranking_by_pieces, lemma_kt23_nothing_typed_fits_every_entry,
+    lemma_strictly_ordered_lists_agree, marked_before, spec_alone, spec_is_fit, spec_ranked,
+    spec_ranking, spec_ranks_before, spec_spelled, spec_spread, spec_step, spec_within,
 };
 use vstd::prelude::*;
 
@@ -107,9 +108,15 @@ pub closed spec fn spec_some_fits(terms: Seq<Vec<u32>>, commands: Seq<Command>) 
     exists|i: int| 0 <= i < commands.len() && spec_fits(terms, #[trigger] commands[i])
 }
 
+/// PA-6. The one text of each command, with nothing else that finds it, as the
+/// ranking of component 15 takes them.
+pub open spec fn spec_texts(commands: Seq<Command>) -> Seq<(Seq<u32>, Seq<u32>)> {
+    Seq::new(commands.len(), |i: int| (commands[i].text@, Seq::empty()))
+}
+
 /// PA-3 and PA-6. Whether command `i` is listed: where some command fits, when
-/// this one does; otherwise when what is typed is a subsequence of its one
-/// text (KT-9).
+/// this one does; otherwise when `rank` lists its one text for what is typed
+/// (KT-25).
 pub closed spec fn spec_listed(
     terms: Seq<Vec<u32>>,
     typed: Seq<u32>,
@@ -120,7 +127,7 @@ pub closed spec fn spec_listed(
     &&& if spec_some_fits(terms, commands) {
         spec_fits(terms, commands[i as int])
     } else {
-        is_subsequence(typed, commands[i as int].text@)
+        spec_ranked(typed, spec_texts(commands), i as int)
     }
 }
 
@@ -150,21 +157,12 @@ pub closed spec fn spec_phrase(terms: Seq<Vec<u32>>, title: Seq<Vec<u32>>) -> bo
     exists|at: int| spec_phrase_at(terms, title, at)
 }
 
-/// PA-4 to PA-6. The number the listed commands are ordered by, the highest
-/// first. Where some command fits it is three times the sum of the grades, and
-/// two more for a title that begins with the terms as a phrase or one more for
-/// one that has the phrase further on, so that the phrase decides between equal
-/// sums alone. Otherwise it is the score of `rank` (KT-11).
-pub closed spec fn spec_mark(
-    terms: Seq<Vec<u32>>,
-    typed: Seq<u32>,
-    commands: Seq<Command>,
-    i: usize,
-) -> int {
-    let command = commands[i as int];
-    if !spec_some_fits(terms, commands) {
-        score(typed, command.text@)
-    } else if spec_phrase_at(terms, command.title@, 0) {
+/// PA-4 and PA-5. The number the commands that fit are ordered by, the highest
+/// first: three times the sum of the grades, and two more for a title that
+/// begins with the terms as a phrase or one more for one that has the phrase
+/// further on, so that the phrase decides between equal sums alone.
+pub closed spec fn spec_mark(terms: Seq<Vec<u32>>, command: Command) -> int {
+    if spec_phrase_at(terms, command.title@, 0) {
         3 * spec_sum(terms, command, terms.len() as int) + 2
     } else if spec_phrase(terms, command.title@) {
         3 * spec_sum(terms, command, terms.len() as int) + 1
@@ -173,8 +171,9 @@ pub closed spec fn spec_mark(
     }
 }
 
-/// PA-4 to PA-6. Whether command `i` stands before command `j`: by the higher
-/// number, and of equal ones by the lower index.
+/// PA-4 to PA-6. Whether command `i` stands before command `j`: where some
+/// command fits, by the higher number, and of equal ones by the lower index;
+/// otherwise as `rank` puts their texts (KT-26).
 pub closed spec fn spec_stands_before(
     terms: Seq<Vec<u32>>,
     typed: Seq<u32>,
@@ -182,9 +181,13 @@ pub closed spec fn spec_stands_before(
     i: usize,
     j: usize,
 ) -> bool {
-    let one = spec_mark(terms, typed, commands, i);
-    let other = spec_mark(terms, typed, commands, j);
-    one > other || (one == other && i < j)
+    if spec_some_fits(terms, commands) {
+        let one = spec_mark(terms, commands[i as int]);
+        let other = spec_mark(terms, commands[j as int]);
+        one > other || (one == other && i < j)
+    } else {
+        spec_ranks_before(typed, spec_texts(commands), i as int, j as int)
+    }
 }
 
 /// PA-3 to PA-6. Whether `order` is the palette's list: it holds exactly the
@@ -273,11 +276,6 @@ pub open spec fn spec_all_find(terms: Seq<Vec<u32>>, command: Command) -> bool {
 /// PA-3 in other words: whether all the terms find some command.
 pub open spec fn spec_found(terms: Seq<Vec<u32>>, commands: Seq<Command>) -> bool {
     exists|i: int| 0 <= i < commands.len() && spec_all_find(terms, #[trigger] commands[i])
-}
-
-/// The code points of a text, for the lemmas in values.
-pub open spec fn spec_spelled(text: &str) -> Seq<u32> {
-    text@.map_values(|c: char| c as u32)
 }
 
 /// Whether the words are these texts, for the lemmas in values.
@@ -601,44 +599,33 @@ fn word_marks(terms: &[Vec<u32>], commands: &[Command]) -> (marks: Vec<Option<u1
     marks
 }
 
-/// PA-6. The score of each command whose one text has what is typed, scattered
-/// or not, and none for the others.
-fn scattered_marks(typed: &[u32], commands: &[Command]) -> (marks: Vec<Option<u128>>)
+/// PA-6. How the one text of each command fits what is typed.
+fn text_fits(typed: &[u32], commands: &[Command]) -> (fits: Vec<Fit>)
     ensures
-        marks@.len() == commands@.len(),
+        fits@.len() == commands@.len(),
         forall|i: int|
-            0 <= i < commands@.len() ==> ((#[trigger] marks@[i]) is Some <==> is_subsequence(
+            0 <= i < fits@.len() ==> spec_is_fit(
+                #[trigger] fits@[i],
                 typed@,
-                commands@[i].text@,
-            )),
-        forall|i: int|
-            0 <= i < commands@.len() && (#[trigger] marks@[i]) is Some ==> marks@[i]->0 == score(
-                typed@,
-                commands@[i].text@,
+                spec_texts(commands@)[i],
             ),
 {
-    let mut marks: Vec<Option<u128>> = Vec::with_capacity(commands.len());
+    let mut fits: Vec<Fit> = Vec::with_capacity(commands.len());
     let mut i: usize = 0;
     while i < commands.len()
         invariant
             i <= commands@.len(),
-            marks@.len() == i,
+            fits@.len() == i,
             forall|k: int|
-                0 <= k < i ==> ((#[trigger] marks@[k]) is Some <==> is_subsequence(
-                    typed@,
-                    commands@[k].text@,
-                )),
-            forall|k: int|
-                0 <= k < i && (#[trigger] marks@[k]) is Some ==> marks@[k]->0 == score(
-                    typed@,
-                    commands@[k].text@,
-                ),
+                0 <= k < i ==> spec_is_fit(#[trigger] fits@[k], typed@, spec_texts(commands@)[k]),
         decreases commands@.len() - i,
     {
-        marks.push(best_total(typed, commands[i].text.as_slice()));
+        let nothing: &[u32] = &[];
+        assert(nothing@ =~= Seq::empty());
+        fits.push(fit_of(typed, commands[i].text.as_slice(), nothing));
         i += 1;
     }
-    marks
+    fits
 }
 
 /// Whether there is a mark among them.
@@ -682,8 +669,9 @@ fn has_mark(marks: &[Option<u128>]) -> (r: bool)
 ///   with the terms, one after the other in the order typed; then the titles
 ///   that have the terms so further on; then the lower index.
 /// - PA-6: where no command fits, the answer is what `rank` answers for `typed`
-///   over the commands' texts (KT-9 to KT-11): every command by index when
-///   nothing is typed. A caller that wants this for what is typed, as for an
+///   over the commands' texts (KT-23 to KT-26): every command by index when
+///   nothing is typed, and those that have the letters loosely only when none
+///   has them better. A caller that wants this for what is typed, as for an
 ///   action's name with `::`, passes no terms.
 /// - PA-7: the arguments leave one answer. The function has no precondition
 ///   and never panics.
@@ -700,12 +688,19 @@ pub fn command_order(terms: &[Vec<u32>], typed: &[u32], commands: &[Command]) ->
                 commands@[i as int],
             )),
         // PA-6. and otherwise those whose text has what is typed, scattered or
-        // not.
+        // not, in a piece of at most twice its length; where there is none,
+        // those whose text has it at all.
         !spec_found(terms@, commands@) ==> forall|i: usize|
-            i < commands@.len() ==> (#[trigger] r@.contains(i) <==> is_subsequence(
+            i < commands@.len() ==> (#[trigger] r@.contains(i) <==> spec_within(
                 typed@,
                 commands@[i as int].text@,
-            )),
+                2 * typed@.len(),
+            ) || is_subsequence(typed@, commands@[i as int].text@) && forall|j: int|
+                0 <= j < commands@.len() ==> !spec_within(
+                    typed@,
+                    (#[trigger] commands@[j]).text@,
+                    2 * typed@.len(),
+                )),
         // PA-6. With nothing typed, every command as given.
         terms@.len() == 0 && typed@.len() == 0 ==> r@ == Seq::new(
             commands@.len(),
@@ -728,7 +723,7 @@ pub fn command_order(terms: &[Vec<u32>], typed: &[u32], commands: &[Command]) ->
                 spec_has_start(title, terms@[0]@) || spec_has_singular(title, terms@[0]@)
             },
 {
-    let mut marks = word_marks(terms, commands);
+    let marks = word_marks(terms, commands);
     let some_fits = has_mark(marks.as_slice());
     proof {
         if some_fits {
@@ -742,7 +737,12 @@ pub fn command_order(terms: &[Vec<u32>], typed: &[u32], commands: &[Command]) ->
         }
     }
     if !some_fits {
-        marks = scattered_marks(typed, commands);
+        let fits = text_fits(typed, commands);
+        let order = ranked(fits.as_slice(), Ghost(typed@), Ghost(spec_texts(commands@)));
+        proof {
+            lemma_the_order_in_other_words(terms@, typed@, commands@, order@);
+        }
+        return order;
     }
     let order = highest_first(marks.as_slice());
     proof {
@@ -936,8 +936,9 @@ proof fn lemma_begins_is_the_phrase_at_first(terms: Seq<Vec<u32>>, title: Seq<Ve
     }
 }
 
-/// PA-3 to PA-6. The places with a mark, the highest first, are the palette's
-/// list, where each command that is listed has its number for a mark.
+/// PA-3 to PA-5. Where some command fits, the places with a mark, the highest
+/// first, are the palette's list, where each command that fits has its number
+/// for a mark.
 proof fn lemma_marked_order(
     terms: Seq<Vec<u32>>,
     typed: Seq<u32>,
@@ -946,6 +947,7 @@ proof fn lemma_marked_order(
     order: Seq<usize>,
 )
     requires
+        spec_some_fits(terms, commands),
         marks.len() == commands.len(),
         forall|i: usize|
             i < commands.len() ==> ((#[trigger] marks[i as int]) is Some <==> spec_listed(
@@ -956,7 +958,7 @@ proof fn lemma_marked_order(
             )),
         forall|i: usize|
             i < commands.len() && (#[trigger] marks[i as int]) is Some ==> marks[i as int]->0
-                == spec_mark(terms, typed, commands, i),
+                == spec_mark(terms, commands[i as int]),
         forall|i: usize| #[trigger]
             order.contains(i) <==> i < marks.len() && marks[i as int] is Some,
         forall|a: int, b: int|
@@ -1008,10 +1010,16 @@ proof fn lemma_the_order_in_other_words(
                 commands[i as int],
             )),
         !spec_found(terms, commands) ==> forall|i: usize|
-            i < commands.len() ==> (#[trigger] order.contains(i) <==> is_subsequence(
+            i < commands.len() ==> (#[trigger] order.contains(i) <==> spec_within(
                 typed,
                 commands[i as int].text@,
-            )),
+                2 * typed.len(),
+            ) || is_subsequence(typed, commands[i as int].text@) && forall|j: int|
+                0 <= j < commands.len() ==> !spec_within(
+                    typed,
+                    (#[trigger] commands[j]).text@,
+                    2 * typed.len(),
+                )),
         terms.len() == 0 && typed.len() == 0 ==> order == Seq::new(
             commands.len(),
             |i: int| i as usize,
@@ -1041,6 +1049,13 @@ proof fn lemma_the_order_in_other_words(
     }
     if terms.len() == 0 && typed.len() == 0 {
         lemma_nothing_typed_lists_all(terms, typed, commands, order);
+    }
+    if !spec_found(terms, commands) {
+        let texts = spec_texts(commands);
+        assert(spec_ranking(typed, texts, order));
+        lemma_a_ranking_by_pieces(typed, texts, order);
+        assert(forall|j: int|
+            0 <= j < commands.len() ==> (#[trigger] commands[j]).text@ == texts[j].0);
     }
     if spec_found(terms, commands) {
         assert forall|a: int, b: int|
@@ -1099,11 +1114,12 @@ proof fn lemma_nothing_typed_lists_all(
 {
     let all = Seq::new(commands.len(), |i: int| i as usize);
     assert(typed =~= Seq::<u32>::empty());
-    assert forall|i: usize| i < commands.len() implies is_subsequence(
+    assert forall|i: int| 0 <= i < commands.len() implies spec_step(
         typed,
-        (#[trigger] commands[i as int]).text@,
-    ) && spec_mark(terms, typed, commands, i) == 0 by {
-        lemma_kt9_empty_query_matches_every_entry(commands[i as int].text@);
+        (#[trigger] commands[i]).text@,
+        Seq::empty(),
+    ) == 1 && spec_spread(typed, commands[i].text@, Seq::empty()) == 0 by {
+        lemma_kt23_nothing_typed_fits_every_entry(commands[i].text@, Seq::empty());
     }
     assert forall|i: usize| #[trigger]
         all.contains(i) <==> spec_listed(terms, typed, commands, i) by {
@@ -1661,13 +1677,10 @@ pub proof fn lemma_pa5_the_title_that_begins_so_in_values(
     lemma_pa7_the_order_is_the_only_one(terms, typed, commands, order, list);
 }
 
-/// Where some command fits, the number of each is that of its words.
-proof fn lemma_number_where_some_fits(terms: Seq<Vec<u32>>, typed: Seq<u32>, commands: Seq<Command>)
-    requires
-        spec_some_fits(terms, commands),
+/// The number of a command, by its sum and what the phrase adds.
+proof fn lemma_number_by_words(terms: Seq<Vec<u32>>)
     ensures
-        forall|i: usize| #[trigger]
-            spec_mark(terms, typed, commands, i) == word_mark(terms, commands[i as int]),
+        forall|command: Command| #[trigger] spec_mark(terms, command) == word_mark(terms, command),
 {
 }
 
@@ -1697,8 +1710,8 @@ proof fn lemma_nine_commands_by_number(
     hide(spec_sum);
     hide(spec_mark);
     hide(word_mark);
+    lemma_number_by_words(terms);
     assert(spec_fits(terms, commands[0]));
-    lemma_number_where_some_fits(terms, typed, commands);
     let list = seq![5usize, 6, 3, 1, 2, 4, 0, 7];
     assert forall|i: usize| #[trigger]
         list.contains(i) <==> spec_listed(terms, typed, commands, i) by {
@@ -1769,7 +1782,7 @@ pub proof fn lemma_pa5_two_terms_in_values(
 
 /// PA-6. Where the terms find no command, or there are none, the palette lists
 /// what `rank` lists for the whole text typed: `ranked` is any list that `rank`
-/// may answer (KT-9, KT-10) for the commands' texts.
+/// may answer (KT-25, KT-26) for the commands' texts.
 pub proof fn lemma_pa6_the_last_resort_is_rank(
     terms: Seq<Vec<u32>>,
     typed: Seq<u32>,
@@ -1783,38 +1796,12 @@ pub proof fn lemma_pa6_the_last_resort_is_rank(
         spec_order(terms, typed, commands, order),
         texts.len() == commands.len(),
         forall|i: int| 0 <= i < texts.len() ==> (#[trigger] texts[i])@ == commands[i].text@,
-        in_rank_order(typed, texts, ranked),
-        forall|j: int|
-            0 <= j < ranked.len() ==> (#[trigger] ranked[j]) < texts.len() && is_subsequence(
-                typed,
-                texts[ranked[j] as int]@,
-            ),
-        forall|i: int|
-            0 <= i < texts.len() && is_subsequence(typed, (#[trigger] texts[i])@) ==> is_ranked(
-                ranked,
-                i,
-            ),
+        spec_ranking(typed, spec_alone(texts), ranked),
     ensures
         order == ranked,
 {
     lemma_fits_is_found(terms, commands);
-    lemma_rank_order_unfolds(typed, texts, ranked);
-    assert forall|a: int, b: int| 0 <= a < b < ranked.len() implies spec_stands_before(
-        terms,
-        typed,
-        commands,
-        #[trigger] ranked[a],
-        #[trigger] ranked[b],
-    ) by {
-        assert(texts[ranked[a] as int]@ == commands[ranked[a] as int].text@);
-        assert(texts[ranked[b] as int]@ == commands[ranked[b] as int].text@);
-    }
-    assert forall|i: usize| #[trigger]
-        ranked.contains(i) <==> spec_listed(terms, typed, commands, i) by {
-        if i < commands.len() {
-            assert(texts[i as int]@ == commands[i as int].text@);
-        }
-    }
+    assert(spec_alone(texts) =~= spec_texts(commands));
     lemma_pa7_the_order_is_the_only_one(terms, typed, commands, order, ranked);
 }
 

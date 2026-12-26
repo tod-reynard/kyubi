@@ -142,7 +142,9 @@ fn asks(command: &Command) -> Asks<'_> {
             // What was never sent is dropped here, and nobody is told.
             Change::Delete { unsent: true, .. } | Change::GiveUp { .. } => Asks::Nothing,
         },
-        Command::React { room, .. } => Asks::Room(Act::Reaction, *room, LookupFor::Room),
+        Command::React { room, thread, .. } => {
+            Asks::Room(Act::Reaction, *room, LookupFor::of(thread.as_ref()))
+        }
         Command::Polls(
             poll @ (
             PollCommand::Create { room, .. }
@@ -160,7 +162,7 @@ fn asks(command: &Command) -> Asks<'_> {
         Command::CreateRoom(_) | Command::Members(MembersCommand::StartChat { .. }) => {
             Asks::Account(Act::NewRoom)
         }
-        Command::Join { .. } | Command::JoinChild { .. } => Asks::Account(Act::Join),
+        Command::Join { .. } | Command::JoinChild { .. } | Command::Rejoin { .. } => Asks::Account(Act::Join),
         Command::LeaveSpace { .. } => Asks::Account(Act::Leave),
         Command::ChangeMembership(change) => Asks::Account(match change.ask {
             MembershipAsk::Accept => Act::Join,
@@ -179,10 +181,16 @@ fn asks(command: &Command) -> Asks<'_> {
         // thread and for rooms that are marked read. Where a message is,
         // is read from the account's own store.
         Command::Links(
-            LinkCommand::Open { .. } | LinkCommand::Permalink { .. } | LinkCommand::Locate { .. },
+            LinkCommand::Open { .. }
+            | LinkCommand::Permalink { .. }
+            | LinkCommand::Locate { .. }
+            | LinkCommand::Replied { .. },
         )
         | Command::Receipts(_)
         | Command::MarkRead(_)
+        // Reads older events and sends nothing.
+        | Command::LookFurther(_)
+        | Command::Reach(_)
         // The account's own data, keys and session: nothing in a room.
         // Others can look up a device's name and keys, and D350 leaves
         // both to the user.
@@ -191,6 +199,9 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ResetIdentity { .. }
         | Command::Recover { .. }
         | Command::RenameDevice(_)
+        | Command::Exposure(_)
+        | Command::Devices(_)
+        | Command::Deed(_)
         | Command::SignOut { .. }
         // Opening, reading and loading, and the actor's own housekeeping.
         | Command::OpenTimeline { .. }
@@ -201,12 +212,17 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::DiscardAttachment { .. }
         | Command::LoadAvatars { .. }
         | Command::LoadPreviews { .. }
+        | Command::PreviewTexts { .. }
+        | Command::ViewText { .. }
+        | Command::LookAtFiles { .. }
+        | Command::Quotes(_)
         | Command::LoadImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }
         | Command::BrowseTab { .. }
         | Command::IdentityStatus { .. }
         | Command::RefreshServerFacts { .. }
+        | Command::CountWaiting { .. }
         | Command::WatchRoomFacts { .. }
         | Command::RefreshRoomSettings
         | Command::WatchSpaceSetting { .. }
@@ -214,6 +230,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ChangeRoomSettings { .. }
         | Command::DiscardRoomSettings { .. }
         | Command::ResetRoomSettings { .. }
+        | Command::RestoreRoomSetting { .. }
         | Command::ReportRoomSettings { .. }
         | Command::UnwatchRoomFacts { .. }
         | Command::StartServices { .. }
@@ -247,7 +264,12 @@ fn asks(command: &Command) -> Asks<'_> {
         )
         | Command::RoomInfo(RoomInfoCommand::Open { .. } | RoomInfoCommand::Close { .. })
         | Command::Person(
-            PersonCommand::Open { .. } | PersonCommand::Ask { .. } | PersonCommand::Close { .. },
+            PersonCommand::Open { .. }
+            | PersonCommand::Ask { .. }
+            | PersonCommand::Close { .. }
+            | PersonCommand::Look { .. }
+            | PersonCommand::LookAsk { .. }
+            | PersonCommand::EndLook { .. },
         )
         | Command::Search(
             SearchCommand::Open { .. }
@@ -269,6 +291,8 @@ fn asks(command: &Command) -> Asks<'_> {
             | ModerationCommand::Follow { .. }
             | ModerationCommand::Unfollow { .. },
         )
+        // What the user has seen of it is kept on this machine.
+        | Command::PutOutSeen(_)
         // A mute is kept on this machine; the other two only read.
         | Command::Quiet(
             QuietCommand::Mute { .. } | QuietCommand::Message { .. } | QuietCommand::Room { .. },

@@ -24,7 +24,10 @@ written on **2026-12-18** for the owner's notes of that day. Unlike the
 earlier plans, their questions have `Q`-numbers (Q346, Q347 and Q349 to
 Q362), and their facts were checked on that date. The plan for sending
 to several rooms was written on **2026-12-21** and accepted the same day
-as D132, with its questions Q402 to Q410 answered.
+as D132, with its questions Q402 to Q410 answered. The AI agent and
+local machine translation plans were written on **2026-12-25**, with
+external crate versions, provider documentation and benchmarks checked
+on that date.
 
 ## Index
 
@@ -49,6 +52,9 @@ as D132, with its questions Q402 to Q410 answered.
 | [Terminology](terminology.md) | How Vim, Neovim, Emacs, VS Code, Zed, Helix, tmux, i3 and others name windows, splits, tabs and docks, and the user-visible words recommended for kyubi; for Q346, and Q362 | none | Glossary unchanged until Q346 is answered |
 | [Sending to several rooms](multi-room-send.md) | `/broadcast`: a picker over the window's relations (tab group, shown, open) and each account's spaces, rooms and open threads, with checkboxes; `--group`, `--shown` and `--open` flags; a confirmation before sending through more than one account; accepted as D132, Q402 to Q410 answered 2026-12-21 | `kyubi-core::broadcast` relations, selection, plan and run (`BR-1`..`BR-13`) | Sets D11's delays aside for a broadcast; extends D70; keeps D23, D37, D38 |
 | [Settings per profile, account and room](settings-scopes.md) | Which scope each setting gets, "All profiles" beneath the profiles, one room's values in a sealed file per account, and presets as a later step; accepted in outline as D145 and D146, Q420 and Q421 answered 2026-12-21 | the safe end for an unreadable file; a preset layer source; safety order of `privacy.attachments.review` | Supersedes D32 for room and space tables; narrows D9; extends D54; relates to Q347 |
+| [Moving to matrix-sdk 0.21](matrix-sdk-0.21.md) | What the bump breaks, what a homeserver would see of it, and which workarounds can go; written 2026-12-23 from the sources, not compiled | None beyond how `Ok(false)` of an identity reset counts (IR-4) | Applies D23; moves the patched SQLite of D630 |
+| [AI agent](ai-agent.md) | Privacy-first in-app AI agent: local Qwen 4, attested TEE/Tinfoil, NanoGPT Private Mode and ZDR, ACP/CLI subscriptions, built-in Exa and stdio MCP, system prompt and skills, right-side dock/split/tab UI, `/ai`, data-minimised obfuscated tools, prompt-injection taint guards, inspectable sealed Monty scripts, fine-grained `Allow`/`Ask`/`Deny` and per-room controls | `kyubi-core::ai_policy`, `kyubi-core::ai_taint`, `kyubi-core::ai_handle`, `kyubi-core::ai_script` (`AI-1`..`AI-22`) | Separate `ai/` workspace (parallels D5); extends D16, D17, D20, D23, D25, D36, D46, D134, D146, D462 |
+| [Local machine translation](machine-translation.md) | Offline-first live language detection (pure-Rust `fasttext-pure-rs` + GlotLID v4-small, zero Java) and local translation (`fxtranslate` Bergamot CPU + optional `Hy-MT3-1.8B/7B`), auto timeline mode with `Show original`, outgoing composer auto-translate + back-check, manual action/menu/`/translate`, viewport-deferred encrypted caching, per-space/room overrides, and explicit opt-in AI Agent LLM backend | `kyubi-core::translate` (`TR-1`..`TR-16`): pre-clean, known-language skip, spoiler isolation, remote/auto opt-in gates, URL-injection guard | Shares `ai/` workspace (`kyubi-ai-host`); enforces D16 item 9 (no sender-triggered cloud egress), D23 clean wire, D146 `rooms.enc`, D462, D630 |
 
 ## Reading order and connections
 
@@ -81,5 +87,15 @@ as D132, with its questions Q402 to Q410 answered.
   (which can surface key-storage mode, lock strength and full-DB
   encryption status) and depends on **Performance and responsiveness**
   benchmarks before evaluating any hardened global allocator.
+- **AI agent** routes long-running inference and script scans into the
+  **Background tasks view**, evaluates **Pydantic Monty**, Rhai and
+  WebAssembly against the **Plugin system** sandbox model, and extends
+  [research/ai-integration.md](../research/ai-integration.md).
+- **Local machine translation** shares `kyubi-ai-host` and optional
+  provider tiers with the **AI agent** plan, stores per-space and
+  per-room overrides in sealed `rooms.enc`
+  (**Settings per profile, account and room**), tracks model pack
+  downloads in the **Background tasks view**, and keeps on-disk caches
+  inside the D630 encrypted SQLite store (**On-device data security**).
 - Every open tracking entry lives in
   [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).

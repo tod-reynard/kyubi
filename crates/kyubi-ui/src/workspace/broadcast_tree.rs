@@ -316,7 +316,7 @@ impl Tree {
                 best: None,
             };
         }
-        let ranked = kyubi_core::keys::rank(query, &self.names);
+        let ranked = crate::matching::best(query, &self.names);
         let best = ranked.first().and_then(|at| self.named.get(*at)).copied();
         let found: HashSet<usize> = ranked
             .into_iter()

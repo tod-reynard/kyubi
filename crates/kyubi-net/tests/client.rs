@@ -11,7 +11,7 @@ use std::time::Duration;
 use kyubi_core::egress::{
     Destination, EgressPermit, EgressSettings, NetworkPolicy, OsFetch, Route, Stage, Transport,
 };
-use kyubi_net::{ClientInputs, HopRefused, SDK_DEFAULT_USER_AGENT, make_http_client};
+use kyubi_net::{ClientInputs, HopRefused, KeyExchange, SDK_DEFAULT_USER_AGENT, make_http_client};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -51,6 +51,7 @@ fn direct_inputs() -> ClientInputs<'static> {
         os_revocation: Some(revocation),
         gate: None,
         proxy: None,
+        key_exchange: KeyExchange::default(),
     }
 }
 
@@ -193,4 +194,49 @@ async fn direct_client_sends_the_sdk_user_agent() {
         .expect("a user-agent header");
     assert_eq!(agent, SDK_DEFAULT_USER_AGENT);
     assert_eq!(agent, "matrix-rust-sdk");
+}
+
+/// D822: a homeserver that sends the client on to an onion host with a dot
+/// after its name, which Tor would take for an ordinary one and give to an
+/// exit, is not followed. Nothing is looked up for it: the core's refusal is
+/// the error, where a failed lookup would be a connection error.
+#[tokio::test]
+async fn a_redirect_to_an_onion_host_with_a_dot_is_refused() {
+    for (location, dotted) in [
+        ("http://name.onion./", true),
+        ("https://name.ONION../", true),
+        ("https://name.onion:1/", false),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("address");
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("a request");
+            let mut chunk = [0u8; 4096];
+            let _head = socket.read(&mut chunk).await.expect("its head");
+            let answer = format!(
+                "HTTP/1.1 302 Found\r\nlocation: {location}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+            );
+            socket.write_all(answer.as_bytes()).await.expect("sent");
+        });
+        let client = make_http_client(permit(NetworkPolicy::Direct), direct_inputs())
+            .expect("a direct client builds")
+            .into_reqwest();
+        let error = client
+            .get(format!("http://{addr}/"))
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+            .expect_err("no onion host answers here");
+        let refused = std::error::Error::source(&error)
+            .and_then(|source| source.downcast_ref::<HopRefused>());
+        assert_eq!(
+            refused.is_some_and(|r| r.onion_trailing_dot),
+            dotted,
+            "{location}"
+        );
+        if let Some(refused) = refused {
+            assert!(refused.to_string().contains("a dot after it"), "{refused}");
+        }
+        server.await.expect("the server");
+    }
 }

@@ -25,19 +25,21 @@
 use std::collections::{BTreeSet, HashMap};
 
 use gpui::{
-    AppContext as _, Context, Entity, Focusable as _, InteractiveElement, Role, Subscription,
-    UniformListScrollHandle, Window,
+    Context, Entity, Focusable as _, InteractiveElement, Subscription, UniformListScrollHandle,
+    Window,
 };
-use gpui_base::input::{InputAccessibility, InputEvent, InputState};
+use gpui_base::input::{InputEvent, InputState};
 use kyubi_core::moderation::{Act, ActQuestion, Lasting};
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::members::{Power, Role as MemberRole};
 use kyubi_matrix::account::moderation::{
     Answer, Batch, Failure, ModerationCommand, Pair, Rights, Stopper, act_name, stopper,
 };
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::{Membership, RoomKey, UserKey};
 
+use super::reason_field::{one_line, reason_field, typed};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::typed_in::TypedIn;
@@ -126,6 +128,45 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
 /// for everyone comes after them.
 pub(super) const ROLES: [(&str, i64); 2] = [("Admin", 100), ("Moderator", 50)];
 
+/// A role in a room as a list of rooms or a menu says it (D443).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct RoleWords {
+    /// The role's name, or the power level where that has none.
+    pub(super) short: String,
+    /// The same with the exact power level.
+    pub(super) exact: String,
+    /// Whether it is more than an ordinary member's.
+    pub(super) leads: bool,
+}
+
+/// What to call `role` with `power`, in a room where whoever has no level of
+/// their own has `everyone`. A power level that is none of the named
+/// ones is said as the number it is: rounded to a name, it would claim
+/// another level.
+pub(super) fn role_words(role: MemberRole, power: Power, everyone: i64) -> RoleWords {
+    let leads = role != MemberRole::User;
+    let Power::Level(level) = power else {
+        return RoleWords {
+            short: "Creator".to_owned(),
+            exact: "Creator".to_owned(),
+            leads,
+        };
+    };
+    let mut named = ROLES.into_iter().chain([("Member", everyone)]);
+    match named.find(|(_, of)| *of == level) {
+        Some((name, _)) => RoleWords {
+            short: name.to_owned(),
+            exact: format!("{name}, power level {level}"),
+            leads,
+        },
+        None => RoleWords {
+            short: format!("Power {level}"),
+            exact: format!("Power level {level}"),
+            leads,
+        },
+    }
+}
+
 /// Someone to act on, in one room.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Target {
@@ -196,9 +237,10 @@ impl Listed {
         matches!(self.answer, Some(Answer::Ready | Answer::Asks(_)))
     }
 
-    /// Whether another try could do it.
+    /// Whether another try could do it. Somebody who is invited, if without
+    /// the reason, cannot be invited again.
     fn failed(&self) -> bool {
-        matches!(self.answer, Some(Answer::Failed(_)))
+        matches!(self.answer, Some(Answer::Failed(failure)) if failure != Failure::ReasonNotSent)
     }
 }
 
@@ -376,6 +418,7 @@ pub(super) fn answer_text(answer: Answer) -> String {
             Failure::HistoryUnshared => {
                 "The invitation with the earlier messages did not go through"
             }
+            Failure::ReasonNotSent => "Invited, but the reason could not be sent",
             Failure::Stopped => "Not sent",
             Failure::HeldBack(HeldBack::ReadOnly) => "You keep this room read-only",
             Failure::HeldBack(HeldBack::Unread) => {
@@ -478,28 +521,6 @@ impl ActingUi {
     }
 }
 
-/// A one-line field of the question, which publishes no value.
-fn field(
-    (label, placeholder): (&'static str, &'static str),
-    id: String,
-    value: &str,
-    window: &mut Window,
-    cx: &mut Context<'_, Workspace>,
-) -> Entity<InputState> {
-    let value = value.to_owned();
-    cx.new(|cx| {
-        let mut state = InputState::new(window, cx).placeholder(placeholder);
-        state.set_value(value, window, cx);
-        state.set_accessibility(
-            InputAccessibility::new(Some(Role::TextInput))
-                .with_label(Some(label.into()))
-                .with_accessibility_id(Some(id.into()))
-                .with_value_exposed(false),
-        );
-        state
-    })
-}
-
 impl Workspace {
     /// Acts on people, asking first where the core wants it (D470). The
     /// question opens in the focused panel. For screens and commands alike.
@@ -543,18 +564,12 @@ impl Workspace {
             .and_then(|t| self.rights_of(wanted.account, t.room))
             .map_or(0, |rights| rights.users_default);
         let base = format!("kyubi.panel.{}.{panel}.acting", self.focused_view());
-        let reason = field(
-            ("Reason", "Why, in a few words"),
-            format!("{base}.reason"),
-            &wanted.reason,
-            window,
-            cx,
-        );
+        let reason = reason_field(&base, &wanted.reason, window, cx);
         let number = match wanted.act {
             Act::SetLevel(level) => level.to_string(),
             _ => String::new(),
         };
-        let level = field(
+        let level = one_line(
             ("Power level", "0"),
             format!("{base}.level"),
             &number,
@@ -714,11 +729,11 @@ impl Workspace {
                 },
             })
             .collect();
-        let reason = question.reason.read(cx).value().trim().to_owned();
+        let reason = typed(&question.reason, cx);
         let batch = Batch {
             act: question.act,
             pairs,
-            reason: (!reason.is_empty()).then_some(reason),
+            reason,
             pattern: question.pattern,
             yes: question.yes,
             unshared: question.unshared,
@@ -760,7 +775,7 @@ impl Workspace {
             .is_some_and(|m| m.handle.command(command).is_ok());
         if !sent {
             self.acting.question = None;
-            self.status = Some(StatusLine::refused("Refused: the account has stopped"));
+            self.status = Some(StatusLine::refused("Refused: the account is not connected"));
             self.sync_focus(window, cx);
             return;
         }
@@ -1016,8 +1031,7 @@ impl Workspace {
         };
         let field = match question.act {
             Act::SetLevel(_) => question.level.clone(),
-            Act::Remove | Act::Ban | Act::Unban => question.reason.clone(),
-            Act::Invite => return,
+            Act::Invite | Act::Remove | Act::Ban | Act::Unban => question.reason.clone(),
         };
         let handle = field.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
@@ -1149,7 +1163,7 @@ impl Workspace {
     }
 
     /// The view name of the focused panel, for accessibility IDs.
-    fn focused_view(&self) -> &'static str {
+    pub(super) fn focused_view(&self) -> &'static str {
         self.panel_view_name(self.layout.focused_panel())
     }
 
@@ -1243,6 +1257,46 @@ mod tests {
         assert_eq!(totals(list.iter()), (2, 2));
         assert_eq!(done_text(Act::Ban, 2, 2), "Banned 2 people in 2 rooms");
         assert_eq!(done_text(Act::Remove, 1, 1), "Removed 1 person");
+    }
+
+    /// A role is called by its name only where the level is that role's own;
+    /// the exact level is always said beside it (D443).
+    #[test]
+    fn a_level_without_a_name_is_said_as_its_number() {
+        use MemberRole::{Administrator, Creator, Moderator, User};
+        let words = |role, power, everyone| {
+            let words = role_words(role, power, everyone);
+            (words.short, words.exact, words.leads)
+        };
+        for (role, level, everyone, short, exact, leads) in [
+            (
+                Administrator,
+                100,
+                0,
+                "Admin",
+                "Admin, power level 100",
+                true,
+            ),
+            (Administrator, 101, 0, "Power 101", "Power level 101", true),
+            (
+                Moderator,
+                50,
+                0,
+                "Moderator",
+                "Moderator, power level 50",
+                true,
+            ),
+            (Moderator, 75, 0, "Power 75", "Power level 75", true),
+            (User, 30, 0, "Power 30", "Power level 30", false),
+            (User, 0, 0, "Member", "Member, power level 0", false),
+            (User, -1, 0, "Power -1", "Power level -1", false),
+            (User, 10, 10, "Member", "Member, power level 10", false),
+        ] {
+            let expected = (short.to_owned(), exact.to_owned(), leads);
+            assert_eq!(words(role, Power::Level(level), everyone), expected);
+        }
+        let creator = ("Creator".to_owned(), "Creator".to_owned(), true);
+        assert_eq!(words(Creator, Power::Creator, 0), creator);
     }
 
     #[test]

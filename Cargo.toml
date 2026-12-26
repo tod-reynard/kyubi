@@ -55,6 +55,7 @@ kyubi-net = { path = "crates/kyubi-net" }
 kyubi-platform = { path = "crates/kyubi-platform" }
 kyubi-settings = { path = "crates/kyubi-settings" }
 kyubi-settings-macros = { path = "crates/kyubi-settings-macros" }
+kyubi-sqlite = { path = "crates/kyubi-sqlite" }
 kyubi-ui = { path = "crates/kyubi-ui" }
 
 # Verus (D1). The same exact pin as tor/Cargo.toml.
@@ -92,13 +93,26 @@ matrix-sdk-base = "0.20.1"
 matrix-sdk-test = "0.20.1"
 matrix-sdk-ui = "0.20.1"
 ruma = "0.18.0"
+rpassword = "7.5.5"
 eyeball = "0.8.8"
 eyeball-im = "0.9.1"
+futures-channel = "0.3.34"
+# As futures-channel: the platform trait names its `SmallVec`.
+smallvec = "1.16.6"
 futures-util = { version = "0.3.34", default-features = false }
 tokio = "1.54.1"
 
 # HTTP, in kyubi-net only. No system-proxy, no native TLS (D20).
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "socks", "http2", "gzip", "stream"] }
+# The TLS configuration kyubi-net hands to reqwest, which has no option for
+# the key exchange order (D720). Since 0.23.48 the default order starts with
+# X25519MLKEM768 whatever features are on, so no older version will do. The
+# features are those reqwest's own dependencies turn on.
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+# The verifier reqwest's `rustls` feature uses, at the version it locks.
+rustls-platform-verifier = "0.7.1"
+# Key pairs for the test servers of kyubi-net's TLS tests (dev-only).
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 # The bundled Mozilla roots for clients without the core's revocation permit (Q76).
 webpki-root-certs = "1.0.12"
 
@@ -148,6 +162,15 @@ zeroize = "1.9.2"
 # The log redactor's tags: a keyed hash under a key drawn at startup (D33).
 blake3 = { version = "1.8.7", default-features = false, features = ["std"] }
 
+# Page encryption of the SDK's SQLite files (D630): the vendored
+# libsqlite3-sys compiles sqlite3mc-src's amalgamation, and kyubi-sqlite
+# gives each connection its key. rusqlite is the version matrix-sdk-sqlite
+# resolves.
+cc = "1.11.3"
+libsqlite3-sys = "0.39.1"
+rusqlite = "0.41.1"
+sqlite3mc-src = "=208.0.0"
+
 # Errors, logging, directories.
 anyhow = "1.0.105"
 proptest = "1.12.0"
@@ -159,8 +182,11 @@ proptest-state-machine = "0.9.0"
 insta = { version = "1.49.0", features = ["json", "yaml"] }
 # The check that the bundled monospace face tells look-alike characters
 # apart (D123): the version swash already locks. A dev-dependency only;
-# chosen over ttf-parser, which RUSTSEC-2026-0192 marks unmaintained.
+# chosen over ttf-parser, which RUSTSEC-2026-0192 marks unmaintained. On
+# Windows it also gives the digits of the taskbar badge their outlines, and
+# tiny-skia, at the version resvg locks, fills them (D832).
 skrifa = "0.44.0"
+tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
 # Emoji presentation (D133): grapheme clusters and the Emoji and
 # Emoji_Presentation properties the shell hands the core (EX-3), at the
 # versions the lockfile already holds through gpui-pre and rustybuzz.
@@ -203,10 +229,19 @@ ashpd = { version = "0.13", default-features = false, features = ["async-io", "s
 # they already enable, so the lockfile gains no crate.
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSString"] }
+block2 = "0.6.2"
+# logind on Linux, for the screen's lock and sleep (D636), and the badge of
+# the taskbar's icon (D832): the version ashpd has, so the lockfile gains no
+# crate.
+zbus = { version = "5.19", default-features = false, features = ["async-io"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 x11rb = "0.13.2"
+
+# SQLite with page encryption in place of plain SQLite (D630).
+[patch.crates-io]
+libsqlite3-sys = { path = "crates/libsqlite3-sys" }
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }  # elided_lifetimes_in_paths and friends
@@ -307,6 +342,8 @@ resvg = { opt-level = 3 }
 # Stretching a passphrase takes many seconds without it.
 argon2 = { opt-level = 3 }
 blake2 = { opt-level = 3 }
+# SQLite, which encrypts every page (D630).
+libsqlite3-sys = { opt-level = 3 }
 # The view tests spend most of their time in these three (D222).
 gpui = { opt-level = 1 }
 gpui-base = { opt-level = 1 }

@@ -21,6 +21,7 @@ use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels};
 use kyubi_matrix::account::rows::{Reaction, RoomKey, RowEmoji, RowKey, TimelineRow};
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::account::threads::ThreadKey;
+use kyubi_matrix::account::unread::{ReceiptAnswer, ReceiptAt, UnreadCommand};
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
@@ -29,6 +30,7 @@ use super::{draft, feed, message_row, thread_waiting, waiting, workspace};
 use crate::accounts::{self, composer};
 use crate::snapshot::{EmojiPickerSnap, ModelSnap};
 use crate::workspace::custom_emoji::ReactionKey;
+use crate::workspace::emoji_large::Large;
 use crate::workspace::emoji_picker_actions as emoji;
 
 const WAVE: &str = "mxc://example.org/wave";
@@ -84,6 +86,13 @@ impl AccountHandle for Account {
                 let _answered = done.send(Ok(()));
             }
             Command::React { row, key, .. } => asked.reactions.push((row, key)),
+            // The room has no receipt.
+            Command::Unread(UnreadCommand::Receipt { done, .. }) => {
+                let _answered = done.send(ReceiptAnswer {
+                    at: ReceiptAt::Never,
+                    newest: None,
+                });
+            }
             Command::SendSticker(StickerSend {
                 send_as,
                 target,
@@ -363,6 +372,14 @@ fn a_custom_emoji_is_asked_for_when_it_is_drawn(cx: &mut TestAppContext) {
     )]);
     assert!(w.asked().pictures.is_empty(), "it is masked");
     w.cx.dispatch_action(accounts::SelectRow { row: 5 });
+    // Nor for the card of the message's emoji (D514).
+    w.cx.dispatch_action(accounts::ShowEmoji);
+    w.cx.run_until_parked();
+    assert_eq!(
+        w.status().as_deref(),
+        Some("The selected message has no emoji")
+    );
+    assert!(w.asked().pictures.is_empty(), "still masked");
     w.cx.dispatch_action(super::super::rich_text_actions::ToggleSpoilers::default());
     w.cx.run_until_parked();
     draw(w.cx);
@@ -376,6 +393,35 @@ fn a_custom_emoji_is_asked_for_when_it_is_drawn(cx: &mut TestAppContext) {
     for answer in [pixels(), PreviewAnswer::Failed] {
         w.picture_comes(1, answer);
     }
+}
+
+/// A custom emoji is shown large with its picture, its name and that it is
+/// one, and one whose picture is not there by its name alone; one in a
+/// masked spoiler is not listed (D514).
+#[gpui::test]
+fn a_custom_emoji_is_shown_large(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let around = ("\u{1f389} <span data-mx-spoiler=\"\">\u{1f98a}</span> ", "");
+    let row = emoji_row(5, around);
+    w.rows(vec![row.clone()]);
+    let panel = w.focused().raw();
+    let listed = |w: &mut Window<'_>| {
+        let workspace = &w.workspace;
+        w.cx.update(|_, cx| {
+            let emoji = workspace.read(cx).emoji_of(panel, (0, RoomKey(1)), &row);
+            let said = |one: &Large| (one.label(), one.key.is_picture());
+            emoji.iter().map(said).collect::<Vec<_>>()
+        })
+    };
+    let expected = |picture| {
+        vec![
+            ("party popper, :tada:".to_owned(), false),
+            (":wave:, Custom emoji".to_owned(), picture),
+        ]
+    };
+    assert_eq!(listed(&mut w), expected(true), "on its way");
+    w.picture_comes(1, PreviewAnswer::Failed);
+    assert_eq!(listed(&mut w), expected(false));
 }
 
 /// A reaction whose key is a picture is asked for with the packs that name
@@ -597,6 +643,24 @@ fn a_sticker_is_sent_as_it_is_taken(cx: &mut TestAppContext) {
     w.click("emoji-1-0");
     assert_eq!(w.asked().stickers, [sent("fox")]);
     assert_eq!(w.text(), "later");
+}
+
+/// A sticker sent from further up goes to the end, as a message does (D521).
+#[gpui::test]
+fn a_sticker_brings_the_view_to_the_end(cx: &mut TestAppContext) {
+    let mut w = Window::with_packs(cx);
+    w.rows((1..=80).map(|k| message_row(k, false)).collect());
+    w.keys("escape g g");
+    let panel = w.focused().raw();
+    let at_tail = |w: &mut Window<'_>| {
+        let workspace = &w.workspace;
+        w.cx.update(|_, cx| workspace.read(cx).lists.at_tail(panel))
+    };
+    assert!(!at_tail(&mut w));
+    w.write();
+    w.keys("secondary-e secondary-e enter");
+    assert_eq!(w.asked().stickers.len(), 1);
+    assert!(at_tail(&mut w));
 }
 
 /// `composer.confirm_send` asks about a sticker as about a message, in a

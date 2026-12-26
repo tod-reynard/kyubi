@@ -436,6 +436,20 @@ def test_batch() -> None:
             status, sorted(box.git("log", "-3", "--format=%s", "origin/master").split("\n"))),
             (0, ["Land four", "Land three", "Land two"]))
 
+    # So does one of a full batch, which leaves the rest of the line waiting.
+    with sandbox() as box:
+        names = [f"n{number:02}" for number in range(13)]
+        for name in names:
+            box.ask(name, **{name: "x\n"})
+        box.commit("mine", b="b\n")
+        box.bad = lambda files: "b" in files
+        status, _ = box.land()
+        runs = [box.git("log", "--format=%s", f"master..{sha}").split("\n") for sha in dict.fromkeys(box.checked)]
+        expect("a full batch holds twelve, the oldest first after the one that starts it", sorted(runs[0]),
+               sorted(["Land the feature", *(f"Land {name}" for name in names[:11])]))
+        expect("its culprit is alone after four that fail", (status, [len(batch) for batch in runs], len(box.waiting())),
+               (1, [12, 6, 3, 2, 1], 13))
+
 
 def test_place() -> None:
     """A request that is replaced while it waits keeps its place."""
@@ -468,6 +482,28 @@ def test_place() -> None:
         land_together.fetch()
         again("t3/two")
         expect("and so does the next feature of a branch that landed one", line(), ["t3/one", "t3/two"])
+
+
+def test_unblocks() -> None:
+    """A repair that says what it unblocks goes before the others that wait
+    (D336)."""
+    with sandbox() as box:
+        box.ask("one", c="c\n")
+        box.ask("in-prose", "Land in-prose\n\nUnblocks-Landings: said\nin the text.\n\nCo-Authored-By: a\n", d="d\n")
+        box.ask("of-nothing", "Land of-nothing\n\nUnblocks-Landings:\n", e="e\n")
+        box.ask("repair", "Land repair\n\nUnblocks-Landings: a flaky test\nCo-Authored-By: a\n", f="f\n")
+        box.commit("mine", b="b\n")
+        land.ROOT = box.clone
+        land_together.fetch()
+        expect("a repair of what stops the others is first, by a filled line among the trailers",
+               [r.ref.removeprefix(land_together.REQUESTS) for r in land_together.requests()],
+               ["t3/repair", "t3/one", "t3/in-prose", "t3/of-nothing"])
+        before = box.remote("refs/heads/master")
+        status, _ = box.land()
+        box.git("fetch", "-q", "origin")
+        expect("and lands after the feature of the script that starts the run", (
+            status, box.git("log", "--reverse", "--format=%s", f"{before}..origin/master").split("\n")),
+            (0, ["Land the feature", "Land repair", "Land one", "Land in-prose", "Land of-nothing"]))
 
 
 def test_prepared() -> None:
@@ -505,6 +541,71 @@ def test_prepared() -> None:
             (0, ["Land three", "Land the feature"]))
         expect("and nothing is merged once that run is over", late, [])
         expect("a conflict in it is told once, when the batch starts", report.count("land/t3/with-two conflicts"), 1)
+
+
+def test_lock_deleted() -> None:
+    """GitHub deletes the lock of a run that failed while a script merges,
+    after it saw the lock and before its push."""
+    with sandbox() as box:
+        holder = box.locked()
+        box.commit("mine", b="b\n")
+        box.checked.append(holder)
+        box.bad = lambda files: "c" in files
+        real, built = land_together.build, []
+
+        def build(*args: object, **more: object) -> object:
+            answer = real(*args, **more)
+            if not built:
+                box.git("push", "-q", "origin", f":{land.LOCK}")
+            built.append(answer[0])
+            return answer
+
+        land_together.build = build
+        try:
+            status, _ = box.land()
+        finally:
+            land_together.build = real
+        expect("a lock that is deleted meanwhile is taken with the commit made for it", (status, len(built)), (0, 1))
+
+
+def test_hurry() -> None:
+    """A script merges a long queue in good time."""
+    with sandbox() as box:
+        box.commit("mine", b="b\n")
+        box.ask("one", c="c\n")
+        box.ask("stale", a="theirs\n")
+        box.ask("two", d="d\n")
+        box.ask("with-one", c="other\n")
+        box.move_master(a="master's\n")
+        land.ROOT = box.clone
+        land_together.fetch()
+        one_, stale, two, with_one = land_together.requests()
+        base = land.out("rev-parse", land.MASTER)
+        real, tried = land_together.merged, []
+
+        def merged(on: str, asked: land_together.Request) -> str:
+            tried.append(asked)
+            return real(on, asked)
+
+        def batch(waiting: list, seconds: float | None = None) -> list:
+            tried.clear()
+            return land_together.build(base, one_, waiting, [], say=lambda _: None, seconds=seconds)[1]
+
+        land_together.merged = merged
+        try:
+            expect("what conflicts stays out of a batch", batch([stale, two, with_one]), [one_, two])
+            expect("what conflicts is tried on the base alone too", tried, [one_, stale, stale, two, with_one, with_one])
+            batch([with_one, stale, two])
+            expect("and what conflicts there is not merged again", stale in tried, False)
+            land_together.SETTLED.clear()
+            batch([two])
+            expect("without time left a batch holds what was merged before", batch([two, with_one], seconds=-1),
+                   [one_, two])
+            expect("and nothing is merged for it", tried, [])
+            land_together.SETTLED.clear()
+            expect("or this landing alone", batch([two, with_one], seconds=-1), [one_])
+        finally:
+            land_together.merged = real
 
 
 def test_batch_of_others() -> None:
@@ -669,7 +770,7 @@ def test_last_day() -> None:
     expect("features share a run until the day the owner set, and not after it", ran, ["together", "alone"])
     importlib.reload(land)
     importlib.reload(land_together)
-    expect("which is 25 December", str(land.TOGETHER_UNTIL), "2026-12-25 00:00:00+00:00")
+    expect("which is 4 January", str(land.TOGETHER_UNTIL), "2027-01-04 00:00:00+00:00")
     for together in (True, False):
         with sandbox() as box:
             box.commit("mine", b="b\n")
@@ -736,6 +837,58 @@ def test_records() -> None:
             status, box.git("show", "origin/master:docs/bug-ledger.md")), (0, merged(ours, theirs).strip()))
         expect("and holds both sides' other files", box.git("ls-tree", "--name-only", "origin/master").split(),
                ["a", "b", "c", "docs"])
+
+
+def test_shared_entry() -> None:
+    """An entry two features both carry lands once (B174)."""
+    first, last, one, two = (f"### Check {n}\n\n- **What failed**: {n}.\n\n" for n in ("first", "last", "one", "two"))
+    base = f"# Checks\n\n{first}{last}".strip() + "\n"
+
+    def merged(ours: str, theirs: str) -> str:
+        try:
+            return merge_records.merge("docs/check-ledger.md", *(
+                f"# Checks\n\n{side}".strip().encode() + b"\n" for side in (ours, first + last, theirs))).decode()
+        except merge_records.Unsettled:
+            return "unsettled"
+
+    def text(*entries: str) -> str:
+        return "# Checks\n\n" + "".join(entries).strip() + "\n"
+
+    expect("one that both added at the end stands once",
+           merged(first + last + one, first + last + two + one), text(first, last, one, two))
+    expect("and where it was the first of one side's",
+           merged(first + last + one, first + last + one + two), text(first, last, one, two))
+    changed = one.replace("failed**: one", "failed**: other")
+    expect("one heading over two texts is a conflict", merged(first + last + one, first + last + two + changed), "unsettled")
+    code = "```sh\n# Run it\n```\n\n"
+    expect("a comment in a code block is no heading",
+           merged(first + last + one + code, first + last + two + code), text(first, last, one, code, two, code))
+
+    for copy, wanted in ((one, (0, text(first, one, last, two))), (changed, (2, None))):
+        with sandbox() as box:
+            (box.clone / "docs").mkdir()
+            record = box.clone / "docs" / "check-ledger.md"
+
+            def write(text: str) -> None:
+                record.write_text(text, encoding="utf-8", newline="\n")
+                box.git("add", "docs")
+
+            write(base)
+            box.git("commit", "-q", "-m", "the record")
+            box.git("push", "-q", "origin", "HEAD:master")
+            box.git("branch", "-f", "master", "HEAD")
+            write(text(first, last, two, one))
+            box.commit("mine", b="b\n")
+            box.git("checkout", "-q", "--detach", "master")
+            write(text(first, copy, last))
+            box.commit("theirs", c="c\n")
+            box.git("push", "-q", "origin", "HEAD:master")
+            box.git("checkout", "-q", "t3/work")
+            status, _ = box.land()
+            box.git("fetch", "-q", "origin")
+            there = box.git("show", "origin/master:docs/check-ledger.md") + "\n"
+            expect("git sees no conflict in two copies at two places, and a landing does",
+                   (status, there if status == 0 else None), wanted)
 
 
 def test_additions() -> None:
@@ -1134,9 +1287,10 @@ def test_local_master() -> None:
 
 BOTH = (test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
         test_records)
-TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_prepared, test_batch_of_others,
-                                   test_leases, test_last_day, test_additions, test_protocol, test_removals,
-                                   test_install, test_urls)] + [(test, False) for test in BOTH]
+TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_unblocks, test_prepared,
+                                   test_lock_deleted, test_hurry, test_batch_of_others,
+                                   test_leases, test_last_day, test_shared_entry,
+                                   test_additions, test_protocol, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
 
 
 def run(number: int) -> tuple[str, list[str]]:

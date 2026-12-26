@@ -48,7 +48,7 @@ pub(crate) const REACTION_PAD: f32 = 1.;
 pub(crate) const PLACE: &str = "\u{f0004}";
 
 /// The family name of the platform's own emoji face.
-const SYSTEM: &str = if cfg!(windows) {
+pub(crate) const SYSTEM: &str = if cfg!(windows) {
     "Segoe UI Emoji"
 } else if cfg!(target_os = "macos") {
     "Apple Color Emoji"
@@ -420,6 +420,8 @@ pub(crate) mod drawn {
         DRAWN.take()
     }
 }
+
+pub(crate) mod faces;
 
 #[cfg(test)]
 mod presentation_tests;

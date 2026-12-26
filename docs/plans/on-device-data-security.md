@@ -1,7 +1,19 @@
 # Plan: on-device data security
 
-Status: **proposed** (researched 2026-12-10). No code depends on this
-plan yet. Tracked in
+Status: **accepted** as a whole by the owner on 2026-12-23 (researched
+2026-12-10), and **built in part** the same day. Where a decision record
+and this plan differ, the record decides:
+
+| Part | Built as | Differs from the plan |
+|---|---|---|
+| 1. Keyrings | not built | |
+| 2. Passphrase, moves, key files | [D392, D634](../architecture.md#decision-records) | the keys move at a start, not in a running kyubi; no FIDO2 slot |
+| 3. Lock | D636 | a lock ends the process and starts it anew; no lock without a passphrase |
+| 4. Process hardening | D632 | `kyubi` stays dumpable on Linux; no locked key memory yet |
+| 5. Databases | D630, D631 | no setting turns it off; databases are copied with `VACUUM INTO` |
+| 6. Log files | D635 | one file a run, not one an account |
+
+What is left is in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 ## Summary

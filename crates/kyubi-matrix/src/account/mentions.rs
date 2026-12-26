@@ -22,6 +22,7 @@ use matrix_sdk::ruma::events::room::message::MessageType;
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 use matrix_sdk::{Client, Room};
 
+use super::long_messages::Goes;
 use super::rows::{Keys, RoomKey, UserKey};
 use crate::markdown::Named;
 
@@ -134,6 +135,8 @@ pub struct DraftText {
     pub sent_as: SentAs,
     /// How its text is read.
     pub read_as: ReadAs,
+    /// Whether it goes as a message or as a file.
+    pub goes: Goes,
 }
 
 impl std::fmt::Debug for DraftText {
@@ -144,6 +147,7 @@ impl std::fmt::Debug for DraftText {
             .field("mentions", &self.mentions.len())
             .field("sent_as", &self.sent_as)
             .field("read_as", &self.read_as)
+            .field("goes", &self.goes)
             .finish()
     }
 }

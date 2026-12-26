@@ -29,6 +29,9 @@ pub(super) struct OwnCommand {
 pub(super) enum Does {
     /// Makes the message that is sent.
     Message(fn(Parsed) -> DraftText),
+    /// Sends the text behind it as a file, or the clipboard's
+    /// (`long_message.rs`, D670).
+    File,
     /// Acts on rooms.
     Rooms(RoomCommand),
     /// Acts on people, in one room or several.
@@ -57,6 +60,8 @@ pub(super) const VIA: &str = "via";
 pub(super) const IN: &str = "in";
 pub(super) const LEVEL: &str = "level";
 pub(super) const CLEAR: &str = "clear";
+pub(super) const AS: &str = "as";
+pub(super) const CAPTION: &str = "caption";
 
 /// `--in` of a command about people.
 const IN_FLAG: FlagSpec = FlagSpec {
@@ -132,14 +137,16 @@ const fn people(
     }
 }
 
-/// One that takes patterns and a reason, which may stand at the end too.
+/// One that takes a reason, which may stand at the end too. Only a command
+/// about people reads plain text so: it stands behind whole user IDs and
+/// mentions, as in other clients. Behind rooms it would be a mistyped room
+/// as often as a reason (D463).
 const fn with_reason(
     name: &'static str,
     aliases: &'static [&'static str],
     summary: &'static str,
 ) -> CommandSpec {
     CommandSpec {
-        patterns: true,
         follows: Follows::Reason {
             needed: false,
             flag: Some(0),
@@ -151,6 +158,18 @@ const fn with_reason(
             summary,
             &[REASON_FLAG, IN_FLAG, DRY_RUN_FLAG, YES_FLAG],
         )
+    }
+}
+
+/// One about people who are in the room, whom a pattern can name.
+const fn on_members(
+    name: &'static str,
+    aliases: &'static [&'static str],
+    summary: &'static str,
+) -> CommandSpec {
+    CommandSpec {
+        patterns: true,
+        ..with_reason(name, aliases, summary)
     }
 }
 
@@ -201,7 +220,7 @@ fn with_face(given: Parsed, face: &str) -> DraftText {
 }
 
 /// Every command of the composer's own.
-pub(super) static COMMANDS: [OwnCommand; 20] = [
+pub(super) static COMMANDS: [OwnCommand; 21] = [
     OwnCommand {
         spec: message("me", "Say what you are doing", "<what you do>"),
         does: Does::Message(|given| DraftText {
@@ -256,6 +275,33 @@ pub(super) static COMMANDS: [OwnCommand; 20] = [
         }),
     },
     OwnCommand {
+        spec: CommandSpec {
+            flags: &[
+                FlagSpec {
+                    long: AS,
+                    short: Some('a'),
+                    takes: FlagTakes::One(
+                        ValueKind::Suggested(&[
+                            ("md", "Markdown, shown with its formatting"),
+                            ("txt", "Plain text"),
+                        ]),
+                        "type",
+                    ),
+                    help: "The file's extension, such as md, txt or rs",
+                },
+                FlagSpec {
+                    long: CAPTION,
+                    short: Some('c'),
+                    takes: FlagTakes::One(ValueKind::Text, "text"),
+                    help: "What stands beside the file, in place of its first line",
+                },
+            ],
+            follows: Follows::Message { needed: false },
+            ..message("paste", "Send text as a file", "<text, or the clipboard's>")
+        },
+        does: Does::File,
+    },
+    OwnCommand {
         spec: face("shrug", "Put ¯\\_(ツ)_/¯ behind the message"),
         does: Does::Message(|given| with_face(given, SHRUG)),
     },
@@ -276,6 +322,7 @@ pub(super) static COMMANDS: [OwnCommand; 20] = [
             name: "join",
             summary: "Join rooms by their address",
             flags: &[
+                REASON_FLAG,
                 FlagSpec {
                     long: VIA,
                     short: None,
@@ -298,7 +345,7 @@ pub(super) static COMMANDS: [OwnCommand; 20] = [
             name: "leave",
             aliases: &["part"],
             summary: "Leave this room, or the rooms you name",
-            flags: &[DRY_RUN_FLAG],
+            flags: &[REASON_FLAG, DRY_RUN_FLAG],
             arguments: Arguments::Rooms {
                 least: 0,
                 most: None,
@@ -323,24 +370,19 @@ pub(super) static COMMANDS: [OwnCommand; 20] = [
         does: Does::Rooms(RoomCommand::Message),
     },
     OwnCommand {
-        spec: people(
-            "invite",
-            &[],
-            "Invite people to this room",
-            &[IN_FLAG, DRY_RUN_FLAG, YES_FLAG],
-        ),
+        spec: with_reason("invite", &[], "Invite people to this room"),
         does: Does::People(PeopleCommand::Invite),
     },
     OwnCommand {
-        spec: with_reason("kick", &["remove"], "Remove people from this room"),
+        spec: on_members("kick", &["remove"], "Remove people from this room"),
         does: Does::People(PeopleCommand::Kick),
     },
     OwnCommand {
-        spec: with_reason("ban", &[], "Remove people and keep them out"),
+        spec: on_members("ban", &[], "Remove people and keep them out"),
         does: Does::People(PeopleCommand::Ban),
     },
     OwnCommand {
-        spec: with_reason("unban", &[], "Lift the ban of people"),
+        spec: on_members("unban", &[], "Lift the ban of people"),
         does: Does::People(PeopleCommand::Unban),
     },
     OwnCommand {

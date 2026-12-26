@@ -51,9 +51,13 @@
 //! setting is set in ([`settings_search`]). For a copy of a message's text:
 //! which parts of the stretch are copied as text, and which stand for a
 //! masked spoiler ([`copied`]).
+//! For Vim keys: what a key means in the composer's modes, what a command
+//! does to a text, its caret and the registers, and the counts outside text
+//! ([`vim`]).
 //! For the panel of one person: what it asks the homeserver, which rooms are
-//! mutual, whether a device reads what the account sends, and where a long
-//! text is cut ([`person`]).
+//! mutual, whether a device reads what the account sends, where a long text is
+//! cut, and which rooms and names it takes from the profile's other accounts
+//! ([`person`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
 //! identity reset: which call comes next, and that the old key backup is
@@ -73,6 +77,10 @@
 //! and why a message or a room does or does not notify ([`quiet`]). For
 //! received files: what opening a message does, whether the media viewer
 //! fetches an image whole, which body is accepted, and its zoom ([`received`]).
+//! For a text file: whether a file claims to be one, when it is fetched and
+//! which body is accepted, how its bytes are read, which characters are named
+//! because they cannot be seen, the rows it is drawn in, and how much of it is
+//! rendered and highlighted ([`text_file`]).
 //! For a message sent to several rooms: which rooms a flag or the picker names,
 //! through which account each goes, whether the user is asked first, and in
 //! which order they are sent ([`broadcast`]); and whether a room's send queue
@@ -89,6 +97,12 @@
 //! switcher and the new-tab panel: which places a query lists, and in which
 //! order ([`switcher`]). For a profile's saved layouts: whether one may be
 //! saved or renamed as typed, and which one a name means ([`saved_layouts`]).
+//! For a room's notifications: which level applies in it, which messages that
+//! lets through, and which unread marks the room and its space show under it
+//! ([`levels`]).
+//! For kyubi's icon in the taskbar: how many unread messages that notify there
+//! are over accounts and profiles, what the icon shows of that, and when it
+//! flashes ([`taskbar`]).
 //! For editing and deleting messages: which message may be edited, from which
 //! text, what becomes of the draft it puts aside, and what may be deleted; what
 //! holds back a room's sends; and what of a message is forwarded, and what
@@ -103,14 +117,46 @@
 //! moves in the menu and in the emoji grid, and when a draft is shown, stored
 //! and mirrored ([`completion`]). For slash commands: what the text behind a
 //! command's name says by its table of flags, what the word at the caret is,
-//! and whom a word or a pattern names ([`command`]). For the sidebar of a
-//! timeline panel: whether its room's members or threads are drawn, beside the
-//! messages or over them, and what the lists' buttons and keys leave of it
+//! and whom a word or a pattern names ([`command`]). For reading a room: at
+//! which message it opens and how long that one is looked for, where the line
+//! over the new ones stands, when its panel may count as showing the newest,
+//! and what the buttons over the messages show and lead to ([`reading`]). For
+//! the feature modules' switches: whether a module without one or with one
+//! runs, whether what it shows in a room is offered there, and that an event of
+//! a module that is not active leaves a trace ([`switch`]). For the privacy
+//! dashboard: what the accounts of a profile expose and how serious that is,
+//! what a device's name gives away, how a setting's default is restored, and
+//! what a dismissal covers ([`privacy_audit`]). For the sidebar of a timeline
+//! panel: whether its room's members or threads are drawn, beside the messages
+//! or over them, and what the lists' buttons and keys leave of it
 //! ([`room_sidebar`]). For image packs: which are listed and in which order,
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
-//! ([`command_search`]).
+//! ([`command_search`]). For what lies on the disk: what locks kyubi, and how
+//! long until a time without input does ([`lock`]); and what a log file is by
+//! its first bytes, which of its frames is read next, and what a run does with
+//! its own ([`log_file`]). For the reactions to a message: which keys are shown
+//! as one, who is counted for it, and what a press on one does ([`reactions`]).
+//!
+//! For settings that are sealed: which of an account's files counts at its
+//! start and when an old plain one may go, and what becomes of a save, and of
+//! the file, while they are edited as text ([`sealed_settings`]).
+//!
+//! For what a file gives away: which files are looked at for metadata, which
+//! are downloaded for that, which of the values found reach the window, and
+//! when the user is warned or a message marked ([`exposure`]).
+//!
+//! For the quote over a reply: when the message it answers is asked of the
+//! homeserver, what came of it, and what is shown ([`replied`]).
+//!
+//! For a long message: whether it goes as a message or as a file or is asked
+//! about first, what of the answer is remembered and where, and the file's
+//! kind and caption ([`long_message`]).
+//!
+//! For when an account is connected: how it starts with its profile, what
+//! connects one that rests, when one pauses by itself, and which profiles never
+//! run at the same time ([`connect_when`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -140,6 +186,8 @@ verus! {
 #[verus::trusted]
 mod trusted;
 
+pub mod account_edit;
+
 pub mod account_state;
 
 pub mod action_answer;
@@ -166,11 +214,15 @@ pub mod completion;
 
 pub mod composer;
 
+pub mod connect_when;
+
 pub mod copied;
 
 pub mod ctl;
 
 pub mod custom_event;
+
+pub mod database;
 
 pub mod device_name;
 
@@ -179,6 +231,8 @@ pub mod dirs;
 pub mod egress;
 
 pub mod emoji;
+
+pub mod exposure;
 
 pub mod gate;
 
@@ -202,6 +256,12 @@ pub mod key_verification;
 
 pub mod keys;
 
+pub mod lock;
+
+pub mod log_file;
+
+pub mod levels;
+
 pub mod log_filter;
 
 pub mod log_order;
@@ -209,6 +269,8 @@ pub mod log_order;
 pub mod log_select;
 
 pub mod logs;
+
+pub mod long_message;
 
 pub mod members;
 
@@ -238,11 +300,17 @@ pub mod pins;
 
 pub mod poll;
 
+pub mod privacy_audit;
+
 pub mod profiles;
 
 pub mod quiet;
 
+pub mod reactions;
+
 pub mod readers;
+
+pub mod reading;
 
 pub mod received;
 
@@ -251,6 +319,8 @@ pub mod redact;
 pub mod registry;
 
 pub mod renderer;
+
+pub mod replied;
 
 pub mod rich_text;
 
@@ -263,6 +333,8 @@ pub mod room_sidebar;
 pub mod room_tree;
 
 pub mod saved_layouts;
+
+pub mod sealed_settings;
 
 pub mod send;
 
@@ -280,9 +352,15 @@ pub mod status_bar;
 
 pub mod storage;
 
+pub mod switch;
+
 pub mod switcher;
 
 pub mod sync_restart;
+
+pub mod text_file;
+
+pub mod taskbar;
 
 pub mod theme;
 
@@ -293,6 +371,8 @@ pub mod timeline;
 pub mod timeline_list;
 
 pub mod timing;
+
+pub mod vim;
 
 pub mod wrong_account;
 

@@ -45,8 +45,12 @@ const MODULE_ANSWERS: [&str; 10] = [
 /// The core's own answers.
 fn core_answers() -> Vec<Box<dyn Action>> {
     use super::account_manager::{manager_actions as manager, rename_actions as rename};
+    use super::account_page::actions as account;
     use super::acting::actions as acting;
     use super::attachment_review::actions as review;
+    use super::connection_form::actions as connection;
+    use super::deed_dialog::actions as deed;
+    use super::devices_sheet::actions as devices;
     use super::invites::actions as invite;
     use super::link_opener::actions as link;
     use super::manage::actions as manage;
@@ -57,13 +61,16 @@ fn core_answers() -> Vec<Box<dyn Action>> {
     use super::removal::removal_actions as removal;
     use super::reporting::actions as report;
     use super::room_commands::actions as rooms;
-    use accounts::{paste, pooled_row, send_as};
+    use accounts::{long_message, paste, pooled_row, send_as};
     vec![
         Box::new(pooled_row::Continue),
         Box::new(pooled_row::OpenInDecrypter),
         Box::new(pooled_row::Cancel),
         Box::new(send_as::Confirm),
         Box::new(send_as::Cancel),
+        Box::new(long_message::SendAsFile),
+        Box::new(long_message::SendAsMessage),
+        Box::new(long_message::ToggleRemember),
         Box::new(paste::Confirm),
         Box::new(paste::Cancel),
         Box::new(members::StartDm),
@@ -94,7 +101,6 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(review::ConfirmFindings),
         Box::new(review::Send),
         Box::new(review::Cancel),
-        Box::new(removal::KeepSettings),
         Box::new(removal::SetUpRecoveryFirst),
         Box::new(removal::ConfirmKeyLoss),
         Box::new(removal::Confirm),
@@ -103,6 +109,33 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(manager::RenameDevice),
         Box::new(manager::RemoveAccount),
         Box::new(manager::ForgetAccount),
+        Box::new(account::Connection::default()),
+        Box::new(account::NewTorCircuit::default()),
+        Box::new(account::ConnectAsBefore::default()),
+        Box::new(account::Pause::default()),
+        Box::new(account::Resume::default()),
+        Box::new(super::add_account::actions::Restart),
+        Box::new(account::Devices::default()),
+        Box::new(account::Deactivate),
+        Box::new(crate::actions::profile::MoveAccount::default()),
+        Box::new(connection::Submit),
+        Box::new(connection::Cancel),
+        Box::new(devices::Rename),
+        Box::new(devices::SignOut),
+        Box::new(devices::SignOutOthers),
+        Box::new(devices::ManageOnPage),
+        Box::new(devices::ToggleAddresses),
+        Box::new(devices::Refresh),
+        Box::new(devices::OpenPage),
+        Box::new(devices::CopyPage),
+        Box::new(devices::Close),
+        Box::new(deed::Confirm),
+        Box::new(deed::SendPassword),
+        Box::new(deed::ToggleErase),
+        Box::new(deed::OpenPage),
+        Box::new(deed::CopyPage),
+        Box::new(deed::ForgetHere),
+        Box::new(deed::Cancel),
         Box::new(rename::Continue),
         Box::new(rename::Generate),
         Box::new(rename::SendAnyway),

@@ -5,7 +5,8 @@
 "privacy.timing.startup_delay_max_secs" = 45
 
 [keymap]
-preset = "vim-like"
+preset = "standard"
+modal = "vim"
 
 [composer]
 send_key = "ctrl-enter"

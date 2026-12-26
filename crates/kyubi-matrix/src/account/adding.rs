@@ -329,9 +329,10 @@ impl AddError {
                 BuildError::Tor(_) => AddFailure::TorDown,
                 BuildError::Unsupported => AddFailure::NoSlidingSync,
                 // The stores are opened before the server is asked.
-                BuildError::Http(_) | BuildError::Build(ClientBuildError::SqliteStore(_)) => {
-                    AddFailure::Local
-                }
+                BuildError::Http(_)
+                | BuildError::Databases(_)
+                | BuildError::DatabaseShut
+                | BuildError::Build(ClientBuildError::SqliteStore(_)) => AddFailure::Local,
                 BuildError::Versions(_) | BuildError::Build(_) => AddFailure::NoServer,
             },
             Self::Login(LoginError::Rejected(error)) => {
@@ -786,6 +787,7 @@ impl Adding {
             ipv4_only: settings.ipv4_only,
             require_tor: settings.require_tor,
             detect_environment: shared.detect_environment,
+            key_exchange: settings.key_exchange,
             backup_download: settings.backup_download,
             receive_from: settings.receive_from,
             send_to: settings.send_to,
@@ -1032,7 +1034,12 @@ impl Adding {
             let undone = tokio::task::spawn_blocking(move || places.undo_add(acct, steps))
                 .await
                 .is_ok_and(|undone| undone.is_ok());
-            tracing::info!(name: log_events::ACCOUNT_ADD_UNDONE, signed_out, undone);
+            log_events::ended!(
+                undone, info | warn,
+                name: log_events::ACCOUNT_ADD_UNDONE,
+                signed_out,
+                undone
+            );
         }
         left_behind(self.reached, self.refusal, signed_out)
     }
@@ -1053,7 +1060,7 @@ impl Kept {
             .and_then(|client| login::stored_session(&client));
         if let Some(now) = now {
             if adding.persist(&self.key, &now).await.is_err() {
-                tracing::warn!(name: log_events::ACCOUNT_SESSION_UNSAVED, "tokens not stored");
+                tracing::error!(name: log_events::ACCOUNT_SESSION_UNSAVED, "tokens not stored");
             }
             self.session = now;
         }
@@ -1062,6 +1069,7 @@ impl Kept {
         }
         let (handle, pending, events) = prepare(adding.acct);
         let state = StateCell::starting(pending.events());
+        adding.shared.keep_state(adding.acct, state.clone());
         let start = Launch {
             acct: adding.acct,
             homeserver: self.homeserver.clone(),
@@ -1074,6 +1082,8 @@ impl Kept {
             pending,
             state,
             facts_timer: self.facts_timer,
+            // It has its lease already.
+            asked_for: true,
             halt: adding.tor_required.0,
         };
         // Read again: "require Tor" may have come on since the add began.

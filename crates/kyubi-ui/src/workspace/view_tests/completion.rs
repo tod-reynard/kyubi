@@ -299,6 +299,40 @@ fn an_at_sign_completes_a_person(cx: &mut TestAppContext) {
     assert_eq!(w.text(), "");
 }
 
+/// Whom `@` lists first (D551): the name typed in full, those that start
+/// with it, the user ID typed in full, and then names that only have it
+/// inside or its letters near each other. Who wrote last decides only
+/// between two that fit equally well.
+#[gpui::test]
+fn people_stand_by_fit_and_then_by_who_wrote_last(cx: &mut TestAppContext) {
+    let people = vec![
+        person(1, Some("Alan Nash"), "a1"),
+        person(2, Some("Joanna"), "j2"),
+        person(3, Some("Zoe"), "ann"),
+        person(4, Some("Annabel"), "a4"),
+        person(5, Some("Annette"), "a5"),
+        person(6, Some("🦊 Ann"), "f6"),
+        person(7, Some("A long night in"), "l7"),
+    ];
+    let people = Mentionable {
+        people,
+        everyone: false,
+        banned: Vec::new(),
+        whole: true,
+    };
+    let mut w = Window::new(cx, people);
+    let wrote = [6, 3, 4, 5, 2, 1, 7];
+    let rows = (1..).zip(wrote).map(|(key, user)| row_from(key, user, "x"));
+    w.rows(rows.collect());
+    w.write();
+    w.typed("@ann");
+    let expected = ["🦊 Ann", "Annette", "Annabel", "Zoe", "Joanna", "Alan Nash"];
+    assert_eq!(w.offered(), expected);
+    w.keys("backspace backspace backspace");
+    w.typed("nn");
+    assert_eq!(w.offered()[..3], ["Joanna", "Annette", "Annabel"]);
+}
+
 /// The keys of the menu: they move and wrap, `escape` closes it for the
 /// word and then leaves the composer, `secondary-enter` sends, and `tab`
 /// opens it for a word without a sign and again after `escape`.
