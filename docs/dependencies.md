@@ -65,8 +65,8 @@ open to revision before code depends on it) or **open**.
   - [Dev-only crates: automation and end-to-end tests](#dev-only-crates-automation-and-end-to-end-tests)
   - [tor/: kyubi-tor and kyubi-socks](#tor-kyubi-tor-and-kyubi-socks)
 - [TLS: one crypto provider](#tls-one-crypto-provider)
-- [The message bus on Linux: two copied crates](#the-message-bus-on-linux-two-copied-crates)
 - [SQLite: bundled](#sqlite-bundled)
+- [The message bus on Linux: two copied crates](#the-message-bus-on-linux-two-copied-crates)
 - [Rejected crates](#rejected-crates)
 - [Two workspaces and the libsqlite3-sys conflict](#two-workspaces-and-the-libsqlite3-sys-conflict)
 - [Supply-chain policy](#supply-chain-policy)
@@ -1130,21 +1130,6 @@ defaults off, reqwest with `rustls-no-provider`, and kyubi installing
 ring itself. Its Windows build needs and whether matrix-sdk works that
 way have not been checked, so it is not proposed.
 
-## The message bus on Linux: two copied crates
-
-Since 2026-12-26 ([D990](architecture.md#decision-records))
-`[patch.crates-io]` puts two copies in the place of releases that cannot
-be given their connection to the message bus:
-
-- [crates/ashpd](../crates/ashpd/README.md) for `ashpd` 0.13.13, GPUI's
-  use of it included. A bump of GPUI that moves `ashpd` copies it again;
-- [crates/zbus-secret-service-keyring-store](../crates/zbus-secret-service-keyring-store/README.md)
-  for that crate's 1.0.1.
-
-The connection is a `zbus` one, which `kyubi` opens and `kyubi-matrix`
-passes on; the tests of `kyubi` ask `zbus` for `p2p` as well, to be a
-bus themselves.
-
 ## SQLite: bundled
 
 Both workspaces compile SQLite from source:
@@ -1166,6 +1151,21 @@ lockfile. The two workspaces compile different SQLite versions, which is
 fine because they are different processes. Since 2026-12-23 both hold
 SQLite 3.54.1: `tor/` through `libsqlite3-sys` 0.40.0 from crates.io,
 which the patch of the root workspace does not reach.
+
+## The message bus on Linux: two copied crates
+
+Since 2026-12-26 ([D990](architecture.md#decision-records))
+`[patch.crates-io]` puts two copies in the place of releases that cannot
+be given their connection to the message bus:
+
+- [crates/ashpd](../crates/ashpd/README.md) for `ashpd` 0.13.13, GPUI's
+  use of it included. A bump of GPUI that moves `ashpd` copies it again;
+- [crates/zbus-secret-service-keyring-store](../crates/zbus-secret-service-keyring-store/README.md)
+  for that crate's 1.0.1.
+
+The connection is a `zbus` one, which `kyubi` opens and `kyubi-matrix`
+passes on; the tests of `kyubi` ask `zbus` for `p2p` as well, to be a
+bus themselves.
 
 ## Rejected crates
 

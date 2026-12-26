@@ -33,7 +33,7 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | [.claude/agents/verus-prover.md](../.claude/agents/verus-prover.md) | The subagent for Verus proof work against a frozen spec (Opus 5.5 at `high`) |
 | [.claude/agents/shell-reviewer.md](../.claude/agents/shell-reviewer.md) | The subagent that reviews a change to unverified code touching networking, Tor, keys, account separation or what leaves the machine, once, before it lands (Opus 5.6 at `high`, D90, D195) |
 | [.agents/skills/](../.agents/skills/) | Canonical skills for agents working here; `.claude/skills/` is a byte-for-byte mirror |
-| `Cargo.toml`, [crates/](../crates/) | The root workspace: every crate of the crate map except the two in `tor/`, and the vendored `ashpd`, `gpui_tokio`, `libsqlite3-sys` and `zbus-secret-service-keyring-store` |
+| `Cargo.toml`, [crates/](../crates/) | The root workspace: every crate of the crate map except the two in `tor/`, and the vendored `gpui_tokio` and `libsqlite3-sys` |
 | [tor/](../tor/) | The second workspace (D5): `kyubi-tor` and `kyubi-socks` |
 | `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `tor/clippy.toml`, `deny.toml`, `.cargo/config.toml` | The pinned toolchain (D1), formatter, lint, supply-chain and Cargo settings ([implementation/rust.md](implementation/rust.md)) |
 | `lint-canary/` | A crate outside both workspaces that clippy must reject (Q54) |
