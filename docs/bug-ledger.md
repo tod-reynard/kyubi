@@ -13401,6 +13401,23 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: each command gets its turn where
   the actor takes it (`device::Turns`).
 
+### B1190. 2026-12-26, a wheel set to scroll by the screen goes to the end
+
+- **Found by**: reading GPUI's source for smooth scrolling (D1040); not
+  tried on Windows.
+- **Where**: `gpui_platform_windows` 0.3.0, `system_settings.rs` and
+  `events.rs`.
+- **What goes wrong**: Windows says "one screen at a time" with the
+  largest number there is in place of a number of lines, and GPUI takes
+  it for one, so a notch scrolls to the end of the list.
+- **Since**: always.
+- **Would have caught it first**: The automated walk on Windows, with
+  each value of the system's wheel setting: a notch moves a list by a
+  screen at most. ([P](#checks-the-entries-call-for)).
+- **Regression test**: none yet.
+- **Fixed by**: open: an item of TODO.md ("Smooth scrolling, what is
+  left").
+
 ### B1200. 2026-12-26, dragging an answer of a poll takes the keys from its field
 
 - **Found by**: a new view test of the poll dialog (D1050), before it

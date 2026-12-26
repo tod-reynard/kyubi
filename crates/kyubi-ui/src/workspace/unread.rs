@@ -39,11 +39,18 @@ impl Workspace {
         if let Some(at) = line.and_then(|key| rows.iter().position(|row| row.key == key))
             && let Some(row) = rows.get(at)
         {
-            if self.jump_to_row(panel, RowKey(row.key), None, AskedBy::Press, cx) {
-                self.status = None;
-                if let Some(list) = self.lists.list(p) {
+            // Two calls on the list, shown as one jump.
+            let list = self.lists.list(p).cloned();
+            let before = list.as_ref().and_then(|list| self.jump_begins(list));
+            let went = self.jump_to_row(panel, RowKey(row.key), None, AskedBy::Press, cx);
+            if let Some(list) = &list {
+                if went {
                     list.scroll_to(top_of(at));
                 }
+                self.jump_ends(before, list, false, cx);
+            }
+            if went {
+                self.status = None;
                 self.went_to_first(p, cx);
             } else {
                 self.status = Some(GONE.into());

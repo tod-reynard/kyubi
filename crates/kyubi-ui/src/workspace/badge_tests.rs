@@ -62,6 +62,7 @@ fn window<'a>(
         gpui_component::init(cx);
         crate::keymap::bind_preset(cx, KeymapPreset::Kyubi);
         cx.set_global(SettingsGlobal(settings));
+        cx.set_reduce_motion(true);
     });
     let mut made = None;
     let (_root, cx) = cx.add_window_view(|window, cx| {

@@ -5216,6 +5216,24 @@ has no drag of a whole group.
 Dragging out of the window and dragging a room onto the composer are not
 built.
 
+### Smooth scrolling
+
+**Decided** ([D1040, D1041](architecture.md#decision-records)), built on
+2026-12-26 (`kyubi-ui` `workspace/wheel.rs`, `workspace/slide.rs`).
+
+- **The wheel.** A notch scrolls as far as before, over 150 ms, in
+  everything that scrolls. Notches add up, and turning back answers at
+  once. A key, a mouse button and leaving the panel end it. What a
+  touchpad and a wheel of high resolution send is smooth already and
+  passes as it comes.
+- **Jumps.** The keys and buttons that lead to a message of a room, a
+  thread or an event panel slide there: the last screenful of the way at
+  most. A key that repeats does not wait for the slide. Where messages
+  on the way were never drawn, their heights are not known and the list
+  jumps as before.
+- **Off** with `appearance.smooth_scrolling`, and by itself while the
+  system asks for less motion.
+
 ## Quiet
 
 **Proposed** ([D340 to D342](architecture.md#decision-records)), built
@@ -7754,7 +7772,8 @@ dark. Under a high-contrast theme:
 Reduced motion is followed already: `gpui-base` 0.11.0's `init` reads
 the platform's reduced-motion preference into `App::reduce_motion` on
 macOS, Windows and Linux (`src/reduce_motion.rs`). kyubi's own
-transitions read that flag too.
+transitions read that flag too, and with it
+[scrolling](#smooth-scrolling) does not glide.
 
 ### Account identity markers
 

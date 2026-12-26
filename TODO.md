@@ -3398,15 +3398,17 @@ What M6 built is under Done. What is left of the rules in
     that takes it back (0.3.0, read 2026-12-23). Done when the end of a
     flash (TB-6) clears it (upstream wait `gpui-attention-end`).
 
-- [ ] **The property test of the log button's badge** (LU-1 to LU-5,
-      [verification.md §151](docs/verification.md#151-the-badge-of-the-logs-button)),
-      in `kyubi-ui`, by neither Verus role (D77), from D814 without
-      reading `log_badge`'s specification functions. Done when random
-      runs of records of every level (listed through a `match` with no
-      wildcard) and of looks at the log are checked against a list the
-      test keeps of what came since the last look, the largest numbers
-      are tried, the property-test table has a row that says so, and the
-      test fails on the frozen stubs.
+- [ ] **Smooth scrolling, what is left** (D1040, from 2026-12-26). Three
+      places still jump: lists that follow a selection (the rooms, the
+      palette, the inbox), the settings when a section is chosen, and a
+      jump over messages that were never drawn, such as from the unread
+      mark to the newest, for GPUI knows no height of them. On X11 a
+      touchpad's quick scroll arrives as whole lines and glides like a
+      wheel's, and on Windows a wheel set to "one screen at a time"
+      scrolls to the end of the list, with or without the glide, since
+      GPUI 0.3.0 takes that setting for a number of lines
+      (`WHEEL_PAGESCROLL`; read in its source, not tried). Done when
+      each is built, or decided against with the reason here.
 
 - [ ] **The property test of smooth scrolling** (GL-1 to GL-10,
       [verification.md §179](docs/verification.md#179-smooth-scrolling)),
@@ -3416,6 +3418,16 @@ What M6 built is under Done. What is left of the rules in
       keeps what was asked and what was scrolled, `arrival` over random
       places and views, the row in the property-test table says so, and
       the tests fail on the frozen stubs.
+
+- [ ] **The property test of the log button's badge** (LU-1 to LU-5,
+      [verification.md §151](docs/verification.md#151-the-badge-of-the-logs-button)),
+      in `kyubi-ui`, by neither Verus role (D77), from D814 without
+      reading `log_badge`'s specification functions. Done when random
+      runs of records of every level (listed through a `match` with no
+      wildcard) and of looks at the log are checked against a list the
+      test keeps of what came since the last look, the largest numbers
+      are tried, the property-test table has a row that says so, and the
+      test fails on the frozen stubs.
 
 - [ ] **The property test of the taskbar's icon** (TB-1 to TB-7,
       [verification.md §152](docs/verification.md#152-the-taskbars-icon)),

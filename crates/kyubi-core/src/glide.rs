@@ -13,6 +13,8 @@
 //! - [`Glide::moving`]: whether another frame is needed;
 //! - [`arrival`]: how much of the way to a message is shown.
 #[cfg(verus_only)]
+use vstd::arithmetic::div_mod::lemma_div_is_ordered;
+#[cfg(verus_only)]
 use vstd::math::{abs, min};
 use vstd::prelude::*;
 
@@ -154,8 +156,7 @@ impl Glide {
         ensures
             moving <==> self.spec_owed() != spec_none(),
     {
-        let _ = self;
-        false
+        self.owed.across != 0 || self.owed.down != 0
     }
 }
 
@@ -321,6 +322,88 @@ pub open spec fn spec_arrival(from: int, to: int, view: int) -> int {
     }
 }
 
+/// The nearest `i64` to a sum.
+#[expect(clippy::cast_possible_truncation, reason = "the sum is within an i64 where it is cast")]
+fn held(sum: i128) -> (held: i64)
+    ensures
+        held == spec_held(sum as int),
+{
+    if sum > i128::from(i64::MAX) {
+        i64::MAX
+    } else if sum < i128::from(i64::MIN) {
+        i64::MIN
+    } else {
+        sum as i64
+    }
+}
+
+/// Whether a way is shorter than a line, or a pixel, in one direction.
+fn short(by: i64) -> (short: bool)
+    ensures
+        short <==> abs(by as int) < UNIT,
+{
+    -UNIT < by && by < UNIT
+}
+
+/// What is left to scroll one way when `by` is added to `owed` (GL-2).
+fn joined(owed: i64, by: i64) -> (joined: i64)
+    ensures
+        joined == spec_joined(owed as int, by as int),
+{
+    if (owed > 0 && by < 0) || (owed < 0 && by > 0) {
+        by
+    } else {
+        held(i128::from(owed) + i128::from(by))
+    }
+}
+
+/// What is owed one way `since` microseconds after the start (GL-4, GL-6).
+fn left(whole: i64, owed: i64, since: u64) -> (left: i64)
+    ensures
+        left == spec_left(whole as int, owed as int, since as nat),
+{
+    if since >= LASTS {
+        return 0;
+    }
+    let time = i128::from(LASTS - since);
+    let lasts = i128::from(LASTS);
+    let way = if whole < 0 {
+        -i128::from(whole)
+    } else {
+        i128::from(whole)
+    };
+    proof {
+        assert(0 <= time * time <= lasts * lasts) by (nonlinear_arith)
+            requires
+                0 <= time <= lasts,
+        ;
+        assert(0 <= way * (time * time) <= 0x8000_0000_0000_0000 * 22_500_000_000)
+            by (nonlinear_arith)
+            requires
+                0 <= way <= 0x8000_0000_0000_0000,
+                0 <= time * time <= 22_500_000_000,
+        ;
+    }
+    let rest = way * (time * time) / (lasts * lasts);
+    if owed < 0 {
+        held(
+            if -rest < i128::from(owed) {
+                i128::from(owed)
+            } else {
+                -rest
+            },
+        )
+    } else {
+        held(
+            if rest > i128::from(owed) {
+                i128::from(owed)
+            } else {
+                rest
+            },
+        )
+    }
+}
+
 /// Decides what becomes of a turn of the wheel, or of a jump, while `glide`
 /// is under way.
 ///
@@ -358,8 +441,23 @@ pub fn turned(glide: Glide, turn: Turn) -> (answer: Turned)
         !answer.passes && glide.spec_over() != turn.over ==> answer.glide.spec_owed() == turn.by,
         answer.passes && glide.spec_over() != turn.over ==> answer.glide.spec_owed() == spec_none(),
 {
-    let _ = turn;
-    Turned { glide, passes: false }
+    if !turn.asked || turn.less_motion {
+        return Turned { glide: Glide::still(), passes: true };
+    }
+    let here = if glide.over == turn.over {
+        glide
+    } else {
+        Glide::still()
+    };
+    let nowhere = turn.by.across == 0 && turn.by.down == 0;
+    if nowhere || (!here.moving() && short(turn.by.across) && short(turn.by.down)) {
+        return Turned { glide: here, passes: true };
+    }
+    let whole = Way {
+        across: joined(here.owed.across, turn.by.across),
+        down: joined(here.owed.down, turn.by.down),
+    };
+    Turned { glide: Glide { began: turn.now, over: turn.over, whole, owed: whole }, passes: false }
 }
 
 /// Decides what a frame at `now` scrolls, with the pointer over `over`.
@@ -391,8 +489,16 @@ pub fn step(glide: Glide, now: u64, over: u64) -> (answer: Stepped)
         glide.spec_over() == over ==> answer.glide.spec_over() == over && answer.glide.spec_began()
             == glide.spec_began() && answer.glide.spec_whole() == glide.spec_whole(),
 {
-    let _ = (now, over);
-    Stepped { glide, way: Way { across: 0, down: 0 } }
+    if glide.over != over {
+        return Stepped { glide: Glide::still(), way: Way { across: 0, down: 0 } };
+    }
+    let since = now.saturating_sub(glide.began);
+    let across = left(glide.whole.across, glide.owed.across, since);
+    let down = left(glide.whole.down, glide.owed.down, since);
+    Stepped {
+        glide: Glide { owed: Way { across, down }, ..glide },
+        way: Way { across: glide.owed.across - across, down: glide.owed.down - down },
+    }
 }
 
 /// Decides how much of the way is shown when a list goes to a message: the
@@ -425,8 +531,54 @@ pub fn arrival(jump: Jump) -> (shown: i64)
             ==> jump.from + shown == jump.to,
         spec_shows(jump) && jump.view > 0 && jump.from != jump.to ==> shown != 0,
 {
-    let _ = jump;
-    0
+    let again = match jump.last {
+        Some(last) => jump.now.saturating_sub(last) < LASTS,
+        None => false,
+    };
+    if !jump.asked || jump.less_motion || !jump.measured || again || jump.view <= 0 {
+        return 0;
+    }
+    let way = i128::from(jump.to) - i128::from(jump.from);
+    if way > i128::from(jump.view) {
+        jump.view
+    } else if way < -i128::from(jump.view) {
+        -jump.view
+    } else {
+        held(way)
+    }
+}
+
+/// The longer it is, the less is left.
+proof fn lemma_rest_falls(whole: nat, first: nat, then: nat)
+    requires
+        first <= then,
+    ensures
+        spec_rest(whole, then) <= spec_rest(whole, first),
+{
+    if then < LASTS {
+        let long = (LASTS - first) * (LASTS - first);
+        let short = (LASTS - then) * (LASTS - then);
+        assert(whole * short <= whole * long) by (nonlinear_arith)
+            requires
+                0 <= whole,
+                short == (LASTS - then) * (LASTS - then),
+                long == (LASTS - first) * (LASTS - first),
+                0 < LASTS - then <= LASTS - first,
+        ;
+        lemma_div_is_ordered(whole * short, whole * long, LASTS * LASTS);
+    }
+}
+
+/// Frames change neither what a glide scrolls nor when it began.
+proof fn lemma_run_keeps(glide: Glide, times: Seq<u64>)
+    ensures
+        spec_run(glide, times).over == glide.over,
+        spec_run(glide, times).began == glide.began,
+    decreases times.len(),
+{
+    if times.len() > 0 {
+        lemma_run_keeps(glide, times.drop_last());
+    }
 }
 
 /// GL-3, GL-5. However many frames there are and whenever they come, what
@@ -442,7 +594,12 @@ pub proof fn lemma_gl3_nothing_is_lost(glide: Glide, times: Seq<u64>)
             glide,
             times,
         ) == glide.spec_owed().down && spec_run_across(glide, times) == glide.spec_owed().across,
+    decreases times.len(),
 {
+    if times.len() > 0 {
+        lemma_gl3_nothing_is_lost(glide, times.drop_last());
+        lemma_run_keeps(glide, times.drop_last());
+    }
 }
 
 /// GL-6. A frame in between changes nothing about where the glide is at the
@@ -457,6 +614,10 @@ pub proof fn lemma_gl6_frames_do_not_matter(glide: Glide, first: u64, then: u64,
             over,
         ).glide,
 {
+    let since = spec_since(glide.began, first);
+    let later = spec_since(glide.began, then);
+    lemma_rest_falls(abs(glide.whole.across as int), since, later);
+    lemma_rest_falls(abs(glide.whole.down as int), since, later);
 }
 
 /// A way of `down` units up or down.
@@ -513,6 +674,8 @@ pub proof fn lemma_gl6_steps_in_values()
             &&& spec_step(glide, 1_030_000, 8).glide.spec_owed() == spec_none()
         }),
 {
+    assert(spec_rest(0, 0) == 0 && spec_rest(0, 30_000) == 0 && spec_rest(0, 75_000) == 0)
+        by (compute);
 }
 
 /// GL-7 in values: in a view of 600 pixels, 200 pixels are shown whole, both

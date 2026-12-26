@@ -320,7 +320,8 @@ fn is_modifier(key: &str) -> bool {
 
 impl Workspace {
     /// Listens to what brings the badges and ends them, but for the mouse,
-    /// which [`Self::render_badges`] hears.
+    /// which [`Self::render_badges`] hears. A key also ends a scroll that
+    /// glides (D1040).
     pub(super) fn listen_for_badges(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let id = window.window_handle().window_id();
         let this = cx.weak_entity();
@@ -341,6 +342,7 @@ impl Workspace {
                 return;
             }
             let _gone = this.update(cx, |this, cx| {
+                this.stop_glide();
                 this.badge_event(BadgeEvent::KeyPressed, window, cx);
             });
         });
