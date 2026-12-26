@@ -63461,11 +63461,126 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Second statements**: as in the specification's entry; all proved.
 
-- **Mutants**: planned, not run by the prover (D84). The plan stands as
-  the specifier wrote it.
+- **Mutants**: run on 2026-12-26 by an independent mutation pass (D84),
+  Claude Opus 5.6, neither the specifier nor the prover, on a copy of
+  6e97e2a23 outside the tree. 129 run, 105 rejected, 24 accepted: one is
+  the same function, and 23 are misreadings, 22 of BO-7 and one of BO-1,
+  which go to the specifier. No specification was changed.
 
-- **Second check**: missing; the `TODO.md` item "The property test of
-  bot commands" stays open, for neither Verus role (D77).
+  The runs were focused (`focus`, `--verify-module`), not the whole
+  gate. That is enough here: by grep, no other module of `kyubi-core`
+  uses a specification function of `bot_command` (only `fmt.rs` names
+  its types), and no mutant touches `command`. Most runs held up to 22
+  mutants, each in a copy of the module of its own, so that no error of
+  one could be another's. Each of the 24 was then run alone in the place
+  of `bot_command.rs`: 120 verified, 0 errors. A failed `compute_only`
+  hides a module's other errors, so 57 of the misreadings the values
+  caught ran again without those lemmas.
+
+  Of the planned 55, in 58 variants, all were rejected. The misreadings:
+  (1) to (7), (9), (12) to (22), (32) to (34), (36), (38) to (43) and
+  (48) to (53) by the lemmas in values; (8), (11), (37) and (44) by the
+  literal clauses of `share`, `whole_number`, `parameter_at` and
+  `takes`, (11) also by the round trip and (37) by the relation of BO-5;
+  (10) by the round trip and the values; and (35) by the prover's
+  `lemma_forms`. Without the values all of them but (13) still fail: (5)
+  to (7) by `spec_dealt`, (9) by `lemma_bo5_the_hint_is_what_runs`,
+  (14), (15), (38) and (39) by the literal clauses of `fit`, (20) by
+  `lemma_bo10_no_bot_stands_in_the_way`, (36), (43), (48) and (52) by
+  those of their functions, and the others in the proof of a body or in
+  a private lemma that states the literal clause. (13), the server name
+  before the number, has nothing but the values. The slips (23) to (31),
+  (45) to (47), (54) and (55) each failed inside the changed function;
+  (24) was run for both kinds of broken word, (27) for twenty digits and
+  for zeros in front, and (30) in `offered` and in `is_offered`.
+
+  Of its own, 61 misreadings and 10 slips. Rejected misreadings: BO-1,
+  only `"` quotes, and an empty quotation is no word; BO-2, a quotation
+  without an end is a word, a mention may stand right behind a closing
+  mark, or one that starts with a space may, `at` is the mark's place,
+  an offset at the end is refused, and a mention before `from` is not
+  the draft's; BO-3, an array may get no word; BO-4, the last word is
+  the one too many; BO-5, one word too many leaves none a parameter,
+  `first` is `last` before a free string, and `first` is the last array
+  up to `last`; BO-6, `-0` is refused, and `+5` read; BO-7, in marks a
+  text goes before a fixed text, a quoted word is never a number, a
+  mixed word is nothing, a mention's text is a boolean or a server name,
+  and a mention is never a text; BO-8, the default of an untypable or of
+  a required parameter is not judged, and a key counts as given twice
+  only among optional or among readable parameters; BO-9, the localpart
+  makes another command; BO-10, `Nobody` is `Plain`, and a localpart of
+  two bots is ambiguous whoever has the name; BO-12, never the bare
+  name, Kyubi's own name does not lengthen the form, and a second
+  description has the form of the first; BO-13, no digit in front of a
+  key, no `/` within a name, only U+FE0F of the variation selectors, and
+  only U+E0000 to U+E007F of the last block; BO-14, an array of booleans
+  takes nothing, and one of strings is a free string; BO-15, `y` is
+  true, and mixed case is refused. In seven, (35) among them, what
+  failed was a private lemma of the prover or the proof of the body. For
+  each a counterexample, proved in the copy, shows that a frozen clause
+  is false too. Nine slips failed inside the changed function: a
+  mention's place taken too late, the hint's array compared with the
+  word itself, the bots in the way asked by the bare name, a key not
+  compared with the one before, the closing mark looked for from the
+  opening one, a character of three at the name's end not looked at, the
+  last place of the list not looked at, a lost minus, and a wrong place
+  for the best variant.
+
+  The tenth slip is no other behaviour: `word - taker < over` for `<=`
+  in `parameter_at`, as `word - over` is `taker` where the two are
+  equal.
+
+  **Survivors, BO-7** (22). `spec_reads` and `spec_order` are open, and
+  every clause of `fit` that says which kinds fit and which goes first
+  names them, so a wrong arm changes the clause with the body. The
+  literal clauses and the values never speak of an alias, a room or an
+  event, never have a server name for an answer, and have in quotation
+  marks only a number, a text and fixed values. Accepted were:
+  - What a word is read as: a link to an event is also a room; an alias
+    is also a room; a room ID is also an alias; the facts of an alias, a
+    room and an event change places; an event cannot be read at all, or
+    a server name; a user ID is also a server name; a whole number or a
+    boolean is no server name.
+  - In quotation marks: a boolean, a server name or a user cannot be
+    read.
+  - A mention: that of a room is no alias; it names no alias, no room
+    and no event; it is never a text, unless `quoted`, which the shell
+    never sets with it. Without that exception the clause on quotation
+    marks catches it, by facts that never occur together.
+  - The order: a room before an alias; an event before a room; a boolean
+    before a number; a user before both; a server name before a user; a
+    text before a server name; a text before an alias, a room, an event
+    and a server name; a fixed text before a fixed number listed ahead
+    of it.
+
+  With the facts the shell gives now, five of the order's change nothing
+  that is sent: event and room, boolean and number, user and number, and
+  server name and user never meet in one word, and a text and a server
+  name are sent alike. The other 17 send another value, refuse a right
+  word or take a wrong one. A room before an alias is one of them: the
+  shell sets both facts for the mention of a room that has an address,
+  so the reading of section 160 that beside server names "no word can be
+  two" does not hold.
+
+  **Survivor, BO-1** (1). A mark within a mention's name closes a
+  quotation: `spec_close` and `close` called with no mentions. No value
+  has a mention in a quotation, `lemma_bo1_any_text_can_be_a_word` has
+  no mentions, and `spec_marked` asks of the first mark alone that no
+  mention holds it. With `the boys'` a mention, `'ask the boys' now'` is
+  then two words, and with `O'Brien` one, `'ask O'Brien'` is refused.
+
+  What would catch them, tried in the copy and not added: for BO-7,
+  values of a word with every fact against all eight kinds listed from
+  the last to the first, and again without the kind that won; of each
+  fact alone against every kind but its own; of each kind but a text
+  alone for a quoted word, and of the four names and a text for a
+  mention; and the fixed number listed before the fixed text. For BO-1,
+  the value of a quotation around a mention that holds its mark. The
+  unchanged module verifies with them, and each of the 23 fails.
+
+- **Second check**: `kyubi-ui`'s `bot_command_property_tests.rs`,
+  2026-12-26, by neither Verus role (D77): 20 tests, all passing on the
+  proved bodies, which find nothing and catch 51 planted faults of 51.
 
 - **Human help**: none.
 

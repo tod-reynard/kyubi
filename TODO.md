@@ -2987,15 +2987,15 @@ What M6 built is under Done. What is left of the rules in
       *Property tests in the shell*, "Reactions of one meaning". Done
       when it stands in `kyubi-matrix` and passes on the proved bodies.
 
-- [ ] The property test of bot commands
-      ([verification.md](docs/verification.md#160-bot-commands)), by
-      neither Verus role and by an agent that has not read
-      `bot_command`'s specification functions (D77). Its thirteen
-      functions are specified and have no check that does not come from
-      the specification. What it covers is in verification.md,
-      *Property tests in the shell*, "Bot commands". Done when it stands
-      in `kyubi-ui`, or in `kyubi-matrix` for what that calls, and
-      passes on the proved bodies.
+- [ ] Second statements for the misreadings of bot commands that Verus
+      accepted
+      ([verification.md](docs/verification.md#160-bot-commands)). The
+      mutation pass of 2026-12-26 (D84) found 23: 22 of BO-7, on which
+      kinds a word can be read as and in which order, and one of BO-1, a
+      mark within a mention that closes a quotation. The ledger's entry
+      "Bot commands, verified" names them and the values that catch
+      them. Done when those values stand as lemmas and each of the 23
+      fails.
 
 - [ ] The property test of adding an account
       ([verification.md](docs/verification.md#98-adding-an-account)), by
@@ -6184,6 +6184,14 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] The property test of bot commands
+      ([verification.md](docs/verification.md#160-bot-commands)), done
+      2026-12-26 by neither Verus role and by an agent that had not read
+      `bot_command`'s specification functions (D77). Evidence: the 20
+      tests of `kyubi-ui`'s `bot_command_property_tests.rs` pass on the
+      proved bodies and catch 51 planted faults of 51; what they cover
+      is in verification.md, *Property tests in the shell*.
 
 - [x] Connections prefer post-quantum key exchange (2026-12-23,
       [D720](docs/architecture.md#decision-records)).

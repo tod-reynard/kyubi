@@ -6933,3 +6933,28 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1021 for the bar. The key had not landed.
 - **Follow-up**: both are mended, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, Clippy of the property test of bot commands, slip
+
+- **Check**: clippy of `kyubi-ui`'s tests, in the cloud container.
+- **Change under test**: `bot_command_property_tests.rs` (D77), before
+  its first commit.
+- **What failed**: `clippy::unwrap_in_result` on an `expect` in a helper
+  that returned a `Result`.
+- **Cause**: written so.
+- **Bug**: none.
+- **Follow-up**: the helper is arranged another way.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, mutation pass over bot commands, wrong check
+
+- **Check**: the independent mutation pass (D84) over component 160.
+- **Change under test**: its third freeze, proved.
+- **What failed**: 23 of 129 mutants were accepted that are misreadings.
+- **Cause**: the clauses of `fit` name the functions a misreading
+  changes, and the lemmas in values name neither an alias, a room nor an
+  event; no value has a mention within a quotation.
+- **Bug**: none: the code has none of the 23.
+- **Follow-up**: the `TODO.md` item "Second statements for the
+  misreadings of bot commands that Verus accepted".
+- **Model**: `claude-opus-5-6`, in Claude Code.
