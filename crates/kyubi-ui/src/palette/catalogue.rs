@@ -925,6 +925,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         SEARCH,
+        ANYWHERE,
+        "search::InAllAccounts",
+        "Search the messages of all your accounts",
+    ),
+    one(
+        SEARCH,
         IN_SEARCH,
         "search::Open",
         "Go to the selected message",
@@ -934,7 +940,13 @@ pub(crate) const ROWS: &[Row] = &[
         SEARCH,
         "MessageSearch || (SearchField > Input)",
         "search::ToggleScope",
-        "Search every room, or only this one",
+        "Search this room, this account or all accounts",
+    ),
+    one(
+        SEARCH,
+        IN_SEARCH,
+        "search::NextAccount",
+        "Open the selected message as another account",
     ),
     one(
         SEARCH,

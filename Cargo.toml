@@ -92,6 +92,9 @@ unicode_names2 = "4.0.0"
 
 # The Matrix stack (D4).
 matrix-sdk = { version = "0.20.1", features = ["bundled-sqlite", "qrcode", "sso-login"] }
+# matrix-sdk-base writes its store traits with it, and the message index
+# (D890) stands in for one of them.
+async-trait = "0.1.92"
 matrix-sdk-base = "0.20.1"
 matrix-sdk-test = "0.20.1"
 matrix-sdk-ui = "0.20.1"
