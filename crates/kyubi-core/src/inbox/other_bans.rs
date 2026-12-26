@@ -48,15 +48,24 @@ pub closed spec fn spec_holds(list: Seq<Removal>, room: u64) -> bool {
 
 /// IB-30. Whether a change is a quiet ban: somebody else, or nobody knows who,
 /// banned the account, `told` does not have this very ban, and the client did
-/// not know the room, or knows it as left only since an earlier quiet ban of it
-/// was lifted.
-pub closed spec fn spec_is_quiet(told: Seq<Removal>, quiet: Seq<Removal>, heard: Heard) -> bool {
+/// not know the room, or knows it as left and that comes of a quiet ban which
+/// was lifted: `quiet` has the room still, or the account was `freed` of a ban
+/// and `told` has nothing of the room.
+pub closed spec fn spec_is_quiet(
+    told: Seq<Removal>,
+    quiet: Seq<Removal>,
+    heard: Heard,
+    freed: bool,
+) -> bool {
     &&& heard.now is Banned
     &&& heard.by is Other || heard.by is Unknown
     &&& !spec_has(told, heard.room, heard.event)
     &&& match heard.before {
         None => true,
-        Some(Membership::Left) => spec_holds(quiet, heard.room),
+        Some(Membership::Left) => spec_holds(quiet, heard.room) || freed && !spec_holds(
+            told,
+            heard.room,
+        ),
         _ => false,
     }
 }
@@ -78,10 +87,13 @@ pub closed spec fn spec_leaves_quiet(heard: Heard) -> bool {
 }
 
 /// IB-30. The list of what is told, after a change.
-pub closed spec fn spec_told_then(told: Seq<Removal>, quiet: Seq<Removal>, heard: Heard) -> Seq<
-    Removal,
-> {
-    if spec_is_quiet(told, quiet, heard) {
+pub closed spec fn spec_told_then(
+    told: Seq<Removal>,
+    quiet: Seq<Removal>,
+    heard: Heard,
+    freed: bool,
+) -> Seq<Removal> {
+    if spec_is_quiet(told, quiet, heard, freed) {
         spec_without(told, heard.room)
     } else {
         spec_stepped(told, heard)
@@ -89,10 +101,13 @@ pub closed spec fn spec_told_then(told: Seq<Removal>, quiet: Seq<Removal>, heard
 }
 
 /// IB-30. The list of the quiet bans, after a change.
-pub closed spec fn spec_quiet_then(told: Seq<Removal>, quiet: Seq<Removal>, heard: Heard) -> Seq<
-    Removal,
-> {
-    if spec_is_quiet(told, quiet, heard) {
+pub closed spec fn spec_quiet_then(
+    told: Seq<Removal>,
+    quiet: Seq<Removal>,
+    heard: Heard,
+    freed: bool,
+) -> Seq<Removal> {
+    if spec_is_quiet(told, quiet, heard, freed) {
         spec_stepped(quiet, spec_as_left(heard))
     } else if spec_leaves_quiet(heard) {
         spec_without(quiet, heard.room)
@@ -106,8 +121,9 @@ pub closed spec fn spec_heard_notifies(
     told: Seq<Removal>,
     quiet: Seq<Removal>,
     heard: Heard,
+    freed: bool,
 ) -> bool {
-    !spec_is_quiet(told, quiet, heard) && spec_told(told, heard) && heard.recent
+    !spec_is_quiet(told, quiet, heard, freed) && spec_told(told, heard) && heard.recent
 }
 
 /// IB-30, in literal terms, for the clauses of [`hear`]: no room has an entry in
@@ -212,9 +228,9 @@ fn without(list: &[Removal], room: u64) -> (rest: Vec<Removal>)
 }
 
 /// Whether a change is a quiet ban.
-fn is_quiet(told: &[Removal], quiet: &[Removal], heard: &Heard) -> (answer: bool)
+fn is_quiet(told: &[Removal], quiet: &[Removal], heard: &Heard, freed: bool) -> (answer: bool)
     ensures
-        answer == spec_is_quiet(told@, quiet@, *heard),
+        answer == spec_is_quiet(told@, quiet@, *heard, freed),
 {
     if !matches!(heard.now, Membership::Banned) || matches!(heard.by, Hand::Own | Hand::Profile) {
         return false;
@@ -224,51 +240,70 @@ fn is_quiet(told: &[Removal], quiet: &[Removal], heard: &Heard) -> (answer: bool
     }
     match heard.before {
         None => true,
-        Some(Membership::Left) => holds(quiet, heard.room),
+        Some(Membership::Left) => holds(quiet, heard.room) || freed && !holds(told, heard.room),
         _ => false,
     }
 }
 
 /// What an account's two lists are once its membership of a room has changed:
 /// `told`, whose entries count as mentions, and `quiet`, the bans from rooms it
-/// was never in.
+/// was never in. `freed` says that the account was out of the room, before the
+/// change, only since a ban of it was lifted. It has a say only where the client
+/// knew the room as left.
 ///
 /// - IB-30: a ban by somebody else, or by nobody knows whom, is quiet where the
-///   client did not know the room, or knows it as left and `quiet` has it, its
-///   ban having been lifted. It goes first in `quiet`, not seen and not lifted,
-///   in place of what that had of the room, and of a full list the entry goes
-///   that IB-27 names. `told` loses the room's entry and no other, and nothing
-///   notifies. A ban that `told` has already is none, and one that `quiet` has
-///   already changes nothing there.
+///   client did not know the room; and where it knows it as left and `quiet` has
+///   it, its ban having been lifted, or the account was `freed` and `told` has
+///   nothing of the room, as when a full list lost the quiet entry. It goes
+///   first in `quiet`, not seen and not lifted, in place of what that had of the
+///   room, and of a full list the entry goes that IB-27 names. `told` loses the
+///   room's entry and no other, and nothing notifies. A ban that `told` has
+///   already is none, and one that `quiet` has already changes nothing there.
 /// - IB-30: every other change does to `told` what [`step`] says, and notifies
 ///   where that does. It takes the room out of `quiet` where it puts the
 ///   account out as IB-26 has it, where the account joined, was invited or
 ///   asked to join, and where IB-27 takes an entry out for the user's own
 ///   doing. A quiet ban that is lifted is marked so.
 /// - IB-13: the function has no precondition and never panics.
-pub fn hear(told: Vec<Removal>, quiet: Vec<Removal>, heard: Heard) -> (answer: Sorted)
+pub fn hear(told: Vec<Removal>, quiet: Vec<Removal>, heard: Heard, freed: bool) -> (answer: Sorted)
     ensures
-        answer.told@ == spec_told_then(told@, quiet@, heard),
-        answer.quiet@ == spec_quiet_then(told@, quiet@, heard),
-        answer.notifies == spec_heard_notifies(told@, quiet@, heard),
+        answer.told@ == spec_told_then(told@, quiet@, heard, freed),
+        answer.quiet@ == spec_quiet_then(told@, quiet@, heard, freed),
+        answer.notifies == spec_heard_notifies(told@, quiet@, heard, freed),
         // IB-30, which change is a quiet ban, in one sentence.
-        spec_is_quiet(told@, quiet@, heard) <==> heard.now is Banned && !(heard.by is Own) && !(
-        heard.by is Profile) && (forall|i: int|
+        spec_is_quiet(told@, quiet@, heard, freed) <==> heard.now is Banned && !(heard.by is Own)
+            && !(heard.by is Profile) && (forall|i: int|
             0 <= i < told@.len() && (#[trigger] told@[i]).room == heard.room ==> told@[i].event
                 != heard.event) && (heard.before is None || heard.before == Some(Membership::Left)
-            && exists|i: int| 0 <= i < quiet@.len() && (#[trigger] quiet@[i]).room == heard.room),
+            && ((exists|i: int| 0 <= i < quiet@.len() && (#[trigger] quiet@[i]).room == heard.room)
+            || freed && forall|i: int|
+            0 <= i < told@.len() ==> (#[trigger] told@[i]).room != heard.room)),
+        // A ban from a room that was left and that neither list has. Where it was
+        // left only since a ban was lifted, a full list having lost the quiet
+        // entry, nothing changes in `told`, nobody is notified, and the ban
+        // stands first in `quiet`. Where it was left otherwise, it is told.
+        heard.now is Banned && (heard.by is Other || heard.by is Unknown) && heard.before == Some(
+            Membership::Left,
+        ) && (forall|i: int| 0 <= i < told@.len() ==> (#[trigger] told@[i]).room != heard.room) && (
+        forall|i: int| 0 <= i < quiet@.len() ==> (#[trigger] quiet@[i]).room != heard.room)
+            ==> if freed {
+            answer.told@ == told@ && !answer.notifies && answer.quiet@.len() >= 1
+                && answer.quiet@[0].room == heard.room && answer.quiet@[0].event == heard.event
+        } else {
+            answer.quiet@ == quiet@ && answer.notifies == heard.recent && answer.told@.len() >= 1
+                && answer.told@[0].room == heard.room && answer.told@[0].event == heard.event
+        },
         // It takes the room's entry out of `told`, and nothing else.
-        spec_is_quiet(told@, quiet@, heard) ==> !answer.notifies && answer.told@ == told@.filter(
-            |entry: Removal| entry.room != heard.room,
-        ),
+        spec_is_quiet(told@, quiet@, heard, freed) ==> !answer.notifies && answer.told@
+            == told@.filter(|entry: Removal| entry.room != heard.room),
         // Where `quiet` has it, nothing changes there.
-        spec_is_quiet(told@, quiet@, heard) && (exists|i: int|
+        spec_is_quiet(told@, quiet@, heard, freed) && (exists|i: int|
             0 <= i < quiet@.len() && (#[trigger] quiet@[i]).room == heard.room && quiet@[i].event
                 == heard.event) ==> answer.quiet@ == quiet@,
         // Else it stands there first and is new, before entries of other rooms
         // that were there, of which none is missing but from a full list: an
         // unseen one only where none that is seen stays.
-        spec_is_quiet(told@, quiet@, heard) && (forall|i: int|
+        spec_is_quiet(told@, quiet@, heard, freed) && (forall|i: int|
             0 <= i < quiet@.len() && (#[trigger] quiet@[i]).room == heard.room ==> quiet@[i].event
                 != heard.event) ==> {
             &&& 1 <= answer.quiet@.len() <= 100
@@ -298,17 +333,19 @@ pub fn hear(told: Vec<Removal>, quiet: Vec<Removal>, heard: Heard) -> (answer: S
                 != heard.event) && (heard.now is Left && heard.before == Some(Membership::Joined)
             || heard.now is Banned && (heard.before == Some(Membership::Joined) || heard.before
             == Some(Membership::Invited) || heard.before == Some(Membership::Knocked)
-            || heard.before == Some(Membership::Left) && forall|i: int|
-            0 <= i < quiet@.len() ==> (#[trigger] quiet@[i]).room != heard.room)),
+            || heard.before == Some(Membership::Left) && (forall|i: int|
+            0 <= i < quiet@.len() ==> (#[trigger] quiet@[i]).room != heard.room) && (!freed
+            || exists|i: int| 0 <= i < told@.len() && (#[trigger] told@[i]).room == heard.room))),
         // Such a change stands first in `told`, recent or not.
-        !spec_is_quiet(told@, quiet@, heard) && spec_told(told@, heard) ==> answer.told@.len() >= 1
-            && answer.told@[0].room == heard.room && answer.told@[0].event == heard.event
-            && answer.told@[0].at == heard.at && !answer.told@[0].seen && !answer.told@[0].lifted
-            && (answer.told@[0].how is Banned <==> heard.now is Banned),
+        !spec_is_quiet(told@, quiet@, heard, freed) && spec_told(told@, heard)
+            ==> answer.told@.len() >= 1 && answer.told@[0].room == heard.room
+            && answer.told@[0].event == heard.event && answer.told@[0].at == heard.at
+            && !answer.told@[0].seen && !answer.told@[0].lifted && (answer.told@[0].how is Banned
+            <==> heard.now is Banned),
         // What takes the room out of `quiet`: anybody but the profile who puts
         // the account out of a room that it had to do with; an invitation, a
         // request and the way in; and the user's own doing.
-        !spec_is_quiet(told@, quiet@, heard) && (heard.now is Joined || heard.now is Invited
+        !spec_is_quiet(told@, quiet@, heard, freed) && (heard.now is Joined || heard.now is Invited
             || heard.now is Knocked || heard.now is Left && heard.before == Some(Membership::Joined)
             || heard.now is Banned && heard.before is Some && heard.before != Some(
             Membership::Banned,
@@ -318,7 +355,7 @@ pub fn hear(told: Vec<Removal>, quiet: Vec<Removal>, heard: Heard) -> (answer: S
         ),
         // Any other change adds and takes out nothing there: the end of a ban
         // sets `lifted` of the room's entry, and nothing else is set.
-        !spec_is_quiet(told@, quiet@, heard) && !(heard.now is Joined || heard.now is Invited
+        !spec_is_quiet(told@, quiet@, heard, freed) && !(heard.now is Joined || heard.now is Invited
             || heard.now is Knocked || heard.now is Left && heard.before == Some(Membership::Joined)
             || heard.now is Banned && heard.before is Some && heard.before != Some(
             Membership::Banned,
@@ -339,12 +376,15 @@ pub fn hear(told: Vec<Removal>, quiet: Vec<Removal>, heard: Heard) -> (answer: S
         spec_all_bans(quiet@) ==> spec_all_bans(answer.quiet@),
 {
     let ghost before = (told@, quiet@);
-    if is_quiet(&told, &quiet, &heard) {
+    if is_quiet(&told, &quiet, &heard, freed) {
         let left = Heard { before: Some(Membership::Left), recent: false, ..heard };
         let told = without(&told, heard.room);
         let quiet = step(quiet, left).list;
         proof {
             lemma_without_in_words(before.0, heard.room);
+            if !spec_holds(before.0, heard.room) {
+                lemma_without_none(before.0, heard.room);
+            }
         }
         return Sorted { told, quiet, notifies: false };
     }
@@ -362,6 +402,9 @@ pub fn hear(told: Vec<Removal>, quiet: Vec<Removal>, heard: Heard) -> (answer: S
     proof {
         lemma_without_in_words(before.0, heard.room);
         lemma_without_in_words(before.1, heard.room);
+        if !spec_holds(before.1, heard.room) {
+            lemma_without_none(before.1, heard.room);
+        }
     }
     Sorted { told: answer.list, quiet, notifies: answer.notifies }
 }
@@ -614,7 +657,8 @@ proof fn lemma_same_upto(
 /// IB-30 over time, a room the client never heard of: it is banned from quietly;
 /// the end of the ban is marked and offers to join; the next ban is quiet
 /// again, new and no longer lifted; and an invitation takes it out. Through all
-/// of it nothing notifies, and nothing of the room is told.
+/// of it nothing notifies, and nothing of the room is told, whatever `freed`
+/// says.
 pub proof fn lemma_ib30_from_a_ban_to_an_invitation(
     told: Seq<Removal>,
     quiet: Seq<Removal>,
@@ -622,6 +666,7 @@ pub proof fn lemma_ib30_from_a_ban_to_an_invitation(
     lift: Heard,
     again: Heard,
     invite: Heard,
+    freed: bool,
 )
     requires
         !spec_holds(told, ban.room) && !spec_holds(quiet, ban.room),
@@ -632,22 +677,47 @@ pub proof fn lemma_ib30_from_a_ban_to_an_invitation(
         invite.room == ban.room && invite.before == Some(Membership::Left) && invite.now is Invited,
     ensures
         ({
-            let (t1, q1) = (spec_told_then(told, quiet, ban), spec_quiet_then(told, quiet, ban));
-            let (t2, q2) = (spec_told_then(t1, q1, lift), spec_quiet_then(t1, q1, lift));
-            let (t3, q3) = (spec_told_then(t2, q2, again), spec_quiet_then(t2, q2, again));
-            let (t4, q4) = (spec_told_then(t3, q3, invite), spec_quiet_then(t3, q3, invite));
+            let (t1, q1) = (
+                spec_told_then(told, quiet, ban, freed),
+                spec_quiet_then(told, quiet, ban, freed),
+            );
+            let (t2, q2) = (
+                spec_told_then(t1, q1, lift, freed),
+                spec_quiet_then(t1, q1, lift, freed),
+            );
+            let (t3, q3) = (
+                spec_told_then(t2, q2, again, freed),
+                spec_quiet_then(t2, q2, again, freed),
+            );
+            let (t4, q4) = (
+                spec_told_then(t3, q3, invite, freed),
+                spec_quiet_then(t3, q3, invite, freed),
+            );
             &&& q1[0].event == ban.event && !q1[0].seen && !spec_rejoins(q1[0])
             &&& q2[0].event == ban.event && !q2[0].seen && spec_rejoins(q2[0])
             &&& q3[0].event == again.event && !q3[0].seen && !spec_rejoins(q3[0])
             &&& !spec_holds(q4, ban.room)
             &&& t1 == told && t2 == told && t3 == told && t4 == told
-            &&& !spec_heard_notifies(told, quiet, ban) && !spec_heard_notifies(t1, q1, lift)
-            &&& !spec_heard_notifies(t2, q2, again) && !spec_heard_notifies(t3, q3, invite)
+            &&& !spec_heard_notifies(told, quiet, ban, freed) && !spec_heard_notifies(
+                t1,
+                q1,
+                lift,
+                freed,
+            )
+            &&& !spec_heard_notifies(t2, q2, again, freed) && !spec_heard_notifies(
+                t3,
+                q3,
+                invite,
+                freed,
+            )
         }),
 {
-    let (t1, q1) = (spec_told_then(told, quiet, ban), spec_quiet_then(told, quiet, ban));
-    let (t2, q2) = (spec_told_then(t1, q1, lift), spec_quiet_then(t1, q1, lift));
-    let (t3, q3) = (spec_told_then(t2, q2, again), spec_quiet_then(t2, q2, again));
+    let (t1, q1) = (
+        spec_told_then(told, quiet, ban, freed),
+        spec_quiet_then(told, quiet, ban, freed),
+    );
+    let (t2, q2) = (spec_told_then(t1, q1, lift, freed), spec_quiet_then(t1, q1, lift, freed));
+    let (t3, q3) = (spec_told_then(t2, q2, again, freed), spec_quiet_then(t2, q2, again, freed));
     lemma_without_none(told, ban.room);
     lemma_told_in_full(quiet, spec_as_left(ban), How::Banned);
     assert(t2 =~= told);
@@ -656,20 +726,25 @@ pub proof fn lemma_ib30_from_a_ban_to_an_invitation(
 
 /// IB-30 over time: a quiet ban that was heard changes nothing when it is heard
 /// again, and does not notify.
-pub proof fn lemma_ib30_a_ban_is_listed_once(told: Seq<Removal>, quiet: Seq<Removal>, heard: Heard)
+pub proof fn lemma_ib30_a_ban_is_listed_once(
+    told: Seq<Removal>,
+    quiet: Seq<Removal>,
+    heard: Heard,
+    freed: bool,
+)
     requires
-        spec_is_quiet(told, quiet, heard),
+        spec_is_quiet(told, quiet, heard, freed),
     ensures
         ({
-            let t = spec_told_then(told, quiet, heard);
-            let q = spec_quiet_then(told, quiet, heard);
+            let t = spec_told_then(told, quiet, heard, freed);
+            let q = spec_quiet_then(told, quiet, heard, freed);
             &&& spec_has(q, heard.room, heard.event) && !spec_holds(t, heard.room)
-            &&& spec_told_then(t, q, heard) == t && spec_quiet_then(t, q, heard) == q
-            &&& !spec_heard_notifies(t, q, heard)
+            &&& spec_told_then(t, q, heard, freed) == t && spec_quiet_then(t, q, heard, freed) == q
+            &&& !spec_heard_notifies(t, q, heard, freed)
         }),
 {
-    let t = spec_told_then(told, quiet, heard);
-    let q = spec_quiet_then(told, quiet, heard);
+    let t = spec_told_then(told, quiet, heard, freed);
+    let q = spec_quiet_then(told, quiet, heard, freed);
     lemma_ib27_a_change_is_told_once(quiet, spec_as_left(heard));
     lemma_without_none(t, heard.room);
 }
@@ -689,9 +764,11 @@ pub proof fn lemma_ib30_seeing_keeps_them_apart(told: Seq<Removal>, quiet: Seq<R
 
 /// IB-30 in values, as D439 names the cases, over a removal from room 5 that is
 /// told and a quiet ban from room 3. Quiet are: a ban from room 7, which the
-/// client does not know, whoever is named; and one from room 3 again once it was
-/// lifted. Told are: a ban from room 7 or 5 after the account left it, and from
-/// room 3 where the account was in it since. The profile's own doing is
+/// client does not know, whoever is named; one from room 3 again once it was
+/// lifted; and one from room 7 where it was left only since a ban was lifted.
+/// Told are: a ban from room 7 after the account left it otherwise, from room 5
+/// after it left it in any way, and from room 3 where the account was in it
+/// since. But for room 7 as left, `freed` changes nothing. The profile's own doing is
 /// neither. A ban that is lifted stays; an invitation, a request and the way in
 /// take it out. What either list has already changes nothing.
 pub proof fn lemma_ib30_in_values()
@@ -703,12 +780,26 @@ pub proof fn lemma_ib30_in_values()
             let quiet = seq![of(3, 30, How::Banned)];
             let ban = |room: u64, event: u64, before: Option<Membership>, by: Hand|
                 Heard { room, event, at: 500, before, now: Membership::Banned, by, recent: true };
-            let gives = |heard: Heard, t: Seq<Removal>, q: Seq<Removal>, notifies: bool|
+            let where_freed = |
+                freed: bool,
+                heard: Heard,
+                t: Seq<Removal>,
+                q: Seq<Removal>,
+                notifies: bool,
+            |
                 {
-                    &&& spec_told_then(told, quiet, heard) == t
-                    &&& spec_quiet_then(told, quiet, heard) == q
-                    &&& spec_heard_notifies(told, quiet, heard) == notifies
+                    &&& spec_told_then(told, quiet, heard, freed) == t
+                    &&& spec_quiet_then(told, quiet, heard, freed) == q
+                    &&& spec_heard_notifies(told, quiet, heard, freed) == notifies
                 };
+            let gives = |heard: Heard, t: Seq<Removal>, q: Seq<Removal>, notifies: bool|
+                where_freed(false, heard, t, q, notifies) && where_freed(
+                    true,
+                    heard,
+                    t,
+                    q,
+                    notifies,
+                );
             let left = Some(Membership::Left);
             let banned = Some(Membership::Banned);
             let new = of(7, 70, How::Banned);
@@ -722,8 +813,15 @@ pub proof fn lemma_ib30_in_values()
                 seq![of(5, 51, How::Banned), quiet[0]],
                 false,
             )
+            &&& where_freed(
+                true,
+                ban(7, 70, left, Hand::Other),
+                told,
+                seq![new, quiet[0]],
+                false,
+            )
             // Told.
-            &&& gives(ban(7, 70, left, Hand::Other), seq![new, told[0]], quiet, true)
+            &&& where_freed(false, ban(7, 70, left, Hand::Other), seq![new, told[0]], quiet, true)
             &&& gives(ban(5, 51, left, Hand::Other), seq![of(5, 51, How::Banned)], quiet, true)
             &&& gives(
                 ban(3, 31, Some(Membership::Joined), Hand::Other),
@@ -796,6 +894,88 @@ pub proof fn lemma_ib30_in_values()
         ..lift
     };
     assert(spec_stepped(told, back) =~= told);
+}
+
+/// IB-30 in values, a room whose quiet entry a full list lost: both lists are
+/// full and have nothing of room 7, whose ban was lifted, and the account is
+/// banned from it again, just now. That is quiet: nothing is told, no told entry
+/// goes, nobody is notified, and it stands first among the quiet ones. Had the
+/// account left the room in another way, it would be told and notify; and so it
+/// is, though `freed`, where a told list `loud` has an earlier entry of the room.
+pub proof fn lemma_ib30_a_lost_entry_stays_quiet(
+    told: Seq<Removal>,
+    quiet: Seq<Removal>,
+    loud: Seq<Removal>,
+)
+    requires
+        told.len() == 100 && quiet.len() == 100 && loud.len() == 100,
+        forall|i: int| 0 <= i < 100 ==> (#[trigger] told[i]).room != 7,
+        forall|i: int| 0 <= i < 100 ==> (#[trigger] quiet[i]).room != 7,
+        loud[42].room == 7,
+        forall|i: int| 0 <= i < 100 ==> (#[trigger] loud[i]).event != 71,
+    ensures
+        ({
+            let again = |recent: bool|
+                Heard {
+                    room: 7,
+                    event: 71,
+                    at: 500,
+                    before: Some(Membership::Left),
+                    now: Membership::Banned,
+                    by: Hand::Other,
+                    recent,
+                };
+            let new = Removal {
+                room: 7,
+                event: 71,
+                at: 500,
+                how: How::Banned,
+                seen: false,
+                lifted: false,
+            };
+            // Freed of a ban, and nothing of the room is told.
+            &&& spec_told_then(told, quiet, again(true), true) == told
+            &&& spec_quiet_then(told, quiet, again(true), true)[0] == new
+            &&& spec_quiet_then(told, quiet, again(true), true).len() == 100
+            &&& !spec_heard_notifies(
+                told,
+                quiet,
+                again(true),
+                true,
+            )
+            // Not freed.
+            &&& spec_told_then(told, quiet, again(true), false)[0] == new
+            &&& spec_told_then(told, quiet, again(true), false).len() == 100
+            &&& spec_quiet_then(told, quiet, again(true), false) == quiet
+            &&& spec_heard_notifies(told, quiet, again(true), false)
+            &&& !spec_heard_notifies(
+                told,
+                quiet,
+                again(false),
+                false,
+            )
+            // Freed, and the room is told.
+            &&& spec_told_then(loud, quiet, again(true), true)[0] == new
+            &&& spec_quiet_then(loud, quiet, again(true), true) == quiet
+            &&& spec_heard_notifies(loud, quiet, again(true), true)
+        }),
+{
+    let again = Heard {
+        room: 7,
+        event: 71,
+        at: 500,
+        before: Some(Membership::Left),
+        now: Membership::Banned,
+        by: Hand::Other,
+        recent: true,
+    };
+    assert(spec_holds(loud, 7));
+    lemma_without_none(told, 7);
+    lemma_without_none(quiet, 7);
+    lemma_told_in_full(quiet, spec_as_left(again), How::Banned);
+    lemma_told_in_full(told, again, How::Banned);
+    lemma_told_in_full(loud, again, How::Banned);
+    reveal_with_fuel(spec_cut, 2);
 }
 
 /// IB-31: no two lists are the places of the bans that the line covers.

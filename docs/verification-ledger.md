@@ -66332,6 +66332,94 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   calls `step` for both lists, so its clauses on the new entry and on
   what a full list loses are those of `step`, read off its contract.
 
+### 2026-12-26, The inbox, a lifted ban whose entry was lost, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), IB-30 changed, in
+  `kyubi-core::inbox::other_bans` (`hear`), after the audit of the entry
+  above, for the wording that [D439](architecture.md#decision-records)
+  has since. `hear` takes a fourth argument, `freed`. A ban from a room
+  that the client has as left is quiet where the quiet list has the
+  room, as before, and now also where the account is `freed` and the
+  told list has nothing of the room. Frozen with bodies and proofs, as
+  the first text was. IB-31, IB-12 and `inbox::removal` are as they
+  were.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the change of the specification, the body and
+  the proofs, `claude-opus-5-6`, as the verus-specifier, a subagent of
+  the session that builds D439 (Claude Code harness, cloud container),
+  at a reasoning-effort setting of 8. No switch of model.
+
+- **Size**: `other_bans.rs` has 1,040 lines, by `wc`, documentation
+  included, 180 more than before; about half of these are the new lemma
+  and the new cases in values.
+
+- **Effort**: one session, with Verus in its container and not on CI. In
+  the first run `hear` failed at its new literal clause, at both exits:
+  that a list without the room is the same list without the room's
+  entries takes `lemma_without_none`. All lemmas verified. With two
+  calls of that lemma the second run verified the module: 21 verified, 0
+  errors, and so did a last one after the comments were reworded. The
+  whole crate is run by the session, not here.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: IB-30, a new literal clause of `hear`, on a ban
+  from a room that was left and that neither list has, with `freed` and
+  without; `freed` in the clauses that say in one sentence which change
+  is quiet and when a notification is asked for;
+  `lemma_ib30_a_lost_entry_stays_quiet`, new, the audit's example;
+  `lemma_ib30_in_values`, with each case under both values of `freed`,
+  and one more. The two lemmas over time hold for either value.
+
+- **Mutants**: 5, run by the specifier over the module in a copy of the
+  tree; Verus refused each. Misreadings, in the body and `spec_is_quiet`
+  together: (1) `freed` has no say, which is the first freeze; (2) a
+  freed room that the told list has is quiet; (3) `freed` counts for any
+  membership before, not for `Left` alone; (4) every room that was left
+  and that the told list does not have is quiet. Each fails at two
+  literal clauses of `hear` and at `lemma_ib30_in_values`, and all but
+  (3) at `lemma_ib30_a_lost_entry_stays_quiet` too. A slip, the body
+  alone: (5) it does not ask the told list, refused in `is_quiet`.
+
+- **Second check**: the row "The inbox" of
+  *Property tests in the shell*, now with `freed`: not built. Its
+  `TODO.md` item is the last point of "The inbox: what is left".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: the verus-auditor (D89; Claude Fable 5.2) read the
+  first freeze on 2026-12-26. Its one finding that must be fixed: with
+  100 quiet entries, a room whose quiet entry the cap had pushed out,
+  whose ban was lifted and which bans the account again was not quiet.
+  `hear` told it, notified, and pushed an entry out of a full told list,
+  all of which D439 rules out. No rule over the arguments of then could
+  tell such a room from one that the account had left, so an input was
+  missing. Answered with `freed`, a separate argument, since `step`,
+  which takes `Heard` too, has no use for it. Two notes of the audit are
+  now said in section 110 under *Left as it is*: a ban lifted and made
+  again while the client was closed, and the order in which several bans
+  are heard. IB-31 and the addition to IB-12 had no finding. The changed
+  clause was checked by the specifier against D439; it was not audited
+  again, and not read by the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell hands over, `freed` among it
+  (section 110, *Not proved*).
+
+- **Notes**: the caller, `put_out.rs` in `kyubi-matrix`, does not
+  compile until it passes `freed`; the session adapts it next.
+
 ### 2026-12-25, What an address says, verified
 
 - **Component and properties**:
