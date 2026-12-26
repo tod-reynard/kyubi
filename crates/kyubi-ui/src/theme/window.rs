@@ -67,13 +67,18 @@ impl Made {
     }
 
     /// Has `window` drawn so, in its dark or its light form.
+    #[cfg(windows)]
     pub(crate) fn draw(self, window: &mut Window, dark: bool) {
-        #[cfg(windows)]
         if kyubi_platform::draws_behind() {
-            return backdrop::draw(self.effect, window, dark);
+            backdrop::draw(self.effect, window, dark);
+        } else {
+            window.set_background_appearance(self.window());
         }
-        #[cfg(not(windows))]
-        let _windows_only = dark;
+    }
+
+    /// Has `window` drawn so. The system knows whether it is dark or light.
+    #[cfg(not(windows))]
+    pub(crate) fn draw(self, window: &mut Window, _dark: bool) {
         window.set_background_appearance(self.window());
     }
 }
