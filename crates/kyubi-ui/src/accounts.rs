@@ -136,9 +136,9 @@ actions!(
         /// Open the selected message's text read-only, to select a part of
         /// it by key.
         SelectText,
-        /// Say the selected row's notes in the status line: its shield,
-        /// edited, pinned, the key pool's and its send state, as the icons
-        /// before its time show them.
+        /// Say in the status line when the selected row was sent, to the
+        /// second, and its notes: its shield, edited, pinned, the key pool's
+        /// and its send state, as its icons show them.
         ShowRowNotes,
         /// Mention the sender of the selected message in the composer, and
         /// go there.
@@ -149,6 +149,9 @@ actions!(
         /// Show the emoji of the selected message large, each with its name
         /// and its short codes, or close that again.
         ShowEmoji,
+        /// Show who has read up to the selected row, and when, or close
+        /// that again.
+        ShowReaders,
         /// Pick a reaction to the selected row in the emoji picker.
         PickReaction,
     ]
@@ -842,6 +845,8 @@ impl AccountModel {
             | AccountEvent::ReadUpTo { .. }
             | AccountEvent::Deleted(_)
             | AccountEvent::Activity(_)
+            // And when messages came in to `workspace/arrived.rs`.
+            | AccountEvent::Arrived(_)
             // And the account's timed mutes too (`workspace/quiet.rs`).
             | AccountEvent::Mutes(_)
             | AccountEvent::ServiceStatus { .. } => {}

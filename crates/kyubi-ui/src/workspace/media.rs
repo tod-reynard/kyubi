@@ -446,17 +446,22 @@ impl Workspace {
         text: AnyElement,
     ) -> AnyElement {
         match file_of(row) {
-            Some(file) if file.kind != FileKind::Image => div()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap(scaled(4.))
-                .min_w_0()
-                .child(self.file_card(p, place, row.key, file))
-                .when(file.captioned, |d| {
-                    d.child(div().w_full().min_w_0().child(text))
-                })
-                .into_any_element(),
+            Some(file) if file.kind != FileKind::Image => {
+                if !file.captioned {
+                    self.body_ends((p, row.key), None);
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(scaled(4.))
+                    .min_w_0()
+                    .child(self.file_card(p, place, row.key, file))
+                    .when(file.captioned, |d| {
+                        d.child(div().w_full().min_w_0().child(text))
+                    })
+                    .into_any_element()
+            }
             _ => self.with_preview(p, place, row, asks, text),
         }
     }

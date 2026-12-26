@@ -819,7 +819,7 @@ impl Workspace {
         self.refresh_inbox();
         let line = self
             .inbox_line()
-            .ok_or("Refused: nothing is selected in the inbox")?;
+            .ok_or("Refused: select something in the inbox first")?;
         if drawn.is_some_and(|drawn| drawn != line.subject()) {
             return Err(LEFT);
         }
@@ -1093,7 +1093,7 @@ impl Workspace {
             lines.find(|line| matches!(line, Line::Room { at, .. } if *at == place))
         });
         let refused = match line {
-            None => Some("Refused: nothing is selected in the inbox"),
+            None => Some("Refused: select something in the inbox first"),
             Some(Line::Room { invited: true, .. }) => {
                 Some("Refused: an invitation has nothing to read")
             }

@@ -116,10 +116,7 @@ fn defaults_are_the_documented_ones() {
         ("appearance.status_bar.log", json!(true)),
         ("appearance.status_bar.accounts", json!(true)),
         ("appearance.status_bar.keep_messages", json!(false)),
-        (
-            "appearance.identity_colours.account_rail_avatar",
-            json!(true),
-        ),
+        ("appearance.identity_colours.avatars", json!(true)),
         ("appearance.identity_colours.room_list_name", json!(true)),
         ("appearance.identity_colours.composer_user_id", json!(false)),
         (
@@ -127,16 +124,6 @@ fn defaults_are_the_documented_ones() {
             json!(false),
         ),
         ("appearance.identity_colours.timeline_mentions", json!(true)),
-        ("appearance.identity_colours.on_screen_avatar", json!(true)),
-        (
-            "appearance.identity_colours.account_manager_avatar",
-            json!(true),
-        ),
-        (
-            "appearance.identity_colours.verification_avatar",
-            json!(true),
-        ),
-        ("appearance.identity_colours.status_bar_avatar", json!(true)),
         ("appearance.identity_colours.account_marker", json!(true)),
         ("keymap.preset", json!("kyubi")),
         ("keymap.modal", json!("none")),
@@ -264,7 +251,7 @@ fn documented_scopes_and_merge_kinds() {
         "appearance.focus_border",
         "appearance.expand_palette",
         "appearance.emoji",
-        "appearance.identity_colours.account_rail_avatar",
+        "appearance.identity_colours.avatars",
         "network.require_tor",
         "profile.label",
         "privacy.clipboard.secret_clear_secs",

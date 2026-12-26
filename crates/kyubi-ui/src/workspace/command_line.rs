@@ -282,7 +282,7 @@ impl Workspace {
             .messages_at(panel)
             .and_then(|at| Some((at, self.composer_at(at)?)))
         else {
-            return self.refuse("Refused: the focused panel has no composer", cx);
+            return self.refuse("Refused: go to a room first", cx);
         };
         if self.is_editing(panel.raw()) || !composer.read(cx).value().is_empty() {
             return self.refuse(
@@ -302,7 +302,7 @@ impl Workspace {
     pub(super) fn run_line(&mut self, line: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         let Some(at) = self.messages_at(panel) else {
-            return self.refuse("Refused: the focused panel has no composer", cx);
+            return self.refuse("Refused: go to a room first", cx);
         };
         let draft = DraftText::from(line);
         if slash::split(&draft).is_ok() {

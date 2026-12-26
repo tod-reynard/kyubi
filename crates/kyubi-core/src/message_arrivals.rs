@@ -20,7 +20,11 @@
 //! for this device, so its arrival never decides whether it is late (TI-20).
 //!
 //! An event is the shell's hash of its ID, never the ID.
+use std::collections::BTreeSet;
+
 use vstd::prelude::*;
+#[cfg(verus_only)]
+use vstd::std_specs::btree::btree_set_wf;
 
 verus! {
 
@@ -272,9 +276,11 @@ pub fn answered(link: Option<Link>, now: u64) -> (after: Link)
         link is Some && 0 <= now - link->0.last <= 90_000 ==> after.since == link->0.since,
         link is Some && !(0 <= now - link->0.last <= 90_000) ==> after.since == now,
 {
-    // The body is the prover's: this one never keeps a connection.
-    let _ = link;
-    Link { since: now, last: now }
+    let since = match link {
+        Some(before) if before.last <= now && now - before.last <= PAUSE_MS => before.since,
+        _ => now,
+    };
+    Link { since, last: now }
 }
 
 /// The record of a room after an answer of the server for it, from the record
@@ -359,9 +365,102 @@ pub fn arrived(record: &[Known], link: Link, limited: bool, events: &[Event]) ->
                     ==> after@[k].came->0.live
             },
 {
-    // The body is the prover's: this one forgets everything.
-    let _ = (record, link, limited, events);
-    Vec::new()
+    let ghost listed = spec_listed(record@, link, limited, events@);
+    let mut known: BTreeSet<u64> = BTreeSet::new();
+    let mut after: Vec<Known> = Vec::new();
+    proof {
+        assert(listed.take(0) =~= Seq::empty());
+    }
+    let mut n = 0;
+    while n < record.len()
+        invariant
+            n <= record.len(),
+            listed == spec_listed(record@, link, limited, events@),
+            spec_so_far(listed, n as int, after@, known),
+        decreases record.len() - n,
+    {
+        proof {
+            lemma_one_more(listed, n as int);
+        }
+        if known.insert(record[n].event) {
+            after.push(record[n]);
+        }
+        n += 1;
+    }
+    proof {
+        assert(listed.take(record.len() as int) =~= record@);
+    }
+    // From here on, no event of the answer is known.
+    let mut new = events.len();
+    while new > 0 && !known.contains(&events[new - 1].event)
+        invariant
+            new <= events.len(),
+            spec_so_far(listed, record.len() as int, after@, known),
+            listed.take(record.len() as int) == record@,
+            forall|j: int|
+                new <= j < events.len() ==> !spec_known(record@, (#[trigger] events@[j]).event),
+        ensures
+            new <= events.len(),
+            forall|j: int|
+                new <= j < events.len() ==> !spec_known(record@, (#[trigger] events@[j]).event),
+            new > 0 ==> spec_known(record@, events@[new - 1].event),
+        decreases new,
+    {
+        new -= 1;
+    }
+    let told = !record.is_empty() && !limited;
+    let mut at = 0;
+    while at < events.len()
+        invariant
+            at <= events.len(),
+            record.len() + events.len() == listed.len(),
+            listed == spec_listed(record@, link, limited, events@),
+            spec_so_far(listed, record.len() + at, after@, known),
+            told == (record.len() > 0 && !limited),
+            new <= events.len(),
+            forall|j: int|
+                new <= j < events.len() ==> !spec_known(record@, (#[trigger] events@[j]).event),
+            new > 0 ==> spec_known(record@, events@[new - 1].event),
+        decreases events.len() - at,
+    {
+        let event = events[at];
+        proof {
+            lemma_one_more(listed, record.len() + at);
+            assert(listed[record.len() + at] == spec_noted(
+                record@,
+                link,
+                limited,
+                events@,
+                at as int,
+            ));
+            assert(spec_is_new(record@, limited, events@, at as int) == (told && at >= new));
+        }
+        if known.insert(event.event) {
+            let came = if told && at >= new {
+                let live = match event.sent {
+                    Some(sent) => link.since <= sent,
+                    None => false,
+                };
+                Some(Came { at: link.last, live })
+            } else {
+                None
+            };
+            after.push(Known { event: event.event, came });
+        }
+        at += 1;
+    }
+    proof {
+        assert(listed.take(listed.len() as int) =~= listed);
+    }
+    if after.len() > KEPT {
+        let gone = after.len() - KEPT;
+        after = after.split_off(gone);
+    }
+    proof {
+        assert(after@ =~= spec_arrived(record@, link, limited, events@));
+        lemma_what_arrived(record@, link, limited, events@);
+    }
+    after
 }
 
 /// Whether the tooltip of a message's time says when it came in too, `at`,
@@ -378,9 +477,11 @@ pub fn says_received(sent: Option<u64>, at: u64) -> (yes: bool)
         sent is Some && -60_000 < at - sent->0 < 60_000 ==> !yes,
         sent is Some && (at - sent->0 >= 60_000 || at - sent->0 <= -60_000) ==> yes,
 {
-    // The body is the prover's: this one never says it.
-    let _ = (sent, at);
-    false
+    match sent {
+        Some(sent) if sent <= at => at - sent >= RECEIVED_MS,
+        Some(sent) => sent - at >= RECEIVED_MS,
+        None => false,
+    }
 }
 
 /// The time of arrival to give to
@@ -397,9 +498,152 @@ pub fn reached(came: Option<Came>) -> (at: Option<u64>)
         at is Some <==> came is Some && came->0.live,
         at is Some ==> at->0 == came->0.at,
 {
-    // The body is the prover's: this one never lets an arrival decide.
-    let _ = came;
-    None
+    match came {
+        Some(Came { at, live: true }) => Some(at),
+        _ => None,
+    }
+}
+
+/// What [`arrived`] holds after the first `n` entries of `listed`: each event
+/// once, and which there were.
+spec fn spec_so_far(listed: Seq<Known>, n: int, once: Seq<Known>, known: BTreeSet<u64>) -> bool {
+    &&& btree_set_wf(&known)
+    &&& once == spec_once(listed.take(n))
+    &&& forall|event: u64| #[trigger] known@.contains(event) <==> spec_known(listed.take(n), event)
+}
+
+/// One entry more: what [`spec_once`] and [`spec_known`] say of it.
+proof fn lemma_one_more(list: Seq<Known>, n: int)
+    requires
+        0 <= n < list.len(),
+    ensures
+        spec_once(list.take(n + 1)) == if spec_known(list.take(n), list[n].event) {
+            spec_once(list.take(n))
+        } else {
+            spec_once(list.take(n)).push(list[n])
+        },
+        forall|event: u64| #[trigger]
+            spec_known(list.take(n + 1), event) <==> spec_known(list.take(n), event)
+                || list[n].event == event,
+{
+    let less = list.take(n);
+    let more = list.take(n + 1);
+    assert(more.drop_last() =~= less);
+    assert forall|event: u64| #[trigger]
+        spec_known(more, event) == (spec_known(less, event) || list[n].event == event) by {
+        if spec_known(less, event) {
+            let k = choose|k: int| 0 <= k < less.len() && (#[trigger] less[k]).event == event;
+            assert(more[k].event == event);
+        }
+        if list[n].event == event {
+            assert(more[n].event == event);
+        }
+        if spec_known(more, event) {
+            let k = choose|k: int| 0 <= k < more.len() && (#[trigger] more[k]).event == event;
+            if k < n {
+                assert(less[k].event == event);
+            }
+        }
+    }
+}
+
+/// The literal clauses of [`arrived`], from [`spec_arrived`].
+proof fn lemma_what_arrived(record: Seq<Known>, link: Link, limited: bool, events: Seq<Event>)
+    ensures
+        ({
+            let after = spec_arrived(record, link, limited, events);
+            &&& after.len() <= 1_000
+            &&& forall|a: int, b: int|
+                #![trigger after[a], after[b]]
+                0 <= a < b < after.len() ==> after[a].event != after[b].event
+            &&& after.len() < 1_000 ==> forall|i: int|
+                0 <= i < record.len() ==> spec_known(after, (#[trigger] record[i]).event)
+            &&& after.len() < 1_000 ==> forall|i: int|
+                0 <= i < events.len() ==> spec_known(after, (#[trigger] events[i]).event)
+            &&& forall|k: int, i: int|
+                #![trigger after[k], record[i]]
+                0 <= k < after.len() && spec_first(record, i) && after[k].event == record[i].event
+                    ==> after[k].came == record[i].came
+            &&& forall|k: int|
+                0 <= k < after.len() ==> spec_known(record, (#[trigger] after[k]).event) || exists|
+                    i: int,
+                |
+                    #![trigger events[i]]
+                    spec_unknown(record, events, i) && events[i].event == after[k].event
+            &&& forall|k: int, i: int|
+                #![trigger after[k], events[i]]
+                0 <= k < after.len() && spec_unknown(record, events, i) && events[i].event
+                    == after[k].event ==> after[k] == spec_noted(record, link, limited, events, i)
+        }),
+{
+    let listed = spec_listed(record, link, limited, events);
+    let after = spec_arrived(record, link, limited, events);
+    lemma_arrived(record, link, limited, events);
+    lemma_each_once(record, link, limited, events);
+    if after.len() < 1_000 {
+        assert forall|p: int| 0 <= p < listed.len() implies spec_known(
+            after,
+            (#[trigger] listed[p]).event,
+        ) by {
+            let first = lemma_first(listed, p);
+            let places = spec_places(listed);
+            let k = choose|k: int| 0 <= k < places.len() && places[k] == first;
+            assert(after[k] == listed[first]);
+        }
+        assert forall|i: int| 0 <= i < record.len() implies spec_known(
+            after,
+            (#[trigger] record[i]).event,
+        ) by {
+            assert(listed[i] == record[i]);
+        }
+        assert forall|i: int| 0 <= i < events.len() implies spec_known(
+            after,
+            (#[trigger] events[i]).event,
+        ) by {
+            assert(listed[record.len() + i].event == events[i].event);
+        }
+    }
+    assert forall|k: int, i: int|
+        #![trigger after[k], record[i]]
+        0 <= k < after.len() && spec_first(record, i) && after[k].event
+            == record[i].event implies after[k].came == record[i].came by {
+        lemma_kept(record, link, limited, events, i, k);
+    }
+    assert forall|k: int| 0 <= k < after.len() implies spec_known(
+        record,
+        (#[trigger] after[k]).event,
+    ) || exists|i: int|
+        #![trigger events[i]]
+        spec_unknown(record, events, i) && events[i].event == after[k].event by {
+        let place = lemma_entry(record, link, limited, events, k);
+        if place < record.len() {
+            assert(record[place].event == after[k].event);
+        } else if !spec_known(record, after[k].event) {
+            let i = place - record.len();
+            assert forall|j: int| 0 <= j < i implies (#[trigger] events[j]).event
+                != events[i].event by {
+                assert(listed[record.len() + j].event == events[j].event);
+            }
+            assert(spec_unknown(record, events, i));
+        }
+    }
+    assert forall|k: int, i: int|
+        #![trigger after[k], events[i]]
+        0 <= k < after.len() && spec_unknown(record, events, i) && events[i].event
+            == after[k].event implies after[k] == spec_noted(record, link, limited, events, i) by {
+        let place = lemma_entry(record, link, limited, events, k);
+        if place < record.len() {
+            assert(record[place].event == events[i].event);
+        }
+        let other = place - record.len();
+        assert(listed[record.len() + i].event == events[i].event);
+        if other < i {
+            assert(events[other].event == events[i].event);
+        }
+        if i < other {
+            assert(listed[record.len() + i].event != listed[place].event);
+        }
+    }
 }
 
 /// The places in `list` of the entries of [`spec_once`].

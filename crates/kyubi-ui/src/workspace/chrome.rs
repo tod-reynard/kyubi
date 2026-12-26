@@ -26,7 +26,7 @@ use super::context_menu::actions::{At, Open as OpenMenu, Subject};
 use super::context_menu::{APP_MENU, HasMenu as _, side_of};
 use super::identity::{Element, quiet_frame};
 use super::key_tip::{Words, key_cap};
-use super::navigator_view::{id_text, id_tip};
+use super::navigator_view::id_text;
 use super::status_bar::at_click;
 use super::window_buttons::{End, window_buttons};
 use super::{PanelKind, SettingsOf, Workspace, node_name, region_name};
@@ -648,7 +648,7 @@ impl Workspace {
                 );
             }
             PanelKind::Verification(account) | PanelKind::Search(account, None) => {
-                let avatar = self.account_avatar(account, 16., Element::TabAccountAvatar);
+                let avatar = self.account_face(account, 16.);
                 let avatar = avatar.debug_selector(|| format!("tab-{p}-account"));
                 return Some(div().flex_none().child(avatar));
             }
@@ -664,15 +664,15 @@ impl Workspace {
         let shown = if let PanelKind::Person(_, person) = self.panel_kind(panel) {
             let face = self.person_face(account, person)?;
             let name = self.person_name(account, person).unwrap_or_default();
-            self.person_avatar(account, room, face, &name, size, Some(Element::TabAvatar))
+            self.sender_face(account, room, face, &name, size)
         } else {
             let face = self.child_face(account, room).unwrap_or_default();
-            self.room_avatar(account, room, face, &name, size, Element::TabAvatar)
+            self.room_face(account, room, face, &name, size)
         };
         let shown = shown.debug_selector(|| format!("tab-{p}-room"));
         Some(if mixed {
             let named = format!("tab-{p}-account");
-            self.with_account(shown, account, Element::TabAccountAvatar, back, named)
+            self.with_account(shown, account, back, named)
         } else {
             div().flex_none().child(shown)
         })
@@ -758,7 +758,7 @@ impl Workspace {
                 }
             })
             .menu_of(Subject::Panel { panel: p })
-            .tooltip(id_tip(
+            .tooltip(self.id_tip(
                 self.title_for(Reader::Eye, panel),
                 self.panel_account_id(panel).as_slice(),
             ))
@@ -907,7 +907,7 @@ impl Workspace {
                     })
                 })
                 .on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
-                .tooltip(id_tip(
+                .tooltip(self.id_tip(
                     self.title_for(Reader::Eye, *panel),
                     self.panel_account_id(*panel).as_slice(),
                 ))
@@ -1115,7 +1115,7 @@ impl Workspace {
                 window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
             })
             .menu_of(Subject::Panel { panel: p })
-            .tooltip(id_tip(
+            .tooltip(self.id_tip(
                 self.title_for(Reader::Eye, panel),
                 self.panel_account_id(panel).as_slice(),
             ))

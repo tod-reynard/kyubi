@@ -184,6 +184,10 @@ impl Workspace {
         acts: impl Fn(&App) -> Acts + 'static,
     ) -> KeyTip {
         let tokens = self.tokens.clone();
+        let colours = match &words {
+            Words::Say(drawn) => self.people_colours(drawn),
+            Words::OnButton(_) => Vec::new(),
+        };
         let places: Rc<[FocusHandle]> = places.into();
         let acts: Rc<dyn Fn(&App) -> Acts> = Rc::new(acts);
         let (at, does) = (Rc::clone(&places), Rc::clone(&acts));
@@ -197,14 +201,14 @@ impl Workspace {
                 (Words::OnButton(word), Some(_)) => id_draw::tip_text(word, &[]),
                 (Words::OnButton(_), None) => return cx.new(|_| EmptyView).into(),
             };
-            let tokens = tokens.clone();
+            let (tokens, colours) = (tokens.clone(), colours.clone());
             let tooltip = Tooltip::element(move |_, _| {
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap(scaled(8.))
-                    .child(id_draw::styled(words.clone(), &[]))
+                    .child(id_draw::styled(words.clone(), &colours))
                     .children(keys.as_ref().map(|keys| {
                         key_cap(&tokens, keys).debug_selector(|| format!("tip-key-{keys}"))
                     }))

@@ -689,7 +689,7 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     on_message(
         "timeline::ShowRowNotes",
-        "Say what the selected message's icons mean",
+        "Say when the selected message was sent and what its icons mean",
     ),
     on_reactable(
         "timeline::ShowReactions",
@@ -698,6 +698,10 @@ pub(crate) const ROWS: &[Row] = &[
     on_reactable(
         "timeline::ShowEmoji",
         "Show the selected message's emoji large, with their names",
+    ),
+    on_message(
+        "timeline::ShowReaders",
+        "Show who has read the selected message",
     ),
     on_message(
         "timeline::ViewSource",

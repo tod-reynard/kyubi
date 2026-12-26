@@ -47,6 +47,7 @@ use matrix_sdk_ui::timeline::{
     TimelineItemContent, VirtualTimelineItem,
 };
 
+use super::arrivals;
 use super::avatars::{AvatarKey, Face, seed};
 use super::devices::DeviceKey;
 use super::downloads::{FileKey, SentFile};
@@ -1081,6 +1082,8 @@ pub struct Keys {
     /// The messages that replies answer and their timelines have not
     /// loaded.
     quotes: Quotes,
+    /// Told of each row that shows an event, for the time it came in.
+    arrivals: arrivals::Rows,
 }
 
 #[derive(Default)]
@@ -1357,7 +1360,16 @@ impl Keys {
     /// built again, so that a row the UI holds is still the same message.
     pub(crate) fn row(&self, room: RoomKey, generation: u64, item: &TimelineItem) -> RowKey {
         let event = item.as_event().and_then(EventTimelineItem::event_id);
-        self.row_named(room, generation, &item.unique_id().0, event)
+        let key = self.row_named(room, generation, &item.unique_id().0, event);
+        if let Some(event) = event {
+            self.arrivals.shown(room, event, key);
+        }
+        key
+    }
+
+    /// What is told of each row that shows an event.
+    pub(super) fn arrivals(&self) -> &arrivals::Rows {
+        &self.arrivals
     }
 
     /// [`Self::row`] of the item with the unique ID `unique`, which shows
@@ -1522,10 +1534,10 @@ fn own_content(content: &TimelineItemContent) -> RowContent {
             MsgLikeKind::Message(message) => match message.msgtype() {
                 MessageType::_Custom(_) => RowContent::UnknownMsgType {
                     msgtype: message.msgtype().msgtype().to_owned(),
-                    body: message.body().to_owned(),
+                    body: shown_text(message.body()).to_owned(),
                 },
                 msgtype => RowContent::Message {
-                    body: message.body().to_owned(),
+                    body: shown_text(message.body()).to_owned(),
                     sent_as: SentAs::of(msgtype),
                 },
             },
@@ -1600,6 +1612,12 @@ pub(crate) fn shield_of(state: TimelineEventShieldState) -> Shield {
         TimelineEventShieldState::Grey { code } => Shield::Grey(shield_code(code)),
         TimelineEventShieldState::Red { code } => Shield::Red(shield_code(code)),
     }
+}
+
+/// A message's plain text as it is shown and copied: without the white
+/// space around it, which some clients and bridges send (D708).
+fn shown_text(body: &str) -> &str {
+    body.trim()
 }
 
 /// A message's HTML `formatted_body`, for the msgtypes that carry one.
@@ -1684,7 +1702,7 @@ pub(crate) fn quoted_text(message: &MessageType) -> String {
     if html.as_deref().is_some_and(may_hold_spoiler) {
         SPOILER_TEXT.to_owned()
     } else {
-        message.body().to_owned()
+        shown_text(message.body()).to_owned()
     }
 }
 
@@ -1731,6 +1749,7 @@ fn addressed(event: &EventTimelineItem) -> Option<Arc<str>> {
         MessageType::Video(content) => content.caption()?,
         _ => return None,
     };
+    let text = shown_text(text);
     (!typed_links(text).is_empty()).then(|| Arc::from(text))
 }
 
@@ -2106,7 +2125,17 @@ mod tests {
 
     use matrix_sdk::ruma::events::room::message::{MessageType, TextMessageEventContent};
 
-    use super::{Keys, RoomKey, SPOILER_TEXT, others_avatar, quoted_text};
+    use super::{Keys, RoomKey, SPOILER_TEXT, others_avatar, quoted_text, shown_text};
+
+    /// D708: a plain message loses the white space around it, and none in
+    /// it.
+    #[test]
+    fn plain_text_is_shown_without_the_white_space_around_it() {
+        assert_eq!(shown_text("\n\n one\n\n  two \t\n"), "one\n\n  two");
+        assert_eq!(shown_text(" \n"), "");
+        let plain = MessageType::Text(TextMessageEventContent::plain("hello \n"));
+        assert_eq!(quoted_text(&plain), "hello");
+    }
 
     /// A quote over a reply and a thread's summary cannot reveal a spoiler,
     /// so they never give its text (B441).

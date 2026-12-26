@@ -431,11 +431,11 @@ impl Workspace {
     pub(super) fn view_source(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let from = self.layout.focused_panel();
         let PanelKind::Timeline(account, room) = self.panel_kind(from) else {
-            self.refuse("Refused: view the source from a room's timeline", cx);
+            self.refuse("Refused: go to a message in its room first", cx);
             return;
         };
         let Some(row) = self.timeline_ui.get(&from.raw()).and_then(|u| u.selected) else {
-            self.refuse("Refused: no message selected", cx);
+            self.refuse("Refused: select a message first", cx);
             return;
         };
         let Ok(raw) = u32::try_from(account + 1) else {

@@ -31,6 +31,7 @@ use kyubi_core::identity_reset::OwnKeysInput;
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit, RequestStep};
 use kyubi_core::levels::RoomLevel;
+use kyubi_core::message_arrivals::Came;
 use kyubi_core::notify::SharedEvent;
 use kyubi_core::send::SendPermit;
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
@@ -63,6 +64,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
+use super::arrivals;
 use super::attachments::{self, Attachment, AttachmentSend, Items, NotSent, PrepareError, Review};
 use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::broadcast::{
@@ -1028,6 +1030,9 @@ pub enum AccountEvent {
     IdentityReset(ResetReport),
     /// The recovery key a reset ended with, the one time it is given out.
     NewRecoveryKey(RecoveryKey),
+    /// When the messages of rows came in, where that is known (D709): of a
+    /// row once it is shown, and as messages come.
+    Arrived(Vec<(RowKey, Came)>),
     /// The room list changed.
     Rooms(Vec<VectorDiff<RoomEntry>>),
     /// The image packs a room's custom emoji and stickers come from, in the
@@ -2144,6 +2149,17 @@ pub async fn start_prepared(
             }
         }),
     ]);
+
+    // When messages come in, heard from the first answer on (D709).
+    let arrivals = arrivals::watch(arrivals::Parts {
+        client: client.clone(),
+        keys: keys.clone(),
+        events: events.clone(),
+        key: Arc::clone(&thread_key),
+        starts: sync.starts(),
+        clock: notify::now_ms,
+    });
+    tasks.push(tokio::spawn(arrivals.instrument(span.clone())));
 
     let threads_active = ThreadsActive::default();
     let levels = Levels::new(client.clone(), acct, options.room_settings.clone());

@@ -12,10 +12,14 @@
 //! answer, and focuses the question. `enter` in the question moves to the
 //! answer field (`poll_dialog::Next`); `enter` in the answer field adds the
 //! answer to the list (`poll_dialog::AddAnswer`), `alt-x` takes the last one
-//! out (`RemoveAnswer`), `alt-d` switches whether results show before the
+//! out and the button beside an answer that one (`RemoveAnswer`), `alt-d` switches whether results show before the
 //! end (`ToggleDisclosed`), `alt-up` and `alt-down` change how many answers
 //! one user may select (`MoreSelections`, `FewerSelections`), `ctrl-enter`
 //! sends (`Send`) and `escape` drops the draft (`Cancel`).
+//!
+//! How many answers one user may select stays between 1 and the number of
+//! answers, as the core has it: a step out of there is not taken, and its
+//! button is not drawn.
 //!
 //! Whether the draft may be sent is the core's `check_poll_draft` (PL-17),
 //! asked before the dialog lets it go; a refusal stays in the dialog with
@@ -30,6 +34,7 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
@@ -42,10 +47,20 @@ use kyubi_matrix::account::polls::PollError;
 use super::Workspace;
 use super::questions::Answer;
 use super::status::StatusLine;
+use crate::assets::Icon;
 use crate::theme::scaled;
 
 /// The dialog's actions, bound in its two fields.
 pub mod actions {
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument struct holds a place in a list"
+    )]
+
+    use gpui::Action;
+    use schemars::JsonSchema;
+    use serde::Deserialize;
+
     gpui::actions!(
         poll_dialog,
         [
@@ -53,8 +68,6 @@ pub mod actions {
             Next,
             /// Add the answer field's text to the poll's answers.
             AddAnswer,
-            /// Take the last answer out of the poll.
-            RemoveAnswer,
             /// Switch whether the results show before the poll ends.
             ToggleDisclosed,
             /// Let each user select one more answer.
@@ -67,6 +80,15 @@ pub mod actions {
             Cancel,
         ]
     );
+
+    /// Take an answer out of the poll.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = poll_dialog)]
+    pub struct RemoveAnswer {
+        /// The answer's place, from 1; the last one when absent.
+        #[serde(default)]
+        pub answer: Option<usize>,
+    }
 }
 
 /// One panel's open dialog.
@@ -79,6 +101,20 @@ pub(super) struct PollDraft {
     undisclosed: bool,
     /// How many answers one user may select.
     max_selections: u64,
+}
+
+/// Whether the core lets a poll of `answers` answers go in which one user
+/// may select `selections` of them (PL-17), whatever its texts are.
+fn may_select(answers: usize, selections: u64) -> bool {
+    let texts = vec!["?".to_owned(); answers];
+    check_poll_draft("?", &texts, selections).is_ok()
+}
+
+impl PollDraft {
+    /// How many answers the poll has, with the one still in the field.
+    fn count(&self, cx: &gpui::App) -> usize {
+        self.answers.len() + usize::from(!self.answer.read(cx).value().is_empty())
+    }
 }
 
 /// The open poll dialogs, by `PanelId`.
@@ -179,18 +215,48 @@ impl Workspace {
                 self.data_revision += 1;
                 cx.notify();
             }
-            PollStep::RemoveAnswer => self.edit_poll_draft(cx, |d| {
-                d.answers.pop();
-            }),
+            PollStep::RemoveAnswer(place) => {
+                let left = self.focused_poll_draft().map(|draft| {
+                    let place = place.unwrap_or(draft.answers.len());
+                    if (1..=draft.answers.len()).contains(&place) {
+                        draft.answers.remove(place - 1);
+                    }
+                    draft.answer.clone()
+                });
+                let typed = left.is_some_and(|field| !field.read(cx).value().is_empty());
+                self.edit_poll_draft(cx, |d| {
+                    // No more may be selected than are left, and at least 1.
+                    let count = d.answers.len() + usize::from(typed);
+                    let left = u64::try_from(count).unwrap_or(u64::MAX);
+                    d.max_selections = d.max_selections.min(left).max(1);
+                });
+            }
             PollStep::ToggleDisclosed => self.edit_poll_draft(cx, |d| {
                 d.undisclosed = !d.undisclosed;
             }),
-            PollStep::MoreSelections => self.edit_poll_draft(cx, |d| {
-                d.max_selections = d.max_selections.saturating_add(1);
-            }),
-            PollStep::FewerSelections => self.edit_poll_draft(cx, |d| {
-                d.max_selections = d.max_selections.saturating_sub(1);
-            }),
+            PollStep::MoreSelections | PollStep::FewerSelections => {
+                let more = step == PollStep::MoreSelections;
+                let next = self.focused_poll_draft().map(|draft| {
+                    let now = draft.max_selections;
+                    let next = if more {
+                        now.saturating_add(1)
+                    } else {
+                        now.saturating_sub(1)
+                    };
+                    (next, draft.answers.len(), draft.answer.clone())
+                });
+                let Some((next, added, field)) = next else {
+                    return;
+                };
+                let count = added + usize::from(!field.read(cx).value().is_empty());
+                if may_select(count, next) {
+                    self.edit_poll_draft(cx, |d| d.max_selections = next);
+                } else {
+                    let why = "Refused: each person may select at least 1 answer, and at most \
+                               as many as the poll has";
+                    self.refuse(why, cx);
+                }
+            }
             PollStep::Send => self.send_poll_draft(window, cx),
             PollStep::Cancel => {
                 let panel = self.layout.focused_panel();
@@ -261,7 +327,7 @@ impl Workspace {
     }
 
     /// The panel's poll dialog, while it is open.
-    pub(super) fn render_poll_dialog(&self, p: u64) -> Option<AnyElement> {
+    pub(super) fn render_poll_dialog(&self, p: u64, cx: &gpui::App) -> Option<AnyElement> {
         let draft = self.poll_dialogs.dialogs.get(&p)?;
         let text = "New poll";
         let id = format!("kyubi.panel.timeline.{p}.poll");
@@ -278,24 +344,43 @@ impl Workspace {
                 .aria_position_in_set(at + 1)
                 .aria_size_of_set(draft.answers.len())
                 .accessibility_id(format!("{id}.answer_{at}"))
-                .child(crate::emoji::text(format!("{}. {answer}", at + 1)))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(8.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(crate::emoji::text(format!("{}. {answer}", at + 1))),
+                )
+                .child(self.icon_button(
+                    format!("{id}.answer_{at}.remove"),
+                    Icon::Close,
+                    "Remove this answer",
+                    false,
+                    Some(p),
+                    // The last one's button says the key.
+                    Box::new(actions::RemoveAnswer {
+                        answer: (at + 1 < draft.answers.len()).then_some(at + 1),
+                    }),
+                ))
         });
-        let mut edits = vec![Answer::plain(
+        let edits = vec![Answer::plain(
             "add",
             "Add the answer".to_owned(),
             actions::AddAnswer,
         )];
-        if !draft.answers.is_empty() {
-            edits.push(Answer::plain(
-                "remove",
-                "Remove the last".to_owned(),
-                actions::RemoveAnswer,
-            ));
+        let count = draft.count(cx);
+        let mut counts = Vec::new();
+        if may_select(count, draft.max_selections.saturating_sub(1)) {
+            let fewer = actions::FewerSelections;
+            counts.push(Answer::plain("fewer", "Fewer".to_owned(), fewer));
         }
-        let counts = vec![
-            Answer::plain("fewer", "Fewer".to_owned(), actions::FewerSelections),
-            Answer::plain("more", "More".to_owned(), actions::MoreSelections),
-        ];
+        if may_select(count, draft.max_selections.saturating_add(1)) {
+            let more = actions::MoreSelections;
+            counts.push(Answer::plain("more", "More".to_owned(), more));
+        }
         let ends = vec![
             Answer::strong("send", "Send the poll".to_owned(), actions::Send),
             Answer::cancel(actions::Cancel),
@@ -323,7 +408,9 @@ impl Workspace {
                         .items_center()
                         .gap(scaled(10.))
                         .child(self.question_note(selections))
-                        .child(self.answers(p, &id, counts, &[])),
+                        .when(!counts.is_empty(), |d| {
+                            d.child(self.answers(p, &id, counts, &[]))
+                        }),
                 )
                 .child(self.answers(p, &id, ends, &[]))
                 .into_any_element(),
@@ -349,7 +436,8 @@ impl Workspace {
 pub(super) enum PollStep {
     Next,
     AddAnswer,
-    RemoveAnswer,
+    /// The answer at a place from 1, or the last.
+    RemoveAnswer(Option<usize>),
     ToggleDisclosed,
     MoreSelections,
     FewerSelections,

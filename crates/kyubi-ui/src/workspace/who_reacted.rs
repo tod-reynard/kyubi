@@ -10,11 +10,14 @@
 //! (`timeline::ShowReactions`): every reaction at once, with the digit that
 //! adds or takes back each of the first nine. The card takes no keys from
 //! the rows, so it follows the selection, and `escape` closes it. The card
-//! of the message's emoji (`emoji_large.rs`, D514) is one of the same kind,
+//! of the message's emoji (`emoji_large.rs`, D514) and that of who has read
+//! up to the message (`timeline::ShowReaders`, D704) are of the same kind,
 //! and only one of them is open in a panel.
 //!
 //! A person is drawn by their display name and their user ID (D123); a
 //! label holds display names alone (D92).
+
+use std::rc::Rc;
 
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, FontWeight, HighlightStyle, Hsla,
@@ -24,10 +27,9 @@ use gpui::{
 };
 use gpui_component::tooltip::Tooltip;
 use kyubi_core::layout::PanelId;
-use kyubi_matrix::account::rows::{Reaction, TimelineRow};
+use kyubi_matrix::account::rows::{Reaction, RowKey, RowReader, TimelineRow};
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use super::Workspace;
 use super::custom_emoji::ReactionKey;
 use super::emoji_large::Large;
 use super::id_draw::{self, Drawn};
@@ -35,6 +37,8 @@ use super::key_tip::key_cap;
 use super::messages_at::MessagesAt;
 use super::navigator_view::Tip;
 use super::people::{Naming, label_of, listed};
+use super::people_lines::{self, DRAWN, PersonLine};
+use super::{Workspace, labels};
 use crate::a11y::shortcut;
 use crate::accounts;
 use crate::assets::{Icon, MONO};
@@ -46,7 +50,8 @@ pub mod actions {
     gpui::actions!(
         reactions,
         [
-            /// Close the card of who reacted, or of the message's emoji.
+            /// Close the card of who reacted, of the message's emoji or of
+            /// who has read it.
             Close,
             /// Scroll that card down.
             ScrollDown,
@@ -70,13 +75,14 @@ const WORDS: f32 = 15.;
 /// The text size of the names.
 const NAMES: f32 = 13.;
 
-/// The widest such a reaction and the widest line of names are drawn in the
-/// tooltip, in design pixels.
+/// The widest such a reaction is drawn in the tooltip, in design pixels.
 const KEY_WIDEST: f32 = 200.;
-const NAMES_WIDEST: f32 = 360.;
 
 /// The tallest the card's list is drawn, in design pixels.
 const CARD_TALLEST: f32 = 220.;
+
+/// The least height the card shrinks to, with one of its lines in sight.
+const CARD_LEAST: f32 = 76.;
 
 /// What a card under the rows shows of the selected message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +91,8 @@ pub(super) enum CardOf {
     Reactions,
     /// Its emoji, large (D514).
     Emoji,
+    /// Who has read up to it (D185, D704).
+    Readers,
 }
 
 /// The open card of a panel, and how far it is scrolled.
@@ -178,6 +186,11 @@ pub(super) fn key_drawn(key: &ReactionKey, size: f32) -> gpui::Div {
         .child(key.drawn(size))
 }
 
+/// What the accessibility IDs of panel `p`'s card of readers begin with.
+fn readers_base(p: u64) -> String {
+    format!("kyubi.panel.timeline.{p}.readers")
+}
+
 /// The action that adds the reaction at place `i`, from 0, or takes it back:
 /// one of the first nine, which have a key.
 fn toggle(i: usize) -> Option<accounts::ToggleNthReaction> {
@@ -204,6 +217,8 @@ impl Workspace {
         let tokens = self.tokens.clone();
         let reaction = reaction.clone();
         let large = Large::of(self.reaction_of(p, &reaction));
+        let who = self.reacted_lines(p, &reaction);
+        let more = reaction.count.saturating_sub(who.len());
         move |window, cx| {
             let keys = own
                 .as_ref()
@@ -214,8 +229,7 @@ impl Workspace {
             } else {
                 "adds yours"
             };
-            let who = named(&reaction, "\n").tip();
-            let (tokens, large) = (tokens.clone(), large.clone());
+            let (tokens, large, who) = (tokens.clone(), large.clone(), Rc::clone(&who));
             let tooltip = Tooltip::element(move |_, _| {
                 div()
                     .flex()
@@ -233,11 +247,11 @@ impl Workspace {
                             .flex()
                             .flex_col()
                             .min_w_0()
-                            .max_w(scaled(NAMES_WIDEST))
+                            .max_w(scaled(people_lines::WIDEST))
                             .gap(scaled(6.))
                             // What it is called (D514).
                             .children(large.words(&tokens))
-                            .child(names(who.clone(), tokens.text_muted))
+                            .child(people_lines::list(&who, more, &tokens))
                             .children(keys.as_ref().map(|keys| {
                                 div()
                                     .flex()
@@ -256,6 +270,18 @@ impl Workspace {
             .build(window, cx);
             cx.new(|_| Tip(tooltip)).into()
         }
+    }
+
+    /// The lines of the first of those who sent `reaction` of a message in
+    /// panel `p`, the account itself before the others.
+    fn reacted_lines(&self, p: u64, reaction: &Reaction) -> Rc<[PersonLine]> {
+        let Some((account, room)) = self.messages_of(p) else {
+            return Rc::from([]);
+        };
+        let own = reaction.own.then(|| self.own_line(account));
+        let others = reaction.others.iter();
+        let others = others.map(|person| self.person_line((account, room), person, None));
+        own.into_iter().chain(others).take(DRAWN).collect()
     }
 
     /// How `reaction` of a message in panel `p` is shown.
@@ -305,9 +331,10 @@ impl Workspace {
         &mut self,
         of: CardOf,
         cx: &mut Context<'_, Self>,
-        has: impl FnOnce(&Self, u64, &TimelineRow) -> Result<(), &'static str>,
+        has: impl FnOnce(&Self, PanelId, &TimelineRow, &App) -> Result<(), &'static str>,
     ) {
-        let panel = self.layout.focused_panel().raw();
+        let focused = self.layout.focused_panel();
+        let panel = focused.raw();
         if self.card(panel, of).is_some() {
             self.close_reactions(cx);
             return;
@@ -315,7 +342,7 @@ impl Workspace {
         let Some((at, row)) = self.chosen_in_focus(cx) else {
             return;
         };
-        if let Err(why) = has(self, panel, &row) {
+        if let Err(why) = has(self, focused, &row, cx) {
             self.status = Some(why.into());
         } else {
             let scroll = ScrollHandle::new();
@@ -328,11 +355,21 @@ impl Workspace {
     /// `timeline::ShowReactions`: shows who reacted to the selected message,
     /// or closes that where it is open.
     pub(super) fn show_reactions(&mut self, cx: &mut Context<'_, Self>) {
-        self.show_card(CardOf::Reactions, cx, |_, _, row| {
+        self.show_card(CardOf::Reactions, cx, |_, _, row, _| {
             let none = row.reactions.is_empty();
             (!none)
                 .then_some(())
                 .ok_or("Nobody has reacted to the selected message")
+        });
+    }
+
+    /// `timeline::ShowReaders`: shows who has read up to the selected
+    /// message, or closes that where it is open.
+    pub(super) fn show_readers(&mut self, cx: &mut Context<'_, Self>) {
+        self.show_card(CardOf::Readers, cx, |this, panel, row, cx| {
+            let read = this.readers_said(panel, row.key, cx).is_some();
+            read.then_some(())
+                .ok_or("No read receipt stands at the selected message")
         });
     }
 
@@ -426,6 +463,51 @@ impl Workspace {
         Some(self.card_drawn(p, &base, title, "Who reacted", scroll, entries.collect()))
     }
 
+    /// The card of who has read up to the selected message of `panel`, while
+    /// it is open.
+    pub(super) fn render_readers(&self, panel: PanelId, cx: &App) -> Option<AnyElement> {
+        let p = panel.raw();
+        let scroll = self.card(p, CardOf::Readers)?;
+        let at = self.messages_at(panel)?;
+        let row = self.card_row(at);
+        let entries = row.map_or_else(Vec::new, |row| self.reader_entries(at, row.key, cx));
+        let title = if entries.is_empty() {
+            "No read receipt stands at this message"
+        } else {
+            "Read by"
+        };
+        Some(self.card_drawn(p, &readers_base(p), title, "Read by", scroll, entries))
+    }
+
+    /// The card's line for each of those who have read up to message `key`,
+    /// the newest first.
+    fn reader_entries(&self, at: MessagesAt, key: RowKey, cx: &App) -> Vec<AnyElement> {
+        let p = at.panel.raw();
+        let base = readers_base(p);
+        let readers = self.readers_at(at.panel, key, cx);
+        let count = readers.len();
+        let line = |(i, reader): (usize, &RowReader)| {
+            let name = label_of(&reader.person);
+            let when = reader.at.and_then(labels::today_or_moment);
+            let said = match &when {
+                Some(when) => format!("{name}, {when}"),
+                None => name,
+            };
+            self.person_line((at.account, at.room), &reader.person, when)
+                .timed(format!("read-{p}-{i}-time"), reader.at)
+                .drawn(&self.tokens)
+                .id(SharedString::from(format!("read-{p}-{i}")))
+                .role(Role::ListItem)
+                .aria_label(said)
+                .aria_position_in_set(i + 1)
+                .aria_size_of_set(count)
+                .accessibility_id(format!("{base}.{}", i + 1))
+                .debug_selector(|| format!("read-{p}-{i}"))
+                .into_any_element()
+        };
+        readers.iter().enumerate().map(line).collect()
+    }
+
     /// The card `base` of panel `p`, named `label`, with `title` over its
     /// `entries`.
     pub(super) fn card_drawn(
@@ -446,6 +528,7 @@ impl Workspace {
             .accessibility_id(format!("{base}.list"))
             .track_scroll(scroll)
             .overflow_y_scroll()
+            .min_h_0()
             .max_h(scaled(CARD_TALLEST))
             .flex()
             .flex_col()
@@ -458,10 +541,13 @@ impl Workspace {
             .aria_label(label)
             .accessibility_id(base.to_owned())
             .debug_selector(|| base.to_owned())
+            .mx(scaled(14.))
             .my(scaled(6.))
             .p(scaled(8.))
             .flex()
             .flex_col()
+            // In a low panel the list gives way, not the card's edge.
+            .min_h(scaled(CARD_LEAST))
             .gap(scaled(6.))
             .rounded(RADIUS_CONTROL)
             .border_1()
@@ -486,7 +572,15 @@ impl Workspace {
                     )),
             )
             .when(any, |d| {
-                d.child(div().relative().child(list).child(scroll_bar(scroll)))
+                d.child(
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_col()
+                        .min_h_0()
+                        .child(list)
+                        .child(scroll_bar(scroll)),
+                )
             })
             .into_any_element()
     }

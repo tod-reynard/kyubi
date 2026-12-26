@@ -55,6 +55,7 @@ use kyubi_matrix::account::search::{
 use super::badges::Badged as _;
 use super::key_tip::Words;
 use super::staged::InPlace as _;
+use super::whole_time::{self, SENT};
 use super::{PanelKind, ViewKind, Workspace, labels, move_in};
 use crate::accounts::Reader;
 use crate::assets::{Icon, icon};
@@ -607,7 +608,7 @@ impl Workspace {
     fn focused_search(&mut self, cx: &mut Context<'_, Self>) -> Option<&mut PanelState> {
         let panel = self.layout.focused_panel().raw();
         if !self.search.panels.contains_key(&panel) {
-            self.status = Some("Refused: the focused panel is no search".into());
+            self.status = Some("Refused: go to a message search first".into());
             cx.notify();
         }
         self.search.panels.get_mut(&panel)
@@ -760,7 +761,7 @@ impl Workspace {
     ) {
         let panel = self.layout.focused_panel();
         let Some((account, _)) = self.search_scope(panel) else {
-            self.status = Some("Refused: the focused panel is no search".into());
+            self.status = Some("Refused: go to a message search first".into());
             cx.notify();
             return;
         };
@@ -773,7 +774,7 @@ impl Workspace {
             .get(&panel.raw())
             .and_then(|s| s.selected)
         else {
-            self.status = Some("Refused: no message selected".into());
+            self.status = Some("Refused: select a message first".into());
             cx.notify();
             return;
         };
@@ -974,7 +975,10 @@ impl Workspace {
                                     .text_color(t.hashed(found.sender.face.seed))
                                     .child(crate::emoji::text(found.sender.name.clone())),
                             )
-                            .children(when.map(muted))
+                            .children(when.map(|when| {
+                                let id = format!("found-{p}-{}-time", found.hit);
+                                whole_time::timed(muted(when), id, SENT, Some(found.time))
+                            }))
                             .children(has.map(|has| muted(has.to_owned())))
                             .children(room.map(|room| {
                                 div()

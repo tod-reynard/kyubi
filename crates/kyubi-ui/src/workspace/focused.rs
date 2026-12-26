@@ -793,9 +793,12 @@ impl Workspace {
             Loading::Shown if focused.at.is_none() => Some("The message is not among those loaded"),
             Loading::Shown => None,
         };
-        let runs = runs::runs(&focused.rows, None, |_, row| {
-            row_text(self, panel.raw(), Reader::Eye, row).is_some()
-        });
+        let runs = runs::runs(
+            &focused.rows,
+            None,
+            |_, row| row_text(self, panel.raw(), Reader::Eye, row).is_some(),
+            |row| self.arrived.reached(focused.account, row),
+        );
         focused.runs.settle(&focused.list, &focused.rows, &runs);
         let rows = list(
             focused.list.clone(),
@@ -976,9 +979,8 @@ impl Workspace {
     /// the panel shows it.
     pub(super) fn select_event_row(&mut self, row: u64, cx: &mut Context<'_, Self>) {
         let PanelKind::Event(_, _, focus) = self.panel_kind(self.layout.focused_panel()) else {
-            self.status = Some(
-                "Refused: the focused panel does not show a message with those around it".into(),
-            );
+            self.status =
+                Some("Refused: go to a message opened by a link or a search first".into());
             cx.notify();
             return;
         };

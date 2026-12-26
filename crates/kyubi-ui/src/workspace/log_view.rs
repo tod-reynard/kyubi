@@ -55,6 +55,7 @@ use gpui::{
     div, px, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
+use kyubi_core::appearance::RowMark;
 use kyubi_core::layout::{DOCK_MIN_LINES, Dest, OpenKind, Region};
 use kyubi_core::log_filter::{self, Level, Query};
 use kyubi_core::log_order::{self, Column, LogRow, Sort};
@@ -63,6 +64,7 @@ use zeroize::Zeroizing;
 
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{Open as OpenMenu, Subject};
+use super::keys_mark::wedge;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, dividers, id_draw, labels};
 use crate::a11y::Pressable as _;
@@ -949,7 +951,7 @@ impl Workspace {
         if self.log.panels.contains_key(&panel) {
             Some(panel)
         } else {
-            self.refuse("Refused: the focused panel is no log", cx);
+            self.refuse("Refused: go to the log first", cx);
             None
         }
     }
@@ -1269,7 +1271,7 @@ impl Workspace {
     /// panel that last had focus and was bound to one.
     pub(super) fn filter_log_account(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(tag) = self.log_account() else {
-            self.refuse("Refused: no panel of an account had focus", cx);
+            self.refuse("Refused: go to a room first, then come back to the log", cx);
             return;
         };
         self.edit_log_query(
@@ -1304,7 +1306,7 @@ impl Workspace {
             .flatten()
             .collect();
         if lines.is_empty() {
-            self.refuse("Refused: no log record is selected", cx);
+            self.refuse("Refused: select a log record first", cx);
             return;
         }
         let mut text = Zeroizing::new(String::with_capacity(
@@ -1829,6 +1831,7 @@ impl Workspace {
             .get(range.start..range.end.min(state.order.len()))
             .unwrap_or_default();
         let names = self.log_accounts();
+        let focused = self.layout.focused_panel().raw() == p;
         let texts = log_ring(cx).map_or_else(
             || vec![None; seqs.len()],
             |r| r.read(seqs, |record| row_text(record, &names)),
@@ -1847,7 +1850,9 @@ impl Workspace {
                     // The keys move the cursor among the rows, or go through
                     // the record's fields.
                     under: here && state.field == 0,
-                    barred: here && state.marking,
+                    // While records are marked their fill is not the
+                    // cursor's, which need not be on one of them (D495).
+                    keys: self.row_mark(focused, here && state.marking),
                 };
                 self.log_row(p, *seq, text, drawn)
             })
@@ -1863,7 +1868,7 @@ impl Workspace {
             of,
             chosen,
             under,
-            barred,
+            keys,
         } = drawn;
         let level_colour = match text.level {
             "error" => t.danger,
@@ -1917,17 +1922,18 @@ impl Workspace {
                     d.hover(|d| d.bg(t.hover))
                 }
             })
-            // While records are marked, the row the keys are on need not be
-            // a selected one.
-            .when(barred, |d| {
-                d.relative().child(
+            .relative()
+            .when(keys == RowMark::Wedge, |d| {
+                d.child(wedge(t, false).debug_selector(|| format!("log-{p}-keys-{seq}")))
+            })
+            .when(keys == RowMark::Outline, |d| {
+                d.child(
                     div()
                         .absolute()
-                        .left_0()
-                        .top_0()
-                        .bottom_0()
-                        .w(scaled(3.))
-                        .bg(t.accent),
+                        .inset_0()
+                        .border_1()
+                        .border_color(t.focus_ring)
+                        .debug_selector(|| format!("log-{p}-outline-{seq}")),
                 )
             })
             .child(time.text_color(t.text_muted).child(text.time))
@@ -2019,8 +2025,8 @@ struct RowState {
     chosen: bool,
     /// Whether the keys are on it, and not on one of its fields.
     under: bool,
-    /// Whether it has the cursor's bar.
-    barred: bool,
+    /// How it shows that the keys are on it while records are marked.
+    keys: RowMark,
 }
 
 /// What a row shows of a record: its accessible label, which is the

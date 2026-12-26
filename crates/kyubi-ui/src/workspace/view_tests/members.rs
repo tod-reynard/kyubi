@@ -22,9 +22,12 @@ use kyubi_matrix::account::members::{
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::storage::AcctId;
 
+use super::super::identity::{self, Element};
 use super::super::link_opener::LINK_WAITS;
 use super::super::members::actions as members;
 use super::super::{PanelKind, Workspace};
+use super::identity::same;
+use super::navigator::painted_over;
 use super::workspace;
 use crate::snapshot::{ChatAskSnap, MemberSnap, ModelSnap};
 
@@ -193,6 +196,37 @@ fn type_filter(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, text: 
         }
     });
     cx.run_until_parked();
+}
+
+/// The list's fallback avatars obey the one switch of every avatar (D499):
+/// in the member's colour with it on, a plain tile with it off.
+#[gpui::test]
+fn the_lists_avatars_obey_the_switch_of_all_avatars(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Following {
+        acct: AcctId::new_random(),
+        heard: Heard::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let listed = room_members();
+    let seed = listed.first().expect("a member").face.seed;
+    open_with(&workspace, cx, listed);
+    for on in [true, false] {
+        let (panel, want) = workspace.update(cx, |ws, cx| {
+            ws.identity_colours = identity::only(Element::Avatars, on);
+            cx.notify();
+            let t = &ws.tokens;
+            let want = if on { t.hashed(seed) } else { t.surface_raised };
+            (ws.layout.focused_panel().raw(), want)
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let selector: &'static str = format!("members-{panel}-1-avatar").leak();
+        let got = painted_over(cx, selector);
+        assert!(
+            got.iter().any(|c| same(*c, want)),
+            "the switch is {on}: {got:?}"
+        );
+    }
 }
 
 /// The members view follows its room through the panel's account, lists

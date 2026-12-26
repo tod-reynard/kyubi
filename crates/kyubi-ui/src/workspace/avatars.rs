@@ -24,7 +24,7 @@ use std::rc::Rc;
 
 use gpui::{
     Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Rems,
-    Styled as _, div, relative,
+    Styled as _, div, prelude::FluentBuilder as _, relative,
 };
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::avatars::{AvatarImage, AvatarKey, AvatarWant, Face};
@@ -35,7 +35,7 @@ use unicode_segmentation::UnicodeSegmentation as _;
 use super::Workspace;
 use super::identity::Element;
 use crate::picture::{Cut, Picture, pictured};
-use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
+use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, Tokens, scaled};
 
 /// The size of an account's avatar as a badge on another (D496).
 const BADGE: f32 = 11.;
@@ -187,11 +187,42 @@ fn radius(shape: Shape, size: f32) -> Option<Rems> {
     }
 }
 
-/// `letters` centred in `frame`, on `back`.
-fn lettered(frame: Div, letters: String, size: f32, back: Hsla, ink: Hsla) -> Div {
+/// The colours of an avatar that has no picture.
+#[derive(Clone)]
+pub(super) struct Tile {
+    back: Hsla,
+    ink: Hsla,
+    /// A hairline round the tile, where its colour alone is too close to
+    /// what may lie under it.
+    edge: Option<Hsla>,
+}
+
+impl Tile {
+    /// A tile in an identity colour.
+    pub(super) const fn coloured(tokens: &Tokens, back: Hsla) -> Self {
+        Self {
+            back,
+            ink: tokens.background,
+            edge: None,
+        }
+    }
+
+    /// A plain raised tile under muted ink.
+    pub(super) const fn plain(tokens: &Tokens) -> Self {
+        Self {
+            back: tokens.surface_raised,
+            ink: tokens.text_muted,
+            edge: Some(tokens.divider),
+        }
+    }
+}
+
+/// `letters` centred in `frame`, on `tile`.
+fn lettered(frame: Div, letters: String, size: f32, tile: &Tile) -> Div {
     frame
-        .bg(back)
-        .text_color(ink)
+        .bg(tile.back)
+        .when_some(tile.edge, |frame, edge| frame.border_1().border_color(edge))
+        .text_color(tile.ink)
         .font_weight(FontWeight::BOLD)
         .text_size(scaled((size * 0.42).max(7.5)))
         .line_height(relative(1.))
@@ -208,6 +239,75 @@ fn with_picture(frame: Div, shape: Shape, size: f32, image: Rc<Picture>) -> Div 
     frame.child(pictured(image, cut).size_full())
 }
 
+/// A round avatar that can be drawn later, without the workspace.
+#[derive(Clone)]
+pub(super) enum Portrait {
+    /// The image.
+    Image(Rc<Picture>),
+    /// The letters, on their tile.
+    Letters(String, Tile),
+}
+
+impl Portrait {
+    /// The avatar, `size` design pixels across.
+    pub(super) fn drawn(&self, size: f32) -> Div {
+        let frame = frame(Shape::Person, size);
+        match self {
+            Self::Image(image) => with_picture(frame, Shape::Person, size, Rc::clone(image)),
+            Self::Letters(letters, tile) => lettered(frame, letters.clone(), size, tile),
+        }
+    }
+}
+
+/// The calls as they were while each place had a switch of its own. The
+/// place says nothing any more (D499). They go when their last callers have
+/// changed (TODO.md, "What the one avatar switch left").
+#[expect(
+    clippy::allow_attributes,
+    reason = "whether one is used depends on what landed first"
+)]
+#[allow(dead_code, reason = "as above")]
+impl Workspace {
+    pub(super) fn person_avatar(
+        &self,
+        account: usize,
+        room: RoomKey,
+        face: Face,
+        name: &str,
+        size: f32,
+        _place: Option<Element>,
+    ) -> Div {
+        self.sender_face(account, room, face, name, size)
+    }
+
+    pub(super) fn room_avatar(
+        &self,
+        account: usize,
+        room: RoomKey,
+        face: Face,
+        name: &str,
+        size: f32,
+        _place: Element,
+    ) -> Div {
+        self.room_face(account, room, face, name, size)
+    }
+
+    pub(super) fn held_room_avatar(
+        &self,
+        account: usize,
+        face: Face,
+        name: &str,
+        size: f32,
+        _place: Element,
+    ) -> Div {
+        self.held_room_face(account, face, name, size)
+    }
+
+    pub(super) fn account_avatar(&self, account: usize, size: f32, _place: Element) -> Div {
+        self.account_face(account, size)
+    }
+}
+
 impl Workspace {
     /// Takes an image `account`'s actor fetched, unless the account has
     /// been removed since: its images are gone for good.
@@ -217,29 +317,45 @@ impl Workspace {
         }
     }
 
-    /// The avatar of a person in `room`, as `account` sees them, drawn as
-    /// `element` (D116; none for the member list's): round, with no ring
-    /// (D117), and with their initials on their own colour where there is
-    /// no image, or on a plain tile where the element's switch is off.
-    pub(super) fn person_avatar(
+    /// The avatar of a person in `room`, as `account` sees them: round, with
+    /// no ring (D117), and with their initials on their own colour where
+    /// there is no image, or on a plain tile where the avatars' switch is off
+    /// (D499).
+    pub(super) fn sender_face(
         &self,
         account: usize,
         room: RoomKey,
         face: Face,
         name: &str,
         size: f32,
-        element: Option<Element>,
     ) -> Div {
-        let frame = frame(Shape::Person, size);
-        if let Some(image) = self.face_image(account, Some(room), face) {
-            with_picture(frame, Shape::Person, size, image)
-        } else {
-            let (back, ink) = self.fallback_tile(element, face.seed);
-            lettered(frame, initials(name), size, back, ink)
+        self.person_portrait(account, room, face, name).drawn(size)
+    }
+
+    /// [`Self::sender_face`], to be drawn later.
+    pub(super) fn person_portrait(
+        &self,
+        account: usize,
+        room: RoomKey,
+        face: Face,
+        name: &str,
+    ) -> Portrait {
+        match self.face_image(account, Some(room), face) {
+            Some(image) => Portrait::Image(image),
+            None => Portrait::Letters(initials(name), self.fallback_tile(face.seed)),
         }
     }
 
-    /// A person's avatar as [`Self::person_avatar`] draws it, with the image
+    /// Account `account` as a person among others: its avatar as
+    /// [`Self::account_face`] has it, but round.
+    pub(super) fn account_portrait(&self, account: usize) -> Portrait {
+        match self.account_image(account) {
+            Some(image) => Portrait::Image(image),
+            None => Portrait::Letters(self.account_initials(account), self.own_tile(account)),
+        }
+    }
+
+    /// A person's avatar as [`Self::sender_face`] draws it, with the image
     /// only where it was loaded for another view: the initials stand
     /// otherwise, and nothing is asked for.
     pub(super) fn person_avatar_held(
@@ -256,105 +372,90 @@ impl Workspace {
         if let Some(image) = image {
             with_picture(frame, Shape::Person, size, image)
         } else {
-            let (back, ink) = self.fallback_tile(None, face.seed);
-            lettered(frame, initials(name), size, back, ink)
+            lettered(frame, initials(name), size, &self.fallback_tile(face.seed))
         }
     }
 
-    /// The avatar of a room or a space, drawn as `element` (D116): its
-    /// image, or its initials on its hashed colour, as a person's (D106),
-    /// or on a plain tile where the element's switch is off.
-    pub(super) fn room_avatar(
+    /// The avatar of a room or a space: its image, or its initials on its
+    /// hashed colour, as a person's (D106), or on a plain tile where the
+    /// avatars' switch is off (D499).
+    pub(super) fn room_face(
         &self,
         account: usize,
         room: RoomKey,
         face: Face,
         name: &str,
         size: f32,
-        element: Element,
     ) -> Div {
         let image = self.face_image(account, Some(room), face);
-        self.room_tile(image, face, name, size, element)
+        self.room_tile(image, face, name, size)
     }
 
-    /// [`Self::room_avatar`] with an image that is here already, or the
+    /// [`Self::room_face`] with an image that is here already, or the
     /// initials: nothing is asked for. For a view of several accounts'
     /// rooms, which would have them ask at about the same time (D11).
-    pub(super) fn held_room_avatar(
-        &self,
-        account: usize,
-        face: Face,
-        name: &str,
-        size: f32,
-        element: Element,
-    ) -> Div {
+    pub(super) fn held_room_face(&self, account: usize, face: Face, name: &str, size: f32) -> Div {
         let image = face
             .avatar
             .and_then(|avatar| self.avatars.held(account, avatar));
-        self.room_tile(image, face, name, size, element)
+        self.room_tile(image, face, name, size)
     }
 
-    fn room_tile(
-        &self,
-        image: Option<Rc<Picture>>,
-        face: Face,
-        name: &str,
-        size: f32,
-        element: Element,
-    ) -> Div {
+    fn room_tile(&self, image: Option<Rc<Picture>>, face: Face, name: &str, size: f32) -> Div {
         let frame = frame(Shape::Room, size);
         if let Some(image) = image {
             with_picture(frame, Shape::Room, size, image)
         } else {
-            let (back, ink) = self.fallback_tile(Some(element), face.seed);
-            lettered(frame, initials(name), size, back, ink)
+            lettered(frame, initials(name), size, &self.fallback_tile(face.seed))
         }
     }
 
-    /// The avatar of account `account` drawn as `element` (D116): its own
-    /// image, or its marker's tag or its initials, on the colour of its user
-    /// ID where the element's switch is on and the ID is known, and else on
+    /// The avatar of account `account`: its own image, or its marker's tag or
+    /// its initials, on the colour of its user ID where the avatars' switch is on and the ID is known, and else on
     /// a plain raised tile under muted ink (D127). Never on a colour from
     /// the account's place in the list (D140).
-    pub(super) fn account_avatar(&self, account: usize, size: f32, element: Element) -> Div {
-        let image = self
-            .accounts
-            .get(account)
-            .and_then(|model| model.own_profile.as_ref())
-            .and_then(|profile| self.face_image(account, None, profile.face));
-        self.account_tile(image, account, size, element)
+    pub(super) fn account_face(&self, account: usize, size: f32) -> Div {
+        self.account_tile(self.account_image(account), account, size)
     }
 
-    /// [`Self::account_avatar`] with an image that is here already, or the
-    /// letters: nothing is asked for ([`Self::held_room_avatar`]).
-    pub(super) fn held_account_avatar(&self, account: usize, size: f32, element: Element) -> Div {
+    /// Account `account`'s own image, which is asked for.
+    fn account_image(&self, account: usize) -> Option<Rc<Picture>> {
+        let profile = self.accounts.get(account)?.own_profile.as_ref()?;
+        self.face_image(account, None, profile.face)
+    }
+
+    /// The tile of account `account`'s letters.
+    fn own_tile(&self, account: usize) -> Tile {
+        self.account_identity(Element::Avatars, account)
+            .map_or_else(
+                || Tile::plain(&self.tokens),
+                |colour| Tile::coloured(&self.tokens, colour),
+            )
+    }
+
+    /// [`Self::account_face`] with an image that is here already, or the
+    /// letters: nothing is asked for ([`Self::held_room_face`]).
+    pub(super) fn held_account_avatar(&self, account: usize, size: f32) -> Div {
         let image = self
             .accounts
             .get(account)
             .and_then(|model| model.own_profile.as_ref()?.face.avatar)
             .and_then(|avatar| self.avatars.held(account, avatar));
-        self.account_tile(image, account, size, element)
+        self.account_tile(image, account, size)
     }
 
     /// `shown`, the avatar of a room or a person, with the account's own as
-    /// a badge on its lower right corner (D496), drawn as `element` and named
-    /// `selector` in tests. A gap in `back`, the colour under both, keeps the
-    /// two apart. The badge has one letter at most: two are unreadable at its
-    /// size.
+    /// a badge on its lower right corner (D496), named `selector` in tests.
+    /// A gap in `back`, the colour under both, keeps the two apart. The badge
+    /// has one letter at most: two are unreadable at its size.
     pub(super) fn with_account(
         &self,
         shown: impl IntoElement,
         account: usize,
-        element: Element,
         back: Hsla,
         selector: String,
     ) -> Div {
-        let image = self
-            .accounts
-            .get(account)
-            .and_then(|model| model.own_profile.as_ref())
-            .and_then(|profile| self.face_image(account, None, profile.face));
-        let badge = self.account_tile(image, account, BADGE, element);
+        let badge = self.account_tile(self.account_image(account), account, BADGE);
         div()
             .flex_none()
             .relative()
@@ -372,23 +473,11 @@ impl Workspace {
             )
     }
 
-    fn account_tile(
-        &self,
-        image: Option<Rc<Picture>>,
-        account: usize,
-        size: f32,
-        element: Element,
-    ) -> Div {
+    fn account_tile(&self, image: Option<Rc<Picture>>, account: usize, size: f32) -> Div {
         let frame = frame(Shape::Account, size);
         if self.accounts.get(account).is_none() {
             return frame;
         }
-        let t = &self.tokens;
-        let (back, ink) = self
-            .account_identity(element, account)
-            .map_or((t.surface_raised, t.text_muted), |colour| {
-                (colour, t.background)
-            });
         if let Some(image) = image {
             return with_picture(frame, Shape::Account, size, image);
         }
@@ -396,7 +485,7 @@ impl Workspace {
         if size <= BADGE {
             letters = letters.graphemes(true).take(1).collect();
         }
-        lettered(frame, letters, size, back, ink)
+        lettered(frame, letters, size, &self.own_tile(account))
     }
 
     /// The letters that stand for account `account`: its marker's tag, or

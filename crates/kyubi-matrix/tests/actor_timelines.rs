@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use eyeball_im::{Vector, VectorDiff};
 use kyubi_core::egress::Stage;
+use kyubi_core::message_arrivals::Came;
 use kyubi_core::network::Environment;
 use kyubi_core::quiet::Mute;
 use kyubi_matrix::account::actor::{
@@ -36,7 +37,9 @@ use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
-use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, SpaceTab, TimelineRow};
+use kyubi_matrix::account::rows::{
+    Keys, RoomEntry, RoomKey, RowContent, RowKey, SpaceTab, TimelineRow,
+};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent};
 use kyubi_matrix::account::{
@@ -285,6 +288,8 @@ pub(crate) struct Account {
     pub(crate) other_packs: Vec<(RoomKey, Vec<ImagePack>)>,
     /// The spaces the actor lists.
     pub(crate) spaces: Vector<SpaceTab>,
+    /// When the messages of rows came in, as the actor said it.
+    pub(crate) came: Vec<(RowKey, Came)>,
     /// For each batch that replaced the list, the messages it held.
     resets: Vec<BTreeSet<u64>>,
 }
@@ -367,6 +372,7 @@ impl Account {
             packs: Vec::new(),
             other_packs: Vec::new(),
             spaces: Vector::new(),
+            came: Vec::new(),
             resets: Vec::new(),
         }
     }
@@ -401,6 +407,10 @@ impl Account {
                 for diff in diffs {
                     diff.apply(&mut self.spaces);
                 }
+                return;
+            }
+            AccountEvent::Arrived(times) => {
+                self.came.extend(times);
                 return;
             }
             AccountEvent::ImagePacks { room, packs } => {
@@ -763,7 +773,6 @@ async fn a_rebuilt_timeline_reads_the_store_and_asks_the_homeserver_nothing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_row_s_sent_event_is_asked_of_the_homeserver() {
     use kyubi_matrix::account::actor::SentEvent;
-    use kyubi_matrix::account::rows::RowKey;
     use matrix_sdk::test_utils::wiremock::Mock;
     use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
 

@@ -41,6 +41,7 @@ use super::threads::{
     THREAD_LIST_VIEW, THREAD_VIEW, actions, badge_text, paging_name, room_badge_text, wants_reading,
 };
 use super::timeline_view::{ComposerPlace, ROW_ABOUT};
+use super::whole_time;
 use super::{PanelKind, Workspace};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::Reader;
@@ -102,7 +103,7 @@ impl Workspace {
             .border_b_1()
             .border_color(self.tokens.divider)
             .text_size(scaled(12.5))
-            .children(account.map(|a| self.account_avatar(a, 16., Element::TabAccountAvatar)))
+            .children(account.map(|a| self.account_face(a, 16.)))
             .child(what)
             .child(
                 div()
@@ -176,7 +177,7 @@ impl Workspace {
         let awaited = (positions.1 == 0)
             .then(|| self.say_awaited(p, model.state, "Loading the thread\u{2026}"))
             .flatten();
-        let runs = Rc::new(self.threads.runs(p, &positions.0));
+        let runs = Rc::new(self.threads.runs(p, &positions.0, &self.arrived));
         let rows = self.threads.list_of(p).cloned().map(|state| {
             list(
                 state,
@@ -249,13 +250,13 @@ impl Workspace {
                     .chain(self.render_deletion(p))
                     .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
             )
+            .children(self.render_who_reacted(panel))
+            .children(self.render_emoji_card(panel))
             .children(self.render_emoji_picker(p, false))
             .children(
                 // As wide as the composer they ask for.
                 self.render_link_ask(p, false)
                     .into_iter()
-                    .chain(self.render_who_reacted(panel))
-                    .chain(self.render_emoji_card(panel))
                     .chain(self.render_rooms_question(p, THREAD_VIEW))
                     .chain(self.render_paste_ask(THREAD_VIEW, panel))
                     .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
@@ -715,12 +716,14 @@ impl Workspace {
             .gap(scaled(8.))
             .child(self.writer_name(&e.root).flex_1().text_size(scaled(12.5)))
             .children(labels::lately(e.last_activity).map(|time| {
-                div()
+                let drawn = div()
                     .flex_none()
                     .font_family(MONO)
                     .text_size(scaled(10.5))
                     .text_color(t.text_muted)
-                    .child(time)
+                    .child(time);
+                let at = Some(e.last_activity);
+                whole_time::timed(drawn, format!("{id}-time"), "Last message", at)
             }))
             .when(unread, |d| {
                 d.child(self.count_pill(badge.count, badge.mentions > 0))
@@ -819,14 +822,7 @@ impl Workspace {
                         .bg(t.accent),
                 )
             })
-            .child(self.person_avatar(
-                account,
-                room,
-                e.root.face,
-                &e.root.name,
-                ENTRY_AVATAR,
-                Some(Element::TimelineAvatars),
-            ))
+            .child(self.sender_face(account, room, e.root.face, &e.root.name, ENTRY_AVATAR))
             .child(
                 div()
                     .flex_1()

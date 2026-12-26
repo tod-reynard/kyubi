@@ -15,9 +15,9 @@ use std::rc::Rc;
 
 use emojis::Emoji;
 use gpui::{
-    AnyElement, AnyView, App, AppContext as _, AvailableSpace, Context, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TextLayout, Window, canvas, div, size,
+    AnyElement, AnyView, App, AppContext as _, Context, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, TextLayout, Window, div,
 };
 use gpui_component::tooltip::Tooltip;
 use kyubi_core::emoji::TextKind;
@@ -29,7 +29,7 @@ use unicode_segmentation::UnicodeSegmentation as _;
 use super::Workspace;
 use super::custom_emoji::ReactionKey;
 use super::navigator_view::Tip;
-use super::rich_rows::pill_pieces;
+use super::rich_rows::{TipOf, tips_over};
 use super::who_reacted::{CardOf, LARGE, key_drawn};
 use crate::theme::{Tokens, scaled};
 
@@ -180,10 +180,8 @@ impl Large {
     }
 }
 
-/// An invisible element that puts the tooltip of each of `emoji`, in their
-/// order, over its place in a drawn `text`. A tooltip of the text's own
-/// would stay as the pointer moves on along the line. It comes after the
-/// text, whose `layout` is placed by then. `name` tells it from those of
+/// The tooltip of each of `emoji`, in their order, over its place in a drawn
+/// `text`, whose `layout` is placed before it. `name` tells it from those of
 /// other texts.
 pub(super) fn tips(
     name: String,
@@ -193,45 +191,19 @@ pub(super) fn tips(
     tokens: &Tokens,
 ) -> impl IntoElement + use<> {
     let tokens = Rc::new(tokens.clone());
-    canvas(
-        move |_, window, cx| {
-            let mut spots: Vec<AnyElement> = Vec::new();
-            for (n, (range, large)) in emoji.into_iter().take(WITH_TIP).enumerate() {
-                let Some(place) = pill_pieces(&layout, &text, &range).into_iter().next() else {
-                    continue;
-                };
-                let id = format!("{name}-{n}");
-                let mut spot = div()
-                    .id(SharedString::from(id.clone()))
-                    .debug_selector(|| id)
-                    .w(place.size.width)
-                    .h(place.size.height)
-                    .tooltip(large.tip(Rc::clone(&tokens)))
-                    .into_any_element();
-                let space = size(
-                    AvailableSpace::Definite(place.size.width),
-                    AvailableSpace::Definite(place.size.height),
-                );
-                spot.prepaint_as_root(place.origin, space, window, cx);
-                spots.push(spot);
-            }
-            spots
-        },
-        |_, spots, window, cx| {
-            for mut spot in spots {
-                spot.paint(window, cx);
-            }
-        },
-    )
-    .absolute()
-    .inset_0()
+    let tips = emoji.into_iter().take(WITH_TIP).map(|(range, large)| {
+        let tip: TipOf = Box::new(large.tip(Rc::clone(&tokens)));
+        (range, tip)
+    });
+    tips_over(name, layout, text, tips.collect())
 }
 
 impl Workspace {
     /// `timeline::ShowEmoji`: shows the emoji of the selected message large,
     /// or closes that where it is open.
     pub(super) fn show_emoji(&mut self, cx: &mut Context<'_, Self>) {
-        self.show_card(CardOf::Emoji, cx, |this, p, row| {
+        self.show_card(CardOf::Emoji, cx, |this, panel, row, _| {
+            let p = panel.raw();
             let has = this
                 .messages_of(p)
                 .is_some_and(|at| !this.emoji_of(p, at, row).is_empty());

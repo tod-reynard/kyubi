@@ -595,6 +595,7 @@ impl Workspace {
         self.previews.forget_account(index);
         self.texts.forget_account(index);
         self.file_facts.forget_account(index);
+        self.arrived.forget_account(index);
         self.packs.forget_account(index);
         self.drafts.forget_account(index);
         self.completion.forget_account(index);

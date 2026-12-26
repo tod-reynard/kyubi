@@ -2544,7 +2544,7 @@ fn a_window_reads_its_own_profiles_settings(cx: &mut TestAppContext) {
 
     let config = Config::new(&[(
         "work",
-        r#"{ "appearance.mode": "dark", "appearance.identity_colours.tab_avatar": false }"#,
+        r#"{ "appearance.mode": "dark", "appearance.identity_colours.avatars": false }"#,
     )]);
     config.write(
         "settings.jsonc",
@@ -2559,12 +2559,7 @@ fn a_window_reads_its_own_profiles_settings(cx: &mut TestAppContext) {
                 panic!("the window's editor is for the window");
             };
             let colours = &ws.identity_colours;
-            (
-                profile,
-                ws.theme_mode(),
-                colours.tab_name,
-                colours.tab_avatar,
-            )
+            (profile, ws.theme_mode(), colours.tab_name, colours.avatars)
         })
     };
     let default = ("default".to_owned(), ThemeMode::Light, false, true);

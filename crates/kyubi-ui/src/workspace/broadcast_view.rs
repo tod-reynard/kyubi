@@ -25,7 +25,6 @@ use super::badges::Badged as _;
 use super::broadcast::{BroadcastStep, Flow, ForwardRoom, SeveralFile, actions, rooms_text};
 use super::broadcast_tree::{Kind, Node, index};
 use super::forward::{Tick, actions as forward};
-use super::identity::Element;
 use super::key_tip::Words;
 use crate::a11y::{Pressable as _, click_handler};
 use crate::accounts::Text;
@@ -440,7 +439,7 @@ impl Workspace {
     fn row_face(&self, flow: &Flow, at: usize) -> Option<gpui::Div> {
         let node = flow.tree.nodes.get(at)?;
         if let Some(account) = node.account {
-            return Some(self.held_account_avatar(account, 18., Element::OnScreenAvatar));
+            return Some(self.held_account_avatar(account, 18.));
         }
         if node.kind != Kind::Room {
             return None;
@@ -454,7 +453,7 @@ impl Workspace {
             .rooms
             .iter()
             .find(|e| e.room == room)?;
-        Some(self.held_room_avatar(account, entry.face, name, 18., Element::OnScreenAvatar))
+        Some(self.held_room_face(account, entry.face, name, 18.))
     }
 
     /// What the ticked rooms come to, what to know of it, and the buttons.
@@ -750,7 +749,7 @@ impl Workspace {
                 .flex_row()
                 .items_center()
                 .gap(scaled(9.))
-                .child(self.held_account_avatar(*account, 20., Element::OnScreenAvatar))
+                .child(self.held_account_avatar(*account, 20.))
                 .child(
                     div()
                         .min_w_0()

@@ -1861,10 +1861,11 @@ the safe end ([configuration.md](configuration.md)). The default of
 `encryption.send_to` is the MSC4153 recommendation; that of
 `encryption.receive_from` is not since [D135][dr] (2026-12-21): the
 owner asked that a message from a device its owner has not signed be
-shown, with the SDK's red shield before its time ([Shields](#shields)),
-rather than hidden. *Built (2026-12-21):* both settings are registered
-and passed to the builder. `encryption.receive_from` also decides which
-pooled results the account shows
+shown, with the SDK's red shield at its right edge
+([Shields](#shields)), rather than hidden. *Built (2026-12-21):* both
+settings are registered and passed to the builder.
+`encryption.receive_from` also decides which pooled results the account
+shows
 ([Strict trust for pooled results](#strict-trust-for-pooled-results-q10)),
 and the settings editor says so beside it. Mapping a value to its SDK
 type is boundary conversion in `kyubi-matrix`.
@@ -1889,8 +1890,8 @@ the shield and never replace it
 *Built (2026-12-21, [D135][dr]), non-strict only.* `kyubi-matrix` reads
 `get_shield(false)` into `RowSource::shield` (`rows::Shield`, red or
 grey with the code's name), and a timeline or thread panel's row head
-draws it first among the row's notes, before the time (`kyubi-ui`'s
-`workspace/trust_mark.rs` and, since D138, `workspace/row_notes.rs`): a
+draws it, since [D703][dr] at the row's right edge (`kyubi-ui`'s
+`workspace/trust_mark.rs` and `workspace/row_notes.rs`): a
 shield-warning icon, red in the theme's danger colour or grey in the
 muted text colour, with words for the code in its tooltip and in a
 `Status` node `kyubi.panel.<view>.<p>.row.<k>.shield` whose label is
@@ -2097,10 +2098,12 @@ accessibility tree; the snapshot gives its length only. `enter`
 (`invite_dialog::Send`) has the core's parser read the text
 (`Invitee::parse`: `kyubi_core::ids::UserId::parse`, then ruma's); text
 it refuses sends nothing. Otherwise the account's actor gets `Invite`,
-and `escape` (`invite_dialog::Cancel`) closes the dialog. A failed
-invite, reported by the command's answer or by
-`AccountEvent::InviteFailed`, shows in every timeline panel of its
-(account, room) as a notice (`Alert`,
+and `escape` (`invite_dialog::Cancel`) closes the dialog. Since
+2026-12-23 the field also takes a name: the dialog suggests people from
+the account's direct chats, read from its store alone, and opens by
+mouse too ([D498][dr]). A failed invite, reported by the command's
+answer or by `AccountEvent::InviteFailed`, shows in every timeline panel
+of its (account, room) as a notice (`Alert`,
 `kyubi.panel.timeline.<p>.invite_failed.<k>`) that says the share or the
 invite failed, without saying which or naming the user, and offers the
 two choices: `space i r` (`invite::RetryWithHistory`) and `space i w`
@@ -2349,8 +2352,10 @@ the own read is accepted at all is Q379.
 - **The shared-key badge.** The row shows the decrypted content with a
   badge: "Decrypted with keys from your account ‹label›", with that
   account's marker. It never looks like R's own decryption. Since D138
-  (2026-12-21) the badge is a key icon before the row's time, in the
-  warning colour, with those words in its tooltip
+  (2026-12-21) the badge is a key icon, in the warning colour, with
+  those words in its tooltip; since D703 (2026-12-23) it stands at the
+  row's right edge, in the place of the shield, and a row with both
+  shows the shield, whose tooltip says both
   ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)).
 - **The shield is the decrypting account's view.** kyubi computes the
   shield from the `EncryptionInfo` of C's result with

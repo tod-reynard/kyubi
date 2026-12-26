@@ -273,7 +273,7 @@ attempt, successful or not, is recorded in
 | 136 | The lock | `kyubi-core::lock` | LK-1 to LK-6 | Kyubi locks only where a passphrase opens its keys: always when the user asks, and by itself exactly as each setting says, after so many minutes without input, with the system's own lock, or when the machine goes to sleep; without a passphrase the user is told so, and the wait until the next look ends exactly when the lock is due ([D636](architecture.md#decision-records)); specified, frozen, audited and proved 2026-12-23 |
 | 137 | Log files | `kyubi-core::log_file` | LE-1 to LE-10 | The frames read from a log file are numbered from 0 without a gap, nothing is read after one that did not open or after the last, a file counts as closed only with its last frame, one that was cut is read up to the cut, and anything else that does not fit is refused; a run writes only where the setting wants a file and the key is there, and begins nothing once it is ending, a file ends at 8 MiB, and the newest ten are kept; by its first bytes a file is plain text, a log of this version, or one kyubi does not know ([D635](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 140 | Message times | `kyubi-core::message_times`, `kyubi-core::message_arrivals` | TI-1 to TI-24 | A message is marked as late exactly when it reached this device five minutes or more after it was sent or, where that is not known, a believed message above it was sent five minutes or more after it, so one known to have come on time never is; a time later than the device's clock changes no other message, and in a list of three servers or more one server whose clock is ahead makes nobody late, and no mark goes again as others write; a late message has its date exactly when it arrived on a later day or a believed message above it is of a later day, and a message without a date is read under a rule that names the day the list gave it ([D701](architecture.md#decision-records)); specified, audited and verified 2026-12-23. An event has a time of arrival exactly when it came as something new, never in a first batch, after a gap or as history, and what is noted of it stays while it is in the record; the time decides about the mark only where the server's answers came without a pause of more than 90 seconds since the event says it was sent ([D709](architecture.md#decision-records)); TI-14 to TI-24 specified 2026-12-25, their four functions not yet proved |
+| 140 | Message times | `kyubi-core::message_times`, `kyubi-core::message_arrivals` | TI-1 to TI-24 | A message is marked as late exactly when it reached this device five minutes or more after it was sent or, where that is not known, a believed message above it was sent five minutes or more after it, so one known to have come on time never is; a time later than the device's clock changes no other message, and in a list of three servers or more one server whose clock is ahead makes nobody late, and no mark goes again as others write; a late message has its date exactly when it arrived on a later day or a believed message above it is of a later day, and a message without a date is read under a rule that names the day the list gave it ([D701](architecture.md#decision-records)); specified, audited and verified 2026-12-23. An event has a time of arrival exactly when it came as something new, never in a first batch, after a gap or as history, and what is noted of it stays while it is in the record; the time decides about the mark only where the server's answers came without a pause of more than 90 seconds since the event says it was sent ([D709](architecture.md#decision-records)); except for an event the record has lost that comes again alone; TI-14 to TI-24 specified, audited and verified 2026-12-25 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
@@ -38159,8 +38159,8 @@ wrong clock marks everybody else's messages (TI-8, TI-9); and that any
 clock marks a message known to have come on time (TI-12). The component
 is `kyubi-core::message_times`, specified on 2026-12-23 by the
 verus-specifier, audited, and frozen again the same day with what the
-audit led to. The spec is frozen with a stub for its body and not
-proved.
+audit led to. The component is verified
+([the ledger](verification-ledger.md)).
 
 *Sketch (as frozen):*
 
@@ -38380,16 +38380,15 @@ with the facts above; that the cost is linear; that it draws by the
 answer and measures the changed rows again. What is said of the SDK
 above. That the list's rules name the days of the messages under them:
 TI-6 says that a message is read under the day the list gave it,
-whichever that is. Three things no property here covers have tests that
-are still to be written, or an item of their own, all in
-[TODO.md](../TODO.md):
+whichever that is. Three things no property here covers have a test, or
+an item in [TODO.md](../TODO.md):
 
 - **A late message always has a head, and a rule that is not drawn is
   not drawn for the heads either.** [Message heads](#94-message-heads)
   are asked after the message times: the shell gives a late message as
   one that opens, and a rule the answer leaves out as a row that is not
-  drawn. A shell test of the two together, in "The tests of message
-  times".
+  drawn. Tested by `heads_are_as_the_design_says` in `workspace/runs.rs`
+  (2026-12-23).
 - **`reached` is given only for an event that continued a held
   timeline.** A shell test with a mock server, one case for each of the
   five above that give none and one that gives it, in "The tests of
@@ -38408,8 +38407,8 @@ over what comes in and goes out: history and first batches have no time
 (TI-18), what is noted of an event stays (TI-19), and an event sent
 before the connection began never came live (TI-20). The module is
 `kyubi-core::message_arrivals`, specified on 2026-12-25 by the
-verus-specifier. Its four functions are stubs and not proved; its lemmas
-are.
+verus-specifier, audited the same day, and verified
+([the ledger](verification-ledger.md)).
 
 *Sketch (as frozen):*
 
@@ -38439,8 +38438,9 @@ asked in `kyubi-ui`.
 
 - `now`: this device's wall clock when the answer is handled, in
   milliseconds since the epoch. `answered` is called for every answer,
-  also an empty one, with the connection it gave last, or `None` when
-  the account starts. The answers come from
+  also an empty one, with the connection it gave last, or `None` for the
+  first answer after each start of the sync, the account's own and each
+  one after an error. The answers come from
   `Client::subscribe_to_all_room_updates`. matrix-sdk 0.20.1 sends one
   there for every answer of *every* sliding sync of the client
   (`call_sync_response_handlers` in `src/sync.rs`, from
@@ -38449,16 +38449,23 @@ asked in `kyubi-ui`.
   for Kyubi's own short syncs. So TI-14 and TI-20 speak of the server's
   answers and not of the room list's. While the encryption sync is
   answered and the room list's request hangs, the connection counts as
-  unbroken. The SDK gives up on a request after 60 seconds and three
-  retries (`src/sliding_sync/mod.rs`, lines 593 and 594) and then stops
-  both, about four minutes in all, so a message would come less than
-  five minutes late for this reason alone. The shell should count the
-  room list's answers only, if it can tell them apart.
+  unbroken. The SDK gives up on a request after three tries of 60
+  seconds (`src/sliding_sync/mod.rs`, lines 593 and 594, and
+  `with_max_times` in `src/http_client/native.rs`) and then stops both,
+  about three minutes in all, so a message comes less than five minutes
+  late for this reason alone. Kyubi starts them again within seconds,
+  and the encryption sync alone would keep the connection over several
+  such starts. That is why each start of the sync begins with `None`
+  (the audit's first finding).
 - `record`: what `arrived` gave for the room last, read back after a
   restart; empty where there is none. The answers of a room are given in
   the order they came, each once.
-- `limited`: `Timeline::limited` of the room's update, as the server
-  sent it.
+- `limited`: whether anything may be missing before the events: that is
+  `Timeline::limited` of the room's update, as the server sent it, or
+  that the shell lost an answer since the room's last one. The channel
+  holds 32 answers, and a reader further behind gets `Lagged` and not
+  the answers. So after that every room's next answer counts as limited
+  (the audit's second finding).
 - `events`: every event of the room's timeline in the answer, in its
   order, by a hash of its ID. Two events of a room must not share a
   hash, or the second is taken for the first, and somebody else can
@@ -38532,9 +38539,10 @@ asked in `kyubi-ui`.
   sum or difference of times overflows, whatever a stored record or a
   clock holds.
 
-With bodies written in a copy, not kept, all of this verified (46 items,
-no error). In that copy each of 27 misreadings failed a literal clause
-or a lemma that does not name the rule. Each stub fails its contract.
+Before the freeze each of 27 misreadings, in a copy with bodies that was
+not kept, failed a literal clause or a lemma that does not name the
+rule. The bodies here were written by somebody else, who did not read
+that copy.
 
 **What does not hold.** A lost event that comes again with nothing known
 after it, in an answer without a gap, is taken for a new one:
@@ -38589,7 +38597,10 @@ not in it yet is not told of, so an event sent meanwhile counts as live
 and waited for this device. D709 takes that as short; it marks a message
 wrongly only from five minutes on. And that a clock moved forward by
 less than 90 seconds between two answers, or back by less than the time
-between them, is not noticed.
+between them, is not noticed. A clock that is wrong all the time gives
+wrong times of arrival: from a minute on every new message says
+"Received", and from five minutes ahead every new message is late, until
+the clock is right.
 
 **Effort.** Measured, not estimated: the ledger entry of the proof gives
 it.

@@ -24,7 +24,8 @@ use gpui::{
     px, relative,
 };
 use gpui_base::ElementExt as _;
-use gpui_base::input::{Textarea, TextareaState};
+use gpui_base::input::{Textarea, TextareaState, Undo};
+use kyubi_core::appearance::LastInput;
 use kyubi_core::layout::{NodeView, PanelId};
 use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::room_sidebar::SidebarList;
@@ -45,7 +46,6 @@ use super::id_draw;
 use super::id_words::id_halves;
 use super::identity::Element;
 use super::key_tip::Words;
-use super::navigator_view::id_tip;
 use super::questions::{Answer, module_action};
 use super::rich_rows::as_said;
 use super::room_sidebar::{self, keeps_keys};
@@ -65,7 +65,7 @@ use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_PICTURE, REACTION_TEXT}
 use crate::module_rows;
 use crate::scroll::{list_scroll_bar, scrolled};
 use crate::theme::{RADIUS_CONTROL, TEXT, scaled};
-use row_notes::MARK_GAP;
+use row_notes::{MARK_GAP, Note};
 
 /// How tall a message not drawn yet is taken to be, for the scroll bar.
 pub(super) const ROW_ABOUT: f32 = 44.;
@@ -219,6 +219,16 @@ pub(super) struct RowFrame<'a> {
     pub(super) select: Box<dyn Action>,
 }
 
+/// The time a message's row draws: its minute, since the rule above it names
+/// the day, and the date before it where that rule names another (D701).
+fn short_time(r: &TimelineRow, run: Run) -> Option<String> {
+    r.time.and_then(if run.dated {
+        labels::moment
+    } else {
+        labels::clock
+    })
+}
+
 /// Dispatches actions in order, as [`a11y::click_handler`] does one.
 pub(super) fn click_all(
     panel: u64,
@@ -360,10 +370,15 @@ impl Workspace {
         // and a row whose answer changed is measured again before the list
         // lays its rows out (D264). A day's rule is drawn and is no message.
         let runs = Rc::new(model.timelines.get(&room).map_or_else(Vec::new, |rows| {
-            let runs = runs::runs(rows, line, |ix, row| match row.content {
-                RowContent::Virtual(divider) => divider_text(divider).is_some(),
-                _ => positions.0.get(ix).copied().flatten().is_some(),
-            });
+            let runs = runs::runs(
+                rows,
+                line,
+                |ix, row| match row.content {
+                    RowContent::Virtual(divider) => divider_text(divider).is_some(),
+                    _ => positions.0.get(ix).copied().flatten().is_some(),
+                },
+                |row| self.arrived.reached(account, row),
+            );
             self.lists.settle_runs(p, rows, &runs);
             runs
         }));
@@ -464,15 +479,16 @@ impl Workspace {
                         .children(self.render_acting(p, "timeline", cx))
                         .children(self.render_failed_invites(p, account, room))
                         .children(self.render_report(p, &room_name))
-                        .children(self.render_invite(p, &room_name))
-                        .children(self.render_poll_dialog(p))
+                        .children(self.render_invite(p, &room_name, cx))
+                        .children(self.render_poll_dialog(p, cx))
                         .children(self.render_message_text(p))
-                        .children(self.render_who_reacted(panel))
-                        .children(self.render_emoji_card(panel))
                         .children(self.render_review(p, model, cx))
                         .children(self.render_paste_ask("timeline", panel)),
                 ),
             )
+            .children(self.render_who_reacted(panel))
+            .children(self.render_emoji_card(panel))
+            .children(self.render_readers(panel, cx))
             .child(self.render_typing(p, account, room))
             .children(self.render_emoji_picker(p, false))
             .children(if self.reads_only(panel) {
@@ -674,7 +690,7 @@ impl Workspace {
                 self.crypto_marks_label(account),
                 if preview { ", preview" } else { "" }
             ))
-            .tooltip(id_tip(tooltip, &header_ids))
+            .tooltip(self.id_tip(tooltip, &header_ids))
             .flex_shrink(1.)
             .min_w_0()
             .flex()
@@ -682,7 +698,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(9.))
             .child(
-                self.room_avatar(account, room, face, room_name, 24., Element::TitleBarAvatar)
+                self.room_face(account, room, face, room_name, 24.)
                     .debug_selector(|| format!("timeline-header-{p}-avatar")),
             )
             .child(
@@ -1119,7 +1135,7 @@ impl Workspace {
             .text_color(colour)
             .child(icon(which, 11.).text_color(colour))
             .when(words, |d| d.child(text))
-            .when(!words, |d| d.tooltip(id_tip(text.to_owned(), &[])))
+            .when(!words, |d| d.tooltip(self.id_tip(text.to_owned(), &[])))
             .into_any_element()
     }
 
@@ -1276,6 +1292,10 @@ impl Workspace {
                 }
             })
             .key_context(self.composer_context(p, state, cx))
+            .capture_action({
+                let state = state.clone();
+                move |_: &Undo, window, cx| super::completion::undone(&state, window, cx)
+            })
             .flex_none()
             .px(scaled(14.))
             .pt(scaled(6.))
@@ -1313,7 +1333,7 @@ impl Workspace {
                             .items_center()
                             .gap(scaled(9.))
                             .child(
-                                self.account_avatar(account, 18., Element::ComposerAvatar)
+                                self.account_face(account, 18.)
                                     .debug_selector(|| format!("composer-{p}-avatar")),
                             )
                             .children(self.crypto_marks(account, format!("composer-{p}-crypto")))
@@ -1428,8 +1448,14 @@ impl Workspace {
         let Some(r) = rows.get(ix) else {
             return empty();
         };
+        let run = drawn_rows.runs.get(ix).copied().unwrap_or(Run::ALONE);
         if let RowContent::Virtual(divider) = r.content {
-            return self.render_divider_row(divider);
+            // A day that no message under it needs named has no rule (D701).
+            return if run.rule || !matches!(divider, Divider::Day(_)) {
+                self.render_divider_row(divider)
+            } else {
+                empty()
+            };
         }
         let (places, loaded) = drawn_rows.positions;
         let Some(at) = places.get(ix).copied().flatten() else {
@@ -1505,7 +1531,6 @@ impl Workspace {
             label.push_str(", ");
             label.push_str(&text);
         }
-        let run = drawn_rows.runs.get(ix).copied().unwrap_or(Run::ALONE);
         let frame = RowFrame {
             view: "timeline",
             id: format!("row-{p}"),
@@ -1528,6 +1553,27 @@ impl Workspace {
         let at = (p, account);
         self.with_buttons(row, "timeline", at, rows, (ix, drawn_rows.runs), cx)
             .into_any_element()
+    }
+
+    /// How message `key` of panel `p`, selected or pointed at, has its buttons
+    /// drawn, if it has. `keyed` says whether it is the selected message and
+    /// the panel's list holds the keys, `head` whether it has a head (D264).
+    fn row_buttons_as(&self, p: u64, key: RowKey, keyed: bool, head: bool) -> Option<ButtonsAs> {
+        let by_key = self.frame_keys.last_input == Some(LastInput::Key);
+        // While the keys lead, only the selected message has them.
+        if by_key && !keyed && self.selection_shown(p) {
+            return None;
+        }
+        // While its reactions are picked they stay as they were (B710). The
+        // keys act on the selected message, so its buttons name them; those
+        // of the one pointed at are icons alone.
+        let picking = self.picking_reaction(p, key);
+        let named = picking.unwrap_or(keyed && (head || by_key));
+        Some(match (head, named) {
+            (true, named) => ButtonsAs::OnHead { named },
+            (false, true) => ButtonsAs::Above,
+            (false, false) => ButtonsAs::OnLine,
+        })
     }
 
     /// `row`, the message at place `ix` of `rows`, with its buttons while it
@@ -1556,16 +1602,16 @@ impl Workspace {
         }
         // How many notes the row above has beside its text, for a message
         // without a head (D264).
-        let head = runs.get(ix).is_none_or(|run| run.head);
-        let above = (!head).then(|| {
+        let run = runs.get(ix).copied().unwrap_or(Run::ALONE);
+        let above = (!run.head).then(|| {
             let above = runs.get(..ix)?.iter().rposition(|r| r.goes_on)?;
             let beside = !runs.get(above)?.head;
             let above = rows.get(above)?;
-            let notes = self.row_notes(p, Reader::Eye, above).len();
-            beside.then_some(notes)
+            let notes = self.row_notes(p, Reader::Eye, above, false);
+            beside.then_some(row_notes::placed(notes).sending.len())
         });
         let above = above.map(Option::unwrap_or_default);
-        row.child(self.render_row_buttons(view, (p, account), r, (named, above), cx))
+        row.child(self.render_row_buttons(view, (p, account), (r, run), (named, above), cx))
     }
 
     /// Where the pointer is among the messages of panel `p`.
@@ -1649,6 +1695,14 @@ impl Workspace {
             SenderText::Name(name) => Some(name.clone()),
             SenderText::Id { .. } => None,
         });
+        // The tooltip of an ID that is not drawn as it is written names what
+        // is escaped (D124).
+        let mut tip = parts.iter().find_map(|(_, _, text)| match text {
+            SenderText::Id { id, .. } if id_draw::draw_id(id).escaped() => {
+                Some(self.id_tip(id.clone(), &[id.as_str()]))
+            }
+            _ => None,
+        });
         // `least`: the name's least width in design pixels, for a line with
         // a name.
         let line = move |least: Option<f32>| -> AnyElement {
@@ -1695,7 +1749,6 @@ impl Workspace {
                             let (local, server) = id_halves(&id);
                             let (local, server) =
                                 (id_draw::draw_id(local), id_draw::draw_id(server));
-                            let escaped = local.escaped() || server.escaped();
                             let drawn = on_line(
                                 div()
                                     .flex_shrink_0()
@@ -1735,13 +1788,9 @@ impl Workspace {
                             let drawn = drawn
                                 .id(SharedString::from(format!("row-{p}-{key}-user-id")))
                                 .map(|d| opens_person(d, p, sender));
-                            if escaped {
-                                // The tooltip names what is escaped (D124).
-                                drawn
-                                    .tooltip(id_tip(id.clone(), &[id.as_str()]))
-                                    .into_any_element()
-                            } else {
-                                drawn.into_any_element()
+                            match tip.take() {
+                                Some(tip) => drawn.tooltip(tip).into_any_element(),
+                                None => drawn.into_any_element(),
                             }
                         }
                     }
@@ -1758,14 +1807,13 @@ impl Workspace {
     }
 
     /// The head of a message's row: its sender's name and user ID (D123),
-    /// then the row's notes, and the time last, so that every row's time
-    /// ends at the head's right edge (D138).
+    /// then whether it arrived late (D701), and the time last, so that every
+    /// row's time ends at the head's right edge (D138).
     fn row_head(
         &self,
-        p: u64,
+        (id, p, account): (&str, u64, usize),
         r: &TimelineRow,
-        notes: Vec<AnyElement>,
-        time: Option<String>,
+        (time, late): (Option<String>, Option<AnyElement>),
         baseline: gpui::Rems,
     ) -> Div {
         let key = r.key.0;
@@ -1777,30 +1825,22 @@ impl Workspace {
             .line_height(scaled(head_line::LINE))
             .debug_selector(|| format!("row-{p}-{key}-head"))
             .child(self.sender_line(p, r))
-            .child(
-                div()
+            .children(late)
+            .children(time.map(|time| {
+                let (_, _, size) = HeadText::Time.face();
+                let time_box = div()
                     .flex_none()
-                    .flex()
-                    .flex_row()
-                    .items_start()
-                    .gap_x(scaled(8.))
-                    .debug_selector(|| format!("row-{p}-{key}-marks"))
-                    .children(notes)
-                    .children(time.map(|time| {
-                        let (_, _, size) = HeadText::Time.face();
-                        div()
-                            .flex_none()
-                            .font_family(MONO)
-                            .text_size(scaled(size))
-                            .text_color(self.tokens.text_muted)
-                            .child(head_line::on_baseline(
-                                StyledText::new(time),
-                                baseline,
-                                move || format!("row-{p}-{key}-time"),
-                            ))
-                            .debug_selector(move || format!("row-{p}-{key}-time"))
-                    })),
-            )
+                    .font_family(MONO)
+                    .text_size(scaled(size))
+                    .text_color(self.tokens.text_muted)
+                    .child(head_line::on_baseline(
+                        StyledText::new(time),
+                        baseline,
+                        move || format!("row-{p}-{key}-time"),
+                    ))
+                    .debug_selector(move || format!("row-{p}-{key}-time"));
+                self.message_time(time_box, format!("{id}-{key}-time"), account, r)
+            }))
     }
 
     /// A message as every panel draws it: the sender's avatar, then their
@@ -1832,6 +1872,11 @@ impl Workspace {
             Some((_, words)) => format!("{label}, warning: {words}"),
             None => label,
         };
+        let label = if run.late {
+            format!("{label}, arrived late")
+        } else {
+            label
+        };
         let edited = self.edits.editing(p) == Some(r.key);
         let label = if edited {
             format!("{label}, being edited")
@@ -1840,46 +1885,57 @@ impl Workspace {
         };
         // Drawn as selected only while the panel's list holds the keys.
         let marked = selected && shown;
+        // The buttons take the pointer from the row they lie on, which
+        // still looks pointed at.
+        let on_buttons =
+            self.pointed(p).at_buttons(r.key) && self.frame_keys.last_input != Some(LastInput::Key);
         // D125: every text of the head stands at the head's top and is
         // painted with its baseline on one device pixel row; the sender
         // line takes the free space, and the notes and the time stand at
         // the right edge (D138).
         let baseline = self.head_baseline.below_top();
         // D138: the row's notes as icons.
-        let notes = self
-            .row_notes(p, Reader::Eye, r)
-            .iter()
-            .map(|note| note.element(view, p, key, t))
-            .collect::<Vec<_>>();
-        let time = r.time.and_then(labels::clock);
-        // D264: a message that continues the one above it has its notes
-        // beside its text, and its time where the avatar would stand, for
-        // as long as it is pointed at or selected.
-        let group = SharedString::from(format!("{id}-{key}-pointed"));
-        let (head, notes) = if run.head {
-            (
-                Some(self.row_head(p, r, notes, time.clone(), baseline)),
-                None,
-            )
-        } else {
-            (None, Some(notes).filter(|notes| !notes.is_empty()))
+        let notes = row_notes::placed(self.row_notes(p, Reader::Eye, r, run.late));
+        // The height of a line of the message's text.
+        let line = TEXT * BODY_LINE;
+        let drawn = |notes: &[Note]| -> Vec<AnyElement> {
+            let drawn = notes
+                .iter()
+                .map(|note| note.element((view, p, key), line, self));
+            drawn.collect()
         };
+        let sending = drawn(&notes.sending);
+        let first = if run.head { head_line::LINE } else { line };
+        let late = notes
+            .late
+            .map(|note| note.element((view, p, key), first, self));
+        let lock = notes
+            .lock
+            .map(|note| note.element((view, p, key), first, self));
+        let end = self.body_end((p, r.key));
+        let mut below = below.into_iter();
+        let body = below.next().map(|body| match notes.about.as_slice() {
+            [] => body,
+            about => row_notes::after_text(body, end, drawn(about)).into_any_element(),
+        });
+        let below = body.into_iter().chain(below);
+        let time = short_time(r, run);
+        // D264: a message that continues the one above it has its time where
+        // the avatar would stand, for as long as it is pointed at or
+        // selected.
+        let group = SharedString::from(format!("{id}-{key}-pointed"));
+        let head = run
+            .head
+            .then(|| self.row_head((&id, p, account), r, (time.clone(), late), baseline));
         let beside = if run.head {
-            self.person_avatar(
-                account,
-                room,
-                r.face,
-                &r.sender_name,
-                SENDER_AVATAR,
-                Some(Element::TimelineAvatars),
-            )
-            .debug_selector(|| format!("row-{p}-{key}-avatar"))
-            .id(SharedString::from(format!("row-{p}-{key}-open-avatar")))
-            .map(|d| opens_person(d, p, r.sender))
-            .into_any_element()
+            self.sender_face(account, room, r.face, &r.sender_name, SENDER_AVATAR)
+                .debug_selector(|| format!("row-{p}-{key}-avatar"))
+                .id(SharedString::from(format!("row-{p}-{key}-open-avatar")))
+                .map(|d| opens_person(d, p, r.sender))
+                .into_any_element()
         } else {
             let (_, _, size) = HeadText::Time.face();
-            div()
+            let time_box = div()
                 .flex_none()
                 .w(scaled(SENDER_AVATAR))
                 .flex()
@@ -1889,12 +1945,13 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .line_height(scaled(TEXT * BODY_LINE))
                 .text_size(scaled(size))
-                .when(!marked, |d| {
+                .when(!marked && !on_buttons, |d| {
                     d.invisible()
                         .group_hover(group.clone(), gpui::Styled::visible)
                 })
                 .children(time)
-                .debug_selector(|| format!("row-{p}-{key}-time"))
+                .debug_selector(|| format!("row-{p}-{key}-time"));
+            self.message_time(time_box, format!("{id}-{key}-time"), account, r)
                 .into_any_element()
         };
         // One edge at most: the selection's says where the keys act, so it
@@ -1952,19 +2009,20 @@ impl Workspace {
                     .pb(scaled(if run.goes_on { RUN_PAD } else { ROW_PAD }))
                     .flex()
                     .flex_row()
-                    .gap(scaled(10.))
                     .when(run.head, |d| d.rounded_t(RADIUS_CONTROL))
                     .when(!run.goes_on, |d| d.rounded_b(RADIUS_CONTROL))
                     .when_some(back, gpui::Styled::bg)
                     // Every row but one drawn as selected, an own or a
                     // mention row too.
                     .when(!marked, |d| d.hover(|d| d.bg(t.hover)))
+                    .when(!marked && on_buttons, |d| d.bg(t.hover))
                     .children(edge.map(|(colour, width)| account_edge(colour, width)))
                     .child(beside)
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
+                            .ml(scaled(10.))
                             .flex()
                             .flex_col()
                             .gap(scaled(ROW_GAP))
@@ -1975,7 +2033,7 @@ impl Workspace {
                                     .reply
                                     .as_deref()
                                     .map(|r| self.render_quote(r, (p, key), account));
-                                if readers.is_none() && notes.is_none() {
+                                if readers.is_none() && sending.is_empty() {
                                     return content.children(quote).children(below);
                                 }
                                 // D185: under the time, a column as wide on
@@ -1996,27 +2054,19 @@ impl Workspace {
                                                 .children(quote)
                                                 .children(below),
                                         )
-                                        .children(notes.map(|notes| {
-                                            div()
-                                                .flex_none()
-                                                .flex()
-                                                .flex_row()
-                                                .items_start()
-                                                .gap_x(scaled(8.))
-                                                .line_height(scaled(head_line::LINE))
-                                                .debug_selector(|| format!("row-{p}-{key}-marks"))
-                                                .children(notes)
-                                        }))
-                                        .children(readers.as_ref().map(|readers| {
-                                            self.readers_column(
-                                                view,
-                                                (p, key),
-                                                (account, room),
-                                                readers,
-                                            )
-                                        })),
+                                        .child(self.readers_column(
+                                            view,
+                                            (p, key),
+                                            (account, room),
+                                            readers.as_ref(),
+                                            sending,
+                                        )),
                                 )
                             }),
+                    )
+                    .child(
+                        row_notes::lock_column(lock)
+                            .debug_selector(|| format!("row-{p}-{key}-lock")),
                     ),
             )
     }
@@ -2139,12 +2189,18 @@ impl Workspace {
         &self,
         view: &'static str,
         (p, account): (u64, usize),
-        r: &TimelineRow,
+        (r, run): (&TimelineRow, Run),
         (named, above): (bool, Option<usize>),
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
         let row = r.key.0;
+        let Some(as_) = self.row_buttons_as(p, r.key, named, above.is_none()) else {
+            return div().into_any_element();
+        };
+        let named = matches!(as_, ButtonsAs::OnHead { named: true } | ButtonsAs::Above);
+        // On the row itself they are beside its own notes alone.
+        let above = above.map(|notes| if as_ == ButtonsAs::Above { notes } else { 0 });
         let pointed = Self::pointed_at(p, r.key, PointedAt::Buttons, cx);
         let wide = self.row_buttons(view, (p, account), r, named);
         let narrow = self.row_buttons(view, (p, account), r, false);
@@ -2153,9 +2209,10 @@ impl Workspace {
         // As wide as the marks drawn there, and drawn nowhere: the head's,
         // or those beside the text of this row and of the one above, since
         // the buttons reach into both.
-        let own = self.row_notes(p, Reader::Eye, r).len();
+        let own = row_notes::placed(self.row_notes(p, Reader::Eye, r, false));
+        let own = own.sending.len();
         let marks = match above {
-            None => row_notes::marks_apart(own, r.time.and_then(labels::clock)),
+            None => row_notes::marks_apart(run.late.into(), short_time(r, run)),
             Some(above) => row_notes::marks_apart(own.max(above), None).child(row_readers::apart()),
         };
         container_query(move |size, window, _| {
@@ -2190,15 +2247,12 @@ impl Workspace {
                 .child(marks)
         })
         .absolute()
-        // On the line of the sender's name, clear of the message's first
-        // line. A message without a head has no such line (D264), so there
-        // they stand over the row above, which is not the one pointed at.
         // Their right edge is the head's.
-        .top(scaled(if above.is_none() { 5. } else { -22. }))
+        .top(scaled(as_.top()))
         .left(scaled(16.))
-        .right(scaled(20.))
+        .right(scaled(20. + row_notes::LOCK_APART))
         .w_auto()
-        .h(scaled(26.))
+        .h(scaled(ButtonsAs::HIGH))
         .into_any_element()
     }
 
@@ -2273,7 +2327,7 @@ impl Workspace {
                 RowButton::Thread,
             ));
         }
-        buttons.push(button("react", "Thumbs up", Icon::React, RowButton::React));
+        buttons.push(button("react", "React", Icon::React, RowButton::React));
         if in_room {
             buttons.push(button("source", "Source", Icon::Source, RowButton::Source));
         }
@@ -2369,6 +2423,36 @@ pub(super) fn account_edge(colour: Hsla, width: f32) -> Div {
         .bg(colour)
 }
 
+/// Where a message's buttons are drawn, and whether they name their keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ButtonsAs {
+    /// On the line of the sender's name, clear of the message's words.
+    OnHead { named: bool },
+    /// For a message without a head (D264), which has no such line, while
+    /// the keys are used: with their names, over the row above, so that the
+    /// selected message's words can be read.
+    Above,
+    /// For such a message while the pointer is used: over the end of its
+    /// first line. They cover the row's whole height, so the pointer gets
+    /// to them without crossing another row, whose own buttons would take
+    /// their place (B710).
+    OnLine,
+}
+
+impl ButtonsAs {
+    /// How high the buttons are.
+    const HIGH: f32 = 22.;
+
+    /// Where they start below the row's top.
+    const fn top(self) -> f32 {
+        match self {
+            Self::OnHead { .. } => 5.,
+            Self::Above => -22.,
+            Self::OnLine => RUN_PAD + (TEXT * BODY_LINE - Self::HIGH) / 2.,
+        }
+    }
+}
+
 /// A button of the selected message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RowButton {
@@ -2396,9 +2480,7 @@ impl RowButton {
         Some(match self {
             Self::Reply => Box::new(accounts::Reply),
             Self::Thread => return cx.build_action(OPEN_THREAD, None).ok(),
-            Self::React => Box::new(accounts::React {
-                key: "\u{1f44d}".to_owned(),
-            }),
+            Self::React => Box::new(accounts::PickReaction),
             Self::Source => Box::new(accounts::ViewSource),
             Self::Save => Box::new(super::media::actions::Save::default()),
         })

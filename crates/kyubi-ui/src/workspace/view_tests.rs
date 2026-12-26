@@ -504,8 +504,20 @@ fn the_poll_dialog_drafts_and_sends_a_poll(cx: &mut TestAppContext) {
     }
     type_in(cx, true, "Cake");
     click(cx, ".poll.add");
-    click(cx, ".poll.remove");
+    // Any answer can be taken out, and no more may be selected than the
+    // poll has, nor fewer than 1 (B497).
+    let selections = |cx: &mut VisualTestContext| draft(cx).map(|d| d.max_selections);
+    cx.dispatch_action(poll::FewerSelections);
+    assert_eq!(selections(cx), Some(1));
     click(cx, ".poll.more");
+    click(cx, ".poll.more");
+    cx.dispatch_action(poll::MoreSelections);
+    assert_eq!(selections(cx), Some(3));
+    click(cx, ".poll.answer_0.remove");
+    assert_eq!(selections(cx), Some(2), "two answers are left");
+    type_in(cx, true, "Pizza");
+    cx.dispatch_action(poll::AddAnswer);
+    click(cx, ".poll.answer_1.remove");
     click(cx, ".poll.undisclosed");
     assert_eq!(
         draft(cx),
@@ -524,7 +536,7 @@ fn the_poll_dialog_drafts_and_sends_a_poll(cx: &mut TestAppContext) {
         sent,
         [Create {
             question: "Lunch?".to_owned(),
-            answers: vec!["Pizza".to_owned(), "Soup".to_owned()],
+            answers: vec!["Soup".to_owned(), "Pizza".to_owned()],
             undisclosed: true,
             max_selections: 2,
         }]
@@ -1890,7 +1902,7 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
             ask(cx, request, 0),
             (
                 Err(HostError::NothingSelected),
-                Some("Refused: no room selected".to_owned()),
+                Some("Refused: select a room first".to_owned()),
                 None,
                 in_browser,
             ),

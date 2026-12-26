@@ -469,7 +469,7 @@ Lucide's.
 
 | Item | Value |
 |---|---|
-| Release | `lucide-static` 1.92.0 on npm, published 2026-12-15; 1.95.0 of 2026-12-22 was younger than the workspace's seven-day cooldown and has the same drawings of these icons (compared 2026-12-22, but for `flag` and `refresh-cw`, added later that day) |
+| Release | `lucide-static` 1.92.0 on npm, published 2026-12-15; 1.95.0 of 2026-12-22 was younger than the workspace's seven-day cooldown and has the same drawings of these icons (compared 2026-12-22, but for `flag` and `refresh-cw`, added later that day, and `history`, added 2026-12-23) |
 | Checksum | the package's `integrity` on npm, compared 2026-12-22: `sha512-MEcHLzHewcNABIscsl7c/t9gFpx4SFsCaAE/S0oHBc/oD3+0+Xig6gDMyJNzR+gSoNd5GrPr8IAIrldXKpA49A==` |
 | Licence | [ISC](../LICENSES/ISC.txt), "Copyright (c) 2026 Lucide Icons and Contributors"; the icons that Lucide's licence lists as derived from Feather also [MIT](../LICENSES/MIT.txt), "Copyright (c) 2013-present Cole Bemis". `REUSE.toml` names which |
 

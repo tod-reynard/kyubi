@@ -184,7 +184,7 @@ const CHAT_ASK: &str = "This account has no direct chat with this person. Start 
 /// What the status line says while a direct chat is being created.
 const CHAT_STARTING: &str = "Refused: a direct chat is being started from this panel";
 /// What it says where the focused panel is no person view.
-const NOT_HERE: &str = "Refused: the focused panel shows no person";
+const NOT_HERE: &str = "Refused: go to a person's profile first";
 /// What it says before the account answered.
 const NOT_READ: &str = "Refused: the person is not read yet";
 
@@ -424,11 +424,13 @@ impl Workspace {
         if let PanelKind::Person(account, person) = self.panel_kind(id) {
             Ok((account, person))
         } else if listed {
-            let (account, room) = self.members_of(id).ok_or("Refused: no member selected")?;
+            let (account, room) = self
+                .members_of(id)
+                .ok_or("Refused: select a member first")?;
             let user = self
                 .selected_member(id.raw())
                 .map(|m| m.user)
-                .ok_or("Refused: no member selected")?;
+                .ok_or("Refused: select a member first")?;
             Ok((account, PersonIn { room, user }))
         } else if let PanelKind::Timeline(account, room) = self.panel_kind(id)
             && self.not_joined_yet(account, room)
@@ -1400,13 +1402,12 @@ impl Workspace {
                 .size(scaled(PICTURE))
                 .child(pictured_later(picture, Cut::Round).size_full()),
             // The small one, or the initials, until the large one is here.
-            _ => self.person_avatar(
+            _ => self.sender_face(
                 account,
                 person.room,
                 details.face,
                 name.as_deref().unwrap_or(&details.user_id),
                 PICTURE,
-                Some(Element::TimelineAvatars),
             ),
         };
         let words = held.unwrap_or("Open the picture");
@@ -1506,7 +1507,7 @@ impl Workspace {
         let t = &self.tokens;
         let id = format!("kyubi.panel.{PERSON_VIEW}.{p}");
         let note = match details.profile_asked {
-            Asked::No => Some("The profile has not been asked for"),
+            Asked::No => Some("The profile is not loaded yet"),
             Asked::Running if details.profile.is_none() => Some("Loading the profile"),
             Asked::Missing => Some("Your homeserver gives no profile for this person"),
             Asked::Failed => Some("The profile could not be loaded"),

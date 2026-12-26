@@ -301,6 +301,7 @@ impl Account {
             | AccountEvent::Notification(_)
             | AccountEvent::ReadUpTo { .. }
             | AccountEvent::Deleted(_)
+            | AccountEvent::Arrived(_)
             | AccountEvent::Activity(_)
             | AccountEvent::RoomSettings { .. }
             | AccountEvent::SpaceSettings { .. }
