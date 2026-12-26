@@ -3572,19 +3572,27 @@ fn a_generated_device_name_is_sent_and_cancel_sends_nothing(cx: &mut TestAppCont
     );
 }
 
-/// A small text file as the processing step leaves it, for a [`Review`]
-/// made by hand.
-///
-/// [`Review`]: kyubi_matrix::account::attachments::Review
-fn reviewed() -> kyubi_matrix::account::attachments::Reviewed {
-    use kyubi_matrix::account::attachments::{Reviewed, settings};
-    let step = settings(
+/// The SHA-256 of the small text file [`note`].
+const NOTE_HASH: [u8; 32] = [
+    212, 124, 216, 9, 181, 90, 203, 185, 31, 39, 246, 129, 128, 54, 125, 15, 223, 105, 151, 172,
+    176, 150, 146, 189, 35, 65, 252, 108, 68, 7, 218, 138,
+];
+
+/// A small text file as the processing step leaves it.
+fn note() -> kyubi_media::Prepared {
+    let step = kyubi_matrix::account::attachments::settings(
         RoomAttachments::DEFAULTS,
         None,
         kyubi_core::egress::NetworkPolicy::Direct,
     );
-    let item = kyubi_media::Prepared::new(b"A note.\n".to_vec(), &step).expect("it needs no step");
-    Reviewed::new("note.txt".to_owned(), item)
+    kyubi_media::Prepared::new(b"A note.\n".to_vec(), &step).expect("it needs no step")
+}
+
+/// [`note`] called `name`, for a [`Review`] made by hand.
+///
+/// [`Review`]: kyubi_matrix::account::attachments::Review
+fn reviewed(name: &str) -> kyubi_matrix::account::attachments::Reviewed {
+    kyubi_matrix::account::attachments::Reviewed::new(name, [0; 32], note())
 }
 
 /// What a fake actor saw of attachment commands: the original names and
@@ -3617,7 +3625,7 @@ impl AccountHandle for Reviewing {
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         use kyubi_core::attachment::{Finding, FindingKind, MimeKey, Sniffed, Stem};
-        use kyubi_matrix::account::attachments::{Done, Review};
+        use kyubi_matrix::account::attachments::{Done, Drawn, Review};
         use kyubi_matrix::account::previews::PreviewPixels;
         let room = self.room;
         match command {
@@ -3656,7 +3664,6 @@ impl AccountHandle for Reviewing {
                         Vec::new()
                     },
                     parse_ok: self.parse_ok,
-                    name: attachment.name,
                     len: attachment.bytes.len(),
                     dimensions: self.parse_ok.then_some((1200, 800)),
                     animated: false,
@@ -3670,7 +3677,8 @@ impl AccountHandle for Reviewing {
                     mime_type: "image/jpeg",
                     original_quality: original_quality.unwrap_or(room.original_quality),
                     room,
-                    reviewed: reviewed(),
+                    drawn: Drawn::draw(),
+                    reviewed: reviewed(&attachment.name),
                 };
                 let _answered = done.send(Ok(review));
             }
@@ -3705,14 +3713,14 @@ impl AccountHandle for Reviewing {
 }
 
 /// The review dialog shows the name the core's `outbound_name` gives for its
-/// inputs (AT-7), and sends what the user chose through its actions: the caption, the kept
-/// name and the confirmation of every finding. Asking for original quality
+/// inputs (AT-7), and sends what the user chose through its actions: the
+/// caption, the way the file is named and the confirmation of every finding. Asking for original quality
 /// runs the step again with the item discarded first. The snapshot gives
 /// the neutral name only, never the original one.
 #[gpui::test]
 fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestAppContext) {
     use super::attachment_review::actions as review;
-    use kyubi_core::attachment::{MimeKey, Sniffed, Stem, outbound_name};
+    use kyubi_core::attachment::{MimeKey, NameMode, Naming, Sniffed, Stem, outbound_name};
     let original = "IMG_20010203_040506.jpg";
     let sniffed = Sniffed {
         stem: Stem::Image,
@@ -3749,14 +3757,14 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
 
     assert_eq!(
         shown(cx),
-        Some(outbound_name(false, sniffed, original)),
+        Some(outbound_name(Naming::Neutral, sniffed)),
         "the core's name, before any choice"
     );
     let first = snap(cx).expect("the dialog is open");
     assert_eq!(first.stage, "ready");
     assert_eq!(first.findings, ["location", "device"]);
     assert_eq!(first.name.as_deref(), Some("image.jpg"));
-    assert!(!first.confirmed && !first.keep_name);
+    assert_eq!((first.confirmed, first.naming), (false, "neutral"));
 
     cx.dispatch_action(review::ToggleOriginalQuality);
     cx.run_until_parked();
@@ -3775,12 +3783,12 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
         let caption = draft.caption.clone();
         caption.update(cx, |state, cx| state.set_value("Holiday", window, cx));
     });
-    cx.dispatch_action(review::ToggleKeepName);
+    cx.dispatch_action(review::NameOriginal);
     cx.dispatch_action(review::ConfirmFindings);
     cx.run_until_parked();
     assert_eq!(
         shown(cx),
-        Some(outbound_name(true, sniffed, original)),
+        Some(outbound_name(Naming::Original(original), sniffed)),
         "the core's name, with the name kept"
     );
     let chosen = snap(cx).expect("the dialog is open");
@@ -3788,7 +3796,8 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
         chosen.name, None,
         "a kept original name is not in the snapshot"
     );
-    assert!(chosen.confirmed && chosen.keep_name && chosen.original_quality);
+    assert!(chosen.confirmed && chosen.original_quality);
+    assert_eq!(chosen.naming, "original");
     assert_eq!(chosen.caption_chars, 7);
 
     cx.dispatch_action(review::Send);
@@ -3799,7 +3808,7 @@ fn the_review_dialog_shows_the_cores_names_and_sends_the_choice(cx: &mut TestApp
         assert_eq!(sent.len(), 1);
         assert_eq!(send.item, 77);
         assert_eq!(send.caption.as_deref(), Some("Holiday"));
-        assert!(send.keep_name);
+        assert_eq!(send.name, NameMode::Original);
         assert_eq!(send.confirmed, [0, 1]);
     }
     assert_eq!(snap(cx), None, "queued: the dialog closed");
@@ -3860,8 +3869,8 @@ fn the_question_before_an_attachment_is_answered_by_key(cx: &mut TestAppContext)
     );
 }
 
-/// The dialog's two toggles start from the room's
-/// `privacy.attachments.original_quality` and `.keep_filenames` as the
+/// The dialog's choices start from the room's
+/// `privacy.attachments.original_quality` and `.filename_mode` as the
 /// actor read them, and the user's choice, once made, is sent as such.
 #[gpui::test]
 fn the_review_dialog_starts_from_the_rooms_attachment_settings(cx: &mut TestAppContext) {
@@ -3872,7 +3881,7 @@ fn the_review_dialog_starts_from_the_rooms_attachment_settings(cx: &mut TestAppC
         parse_ok: true,
         room: RoomAttachments {
             original_quality: true,
-            keep_filenames: true,
+            filename_mode: kyubi_core::attachment::NameMode::Hash,
             ..RoomAttachments::DEFAULTS
         },
         asks: false,
@@ -3897,14 +3906,15 @@ fn the_review_dialog_starts_from_the_rooms_attachment_settings(cx: &mut TestAppC
     let snap =
         |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).review_snap(panel, cx));
     let first = snap(cx).expect("the dialog is open");
-    assert!(
-        first.original_quality && first.keep_name,
-        "both toggles start as the room's settings say"
+    assert_eq!(
+        (first.original_quality, first.naming),
+        (true, "hash"),
+        "both start as the room's settings say"
     );
 
     cx.dispatch_action(review::ToggleOriginalQuality);
     cx.run_until_parked();
-    cx.dispatch_action(review::ToggleKeepName);
+    cx.dispatch_action(review::NameByType);
     cx.run_until_parked();
     assert_eq!(
         *seen.prepared.lock().expect("prepared"),
@@ -3915,7 +3925,7 @@ fn the_review_dialog_starts_from_the_rooms_attachment_settings(cx: &mut TestAppC
         "the user's choice replaces the room's setting"
     );
     let chosen = snap(cx).expect("the dialog is open");
-    assert!(!chosen.original_quality && !chosen.keep_name);
+    assert_eq!((chosen.original_quality, chosen.naming), (false, "neutral"));
 }
 
 /// An item whose parse failed has nothing to confirm and is never sent:

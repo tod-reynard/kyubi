@@ -56,7 +56,7 @@ use kyubi_core::navigator::Step;
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::host::{Broadcast, HostError};
 use kyubi_matrix::account::actor::{AccountHandle, Command, SendError};
-use kyubi_matrix::account::attachments::ReviewedFile;
+use kyubi_matrix::account::attachments::{NotSent, ReviewedFile};
 use kyubi_matrix::account::broadcast::{
     BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend, reply,
 };
@@ -610,6 +610,8 @@ enum Why {
     AsksThere,
     /// The room's settings refuse a file with what was found in this one.
     RefusesFile,
+    /// The system gave no random bytes to name the file of this room by.
+    NoName,
     /// It was not sent, and waits in the room's queue or may, which may still
     /// send it. Sent again, the room would get it twice.
     MayStillGo,
@@ -621,6 +623,7 @@ impl Why {
             BroadcastError::HeldUp => Self::HeldUp,
             BroadcastError::StillQueued => Self::MayStillGo,
             BroadcastError::Thread(ThreadError::NeedsConfirmation) => Self::AsksThere,
+            BroadcastError::Refused(SendError::NotSent(NotSent::NoName)) => Self::NoName,
             BroadcastError::Refused(SendError::NotSent(_)) => Self::RefusesFile,
             _ => Self::NotTaken,
         }
@@ -634,6 +637,7 @@ impl Why {
             Self::HeldUp => Some("an earlier message there has not gone out"),
             Self::AsksThere => Some("reply there yourself"),
             Self::RefusesFile => Some("its settings refuse what was found in the file"),
+            Self::NoName => Some("the system gave no random name"),
             Self::MayStillGo => Some("it may still go out"),
         }
     }

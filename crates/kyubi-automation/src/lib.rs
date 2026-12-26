@@ -1700,7 +1700,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     findings: a.findings.iter().map(|k| (*k).to_owned()).collect(),
                     parse_ok: a.parse_ok,
                     confirmed: a.confirmed,
-                    keep_name: a.keep_name,
+                    naming: a.naming.to_owned(),
                     original_quality: a.original_quality,
                     sending: a.sending,
                     name: a.name.clone(),

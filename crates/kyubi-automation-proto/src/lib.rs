@@ -2394,8 +2394,9 @@ pub struct AttachmentReviewSnapshot {
     pub parse_ok: bool,
     /// Whether the user confirmed every finding.
     pub confirmed: bool,
-    /// Whether the original name is kept.
-    pub keep_name: bool,
+    /// How the file is named: `neutral`, `random`, `hash` or `original`
+    /// (D583, protocol 65).
+    pub naming: String,
     /// Whether original quality is asked for.
     pub original_quality: bool,
     /// Whether a send waits for the actor's answer.

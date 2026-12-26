@@ -8,10 +8,11 @@
 //! refused before a request. Every identifier is synthetic.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use kyubi_core::attachment::NameMode;
 use kyubi_matrix::account::actor::{
     AccountHandle as _, Command, Options, RestartBounds, SendError,
 };
@@ -1176,6 +1177,82 @@ async fn a_change_that_failed_is_sent_again_or_given_up() {
     account.stop().await;
 }
 
+/// Whichever way a file is named, it is sent under the name its dialog
+/// showed: a random one too, which is drawn when the file is prepared and
+/// anew for each file (D583).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_is_sent_under_the_name_that_was_shown() {
+    let (mut account, _queue) = start("names").await;
+    let server = &account.server;
+    let limits = server
+        .mock_authenticated_media_config()
+        .ignore_access_token();
+    limits.ok_default().mount().await;
+    // An address of its own for each upload, as every homeserver gives.
+    let uploads = AtomicUsize::new(0);
+    Mock::given(path_regex("/upload"))
+        .respond_with(move |_: &Request| {
+            let number = uploads.fetch_add(1, Ordering::SeqCst);
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "content_uri": format!("mxc://hs.test/{number}") }))
+        })
+        .mount(account.server.server())
+        .await;
+    account.command(Command::RefreshServerFacts {
+        policy: kyubi_core::egress::NetworkPolicy::Direct,
+        capabilities: Vec::new(),
+    });
+    let room = account.room;
+    let mut shown = Vec::new();
+    for name in [
+        NameMode::Neutral,
+        NameMode::Random,
+        NameMode::Random,
+        NameMode::Hash,
+        NameMode::Original,
+    ] {
+        let (done, review) = oneshot::channel();
+        account.command(Command::PrepareAttachment {
+            room,
+            attachment: Attachment {
+                bytes: b"a note".to_vec(),
+                name: "note.txt".to_owned(),
+            },
+            original_quality: None,
+            done,
+        });
+        let review = account.answer(review).await.expect("it is prepared");
+        shown.push(review.sent_name(name).expect("a name"));
+        let (done, queued) = oneshot::channel();
+        account.command(Command::SendAttachment {
+            send_as: SendAs::new(account.handle.acct()),
+            room,
+            send: AttachmentSend {
+                item: review.item,
+                caption: None,
+                name,
+                confirmed: review.findings.iter().map(|f| f.id).collect(),
+            },
+            done,
+        });
+        account.answer(queued).await.expect("it is queued");
+    }
+    let sent: Vec<String> = requests(&account, "/send/", shown.len())
+        .await
+        .iter()
+        .filter_map(|(_, body)| body["body"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(sent, shown);
+    assert_eq!(
+        (shown[0].as_str(), shown[4].as_str()),
+        ("file.txt", "note.txt")
+    );
+    assert_ne!(shown[1], shown[2], "drawn anew");
+    // The first digits of the SHA-256 of "a note".
+    assert_eq!(shown[3], "f63e34a034f19a24.txt");
+    account.stop().await;
+}
+
 /// Deleting a message whose edit the homeserver refused drops the edit: it
 /// would hold the deletion back for good, with the message shown as
 /// deleted.
@@ -1353,7 +1430,7 @@ async fn a_file_that_failed_is_not_taken_for_the_text_after_it() {
         send: AttachmentSend {
             item: review.item,
             caption: Some("a file".to_owned()),
-            keep_name: false,
+            name: NameMode::Neutral,
             confirmed,
         },
         done,

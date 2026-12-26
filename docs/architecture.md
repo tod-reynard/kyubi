@@ -11774,9 +11774,12 @@ were never built. The owner asked for them on 2026-12-23.
   one of AT-1's list, or `bin`.
 - **The hash is of what is sent**, after the metadata is removed, the
   picture is turned upright and written again. A hash of the original
-  would tell whoever holds the original that this is it. A file that is
-  sent unchanged (a PDF, a text, anything while `strip` is off) has the
-  hash of the original all the same, and the review dialog says so there
+  would tell whoever holds the original that this is it. Now they would
+  have to put it through the same steps with the same settings first,
+  which a program that writes pictures as kyubi does allows: it is
+  harder, not impossible. A file that is sent unchanged (a PDF, a text,
+  anything while `strip` is off) has the hash of the original all the
+  same, and the review dialog says so there
   ([Q871](open-questions.md#for-the-user)).
 - **SHA-256, and as many digits as a random name has** (**proposed**). A
   hash that few programs use would say which client sent the file (D23),
@@ -11799,7 +11802,8 @@ were never built. The owner asked for them on 2026-12-23.
   hash of what is sent is at hand, the core gives no name for that way,
   and nothing is sent under a made-up one.
 - **For files from the message field.** A voice message, an avatar, a
-  sticker and a pack's image keep the names they have.
+  sticker and a pack's image keep the names they have. So does the file
+  a long message becomes, `message.md` or `message.txt` (D670).
 - **It replaces `privacy.attachments.keep_filenames`.** That key is
   known no longer: a file that still holds it is read as before, with a
   note that no setting has that name, and the default is the safer of

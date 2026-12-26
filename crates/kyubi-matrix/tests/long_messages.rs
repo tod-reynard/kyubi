@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use kyubi_core::attachment::NameMode;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command, Options, SendError};
 use kyubi_matrix::account::attachments::{
     self, Attachment, AttachmentSend, Reviewed, ReviewedFile,
@@ -58,7 +59,7 @@ fn settings(values: Vec<(&'static str, Value)>) -> RoomSettingsLookups {
         (READ_ONLY, json!(false)),
         (attachments::STRIP, json!(true)),
         (attachments::ORIGINAL_QUALITY, json!(false)),
-        (attachments::KEEP_FILENAMES, json!(false)),
+        (attachments::FILENAME_MODE, json!("neutral")),
         (attachments::UNSTRIPPABLE, json!("ask")),
         (attachments::REVIEW, json!("always")),
         (attachments::MAX_DIMENSION, json!(2048)),
@@ -469,10 +470,11 @@ async fn several_rooms_are_asked_what_each_room_is() {
     let name = "notes.txt";
     let file = || ReviewedFile {
         item: Reviewed::new(
-            name.to_owned(),
+            name,
+            [0; 32],
             Prepared::text("a note".to_owned(), TextType::Plain),
         ),
-        keep_name: true,
+        name: NameMode::Original,
         confirmed: Vec::new(),
     };
     for with_file in [false, true] {
@@ -527,7 +529,7 @@ async fn a_file_outlives_a_caption_that_is_too_long() {
             send: AttachmentSend {
                 item: review.item,
                 caption: Some(caption),
-                keep_name: false,
+                name: NameMode::Neutral,
                 confirmed: confirmed.clone(),
             },
             done,
