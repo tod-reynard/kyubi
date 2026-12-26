@@ -17,7 +17,7 @@
 //! counts, what the player gets and when the file is whole, and
 //! `kyubi_core::playing::fetching` when it is asked for again. Only a whole
 //! file, compared with its hash, is kept, under the core's permit
-//! ([`super::received`]).
+//! (`received.rs`).
 //!
 //! No `mxc://` URI, file key or name goes into a log, and no error names one.
 

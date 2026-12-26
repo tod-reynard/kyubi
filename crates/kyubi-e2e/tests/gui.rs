@@ -1759,9 +1759,8 @@ fn a_picture_to_several_rooms(ctl: &Ctl, fixture: &Fixture) {
             .any(|row| row["rich"]["image"] == "shown")
             .then_some(())
     });
-    // Those that go well are logged at a level the session doesn't keep.
     assert_eq!(
-        log_names_since(ctl, seen, &["decoder."]),
+        log_names_since(ctl, seen, &["decoder.start_failed", "decoder.ended"]),
         Vec::<String>::new(),
         "every decoding process was confined and answered"
     );

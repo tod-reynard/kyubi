@@ -323,7 +323,7 @@ pub closed spec fn spec_next(phase: Phase, message: Message) -> Phase {
     }
 }
 
-/// What can happen in a talk, for [`spec_run`].
+/// What can happen in a talk, for `spec_run`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Message {
     /// Kyubi wants to ask this.

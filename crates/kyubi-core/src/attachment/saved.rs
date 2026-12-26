@@ -5074,6 +5074,12 @@ proof fn lemma_neutral(sniffed: Sniffed)
 
 /// The characters of a cut name are characters of the name: when every
 /// character of the name stays, every one of the cut name does.
+///
+/// In a solver of its own (rule 5 of the proof rules in verification.md):
+/// on 2026-12-26 it ran out of the default rlimit once the player
+/// (component 168) was merged beside newer work, with no line of it
+/// changed.
+#[verifier::spinoff_prover]
 proof fn lemma_cut_chars(name: Seq<char>)
     requires
         forall|k: int| 0 <= k < name.len() ==> spec_plain(#[trigger] name[k]),
