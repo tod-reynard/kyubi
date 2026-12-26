@@ -1319,6 +1319,9 @@ fn hidden_text_stays_hidden(cx: &mut TestAppContext) {
     assert_eq!(sent(&changes), [(None, 1, edit, false)]);
 }
 
+/// The number of a request that has not failed and takes long.
+const LATE: u64 = 99;
+
 /// Has the account say that request `id` of room 1, which does `what`, was
 /// refused, or that nothing holds the room back.
 fn hold(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, held: Option<(u64, What)>) {
@@ -1329,8 +1332,8 @@ fn hold(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, held: Option<
                 held: held.map(|(id, what)| Held {
                     id,
                     what,
-                    why: SendFailure::Other,
-                    retried: what == What::Unknown,
+                    why: (id != LATE).then_some(SendFailure::Other),
+                    retried: what == What::Unknown || id == LATE,
                 }),
             });
         }
@@ -1424,6 +1427,33 @@ fn what_was_not_sent_is_sent_again_or_given_up(cx: &mut TestAppContext) {
             (None, 0, Change::GiveUp { held: 7 }, true),
         ]
     );
+}
+
+/// D794: what takes long and has not failed is said with no way out, by
+/// button or key.
+#[gpui::test]
+fn what_takes_long_is_said_without_a_way_out(cx: &mut TestAppContext) {
+    let (handle, changes) = Changing::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open(&workspace, cx, vec![own(1)], false);
+    hold(&workspace, cx, Some((LATE, What::Deletion)));
+    assert_eq!(unsent(&workspace, cx, panel), Some("deletion"));
+    assert_eq!(
+        bar(&workspace, cx),
+        "A message is still being deleted. Kyubi keeps trying. What you write after it waits."
+    );
+    let offered = cx.update(|window, cx| {
+        let all = Pressables::drawn(window, cx);
+        all.iter().any(|d| d.id.contains(".unsent."))
+    });
+    assert!(!offered);
+    for keys in ["g a", "g x"] {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+    }
+    assert_eq!(sent(&changes), []);
+    hold(&workspace, cx, None);
+    assert_eq!(unsent(&workspace, cx, panel), None);
 }
 
 /// A room has one queue for its timeline and its threads, so a thread's

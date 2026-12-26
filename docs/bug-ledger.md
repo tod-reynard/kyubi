@@ -3674,9 +3674,15 @@ found is answered under I or V, which would have come before it.
   ([N](#checks-the-entries-call-for)), whose 5xx answers last for random
   spans, judged by "a request that holds a room back is named in it
   within a bound".
-- **Regression test**: none yet.
-- **Fixed by**: open, `TODO.md`, "Say that a deletion is being
-  repeated".
+- **Regression test**: `kyubi-matrix`'s `message_edits` tests:
+  `a_deletion_that_takes_long_is_said`,
+  `the_account_does_not_wait_for_a_locked_queue` and
+  `a_slow_upload_is_not_said`.
+- **Fixed by**: this entry's update, 2026-12-23
+  ([D794](architecture.md#decision-records)): the bar says after 15
+  seconds that the deletion is still on its way, and nothing of the
+  account waits for a room's locked queue. The SDK repeats it as before
+  (`sdk-redaction-retry` in `docs/upstream.toml`).
 
 ### B209. 2026-12-22, four slips in forwarding a message, before it landed
 

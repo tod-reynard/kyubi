@@ -1337,7 +1337,8 @@ pub struct CompletionSnap {
 pub struct UnsentSnap {
     /// `message`, `edit`, `deletion`, `reaction`, `vote` or `unknown`.
     pub what: &'static str,
-    /// Why it was not sent, as a row names it.
+    /// Why it was not sent, as a row names it, or `none` where it has not
+    /// failed and takes long (D794).
     pub failure: &'static str,
     /// Whether the account sends it again by itself.
     pub retried: bool,
