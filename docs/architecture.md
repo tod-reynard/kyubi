@@ -14230,3 +14230,27 @@ spec.
 - **The banned servers come later.** They are added to a list rather
   than set, so they need a list of changes of their own. Until then the
   page has no line for them.
+
+### D1022. Rooms selected in the navigator are marked read without a question (proposed)
+
+2026-12-26, details of D1010 and D1020 for the navigator, from the
+review of its first build.
+
+- **Marking several rooms read asks nothing.** "Mark all read" in the
+  inbox asks (D431) because one key covers rooms that nobody chose, and
+  a receipt cannot be taken back. Here every room has a tick the user
+  put there, and the bar counts them. With no tick the act is about the
+  selected row, and is refused if the list moved under the selection.
+- **It is a background task** (D680), one receipt run for each room in
+  turn. The account chooses what every receipt names before the first
+  goes out, so that what arrives during a pause stays unread. A room
+  that failed does not keep the next from its receipt, unlike in the
+  inbox, where the first failure ends the run.
+- **Only rooms with something unread get one**, by the core's rule for
+  the next unread room (IB-10), whatever mutes them.
+- **An act on ticked rooms is never done to the selected row instead.**
+  If every ticked room has gone, or the ticks changed while a menu about
+  them was open, it is refused.
+- **What the user takes off a question is not asked about again.** When
+  a background task is tried again and a room is unticked, the new task
+  is about the others alone and the old one leaves the list.
