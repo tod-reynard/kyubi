@@ -20,7 +20,7 @@
 //! Changes that come with a sync are in the SDK's store already.
 //!
 //! What was inside an event is stored under an event ID of its own
-//! ([`inside_id`]): the SDK's store fails, and with it the whole sync, when
+//! (`inside_id`): the SDK's store fails, and with it the whole sync, when
 //! an event is deleted that it has twice.
 //!
 //! What a room is called is a stranger's text. Nothing of it, and no
