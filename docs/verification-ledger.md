@@ -64055,3 +64055,95 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   text, muted text and mark colours of Kyubi's own theme at 4.5:1 ask
   for 83 to 92 percent of its surface and background, light and dark;
   the text alone for 53 to 64.
+
+### 2026-12-26, See-through surfaces, verified
+
+- **Component and properties**:
+  [171. See-through surfaces](verification.md#171-see-through-surfaces),
+  in `kyubi-core::see_through`, against the specification frozen in
+  `d484f439`. Attempted and proved: SU-1 to SU-8. Not proved: none. No
+  public signature, specification function, `ensures` or lemma statement
+  of the frozen text changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry before.
+  - Bodies and proof: `claude-opus-5-6`, at a reasoning-effort setting
+    of 8, as the verus-prover, a subagent (Claude Code harness, in a
+    cloud container). No switch of model and no escalation to the
+    specifier. The session was interrupted once and resumed.
+
+- **Size**: `see_through.rs` has 1,259 lines without blank and comment
+  lines, counted by a script: 101 of exec bodies, 69 of invariants and
+  proof steps in them, 89 of signatures and contracts of exec functions,
+  168 of specification functions, 381 of the lemmas' statements, 392 of
+  their proofs, and 59 of types and attributes. New are five private
+  exec functions, six private specification functions and 21 private
+  lemmas. `rich_text.rs` gained four lemmas for the crate, and its
+  private `lemma_linear_rises_by_one` says as well how far a value
+  rises. `theme_lookup.rs` gained two lemmas for the crate; `mix`,
+  `contrasts`, `spec_grey` and four lemmas became visible to it, with
+  their contracts unchanged.
+
+- **Effort**: one session, with Verus in the cloud container and not on
+  CI, as the task asked. The three modules ran in a crate root of six
+  modules, with `registry::same_text` copied in, in 10 to 18 seconds a
+  run; the module inside the whole crate takes two and a half minutes.
+  Four runs that reached the solver until every obligation had gone
+  through:
+  1. 319 verified, 3 errors. A `return` inside a loop did not know what
+     was proved before the loop (`cover` and `readable_through`), and
+     the covers in values failed.
+  2. 57 verified, 2 errors, the covers in values. `spec_luminance` is
+     closed, so this module could not compute one; a lemma of
+     `rich_text` now gives it by the channels.
+  3. 57 verified, 1 error: one value of the table was not listed.
+  4. 325 verified, 0 errors.
+
+  Three earlier runs of the scratch root failed on modules it lacked. A
+  scripted trim pass over the assertions and lemma calls, each cut run
+  with three seeds, took 23 out. One went back in for a proof that then
+  failed in one run of the whole module
+  (`lemma_su7_a_mark_among_the_inks_stays`), one for safety, and a table
+  value cut by hand went back in because the proof needed it. The final
+  text of the module verified with six seeds, the largest proof at 2.2
+  of 30 million rlimit units (`lemma_su7_colours_in_values`). The gate,
+  `cargo verus verify -p kyubi-core` with `--no-cheating`: 9445
+  verified, 0 errors, in 8 min 35 s on four cores that other tests
+  shared. Clippy with warnings denied, rustdoc, `verusfmt --check` and
+  the API scan passed.
+
+- **Exec bugs a failed proof exposed**: none. Every failed run lacked a
+  hint.
+
+- **Second statements**: as in the entry before; all are proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: none yet; the row "See-through surfaces" of
+  *Property tests in the shell* describes it, for neither Verus role
+  (D77). `kyubi-core` holds no tests, so none was added there.
+
+- **Human help**: none. The specifier's notes named the two facts that
+  the proof needs from outside the module.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor passed the specification before the
+  proof, as the task said. The proof found nothing to change.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 171 lists under "Not proved".
+
+- **Notes**: the step from the darkest to the lightest colour that SU-4
+  turns on needs little: moving all three channels by one adds at most a
+  hundredth of white's luminance, and an ink with 3:1 on a colour is at
+  least a tenth of white's away from it. `cover` tries each percentage
+  from the one wanted up, so it looks at every ink at most 100 times.
