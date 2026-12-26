@@ -580,6 +580,23 @@ transport, `mdk-core` on crates.io is seven months behind its project,
 and chatmail's core isn't on crates.io and is meant to be run as a
 program.
 
+**Coop** ([repository][coop]) is the closest relative found: a Nostr
+message client in Rust on GPUI and gpui-component, GPL-3.0-or-later, so
+kyubi's own toolkit and licence. It isn't a Marmot client. Marmot's list
+of clients doesn't name it ([list][marmots], as of 2 October 2026)
+**[S]**, a stored copy of its manifest, of unknown age, has no MLS crate
+**[S]**, and its developer and later reports describe the desktop and
+mobile versions as NIP-17 ([2024][coop24], [Compass, July 2026][coopm])
+**[S]**.
+
+Under D21 its code may be reused with its notices. For an inner Nostr
+app its screens and its use of `nostr-sdk` would be worth reading first.
+Its connections couldn't be taken as they are, since kyubi opens every
+connection itself (D20) **[I]**. Its current source, its GPUI version
+and its upkeep were not checked: GitHub's pages couldn't be read that
+day. The newest desktop release seen named elsewhere is 0.2.11, of
+autumn 2025.
+
 ## Security
 
 **Plain text beside encrypted rooms.** With IRC in the window, text
@@ -630,6 +647,7 @@ starting inside kyubi doesn't close the door to separate apps.
 - `kyubi-tor` with a port other than 443.
 - Text of soju's network extension; Halloy's source; Prose's source;
   `libomemo-c`; Session's rules for other clients.
+- Coop's current source, GPUI version and upkeep.
 - Whether `libsignal` still opens X3DH sessions, and which OMEMO version
   each client speaks today.
 - Reliable numbers of users for XMPP, Delta Chat, SimpleX and Nostr
@@ -642,6 +660,9 @@ starting inside kyubi doesn't close the door to separate apps.
 [beeper]: https://blog.beeper.com/2025/07/16/the-new-beeper/
 [beeperapi]: https://developers.beeper.com/desktop-api-reference/resources/bridges/
 [cloaks]: https://libera.chat/guides/cloaks
+[coop]: https://github.com/lumehq/coop
+[coop24]: https://nostr.com/nevent1qqspuqynpmkft3yydegac9vczegx5hfttskjjrvu06p4szs43q8mj3szyqfxzqalmhyd7fttdc9tl4ln097gphxya2y00shc0h2pqs3qknt977uxxqj
+[coopm]: https://nostrcompass.org/en/newsletters/2026-07-15-newsletter/
 [dchelp]: https://delta.chat/en/help
 [dcnov]: https://delta.chat/en/2026-11-07-pin-messages-and-multi-relay-onboarding
 [dcru]: https://riposte.levelflow.org/2026/07/deltachat/
