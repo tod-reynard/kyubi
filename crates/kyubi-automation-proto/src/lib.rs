@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 74;
+pub const PROTOCOL_VERSION: u32 = 75;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1799,7 +1799,7 @@ pub struct RenameSnapshot {
     #[serde(default)]
     pub other_device: bool,
     /// `warning`, `naming`, `flagged`, `sending`, `question` (whether to take
-    /// the name away) or `removing` (the last two since protocol 74).
+    /// the name away) or `removing` (the last two since protocol 75).
     pub stage: String,
     /// How many characters the name field holds.
     pub name_chars: usize,
