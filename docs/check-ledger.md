@@ -7696,6 +7696,21 @@ Backfilled on 2026-12-19 (issue 2).
   headers.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, a fuzz target behind the decoding process's font answer, slip
+
+- **Check**: `cargo check --bins` in `fuzz/`, as `check.yml` runs it
+  when a file that a target includes changed.
+- **Change under test**: the answer with a cleaned font (D1005).
+- **What failed**: `decoder_answer` read the answer's head as a struct,
+  which the change made an enum. Its seed `report` still held version 1
+  of the messages, so it no longer reached the permit.
+- **Cause**: `fuzz/` is a workspace of its own, which no check of the
+  root workspace builds.
+- **Bug**: none.
+- **Follow-up**: the target reads both answers and holds that neither
+  stands in for the other, with a seed for a font.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, the sanctioned sites with the font cleaner, slip
 
 - **Check**: `inventory::every_lint_exception_is_a_sanctioned_site`, in
