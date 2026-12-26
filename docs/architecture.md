@@ -14641,11 +14641,14 @@ hint, and on Wayland it does nothing.
   read 2026-12-23). It is set again when Explorer makes the button anew
   (`TaskbarButtonCreated`). The flash is `FlashWindowEx` on the taskbar
   button alone. Its `FLASHW_STOP` leaves the button as lit as it is at
-  that moment, so the end of a flash also has the taskbar show the
-  button as the active one and then the front window's again
-  (`ITaskbarList::ActivateTab`), which takes the light off. All of this
-  was seen on Windows Server 2025 on 2026-12-23. These are calls of
-  `kyubi-platform` (D35).
+  that moment, so a button may stay lit, after the messages were read on
+  another device, until Kyubi is opened. Kyubi leaves it so: until
+  2026-12-26 it took the light off by naming the active button to the
+  taskbar (`ITaskbarList::ActivateTab`), and from then on a click on the
+  button of a maximized window in front, any program's, gave the window
+  its smaller size instead of minimizing it, until Explorer was
+  restarted (B843). All of this was seen on Windows Server 2025, on
+  2026-12-23 and 2026-12-26. These are calls of `kyubi-platform` (D35).
 - **macOS.** The badge is the Dock tile's label and the flash is
   `requestUserAttention`. Whether the Dock shows the label of an app
   that asked for notifications without asking for badges is not known;
