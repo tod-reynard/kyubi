@@ -29,12 +29,13 @@ use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
 
 use super::super::Workspace;
+use super::super::drafts::ReplyTo;
 use super::{draft, feed, message_row, type_and_send, workspace};
 use crate::accounts::composer;
 
 /// What the fake account was asked.
 #[derive(Default)]
-struct Asked {
+pub(super) struct Asked {
     /// The question for the stored drafts, unanswered.
     load: Option<oneshot::Sender<Option<Drafts>>>,
     loads: usize,
@@ -43,17 +44,19 @@ struct Asked {
     /// How often a stored draft's message was looked for.
     looked: usize,
     /// Where it is found.
-    found: Option<FoundReply>,
+    pub(super) found: Option<FoundReply>,
     /// Whether the store takes nothing.
     full: bool,
     /// The messages sent.
     sent: Vec<DraftText>,
     /// The answers owed for them, where they are held back.
-    owed: Option<Vec<oneshot::Sender<Result<(), SendError>>>>,
+    pub(super) owed: Option<Vec<oneshot::Sender<Result<(), SendError>>>>,
     /// The rows the replies sent answer, and whether each was confirmed.
     replies: Vec<(RowKey, bool)>,
+    /// Whether each notifies the person it answers (D695).
+    pub(super) notify: Vec<bool>,
     /// Whether `composer.confirm_send` asks.
-    asks: bool,
+    pub(super) asks: bool,
     /// The row another account's keys decrypted.
     pooled: Option<RowKey>,
     /// The replied-to messages asked for, and whether by a press.
@@ -123,10 +126,12 @@ impl AccountHandle for Keeping {
                         row,
                         confirmed,
                         body,
+                        notify,
                         done,
                         ..
                     } => {
                         asked.replies.push((row, confirmed));
+                        asked.notify.push(notify);
                         (body, done)
                     }
                     Command::SendText { body, done, .. } => (body, done),
@@ -150,15 +155,15 @@ impl AccountHandle for Keeping {
 }
 
 /// A window on an account that has joined room 1.
-struct Window<'a> {
-    workspace: Entity<Workspace>,
-    cx: &'a mut VisualTestContext,
+pub(super) struct Window<'a> {
+    pub(super) workspace: Entity<Workspace>,
+    pub(super) cx: &'a mut VisualTestContext,
     asked: Arc<Mutex<Asked>>,
     acct: AcctId,
 }
 
 /// Room 1's own draft.
-const ROOM: DraftPlace = DraftPlace {
+pub(super) const ROOM: DraftPlace = DraftPlace {
     room: RoomKey(1),
     thread: None,
 };
@@ -173,7 +178,7 @@ impl<'a> Window<'a> {
         self.cx.run_until_parked();
     }
 
-    fn new(cx: &'a mut TestAppContext) -> Self {
+    pub(super) fn new(cx: &'a mut TestAppContext) -> Self {
         let acct = AcctId::new_random();
         let asked = Arc::<Mutex<Asked>>::default();
         let handle = Keeping {
@@ -190,7 +195,7 @@ impl<'a> Window<'a> {
     }
 
     /// Opens room 1.
-    fn open(&mut self, kind: OpenKind) -> PanelId {
+    pub(super) fn open(&mut self, kind: OpenKind) -> PanelId {
         self.workspace.update_in(self.cx, |ws, window, cx| {
             ws.open_room(0, RoomKey(1), kind, window, cx);
         });
@@ -200,7 +205,7 @@ impl<'a> Window<'a> {
 
     /// Splits the group and opens the focused panel's room there again
     /// (D105, D112).
-    fn split(&mut self) -> PanelId {
+    pub(super) fn split(&mut self) -> PanelId {
         self.cx.dispatch_action(crate::actions::SplitRight);
         self.cx.run_until_parked();
         self.cx.dispatch_action(crate::actions::palette::Confirm);
@@ -215,27 +220,27 @@ impl<'a> Window<'a> {
     }
 
     /// Answers the question for the stored drafts.
-    fn answer(&mut self, drafts: Option<Drafts>) {
+    pub(super) fn answer(&mut self, drafts: Option<Drafts>) {
         let load = self.asked().load.take();
         let _gone = load.expect("the store is asked").send(drafts);
         self.cx.run_until_parked();
     }
 
-    fn asked(&self) -> MutexGuard<'_, Asked> {
+    pub(super) fn asked(&self) -> MutexGuard<'_, Asked> {
         lock(&self.asked)
     }
 
     /// The writes since this was last asked.
-    fn stored(&self) -> Vec<(DraftPlace, Option<Draft>)> {
+    pub(super) fn stored(&self) -> Vec<(DraftPlace, Option<Draft>)> {
         std::mem::take(&mut self.asked().stored)
     }
 
-    fn text(&mut self, panel: PanelId) -> String {
+    pub(super) fn text(&mut self, panel: PanelId) -> String {
         draft(&self.workspace, self.cx, panel, false)
     }
 
     /// Focuses the composer of the focused panel and types `keys`.
-    fn typed(&mut self, keys: &str) {
+    pub(super) fn typed(&mut self, keys: &str) {
         self.workspace.update_in(self.cx, |ws, window, cx| {
             let at = ws.messages_at(ws.layout.focused_panel());
             ws.focus_composer_at(at.expect("a composer"), window, cx);
@@ -246,18 +251,18 @@ impl<'a> Window<'a> {
     }
 
     /// Lets the draft rest.
-    fn rest(&mut self) {
+    pub(super) fn rest(&mut self) {
         self.cx
             .background_executor
             .advance_clock(Duration::from_millis(500));
         self.cx.run_until_parked();
     }
 
-    fn reply_to(&mut self, panel: PanelId) -> Option<RowKey> {
+    pub(super) fn reply_to(&mut self, panel: PanelId) -> Option<RowKey> {
         let workspace = &self.workspace;
         self.cx.update(|_, cx| {
             let ui = workspace.read(cx).timeline_ui.get(&panel.raw())?;
-            ui.reply_to.map(|(row, ..)| row)
+            ui.reply_to.map(|reply| reply.row)
         })
     }
 
@@ -269,7 +274,7 @@ impl<'a> Window<'a> {
         };
         self.workspace.update(self.cx, |ws, cx| {
             ws.timeline_ui.entry(panel.raw()).or_default().reply_to =
-                Some((RowKey(row), false, target));
+                Some(ReplyTo::of(row, target));
             cx.notify();
         });
         self.cx.run_until_parked();
@@ -280,6 +285,7 @@ fn written(text: &str) -> Draft {
     Draft {
         text: text.into(),
         answers: None,
+        notify: true,
     }
 }
 
@@ -345,6 +351,7 @@ fn a_draft_is_stored_once_it_rests(cx: &mut TestAppContext) {
     let answers = Draft {
         text: "ab".into(),
         answers: Some(Answers::Row(RowKey(5))),
+        notify: true,
     };
     assert_eq!(w.stored(), [(ROOM, Some(answers))]);
     // `escape` takes the reply target, and the text is deleted.
@@ -381,6 +388,7 @@ fn a_stored_draft_comes_back_unless_something_was_typed(cx: &mut TestAppContext)
     let stored = Draft {
         text: mention.clone(),
         answers: None,
+        notify: true,
     };
     w.answer(Some(vec![(ROOM, stored)]));
     assert_eq!(w.text(first), "ask @Carol");
@@ -393,6 +401,7 @@ fn a_stored_draft_comes_back_unless_something_was_typed(cx: &mut TestAppContext)
     let more = Draft {
         text: more,
         answers: None,
+        notify: true,
     };
     assert_eq!(w.stored(), [(ROOM, Some(more))], "the mention stays one");
     // The mention goes as one.
@@ -476,6 +485,7 @@ fn a_stored_reply_waits_for_its_message(cx: &mut TestAppContext) {
     let stored = Draft {
         text: "yes".into(),
         answers,
+        notify: true,
     };
     w.answer(Some(vec![(ROOM, stored.clone())]));
     assert_eq!(w.asked().looked, 0, "no row is loaded");
@@ -516,6 +526,7 @@ fn escape_drops_a_reply_that_waits(cx: &mut TestAppContext) {
     let stored = Draft {
         text: "yes".into(),
         answers: StoredReply::of("$earlier:example.org").map(Answers::Stored),
+        notify: true,
     };
     w.answer(Some(vec![(ROOM, stored)]));
     w.typed("!");
@@ -594,6 +605,7 @@ fn a_reply_that_waits_for_the_user_stays_a_reply(cx: &mut TestAppContext) {
     let answers = Draft {
         text: "yes".into(),
         answers: Some(Answers::Row(RowKey(5))),
+        notify: true,
     };
     assert_eq!(w.stored(), [(ROOM, Some(answers))]);
     w.cx.dispatch_action(composer::Send::default());
@@ -673,6 +685,7 @@ fn a_found_message_leaves_a_composition_alone(cx: &mut TestAppContext) {
     let stored = Draft {
         text: DraftText::default(),
         answers: StoredReply::of("$earlier:example.org").map(Answers::Stored),
+        notify: true,
     };
     w.answer(Some(vec![(ROOM, stored)]));
     let composer = {
@@ -708,6 +721,7 @@ fn a_kept_reply_to_a_pooled_message_asks(cx: &mut TestAppContext) {
     let stored = Draft {
         text: "yes".into(),
         answers: StoredReply::of("$earlier:example.org").map(Answers::Stored),
+        notify: true,
     };
     w.answer(Some(vec![(ROOM, stored)]));
     w.asked().found = Some(FoundReply::Row(RowKey(2)));
@@ -732,7 +746,7 @@ fn a_kept_reply_to_a_pooled_message_asks(cx: &mut TestAppContext) {
         let workspace = &w.workspace;
         w.cx.update(|_, cx| {
             let ui = workspace.read(cx).timeline_ui.get(&panel.raw())?;
-            ui.reply_to.map(|(_, confirmed, _)| confirmed)
+            ui.reply_to.map(|reply| reply.confirmed)
         })
     };
     send(&mut w);
@@ -755,7 +769,7 @@ fn a_kept_reply_to_a_pooled_message_asks(cx: &mut TestAppContext) {
 }
 
 /// The rows `keys`, each put before the ones that are there.
-fn push(keys: &[u64]) -> Vec<VectorDiff<TimelineRow>> {
+pub(super) fn push(keys: &[u64]) -> Vec<VectorDiff<TimelineRow>> {
     keys.iter()
         .map(|key| VectorDiff::PushFront {
             value: message_row(*key, false),
@@ -765,7 +779,7 @@ fn push(keys: &[u64]) -> Vec<VectorDiff<TimelineRow>> {
 
 /// What the account has found of the message a stored draft answers, which
 /// no row stands for.
-fn quote(shown: QuoteShown, by: Option<(AcctId, RoomKey)>) -> FoundReply {
+pub(super) fn quote(shown: QuoteShown, by: Option<(AcctId, RoomKey)>) -> FoundReply {
     let stage = match shown {
         QuoteShown::Loading => Stage::NotAsked,
         QuoteShown::Failed => Stage::Failed,
@@ -787,6 +801,7 @@ fn quote(shown: QuoteShown, by: Option<(AcctId, RoomKey)>) -> FoundReply {
             by,
             ..ReplyPreview::default()
         }),
+        own: named.then_some(false),
     })
 }
 
@@ -800,6 +815,7 @@ fn a_reply_that_waits_is_sent_once_its_message_is_found(cx: &mut TestAppContext)
     let stored = Draft {
         text: "yes".into(),
         answers: StoredReply::of("$earlier:example.org").map(Answers::Stored),
+        notify: true,
     };
     w.answer(Some(vec![(ROOM, stored)]));
     feed(&w.workspace, w.cx, push(&[1]));
@@ -849,6 +865,7 @@ fn a_message_loaded_while_its_reply_is_sent_is_answered(cx: &mut TestAppContext)
     let stored = Draft {
         text: "yes".into(),
         answers: StoredReply::of("$earlier:example.org").map(Answers::Stored),
+        notify: true,
     };
     w.answer(Some(vec![(ROOM, stored)]));
     w.asked().found = Some(quote(QuoteShown::Own, None));
@@ -880,6 +897,7 @@ fn a_reply_that_waits_for_a_pooled_message_asks(cx: &mut TestAppContext) {
     let stored = Draft {
         text: "yes".into(),
         answers: StoredReply::of("$earlier:example.org").map(Answers::Stored),
+        notify: true,
     };
     w.answer(Some(vec![(ROOM, stored)]));
     let by = (AcctId::new_random(), RoomKey(1));
@@ -921,6 +939,7 @@ fn the_message_a_draft_answers_is_asked_for(cx: &mut TestAppContext) {
     let stored = Draft {
         text: "yes".into(),
         answers: StoredReply::of("$earlier:example.org").map(Answers::Stored),
+        notify: true,
     };
     w.answer(Some(vec![(ROOM, stored)]));
     w.asked().found = Some(quote(QuoteShown::Loading, None));

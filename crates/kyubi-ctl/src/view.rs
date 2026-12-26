@@ -131,6 +131,25 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
                 .attr_opt("place", place),
         );
     }
+    if let Some(question) = &snapshot.knock {
+        window = window.child(
+            Node::new("dialog", "ask to join")
+                .attr("panel", question.panel.to_string())
+                .attr("named", question.named.to_string())
+                .attr("sending", question.sending.to_string())
+                .attr("reason", format!("{} chars", question.reason_chars)),
+        );
+    }
+    for list in &snapshot.requests {
+        let mut node = Node::new("list", "asking to join")
+            .attr("account", list.account.clone())
+            .attr("room", list.room.clone())
+            .attr("total", list.total.to_string());
+        for person in &list.people {
+            node = node.child(Node::new("listitem", person.clone()));
+        }
+        window = window.child(node);
+    }
     if let Some(question) = &snapshot.acting {
         let mut node = Node::new("alertdialog", question.act.clone())
             .attr("panel", question.panel.to_string())
@@ -351,6 +370,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             pinned,
             report,
             reply_to,
+            reply_bell,
             confirm,
             editing,
             deletion,
@@ -385,7 +405,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr_opt("editing", editing.clone())
                 .attr_opt("selected", selected.clone())
                 .flag("selection-shown", *selection_shown)
-                .attr_opt("reply-to", reply_to.clone());
+                .attr_opt("reply-to", reply_to.clone())
+                .attr_opt("reply-bell", reply_bell.clone());
             for row in rows {
                 let mut article = Node::new("article", row.reference.clone())
                     .with_ref(row.reference.clone())

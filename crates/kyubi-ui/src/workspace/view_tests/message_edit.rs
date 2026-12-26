@@ -29,6 +29,7 @@ use tokio::sync::oneshot;
 
 use super::super::Workspace;
 use super::super::context_menu_tests::{click, drawn, pick, right_click};
+use super::super::drafts::ReplyTo;
 use super::super::layouts::EDIT_ENDED;
 use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
 use super::super::read_only::REFUSED;
@@ -145,7 +146,7 @@ fn edit_to(text: &str) -> Change {
 }
 
 /// The account's own text message `key`.
-fn own(key: u64) -> TimelineRow {
+pub(super) fn own(key: u64) -> TimelineRow {
     let mut row = message_row(key, false);
     row.own = true;
     row.source = Some(Arc::new(RowSource {
@@ -378,7 +379,10 @@ fn e_edits_the_selected_message_and_the_draft_comes_back(cx: &mut TestAppContext
             acct,
             room: RoomKey(1),
         };
-        ws.timeline_ui.entry(panel.raw()).or_default().reply_to = Some((RowKey(1), false, target));
+        ws.timeline_ui.entry(panel.raw()).or_default().reply_to = Some(ReplyTo {
+            notify: false,
+            ..ReplyTo::of(1, target)
+        });
     });
 
     select(&workspace, cx, 2);
@@ -397,7 +401,8 @@ fn e_edits_the_selected_message_and_the_draft_comes_back(cx: &mut TestAppContext
     assert_eq!(state(&workspace, cx, panel).0, None, "the edit is over");
     assert_eq!(draft(&workspace, cx, panel, false), "half a thought");
     let reply = cx.update(|_, cx| workspace.read(cx).timeline_ui[&panel.raw()].reply_to);
-    assert_eq!(reply.map(|(row, ..)| row), Some(RowKey(1)));
+    let reply = reply.map(|reply| (reply.row, reply.notify));
+    assert_eq!(reply, Some((RowKey(1), false)), "with its bell");
 }
 
 /// `up` in an empty composer edits the account's latest message that can be

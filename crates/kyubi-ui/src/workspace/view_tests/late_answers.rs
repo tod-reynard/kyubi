@@ -16,7 +16,6 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
 use kyubi_matrix::storage::AcctId;
 
-use super::super::link_opener::Agreed;
 use super::super::{PanelKind, Workspace};
 use super::{message_row, workspace};
 
@@ -76,7 +75,7 @@ const ASKS: [(&str, Ask); 3] = [
     ("a link", |ws, window, cx| {
         let panel = ws.layout.focused_panel().raw();
         let href = "https://matrix.to/#/#garden:example.org".to_owned();
-        ws.send_link(panel, 0, href, Agreed::No, window, cx);
+        ws.send_link(panel, 0, href, false, window, cx);
     }),
     ("a thread", |ws, window, cx| {
         let panel = ws.layout.focused_panel();

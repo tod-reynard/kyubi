@@ -2062,15 +2062,15 @@ Settled on 2026-12-07 (M6 R7-A), answering
 [Q71 and Q72](open-questions.md#settled-by-a-test-or-prototype). At
 application start the account manager lists every registry entry in
 `order`, each in the state the core's `at_restore` gives it (AS-9), and
-reads the keys of enabled entries only (D793 reads whose the others
-are). The accounts the core puts in `Starting` get one OS seed each and
-one `startup_schedule` call (D11, TM-1 to TM-5); each then waits its
-delay before anything of it is built. Its client is built by
-`build_client` with `Versions::Stored`: the sliding-sync version comes
-from the `/versions` answer matrix-sdk keeps in the account's state
-store, and the server is asked only when the store holds none, so an
-account restores and lists its stored rooms without the network.
-`SyncService`'s offline mode is not used. The registry gains no field.
+reads the keys of enabled entries only. The accounts the core puts in
+`Starting` get one OS seed each and one `startup_schedule` call (D11,
+TM-1 to TM-5); each then waits its delay before anything of it is built.
+Its client is built by `build_client` with `Versions::Stored`: the
+sliding-sync version comes from the `/versions` answer matrix-sdk keeps
+in the account's state store, and the server is asked only when the
+store holds none, so an account restores and lists its stored rooms
+without the network. `SyncService`'s offline mode is not used. The
+registry gains no field.
 
 Reason: the stored answer is the one the SDK itself caches from the
 account's own authenticated request, so nothing new is kept and the
@@ -10271,60 +10271,6 @@ other sender.
 Reason: the owner's request. In a room of many, a message without its
 sender says little.
 
-### D453. The navigator can always show the open room (accepted; the choices listed as proposed are proposed)
-
-The owner asked on 2026-12-25 for an option to have the navigator always
-show the active room. `navigator::RevealFocused` did so once, on a
-press. The [plan](plans/navigator-and-splits.md) had proposed the option
-as `navigator.sync`.
-
-- **`navigator.follow_open_room`**, off by default (**proposed**), as
-  moving between two rooms side by side would otherwise take the
-  navigator back and forth. It belongs to the profile, since one
-  navigator shows all its accounts.
-- **The open room** is the focused panel's, or from the navigator the
-  one last looked at. While another view without a room has the focus,
-  such as the settings or the inbox, there is none, so a second room
-  beside it does not draw the navigator away. A thread, a member list or
-  a search in a room count as that room.
-- **When another room becomes the open one**, however that came about,
-  the navigator shows it: it selects the room's row and scrolls to it.
-  Where the tree it shows has a row for the room, nothing else changes.
-  Otherwise it browses the room's account and a tab that has it, and
-  unfolds what the room stands under, as `navigator::RevealFocused`
-  does. Focus stays where it is.
-- **Browsing stays possible.** The navigator goes to a room once. Who
-  then looks at another space, folds the one the room is in or scrolls
-  away is left alone until another room is opened (**proposed**). The
-  settings or another view in front of the room and closed again change
-  nothing; a room closed and opened again is shown again.
-- **The room stays in sight.** Where a new message elsewhere moves the
-  room's row, the list scrolls after it, if the row was in sight and
-  selected.
-- **It waits** while there is text in the filter or the form that
-  creates or joins is open, and shows the room afterwards, so that it
-  takes nothing away that the user is typing. It waits too while the
-  navigator is not on screen, and until the account lists the room and
-  has told its spaces, as at a start.
-- **Ways to it:** the settings, a right click on the button that shows
-  the open room, the palette, and `navigator::ToggleFollow`
-  (`space n a`). The button looks pressed while the option is on.
-- **Of several rows of one room** a reveal selects the one nearest to
-  the selection, so a room selected under one subspace stays there, and
-  the first one in a tab just browsed (**proposed**).
-- **The core decides** (`kyubi_core::navigator::follow` and `row_of`,
-  NV-8 and NV-10 to NV-13,
-  [verification.md §22](verification.md#22-account-markers-and-selection-moves)).
-  [D824](#decision-records) is built with it (`kept_row`, NV-9): with
-  the option on or off, the selection stays on its room when the list
-  changes.
-
-Reason: the owner's request. Editors have the same option for the open
-file
-([VS Code, `explorer.autoReveal`](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/files/browser/files.contribution.ts),
-read 2026-12-25), and the open room is easily lost in a long list or
-another space.
-
 ### D460. A slash command is read as a shell command with `getopt_long` flags (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-22 for the slash commands people expect, made
@@ -13467,14 +13413,16 @@ mentioned them.
   composer, and in the review dialog of a file that is sent as the
   answer ([D694](#decision-records)). A bell means that the person is
   notified, a bell struck through and drawn fainter that they are not.
-  Its tooltip says so in words, with their name and the key. `alt-b`
-  turns it, as do the palette, the composer's menu and `kyubi-ctl do`
-  (`composer::ToggleReplyBell`).
+  Its tooltip says so in words, with their name and the key. In the
+  dialog, where every choice is a box to tick, it is one. `alt-p`
+  (`ctrl-alt-p` on macOS) turns it, as do the palette, the composer's
+  menu and `kyubi-ctl do` (`composer::ToggleReplyBell`).
 - **It is the reply's, and starts as `composer.notify_on_reply` says**:
-  on, as before, and settable down to one room. The choice is kept with
-  the draft ([D412](#decision-records)), in every panel that shows it
-  and across restarts, and holds for text, a file and a sticker alike. A
-  new reply starts from the setting again.
+  on, as before, and settable down to one room. A setting that is not
+  read yet counts as on, and so does a draft stored before there was a
+  bell. The choice is kept with the draft ([D412](#decision-records)),
+  in every panel that shows it and across restarts, and holds for text,
+  a file and a sticker alike. A new reply starts from the setting again.
 - **It is only about the mention that the reply adds.** Somebody named
   in the text is mentioned all the same, the person answered included.
   And who is notified of every message of the room is notified of this
@@ -13488,8 +13436,8 @@ mentioned them.
   too ([D410](#decision-records)). The text holds no copy of the message
   answered.
 - **An edit does not bring the mention back.** An edit keeps the
-  mentions its message was sent with (D410), and a silent reply has
-  none.
+  mentions its message was sent with (D410), and a silent reply has only
+  those that its text names.
 - **No bell where it would mean nothing**: on an answer to one's own
   message, which never mentions oneself, as the specification asks, and
   while whose message it is isn't known yet. In a thread's composer
@@ -13509,6 +13457,56 @@ interface and by the account alike.
 
 Reason: an answer that needs nobody's attention should not take it, and
 only its author knows which one that is.
+
+### D696. A quote keeps what of a message's formatting fits on a line (accepted as a feature; the choices listed as proposed are proposed)
+
+2026-12-26. The owner saw a custom emoji as its short code in the line
+over a reply, and asked whether that line could safely show the
+formatted text. It showed the plain `body` ([D691](#decision-records)),
+in which clients write an emoji by name, marks as they were typed and
+links in full, and a message that may hold a spoiler said that alone.
+
+- **The line is made from what the message itself is drawn from**: the
+  sanitizer's answer
+  ([verification.md §16](verification.md#16-the-rich-text-sanitizer)),
+  never from the HTML anew. Nothing that a message may not show gets
+  onto it.
+- **Kept**: custom emoji as pictures as high as the line, bold, italic
+  and struck-through text, code in its face, and mentions as names.
+- **A spoiler covers its own words and no others**, and stays covered:
+  nothing on a line opens it, and revealing the message's own spoilers
+  leaves its quotes as they are.
+- **Made plain** (**proposed**): headings, list items, links,
+  underlined, small and coloured text are text like the rest, so that
+  the line stays faint and nothing in it looks as if it could be pressed
+  by itself. The whole line leads to the message
+  ([D521](#decision-records)). Where a block or a line ends there is a
+  space.
+- **Left out** (**proposed**): quotations, which are somebody else's
+  words, and what a `details` folds away ([D139](#decision-records)), of
+  which the summary is shown. A table is the word "table" and another
+  picture than an emoji its description, in brackets, and of a code
+  block there is the first line.
+- **Where nothing is left**, the line says what it said before.
+- **An emoji's picture is fetched as the message's own is**, by the
+  account that shows it and under the same setting for the room, only
+  when it is on screen and never while a spoiler covers it. Where it may
+  not be fetched or could not be, its short code stands.
+- **A line is small** (**proposed**): at most 512 bytes of text and 128
+  parts, made by the account while it makes the row, so that the window
+  neither parses anything nor holds the HTML for it. The window cuts it
+  to the width there is.
+
+The composer's line for a stored draft whose message is not named says
+the same words, without pictures. The room list's and the inbox's lines
+still show the plain text.
+
+Which parts of a message are on the line, how they are drawn and what is
+covered are one function of the core (component 184, OL-1 to OL-8),
+`rich_line`.
+
+Reason: the line stands for a message that somebody may not remember, so
+it should look like it.
 
 ### D720. Connections offer post-quantum key exchange first, by a setting (accepted; the choices listed as proposed are proposed)
 
@@ -13575,6 +13573,125 @@ Reason: traffic recorded today can be read once its key exchange is
 broken, so waiting costs what is sent meanwhile. The hybrid is at least
 as strong as X25519 alone. Blending in with old versions is worth less
 than that.
+
+### D740. Asking to join a room (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for knocking: asking to be let into a room
+whose join rule is `knock` or `knock_restricted`
+([Matrix v1.18, Knocking](https://spec.matrix.org/v1.18/client-server-api/#knocking-on-rooms)).
+Until this record a request could be withdrawn (D280) and answered
+(D473), but not made.
+
+- **One path.** What an account may ask, and what each ask leads to, is
+  `kyubi_core::knocking`
+  ([verification.md §144](verification.md#144-asking-to-join)).
+  `kyubi_matrix::account::knocking` is the only place that sends a
+  request to join, and takes the core's permit, which names the room and
+  the reason.
+- **"Ask to join" stands in place of "Join"** where the room's rule is
+  known to be `knock`: in a space's browser, on a room's link or address
+  and in `/join`. For `knock_restricted` the account tries to join
+  first, since it may be in one of the rooms the rule lists. When a join
+  is refused as forbidden, kyubi reads the room's summary and opens the
+  question if the room takes requests.
+- **The question names what becomes visible**: the account it is sent
+  as, and that the room's members see its user ID, name and picture and
+  the reason, which is not encrypted and stays in the room's history
+  even if the request is withdrawn. It is asked every time. `enter`
+  alone does not send it.
+- **The reason is optional**, plain text and at most 500 characters. A
+  longer one is refused, not cut (**proposed**). Blanks at its ends are
+  dropped, and one that holds nothing else is not sent.
+- **`/knock`** takes one room, a reason and `--via`, and opens the same
+  question with the reason filled in. `--yes` answers it beforehand
+  (**proposed**).
+- **An ask ends** after two minutes (D280). Within them matrix-sdk
+  0.20.1 sends it again after a 429 or a server error: its `knock` takes
+  no request configuration, and a request of kyubi's own could not note
+  a room that is new to the client's store.
+- **It goes to the room the question was about.** An alias is looked up
+  again when the user agrees. If it leads to another room by then,
+  nothing is sent.
+- **The question opens only where the user still is.** The homeserver
+  can take seconds to answer, first to a join and then about the room.
+  Who has begun to type or gone elsewhere since they pressed the button
+  is told so in the status line, since a `y` of their text would answer
+  the question.
+- **Nothing is joined by itself.** A request that is granted comes back
+  as an invitation, which the user accepts like any other
+  (**proposed**): it may come days later, when the user no longer waits
+  for it, and joining tells the room that they are there.
+
+Reason: asking is the one way into such a room, and it shows a stranger
+who the user is before the user has seen anything of the room. So it
+says so first, and goes nowhere by itself.
+
+### D741. A request to join says what became of it (accepted; the choices listed as proposed are proposed)
+
+- A room the account has asked to join stays in the navigator, marked as
+  waiting. Its panel says that the request is waiting and has "Withdraw
+  request" (D280).
+- When the homeserver tells of an answer, the status bar says so without
+  the room's name, and the panel shows it: let in (the invitation takes
+  the panel over), turned down, with the reason given, or banned. A
+  request the user withdrew, here or on another device, is not told as
+  an answer. Which of these a change of membership is, is the core's.
+- A homeserver does not always tell: tuwunel 2.1.0 tells a new
+  connection nothing of a room the account is out of (checked on
+  2026-12-23), so a request answered while kyubi was closed would wait
+  for ever. While a request waits, kyubi therefore asks the homeserver
+  for the account's own membership too: after a start, 10 s after asking
+  and once an hour. Where it says twice, 45 s apart, that the request is
+  over and no sync has said so, the panel says that it ended, or that
+  the account is banned, without who or why, which only the sync tells
+  (**proposed**). An invitation or a join is noted in the same way: a
+  room that lets people in by itself can answer before the reply to the
+  request, which the SDK then writes over the answer.
+- A request that was turned down can be made again from that panel, by
+  the same question (**proposed**).
+
+Reason: asking and never hearing back is what makes people ask again.
+
+### D742. Those who can answer a request are told of it, once (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for requests to be answered in the inbox.
+
+- **The inbox has a tab "Requests"**, beside its notifications and
+  invitations. It lists who asks to join which room, with name, picture,
+  user ID and reason, for each room where the account may let that
+  person in, turn them down or ban them, as `kyubi_core::moderation`
+  judges it. The acts are those of the members view (D473), on one
+  person, or on several that are marked, through the same path (D470).
+  The members view keeps its list "Asking to join", which now shows the
+  reason too.
+- **Nobody else is told.** An account that could do nothing about a
+  request, for want of power or because the user keeps the room
+  read-only (D350), sees no count, no entry and no notification. The
+  desktop notification goes only to those who could also turn the
+  request down or ban who makes it (**proposed**): many rooms let every
+  member invite, and none of them asked to be the doorkeeper.
+- **A flood stays small.** At most 500 requests a room are listed, the
+  newest first, with the count of all of them (**proposed**). The
+  desktop notification names nobody and quotes nothing ("Someone asks to
+  join a room"), and comes once a room and profile until the user has
+  looked at the requests (**proposed**). Somebody seen who withdraws and
+  asks again brings no second one, before or after that look, as far as
+  those who asked are remembered, at most 2000 a room. The requests a
+  start finds bring none.
+- **It keeps to the quiet settings.** A muted room, quiet hours and "do
+  not disturb" drop the notification; the count stays.
+- **What a stranger wrote is untrusted**: plain text, at most 500
+  characters shown, and their picture only as the media settings allow
+  ([D190](#decision-records)).
+- **What is asked of the homeserver**: the list of those who ask
+  (`GET /rooms/{roomId}/members?membership=knock`), once a start for
+  each joined room that takes requests and where the account may answer
+  them, and again after a change there, at most once in ten seconds a
+  room.
+
+Reason: a request nobody sees is not answered. The person who knocks
+chooses their name and what they write, so neither may reach the desktop
+unasked, nor may their number.
 
 ### D760. One list holds what kyubi waits for in other projects, and a script checks it (accepted)
 
@@ -13737,28 +13854,6 @@ a named mutex exists on Windows only, and a socket says who answers, not
 who may write. Zed and VS Code use such a socket besides, to hand a file
 to the window that is open; kyubi's own hand-over of links comes with
 their registration.
-
-### D793. Kyubi reads whose every account is, also of profiles that are not active (proposed)
-
-D821 counts the accounts of every profile, and no file outside an
-account's sealed session says whose account it is. D73 read the keys of
-enabled entries only, and since D134 those of the activated profile.
-
-- **Before the first account starts**, kyubi reads the session of every
-  other account once: of a paused one and of those in profiles that are
-  not active. It keeps the user ID in memory and drops the rest. It
-  makes no client and no request for them, and logs nothing of them.
-- **An account that moves to another profile** stays on the list.
-- **A locked account** is not on it: its session cannot be read. What
-  follows from that is Q258, part 2, which stays open.
-
-Reason: the shell reviewer found that right after a start the list held
-the activated profile's accounts alone, so that an invite to an account
-of another profile went out unasked, which D821 forbids. To write the
-user IDs into the registry would put them in a second place on disk. To
-ask before every invite until all profiles were active would teach the
-user to say yes unread. The cost is one more read of the keyring for
-each account at a start.
 
 ### D800. Kyubi comes as an installer for Windows and an AppImage for Linux (accepted for the kinds, D826; the tools and details proposed)
 
@@ -13927,12 +14022,12 @@ homeservers that they belong together (D11, D37). The owner decided on
   verification is refused by (KV-13 to KV-16) is the same one.
 - **The cost, accepted.** The question, or the refusal, shows in one
   profile's window that another profile holds that account.
-- **How kyubi knows them** is D793.
 
 Whether to ask is the core's, over the acting account, the user ID typed
 and the accounts held (D15). Parts 2 to 4 of Q258 (a locked account, a
-list that was not read, the spelling of a typed ID) stay open. Built
-2026-12-23 (KV-23 to KV-25, `kyubi_matrix::account::reach`).
+list that was not read, the spelling of a typed ID) stay open. Not built
+yet: [TODO.md](../TODO.md), "Ask before one of the user's accounts
+reaches another".
 
 ### D822. An onion address that ends in a dot is refused (accepted)
 
@@ -13960,8 +14055,8 @@ another room under it. The owner decided on 2026-12-23, answering Q322:
 after a change of the list, the folds or the order, the selection is on
 the room it was on, and moves to the nearest row when that room leaves
 the list. Which row is nearest is for the specification to say, in
-`kyubi_core::navigator` (D15). Built 2026-12-25 (`kept_row`, NV-9): the
-row now at the room's old place, or the last one.
+`kyubi_core::navigator` (D15). Not built yet: [TODO.md](../TODO.md),
+"The navigator's selection follows its room".
 
 ### D825. On Unix the directory check reads the owner too (accepted)
 

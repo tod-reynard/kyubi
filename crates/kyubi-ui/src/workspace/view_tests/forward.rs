@@ -480,7 +480,7 @@ fn a_text_goes_behind_a_stored_draft(cx: &mut TestAppContext) {
     };
     let draft = Draft {
         text: stored.clone(),
-        answers: None,
+        ..Draft::default()
     };
     let done = two.log(1, |a| a.drafts.take());
     let done = done.expect("the store is asked");

@@ -13,6 +13,7 @@ use kyubi_core::appearance::{ZoomStep, zoom_after};
 use kyubi_core::layout::{
     Axis, Layout, NodeId, NodeView, Region, SidebarAnswer, SidebarEdit, Visibility,
 };
+use kyubi_core::replied::ReplyBell;
 use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::RowThread;
 use kyubi_settings::edit::EditOp;
@@ -380,7 +381,11 @@ impl Workspace {
         );
         needs(
             self.room_acted_on().is_some(),
-            &["timeline::OpenMembers", "manage::Open"],
+            &[
+                "timeline::OpenMembers",
+                "timeline::OpenRequests",
+                "manage::Open",
+            ],
         );
         needs(
             matches!(self.nav.tab, Tab::Space(_)),
@@ -429,6 +434,7 @@ impl Workspace {
             &["room::DeclineInvitation", "room::DeclineWithReason"],
         );
         needs(offered.withdraw, &["room::WithdrawRequest"]);
+        needs(self.may_ask_again(), &["room::AskToJoin"]);
         needs(self.can_rejoin(), &["room::JoinAgain"]);
         needs(offered.leave, &["room::Leave"]);
         needs(matches!(self.nav.tab, Tab::Space(_)), &["room::LeaveSpace"]);
@@ -552,6 +558,15 @@ impl Workspace {
         needs(
             region == Region::Bottom || self.split_above(region, Axis::Vertical),
             &["tab_group::Taller", "tab_group::Shorter"],
+        );
+        let at = self.messages_at(panel);
+        needs(
+            at.is_some_and(|at| self.replies_at(at) && !self.reply_is_out(at)),
+            &["composer::CancelReply"],
+        );
+        needs(
+            at.is_some_and(|at| self.bell_at(at) != ReplyBell::Hidden && !self.reply_is_out(at)),
+            &["composer::ToggleReplyBell"],
         );
         idle
     }

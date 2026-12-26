@@ -29,6 +29,7 @@ use gpui_base::ElementExt as _;
 use kyubi_core::inbox::removal::rejoins;
 use kyubi_core::layout::{NodeView, Region, Visibility};
 use kyubi_core::moderation::Act;
+use kyubi_core::replied::ReplyBell;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::thread_rules;
 use kyubi_matrix::account::actor::Tab;
@@ -43,6 +44,7 @@ use super::inbox::Line;
 use super::members::MemberAct;
 use super::membership::actions as membership;
 use super::message_edit::actions as edits;
+use super::messages_at::MessagesAt;
 use super::navigator::tab_key;
 use super::pointed::pointed;
 use super::quiet::actions as quiet_actions;
@@ -104,11 +106,6 @@ pub mod actions {
         },
         /// The navigator's button for the order of its rooms.
         RoomOrder {
-            /// The navigator's panel number.
-            panel: u64,
-        },
-        /// The navigator's button that shows the open room.
-        OpenRoom {
             /// The navigator's panel number.
             panel: u64,
         },
@@ -624,7 +621,6 @@ impl Workspace {
             }
             // Their actions name them.
             Subject::RoomOrder { .. }
-            | Subject::OpenRoom { .. }
             | Subject::Account { .. }
             | Subject::Dock { .. }
             | Subject::Profile { .. }
@@ -706,18 +702,6 @@ impl Workspace {
                 self.order_items(&mut items);
                 "Room order"
             }
-            Subject::OpenRoom { .. } => {
-                items.named("show", "Show the open room", navigator::RevealFocused);
-                if self.browses_an_account() {
-                    let label = if self.nav_style().follow_open_room {
-                        "Stop always showing the open room"
-                    } else {
-                        "Always show the open room"
-                    };
-                    items.named("follow", label, navigator::ToggleFollow);
-                }
-                "Open room"
-            }
             Subject::Account { account } => {
                 self.account_items(&mut items, *account);
                 "Account"
@@ -771,6 +755,9 @@ impl Workspace {
                 if message.is_some() { "Message" } else { "Room" }
             }
             Subject::Composer { panel } => {
+                if let Some(at) = self.messages_in(*panel) {
+                    self.reply_items(&mut items, at);
+                }
                 let emoji = accounts::composer::PickEmoji;
                 items.on_chosen("emoji", "Insert an emoji", emoji);
                 let sticker = accounts::composer::PickSticker;
@@ -845,6 +832,23 @@ impl Workspace {
     ) -> Vec<&'static str> {
         let (_, items) = self.menu_items(subject, window, cx);
         items.into_iter().map(|item| item.id).collect()
+    }
+
+    /// What can be done with the reply that the composer of `at` holds.
+    fn reply_items(&self, items: &mut Items, at: MessagesAt) {
+        let bell = match self.bell_at(at) {
+            ReplyBell::Hidden => None,
+            ReplyBell::Notifies => Some("Reply without notifying them"),
+            ReplyBell::Silent => Some("Notify the person you reply to"),
+        };
+        if let Some(label) = bell {
+            items.on_chosen("bell", label, accounts::composer::ToggleReplyBell);
+        }
+        if self.replies_at(at) {
+            let cancel = accounts::composer::CancelReply;
+            items.on_chosen("cancel_reply", "Cancel the reply", cancel);
+            items.line();
+        }
     }
 
     /// The entries of a listed thread: what its list's keys do with the
@@ -1410,6 +1414,13 @@ impl Workspace {
             items.line();
             if self.membership_of(account, room) == Some(Membership::Joined) {
                 items.on_chosen("members", "Members", super::members::actions::OpenMembers);
+                if self.requests_waiting(account, room) > 0 {
+                    items.on_chosen(
+                        "requests",
+                        "Who asks to join",
+                        super::members::actions::OpenRequests,
+                    );
+                }
                 items.on_chosen("manage", "Manage room", super::manage::actions::Open);
             }
             self.report_room_item(items, account, cx);
@@ -1585,7 +1596,6 @@ impl Workspace {
             }
             Subject::Space { tab, .. } => (NAVIGATOR, format!(".tab.{tab}")),
             Subject::RoomOrder { panel } => (NAVIGATOR, format!(".{panel}.sort")),
-            Subject::OpenRoom { panel } => (NAVIGATOR, format!(".{panel}.reveal")),
             Subject::Account { account } => (NAVIGATOR, format!(".account.{account}")),
             Subject::Panel { panel } => {
                 of(*panel);

@@ -36,7 +36,6 @@ use kyubi_matrix::account::members::{Power, Role as MemberRole};
 use kyubi_matrix::account::moderation::{
     Answer, Batch, Failure, ModerationCommand, Pair, Rights, Stopper, act_name, stopper,
 };
-use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::{Membership, RoomKey, UserKey};
 
@@ -230,26 +229,12 @@ impl Stage {
 pub(super) struct Listed {
     pub(super) target: Target,
     pub(super) answer: Option<Answer>,
-    /// What the user agreed to about an account of their own, once they
-    /// went on with the question that said so (D821).
-    own: Option<OwnAsked>,
 }
 
 impl Listed {
     /// Whether agreeing sends this one.
     fn goes(&self) -> bool {
-        matches!(
-            self.answer,
-            Some(Answer::Ready | Answer::Asks(_) | Answer::AsksOwn(_))
-        )
-    }
-
-    /// What there is to ask of an account of the user's own.
-    const fn own_asked(&self) -> Option<OwnAsked> {
-        match self.answer {
-            Some(Answer::AsksOwn(asked)) => Some(asked),
-            _ => None,
-        }
+        matches!(self.answer, Some(Answer::Ready | Answer::Asks(_)))
     }
 
     /// Whether another try could do it. Somebody who is invited, if without
@@ -270,6 +255,9 @@ pub(super) struct Acting {
     sidebar: bool,
     pub(super) account: usize,
     pub(super) act: Act,
+    /// Whether it is about people who ask to join alone, so that it speaks
+    /// of their requests.
+    pub(super) asking: bool,
     /// Who was asked for, before the rooms of a space were taken in.
     asked_for: Vec<Target>,
     pub(super) listed: Vec<Listed>,
@@ -360,23 +348,6 @@ impl Acting {
         said
     }
 
-    /// What there is to ask of the user's own accounts among the listed
-    /// ones: how many they are, the first question, and the user IDs that
-    /// the list has.
-    pub(super) fn own_accounts(&self) -> Option<(usize, OwnAsked, Vec<&str>)> {
-        let own = || {
-            let asked = |l: &'_ Listed| l.own_asked();
-            self.listed.iter().filter_map(move |l| Some((l, asked(l)?)))
-        };
-        let (_first, asked) = own().next()?;
-        let mut seen = BTreeSet::new();
-        let ids = own()
-            .filter(|(l, _)| seen.insert(l.target.user.0))
-            .filter_map(|(l, _)| l.target.id.as_deref())
-            .collect();
-        Some((seen.len(), asked, ids))
-    }
-
     /// The power levels offered by name, highest first.
     pub(super) fn roles(&self) -> Vec<(&'static str, i64)> {
         ROLES
@@ -402,10 +373,13 @@ pub(super) fn counted(n: usize, one: &str, many: &str) -> String {
 }
 
 /// What the status bar says once `act` was done to everybody: `done` of
-/// them, of `people` people in `rooms` rooms.
-fn done_text(act: Act, people: usize, rooms: usize) -> String {
+/// them, of `people` people in `rooms` rooms. `asking` says that they had
+/// asked to join.
+fn done_text(act: Act, asking: bool, people: usize, rooms: usize) -> String {
     let who = counted(people, "person", "people");
     let done = match act {
+        Act::Invite if asking => format!("Let in {who}"),
+        Act::Remove if asking => format!("Turned down {who}"),
         Act::Invite => format!("Invited {who}"),
         Act::Remove => format!("Removed {who}"),
         Act::Ban => format!("Banned {who}"),
@@ -424,7 +398,6 @@ pub(super) fn answer_text(answer: Answer) -> String {
     use kyubi_core::moderation::Refusal;
     match answer {
         Answer::Ready | Answer::Asks(_) => String::new(),
-        Answer::AsksOwn(_) => "Another account of yours".to_owned(),
         Answer::Done => "Done".to_owned(),
         Answer::Refused(refusal) => match refusal {
             Refusal::NotInRoom => "You are not in this room".to_owned(),
@@ -628,6 +601,7 @@ impl Workspace {
             sidebar: self.active_sidebar(panel).is_some(),
             account: wanted.account,
             act: wanted.act,
+            asking: self.all_ask(wanted.account, &wanted.targets),
             space_rooms: self.rooms_under(wanted.account, &wanted.targets),
             with_rooms: false,
             listed: listed(&wanted.targets),
@@ -659,6 +633,14 @@ impl Workspace {
             self.show_acting(window, cx);
             self.run_acting(true, window, cx);
         }
+    }
+
+    /// Whether each of `targets` asks to join their room, as far as the
+    /// window knows.
+    fn all_ask(&self, account: usize, targets: &[Target]) -> bool {
+        targets
+            .iter()
+            .all(|t| self.asks_to_join(account, t.room, t.user))
     }
 
     /// The rooms of the space the targets are in, those nested deeper
@@ -750,15 +732,6 @@ impl Workspace {
             })
             .map(|(at, _)| at)
             .collect();
-        // Going on agrees to what the question said of an account of the
-        // user's own. What a run only asks starts anew.
-        for listed in &mut question.listed {
-            listed.own = if dry {
-                None
-            } else {
-                listed.own_asked().or(listed.own)
-            };
-        }
         let pairs = places
             .iter()
             .filter_map(|at| question.listed.get(*at))
@@ -769,7 +742,6 @@ impl Workspace {
                     Some(Answer::Asks(asked)) if !dry => Some(asked),
                     _ => None,
                 },
-                own: l.own,
             })
             .collect();
         let reason = typed(&question.reason, cx);
@@ -926,7 +898,19 @@ impl Workspace {
         let asks = question
             .listed
             .iter()
-            .any(|l| matches!(l.answer, Some(Answer::Asks(_) | Answer::AsksOwn(_))));
+            .any(|l| matches!(l.answer, Some(Answer::Asks(_))));
+        // The question speaks of what each person is now, as the core judged
+        // it, and not of what the list said: somebody who has joined
+        // meanwhile would be removed, not turned down.
+        let knocks = |l: &Listed| match l.answer {
+            Some(Answer::Asks(q)) => Some(q.membership == Some(Membership::Knocked)),
+            _ => None,
+        };
+        if question.listed.iter().any(|l| knocks(l) == Some(false)) {
+            question.asking = false;
+        } else if question.listed.iter().all(|l| knocks(l) == Some(true)) {
+            question.asking = true;
+        }
         question.stage = if dry || asks {
             Stage::Asked
         } else {
@@ -938,7 +922,7 @@ impl Workspace {
             if all.all(|l| done(&l)) {
                 let (people, rooms) =
                     totals(question.listed.iter().filter(done).map(|l| &l.target));
-                self.notice = Some(done_text(question.act, people, rooms).into());
+                self.notice = Some(done_text(question.act, question.asking, people, rooms).into());
                 self.close_acting(window, cx);
                 return;
             }
@@ -971,7 +955,7 @@ impl Workspace {
             .collect();
         let missed = targets.len() - done.len();
         let (people, rooms) = totals(done.into_iter());
-        let text = done_text(act, people, rooms);
+        let text = done_text(act, false, people, rooms);
         if missed == 0 {
             self.notice = Some(text.into());
         } else {
@@ -1268,7 +1252,6 @@ fn listed(targets: &[Target]) -> Vec<Listed> {
         .map(|target| Listed {
             target: target.clone(),
             answer: None,
-            own: None,
         })
         .collect()
 }
@@ -1299,8 +1282,13 @@ mod tests {
     fn a_list_is_counted_by_people_and_by_rooms() {
         let list = [target(1, 1), target(2, 1), target(1, 2)];
         assert_eq!(totals(list.iter()), (2, 2));
-        assert_eq!(done_text(Act::Ban, 2, 2), "Banned 2 people in 2 rooms");
-        assert_eq!(done_text(Act::Remove, 1, 1), "Removed 1 person");
+        assert_eq!(
+            done_text(Act::Ban, true, 2, 2),
+            "Banned 2 people in 2 rooms"
+        );
+        assert_eq!(done_text(Act::Remove, false, 1, 1), "Removed 1 person");
+        assert_eq!(done_text(Act::Remove, true, 1, 1), "Turned down 1 person");
+        assert_eq!(done_text(Act::Invite, true, 2, 1), "Let in 2 people");
     }
 
     /// A role is called by its name only where the level is that role's own;

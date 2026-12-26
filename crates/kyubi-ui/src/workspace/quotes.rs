@@ -233,6 +233,15 @@ impl Whose {
         self.id.as_deref()
     }
 
+    /// The person, as [`Self::text`] has them, where the words before are
+    /// about them and not about their message.
+    pub(super) fn person(&self, reader: Reader) -> &str {
+        match (&self.name, &self.id) {
+            (None, None) => "the person you reply to",
+            _ => self.text(reader),
+        }
+    }
+
     /// The person. Only the drawn text names a user ID (D92).
     pub(super) fn text(&self, reader: Reader) -> &str {
         match (&self.name, &self.id, reader) {
@@ -420,8 +429,8 @@ impl Workspace {
                 quote.map_or_else(Whose::default, |of| known(&of.sender_name, of.named_by_id)),
             );
         }
-        let (row, ..) = self.timeline_ui.get(&at.panel.raw())?.reply_to?;
-        let row = self.row_of(at, row);
+        let reply = self.timeline_ui.get(&at.panel.raw())?.reply_to?;
+        let row = self.row_of(at, reply.row);
         Some(row.map_or_else(Whose::default, |row| {
             known(&row.sender_name, row.named_by_id())
         }))
@@ -432,7 +441,8 @@ impl Workspace {
     pub(super) fn render_waiting_reply(&self, p: u64) -> Option<AnyElement> {
         let panel = self.layout.panels().into_iter().find(|id| id.raw() == p)?;
         let at = self.messages_at(panel)?;
-        if !self.drafts.reply_waits(at) {
+        // An edit holds the draft aside, with what it answers.
+        if !self.drafts.reply_waits(at) || !self.replies_at(at) {
             return None;
         }
         let t = &self.tokens;

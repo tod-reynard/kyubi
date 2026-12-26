@@ -324,6 +324,8 @@ impl Account {
             | AccountEvent::Focused(_)
             | AccountEvent::Members(_)
             | AccountEvent::Moderation(_)
+            | AccountEvent::Requests(_)
+            | AccountEvent::Answered(_)
             | AccountEvent::Search(_)
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Person(_)
@@ -2353,7 +2355,6 @@ async fn msc4268_invite_shares_history_with_the_invitee() {
             room,
             user: Invitee(b.user_id.clone()),
             reason: Reason::given("for the plans"),
-            own: None,
             done,
         })
         .await;
@@ -2429,7 +2430,6 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
             room,
             user: Invitee(b.user_id.clone()),
             reason: None,
-            own: None,
             done,
         })
         .await;
@@ -2511,7 +2511,6 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
             room,
             user: Invitee(c.user_id.clone()),
             reason: None,
-            own: None,
             done,
         })
         .await;
@@ -2571,7 +2570,6 @@ async fn invite_into_an_unknown_room_keeps_nothing() {
             room: RoomKey(u64::MAX),
             user: Invitee(b.user_id.clone()),
             reason: None,
-            own: None,
             done,
         })
         .await;
@@ -2855,6 +2853,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
                 room: at_b,
             },
             body: "unconfirmed".to_owned().into(),
+            notify: true,
             confirmed: false,
             done,
         })
@@ -2967,6 +2966,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
                 room: at_b,
             },
             body: "no account confirmed".into(),
+            notify: true,
             confirmed: true,
             done,
         })
@@ -2986,6 +2986,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
                 room: at_b,
             },
             body: reply.clone().into(),
+            notify: true,
             confirmed: true,
             done,
         })
@@ -3181,7 +3182,6 @@ async fn key_pool_asks_again_when_another_account_receives_the_key() {
             room: at_s,
             user: Invitee(a.user_id.clone()),
             reason: None,
-            own: None,
             done,
         })
         .await;

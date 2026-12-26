@@ -328,8 +328,6 @@ async fn a_reply_leads_to_its_message() {
         .expect("an account");
     let read_only =
         super::super::read_only::ReadOnly::new(client.clone(), keys.clone(), acct, None);
-    let reaches = super::super::reach::Reaches::new(acct, None, keys.clone());
-    let guards = (&read_only, &reaches);
     let mut answers = Vec::new();
     for (id, shown) in [
         ("$1:hs.test", Shown::Room),
@@ -346,7 +344,7 @@ async fn a_reply_leads_to_its_message() {
             done,
         };
         let links = &mut links;
-        super::super::links::command(&client, &keys, None, links, guards, open, asked).await;
+        super::super::links::command(&client, &keys, None, links, &read_only, open, asked).await;
         answers.push(answer.await.expect("answered"));
     }
     let to = row(&timeline, &keys, room, "$2:hs.test").await;

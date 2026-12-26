@@ -26,7 +26,7 @@ use kyubi_matrix::account::broadcast::{
 };
 use kyubi_matrix::account::downloads::ReceivedFile;
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
-use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowKey, UserKey};
+use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::account::spaces::SpaceRef;
 use kyubi_matrix::storage::AcctId;
@@ -36,6 +36,7 @@ use super::super::Workspace;
 use super::super::broadcast::{BroadcastRunSnap, BroadcastSnap, actions};
 use super::super::broadcast_view::calls;
 use super::super::draft_text;
+use super::super::drafts::ReplyTo;
 use super::super::layouts::ROOMS_DROPPED;
 use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
 use super::attaching::picture;
@@ -1249,7 +1250,7 @@ fn a_file_for_several_rooms_is_no_reply(cx: &mut TestAppContext) {
     for replies in [false, true] {
         home.workspace.update(home.cx, |ws, _| {
             let target = Target { acct, room };
-            let reply = replies.then_some((RowKey(5), false, target));
+            let reply = replies.then_some(ReplyTo::of(5, target));
             ws.timeline_ui.entry(panel.raw()).or_default().reply_to = reply;
         });
         home.attach("");

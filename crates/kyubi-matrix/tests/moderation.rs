@@ -12,8 +12,6 @@ use std::sync::{Arc, Mutex};
 
 use kyubi_core::moderation::{Act, ActQuestion, EditRefusal, LevelRefusal, Refusal};
 use kyubi_matrix::account::moderation::{Answer, Batch, Failure, Pair, run_batch, stopper};
-use kyubi_matrix::account::own_users::OwnUsers;
-use kyubi_matrix::account::reach::{OwnAsked, ReachStep, Reaches};
 use kyubi_matrix::account::read_only::{HeldBack, ReadOnly};
 use kyubi_matrix::account::room_admin::{
     EditAnswer, LevelChange, LevelName, Question, RoomChange, RoomEdit, ServersEdit, run_edits,
@@ -181,10 +179,7 @@ impl Held {
 }
 
 struct Fixture {
-    server: MatrixMockServer,
-    /// The accounts kyubi holds.
-    own_users: OwnUsers,
-    reaches: Reaches,
+    _server: MatrixMockServer,
     client: Client,
     keys: Keys,
     /// What says whether the room is read-only for the account (D350).
@@ -236,13 +231,9 @@ async fn fixture_with(more: impl FnOnce(&Held)) -> Fixture {
     }
     server.sync_room(&client, builder).await;
     let keys = Keys::default();
-    let acct = AcctId::new_random();
-    let own_users = OwnUsers::new();
     Fixture {
-        server,
-        gate: ReadOnly::new(client.clone(), keys.clone(), acct, None),
-        reaches: Reaches::new(acct, Some(own_users.profile("default")), keys.clone()),
-        own_users,
+        _server: server,
+        gate: ReadOnly::new(client.clone(), keys.clone(), AcctId::new_random(), None),
         client,
         keys,
         held,
@@ -271,7 +262,6 @@ impl Fixture {
                     room: self.room(),
                     user: self.user(user),
                     agreed: *agreed,
-                    own: None,
                 })
                 .collect(),
             reason: Reason::given(" spam "),
@@ -287,7 +277,7 @@ impl Fixture {
         run_batch(
             &self.client,
             &self.keys,
-            (&self.gate, &self.reaches),
+            &self.gate,
             batch,
             dry,
             stop,
@@ -473,50 +463,6 @@ async fn somebody_let_in_meanwhile_is_not_turned_down() {
     assert_eq!(f.held.sent(), []);
 }
 
-/// An invitation to another account of the user, in whichever profile, is
-/// asked about first, also with `--yes` and in a dry run, and reaches no
-/// homeserver before (D821). The others of the batch go on, and the answer
-/// serves the pair it was given for.
-#[tokio::test]
-async fn an_account_of_the_users_own_is_asked_about_first() {
-    let f = fixture().await;
-    let user = UserId::parse(NEW).expect("user ID");
-    f.own_users.record(AcctId::new_random(), "another", &user);
-    let mut batch = f.batch(Act::Invite, &[(NEW, None)]);
-    batch.yes = true;
-    let requests = async || {
-        let all = f.server.server().received_requests().await;
-        all.unwrap_or_default().len()
-    };
-    let before = requests().await;
-    let mut asked = None;
-    for dry in [true, false] {
-        let answers = f.run(&batch, dry).await;
-        let [Answer::AsksOwn(own)] = answers[..] else {
-            unreachable!("asked about first: {answers:?}");
-        };
-        assert_eq!((own.user(), own.unread()), (f.user(NEW), false));
-        asked = Some(own);
-    }
-    assert_eq!(requests().await, before, "nobody is asked about them");
-
-    // The yes to a direct chat is none to an invitation, nor is another
-    // account's.
-    let acct = AcctId::new_random();
-    for other in [
-        OwnAsked::new(acct, f.user(NEW), ReachStep::Invite, false),
-        OwnAsked::new(acct, f.user(NEW), ReachStep::DirectChat, false),
-    ] {
-        batch.pairs[0].own = Some(other);
-        let answers = f.run(&batch, false).await;
-        assert!(matches!(answers[..], [Answer::AsksOwn(_)]), "{answers:?}");
-    }
-    assert_eq!(f.held.sent(), []);
-    batch.pairs[0].own = asked;
-    assert_eq!(f.run(&batch, false).await, [Answer::Done]);
-    assert_eq!(f.held.sent().len(), 1);
-}
-
 /// One person is invited, or has a ban lifted, without a question. An
 /// invitation waits for a pause as every act does.
 #[tokio::test]
@@ -633,8 +579,7 @@ async fn a_stop_sends_nothing_more() {
     let (answers, mut heard) = mpsc::unbounded_channel();
     let (stopper, stop) = stopper();
     stopper.stop();
-    let guards = (&f.gate, &f.reaches);
-    run_batch(&f.client, &f.keys, guards, &batch, false, stop, &answers).await;
+    run_batch(&f.client, &f.keys, &f.gate, &batch, false, stop, &answers).await;
     for at in 0..2 {
         assert_eq!(
             heard.recv().await,

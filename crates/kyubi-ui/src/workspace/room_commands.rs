@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `/join`, `/leave`, `/topic`, `/roomname` and `/msg`
+//! `/join`, `/knock`, `/leave`, `/topic`, `/roomname` and `/msg`
 //! ([D461](../../../../docs/architecture.md#decision-records)).
 //!
 //! A command names rooms and one account, the panel's, acts on them, one
@@ -36,7 +36,8 @@ use kyubi_core::ids::MatrixUri;
 use kyubi_core::moderation::EditRefusal;
 use kyubi_feature_api::command_line::{Named, Parsed};
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::links::{LinkCommand, LinkOutcome, LinkTarget, link_reply};
+use kyubi_matrix::account::knocking::Place;
+use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkOutcome, LinkTarget, link_reply};
 use kyubi_matrix::account::membership::{
     ChangeMembership, MembershipAsk, MembershipChange, MembershipOutcome, membership_reply,
 };
@@ -50,6 +51,7 @@ use super::command_line::sentence;
 use super::command_table::{CLEAR, DRY_RUN, REASON, RoomCommand, VIA, YES};
 use super::create_join::{Arriving, address_link};
 use super::focused_row::MessagePanel;
+use super::knocking::{From, Wish};
 use super::link_opener::{LINK_WAITS, LinkAsk};
 use super::membership_view::warnings;
 use super::navigator_view::id_text;
@@ -422,6 +424,7 @@ impl Workspace {
         };
         match command {
             RoomCommand::Join => self.join_rooms(typed, account, &given, window, cx),
+            RoomCommand::Knock => self.knock_command(typed, account, &given, window, cx),
             RoomCommand::Leave => self.leave_rooms(panel, (account, room), &given, window, cx),
             RoomCommand::Message => {
                 self.msg_command(typed, account, given, window, cx);
@@ -645,6 +648,54 @@ impl Workspace {
         !dry
     }
 
+    /// `/knock`: asks to join one room. The question comes once the
+    /// homeserver has said what the room is.
+    fn knock_command(
+        &mut self,
+        typed: TypedIn,
+        account: usize,
+        given: &Parsed,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let place = match given.named.first() {
+            Some(Named::Mention(MentionTo::Room(room))) => Place::Room(*room),
+            Some(Named::Id(address)) => {
+                let href = room_href(address, &given.texts(VIA));
+                if MatrixUri::parse_link(&href).is_none() {
+                    self.refuse(
+                        "Refused: /knock: --via takes a server's name, such as example.org",
+                        cx,
+                    );
+                    return false;
+                }
+                Place::Link(href)
+            }
+            _ => {
+                self.refuse(
+                    "Refused: /knock: write the room's address, such as #room:example.org",
+                    cx,
+                );
+                return false;
+            }
+        };
+        let reason = given.text(REASON).unwrap_or(given.rest.text.as_str());
+        let wish = Wish {
+            panel: self.layout.focused_panel().raw(),
+            account,
+            place,
+            join_refused: false,
+            reason: reason.trim().to_owned(),
+            from: From::Command {
+                typed: Box::new(typed),
+                yes: given.has(YES),
+            },
+        };
+        self.ask_to_knock(wish, window, cx);
+        // The draft goes once the question is there.
+        false
+    }
+
     /// Joins the room a link names, and opens it.
     fn join_one(
         &mut self,
@@ -655,7 +706,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(answer) = self.follow_link(account, href, true, reason) else {
+        let why = reason
+            .as_ref()
+            .map_or_else(String::new, |r| r.text().to_owned());
+        let Some(answer) = self.follow_link(account, href.clone(), true, reason) else {
             return self.refuse("Refused: the account is not connected", cx);
         };
         self.status = Some("Joining…".into());
@@ -680,6 +734,21 @@ impl Workspace {
                         }
                     }
                     Some(Ok(_)) => {}
+                    // It may be a room that takes requests to join.
+                    Some(Err(LinkError::JoinForbidden)) => {
+                        let wish = Wish {
+                            panel,
+                            account,
+                            place: Place::Link(href),
+                            join_refused: true,
+                            reason: why,
+                            from: From::Command {
+                                typed: Box::new(typed),
+                                yes: false,
+                            },
+                        };
+                        this.ask_to_knock(wish, window, cx);
+                    }
                     Some(Err(error)) => {
                         this.status = Some(StatusLine::failed(format!("/join: {error}")));
                     }
@@ -705,8 +774,6 @@ impl Workspace {
             href,
             confirmed,
             reason,
-            // No command confirms a chat: `/msg` asks as a link does.
-            own: None,
             done,
         });
         let model = self.accounts.get(account).filter(|m| !m.removed)?;
@@ -1085,20 +1152,8 @@ impl Workspace {
                         this.open_room(account, room, OpenKind::Target, window, cx);
                         this.carry(account, room, message, cx);
                     }
-                    Some(Ok(asks @ (LinkTarget::AskChat { .. } | LinkTarget::AskJoin))) => {
-                        let own = match asks {
-                            LinkTarget::AskChat { own } => own,
-                            LinkTarget::AskJoin | LinkTarget::Room { .. } => None,
-                        };
-                        let href_asked = href.clone();
-                        this.ask_link(
-                            panel,
-                            LinkAsk::Chat {
-                                href: href_asked,
-                                own,
-                            },
-                            cx,
-                        );
+                    Some(Ok(LinkTarget::AskChat | LinkTarget::AskJoin)) => {
+                        this.ask_link(panel, LinkAsk::Chat { href: href.clone() }, cx);
                         this.room_commands.chat = Some(Chat {
                             panel,
                             account,

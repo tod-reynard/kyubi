@@ -44,6 +44,10 @@ pub struct WorkspaceSnap {
     pub viewer: Option<ViewerSnap>,
     /// The question before people are acted on, while it is open (D470).
     pub acting: Option<crate::workspace::ActingSnap>,
+    /// The question before a request to join, while it is open (D740).
+    pub knock: Option<crate::workspace::KnockSnap>,
+    /// The requests to join that the accounts may answer (D742).
+    pub requests: Vec<crate::workspace::RequestsSnap>,
 }
 
 /// The open media viewer.
@@ -271,6 +275,9 @@ pub enum ModelSnap {
         selection_shown: bool,
         /// The key of the row the next message replies to.
         reply_to: Option<u64>,
+        /// What the bell on the reply says, while one is shown (D695):
+        /// `notifies` or `silent`.
+        reply_bell: Option<&'static str>,
         /// The key of the row the composer edits.
         editing: Option<u64>,
         /// The question before a deletion, while it waits.

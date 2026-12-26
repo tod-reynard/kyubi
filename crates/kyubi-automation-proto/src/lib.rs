@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 78;
+pub const PROTOCOL_VERSION: u32 = 79;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -313,10 +313,44 @@ pub struct Snapshot {
     /// while it is open (D470, protocol 46).
     #[serde(default)]
     pub acting: Option<ActingSnapshot>,
+    /// The question before a request to join is sent, while it is open
+    /// (D740, protocol 71).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub knock: Option<KnockSnapshot>,
+    /// The rooms somebody asks to join whom an account may answer (D742,
+    /// protocol 71).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<RequestsSnapshot>,
     /// The message being sent to several rooms (D132) or being prepared,
     /// and how many rooms the last one did not reach.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broadcast: Option<BroadcastSnapshot>,
+}
+
+/// The question before a request to join is sent (D740).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct KnockSnapshot {
+    /// The panel it stands in.
+    pub panel: u64,
+    /// Whether it names the room.
+    pub named: bool,
+    /// Whether the request is out.
+    pub sending: bool,
+    /// The reason's length.
+    pub reason_chars: usize,
+}
+
+/// Who asks to join one room (D742): nobody by name.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RequestsSnapshot {
+    /// `acct:<n>`: the account that may answer.
+    pub account: String,
+    /// `room:<k>`.
+    pub room: String,
+    /// `user:<k>` of each who is listed, the newest first.
+    pub people: Vec<String>,
+    /// How many ask, those who are not listed included.
+    pub total: usize,
 }
 
 /// The question before people are acted on (D470): nobody by name.
@@ -725,6 +759,10 @@ pub enum PanelModel {
         selection_shown: bool,
         /// `msg:<k>`: the row the next message replies to.
         reply_to: Option<String>,
+        /// What the bell on the reply says, while one is shown: `notifies`
+        /// or `silent` (protocol 79).
+        #[serde(default)]
+        reply_bell: Option<String>,
         /// `msg:<k>`: the row the composer edits (protocol 48).
         #[serde(default)]
         editing: Option<String>,
@@ -969,7 +1007,7 @@ pub enum PanelModel {
         /// of the room (D438, protocol 75).
         #[serde(default)]
         put_out: Option<PutOutSnapshot>,
-        /// The attachment review dialog, while it is open (protocol 78).
+        /// The attachment review dialog, while it is open (protocol 77).
         #[serde(default)]
         attachment: Option<Box<AttachmentReviewSnapshot>>,
     },
@@ -1730,6 +1768,10 @@ pub struct InvitationSnapshot {
     pub inviter: bool,
     /// How many characters of their reason are shown.
     pub reason_chars: usize,
+    /// What became of the account's own request to join: `let_in`, `joined`,
+    /// `turned_down`, `banned`, `withdrawn` or `ended` (D741, protocol 71).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered: Option<String>,
     /// Whether the account has verified them: `yes`, `no`, `changed` or
     /// `unknown`; none until the invitation was read.
     pub verified: Option<String>,
@@ -2428,7 +2470,7 @@ pub struct AttachmentReviewSnapshot {
     /// How many characters the caption holds.
     pub caption_chars: usize,
     /// Whether it goes as the answer to the message the composer replies to
-    /// (protocol 78).
+    /// (protocol 77).
     #[serde(default)]
     pub replies: bool,
 }

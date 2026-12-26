@@ -473,9 +473,9 @@ pub enum DraftStep {
     Refuse,
 }
 
-/// What the bell in the composer's reply bar says, and with it whether the
-/// reply mentions the person it answers (D695): it does for `Notifies` and for
-/// nothing else.
+/// What the bell of a reply says, and with it whether the reply by itself
+/// mentions the person it answers (D695): it does for `Notifies` and for
+/// nothing else. A mention typed in the text stays, whatever the bell says.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ReplyBell {
     /// No bell is shown, and the reply mentions nobody by itself.

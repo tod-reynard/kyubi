@@ -2036,7 +2036,9 @@ it there and puts it away again.
   when. Looking at it marks the line read, and so does "Mark read";
   neither sends anything. "Join again" (`room::JoinAgain`, `space i j`)
   is on the bar, in the row's right-click menu and in the palette. After
-  a ban it is offered only once the ban was lifted. A panel that already
+  a ban it is offered only once the ban was lifted. A room that takes
+  requests to join and does not let the account in opens the question
+  for one ([Asking to join](#asking-to-join)). A panel that already
   shows the room gets the bar at once, and keeps the messages it has.
 - **When a row leaves**, because its room was read here or elsewhere,
   the selection goes to the row that takes its place, so `shift-r` again
@@ -2594,19 +2596,7 @@ rooms are a tree.
   focused panel's, or from the navigator the one last looked at. It
   browses that account, keeps the browsed space if the room is in it and
   takes the first that holds it otherwise, unfolds what is above it and
-  selects it. Focus does not move. Of several rows of the room it
-  selects the one nearest to the selection.
-- **Always show the open room** (`navigator.follow_open_room`, off by
-  default; D453, built 2026-12-25) does the same by itself, once, when
-  the focus goes to a panel of another room. It keeps the tree it shows
-  where that has the room, waits while there is text in the filter or
-  the form that creates or joins is open, and scrolls after the room
-  when new messages move its row. A right click on the button that shows
-  the open room turns it on and off, and the button looks pressed while
-  it is on.
-- **The selection stays on its room** when the list changes, and goes to
-  the row that takes its place when the room leaves the list (D824,
-  built 2026-12-25).
+  selects it. Focus does not move.
 - **On screen** lists the panels that are shown below the tree, one for
   each tab group, from left to right and from top to bottom, once there
   are two.
@@ -2641,17 +2631,15 @@ and `space n r` reveals the room in view in it, from any panel
 direct messages (`navigator::ShowDirect`), `space n s` lists the rooms
 in the next order (`navigator::NextSort`), `space n u` takes the shown
 space's own order away (`navigator::UseUsualOrder`), `space n v` changes
-the rows (`navigator::ToggleRows`), `space n a` has the navigator always
-show the open room or stops that (`navigator::ToggleFollow`), and
-`space n c` creates or joins (`navigator::OpenCreateJoin`).
-`navigator::SetSort {sort}` and `navigator::SetRows {rows}` name an
-order and the rows for a keymap. `navigator::Select {entry, under}`
-selects a row by its room's key, and by the subspace it stands under
-where it has several rows. Every selection move, on the rail, the space
-tabs and the room tree, is the core's
-`kyubi_core::navigator::move_selection` (NV-1 to NV-5, 2026-12-01): it
-stops at the ends without wrapping. The rail shows each account's
-avatar, the browsed one underlined and with no ring (D127;
+the rows (`navigator::ToggleRows`) and `space n c` creates or joins
+(`navigator::OpenCreateJoin`). `navigator::SetSort {sort}` and
+`navigator::SetRows {rows}` name an order and the rows for a keymap.
+`navigator::Select {entry, under}` selects a row by its room's key, and
+by the subspace it stands under where it has several rows. Every
+selection move, on the rail, the space tabs and the room tree, is the
+core's `kyubi_core::navigator::move_selection` (NV-1 to NV-5,
+2026-12-01): it stops at the ends without wrapping. The rail shows each
+account's avatar, the browsed one underlined and with no ring (D127;
 [Account identity markers](#account-identity-markers)); the tree's
 heading names the browsed account, so its entries carry no marker.
 
@@ -2764,6 +2752,58 @@ other people wrote, it says only that there is one and how long it is.
 Of what the device knows it gives the verification, the encryption, how
 many rooms and spaces are shared, and for each one listed its number, as
 the profile's snapshot gives it, and the accounts in it.
+
+#### Asking to join
+
+**Built on 2026-12-23**
+([D740 to D742](architecture.md#decision-records); the core's rules are
+[verification.md §144](verification.md#144-asking-to-join)).
+
+Where a room's join rule is `knock`, "Ask to join" stands in place of
+"Join": in a space's [browser](#spacebrowser), on a link or an address,
+for `/knock`, and after "Join again" was refused. A room with the rule
+`knock_restricted` is joined first, and asked when the homeserver
+refuses that. While a request waits the browser's row has no button, and
+opening it shows the request.
+
+**The question** opens in the panel the user is in. It names the account
+that asks, says that the room's members will see its name, its picture
+and the reason, and has a field for that reason, which may stay empty.
+While it is open the panel's key context is `KnockQuestion`, and in the
+field `KnockReason`. A request that failed leaves the question open with
+its reason. An answer of the homeserver that comes after the user has
+typed or opened something else opens nothing and says so in the status
+line.
+
+**The page of a request** is the invitation's page above, with "Withdraw
+request". Once it ends the page says how: turned down, with the reason
+that came with it, or banned. "Ask again…" opens the question anew,
+except after a ban. The panel keeps the room's name, which the room list
+has lost by then. A room that lets the account in shows its invitation,
+headed "You asked to join, and were let in".
+
+**Those who can answer** see a button with the number who ask in the
+room's header and in the Manage view, and "Who asks to join" in the
+room's menu. Each opens the members view at *Asking to join*, where a
+row has the reason under the name, on one line, and the whole of it in
+its tooltip, and the buttons "Let in" and "Turn down" where the account
+may do that. While people are marked the acts are for them all, by key
+or from the menu. The other acts there are those on any member. The
+inbox's tab of requests is planned
+([TODO.md](../TODO.md)).
+
+| Keys | Where | Action | Not in text |
+|---|---|---|---|
+| `y`, `secondary-enter` | the question | send the request (`knock::Confirm`); in the field `secondary-enter` alone | yes |
+| `n`, `escape` | the question | send nothing (`knock::Cancel`) | yes |
+| `r`, `tab` | the question | go to the reason (`knock::FocusReason`) | yes |
+| `enter`, `escape`, `tab` | the reason's field | back to the buttons (`knock::LeaveReason`) | |
+| `a`, `secondary-enter` | the page of a request that was turned down | ask again (`room::AskToJoin`) | yes |
+| `space o shift-m` | a timeline, the navigator, the Manage view | who asks to join (`timeline::OpenRequests`) | yes |
+
+`enter` alone never sends a request. A snapshot gives the question as
+`knock` and the lists as `requests`; of a reason it says only how long
+it is, and of a room's name only whether there is one.
 
 #### SpaceBrowser
 
@@ -3248,8 +3288,18 @@ a `Status` under its row (`kyubi.panel.timeline.<p>.row.<k>.badge`,
 since D138 a key icon before the row's time), and the reply target a
 `Status` above the composer (`kyubi.panel.timeline.<p>.reply`); `escape`
 in the composer cancels a pending reply before it leaves.
-*Built (2026-12-05):* a message, reply or reaction the account's actor
-answers with "confirm first" (`composer.confirm_send`,
+*Built (2026-12-26):* at the end of that line stand a bell
+(`.reply.bell`, a toggle button), which says whether the reply notifies
+the person it answers, and a cross that ends the reply and leaves the
+text (`.reply.cancel`, `composer::CancelReply`). A click or `alt-p`
+turns the bell (`composer::ToggleReplyBell`), as do the composer's menu
+and the palette; struck through and faint it is off. It belongs to that
+reply and starts as `composer.notify_on_reply` says for the room. There
+is none on an answer to one's own message, in a thread, or while the
+message is still looked for ([D695](architecture.md#decision-records)).
+The snapshot's `reply_bell` is `notifies`, `silent` or nothing (protocol
+78). *Built (2026-12-05):* a message, reply or reaction the account's
+actor answers with "confirm first" (`composer.confirm_send`,
 [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account))
 waits in the panel, which adds `send_confirming` to its context and
 takes focus from the composer; the `AlertDialog`
@@ -3394,10 +3444,13 @@ and `shift-enter` makes a new line, as in the composer. `tab` and
 begins with it. Only what has the keys has an outline. In all of them
 `ctrl-enter` sends too, `escape` drops the item (`Cancel`), `alt-n`
 keeps or drops the original name (`ToggleKeepName`), `alt-q` asks for
-original quality and runs the step again (`ToggleOriginalQuality`), and
+original quality and runs the step again (`ToggleOriginalQuality`),
 `alt-c` confirms every kind of thing found (`ConfirmFindings`), once it
-is shown. `secondary-shift-enter` (`SendToRooms`), or the button
-*Send to several rooms…* (`.several`), sends the item and its caption to
+is shown, and `alt-p` turns the bell of the reply the file goes as
+(`ToggleReplyBell`, `.bell`), where it has one
+([D695](architecture.md#decision-records)). `secondary-shift-enter`
+(`SendToRooms`), or the button *Send to several rooms…* (`.several`),
+sends the item and its caption to
 [several rooms](#sending-to-several-rooms), where the broadcast module
 is on. A picture or a file pasted into the composer, and a file dropped
 anywhere on the timeline or the thread, open the same dialog, one file
@@ -3411,7 +3464,7 @@ the dialog's stage, what the step did, the kinds found, the flags, the
 caption's length, the name while it is the neutral one (protocol 13),
 the dimensions and whether a picture is shown and whether it is an
 animation (protocol 44), and whether the file answers a message
-(protocol 78, with the dialog of a thread).
+(protocol 77, with the dialog of a thread).
 
 #### Composer
 
@@ -3443,6 +3496,7 @@ answered by a test on 2026-12-14;
 | `secondary-b` / `secondary-i` / `` secondary-` `` | `Composer > Input` | bold / italic / inline code (Markdown markers around the selection) |
 | `secondary-shift-enter` | `Composer` | send the draft to several rooms (`broadcast::Open`; broadcast module): opens the [picker](#sending-to-several-rooms) |
 | `secondary-u` | `Composer` | attach a file through the platform's file dialog (`composer::Attach`), then review it before it is sent |
+| `alt-p` (`ctrl-alt-p` on macOS) | `Composer` | have the reply notify the person it answers, or not (`composer::ToggleReplyBell`, [D695](architecture.md#decision-records)) |
 | `secondary-shift-a` | `Composer` | send as (`composer::SwitchAccount`): replace this panel, in place, with the same room seen through the next local account that has joined it, or focus that account's panel if one is open ([accounts-and-crypto.md](accounts-and-crypto.md#choosing-send-as)); the layout edit is `replace_context` |
 | `ctrl-w` | `Input` | delete the word before the caret (`input::DeleteToPreviousWordStart`), as in vim's insert mode; in every text input, not only the composer |
 
@@ -4599,6 +4653,7 @@ mouse must reach by itself, is in
 | The title bar's back and forward buttons, or the mouse's own (D205, D494) | `alt-left` and `alt-right`, on macOS `cmd-[` and `cmd-]`; `ctrl-o` and `ctrl-i` too with Vim keys |
 | Click a subspace (folds or unfolds it) | `z`, or `h` and `l`, in the navigator |
 | Click a timeline's members button | `m` |
+| Click the number who ask to join, in a room's header | `space o shift-m` |
 | Click a timeline's search or info button | `/` or `secondary-f`; `space o i`, or the palette |
 | Click a message a search found | `enter`, `o` or `l` on it |
 | Scroll the timeline | `j`/`k`, `ctrl-down`/`ctrl-up`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
@@ -4639,6 +4694,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, emoji in this message, quote, forward, edit; copy text (or the selected text), select text, copy link, view source; show sender's profile, or show it to the right; "Did this notify?"; send again or give up what was not sent; pin or unpin, report message, report sender; delete |
 | A message in a thread panel | open image and save file, where it holds one; forward, edit, copy text, send again or give up what was not sent, delete |
 | A room | open, open in a new tab, to the right, below; search messages, room info; notifications, mute or take the mute off, "Does this room notify?"; settings, reset settings; report room; leave |
+| A room where people ask to join, if the account may answer | who asks to join, besides |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
 | A subspace | fold or unfold; notifications; settings, reset settings; leave |
 | A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; notifications; space settings, reset space settings; leave space |

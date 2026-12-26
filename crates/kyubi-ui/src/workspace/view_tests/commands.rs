@@ -262,7 +262,6 @@ impl Asked {
                 href,
                 confirmed,
                 reason,
-                own: None,
                 done,
             }) => {
                 asked.why.extend(reason.map(|why| why.text().to_owned()));
@@ -842,7 +841,7 @@ fn a_message_is_carried_to_the_chat(cx: &mut TestAppContext) {
             event: None,
         })
     };
-    w.asked().opens = VecDeque::from([Ok(LinkTarget::AskChat { own: None }), chat()]);
+    w.asked().opens = VecDeque::from([Ok(LinkTarget::AskChat), chat()]);
     w.typed("/msg @carol:example.org are you there?");
     w.keys("enter");
     assert_eq!(w.asked().links.len(), 1);
@@ -1167,7 +1166,7 @@ fn a_late_question_leaves_the_keys(cx: &mut TestAppContext) {
     w.clear();
 
     // A chat, whose question `enter` agrees to, and a room that opens.
-    w.asked().opens = VecDeque::from([Ok(LinkTarget::AskChat { own: None })]);
+    w.asked().opens = VecDeque::from([Ok(LinkTarget::AskChat)]);
     w.wait();
     w.typed("/msg @carol:example.org hello");
     w.keys("enter");
@@ -1240,7 +1239,7 @@ fn a_command_that_fails_stays_in_the_composer(cx: &mut TestAppContext) {
     w.clear();
 
     let message = "/msg @carol:example.org are you there?";
-    let ask = || Ok(LinkTarget::AskChat { own: None });
+    let ask = || Ok(LinkTarget::AskChat);
     let fails = || Err(LinkError::JoinFailed);
     w.asked().opens = VecDeque::from([fails(), ask(), ask(), fails()]);
     w.typed(message);

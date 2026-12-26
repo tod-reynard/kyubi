@@ -21,7 +21,6 @@ use kyubi_matrix::storage::AcctId;
 use serde_json::json;
 
 use super::layout_list::Asking;
-use super::link_opener::Agreed;
 use super::saved_layouts_tests::{
     Rooms, alone, asking, centre, click, draft, focused, kept, keys, listed, names, open,
     open_named, refusal, room, run, save, started, write,
@@ -382,7 +381,7 @@ fn no_question_goes_to_another_panel(cx: &mut TestAppContext) {
     workspace.update_in(cx, |ws, window, cx| {
         ws.open_invite(window, cx);
         let href = "matrix:roomid/room:example.org".to_owned();
-        ws.send_link(from, 0, href, Agreed::No, window, cx);
+        ws.send_link(from, 0, href, false, window, cx);
     });
     cx.run_until_parked();
     open_named(cx, "other");

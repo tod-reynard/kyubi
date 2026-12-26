@@ -438,6 +438,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const LONG: &str = "(Timeline || ThreadPanel) && long_asking && !Input";
     const PASTE: &str = "(Timeline || ThreadPanel) && paste_asking && !Input";
     const SOURCE: &str = "EventSource && !Input";
+    // `alt` with a letter types a character on macOS.
+    let bell = if matches!(os, OperatingSystem::Mac) {
+        "ctrl-alt-p"
+    } else {
+        "alt-p"
+    };
     let mut rows = Vec::new();
     rows.extend([
         all("secondary-shift-p", actions::palette::Open, "Workspace"),
@@ -680,7 +686,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         vim("space n s", navigator::NextSort, WS),
         vim("space n u", navigator::UseUsualOrder, WS),
         vim("space n v", navigator::ToggleRows, WS),
-        vim("space n a", navigator::ToggleFollow, WS),
         vim("space n c", create_join::OpenCreateJoin, WS),
         bare("v", navigator::OpenRight, NAV),
         bare("s", navigator::OpenBelow, NAV),
@@ -700,6 +705,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("up", edits::EditLast, "(Composer && empty) > Input"),
         all("tab", accounts::composer::Complete, "Composer > Input"),
         all("secondary-e", accounts::composer::PickEmoji, "Composer"),
+        all(bell, accounts::composer::ToggleReplyBell, "Composer"),
         // The composer's completion menu (D410).
         all("up", accounts::composer::PrevCompletion, COMPLETING),
         all("down", accounts::composer::NextCompletion, COMPLETING),
@@ -1385,6 +1391,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-u", members::Unban, MEMBERS),
             bare("shift-r", members::SetRole, MEMBERS),
             vim("space o m", members::OpenMembers, NAV),
+            vim("space o shift-m", members::OpenRequests, NAV),
+            vim("space o shift-m", members::OpenRequests, TL),
+            vim("space o shift-m", members::OpenRequests, "Manage && !Input"),
             bare("y", moderate::Confirm, ASKING),
             all("secondary-enter", moderate::Confirm, ASKING),
             all("secondary-enter", moderate::Confirm, FIELD),
@@ -1404,6 +1413,28 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, FIELD),
+        ]);
+    }
+    // Asking to join a room (`knocking.rs`, D740). `enter` alone never
+    // sends.
+    {
+        use crate::workspace::knocking_actions::{self as room, question as knock};
+        const ENDED: &str = "Invitation && request_ended";
+        const ASKING: &str = "KnockQuestion && !Input";
+        const FIELD: &str = "KnockReason > Input";
+        rows.extend([
+            bare("a", room::AskToJoin, ENDED),
+            all("secondary-enter", room::AskToJoin, ENDED),
+            bare("y", knock::Confirm, ASKING),
+            all("secondary-enter", knock::Confirm, ASKING),
+            all("secondary-enter", knock::Confirm, FIELD),
+            bare("n", knock::Cancel, ASKING),
+            all("escape", knock::Cancel, ASKING),
+            bare("r", knock::FocusReason, ASKING),
+            all("tab", knock::FocusReason, ASKING),
+            all("enter", knock::LeaveReason, FIELD),
+            all("escape", knock::LeaveReason, FIELD),
+            all("tab", knock::LeaveReason, FIELD),
         ]);
     }
     // What a room or a space is set to (`manage.rs`, D471). In a field
@@ -1555,6 +1586,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 all("alt-n", review::ToggleKeepName, at),
                 all("alt-q", review::ToggleOriginalQuality, at),
                 all("alt-c", review::ConfirmFindings, at),
+                all("alt-p", review::ToggleReplyBell, at),
                 all("tab", review::NextControl, at),
                 all("shift-tab", review::PrevControl, at),
             ]

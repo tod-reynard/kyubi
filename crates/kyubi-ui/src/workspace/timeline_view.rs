@@ -39,6 +39,7 @@ use kyubi_matrix::account::rows::{
 use super::badges::Badged as _;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Subject};
+use super::drafts::ReplyTo;
 use super::head_line::{self, HeadText};
 use super::header_fit::{self, Buttons, Rank};
 use super::id_draw;
@@ -340,7 +341,8 @@ impl Workspace {
                 .flex_col()
                 .size_full()
                 .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
-                .child(self.render_invitation(p, account, room))
+                .child(self.render_not_joined(p, account, room))
+                .children(self.render_knock(p, "timeline"))
                 .into_any_element();
         }
         // What draws the rows the core timeline does not: a module's
@@ -466,9 +468,10 @@ impl Workspace {
                         .children(self.render_leaving(p, "timeline"))
                         .children(self.render_rooms_question(p, "timeline"))
                         .children(self.render_acting(p, "timeline", cx))
+                        .children(self.render_knock(p, "timeline"))
                         .children(self.render_failed_invites(p, account, room))
                         .children(self.render_report(p, &room_name))
-                        .children(self.render_invite(p, &room_name, cx))
+                        .children(self.render_invite(p, &room_name))
                         .children(self.render_poll_dialog(p))
                         .children(self.render_message_text(p))
                         .children(self.render_who_reacted(panel))
@@ -617,7 +620,7 @@ impl Workspace {
             // One line: a topic's own line breaks would grow the header.
             topic.split_whitespace().collect::<Vec<_>>().join(" ")
         });
-        let face = entry.map_or_default(|e| e.face);
+        let face = model.room_face(room).unwrap_or_default();
         let tooltip = match entry {
             Some(entry) => format!(
                 "{room_name} \u{b7} {} \u{b7} as {}",
@@ -768,6 +771,16 @@ impl Workspace {
                 Box::new(super::room_info::actions::Open),
             ),
         );
+        if joined
+            && let Some(waiting) = self.requests_button(
+                p,
+                format!("kyubi.panel.timeline.{p}.requests"),
+                account,
+                room,
+            )
+        {
+            buttons.push(Rank::Often, waiting);
+        }
         if joined {
             buttons.push(
                 Rank::Often,
@@ -1214,7 +1227,7 @@ impl Workspace {
             .timeline_ui
             .get(&p)
             .and_then(|u| u.reply_to)
-            .map(|(row, _, _)| {
+            .map(|ReplyTo { row, .. }| {
                 let replied = model
                     .timelines
                     .get(&room)
@@ -1258,6 +1271,9 @@ impl Workspace {
         let places: Vec<FocusHandle> = std::iter::once(state.read(cx).focus_handle(cx))
             .chain(self.focus_handles.get(&p).cloned())
             .collect();
+        let reply = reply
+            .zip(self.messages_in(p))
+            .map(|(line, at)| self.reply_bar(at, line, &places));
         let button = |name: &str, which, label, then: Vec<Box<dyn Action>>| {
             let named = then.last().map(|action| action.boxed_clone());
             let tip = self.badge_tip_in(Words::say(label), places.clone(), move |_| {

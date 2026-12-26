@@ -47,7 +47,6 @@ impl AccountHandle for Inviting {
                 room,
                 user,
                 reason,
-                own: None,
                 done,
             } => {
                 let named = user.0.as_str() == USER;

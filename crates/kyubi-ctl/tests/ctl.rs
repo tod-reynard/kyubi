@@ -188,6 +188,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             selected: None,
             selection_shown: false,
             reply_to: None,
+            reply_bell: None,
             editing: None,
             deletion: None,
             unsent: None,
@@ -269,6 +270,8 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         broadcast: None,
         viewer: None,
         acting: None,
+        knock: None,
+        requests: Vec::new(),
     }
 }
 

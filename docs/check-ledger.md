@@ -6602,6 +6602,21 @@ Backfilled on 2026-12-19 (issue 2).
   this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, the bell on a reply in the palette's and keymap's tests, bug
+
+- **Check**: all tests of `kyubi-ui`, in a cloud container.
+- **Change under test**: the bell and the cross on a reply (D695).
+- **What failed**: `every_entry_does_something_from_the_composer`,
+  `every_workspace_chord_of_the_kyubi_preset_holds_in_the_composer` and
+  the pinned snapshot of a timeline panel.
+- **Cause**: the palette offered both actions while no message was
+  answered; the bell's first key, `alt-b`, already showed the bottom
+  dock; and the snapshot has a new field.
+- **Bug**: none that landed; the tests found both first.
+- **Follow-up**: the palette asks for a reply, the key is `alt-p`, and
+  the snapshot is written again, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-25, a sum halved by hand in the quote's curve, lint
 
 - **Check**: `cargo clippy --workspace --all-targets`, in a cloud
@@ -6706,6 +6721,37 @@ Backfilled on 2026-12-19 (issue 2).
   five times in a row.
 - **Bug**: none known.
 - **Follow-up**: none; whoever sees it again should look at its wait.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, `inventory` and clippy of requests to join, slips
+
+- **Check**: `kyubi-e2e`'s
+  `inventory::every_lint_exception_is_a_sanctioned_site`, and clippy
+  with warnings denied, in the cloud container.
+- **Change under test**: asking to join a room (D740).
+- **What failed**: the calls of the SDK's `knock` were not on the test's
+  list of sanctioned sites, one enum had a variant much larger than the
+  others, and tests compared inside `assert!`.
+- **Cause**: rust.md had the site, the test's list did not.
+- **Bug**: none.
+- **Follow-up**: both sites are on the list, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the end-to-end tests of requests to join under load, two causes
+
+- **Check**: `kyubi-e2e`'s `knocking` tests, four copies at a time
+  against one tuwunel 2.1.0, in the cloud container.
+- **Change under test**: what became of a request (D741).
+- **What failed**: a refusal was told as "ended", a later ban as
+  "withdrawn", and a list of requests came without the right to ban.
+- **Cause**: the homeserver held the refusal back until the sync request
+  ran out after 30 s, and kyubi asked twice within 10 s; a late word of
+  a declined invitation was taken for an answer to the next request; and
+  the last was the test's own, which did not wait for the new power.
+- **Bug**: none landed.
+- **Follow-up**: 45 s between the two looks, a leave of the account's
+  own from before the request is no answer, and the test waits. All four
+  passed 18 times since, three copies at a time.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-26, `cargo doc` on the search after a start, slip
@@ -7094,6 +7140,43 @@ Backfilled on 2026-12-19 (issue 2).
   the inner tuple has a name, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, the quick check of the knocking branch, format and a link
+
+- **Check**: `check.yml` on the branch after a merge of master, its
+  steps `fmt-check-changed` and `cargo doc`.
+- **Change under test**: asking to join a room (D740 to D742).
+- **What failed**: `verusfmt` wanted other line breaks in
+  `kyubi-core/src/knocking.rs`, and the public documentation of
+  `account/knocking.rs` linked to a private function.
+- **Cause**: `verusfmt` is not in the container the file was written in,
+  and `cargo doc` had not been run there.
+- **Bug**: none.
+- **Follow-up**: `verusfmt`'s difference applied from the job's log; the
+  link is plain code now.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `a_late_word_of_an_earlier_leave_is_no_answer` fails after a repair, wrong check
+
+- **Check**: `kyubi-matrix`'s unit tests of the changed modules.
+- **Change under test**: a request that a sync has told of counts as
+  told of, also where the task hears later that it went out (B759).
+- **What failed**: an earlier leave was told as the end of the request.
+- **Cause**: the test stood a sync that tells of the request in for the
+  SDK's own note of it, which is the case the repair tells apart.
+- **Bug**: none.
+- **Follow-up**: the test writes the note as the SDK does.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, clippy on the knocking branch, a named lifetime
+
+- **Check**: `cargo clippy` over the workspace with warnings denied.
+- **Change under test**: a test helper for the members who ask to join.
+- **What failed**: a lifetime that can be left out had a name.
+- **Cause**: written so, and clippy ran after the commit.
+- **Bug**: none.
+- **Follow-up**: left out.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, the format check of whom a message notifies, slip
 
 - **Check**: `just lint` (`verusfmt --check`), lint, in `check.yml` run
@@ -7140,59 +7223,6 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none in kyubi.
 - **Follow-up**: the test runs unconstrained, as those of pins do. The
   rest is in `TODO.md`, "Mock servers dropped in a fresh poll".
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-25, clippy on the bodies of NV-8 to NV-13, slip
-
-- **Check**: `check.yml`'s clippy, run 51842896338, on the push of the
-  bodies and proofs.
-- **Change under test**: `row_of` and `kept_row` of
-  `kyubi_core::navigator`.
-- **What failed**: `manual_abs_diff` and `len_zero`.
-- **Cause**: the distance of two rows was written out, since `vstd` has
-  no specification of `abs_diff`, and a length was compared with 0.
-- **Bug**: none.
-- **Follow-up**: an `expect` with that reason, and `is_empty`.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-25, `the_navigator_goes_to_the_room_that_is_opened` ends in another space, bug
-
-- **Check**: a new view test of the navigator's option to show the open
-  room (D453), on its first run.
-- **Change under test**: the option itself, before it landed.
-- **What failed**: with two rooms side by side, opening and closing the
-  settings took the navigator to the other room and back.
-- **Cause**: the shell passed the room last looked at while a view
-  without a room had the focus, and the panel beside the settings
-  counted as that.
-- **Bug**: B394.
-- **Follow-up**: the shell passes the focused panel's room, and D453
-  says so.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-25, `every_sequence_has_words` on `space n a`, slip
-
-- **Check**: `kyubi-ui`'s unit tests in full, after those of the changed
-  modules had passed.
-- **Change under test**: the key of `navigator::ToggleFollow` (D453).
-- **What failed**: the hints of a started sequence had no plain words
-  for the key.
-- **Cause**: the palette's entry turns on the setting's value, which the
-  hints do not have, so such a key needs words of its own in `BY_KEYS`.
-- **Bug**: none, nothing had landed.
-- **Follow-up**: the words, in this entry's commit.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-25, rustdoc on the doc comment of `follow`, slip
-
-- **Check**: `check.yml`'s documentation step, on the push of the
-  navigator's part of D453.
-- **Change under test**: `kyubi_core::navigator::follow`.
-- **What failed**: a link to `spec_follow`, which is no item outside
-  Verus.
-- **Cause**: a specification function was linked as an exec one is.
-- **Bug**: none.
-- **Follow-up**: its name in code font.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, `a_list_of_invitations_reads_one_after_another`, slip
@@ -7406,6 +7436,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the copy uses `std::sync::LazyLock`.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, documentation tests of the patched mock server, slip
+
+- **Check**: `cargo test --doc --workspace`, the end of `just test`, in
+  `test (ubuntu-26.04)` of a shared landing, job 160610968146.
+- **Change under test**: `crates/wiremock`, the copy of D337.
+- **What failed**: 51 of the 54 examples in upstream's documentation,
+  which use `async_std`, a crate the copy's manifest leaves out.
+- **Cause**: the manifest says `doctest = false`, which an explicit
+  `--doc` ignores. The tests were run by program before the landing was
+  asked for, not by the recipe, so its last lines never ran.
+- **Bug**: none.
+- **Follow-up**: `just test` leaves the copy out of the documentation
+  tests.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, `check.yml` on the taskbar's badge, slip
 
 - **Check**: the `lint` and `clippy` jobs of `check.yml` (runs
@@ -7444,36 +7489,20 @@ Backfilled on 2026-12-19 (issue 2).
   pass, where three tries before had failed within 200.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
-### 2026-12-23, clippy on the frozen spec of an invite between own accounts, slip
+### 2026-12-26, `an_answer_the_sync_does_not_tell_is_asked_for` ran out of time, bug in the change
 
-- **Check**: `cargo clippy -p kyubi-core --all-targets --locked` with
-  warnings denied, in a cloud container, while the bodies were written.
-- **Change under test**: the spec frozen in `a64e0c82` (KV-23 to KV-25).
-- **What failed**: `unnameable_types` on `ReachModel`, the public ghost
-  type of `ReachQuestion`'s view, which its private module's parent did
-  not export.
-- **Cause**: the spec was checked with Verus and `cargo check`, and not
-  with clippy, before it was frozen.
-- **Bug**: none.
-- **Follow-up**: `key_verification.rs` exports it with the module's
-  other types, in this entry's commit.
-- **Model**: Claude Opus 5.6 in Claude Code.
-
-### 2026-12-23, the inventory of what writes files and sends, slip
-
-- **Check**: `cargo test -p kyubi-e2e --test it inventory`, in a cloud
-  container, on the changes of one branch together.
-- **Change under test**: the move of the data directory (D792) and the
-  question between own accounts (D821).
-- **What failed**: `every_place_that_writes_a_file_is_listed`, which did
-  not know `data_move.rs`, and `inventory_rows_name_code_that_exists`,
-  as row 47 named `links::start_chat`, which the change had taken out.
-- **Cause**: each change ran the tests of its own crates and not this
-  one.
-- **Bug**: none.
-- **Follow-up**: `data_move.rs` is listed, and `start_chat` is a
-  function again, in this entry's commit.
-- **Model**: Claude Opus 5.6 in Claude Code.
+- **Check**: that end-to-end test in `kyubi-e2e`, against the test
+  homeserver in a cloud container, 5 of 13 runs of the four tests of
+  `knocking::` side by side. Alone it passed.
+- **Change under test**: asking to join (D740 to D742), before it
+  landed.
+- **What failed**: no answer within 90 s.
+- **Cause**: the homeserver is asked twice, 45 s apart. A look at all
+  requests, once the room list is complete, fell between the two and
+  counted the 45 s from there.
+- **Bug**: with B759, as one of its kind.
+- **Follow-up**: this entry's commit, with a test that needs no clock.
+- **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-25, two tests of `quotes::` on a slow Windows machine, wrong check
 
@@ -7528,6 +7557,29 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `#[verifier::spinoff_prover]` on both. The limit and
   every contract stay as they were.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `outage::a_recovered_account_starts_its_delays_over` on Linux, wrong check
+
+- **Check**: the end-to-end test
+  `kyubi-e2e::it outage::a_recovered_account_starts_its_delays_over`,
+  mock tier, `test (ubuntu-26.04)` of a shared landing, job
+  160595633432: 1 of 4078 failed.
+- **Change under test**: twelve features, none of which reaches it.
+- **What failed**: "back after 1.725493837s, as from a count that did
+  not start over"; the test allowed 1.2 s. The entries of 2026-12-20 and
+  2026-12-21 have the same.
+- **Cause**: the test's. It took a time for a count. matrix-sdk tries a
+  sliding-sync request three times, 0.5 s and 1 s apart, before the
+  service reports a failure, so one try that meets the cut costs more
+  than the limit though the delay before it was the shortest. Shown in
+  the log of a local run: a delay of 89 ms, and the next report 1.5 s
+  after the restart. That the CI runs failed this way is inferred from
+  their times; they kept no log. The fixed wait for `Running`, which the
+  older entries suspect, was not seen to be too short.
+- **Bug**: none.
+- **Follow-up**: the test reads the count of failures from
+  `account.sync_restart_armed` and measures no time.
+- **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-26, fuzz target `attachment`, bug
 

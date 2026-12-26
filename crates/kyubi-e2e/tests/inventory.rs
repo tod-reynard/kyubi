@@ -61,6 +61,11 @@ enum Class {
     RoomLeave,
     /// A scripted peer's call of it, on the test homeserver.
     DevLeave,
+    /// The one call of `Client::knock`, under a `KnockPermit` that names the
+    /// room and the reason (D740, inventory row 63).
+    RoomKnock,
+    /// A scripted peer's call of it, on the test homeserver.
+    DevKnock,
 }
 
 /// Every exception site: file, the item that follows the attribute (or
@@ -183,6 +188,12 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::BlockingSleep,
     ),
     ("crates/kyubi-e2e-peer/src/lib.rs", "leave", Class::DevLeave),
+    (
+        "crates/kyubi-matrix/src/account/knocking.rs",
+        "send",
+        Class::RoomKnock,
+    ),
+    ("crates/kyubi-e2e-peer/src/lib.rs", "knock", Class::DevKnock),
 ];
 
 /// Text that builds a client or opens an outgoing socket, and the only

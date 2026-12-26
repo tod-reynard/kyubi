@@ -20,20 +20,13 @@ use kyubi_matrix::account::members::{
     self, ChatError, Member, Members, MembersCommand, MembersError, MembersEvent, Membership,
     Power, Role, chat_reply,
 };
-use kyubi_matrix::account::reach::Reaches;
 use kyubi_matrix::account::rows::{Keys, RoomKey, UserKey};
-use kyubi_matrix::storage::AcctId;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::{RoomVersionId, UserId, event_id, int, room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use tokio::sync::mpsc;
-
-/// An account that is the user's only one.
-fn reaches(keys: &Keys) -> Reaches {
-    Reaches::new(AcctId::new_random(), None, keys.clone())
-}
 
 /// A member as the tests compare them: the user ID the key names, then
 /// what the view gets.
@@ -352,13 +345,7 @@ async fn an_open_list_follows_a_member_who_joins() {
     let keys = Keys::default();
     let room = keys.room(room_id);
     let (events, mut received) = mpsc::unbounded_channel();
-    let mut members = Members::new(
-        client.clone(),
-        keys.clone(),
-        reaches(&keys),
-        events,
-        Busy::default(),
-    );
+    let mut members = Members::new(client.clone(), keys.clone(), events, Busy::default());
     members.command(MembersCommand::Open { room });
     let first = next_list(&mut received, room).await;
     assert_eq!(first.len(), 1, "the account alone");
@@ -442,13 +429,7 @@ async fn a_refreshed_list_has_what_the_sync_left_out() {
     let keys = Keys::default();
     let room = keys.room(room_id);
     let (events, mut received) = mpsc::unbounded_channel();
-    let mut members = Members::new(
-        client.clone(),
-        keys.clone(),
-        reaches(&keys),
-        events,
-        Busy::default(),
-    );
+    let mut members = Members::new(client.clone(), keys.clone(), events, Busy::default());
     let joined = |list: &[Member]| {
         list.iter()
             .filter(|m| m.membership == Membership::Joined)
@@ -575,13 +556,7 @@ async fn a_members_direct_room_is_found_and_none_is_refused() {
     server.mock_create_room().ok().never().mount().await;
     let keys = Keys::default();
     let (events, _received) = mpsc::unbounded_channel();
-    let mut members = Members::new(
-        client.clone(),
-        keys.clone(),
-        reaches(&keys),
-        events,
-        Busy::default(),
-    );
+    let mut members = Members::new(client.clone(), keys.clone(), events, Busy::default());
     let mut ask = |member: UserKey| {
         let (done, answer) = chat_reply();
         members.command(MembersCommand::OpenChat { member, done });
@@ -593,7 +568,7 @@ async fn a_members_direct_room_is_found_and_none_is_refused() {
 
     let none = ask(keys.user(bob)).await.expect("answered");
     assert!(
-        matches!(none, Err(ChatError::NoChat(None))),
+        matches!(none, Err(ChatError::NoChat)),
         "no direct room with this member"
     );
 
@@ -629,20 +604,10 @@ async fn a_confirmed_chat_opens_the_direct_room_or_creates_one() {
     server.mock_create_room().ok().expect(1).mount().await;
     let keys = Keys::default();
     let (events, _received) = mpsc::unbounded_channel();
-    let mut members = Members::new(
-        client.clone(),
-        keys.clone(),
-        reaches(&keys),
-        events,
-        Busy::default(),
-    );
+    let mut members = Members::new(client.clone(), keys.clone(), events, Busy::default());
     let mut start = |member: UserKey| {
         let (done, answer) = chat_reply();
-        members.command(MembersCommand::StartChat {
-            member,
-            own: None,
-            done,
-        });
+        members.command(MembersCommand::StartChat { member, done });
         answer
     };
 

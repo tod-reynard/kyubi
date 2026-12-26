@@ -37,7 +37,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::head_line::on_line_baseline;
-use super::navigator::Placed;
+use super::navigator::Place;
 use super::rich_rows::spoiler_free;
 use super::status::StatusLine;
 use super::{Workspace, id_draw};
@@ -106,8 +106,8 @@ const OVERRULED: &str = "is saved, but a policy or a narrower setting still deci
 struct ShownOrder {
     sort: RoomSort,
     own: bool,
-    /// The selected entry and its row.
-    place: Option<Placed>,
+    /// The selected entry.
+    place: Option<Place>,
 }
 
 /// What the sort button says: the order now, and the one it goes on to.
@@ -371,7 +371,7 @@ impl Workspace {
             ChangePlace::Space => self.change_space_order(Some(sort), cx),
             ChangePlace::File(scope) => {
                 let wanted = |style: &Navigator| style.sort == sort;
-                self.write_nav_style((SORT, Value::from(sort_name(sort))), scope, &wanted, cx);
+                self.write_nav_style((SORT, sort_name(sort)), scope, &wanted, cx);
             }
         }
     }
@@ -506,7 +506,7 @@ impl Workspace {
         (index == self.nav.account && on_space).then(|| ShownOrder {
             sort: self.nav_style().sort,
             own: self.nav_order_is_own(),
-            place: self.nav_place(),
+            place: self.nav_selected().map(|row| (row.room, row.parent)),
         })
     }
 
@@ -523,10 +523,29 @@ impl Workspace {
         if sort != before.sort
             && let Some(place) = before.place
         {
-            self.keep_selected(Some(place));
+            self.keep_selected(place);
         }
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Where the list has the entry at a place, or else its room.
+    fn nav_row_of(&self, (room, parent): Place) -> Option<usize> {
+        let rows = self.nav_rows();
+        rows.iter()
+            .position(|row| row.room == room && row.parent == parent)
+            .or_else(|| rows.iter().position(|row| row.room == room))
+    }
+
+    /// Keeps the entry at `place` selected where the list now has it. This is
+    /// no choice of an entry: whether another one had moved under the
+    /// selection stays as it was noted, so that an answer to an invitation
+    /// is still refused once (`membership.rs`).
+    fn keep_selected(&mut self, place: Place) {
+        if let Some(at) = self.nav_row_of(place) {
+            self.nav.selection = at;
+        }
+        self.note_strayed(Some(place));
     }
 
     fn scroll_to_selected(&self) {
@@ -549,20 +568,7 @@ impl Workspace {
         let wanted = |style: &Navigator| style.rows == rows;
         let (in_account, in_profile) = self.nav_style_set_in("navigator.rows", cx);
         let scope = write_scope(in_account, in_profile);
-        self.write_nav_style(
-            ("navigator.rows", Value::from(rows_name(rows))),
-            scope,
-            &wanted,
-            cx,
-        );
-    }
-
-    /// `navigator::ToggleFollow`: the setting is the profile's (D453).
-    pub(super) fn toggle_follow(&mut self, cx: &mut Context<'_, Self>) {
-        let on = !self.nav_style().follow_open_room;
-        let wanted = |style: &Navigator| style.follow_open_room == on;
-        let set = ("navigator.follow_open_room", Value::from(on));
-        self.write_nav_style(set, WriteScope::Profile, &wanted, cx);
+        self.write_nav_style(("navigator.rows", rows_name(rows)), scope, &wanted, cx);
     }
 
     /// Whether the browsed account's file sets `key`, and whether its
@@ -587,13 +593,13 @@ impl Workspace {
         )
     }
 
-    /// Writes one of the navigator's settings to the file `scope` names (RO-8),
+    /// Writes one of the two settings to the file `scope` names (RO-8),
     /// reads them again and keeps the selected room selected. `wanted` says
     /// whether what was read is what was written: where something else
     /// still decides the setting, the status line says so.
     fn write_nav_style(
         &mut self,
-        (key, value): (&'static str, Value),
+        (key, value): (&'static str, &'static str),
         scope: WriteScope,
         wanted: &dyn Fn(&Navigator) -> bool,
         cx: &mut Context<'_, Self>,
@@ -611,7 +617,10 @@ impl Workspace {
             self.refuse_style("Refused: there are no settings to write", cx);
             return;
         }
-        let selected = self.nav_place();
+        let selected = self
+            .nav_rows()
+            .get(self.nav.selection)
+            .map(|row| (row.room, row.parent));
         let written = cx.update_global::<SettingsGlobal, _>(|settings, _| {
             settings.0.write(&Edit {
                 target: match scope {
@@ -620,7 +629,7 @@ impl Workspace {
                 },
                 condition: None,
                 key: key.to_owned(),
-                op: EditOp::Set(value),
+                op: EditOp::Set(Value::from(value)),
             })
         });
         if let Err(error) = written {
@@ -636,8 +645,8 @@ impl Workspace {
             self.status = Some(format!("{key} {OVERRULED}").into());
         }
         match selected {
-            Some(_) => {
-                self.keep_selected(selected);
+            Some(place) => {
+                self.keep_selected(place);
                 self.scroll_to_selected();
                 self.data_revision += 1;
                 cx.notify();

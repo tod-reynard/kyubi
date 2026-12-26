@@ -275,8 +275,8 @@ impl EditsUi {
                 if let Some(to) = carried.get(row) {
                     *row = *to;
                 }
-                if let Some((key, ..)) = &mut held.reply {
-                    moved(key);
+                if let Some(reply) = &mut held.reply {
+                    moved(&mut reply.row);
                 }
             }
         }

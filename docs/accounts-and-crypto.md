@@ -617,9 +617,8 @@ the delays: each account's real state, as `at_restore` gives it (AS-9),
 comes as its first event, so a locked account shows as locked before any
 delay ends, and its user ID comes with the second answer. Only the
 accounts the core puts in `Starting` are scheduled. The keys of an
-account that rests, and of the accounts of other profiles, give its name
-and nothing else, and are dropped at once
-([D597, D793](architecture.md#decision-records)). The restore runs once
+account that rests give its name and nothing else, and are dropped at
+once ([D597](architecture.md#decision-records)). The restore runs once
 per run: a second call gives no answer, and the window then neither
 restores nor saves its layout
 ([ui-and-keyboard.md](ui-and-keyboard.md#persistence)). Each scheduled
@@ -2015,15 +2014,12 @@ after it returns
 
 An invite from A to B is a public act. It joins the two user IDs in the
 room's state for every member and every participating server to see.
-When A invites another local account, of whichever profile, kyubi asks
-first in a question that names both accounts ([D821][dr]): in the invite
-dialog, for `/invite` even with `--yes`, and before a new direct chat
-with one, wherever it starts. The to-device bundle message is visible as
-metadata to both homeservers, as are the key query and one-time-key
-claim for B's devices that precede it. When the invite succeeds, they
-add nothing to what the invite already shows. When the invite fails
-after the share, these requests are the only link, and only the two
-homeservers see it.
+When A invites another local account, kyubi says this in the invite
+dialog. The to-device bundle message is visible as metadata to both
+homeservers, as are the key query and one-time-key claim for B's devices
+that precede it. When the invite succeeds, they add nothing to what the
+invite already shows. When the invite fails after the share, these
+requests are the only link, and only the two homeservers see it.
 
 **Egress review ([D16][dr]).** Step 6's key query and one-time-key claim
 for B, the bundle upload (step 5) and the to-device message are egress

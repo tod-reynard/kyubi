@@ -106,6 +106,17 @@ pub(super) enum PendingSend {
 }
 
 impl PendingSend {
+    /// Whether it answers a message.
+    pub(super) const fn replies(&self) -> bool {
+        match self {
+            Self::Text { reply, .. } | Self::Long { reply, .. } => reply.is_some(),
+            Self::NonText(send) => send.replies(),
+            Self::React { .. } | Self::Change { .. } | Self::Module { .. } => false,
+        }
+    }
+}
+
+impl PendingSend {
     /// Has it wait in panel `now`, which a loaded layout carried its panel
     /// into.
     pub(super) const fn move_to(&mut self, now: PanelId) {
@@ -260,13 +271,20 @@ impl Workspace {
             },
             PendingSend::Text {
                 body,
-                reply: Some((row, pooled, target)),
+                reply:
+                    Some(ReplyTo {
+                        row,
+                        confirmed: pooled,
+                        target,
+                        notify,
+                    }),
             } => Command::SendReply {
                 send_as,
                 room,
                 row,
                 target,
                 body,
+                notify,
                 confirmed: pooled,
                 done,
             },

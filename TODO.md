@@ -357,31 +357,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ([plans/performance-and-responsiveness.md](docs/plans/performance-and-responsiveness.md)).
       Done when both are recorded here.
 
-- [ ] The navigator's selection when a room moves
-      ([D824](docs/architecture.md#decision-records), NV-9). A room that
-      moves to another space is in no list for a moment, since the
-      rooms, the spaces and their children are told one after the other,
-      or since the space's admin removes it before adding it elsewhere.
-      The selection then goes to the row that takes its place and stays
-      there. It should go back when the room is listed again, unless the
-      user chose another meanwhile. While the navigator has the focus
-      and new messages move the selected row out of sight, the list
-      should scroll after it, as it does for the open room with
-      `navigator.follow_open_room` on. Done when the core says both and
-      a view test covers each.
-
-- [ ] The tests of the row a selection keeps and of the open room (NV-8
-      to NV-13,
-      [verification.md, 22](docs/verification.md#22-account-markers-and-selection-moves),
-      [D77](docs/architecture.md#decision-records)). The independent
-      check of `row_of`, `kept_row` and `follow` of
-      `kyubi_core::navigator`, for neither Verus role, from D453 and
-      D824 alone: every list of up to five rows of three rooms under two
-      subspaces, before and after a change, and every run of up to four
-      frames in which the setting, the open room, the filter and the
-      list change. Done when the test is in `kyubi-ui`, passes on CI and
-      has its row in verification.md's *Property tests in the shell*.
-
 - [ ] The n-th room's test (NV-6, NV-7,
       [verification.md, 22](docs/verification.md#22-account-markers-and-selection-moves),
       [D77](docs/architecture.md#decision-records)). The independent
@@ -842,10 +817,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     lists a room's threads only after a request.
   - A message edited after it arrived keeps its first text in the inbox.
   - "Next unread" opens the room, not its first unread message.
-  - People who ask to join a room the user moderates are not listed.
-    They get the tab "Requests"
-    ([D437](docs/architecture.md#decision-records)) once knocking brings
-    the list of them.
+  - People who ask to join a room the user moderates have no tab. The
+    list, its count and its acts are there (`Workspace::requests`,
+    `answer_requests` and `looked_at_requests` in `kyubi-ui`'s
+    `workspace/requests.rs`,
+    [D742](docs/architecture.md#decision-records)), and wait for the tab
+    "Requests" ([D437](docs/architecture.md#decision-records)) to use
+    them; the two `expect(dead_code)` go then.
   - "Did this notify?" (D342) does not answer for a message selected in
     the inbox.
   - A ban that is lifted while kyubi is closed is not heard of where the
@@ -1035,6 +1013,7 @@ What M6 built is under Done. What is left of the rules in
     second pass concern `keys::highest_first`.
   - Component 128, "The room's sidebar, verified" and "The width of a
     thread's split, verified".
+  - Component 144, "Asking to join, not verified", which holds the plan.
 
 - [ ] The tests of when an account is connected (CW-1 to CW-18,
       component 146, and PD-15 and PD-16, component 126;
@@ -1323,6 +1302,34 @@ What M6 built is under Done. What is left of the rules in
       room key, with a message and on request, through the shell's own
       conversion. Done when the test exists, fails on the frozen spec's
       stubs and passes on the proved bodies.
+
+- [ ] Ask before one of the user's accounts reaches another
+      ([D821](docs/architecture.md#decision-records), M6). *Problem:* an
+      invite to another account kyubi holds goes out without a word, and
+      a direct chat with one asks only the question every new chat asks,
+      so two accounts are linked on both homeservers by a slip.
+      *Intended outcome:* both ask each time, naming the two accounts
+      and what their homeservers will see, whichever profile holds the
+      other account. The rule is a core answer over the acting account,
+      the user ID typed and the accounts held; the list of a
+      verification (KV-13 to KV-16) takes every profile's accounts too.
+      Done when the invite dialog, a link, the members view and the room
+      dialog ask it, with a test for each that a refusal sends nothing.
+
+- [ ] The navigator's selection follows its room (B221,
+      [Q322](docs/open-questions.md#for-the-user)). It is a place in the
+      list, so a new message or a new room puts another room under it,
+      and `enter` opens that one; the GUI tier met it on 2026-12-14 and
+      works around it in `open_room`. Wanted: after the list, the folds
+      or the order change, the selection is on the room it was on, under
+      the same subspace where that still lists it, or else on the
+      nearest row (the owner, 2026-12-23,
+      [D824](docs/architecture.md#decision-records)). Which row that is,
+      is a decision over plain data and belongs in
+      `kyubi_core::navigator` (D15), and `nav_style.rs` already makes it
+      in the shell after a change of order. Done when the core decides
+      it, every path uses it, and `Workspace::note_strayed` with its
+      refusal is gone.
 
 - [ ] Record what matrix-rust-sdk answers about `Room::leave`, which
       follows a room's `predecessor` without checking it
@@ -3024,25 +3031,44 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] The property test of the message a reply answers
       ([verification.md](docs/verification.md#139-the-message-a-reply-answers),
-      RP-1 to RP-12, D690 to D692), by neither Verus role and by an
-      agent that has not read `replied`'s specification functions (D77).
-      What it covers is in verification.md,
+      RP-1 to RP-14, D690 to D692 and D695), by neither Verus role and
+      by an agent that has not read `replied`'s specification functions
+      (D77). What it covers is in verification.md,
       *Property tests in the shell*, "The message a reply answers". Done
       when it stands in `kyubi-matrix`, fails on the frozen spec's stubs
       and passes on the proved bodies, and the shell's part stands
       beside the callers.
 
+- [ ] The property test of a message on one line
+      ([verification.md](docs/verification.md#184-a-message-on-one-line),
+      OL-1 to OL-8 of component 184, D696), by neither Verus role and by
+      somebody who has not read `rich_line`'s specification functions
+      (D77). What it covers is in verification.md,
+      *Property tests in the shell*, "A message on one line". Done when
+      it stands in `kyubi-matrix` and passes.
+
+- [ ] Prove and mutate the spec of a message on one line, component 184
+      ([verification.md](docs/verification.md#184-a-message-on-one-line)).
+      It is specified (2026-12-26, ledger entry "A message on one line,
+      not verified") with its bodies and without its proofs. Done when
+      it was audited (D89) and `kyubi-core` verifies with it, the
+      mutation pass (D84) has run with each survivor fixed or explained,
+      and the owner has read its top-level statements, since it is on
+      the high-stakes list of
+      [the companion](docs/implementation/verus.md).
+
 - [ ] Mutate the spec of the message a reply answers, component 139
       ([verification.md](docs/verification.md#139-the-message-a-reply-answers),
-      RP-1 to RP-12). It was audited
+      RP-1 to RP-14). It was audited
       ([D89](docs/architecture.md#decision-records)) and proved on
-      2026-12-23, ledger entry "The message a reply answers, verified";
-      the entry before it, "not verified", holds the plan of mutants.
-      What remains is the independent mutation pass (D84), and the
-      property test, the item above. Done when the pass has run with
-      each survivor fixed or explained, and the owner has read the
-      component's top-level statements, since it is on the high-stakes
-      list of [the companion](docs/implementation/verus.md).
+      2026-12-23, RP-13 and RP-14 on 2026-12-26, ledger entry "The
+      message a reply answers, verified"; the entry before it, "not
+      verified", holds the plan of mutants. What remains is the
+      independent mutation pass (D84), and the property test, the item
+      above. Done when the pass has run with each survivor fixed or
+      explained, and the owner has read the component's top-level
+      statements, since it is on the high-stakes list of
+      [the companion](docs/implementation/verus.md).
 
 - [ ] What the account's page leaves out
       ([D540](docs/architecture.md#decision-records),
@@ -3325,6 +3351,15 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
+- [ ] The tests of asking to join (KN-1 to KN-14, component 144;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::knocking`'s specification functions (D77), in
+      `kyubi-matrix`, written from
+      [D740 to D742](docs/architecture.md#decision-records). What they
+      cover is in the row "Asking to join". Done when they fail on the
+      frozen spec's stub bodies and pass on the proved ones.
+
 - [ ] The tests of folders, moves of the keys, the lock and log files
       (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10, components 20,
       136 and 137;
@@ -3424,20 +3459,6 @@ What M6 built is under Done. What is left of the rules in
       [testing-and-automation.md](docs/testing-and-automation.md) say of
       them are gone, and no `land/*` branch is left on origin. If the
       owner would rather keep them, a D-record says so instead.
-
-- [ ] The end-to-end test
-      `outage::a_recovered_account_starts_its_delays_over` fails now and
-      then on Windows, on changes it cannot reach: three times on
-      2026-12-20 and 2026-12-21, and again on master on 2026-12-23 (job
-      158252280504; [check-ledger.md](docs/check-ledger.md) has the
-      first three). The account came back after 4.0 s, 1.7 s and 1.4 s
-      where the test allows 1.2 s. Inferred, not shown: the test waits a
-      fixed 500 ms after `Syncing` for the room list's `Running`, which
-      starts D107's delays over, and a slow runner reports it later.
-      Intended outcome: the test waits for the reset itself (an event or
-      log line saying the count started over) rather than a fixed span.
-      Done when the cause is shown and the test passes 20 Windows runs
-      in a row.
 
 - [ ] A random walk of the workspace (family W of
       [bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
@@ -4136,6 +4157,8 @@ What is left:
   - The account's own member is offered a chat with itself: a decision
     for the core (D15), whose input is whether the member is the
     account.
+  - A member who is another local account is asked about and started
+    like any other ([Q239](docs/open-questions.md#for-the-user)).
   - `reporting::ReportUser` opens its dialog even while the question
     about a chat waits.
   - The owner's word on the order of members
@@ -4722,7 +4745,17 @@ What is left:
 
       The panel opens by itself when a request arrives since 2026-12-22;
       the view's attention to a new tab out of sight is open in
-      [Q251](docs/open-questions.md#for-the-user). Left: the space browser's
+      [Q251](docs/open-questions.md#for-the-user). Left: the invite dialog's
+      sentence when the invitee is another local account, which needs
+      an own-account decision for invites: for the verus-specifier, an
+      answer over the account's user ID, the typed user ID and the
+      profile's user IDs as read (or unread), whose property says when
+      the dialog names the invitee as one of the user's accounts.
+      `key_verification::party` (KV-13) answers this for verification
+      only, and the list it reads waits on
+      [Q258](docs/open-questions.md#for-the-user); whether the dialog
+      then asks before sending is the owner's
+      ([Q312](docs/open-questions.md#for-the-user)). The space browser's
       and thread panels' markers. R18-A is done (2026-12-14, M6 14C and
       17A): in the window, with `kyubi-ctl peer verify` as the other
       user, the panel accepts a peer's request and compares the emoji
@@ -4858,7 +4891,7 @@ What is left:
       `own_accounts::every_step_action_and_party_against_the_table`
       (KV-1's table written out, with the rows of an own account), and
       the actor test
-      `own_accounts::a_request_between_two_accounts_of_the_user_is_refused`
+      `own_accounts::a_request_between_two_accounts_of_a_profile_is_refused`
       (no key query for the other account; one for another user). Still
       open: the panel's `allowed_with`, which needs the party in the
       verification events and so touches Q259 (2), whether the panel
@@ -5177,12 +5210,14 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
       - [Q341](docs/open-questions.md#for-the-user): four readings the
         navigator now follows, for the owner to confirm;
-      - which of several rows of one room a reveal selects is the core's
-        since 2026-12-25 (`kyubi_core::navigator::row_of`, NV-8): the
-        nearest to the selection, proposed in D453, for the owner to
-        confirm.
+      - which of several rows of one room a reveal selects. The shell
+        takes the first (`settle_reveal` in
+        `crates/kyubi-ui/src/workspace/navigator.rs`); it is a decision
+        over plain data and belongs in the core (D15), once the owner
+        has said which.
 
-      *Done when:* Q341 is answered or its readings confirmed.
+      *Done when:* Q341 is answered or its readings confirmed, and the
+      core names the row a reveal selects.
 
 - [ ] Reconcile the multi-account navigator with free split panels
       ([plan](docs/plans/navigator-and-splits.md),
@@ -5226,9 +5261,8 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       focused/hovered, add empty-split creation with an inline
       cross-account room picker plus `o` + hint group targeting and
       drag-and-drop split zones, add explicit `navigator::RevealFocused`
-      (`space n s`) with optional `navigator.sync = "follow_focus"`
-      (built 2026-12-25 as `navigator.follow_open_room`, D453), and keep
-      named layout perspectives keyboard/palette-driven by default
+      (`space n s`) with optional `navigator.sync = "follow_focus"`, and
+      keep named layout perspectives keyboard/palette-driven by default
       (titlebar pills opt-in). *Done when:* G2 mockup details (account
       overflow, rail expand toggle, preview promotion on draft/receipt
       focus) are confirmed (updating D38 and `ui-and-keyboard.md`),
@@ -6218,18 +6252,6 @@ to a verified rule begins with the verus-specifier.
       `actor_timelines::a_broadcast_replies_in_a_thread_and_writes_in_its_room`
       for what reaches the homeserver.
 
-- [x] The navigator stays on its room and can show the open one
-      (2026-12-25, B221 in [docs/bug-ledger.md](docs/bug-ledger.md),
-      [D824, D453](docs/architecture.md#decision-records)). The
-      selection stays on its room when the list changes, and goes to the
-      row that takes its place when the room leaves; an answer to an
-      invitation is still refused in that one case. With
-      `navigator.follow_open_room` on, the navigator goes to the room of
-      the focused panel once whenever that becomes another one. Verified
-      in `kyubi-core` (NV-8 to NV-13); tested in `kyubi-ui`'s
-      `workspace::view_tests::follow` and
-      `an_answer_never_goes_to_an_invitation_that_moved_in`.
-
 - [x] **The number on a room misses mentions from before the start.**
       The number is matrix-sdk's `num_unread_mentions`, which counts
       only messages the client has loaded, and the room list asks for
@@ -6407,6 +6429,31 @@ to a verified rule begins with the verus-specifier.
       "The privacy audit, verified"). `audit` goes through the rooms
       once.
 
+- [x] The end-to-end test
+      `outage::a_recovered_account_starts_its_delays_over` fails now and
+      then on Windows, on changes it cannot reach: three times on
+      2026-12-20 and 2026-12-21, and again on master on 2026-12-23 (job
+      158252280504; [check-ledger.md](docs/check-ledger.md) has the
+      first three). The account came back after 4.0 s, 1.7 s and 1.4 s
+      where the test allows 1.2 s. Inferred, not shown: the test waits a
+      fixed 500 ms after `Syncing` for the room list's `Running`, which
+      starts D107's delays over, and a slow runner reports it later.
+      Intended outcome: the test waits for the reset itself (an event or
+      log line saying the count started over) rather than a fixed span.
+      Done when the cause is shown and the test passes 20 Windows runs
+      in a row.
+
+      Done 2026-12-26. It stopped a landing on Linux too (job
+      160595633432, 1.7 s). The limit measured the SDK as well: a
+      sliding-sync request that fails is tried again after 0.5 s and
+      after 1 s more before the service reports a failure, and the log
+      of a run shows a restart that met such a try take 1.5 s with a
+      delay of 89 ms armed. The test now reads the count of failures at
+      each delay armed (`account.sync_restart_armed`), so the first of
+      the second outage must be 1, and how long anything takes doesn't
+      matter. It passed 190 runs in a container, 40 of them at a time,
+      and 25 runs in a row on Windows; with the reset taken out of the actor it fails.
+
 - [x] The name typed at login does not reach the log (2026-12-23,
       [D823](docs/architecture.md#decision-records), Q329). matrix-sdk's
       record "Logging in" held it in the field `identifier`, which the
@@ -6414,23 +6461,6 @@ to a verified rule begins with the verus-specifier.
       ID and key fields. `kyubi`'s `logs::tests` pin the dropped names
       and feed the layer the SDK's shape with a localpart, an email
       address and a number.
-
-- [x] Ask before one of the user's accounts reaches another (2026-12-23,
-      [D821](docs/architecture.md#decision-records), Q312, Q239). An
-      invite to another account kyubi holds, of whichever profile, and a
-      new direct chat with one ask first, each time, naming both
-      accounts and what their homeservers see: the invite dialog,
-      `/invite` also with `--yes`, a link, `/msg`, the navigator's
-      dialog, the members view, a person's panel and the note to a
-      file's sender. A verification with one is refused across profiles
-      too. Proved in `kyubi-core` (KV-23 to KV-25); a refusal sends
-      nothing on every route (`kyubi-matrix`'s `own_invites::` and
-      `moderation::`, `kyubi-ui`'s `own_asks_tests::`). The test by
-      neither Verus role is
-      `own_accounts::an_own_account_is_reached_after_a_yes_to_that_question`:
-      every pair of four IDs against every list of up to three and one
-      not read, both steps and every agreement; it fails on the frozen
-      spec's stubs and passes on the proved bodies.
 
 - [x] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)). The property is

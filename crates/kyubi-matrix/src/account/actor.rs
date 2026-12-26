@@ -38,18 +38,17 @@ use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
 use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest};
 use matrix_sdk::event_handler::EventHandlerHandle;
-use matrix_sdk::room::reply::{EnforceThread, Reply, ReplyError};
+use matrix_sdk::room::reply::{Reply, ReplyError};
 use matrix_sdk::ruma::api::client::room::get_room_event;
 use matrix_sdk::ruma::events::Mentions;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::room::message::{
-    AddMentions, MessageType, OriginalSyncRoomMessageEvent, Relation,
-    RoomMessageEventContentWithoutRelation,
+    MessageType, OriginalSyncRoomMessageEvent, RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::events::space::child::SyncSpaceChildEvent;
-use matrix_sdk::ruma::events::sticker::{StickerEventContent, StickerEventContentWithoutRelation};
+use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::presence::PresenceState;
-use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
+use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::{Client, Room, RoomState};
 use matrix_sdk_ui::room_list_service::filters::{BoxedFilterFn, new_filter_non_left};
 use matrix_sdk_ui::room_list_service::{RoomListItem, RoomListLoadingState};
@@ -81,7 +80,7 @@ use super::deed::{self, DeedCommand};
 use super::device::{self, RenameCommand};
 use super::devices::{self, DevicesCommand};
 use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
-use super::drafts::{Answers, Draft, DraftCommand, DraftStore, FoundReply};
+use super::drafts::{Answers, DraftCommand, DraftStore, FoundReply, GivenDraft};
 use super::edits::{self, Change, ChangeMessage, RedactRights, RightsWatch};
 use super::exposure::{self, ExposureCommand};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
@@ -92,6 +91,7 @@ use super::heard::Heard;
 use super::held::{self, Held, HeldSends};
 use super::identity_reset::{self, RecoveryAct, ResetMove, ResetReport};
 use super::image_packs::{ImagePack, PackImage, Packs};
+use super::knocking::{self, KnockCommand};
 use super::late;
 use super::levels::Levels;
 use super::linked::Linked;
@@ -112,14 +112,14 @@ use super::polls::{PollCommand, PollWatch, Polls};
 use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
 use super::put_out::{self, OutOf, PutOut};
 use super::quiet::{self, Mutes, Quiet, QuietCommand, Shown};
-use super::quotes::QuoteCommand;
-use super::reach::{OwnAsked, ReachStep, Reaches};
+use super::quotes::{QuoteCommand, answer_mentions};
 use super::reactions::{self, Reacted};
 use super::read_only::{self, ReadOnly};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts};
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
+use super::requests::{self, Answered, Requests, RoomRequests};
 use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
 use super::room_settings::{
     Discarded, LookupFor, OwnPlace, RoomChange, RoomEditKind, RoomSettingValues, RoomSettingsError,
@@ -280,6 +280,9 @@ pub enum Command {
         answers: Option<RowKey>,
         /// What the user chose in the review panel.
         send: AttachmentSend,
+        /// Whether it notifies the person it answers: the bell's choice for
+        /// such a reply (D695).
+        notify: bool,
         /// Whether the user confirmed answering a pooled row.
         confirmed: bool,
         /// Answered when queued.
@@ -381,11 +384,7 @@ pub enum Command {
         /// Why, which the person and everyone in the room can read (D463).
         /// A failed invite keeps it for the next try.
         reason: Option<Reason>,
-        /// What the user agreed to, where the answer before was
-        /// [`CryptoError::AsksOwn`]. A failed invite keeps it too.
-        own: Option<OwnAsked>,
-        /// Answered when sent, or with [`CryptoError::AsksOwn`] when it was
-        /// not, or with [`CryptoError::ReasonNotSent`] when
+        /// Answered when sent, or with [`CryptoError::ReasonNotSent`] when
         /// it was sent without its reason, or with
         /// [`CryptoError::InviteFailed`], or
         /// with [`CryptoError::OutOfInviteKeys`] when nothing was sent, or
@@ -544,6 +543,9 @@ pub enum Command {
         target: Target,
         /// The text, and whom it mentions.
         body: DraftText,
+        /// Whether it notifies the person it answers: the bell's choice for
+        /// this reply (D695).
+        notify: bool,
         /// Whether the user confirmed acting on a pooled row.
         confirmed: bool,
         /// Answered when queued.
@@ -883,6 +885,9 @@ pub enum Command {
     /// Accept or decline an invitation, leave a room or withdraw a request
     /// to join (`super::membership`, D280).
     ChangeMembership(ChangeMembership),
+    /// Read how the account gets into a room, or ask to join one
+    /// (`super::knocking`, D740).
+    Knock(KnockCommand),
     /// Mark rooms read without opening them (D431).
     MarkRead(MarkRead),
     /// Look further back for unread messages of a room, for the inbox
@@ -1067,6 +1072,9 @@ pub struct StickerSend {
     pub answers: Option<RowKey>,
     /// The picture.
     pub image: Box<PackImage>,
+    /// Whether it notifies the person it answers: the bell's choice for such
+    /// a reply (D695).
+    pub notify: bool,
     /// Whether the user confirmed answering a pooled row.
     pub confirmed: bool,
     /// Answered when queued.
@@ -1323,6 +1331,13 @@ pub enum AccountEvent {
     Members(MembersEvent),
     /// What a followed room is set to was read (`super::moderation`).
     Moderation(ModerationEvent),
+    /// Who asks to join a room, where this account may answer them
+    /// (`super::requests`, D742): all of the room's list, each time it
+    /// changed.
+    Requests(RoomRequests),
+    /// This account's own request to join a room came to an end
+    /// (`super::requests`, D741).
+    Answered(Answered),
     /// What a followed room is changed (`super::room_info`).
     RoomInfo(RoomInfoEvent),
     /// What the account knows of a followed person changed
@@ -2277,6 +2292,23 @@ pub async fn start_prepared(
         tasks.push(tokio::spawn(reported.instrument(span.clone())));
     }
 
+    let read_only = ReadOnly::new(
+        client.clone(),
+        keys.clone(),
+        acct,
+        options.room_settings.clone(),
+    );
+    let (join_requests, watched) = Requests::start(requests::Parts {
+        acct,
+        client: client.clone(),
+        keys: keys.clone(),
+        ids: options.notify.clone(),
+        lookups: options.room_settings.clone(),
+        read_only: read_only.clone(),
+        events: events.clone(),
+    });
+    handlers.extend(watched);
+
     // Before sync starts, so that no answer is missed.
     let list_states = sync.room_list_service().state();
     let (heard, listens) = Heard::listen(&client, list_states);
@@ -2371,14 +2403,7 @@ pub async fn start_prepared(
         Arc::clone(&thread_key),
     );
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
-    let reaches = Reaches::new(acct, options.own_users.clone(), keys.clone());
-    let members = Members::new(
-        client.clone(),
-        keys.clone(),
-        reaches.clone(),
-        events.clone(),
-        busy.clone(),
-    );
+    let members = Members::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let room_infos = RoomInfos::new(client.clone(), keys.clone(), events.clone(), busy.clone());
     let people = People::new(
         client.clone(),
@@ -2411,16 +2436,9 @@ pub async fn start_prepared(
         threaded: !matches!(options.threading, Threading::Off),
     };
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
-    let read_only = ReadOnly::new(
-        client.clone(),
-        keys.clone(),
-        acct,
-        options.room_settings.clone(),
-    );
     let moderation = Moderation::new(
         client.clone(),
         keys.clone(),
-        reaches.clone(),
         read_only.clone(),
         events.clone(),
         busy.clone(),
@@ -2512,7 +2530,6 @@ pub async fn start_prepared(
             deed: None,
             asking: own_keys::Asking::new(),
             invite_reasons: HashMap::new(),
-            invite_agreed: HashMap::new(),
             flow_rooms: HashMap::new(),
             invites: PendingInvites::empty(),
             seat,
@@ -2523,6 +2540,7 @@ pub async fn start_prepared(
             pins,
             members,
             moderation,
+            join_requests,
             room_infos,
             people,
             searches,
@@ -2549,7 +2567,6 @@ pub async fn start_prepared(
             items: Items::default(),
             own_users: options.own_users.clone(),
             linked: options.linked.clone(),
-            reaches,
             finds: super::saved::Finds::default(),
             drafts,
             list_loaded,
@@ -2604,9 +2621,6 @@ struct Actor {
     asking: own_keys::Asking,
     /// The reasons of the invites in flight or failed that have one, by the invite's key.
     invite_reasons: HashMap<u64, Reason>,
-    /// What the user agreed to about the invites in flight or failed that
-    /// go to another account of theirs, by the invite's key.
-    invite_agreed: HashMap<u64, OwnAsked>,
     /// The direct room of each running in-room flow, subscribed to while
     /// the flow runs.
     flow_rooms: HashMap<FlowKey, OwnedRoomId>,
@@ -2663,6 +2677,8 @@ struct Actor {
     /// The followed member lists.
     members: Members,
     moderation: Moderation,
+    /// Who asks to join the account's rooms, and its own requests (D742).
+    join_requests: Requests,
     /// The rooms the room info views follow.
     room_infos: RoomInfos,
     /// The people the person panels follow.
@@ -2718,8 +2734,6 @@ struct Actor {
     own_users: Option<ProfileUsers>,
     /// Where it records what the user's accounts have in common.
     linked: Option<Linked>,
-    /// What an invitation to one of the user's accounts is held back by.
-    reaches: Reaches,
     /// A restore's questions, held until the room list is complete (D110).
     finds: super::saved::Finds,
     /// The account's stored drafts.
@@ -2888,6 +2902,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 continue;
             }
             Some(()) = actor.list_loaded.recv() => {
+                actor.join_requests.loaded();
                 actor
                     .finds
                     .completed(&actor.client, &actor.keys, actor.threads.ids());
@@ -3023,6 +3038,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 thread,
                 answers,
                 send,
+                notify,
                 confirmed,
                 done,
             } => {
@@ -3035,7 +3051,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                             .await
                     }
                     (None, Some(row)) => {
-                        let action = RowAction::File(send);
+                        let action = RowAction::File { send, notify };
                         actor
                             .check_and_act(send_as, in_room(room, row), target, action, confirmed)
                             .await
@@ -3053,6 +3069,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     thread,
                     answers,
                     image,
+                    notify,
                     confirmed,
                     done,
                 } = send;
@@ -3065,7 +3082,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                             .await
                     }
                     (None, Some(row)) => {
-                        let action = RowAction::Sticker(sticker);
+                        let action = RowAction::Sticker { sticker, notify };
                         actor
                             .check_and_act(send_as, in_room(room, row), target, action, confirmed)
                             .await
@@ -3084,18 +3101,14 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 room,
                 user,
                 reason,
-                own,
                 done,
             } => {
                 let _busy = actor.busy.raise();
                 // A key that names no room the client knows is no input to
                 // the core: there is nothing to invite into, so nothing is
                 // kept as failed (Q70).
-                // Nor is one the user has to agree to first (D821).
                 let result = if actor.known_room(room).is_none() {
                     Err(CryptoError::UnknownRoom)
-                } else if let Err(asked) = actor.may_invite(&user.0, own) {
-                    Err(CryptoError::AsksOwn(asked))
                 } else {
                     let user = actor.keys.user(&user.0);
                     actor
@@ -3104,7 +3117,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                                 room: room.0,
                                 user: user.0,
                             },
-                            (reason, own),
+                            reason,
                         )
                         .await
                 };
@@ -3113,17 +3126,14 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::RetryInvite { invite, done } => {
                 let _busy = actor.busy.raise();
                 let result = actor
-                    .invite(InviteInput::UserRetry { key: invite.0 }, (None, None))
+                    .invite(InviteInput::UserRetry { key: invite.0 }, None)
                     .await;
                 let _answered = done.send(result);
             }
             Command::InviteWithoutHistory { invite, done } => {
                 let _busy = actor.busy.raise();
                 let result = actor
-                    .invite(
-                        InviteInput::UserWithoutHistory { key: invite.0 },
-                        (None, None),
-                    )
+                    .invite(InviteInput::UserWithoutHistory { key: invite.0 }, None)
                     .await;
                 let _answered = done.send(result);
             }
@@ -3240,11 +3250,12 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 row,
                 target,
                 body,
+                notify,
                 confirmed,
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let action = RowAction::Reply(body);
+                let action = RowAction::Reply { body, notify };
                 let result = actor
                     .check_and_act(send_as, in_room(room, row), target, action, confirmed)
                     .await;
@@ -3330,10 +3341,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::DiscardRoomSettings { done } => {
                 let _busy = actor.busy.raise();
                 let result = actor.rooms.discard().await;
-                actor.gate.refresh_room_settings();
+                actor.settings_changed();
                 let _answered = done.send(result);
             }
-            Command::RefreshRoomSettings => actor.gate.refresh_room_settings(),
+            Command::RefreshRoomSettings => actor.settings_changed(),
             Command::WatchSpaceSetting { key } => actor.watch_space_setting(key),
             Command::UnwatchRoomFacts { room } => actor.gate.unwatch(room),
             Command::StartServices { module, services } => {
@@ -3736,7 +3747,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     &actor.keys,
                     actor.marks.ids.as_ref(),
                     &mut actor.links,
-                    (&actor.read_only, &actor.reaches),
+                    &actor.read_only,
                     |room, shown| match shown {
                         Shown::Room => timelines
                             .get(&room)
@@ -3754,6 +3765,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 new_room::create(&actor.client, &actor.keys, command).await;
             }
             Command::ChangeMembership(command) => actor.change_membership(command),
+            Command::Knock(command) => actor.knock(command).await,
             Command::MarkRead(command) => actor.mark_read(command),
             Command::ReadInvitation { room, done } => actor.read_invitation(room, done),
             Command::ReadKeyLoss { done } => {
@@ -3826,6 +3838,7 @@ async fn serve(mut actor: Actor) {
     actor.pins.stop();
     actor.members.stop();
     actor.moderation.stop();
+    actor.join_requests.stop();
     actor.room_infos.stop().await;
     actor.people.stop().await;
     actor.searches.stop().await;
@@ -4005,16 +4018,20 @@ const fn in_room(room: RoomKey, row: RowKey) -> edits::Place {
     }
 }
 
-/// What the user does with a row, as the actor carries it out.
+/// What the user does with a row, as the actor carries it out. `notify` is
+/// the bell's choice for a reply (D695).
 enum RowAction {
     /// Reply with this text.
-    Reply(DraftText),
+    Reply { body: DraftText, notify: bool },
     /// Toggle this reaction.
     React(String),
     /// Reply with this sticker.
-    Sticker(Box<StickerEventContent>),
+    Sticker {
+        sticker: Box<StickerEventContent>,
+        notify: bool,
+    },
     /// Reply with this prepared file.
-    File(AttachmentSend),
+    File { send: AttachmentSend, notify: bool },
 }
 
 /// What is sent in a thread beside the text of its composer.
@@ -4050,6 +4067,13 @@ impl Actor {
             .ok_or(RoomSettingsError::UnknownRoom)
     }
 
+    /// A setting of the account or of its rooms changed: what depends on one
+    /// is worked out again.
+    fn settings_changed(&self) {
+        self.gate.refresh_room_settings();
+        self.join_requests.settings_changed();
+    }
+
     /// [`Command::ChangeRoomSettings`] and [`Command::ResetRoomSettings`].
     async fn edit_room_settings(
         &self,
@@ -4060,7 +4084,7 @@ impl Actor {
         self.rooms
             .edit(room.room_id().to_owned(), room.is_space(), kind)
             .await?;
-        self.gate.refresh_room_settings();
+        self.settings_changed();
         self.gate.report_levels().await;
         if room.is_space() {
             self.gate.report_spaces().await;
@@ -4206,9 +4230,9 @@ impl Actor {
 
     /// Fetches the other user's identity from the account's homeserver and
     /// asks them to verify in a direct room. The core's `request_permit` is
-    /// asked before each of the two calls, with the user's accounts as they
-    /// are then (KV-14, "When the shell asks"), and each call is made for
-    /// the user its permit names: a request to another of the user's
+    /// asked before each of the two calls, with the profile's accounts as
+    /// they are then (KV-14, "When the shell asks"), and each call is made
+    /// for the user its permit names: a request to another of the profile's
     /// accounts reaches no homeserver.
     async fn request_verification(&mut self, user: &UserId) -> FlowOutcome {
         self.none_going_with(user)?;
@@ -4316,11 +4340,37 @@ impl Actor {
     fn change_membership(&mut self, command: ChangeMembership) {
         let client = self.client.clone();
         let keys = self.keys.clone();
+        let own = self.join_requests.own();
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
-                room_membership::run(&client, &keys, command).await;
+                room_membership::run(&client, &keys, command, |room| own.withdrew(room)).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`Command::Knock`], on a task of its own as
+    /// [`Self::change_membership`] is: another server may have to answer.
+    async fn knock(&mut self, command: KnockCommand) {
+        let place = match &command {
+            KnockCommand::Look { place, .. } | KnockCommand::Ask { place, .. } => place,
+        };
+        let target = knocking::target(&self.client, &self.keys, place, |browser, room| {
+            let (id, via) = self.hierarchies.child(&self.keys, browser, room).ok()?;
+            Some(knocking::Target { id: id.into(), via })
+        })
+        .await;
+        let client = self.client.clone();
+        let keys = self.keys.clone();
+        let own = self.join_requests.own();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                knocking::run(&client, &keys, target, command, |room| own.asked(room)).await;
                 drop(busy);
             }
             .in_current_span(),
@@ -4425,15 +4475,13 @@ impl Actor {
         }
     }
 
-    /// The user IDs of the accounts of every profile as they are now (D821);
-    /// empty for an actor started without the list.
+    /// The user IDs of the account's profile as they are now; empty for an
+    /// actor started without the list.
     fn own_users(&self) -> Vec<OwnedUserId> {
-        self.own_users
-            .as_ref()
-            .map_or_default(ProfileUsers::read_every)
+        self.own_users.as_ref().map_or_default(ProfileUsers::read)
     }
 
-    /// Who `other` is to this account (KV-13), with the user's accounts
+    /// Who `other` is to this account (KV-13), with the profile's accounts
     /// read now and given as read: `super::own_users` says which accounts
     /// the list holds while Q258 is open.
     fn party(&self, other: &UserId) -> Result<Party, CryptoError> {
@@ -4448,7 +4496,7 @@ impl Actor {
     }
 
     /// The core's permit for this account to take a step of a request to
-    /// `user` (KV-14), with `own`, the user's accounts read just before.
+    /// `user` (KV-14), with `own`, the profile's accounts read just before.
     /// It is spent for that step alone (KV-17).
     fn request_permit<'u>(
         &self,
@@ -4473,13 +4521,6 @@ impl Actor {
         self.send_checks.acct()
     }
 
-    /// Whether this account may invite `user` to a room now, or what the user
-    /// has to agree to first (D821).
-    fn may_invite(&self, user: &UserId, own: Option<OwnAsked>) -> Result<(), OwnAsked> {
-        self.reaches
-            .permit(&self.client, user, ReachStep::Invite, own)
-    }
-
     /// Feeds one input to the core's pending invites and keeps the state it
     /// returns.
     fn invite_step(&mut self, input: InviteInput) -> Option<InviteAction> {
@@ -4491,14 +4532,9 @@ impl Actor {
     /// Carries out one of the user's three invite commands as the core
     /// answers it: a `Send` is sent and its outcome fed back under its key,
     /// whatever happened, so no invite stays in flight; a failed outcome is
-    /// reported and kept until the user's choice (Q70). `reason` and `own`
-    /// are a new invite's; a choice sends the ones its invite came with. An
-    /// invite the user has to agree to first counts as not sent and is kept.
-    async fn invite(
-        &mut self,
-        input: InviteInput,
-        (reason, own): (Option<Reason>, Option<OwnAsked>),
-    ) -> CryptoOutcome {
+    /// reported and kept until the user's choice (Q70). `reason` is a new
+    /// invite's; a choice sends the one its invite came with.
+    async fn invite(&mut self, input: InviteInput, reason: Option<Reason>) -> CryptoOutcome {
         let (key, room, user, share) = match self.invite_step(input) {
             Some(InviteAction::Send {
                 key,
@@ -4516,27 +4552,15 @@ impl Actor {
         if let Some(reason) = reason {
             self.invite_reasons.insert(key, reason);
         }
-        if let Some(own) = own {
-            self.invite_agreed.insert(key, own);
-        }
         let reason = self.invite_reasons.get(&key).cloned();
-        let agreed = self.invite_agreed.get(&key).copied();
-        let asked = self
-            .keys
-            .user_id(UserKey(user))
-            .and_then(|user| self.may_invite(&user, agreed).err());
-        let sent = if asked.is_some() {
-            InviteSent::No
-        } else {
-            self.send_invite(RoomKey(room), UserKey(user), share, reason.as_ref())
-                .await
-        };
+        let sent = self
+            .send_invite(RoomKey(room), UserKey(user), share, reason.as_ref())
+            .await;
         let ok = sent != InviteSent::No;
         match self.invite_step(InviteInput::Outcome { key, ok }) {
             // The invite was sent and is forgotten (IV-5).
             None => {
                 self.invite_reasons.remove(&key);
-                self.invite_agreed.remove(&key);
                 if sent == InviteSent::WithoutReason {
                     Err(CryptoError::ReasonNotSent)
                 } else {
@@ -4549,7 +4573,7 @@ impl Actor {
                     invite,
                     room: RoomKey(room),
                 });
-                Err(asked.map_or(CryptoError::InviteFailed(invite), CryptoError::AsksOwn))
+                Err(CryptoError::InviteFailed(invite))
             }
             // An outcome never gets a `Send` or `OutOfKeys` (IV-2); nothing
             // is sent for one, and the invite is not kept as failed.
@@ -5243,13 +5267,13 @@ impl Actor {
         permit: SendPermit,
         room: RoomKey,
         file: TextFile,
-        answers: Option<&EventId>,
+        answers: Option<Reply>,
     ) -> Result<(), SendError> {
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
         let sdk_room = open.timeline.room();
         let answer = match answers {
-            Some(event) => {
-                let made = FileRelation::to(sdk_room, quoted::answer_to(event.to_owned())).await;
+            Some(reply) => {
+                let made = FileRelation::to(sdk_room, reply).await;
                 Some(made.map_err(|e| SendError::Queue(Box::new(e.into())))?)
             }
             None => None,
@@ -5594,7 +5618,7 @@ impl Actor {
             item.content().is_unable_to_decrypt(),
         );
         let action = match action {
-            RowAction::Reply(_) | RowAction::Sticker(_) | RowAction::File(_) => {
+            RowAction::Reply { .. } | RowAction::Sticker { .. } | RowAction::File { .. } => {
                 kyubi_core::key_pool::RowAction::Reply
             }
             RowAction::React(_) => kyubi_core::key_pool::RowAction::React,
@@ -5625,11 +5649,11 @@ impl Actor {
         }
         // Next the message's length, as in `Self::check_and_send`.
         let composed = match &action {
-            RowAction::Reply(body) => {
+            RowAction::Reply { body, .. } => {
                 let composed = self.compose(place.room, LookupFor::Room, body).await;
                 Some(asked_first(composed)?)
             }
-            RowAction::Sticker(_) | RowAction::File(_) | RowAction::React(_) => None,
+            RowAction::Sticker { .. } | RowAction::File { .. } | RowAction::React(_) => None,
         };
         let permit = self
             .send_checks
@@ -5666,35 +5690,41 @@ impl Actor {
         if self.pool_asks(&item, &action) && !confirmed {
             return Err(SendError::NeedsConfirmation);
         }
+        let answer_to = |notify| {
+            let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
+            let mentions = answer_mentions(Some(item.is_own()), notify);
+            Ok::<_, SendError>(quoted::answer_to(event, mentions))
+        };
+        let queue = |e: ReplyError| SendError::Queue(Box::new(e.into()));
         match action {
-            RowAction::Reply(_) => {
-                let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
+            RowAction::Reply { notify, .. } => {
+                let reply = answer_to(notify)?;
                 match composed.ok_or(SendError::NoSuchRow)? {
-                    Composed::Message(message) => timeline
-                        .send_reply(*message, event)
-                        .await
-                        .map(|_handle| ())
-                        .map_err(|e| SendError::Queue(Box::new(e))),
+                    // What `Timeline::send_reply` does, which mentions the
+                    // sender always.
+                    Composed::Message(message) => {
+                        let made =
+                            Box::pin(attachments::make_reply(timeline.room(), *message, reply));
+                        timeline
+                            .send(made.await.map_err(queue)?.into())
+                            .await
+                            .map(|_handle| ())
+                            .map_err(|e| SendError::Queue(Box::new(e)))
+                    }
                     Composed::File(file) => {
-                        self.send_text_file(permit, room, file, Some(&event)).await
+                        self.send_text_file(permit, room, file, Some(reply)).await
                     }
                 }
             }
-            RowAction::Sticker(mut sticker) => {
-                let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
-                let relation = answering(timeline.room(), event).await;
-                sticker.relates_to = relation.map_err(|e| SendError::Queue(Box::new(e.into())))?;
-                timeline
-                    .send((*sticker).into())
-                    .await
-                    .map(|_handle| ())
-                    .map_err(|e| SendError::Queue(Box::new(e)))
+            RowAction::Sticker { sticker, notify } => {
+                let reply = answer_to(notify)?;
+                let empty = RoomMessageEventContentWithoutRelation::text_plain("");
+                let made = Box::pin(attachments::make_reply(timeline.room(), empty, reply));
+                quoted::send_sticker(&timeline, *sticker, made.await.map_err(queue)?).await
             }
-            RowAction::File(send) => {
-                let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
-                let answer = FileRelation::to(timeline.room(), quoted::answer_to(event)).await;
-                let answer = answer.map_err(|e| SendError::Queue(Box::new(e.into())))?;
-                Box::pin(self.send_attachment(permit, Some(answer), &send)).await
+            RowAction::File { send, notify } => {
+                let answer = FileRelation::to(timeline.room(), answer_to(notify)?).await;
+                Box::pin(self.send_attachment(permit, Some(answer.map_err(queue)?), &send)).await
             }
             RowAction::React(key) => self.press_reaction(&timeline, &item, &key).await,
         }
@@ -5739,23 +5769,6 @@ fn asked_first(
         Err(asks @ SendError::Long(_)) => Err(asks),
         composed => Ok(composed),
     }
-}
-
-/// The relation of a message that answers `event`: the one the SDK gives a
-/// text, a thread's where the event is in one.
-async fn answering(
-    room: &Room,
-    event: OwnedEventId,
-) -> Result<Option<Relation<StickerEventContentWithoutRelation>>, ReplyError> {
-    let reply = Reply {
-        event_id: event,
-        enforce_thread: EnforceThread::MaybeThreaded,
-        // A sticker has no field that could name whom it mentions.
-        add_mentions: AddMentions::No,
-    };
-    let empty = RoomMessageEventContentWithoutRelation::text_plain("");
-    let message = Box::pin(room.make_reply_event(empty, reply)).await?;
-    Ok(quoted::sticker_relation(message))
 }
 
 impl Actor {
@@ -5861,8 +5874,8 @@ impl Actor {
                 // A row the homeserver does not have yet is not one a later
                 // process could find.
                 let mut whole = true;
-                let draft = draft.map(|Draft { text, answers }| {
-                    let event = answers.and_then(|answers| match answers {
+                let draft = draft.map(|draft| {
+                    let event = draft.answers.and_then(|answers| match answers {
                         Answers::Stored(reply) => Some(reply.event().to_owned()),
                         Answers::Row(row) => {
                             let event = self.keys.event_of(place.room, row);
@@ -5870,7 +5883,11 @@ impl Actor {
                             event
                         }
                     });
-                    (text, event)
+                    GivenDraft {
+                        text: draft.text,
+                        answers: event,
+                        notify: draft.notify,
+                    }
                 });
                 self.drafts.give(place, draft, whole, done);
                 self.drafts.write_given().await;

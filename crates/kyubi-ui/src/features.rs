@@ -76,6 +76,7 @@ use kyubi_settings::store::{Context as SettingsContext, Place};
 
 use crate::paste_check::PASTE_CHECK;
 use crate::settings::SettingsGlobal;
+use crate::workspace::NOTIFY_ON_REPLY;
 
 pub mod diagnostics;
 
@@ -1044,7 +1045,16 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
         .modules()
         .iter()
         .filter_map(|m| m.flag_key.clone())
-        .chain([UNSUPPORTED_EVENTS, MARKDOWN, READ_ONLY, PASTE_CHECK].map(str::to_owned))
+        .chain(
+            [
+                UNSUPPORTED_EVENTS,
+                MARKDOWN,
+                READ_ONLY,
+                PASTE_CHECK,
+                NOTIFY_ON_REPLY,
+            ]
+            .map(str::to_owned),
+        )
         .collect()
 }
 

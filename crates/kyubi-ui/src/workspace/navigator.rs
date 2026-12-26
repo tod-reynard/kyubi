@@ -17,10 +17,7 @@
 //! lists, in place of the tree, the rooms it matches in the order of
 //! `matching::best` (D551). What shows the focused panel's
 //! room is `reveal_tab`'s and `opened_for`'s answer (RT-8 to RT-10), and
-//! whether an account has a panel on screen is `presence`'s (RT-11). The row
-//! the selection stays on when the rows change is `kept_row`'s (D824, NV-9),
-//! and whether the navigator goes to the open room by itself `follow`'s
-//! (D453, NV-10 to NV-13).
+//! whether an account has a panel on screen is `presence`'s (RT-11).
 
 use std::collections::{HashMap, HashSet};
 
@@ -31,7 +28,7 @@ use gpui::{
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{Drawn, NodeView, OpenKind, OpenTarget, PanelId};
 use kyubi_core::levels::total_marks;
-use kyubi_core::navigator::{self as nav_rules, Before, Entry, Follow, Step};
+use kyubi_core::navigator::Step;
 use kyubi_core::room_list::{self, RoomFacts, SpaceList};
 use kyubi_core::room_order::{NamedRoom, RoomOrder, ordered_rows};
 use kyubi_core::room_tree::{self, TreeRoom};
@@ -74,31 +71,6 @@ pub(super) struct MarkedRooms {
 /// is under.
 pub(super) type Place = (RoomKey, Option<RoomKey>);
 
-/// An entry of the tree and the number of its row, from 0.
-pub(super) type Placed = (Place, usize);
-
-/// The rows as the core reads them.
-fn entries(rows: &[NavRow]) -> Vec<Entry> {
-    rows.iter()
-        .map(|row| entry_of((row.room, row.parent)))
-        .collect()
-}
-
-fn entry_of((room, parent): Place) -> Entry {
-    Entry {
-        room: room.0,
-        under: parent.map(|space| space.0),
-    }
-}
-
-/// A room of an account, as the core reads it.
-fn open_room((account, room): (usize, RoomKey)) -> nav_rules::OpenRoom {
-    nav_rules::OpenRoom {
-        account: account as u64,
-        room: room.0,
-    }
-}
-
 /// How a room of the navigator is opened (D99).
 #[derive(Clone, Copy)]
 pub(super) enum OpenRoom {
@@ -135,15 +107,11 @@ pub(super) struct NavUi {
     /// What a dialog created or joined, until the navigator shows it.
     pub(super) arriving: Option<super::create_join::Arriving>,
     /// The entry that was selected when the rows went away, as they do for
-    /// a moment when the account's list starts again, and its row then.
-    held: Option<Placed>,
-    /// Whether the entry the user chose left the list, and the selection
-    /// went to another room (D824).
+    /// a moment when the account's list starts again.
+    held: Option<Place>,
+    /// Whether another entry has come to stand where the selection is since
+    /// the user last chose one: the selection is a place in the list.
     pub(super) strayed: bool,
-    /// The room the navigator was last taken to because it was open (D453).
-    shown: Option<nav_rules::OpenRoom>,
-    /// The rows the last frame drew.
-    pub(super) drawn: std::ops::Range<usize>,
     /// Whether the dialog closed under the keys, which go back to the
     /// navigator with the next frame.
     pub(super) refocus: bool,
@@ -327,39 +295,31 @@ impl Workspace {
         self.nav_rows().into_iter().nth(self.nav.selection)
     }
 
-    /// The selected entry and its row, or those from before the rows went
-    /// away.
-    pub(super) fn nav_place(&self) -> Option<Placed> {
+    /// The selected entry, or the one that was before the rows went away.
+    pub(super) fn nav_place(&self) -> Option<Place> {
         self.nav_selected()
-            .map(|row| ((row.room, row.parent), self.nav.selection))
+            .map(|row| (row.room, row.parent))
             .or(self.navigator.held)
     }
 
-    /// Keeps the selection on the entry it was on, `was`, after the rows
-    /// changed: where that is now is the core's answer (D824, NV-9). While
-    /// there are no rows, the entry is remembered. Where its room has left
-    /// the list, that is noted, so that an answer to an invitation is not
-    /// sent to the room that took its place (`membership.rs`).
-    pub(super) fn keep_selected(&mut self, was: Option<Placed>) {
-        let Some((place, at)) = was else {
-            return;
-        };
-        let rows = entries(&self.nav_rows());
-        let Some(now) = nav_rules::kept_row(&rows, entry_of(place), at) else {
-            self.navigator.held = was;
-            return;
-        };
-        self.navigator.held = None;
-        self.nav.selection = now;
-        if rows.get(now).is_some_and(|row| row.room != place.0.0) {
-            self.navigator.strayed = true;
+    /// Notes, after the browsed account's list changed, whether the
+    /// selection stands on another entry than `before`. An answer to an
+    /// invitation is not sent then (`membership.rs`).
+    pub(super) fn note_strayed(&mut self, before: Option<Place>) {
+        match self.nav_selected() {
+            None => self.navigator.held = before,
+            Some(row) => {
+                self.navigator.held = None;
+                if before.is_some_and(|before| before != (row.room, row.parent)) {
+                    self.navigator.strayed = true;
+                }
+            }
         }
     }
 
     /// Selects the place at `at`, as the user or a change of tab does.
     pub(super) fn set_nav_selection(&mut self, at: usize) {
         self.nav.selection = at;
-        self.navigator.reveal = None;
         self.navigator.held = None;
         self.navigator.strayed = false;
     }
@@ -492,6 +452,7 @@ impl Workspace {
             let _sent = model.handle.command(Command::BrowseTab { tab });
         }
         self.nav.tab = tab;
+        self.navigator.reveal = None;
         self.drop_create_join();
         self.select_nav_row(0, cx);
         self.open_state_changed(cx);
@@ -594,13 +555,11 @@ impl Workspace {
     /// Folds `space`, or unfolds it. The folds are saved with the window
     /// (D118).
     pub(super) fn set_fold(&mut self, space: RoomKey, folded: bool, cx: &mut Context<'_, Self>) {
-        let selected = self.nav_place();
         let folds = self.navigator.folded.entry(self.nav.account).or_default();
         folds.retain(|s| *s != space.0);
         if folded {
             folds.push(space.0);
         }
-        self.keep_selected(selected);
         self.status = None;
         self.data_revision += 1;
         self.open_state_changed(cx);
@@ -695,100 +654,9 @@ impl Workspace {
         let Some(room) = self.navigator.reveal else {
             return;
         };
-        if let Some(at) = self.tree_row_of(room) {
+        if let Some(at) = self.nav_rows().iter().position(|r| r.room == room) {
+            self.navigator.reveal = None;
             self.select_nav_row(at, cx);
-        }
-    }
-
-    /// The row of `room` in the tree, the nearest to the selection where it
-    /// has several (NV-8).
-    fn tree_row_of(&self, room: RoomKey) -> Option<usize> {
-        nav_rules::row_of(&entries(&self.nav_rows()), room.0, self.nav.selection)
-    }
-
-    /// Whether the navigator can go to `room` of `account` by itself: it is
-    /// on screen, nothing is typed or asked in it, and the account lists the
-    /// room and has told its spaces (D453).
-    fn can_show(&self, account: usize, room: RoomKey) -> bool {
-        let drawn = self.layout.panels().into_iter().any(|p| {
-            self.panel_kind(p) == PanelKind::View(ViewKind::Navigator) && self.on_screen(p)
-        });
-        let typing = self
-            .navigator
-            .filter
-            .as_ref()
-            .is_some_and(|f| !f.query.is_empty());
-        let asked = self.creating() || self.navigator.arriving.is_some();
-        let listed = self.accounts.get(account).is_some_and(|m| {
-            !m.removed
-                && m.told.spaces
-                && m.told.children
-                && m.rooms.iter().any(|entry| entry.room == room)
-        });
-        drawn && !typing && !asked && listed
-    }
-
-    /// How the open room stands in the tree, for [`Self::follow_open_room`]
-    /// after a batch of account `index` was applied. `None` where the batch
-    /// cannot move it.
-    pub(super) fn open_row_before(&self, index: usize) -> Option<Before> {
-        let shown = self.navigator.shown?;
-        if index != self.nav.account {
-            return None;
-        }
-        let ((room, _), at) = self.nav_place()?;
-        Some(Before {
-            selected: open_room((index, room)) == shown,
-            in_sight: self.navigator.drawn.contains(&at),
-        })
-    }
-
-    /// Shows the open room in the navigator when the setting asks for it and
-    /// another room was opened, or keeps it in sight after the list changed:
-    /// what to do is the core's answer (D453, NV-10 to NV-13). Focus and
-    /// what the status bar says stay as they are.
-    pub(super) fn follow_open_room(&mut self, before: Option<Before>, cx: &mut Context<'_, Self>) {
-        let on = self.nav_style().follow_open_room;
-        let shown = self.navigator.shown;
-        if !on && shown.is_none() {
-            return;
-        }
-        // From the navigator the open room is the one last looked at. Another
-        // view without a room has none: the room beside it is not what the
-        // user went to.
-        let focused = self.layout.focused_panel();
-        let in_view = if self.panel_kind(focused) == PanelKind::View(ViewKind::Navigator) {
-            self.room_in_view()
-        } else {
-            self.panel_room(focused)
-        };
-        let open = in_view.map(open_room);
-        let held = shown.is_some()
-            && self
-                .layout
-                .panels()
-                .into_iter()
-                .any(|p| self.panel_room(p).map(open_room) == shown);
-        let free = in_view.is_some_and(|(account, room)| self.can_show(account, room));
-        // The rows are read only where the answer can turn on them (NV-12).
-        let row = in_view
-            .filter(|(account, _)| {
-                *account == self.nav.account && (open != shown || before.is_some())
-            })
-            .and_then(|(_, room)| self.tree_row_of(room));
-        let (step, shown) = nav_rules::follow(on, free, shown, held, open, row, before);
-        self.navigator.shown = shown;
-        match (step, in_view) {
-            (Follow::Select(at), _) => self.select_nav_row(at, cx),
-            (Follow::Browse, Some((account, room))) => {
-                // A browsing of the last run that still waits for its space
-                // would leave the room again.
-                self.forget_browsing();
-                let said = self.status.clone();
-                self.show_in_navigator(account, room, cx);
-                self.status = said;
-            }
-            (Follow::Browse, None) | (Follow::Stay, _) => {}
         }
     }
 

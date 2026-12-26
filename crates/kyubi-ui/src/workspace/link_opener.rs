@@ -56,16 +56,13 @@ use gpui::{
     AnyElement, App, Context, IntoElement as _, ParentElement as _, Role, Styled as _, Window, div,
 };
 use kyubi_core::egress::{LinkAction, LinkFacts, PanelPolicy, link_action_for};
-use kyubi_core::ids::{MatrixUri, UriKind};
+use kyubi_core::ids::MatrixUri;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::links::{LinkCommand, permalink_reply};
-use kyubi_matrix::account::reach::OwnAsked;
 
-use super::navigator_view::id_wrap;
 use super::questions::Answer;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
-use crate::accounts::Text;
 use crate::clipboard::{self, ClipboardError};
 use crate::settings::SettingsGlobal;
 use crate::snapshot::LinkAskSnap;
@@ -125,23 +122,6 @@ pub(super) const LINK_WAITS: &str = "Refused: a question waits for an answer in 
 /// when they were elsewhere.
 pub(super) const LINK_DONE: &str = "What the link asked for is done: it is in the room list";
 
-/// Whether the user agreed to what a link asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Agreed {
-    /// They were not asked.
-    No,
-    /// They were, also about an account of their own where that was in the
-    /// question (D821).
-    To(Option<OwnAsked>),
-}
-
-/// The user ID a Matrix link names, to draw.
-pub(super) fn linked_user(href: &str) -> Option<String> {
-    let uri = MatrixUri::parse_link(href)?;
-    let id = (uri.kind() == UriKind::User).then(|| uri.id().to_vec())?;
-    String::from_utf8(id).ok()
-}
-
 /// A question a panel asks before it acts on a link, with the link
 /// it shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -168,9 +148,6 @@ pub(super) enum LinkAsk {
     Chat {
         /// The link.
         href: String,
-        /// Set where the user is another of the user's own accounts, which
-        /// the question then says and the answer gives back (D821).
-        own: Option<OwnAsked>,
     },
 }
 
@@ -181,7 +158,7 @@ impl LinkAsk {
             Self::Open { href, .. }
             | Self::Copy { href }
             | Self::Join { href }
-            | Self::Chat { href, .. } => href,
+            | Self::Chat { href } => href,
         }
     }
 
@@ -192,14 +169,6 @@ impl LinkAsk {
             Self::Copy { .. } => "copy",
             Self::Join { .. } => "join",
             Self::Chat { .. } => "chat",
-        }
-    }
-
-    /// What there is to say of an account of the user's own.
-    const fn own(&self) -> Option<OwnAsked> {
-        match self {
-            Self::Chat { own, .. } => *own,
-            Self::Open { .. } | Self::Copy { .. } | Self::Join { .. } => None,
         }
     }
 
@@ -214,8 +183,7 @@ impl LinkAsk {
         )
     }
 
-    /// The question, without the link, which the dialog draws below it, and
-    /// without what [`Self::own`] adds.
+    /// The question, without the link, which the dialog draws below it.
     pub(super) fn text(&self) -> String {
         match self {
             Self::Open {
@@ -385,11 +353,8 @@ impl Workspace {
                 });
             }
             LinkAsk::Copy { href } => self.copy_link(&href, cx),
-            LinkAsk::Join { href } => {
-                self.send_link(panel, account, href, Agreed::To(None), window, cx);
-            }
-            LinkAsk::Chat { href, own } => {
-                self.send_link(panel, account, href, Agreed::To(own), window, cx);
+            LinkAsk::Join { href } | LinkAsk::Chat { href } => {
+                self.send_link(panel, account, href, true, window, cx);
             }
         }
         self.data_revision += 1;
@@ -437,14 +402,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.send_link(
-            focused.raw(),
-            account,
-            uri.to_owned(),
-            Agreed::No,
-            window,
-            cx,
-        );
+        self.send_link(focused.raw(), account, uri.to_owned(), false, window, cx);
     }
 
     /// `timeline::CopyPermalink`: asks the focused timeline's account for
@@ -520,30 +478,13 @@ impl Workspace {
             .is_some_and(|ui| ui.link.is_some())
     }
 
-    /// The question `ask` puts to the user in a panel of `account`.
-    fn link_text(&self, account: Option<usize>, ask: &LinkAsk) -> Text {
-        let text = ask.text();
-        match account {
-            Some(account) => {
-                let other = linked_user(ask.href());
-                self.with_own_text(&text, account, ask.own(), other.as_deref())
-            }
-            None => text.into(),
-        }
-    }
-
-    /// The account of the panel numbered `panel`.
-    fn account_of(&self, panel: u64) -> Option<usize> {
-        Some(self.message_panel(self.panel_numbered(panel)?)?.account)
-    }
-
     /// Panel `panel`'s question, as snapshots show it.
     pub(super) fn link_snap(&self, panel: u64) -> Option<LinkAskSnap> {
         let ask = self.timeline_ui.get(&panel)?.link.as_ref()?;
         Some(LinkAskSnap {
             ask: ask.name(),
             bypasses_proxy: ask.bypasses_proxy(),
-            text: self.link_text(self.account_of(panel), ask).label,
+            text: ask.text(),
         })
     }
 
@@ -557,16 +498,11 @@ impl Workspace {
         }
         let ask = self.timeline_ui.get(&p)?.link.as_ref()?;
         let t = &self.tokens;
-        let account = self.account_of(p);
-        let text = self.link_text(account, ask);
-        let other = linked_user(ask.href());
-        let ids = account
-            .filter(|_| ask.own().is_some())
-            .map_or_default(|account| self.own_ids(account, other.as_deref()));
+        let text = ask.text();
         let id = format!("kyubi.panel.{}.{p}.link", self.message_view(p));
         Some(
-            self.question(Role::AlertDialog, &id, text.label)
-                .child(id_wrap(&text.drawn, &ids, &format!("{id}-text")))
+            self.question(Role::AlertDialog, &id, text.clone())
+                .child(crate::emoji::text(text))
                 .child(
                     div()
                         .text_size(scaled(12.))

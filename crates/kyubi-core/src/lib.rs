@@ -137,11 +137,15 @@
 //! what an image of one is for, what a custom emoji is called, and when a
 //! room's packs are asked for again ([`image_packs`]). For the command palette:
 //! which commands it lists for what is typed, and in which order
-//! ([`command_search`]). For what lies on the disk: what locks kyubi, and how
-//! long until a time without input does ([`lock`]); and what a log file is by
-//! its first bytes, which of its frames is read next, and what a run does with
-//! its own ([`log_file`]). For the reactions to a message: which keys are shown
-//! as one, who is counted for it, and what a press on one does ([`reactions`]).
+//! ([`command_search`]). For asking to join a room: whether a window offers to
+//! join, to ask or neither, what a request sends, what became of it, which
+//! requests of others are listed, how often they are read and when the desktop
+//! is told of them, and what is drawn of the reason somebody gives
+//! ([`knocking`]). For what lies on the disk: what locks kyubi, and how long
+//! until a time without input does ([`lock`]); and what a log file is by its
+//! first bytes, which of its frames is read next, and what a run does with its
+//! own ([`log_file`]). For the reactions to a message: which keys are shown as
+//! one, who is counted for it, and what a press on one does ([`reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -169,7 +173,8 @@
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
-//! sanitizer ([`rich_text`]).
+//! sanitizer ([`rich_text`]), and what of its answer a line has room for
+//! ([`rich_line`]).
 //!
 //! For the development build's automation endpoint: whether it may start
 //! and what it may show in clear ([`dirs`]), what a `do` answers of the
@@ -266,6 +271,8 @@ pub mod key_verification;
 
 pub mod keys;
 
+pub mod knocking;
+
 pub mod lock;
 
 pub mod log_file;
@@ -333,6 +340,8 @@ pub mod registry;
 pub mod renderer;
 
 pub mod replied;
+
+pub mod rich_line;
 
 pub mod rich_text;
 

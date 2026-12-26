@@ -32,7 +32,9 @@ use futures_util::{Stream, StreamExt as _};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::key_pool::{PoolResult, RowStanding, row_standing};
 use kyubi_core::message_search::{EditSeen, standing_edit};
-use kyubi_core::replied::{Answer, Found, Input, QuoteShown, Quoted, Replied, Stage, quote_shown};
+use kyubi_core::replied::{
+    Answer, Found, Input, QuoteShown, Quoted, Replied, ReplyBell, Stage, quote_shown, reply_bell,
+};
 use kyubi_core::send_queue::switch_due;
 use kyubi_core::sync_restart::restart_due;
 use matrix_sdk::config::RequestConfig;
@@ -244,6 +246,8 @@ pub struct DraftQuote {
     pub row: RowKey,
     /// What the composer shows of it.
     pub preview: Arc<ReplyPreview>,
+    /// Whether the account itself sent it, once it is known who did.
+    pub own: Option<bool>,
 }
 
 /// An edit of a message.
@@ -695,9 +699,12 @@ impl Quotes {
             held.row
         };
         // Read again: a change before the mark was told to no composer.
+        let preview = self.preview(keys, room, event);
+        let sender = preview.sender.and_then(|sender| keys.user_id(sender));
         Some(DraftQuote {
             row,
-            preview: Arc::new(self.preview(keys, room, event)),
+            preview: Arc::new(preview),
+            own: sender.map(|sender| keys.is_own(&sender)),
         })
     }
 
@@ -808,12 +815,13 @@ impl Answered {
     /// `content` as the reply to it, from what is held. It is what
     /// `Room::make_reply_event` makes of a message (matrix-sdk 0.20.1,
     /// `room/reply.rs`), which asks the homeserver for one that the event
-    /// cache lacks. `None` if nothing is held of it.
+    /// cache lacks. `notify` is the bell's choice (D695). `None` if nothing
+    /// is held of it.
     pub(super) fn reply(
         &self,
         own: Option<&UserId>,
         content: RoomMessageEventContentWithoutRelation,
-        mentions: AddMentions,
+        notify: bool,
     ) -> Option<RoomMessageEventContent> {
         let event = self.message.as_ref()?.deserialize().ok()?;
         let AnySyncTimelineEvent::MessageLike(message) = &event else {
@@ -826,13 +834,19 @@ impl Answered {
             Some(encrypted::Relation::Thread(thread)) => Some(thread),
             _ => None,
         };
-        let mentions = if own == Some(event.sender()) {
-            AddMentions::No
-        } else {
-            mentions
-        };
+        let mentions = answer_mentions(own.map(|own| own == event.sender()), notify);
         let to = ReplyMetadata::new(event.event_id(), event.sender(), thread);
         Some(content.make_reply_to(to, ForwardThread::Yes, mentions))
+    }
+}
+
+/// Whether an answer to a message mentions who sent it (D695): the core's
+/// answer (RP-13), which the bell shows too. `own` says whether the account
+/// itself sent the message.
+pub(super) fn answer_mentions(own: Option<bool>, notify: bool) -> AddMentions {
+    match reply_bell(own, notify) {
+        ReplyBell::Notifies => AddMentions::Yes,
+        ReplyBell::Silent | ReplyBell::Hidden => AddMentions::No,
     }
 }
 

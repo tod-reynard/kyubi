@@ -9,11 +9,10 @@
 //! The first tests are the independent check D77 asks for, written by
 //! neither Verus role: their expected values come from the design's rule
 //! and TODO.md's item ("Refuse interactive verification between own
-//! accounts"), and for an invitation, which is asked about, from D821 and
-//! §25's words (KV-23 to KV-25), computed here with the standard library's own comparison
+//! accounts"), computed here with the standard library's own comparison
 //! and search, never from the core's specification functions. The last
 //! drives an account's actor against `MatrixMockServer`: a request to
-//! another account of the user is refused and nothing reaches the
+//! another account of its profile is refused and nothing reaches the
 //! homeserver, while a request to anyone else goes on. Every user ID is
 //! synthetic.
 
@@ -23,8 +22,8 @@ use std::time::Duration;
 use kyubi_core::egress::Stage;
 use kyubi_core::key_pool::AcctId as CoreAcct;
 use kyubi_core::key_verification::{
-    FlowAction, FlowStep, Party, PartyKind, Reach, ReachQuestion, ReachStep, RequestStep,
-    allowed_with, party, permits_with, reach, request_permit,
+    FlowAction, FlowStep, Party, PartyKind, RequestStep, allowed_with, party, permits_with,
+    request_permit,
 };
 use kyubi_core::network::Environment;
 use kyubi_matrix::account::actor::{self, AccountHandle as _, Command, Options, SessionWriter};
@@ -156,115 +155,6 @@ fn every_pair_against_every_list() {
         }
     }
     assert_eq!(checked, 4 * 4 * 86, "every pair against every list");
-}
-
-/// The steps that link two accounts, each after the one before it.
-const fn reach_step_after(step: Option<ReachStep>) -> Option<ReachStep> {
-    match step {
-        None => Some(ReachStep::Invite),
-        Some(ReachStep::Invite) => Some(ReachStep::DirectChat),
-        Some(ReachStep::DirectChat) => None,
-    }
-}
-
-fn reach_steps() -> Vec<ReachStep> {
-    std::iter::successors(reach_step_after(None), |step| reach_step_after(Some(*step))).collect()
-}
-
-/// What a question says, in values the tests compare themselves.
-type Asked = (u8, &'static str, &'static str, bool);
-
-const fn reach_name(step: ReachStep) -> &'static str {
-    match step {
-        ReachStep::Invite => "invite",
-        ReachStep::DirectChat => "direct chat",
-    }
-}
-
-/// D821 and KV-23 to KV-25, from their words: an invitation or a direct chat
-/// asks where the other user is another account of the user's, or where
-/// nobody can tell; a yes to exactly that question lets it go, and no other
-/// yes does; and what goes serves the account and the step it was asked for.
-#[test]
-fn an_own_account_is_reached_after_a_yes_to_that_question() {
-    let accounts = [1_u8, 2];
-    let steps = reach_steps();
-    assert_eq!(steps.len(), 2);
-    let mut answers: Vec<Option<(u8, &'static str, ReachStep, bool)>> = vec![None];
-    for account in accounts {
-        for other in USERS {
-            for step in &steps {
-                answers.extend([false, true].map(|unread| Some((account, other, *step, unread))));
-            }
-        }
-    }
-    assert_eq!(answers.len(), 1 + 2 * 4 * 2 * 2);
-    let mut lists: Vec<Option<Vec<&str>>> = lists().into_iter().map(Some).collect();
-    lists.push(None);
-    let (mut asked_about, mut went) = (0, 0);
-    for account in USERS {
-        for other in USERS {
-            for list in &lists {
-                let bytes: Option<Vec<&[u8]>> = list
-                    .as_ref()
-                    .map(|l| l.iter().map(|u| u.as_bytes()).collect());
-                for step in &steps {
-                    let needed: Option<Asked> = match list {
-                        _ if account == other => None,
-                        None => Some((1, other, reach_name(*step), true)),
-                        Some(own) if own.contains(&other) => {
-                            Some((1, other, reach_name(*step), false))
-                        }
-                        Some(_) => None,
-                    };
-                    for yes in &answers {
-                        let said = yes.map(|(a, u, s, unread)| (a, u, reach_name(s), unread));
-                        let goes = needed.is_none() || said == needed;
-                        for (actor, taken) in accounts
-                            .into_iter()
-                            .flat_map(|a| steps.iter().map(move |s| (a, *s)))
-                        {
-                            let answer = reach(
-                                CoreAcct::new(1),
-                                account.as_bytes(),
-                                other.as_bytes(),
-                                bytes.as_deref(),
-                                *step,
-                                yes.map(|(a, u, s, unread)| ReachQuestion {
-                                    account: CoreAcct::new(u128::from(a)),
-                                    other: u.as_bytes(),
-                                    step: s,
-                                    unread,
-                                }),
-                            );
-                            let at = || format!("{account} to {other}, {list:?}, {said:?}");
-                            match answer {
-                                Reach::Goes(permit) => {
-                                    assert!(goes, "{}", at());
-                                    let good = actor == 1 && reach_name(taken) == reach_name(*step);
-                                    let user =
-                                        permit.spend(CoreAcct::new(u128::from(actor)), taken);
-                                    assert_eq!(user, good.then_some(other.as_bytes()), "{}", at());
-                                    went += 1;
-                                }
-                                Reach::Asks(question) => {
-                                    assert!(!goes, "{}", at());
-                                    let (_, _, name, unread) = needed.expect("a question");
-                                    assert_eq!(question.account, CoreAcct::new(1));
-                                    assert_eq!(question.other, other.as_bytes());
-                                    assert_eq!(reach_name(question.step), name);
-                                    assert_eq!(question.unread, unread, "{}", at());
-                                    asked_about += 1;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    assert_eq!(asked_about + went, 4 * 4 * 86 * 2 * 33 * 4);
-    assert!(asked_about > 0 && went > asked_about / 33);
 }
 
 /// The two IDs that differ only in the case of a letter are two users: on
@@ -468,13 +358,13 @@ async fn alice(server: &MatrixMockServer) -> (Client, SessionWriter, std::path::
     (client, writer, dir)
 }
 
-/// The TODO item's actor test: `@alice` and `@bob` are two accounts of the
-/// user, in two profiles (D821). Alice's request to Bob is refused with `OwnAccount` and no key
+/// The TODO item's actor test: `@alice` and `@bob` are two accounts of one
+/// profile. Alice's request to Bob is refused with `OwnAccount` and no key
 /// query for Bob reaches the homeserver; her request to `@carol`, who is no
-/// account of the user, goes on to the key query (and ends at
+/// account of the profile, goes on to the key query (and ends at
 /// `NoIdentity`, since the mock knows no keys).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_request_between_two_accounts_of_the_user_is_refused() {
+async fn a_request_between_two_accounts_of_a_profile_is_refused() {
     let server = MatrixMockServer::new().await;
     server
         .mock_versions()
@@ -515,7 +405,7 @@ async fn a_request_between_two_accounts_of_the_user_is_refused() {
     let (client, writer, dir) = alice(&server).await;
     let own = OwnUsers::new();
     own.record(writer.acct, "default", user_id!("@alice:hs.test"));
-    own.record(AcctId::new_random(), "another", user_id!("@bob:hs.test"));
+    own.record(AcctId::new_random(), "default", user_id!("@bob:hs.test"));
     let options = Options {
         own_users: Some(own.profile("default")),
         linked: None,
@@ -542,7 +432,7 @@ async fn a_request_between_two_accounts_of_the_user_is_refused() {
         .expect("answered");
     assert!(
         matches!(to_bob, Err(CryptoError::OwnAccount)),
-        "the request to another account of the user is refused: {to_bob:?}"
+        "the request to another account of the profile is refused: {to_bob:?}"
     );
     let to_carol: FlowOutcome = tokio::time::timeout(within, ask("@carol:hs.test"))
         .await

@@ -528,6 +528,20 @@ pub(crate) const ROWS: &[Row] = &[
         "Insert an emoji",
         "smiley symbol",
     ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::ToggleReplyBell",
+        "Notify the person you reply to, or not",
+        "bell mention ping mute silent reply",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::CancelReply",
+        "Cancel the reply",
+        "stop answering clear",
+    ),
     // The contexts its keys are bound in, one after the other.
     each(
         ROOM,
@@ -800,6 +814,13 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::OpenMembers",
         "Open the members in a tab",
     ),
+    found_by(
+        ROOM,
+        ANYWHERE,
+        "timeline::OpenRequests",
+        "Show who asks to join",
+        "knock request members let in",
+    ),
     one(
         ROOM,
         IN_TIMELINE,
@@ -839,6 +860,13 @@ pub(crate) const ROWS: &[Row] = &[
         NOT_JOINED,
         "room::WithdrawRequest",
         "Withdraw the request to join",
+    ),
+    found_by(
+        ROOM,
+        NOT_JOINED,
+        "room::AskToJoin",
+        "Ask to join again",
+        "knock request",
     ),
     found_by(
         ROOM,
@@ -1212,7 +1240,6 @@ pub(crate) const ROWS: &[Row] = &[
         "Sort this space in the usual order again",
     ),
     each(NAVIGATOR, ANYWHERE, "navigator::SetRows", room_rows),
-    each(NAVIGATOR, ANYWHERE, "navigator::ToggleFollow", follow_open),
     one(
         NAVIGATOR,
         IN_NAVIGATOR,
@@ -1696,17 +1723,13 @@ pub(crate) const ROWS: &[Row] = &[
 ];
 
 /// Words for the actions that a sequence of keys runs and that no row
-/// above names with its arguments, or only by what a setting says now: the
-/// which-key overlay's.
+/// above names with its arguments: the which-key overlay's. The palette
+/// offers none of them as they are.
 const BY_KEYS: &[(&str, &str)] = &[
     ("event::SelectOldestRow", "Go to the oldest loaded message"),
     ("log::SelectFirst", "Go to the first entry"),
     ("navigator::NextSort", "Put the rooms in the next order"),
     ("notifications::SelectFirst", "Go to the first notification"),
-    (
-        "navigator::ToggleFollow",
-        "Always show the open room, or stop that",
-    ),
     ("navigator::ToggleRows", "Show or hide the latest messages"),
     ("privacy::SelectFirst", "Go to the first finding"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
@@ -2232,16 +2255,6 @@ fn room_rows(offer: &Offer) -> Vec<Filled> {
     .filter(|(rows, _)| *rows != now)
     .map(|(rows, title)| filled(navigator::SetRows { rows }, title))
     .collect()
-}
-
-/// Whether the navigator shows the open room by itself, the other way.
-fn follow_open(offer: &Offer) -> Vec<Filled> {
-    let title = match offer.listed.as_ref().map(|listed| listed.follow_open_room) {
-        Some(true) => "Stop always showing the open room in the navigator",
-        Some(false) => "Always show the open room in the navigator",
-        None => return Vec::new(),
-    };
-    vec![filled(navigator::ToggleFollow, title)]
 }
 
 fn reveal_room(offer: &Offer) -> Vec<Filled> {

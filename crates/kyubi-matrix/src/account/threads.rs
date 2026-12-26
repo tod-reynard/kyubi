@@ -61,7 +61,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, SendError};
-use super::attachments::{FileRelation, Reviewed, upload};
+use super::attachments::{Reviewed, upload};
 use super::edits::RightsWatch;
 use super::long_messages::Composed;
 use super::mentions::DraftText;
@@ -1075,7 +1075,7 @@ impl Threads {
                 let room = open.timeline.room();
                 let newest = newest_in(&open.timeline).await;
                 let reply = threaded(newest.unwrap_or_else(|| root.clone()));
-                let answer = FileRelation::to(room, reply)
+                let answer = super::attachments::FileRelation::to(room, reply)
                     .await
                     .map_err(|e| ThreadError::Queue(Box::new(e.into())))?;
                 Box::pin(upload(

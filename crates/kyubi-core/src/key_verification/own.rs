@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Interactive verification and the user's own accounts: no flow between
-//! two of them, and no invite from one to another without a question.
+//! two of them.
 //!
-//! Properties KV-13 to KV-17 and KV-23 to KV-25 of component 25 of
-//! [verification.md](../../../../docs/verification.md). The rule of the
-//! first five is
+//! Properties KV-13 to KV-17 of component 25 of
+//! [verification.md](../../../../docs/verification.md). The rule is
 //! accounts-and-crypto.md's, under *Cross-verifying own accounts*:
 //! interactive verification "creates a DM room between A and B that both
 //! homeservers see. kyubi never uses it between its own accounts". Two
@@ -23,17 +22,10 @@
 //! [`allowed_with`]. With another of the user's accounts a flow takes
 //! `Cancel` and nothing else.
 //!
-//! An invite, and a direct chat, which begins with one, link the two
-//! accounts as openly, but the user may want them. So [`reach`] says
-//! whether one goes out or the user is asked first, every time (KV-23 to
-//! KV-25; D821), and what goes takes a [`ReachPermit`].
-//!
 //! A user ID is compared byte for byte, as KV-9 compares two and as ruma
-//! compares a `UserId`. The list is to hold every account kyubi holds, those
-//! of other profiles too (D821); that it does is the caller's. A list that
-//! could not be read is `None`: a verification is then refused with every
-//! user but the account's own, as KV-9 refuses under a setting that could
-//! not be read, and an invite to any of them is asked about.
+//! compares a `UserId`. Which accounts the list holds is the caller's, and
+//! a list that could not be read is `None`: it refuses every user but the
+//! account's own, as KV-9 refuses under a setting that could not be read.
 use super::{ActionSet, FlowAction, FlowStep, allowed};
 #[cfg(verus_only)]
 use super::{only, spec_allowed, spec_allows, spec_has, spec_terminal};
@@ -117,54 +109,6 @@ pub closed spec fn spec_spends(
     asked: RequestStep,
     actor: AcctId,
     step: RequestStep,
-) -> bool {
-    account == actor && asked == step
-}
-
-/// KV-23. A question of [`reach`], as a spec value.
-pub ghost struct ReachModel {
-    /// The account that would send the invite.
-    pub account: AcctId,
-    /// The user it would invite.
-    pub other: Seq<u8>,
-    /// Whether for a room or for a direct chat.
-    pub step: ReachStep,
-    /// Whether the list could not be read.
-    pub unread: bool,
-}
-
-/// KV-23. The question an invite needs a yes to, if it needs one: with
-/// another of the user's accounts, and with a user kyubi cannot tell from
-/// one, which it then says.
-pub closed spec fn spec_reach_question(
-    account: AcctId,
-    account_user: Seq<u8>,
-    other_user: Seq<u8>,
-    own: Option<Seq<Seq<u8>>>,
-    step: ReachStep,
-) -> Option<ReachModel> {
-    match spec_party(account_user, other_user, own) {
-        PartyKind::SameUser | PartyKind::Other => None,
-        PartyKind::OwnAccount => Some(
-            ReachModel { account, other: other_user, step, unread: false },
-        ),
-        PartyKind::Unread => Some(ReachModel { account, other: other_user, step, unread: true }),
-    }
-}
-
-/// KV-24. Whether an invite goes: it needs no question, or the user agreed
-/// to exactly the one it needs.
-pub closed spec fn spec_reach_goes(needed: Option<ReachModel>, agreed: Option<ReachModel>) -> bool {
-    needed is None || agreed == needed
-}
-
-/// KV-25. Whether a permit issued to `account` for `asked` may be spent by
-/// `actor` for `step`.
-pub closed spec fn spec_reach_spends(
-    account: AcctId,
-    asked: ReachStep,
-    actor: AcctId,
-    step: ReachStep,
 ) -> bool {
     account == actor && asked == step
 }
@@ -464,200 +408,6 @@ pub fn permits_with(step: FlowStep, action: FlowAction, who: Party) -> (ok: bool
     allowed_with(step, &who).has(action)
 }
 
-/// What an account sends to another user that links the two on their
-/// homeservers.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ReachStep {
-    /// An invite to a room that exists.
-    Invite,
-    /// A direct chat: a room made for the two, which invites the user.
-    DirectChat,
-}
-
-impl ReachStep {
-    /// Whether two steps are the same.
-    fn same(self, other: ReachStep) -> (same: bool)
-        ensures
-            same == (self == other),
-    {
-        match self {
-            ReachStep::Invite => matches!(other, ReachStep::Invite),
-            ReachStep::DirectChat => matches!(other, ReachStep::DirectChat),
-        }
-    }
-}
-
-/// What the user is asked before an account invites another user (KV-23).
-/// [`reach`] gives it, and takes it back once the user said yes to it.
-#[derive(Clone, Copy)]
-pub struct ReachQuestion<'a> {
-    /// The account that would send the invite.
-    pub account: AcctId,
-    /// The user ID it would invite, byte for byte.
-    pub other: &'a [u8],
-    /// Whether for a room or for a direct chat.
-    pub step: ReachStep,
-    /// Whether the list of the user's own accounts could not be read. The
-    /// question can then say only that the user may be one of them.
-    pub unread: bool,
-}
-
-impl View for ReachQuestion<'_> {
-    type V = ReachModel;
-
-    closed spec fn view(&self) -> ReachModel {
-        ReachModel {
-            account: self.account,
-            other: self.other@,
-            step: self.step,
-            unread: self.unread,
-        }
-    }
-}
-
-/// What the user agreed to, as a spec value.
-pub closed spec fn spec_agreed(agreed: Option<ReachQuestion<'_>>) -> Option<ReachModel> {
-    match agreed {
-        Some(question) => Some(question@),
-        None => None,
-    }
-}
-
-/// The permission for one account to invite one user, or to start a direct
-/// chat with them. Only [`reach`] makes one, and it cannot be copied. It
-/// names the account, the user and which of the two it is for, and gives the
-/// user up only to [`ReachPermit::spend`].
-pub struct ReachPermit<'a> {
-    account: AcctId,
-    other: &'a [u8],
-    step: ReachStep,
-}
-
-impl<'a> ReachPermit<'a> {
-    /// The account that asked, as a spec value.
-    pub closed spec fn spec_account(&self) -> AcctId {
-        self.account
-    }
-
-    /// What the permit is for, as a spec value.
-    pub closed spec fn spec_step(&self) -> ReachStep {
-        self.step
-    }
-
-    /// The user the permit is for, as a spec value.
-    pub closed spec fn spec_other(&self) -> Seq<u8> {
-        self.other@
-    }
-
-    /// Spends the permit: `actor` is the account that sends the invite, and
-    /// the answer is the user ID to invite, byte for byte as [`reach`] was
-    /// asked about it.
-    ///
-    /// - KV-25: there is an answer exactly when `actor` is the account that
-    ///   asked and `step` is what it asked for. Without one nothing is sent.
-    ///   The permit is spent either way.
-    /// - KV-25: no precondition, no panic.
-    pub fn spend(self, actor: AcctId, step: ReachStep) -> (user: Option<&'a [u8]>)
-        ensures
-            user is Some <==> spec_reach_spends(self.spec_account(), self.spec_step(), actor, step),
-            // KV-25. The account that asked, for what it asked.
-            user is Some <==> actor == self.spec_account() && step == self.spec_step(),
-            // KV-25. The user it was asked about.
-            user matches Some(u) ==> u@ == self.spec_other(),
-    {
-        if self.account.same(actor) && self.step.same(step) {
-            Some(self.other)
-        } else {
-            None
-        }
-    }
-}
-
-/// Whether an invite goes out, or what the user is asked first.
-pub enum Reach<'a> {
-    /// It goes, with the permit it takes.
-    Goes(ReachPermit<'a>),
-    /// Nothing is sent before the user has agreed to this.
-    Asks(ReachQuestion<'a>),
-}
-
-/// Decides whether an account may invite a user, or start a direct chat
-/// with them, or whether the user of kyubi is asked first: what the shell
-/// asks right before the request. `account` is the account that would send
-/// it, `account_user` its user ID, `other_user` the user it would invite,
-/// `own_users` the user IDs of every account kyubi holds, `None` when they
-/// could not be read, and `agreed` the question the user has just said yes
-/// to, `None` before they said yes to any.
-///
-/// - KV-23: a question is needed exactly for another account of the user's,
-///   and for every user but the account's own while the list could not be
-///   read. The account's own user, and a user a list that was read does not
-///   hold, are invited without one.
-/// - KV-24: where one is needed the invite goes exactly when the user agreed
-///   to that one: this account, this user, this step, and the same knowledge
-///   of the list. No agreement serves another question.
-/// - KV-24: a question that is asked is the one that is needed.
-/// - KV-25: the permit names the account, the user and the step it was asked
-///   about. No precondition, no panic.
-pub fn reach<'a>(
-    account: AcctId,
-    account_user: &[u8],
-    other_user: &'a [u8],
-    own_users: Option<&[&[u8]]>,
-    step: ReachStep,
-    agreed: Option<ReachQuestion<'_>>,
-) -> (answer: Reach<'a>)
-    ensures
-        answer is Goes <==> spec_reach_goes(
-            spec_reach_question(account, account_user@, other_user@, spec_own(own_users), step),
-            spec_agreed(agreed),
-        ),
-        answer matches Reach::Asks(question) ==> spec_reach_question(
-            account,
-            account_user@,
-            other_user@,
-            spec_own(own_users),
-            step,
-        ) == Some(question@),
-        // KV-23. Without an agreement: the account's own user, or one that a
-        // list that was read does not hold.
-        agreed is None ==> (answer is Goes <==> other_user@ == account_user@ || (
-        own_users matches Some(list) && forall|i: int|
-            0 <= i < list@.len() ==> (#[trigger] list@[i])@ != other_user@)),
-        // KV-24. With one: those, and what the user agreed to.
-        agreed matches Some(yes) ==> (answer is Goes <==> other_user@ == account_user@ || (
-        own_users matches Some(list) && forall|i: int|
-            0 <= i < list@.len() ==> (#[trigger] list@[i])@ != other_user@) || (yes.account
-            == account && yes.other@ == other_user@ && yes.step == step && yes.unread
-            == own_users is None)),
-        // KV-24. What is asked names the two accounts, what would be sent,
-        // and whether the list was read.
-        answer matches Reach::Asks(question) ==> question.account == account && question.other@
-            == other_user@ && question.step == step && question.unread == own_users is None,
-        // KV-25. What goes, goes from this account to this user.
-        answer matches Reach::Goes(permit) ==> permit.spec_account() == account
-            && permit.spec_other() == other_user@ && permit.spec_step() == step,
-{
-    let unread = match party(account_user, other_user, own_users).kind {
-        PartyKind::SameUser | PartyKind::Other => {
-            return Reach::Goes(ReachPermit { account, other: other_user, step });
-        },
-        PartyKind::OwnAccount => false,
-        PartyKind::Unread => true,
-    };
-    let said_yes = match agreed {
-        Some(yes) => yes.account.same(account) && bytes_eq(yes.other, other_user) && yes.step.same(
-            step,
-        ) && yes.unread == unread,
-        None => false,
-    };
-    if said_yes {
-        Reach::Goes(ReachPermit { account, other: other_user, step })
-    } else {
-        Reach::Asks(ReachQuestion { account, other: other_user, step, unread })
-    }
-}
-
 /// KV-13 in values. Account `@a`, with `@a` and `@b` on the list: `@a` is
 /// the account's own user, `@b` another of the user's accounts, and it is
 /// the same the other way round; `@c` and `@B` are someone else, since a
@@ -908,104 +658,6 @@ pub proof fn lemma_kv17_one_account_and_one_step(a: AcctId, b: AcctId)
         !spec_spends(a, RequestStep::Request, a, RequestStep::DirectRoom),
         forall|asked: RequestStep, step: RequestStep| !#[trigger] spec_spends(a, asked, b, step),
         forall|asked: RequestStep, step: RequestStep| !#[trigger] spec_spends(b, asked, a, step),
-{
-}
-
-/// KV-23 in values. Account `one` as `@a` and `two` as `@b`, both on the list:
-/// an invite from one to the other needs a question, either way round and
-/// for a room as for a direct chat, and `@a` to `@a`, `@a` to `@c` and `@a`
-/// to `@B` need none. With `@b` off the list none is needed; with a list that
-/// could not be read, one that says so is needed for everybody but `@a`.
-pub proof fn lemma_kv23_cases(one: AcctId, two: AcctId, step: ReachStep)
-    ensures
-        ({
-            let a = seq![0x40u8, 0x61u8];
-            let b = seq![0x40u8, 0x62u8];
-            let c = seq![0x40u8, 0x63u8];
-            let capital_b = seq![0x40u8, 0x42u8];
-            let both = Some(seq![a, b]);
-            &&& spec_reach_question(one, a, b, both, step) == Some(
-                ReachModel { account: one, other: b, step, unread: false },
-            )
-            &&& spec_reach_question(two, b, a, both, step) == Some(
-                ReachModel { account: two, other: a, step, unread: false },
-            )
-            &&& spec_reach_question(one, a, a, both, step) is None
-            &&& spec_reach_question(one, a, c, both, step) is None
-            &&& spec_reach_question(one, a, capital_b, both, step) is None
-            &&& spec_reach_question(one, a, b, Some(seq![a]), step) is None
-            &&& spec_reach_question(one, a, a, None, step) is None
-            &&& spec_reach_question(one, a, b, None, step) == Some(
-                ReachModel { account: one, other: b, step, unread: true },
-            )
-            &&& spec_reach_question(one, a, c, None, step) == Some(
-                ReachModel { account: one, other: c, step, unread: true },
-            )
-        }),
-{
-}
-
-/// KV-23. An invite needs a question exactly where a verification is
-/// refused (KV-14), so one list serves both. A list that grows at either
-/// end, by the accounts of another profile say, lifts no question. And of
-/// two different users that are both on the list, each needs one to reach
-/// the other.
-pub proof fn lemma_kv23_as_a_verification_is_refused(
-    account: AcctId,
-    account_user: Seq<u8>,
-    other_user: Seq<u8>,
-    own: Seq<Seq<u8>>,
-    more: Seq<Seq<u8>>,
-    step: ReachStep,
-)
-    ensures
-        spec_reach_question(account, account_user, other_user, Some(own), step) is Some
-            <==> spec_refused(spec_party(account_user, other_user, Some(own))),
-        spec_reach_question(account, account_user, other_user, None, step) is Some
-            <==> spec_refused(spec_party(account_user, other_user, None)),
-        spec_reach_question(account, account_user, other_user, Some(own), step) is Some ==> {
-            &&& spec_reach_question(account, account_user, other_user, Some(own + more), step)
-                == spec_reach_question(account, account_user, other_user, Some(own), step)
-            &&& spec_reach_question(account, account_user, other_user, Some(more + own), step)
-                == spec_reach_question(account, account_user, other_user, Some(own), step)
-        },
-        account_user != other_user && own.contains(account_user) && own.contains(other_user) ==> {
-            &&& spec_reach_question(account, account_user, other_user, Some(own), step) is Some
-            &&& spec_reach_question(account, other_user, account_user, Some(own), step) is Some
-        },
-{
-    lemma_holds_grows(own, more, other_user);
-}
-
-/// KV-24. A yes serves the question it was given to and no other: not
-/// another account's, not one about another user, not a direct chat's for an
-/// invite or the other way round, and not one asked while the list could not
-/// be read once it was, nor the other way round. Without a yes nothing that
-/// needs one goes, and what needs none goes whatever was agreed to.
-pub proof fn lemma_kv24_a_yes_serves_one_question(asked: ReachModel, needed: ReachModel)
-    ensures
-        spec_reach_goes(Some(asked), Some(asked)),
-        !spec_reach_goes(Some(needed), None),
-        needed.account != asked.account ==> !spec_reach_goes(Some(needed), Some(asked)),
-        needed.other != asked.other ==> !spec_reach_goes(Some(needed), Some(asked)),
-        needed.step != asked.step ==> !spec_reach_goes(Some(needed), Some(asked)),
-        needed.unread != asked.unread ==> !spec_reach_goes(Some(needed), Some(asked)),
-        spec_reach_goes(None, None),
-        spec_reach_goes(None, Some(asked)),
-{
-}
-
-/// KV-25. A permit is one account's, for one of the two steps, in values.
-pub proof fn lemma_kv25_one_account_and_one_step(a: AcctId, b: AcctId)
-    requires
-        a != b,
-    ensures
-        spec_reach_spends(a, ReachStep::Invite, a, ReachStep::Invite),
-        spec_reach_spends(a, ReachStep::DirectChat, a, ReachStep::DirectChat),
-        !spec_reach_spends(a, ReachStep::Invite, a, ReachStep::DirectChat),
-        !spec_reach_spends(a, ReachStep::DirectChat, a, ReachStep::Invite),
-        forall|asked: ReachStep, step: ReachStep| !#[trigger] spec_reach_spends(a, asked, b, step),
-        forall|asked: ReachStep, step: ReachStep| !#[trigger] spec_reach_spends(b, asked, a, step),
 {
 }
 
