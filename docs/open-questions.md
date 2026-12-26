@@ -5123,7 +5123,7 @@ document in brackets at the end of an entry is the one that raised it.
   recommendation was plain text in the first version. *Answered by the
   user, 2026-12-21 ([D132](architecture.md#decision-records)):* mentions
   stay mentions, and `@room` too, in every target; push rules notify
-  only members.
+  only members. Built on 2026-12-23 (D236).
 
 - **Q408. How far apart do a broadcast's accounts send?** (Raised
   2026-12-21, [plans/multi-room-send.md](plans/multi-room-send.md); D11,

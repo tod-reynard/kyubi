@@ -67,7 +67,8 @@ use kyubi_core::rich_text::{HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichToken, T
 use kyubi_feature_api::dispatch::{Choice, Fallback};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::focused::FocusTarget;
-use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_reply};
+use kyubi_matrix::account::knocking::Place;
+use kyubi_matrix::account::links::{LinkCommand, LinkError, LinkTarget, LinkedEvent, link_reply};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler, quote_name,
@@ -80,6 +81,7 @@ use super::emoji_large::{self, Large};
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
+use super::knocking::{From, Wish};
 use super::link_opener::{LINK_DONE, LinkAsk, facts};
 use super::navigator_view::tip;
 use super::page_turns::AskedBy;
@@ -3060,7 +3062,10 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let asked = self.panel_numbered(panel).map(|p| self.asked_at(p));
+        let stand = self
+            .panel_numbered(panel)
+            .map(|p| self.stand(p, window, cx));
+        let asked = stand.as_ref().map(|stand| stand.asked);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.in_place(cx, |this, window, cx| {
@@ -3106,6 +3111,21 @@ impl Workspace {
                         if asked.is_some_and(|asked| !this.still_shows(asked.at, cx)) => {}
                     Ok(Ok(LinkTarget::AskJoin)) => this.ask_link(panel, LinkAsk::Join { href }, cx),
                     Ok(Ok(LinkTarget::AskChat)) => this.ask_link(panel, LinkAsk::Chat { href }, cx),
+                    // It may be a room that takes requests to join.
+                    Ok(Err(LinkError::JoinForbidden)) => {
+                        let Some(stand) = stand else {
+                            return;
+                        };
+                        let wish = Wish {
+                            panel,
+                            account,
+                            place: Place::Link(href),
+                            join_refused: true,
+                            reason: String::new(),
+                            from: From::Panel(Box::new(stand)),
+                        };
+                        this.ask_to_knock(wish, window, cx);
+                    }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => {
                         this.status = Some("Refused: the account is not connected".into());

@@ -61,10 +61,10 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 174: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B541, B542, B544, B545, B560, B561, B563, B584, B587, B590, B591, B593, B594, B596, B598, B599, B610, B615, B650, B652, B654, B672, B780, B801, B820, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1116, B1181 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 176: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B541, B542, B544, B545, B560, B561, B563, B584, B587, B590, B591, B593, B594, B596, B598, B599, B610, B615, B650, B652, B654, B672, B757, B780, B801, B820, B920, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1116, B1181 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 52: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430, B502, B512, B1011, B1017 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 20: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B1112, B1117 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 7: B1, B91, B251, B457, B1000, B1113, B1118 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 8: B1, B91, B251, B457, B759, B1000, B1113, B1118 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 20: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B459, B490, B501, B510, B543, B595, B612, B901, B903, B1023 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 14: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B1012, B1080 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 5: B11, B781, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
@@ -9894,6 +9894,195 @@ found is answered under I or V, which would have come before it.
 - **Regression test**:
   `a_restart_keeps_the_messages_and_looks_for_them_anew` in
   `account/quotes.rs`.
+
+### B750. 2026-12-23, a ban that ends a request to join is told as a request that ended
+
+- **Found by**: the first run of the test named below, before the
+  feature landed.
+- **Where**: `kyubi-matrix` `account/requests.rs`, unverified shell.
+- **What goes wrong**: the client holds a room the account was banned
+  from as left when the sync does not say "ban" itself. The account's
+  own member event, which does, was then read as one of another change,
+  and the page said neither that it was a ban nor why.
+- **Since**: this branch, not landed.
+- **Would have caught it first**: the decision over the two facts, the
+  room's state and the member event, taken by the core (D15), whose
+  specification has to answer for each pair.
+- **Regression test**: `the_account_hears_what_became_of_its_request` in
+  `account/requests_tests.rs`.
+- **Fixed by**: this entry's commit.
+
+### B751. 2026-12-23, "Asked to join the room" is never seen
+
+- **Found by**: the first run of the test named below, before the
+  feature landed.
+- **Where**: `kyubi-ui` `workspace/knocking.rs`, unverified shell.
+- **What goes wrong**: the word that the request went out was set before
+  the room's page opened, which clears the line.
+- **Since**: this branch, not landed.
+- **Would have caught it first**: a rule that a notice is set after what
+  opens a panel in the same step, checked over the source.
+- **Regression test**: `a_command_asks_before_it_knocks` in
+  `view_tests/knocking.rs`.
+- **Fixed by**: this entry's commit.
+
+### B752. 2026-12-23, a request to join, or an invitation, that ended unseen stays in the list
+
+- **Found by**: comparing what two homeservers tell a new sync
+  connection, while testing requests to join.
+- **Where**: `kyubi-matrix` `account/membership.rs` and
+  `account/requests.rs`, unverified shell.
+- **What goes wrong**: a request answered while kyubi was not connected
+  is shown as waiting for ever where the homeserver tells a new
+  connection nothing of rooms the account is out of (tuwunel 2.1.0). A
+  leave that kyubi sends itself, instead of through the SDK, waited for
+  the same word of the sync.
+- **Since**: the leave, with D281; the request, this branch, not landed.
+- **Would have caught it first**: a model of a homeserver that may leave
+  out any change made while no sync ran, driven against the account's
+  room list until it agrees with the homeserver again.
+- **Regression test**: `a_request_that_ended_unseen_is_noticed` in
+  `account/requests_tests.rs`, `a_forbidden_leave_counts_as_left` in
+  `tests/membership.rs`, and `kyubi-e2e`'s
+  `an_answer_the_sync_does_not_tell_is_asked_for`.
+- **Fixed by**: this entry's commit.
+
+### B753. 2026-12-23, after a declined invitation the account can stop syncing
+
+- **Found by**: `kyubi-e2e`'s `kyubi_asks_to_join_and_hears_the_answer`,
+  which declines an invitation and then hears of the room again.
+- **Where**: matrix-sdk 0.20.1's event cache, reached from
+  `kyubi-matrix` `account/membership.rs`.
+- **What goes wrong**: declining through the SDK forgets the room, which
+  drops the room's caches but keeps their state. The next update of the
+  room as joined or left fails with `CacheStateAlreadyExists`, the sync
+  position does not advance, and the account gets no more updates until
+  kyubi is started again. Upstream's 0.21.0 removes the state too (its
+  source read on 2026-12-23). Until kyubi uses it, the actor sends the
+  requests of a decline itself.
+- **Since**: D280, which brought declining.
+- **Would have caught it first**: a random walk over a room's
+  memberships (invited, joined, left, asked, banned) against the fake
+  homeserver, with the sync having to go on after each step.
+- **Regression test**: `declining_twice_does_not_break_the_sync` in
+  `tests/membership.rs`, which fails without the fix.
+- **Fixed by**: this entry's commit.
+
+### B754. 2026-12-25, a space's browser says "Join" for a room that has to be asked
+
+- **Found by**: looking at the running app before landing.
+- **Where**: `kyubi-ui` `workspace/space_rows.rs` and
+  `space_browser.rs`.
+- **What goes wrong**: the row of a room with the join rule `knock` had
+  the button "Join", though a press on it opened the question that asks
+  to join. While a request waited, "Join" was still there, and offered a
+  join that the homeserver can only refuse.
+- **Since**: D740's first commit; never on master.
+- **Would have caught it first**: a table test over every join rule and
+  membership that the word on a button is the one of the core's
+  `way_in`.
+- **Regression test**: `the_button_says_whether_it_joins_or_asks`, and
+  the last step of the test of the browser's answers in `view_tests.rs`.
+- **Fixed by**: this entry's commit.
+
+### B755. 2026-12-25, a panel loses its room's name when an invitation or a request ends
+
+- **Found by**: looking at the running app: the tab of a request that
+  was turned down was a coloured square without a word.
+- **Where**: `kyubi-ui` `accounts.rs`, `AccountModel::room_name`.
+- **What goes wrong**: the name is read from the room list, which drops
+  the room when the invitation is taken back or the request is turned
+  down. The panel's page then says what happened, and its tab and header
+  do not say to which room. To a screen reader the tab has no name.
+- **Since**: D282, which gave the page of an invitation that is gone.
+- **Would have caught it first**: a check in every view test that no tab
+  has an empty label.
+- **Regression test**: a step of
+  `the_page_says_what_became_of_a_request`.
+- **Fixed by**: this entry's commit.
+
+### B756. 2026-12-25, `requests` in a snapshot counts accounts from 0
+
+- **Found by**: reading `kyubi-ctl snapshot` of the running app, where
+  the rail's only account was `acct:1` and that of the list `acct:0`.
+- **Where**: `kyubi-ui` `workspace/requests.rs`, `requests_snap`.
+- **What goes wrong**: a script that takes the account from the list
+  names the wrong one.
+- **Since**: D742's first commit; never on master.
+- **Would have caught it first**: a type for an account's position in a
+  snapshot, which the index does not convert to by itself.
+- **Regression test**: none; the snapshot's field says from where it
+  counts.
+- **Fixed by**: this entry's commit.
+
+### B757. 2026-12-25, the question before a request to join can take the keys of somebody who types
+
+- **Found by**: the `shell-reviewer`, before the code landed.
+- **Where**: `kyubi-ui` `workspace/knocking.rs`, `looked_at_room`, with
+  `rich_rows.rs` and `space_browser.rs`, unverified shell.
+- **What goes wrong**: a link or a space's browser tries to join first,
+  and asks about the room once that is refused. Where the user was then
+  was read when the refusal came, not when they pressed the button, and
+  only by the panel. Who had begun to write in the same panel got a
+  question over it, and the next `y` of the text sent a request to join,
+  which shows the room who they are.
+- **Since**: D740's shell; it never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with late answers of accounts and
+  typing, judged by one rule: what is typed in a composer stays there.
+- **Regression test**: `a_link_asks_nobody_who_has_begun_to_type` and
+  `a_forbidden_join_asks_on_only_where_the_user_stayed`.
+- **Fixed by**: this entry's commit.
+
+### B758. 2026-12-25, a request to join can go to another room than the one asked about
+
+- **Found by**: the `shell-reviewer`, before the code landed.
+- **Where**: `kyubi-matrix` `account/knocking.rs`, `ask`, unverified
+  shell.
+- **What goes wrong**: an alias is looked up for the question and again
+  when the user agrees. If it was moved between the two, the reason and
+  who the user is go to a room they were not asked about.
+- **Since**: D740's shell; it never landed.
+- **Would have caught it first**: the core's permit bound to the room of
+  the question, as `ActQuestion` is for acts on people. The spec said
+  only that the user agreed.
+- **Regression test**: `a_moved_alias_asks_no_other_room`.
+- **Fixed by**: this entry's commit.
+
+### B759. 2026-12-25, what the window knows of requests to join goes out of date
+
+- **Found by**: the `shell-reviewer`, before the code landed, as eight
+  findings of one kind. The code changed most is in
+  `account/requests.rs` and `workspace/requests.rs`.
+- **Where**: `kyubi-matrix` and `kyubi-ui`, unverified shell.
+- **What goes wrong**: something is remembered and not looked at again
+  when what it rests on changes. An answer that a sync brought before
+  the reply to the request was lost, and the request waited for ever. A
+  request the sync had told of first counted as not told of, so its end
+  could be passed over and the homeserver was asked every 45 s. A look
+  at a list with nobody left did not count, so nobody new was notified
+  of. A list stayed when the account's connection was changed, or when
+  the room was made read-only. The question to turn somebody down kept
+  its words when they had joined meanwhile, and a later invitation was
+  headed as the answer to an old request. The repair of the first of
+  these had one more, which `kyubi-e2e`'s
+  `an_answer_the_sync_does_not_tell_is_asked_for` found on 2026-12-26: a
+  look at another request that came in between put the second question
+  off by another 45 s.
+- **Since**: D741's and D742's shell; it never landed.
+- **Would have caught it first**: random runs of what a sync, the
+  homeserver and the user can do, in any order
+  ([P](#checks-the-entries-call-for)), judged by the window and the
+  homeserver agreeing in the end on who asks and who waits.
+- **Regression test**: in `account/requests_tests.rs`
+  `an_answer_faster_than_the_reply_is_noticed`,
+  `a_request_the_sync_told_first_ends_as_any_other`,
+  `looks_in_between_put_nothing_off` and
+  `a_changed_setting_takes_the_list_away_and_back`; in `kyubi-ui`
+  `an_empty_list_can_be_looked_at`,
+  `the_question_names_the_act_as_it_is_now`,
+  `a_later_invitation_answers_no_request` and
+  `another_actor_starts_with_no_requests`.
 - **Fixed by**: this entry's commit.
 
 ### B730. 2026-12-23, classical key exchange still ends in a long message
@@ -9915,27 +10104,6 @@ found is answered under I or V, which would have come before it.
   `kyubi-net`'s `tls.rs`.
 - **Fixed by**: this entry's commit: `classical` does not list the
   hybrid.
-
-### B753. 2026-12-23, after a declined invitation the account can stop syncing
-
-- **Found by**: an end-to-end test of requests to join, not landed yet,
-  which declines an invitation and then hears of the room again.
-- **Where**: matrix-sdk 0.20.1's event cache, reached from
-  `kyubi-matrix` `account/membership.rs`.
-- **What goes wrong**: declining through the SDK forgets the room, which
-  drops the room's caches but keeps their state. The next update of the
-  room as joined or left fails with `CacheStateAlreadyExists`, the sync
-  position does not advance, and the account gets no more updates until
-  kyubi is started again. Upstream's 0.21.0 removes the state too (its
-  source read on 2026-12-23). Until kyubi uses it, the actor sends the
-  requests of a decline itself.
-- **Since**: D280, which brought declining.
-- **Would have caught it first**: a random walk over a room's
-  memberships (invited, joined, left, asked, banned) against the fake
-  homeserver, with the sync having to go on after each step.
-- **Regression test**: `declining_twice_does_not_break_the_sync` in
-  `tests/membership.rs`, which fails without the fix.
-- **Fixed by**: this entry's commit.
 
 ### B800. 2026-12-23, a second kyubi writes over the account list of the first
 
@@ -10829,6 +10997,25 @@ found is answered under I or V, which would have come before it.
   files set to large values, one place at a time (488,817 files). The
   largest single request was 258 MB, for a progressive JPEG that claims
   7,900 by 7,900 pixels, which the limits allow.
+
+### B920. 2026-12-26, a search result that is gone opens another message
+
+- **Found by**: the review of the search over all accounts (D892) by the
+  `shell-reviewer`.
+- **Where**: `kyubi-ui`'s `workspace/search.rs`, `open_found`,
+  unverified shell.
+- **What goes wrong**: `search::Open` with the number of a result that
+  the search no longer lists, as a click has whose row went in the same
+  moment, or a script with an older snapshot, refused to select it and
+  then opened the message selected before. The status line said that no
+  such message is shown while another one opened.
+- **Since**: message search (D360, on master since 2026-12-22).
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)), with results that change between
+  a draw and the press: a press acts on nothing that is not drawn.
+- **Regression test**: `what_is_gone_is_asked_nothing`.
+- **Fixed by**: this entry's commit: a result that is not listed is
+  refused and nothing opens.
 
 ### B1022. 2026-12-26, an address from before a move to Tor is called a Tor exit
 

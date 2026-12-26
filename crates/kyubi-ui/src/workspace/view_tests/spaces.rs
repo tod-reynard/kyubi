@@ -16,15 +16,18 @@ use std::sync::{Arc, Mutex};
 use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::action_answer::TextKind;
-use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelRole};
+use kyubi_core::layout::{
+    AcctRef, Axis, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelRole, Side,
+};
 use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::{Face, Profile};
+use kyubi_matrix::account::knocking::KnockCommand;
 use kyubi_matrix::account::rows::{Keys, RoomKey};
 use kyubi_matrix::account::space_edits::{EditorLocal, SpaceEdit, SpaceEditError};
 use kyubi_matrix::account::spaces::{
-    HierarchyUpdate, JoinRule, JoinedRoom, LeaveRoom, Membership, Paging, SpaceChild, SpaceRef,
-    SpaceTarget,
+    HierarchyError, HierarchyUpdate, JoinRule, JoinedRoom, LeaveRoom, Membership, Paging,
+    SpaceChild, SpaceRef, SpaceTarget,
 };
 use kyubi_matrix::storage::AcctId;
 
@@ -50,6 +53,8 @@ struct Heard {
     edits: Vec<(Sent, SpaceRef, u32)>,
     /// The rooms the next question before a leave lists.
     leaves: Vec<LeaveRoom>,
+    /// Joins the homeserver has not answered: each is to be refused.
+    joins: Vec<Box<dyn FnOnce() + Send>>,
 }
 
 /// What a space edit's permit allows.
@@ -125,6 +130,12 @@ impl AccountHandle for Editing {
                 heard
                     .said
                     .push(format!("leave {browser}, {} rooms: {why}", rooms.len()));
+            }
+            Command::JoinChild { done, .. } => heard.joins.push(Box::new(move || {
+                let _answered = done.send(Err(HierarchyError::Forbidden));
+            })),
+            Command::Knock(KnockCommand::Look { join_refused, .. }) => {
+                heard.said.push(format!("look, refused: {join_refused}"));
             }
             Command::CloseHierarchy { browser } => heard.said.push(format!("close {browser}")),
             Command::EditSpaceChild {
@@ -1089,5 +1100,47 @@ fn the_account_covers_nothing_in_a_narrow_header(cx: &mut TestAppContext) {
         assert!(name.size.width >= gpui::px(12.), "{width}: {name:?}");
         assert!(name.right() <= account.left(), "{width}: {account:?}");
         assert!(account.right() <= buttons.left(), "{width}: {account:?}");
+    }
+}
+
+/// A join the homeserver forbids asks it whether the room takes requests,
+/// where the user stayed in the browser; where they went to another panel
+/// meanwhile nothing more is asked, and they are told.
+#[gpui::test]
+fn a_forbidden_join_asks_on_only_where_the_user_stayed(cx: &mut TestAppContext) {
+    let (handle, heard) = editing(EditorLocal::default(), Vec::new());
+    let (workspace, cx) = workspace_of(cx, vec![handle]);
+    let keys = Keys::default();
+    let key = |id: &str| keys.room(id.try_into().expect("a room ID"));
+    let team = key("!team:example.org");
+    let door = key("!door:example.org");
+    let rows = [child(&keys, door, "door", false, Membership::None)];
+    let space = (team, SpaceRef::of(&keys, team).expect("interned"));
+    let panel = open_browser(&workspace, cx, space, rows.into_iter().collect());
+    for goes in [false, true] {
+        for request in [
+            HostRequest::JoinSpaceChild,
+            HostRequest::ConfirmJoinSpaceChild,
+        ] {
+            assert_eq!(ask(&workspace, cx, panel, request, Some(0)), Ok(()));
+        }
+        if goes {
+            workspace.update_in(cx, |ws, window, cx| {
+                let kind = OpenKind::Beside(Axis::Horizontal, Side::After);
+                ws.open_room(0, team, kind, window, cx);
+            });
+            cx.run_until_parked();
+        }
+        heard.lock().expect("one test").said.clear();
+        let refuse = heard.lock().expect("one test").joins.pop();
+        refuse.expect("a join")();
+        cx.run_until_parked();
+        let status = workspace.update(cx, |ws, _| ws.status.as_deref().map(str::to_owned));
+        if goes {
+            assert_eq!(said(&heard), Vec::<String>::new());
+            assert!(status.is_some_and(|s| s.contains("went on to something else")));
+        } else {
+            assert_eq!(said(&heard), ["look, refused: true"]);
+        }
     }
 }
