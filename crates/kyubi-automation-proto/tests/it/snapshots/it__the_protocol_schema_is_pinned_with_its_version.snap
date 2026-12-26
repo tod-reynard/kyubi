@@ -2290,13 +2290,67 @@ expression: schema
               },
               "preview": {
                 "description": "How the preview of a room stands, where it is one (D730).",
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/RoomPreviewSnapshot"
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "says": {
+                    "description": "What the panel says: `joined`, `loading`, `no_such_room`,\n`summary_failed`, `members_only`, `not_given`, `messages_failed`,\n`empty`, `none_yet` or `shown`.",
+                    "type": "string"
                   },
-                  {
-                    "type": "null"
+                  "asking": {
+                    "description": "The request under way: `summary`, `newest` or `older`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "failed": {
+                    "description": "The request that failed last, while what came before it stays.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "older": {
+                    "description": "Whether older messages may be asked for.",
+                    "type": "boolean"
+                  },
+                  "way_in": {
+                    "description": "What `preview::Join` does: `go`, `accept`, `join`, `ask` for a room\nthat takes requests to join, or `waiting` where one waits.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "joining": {
+                    "description": "Whether a join is under way.",
+                    "type": "boolean"
+                  },
+                  "members": {
+                    "description": "How many are in the room, once the homeserver said so.",
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "uint64",
+                    "minimum": 0
+                  },
+                  "topic_chars": {
+                    "description": "How long its topic is, in characters.",
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "format": "uint",
+                    "minimum": 0
                   }
+                },
+                "required": [
+                  "says",
+                  "older",
+                  "joining"
                 ],
                 "default": null
               },
@@ -4954,68 +5008,6 @@ expression: schema
           "name",
           "account",
           "accounts"
-        ]
-      },
-      "RoomPreviewSnapshot": {
-        "description": "How a preview of a room the account is not in stands (D730).",
-        "type": "object",
-        "properties": {
-          "says": {
-            "description": "What the panel says: `joined`, `loading`, `no_such_room`,\n`summary_failed`, `members_only`, `not_given`, `messages_failed`,\n`empty`, `none_yet` or `shown`.",
-            "type": "string"
-          },
-          "asking": {
-            "description": "The request under way: `summary`, `newest` or `older`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "failed": {
-            "description": "The request that failed last, while what came before it stays.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "older": {
-            "description": "Whether older messages may be asked for.",
-            "type": "boolean"
-          },
-          "way_in": {
-            "description": "What `preview::Join` does: `go`, `accept`, `join`, `ask` for a room\nthat takes requests to join, or `waiting` where one waits.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "joining": {
-            "description": "Whether a join is under way.",
-            "type": "boolean"
-          },
-          "members": {
-            "description": "How many are in the room, once the homeserver said so.",
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "uint64",
-            "minimum": 0
-          },
-          "topic_chars": {
-            "description": "How long its topic is, in characters.",
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "uint",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "says",
-          "older",
-          "joining"
         ]
       },
       "ThreadEntrySnapshot": {

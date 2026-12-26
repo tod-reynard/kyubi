@@ -1989,6 +1989,7 @@ pub struct SpaceEntrySnapshot {
 
 /// How a preview of a room the account is not in stands (D730).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(inline)]
 pub struct RoomPreviewSnapshot {
     /// What the panel says: `joined`, `loading`, `no_such_room`,
     /// `summary_failed`, `members_only`, `not_given`, `messages_failed`,
