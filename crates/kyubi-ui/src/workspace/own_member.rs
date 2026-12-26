@@ -105,9 +105,10 @@ impl Workspace {
                 return;
             };
             let bytes = cx.background_spawn(async move { read(&path) }).await;
-            let _asked = this.in_place(cx, |this, window, cx| match bytes {
-                Some(bytes) => this.change_own(ask, OwnChange::Picture(bytes), window, cx),
-                None => {
+            let _asked = this.in_place(cx, |this, window, cx| {
+                if let Some(bytes) = bytes {
+                    this.change_own(ask, OwnChange::Picture(bytes), window, cx);
+                } else {
                     let why = format!("/{}: the file could not be read, or is too large", ask.name);
                     this.say(StatusLine::failed(why), cx);
                 }

@@ -199,10 +199,12 @@ pub enum Which {
         room: RoomKey,
         /// The row.
         row: RowKey,
+        /// Who sent it.
+        by: UserKey,
         /// Whether the account sent it.
         own: bool,
-        /// Whether the row says that it was edited. Its edits are then
-        /// looked up and deleted behind it.
+        /// Whether the row says that it was edited. Its edits, which are
+        /// its sender's, are then looked up and deleted behind it.
         edited: bool,
     },
 }
@@ -237,8 +239,14 @@ impl Which {
         }
     }
 
-    const fn edited(&self) -> bool {
-        matches!(self, Self::Row { edited: true, .. })
+    /// The sender of the edits to look up.
+    const fn edits_of(&self) -> Option<UserKey> {
+        match self {
+            Self::Row {
+                by, edited: true, ..
+            } => Some(*by),
+            Self::Found(_) | Self::Row { .. } => None,
+        }
     }
 
     fn event(&self, keys: &Keys) -> Option<OwnedEventId> {
@@ -337,13 +345,17 @@ struct Seen {
 
 #[derive(Default, Deserialize)]
 struct SeenContent {
-    #[serde(rename = "m.relates_to")]
+    /// Its sender writes this, so nothing in it may keep the event from
+    /// being read: a field of the wrong shape is one that is not there.
+    #[serde(default, rename = "m.relates_to", deserialize_with = "or_none")]
     relates_to: Option<SeenRelation>,
 }
 
 #[derive(Default, Deserialize)]
 struct SeenRelation {
+    #[serde(default, deserialize_with = "or_none")]
     rel_type: Option<String>,
+    #[serde(default, deserialize_with = "or_none")]
     event_id: Option<OwnedEventId>,
 }
 
@@ -356,6 +368,13 @@ struct SeenUnsigned {
 /// Whether a field is there at all, `null` too.
 fn is_there<'de, D: serde::Deserializer<'de>>(from: D) -> Result<bool, D::Error> {
     serde::de::IgnoredAny::deserialize(from).map(|_| true)
+}
+
+/// A field's value, or `None` where it has another shape.
+fn or_none<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
+    from: D,
+) -> Result<Option<T>, D::Error> {
+    serde_json::Value::deserialize(from).map(|value| serde_json::from_value(value).ok())
 }
 
 /// The time of an event that `Seen` could not read; it is nobody's then.
@@ -380,23 +399,30 @@ impl Seen {
             .as_deref()
     }
 
-    /// What it is to somebody who reads the room. An encrypted event keeps
-    /// its relation in the open: a vote and a step of a verification refer
-    /// to what they are about, and a message does not.
-    fn sort(&self) -> Sort {
+    /// Whether only its inner type tells what it is. An encrypted event
+    /// keeps its relation in the open: a vote and a step of a verification
+    /// refer to what they are about, and a message does not have to, but may.
+    fn aside(&self) -> bool {
+        self.kind == "m.room.encrypted"
+            && matches!(self.relation(), Some("m.reference" | "m.annotation"))
+    }
+
+    /// What it is to somebody who reads the room. `inner` is the type of an
+    /// encrypted one that was decrypted; one that could not be stands in the
+    /// timeline as a message that cannot be read.
+    fn sort(&self, inner: Option<&str>) -> Sort {
         let message = matches!(
-            self.kind.as_str(),
+            inner.unwrap_or(&self.kind),
             "m.room.message"
                 | "m.sticker"
                 | "m.room.encrypted"
                 | "m.poll.start"
                 | "org.matrix.msc3381.poll.start"
         );
-        let aside = matches!(self.relation(), Some("m.reference" | "m.annotation"));
         match (message, self.edits()) {
             (true, Some(_)) => Sort::Edit,
-            (true, None) if self.kind != "m.room.encrypted" || !aside => Sort::Message,
-            _ => Sort::Other,
+            (true, None) => Sort::Message,
+            (false, _) => Sort::Other,
         }
     }
 }
@@ -520,22 +546,20 @@ impl Reading<'_> {
         sweep: &mut Sweep,
     ) -> Look {
         let named = self.named(&seen.sender);
-        let typed = if self.search.types.is_empty() {
-            None
+        let types = &self.search.types;
+        let sealed = seen.kind == "m.room.encrypted";
+        let inner = if named && sealed && (!types.is_empty() || seen.aside()) {
+            read_type(room, raw.cast_ref_unchecked()).await
         } else {
-            let inner = if named && seen.kind == "m.room.encrypted" {
-                read_type(room, raw.cast_ref_unchecked()).await
-            } else {
-                None
-            };
-            let is = |kind: &str| self.search.types.iter().any(|wanted| is_type(kind, wanted));
-            Some(is(&seen.kind) || inner.as_deref().is_some_and(is))
+            None
         };
+        let is = |kind: &str| types.iter().any(|wanted| is_type(kind, wanted));
+        let typed = (!types.is_empty()).then(|| is(&seen.kind) || inner.as_deref().is_some_and(is));
         sweep.look(Fact {
             named,
             state: seen.state_key,
             deleted: seen.unsigned.redacted_because,
-            sort: seen.sort(),
+            sort: seen.sort(inner.as_deref()),
             typed,
             at_ms: seen.origin_server_ts,
         })
@@ -648,28 +672,60 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    /// Judges one message and deletes it. After a pause it is judged again.
+    /// Deletes one message, and its edits where it takes them along.
     async fn one(&mut self, at: usize, which: &Which) -> Answer {
+        let (room, own) = (which.room(), which.own());
+        let event = match self.delete(at, room, own, |keys| which.event(keys)).await {
+            Ok(event) => event,
+            Err(answer) => return answer,
+        };
+        let Some(by) = which.edits_of() else {
+            return Answer::Done;
+        };
+        let edits = match self.edits(room, &event, by).await {
+            Ok(edits) => edits,
+            Err(failure) => return Answer::EditsLeft(failure),
+        };
+        let mut left = None;
+        for edit in edits {
+            let deleted = self.delete(at, room, own, |_| Some(edit.clone())).await;
+            match deleted {
+                Ok(_) => {}
+                Err(Answer::Failed(Failure::Stopped)) => {
+                    return Answer::EditsLeft(Failure::Stopped);
+                }
+                Err(Answer::Failed(failure)) => left = left.or(Some(failure)),
+                Err(_refused) => left = left.or(Some(Failure::NotAllowed)),
+            }
+        }
+        left.map_or(Answer::Done, Answer::EditsLeft)
+    }
+
+    /// Judges the event that `event` gives and deletes it, for place `at` of
+    /// the list. After a pause it is judged again.
+    async fn delete(
+        &mut self,
+        at: usize,
+        room: RoomKey,
+        own: bool,
+        event: impl Fn(&Keys) -> Option<OwnedEventId>,
+    ) -> Result<OwnedEventId, Answer> {
         let mut tries = Tries::new(&self.stop, vec![at]);
         // The same for every try: the homeserver then takes a second one
         // for the first.
         let id = TransactionId::new();
         loop {
-            let kept = match self.stop.keep().await {
-                Ok(kept) => kept,
-                Err(failure) => return Answer::Failed(failure),
-            };
+            let _kept = self.stop.keep().await.map_err(Answer::Failed)?;
             let judged = async {
-                let room = which.room();
                 self.gate
                     .check_room(wrong_account::Act::Message, room)
                     .await?;
                 let room = room_of(self.client, self.keys, room)?;
-                let event = which.event(self.keys);
+                let event = event(self.keys);
                 let rights = RedactRights::read(&room).await;
                 let step = delete_step(
                     at,
-                    which.own(),
+                    own,
                     event.is_some(),
                     rights.own,
                     rights.others,
@@ -679,29 +735,20 @@ impl Run<'_> {
                 Ok::<_, Failure>((step, room, event))
             }
             .await;
-            let (permit, room, event) = match judged {
-                Err(failure) => return Answer::Failed(failure),
-                Ok((DeleteStep::Refuse(refusal), ..)) => return Answer::Refused(refusal),
-                Ok((DeleteStep::Ask, ..)) => return Answer::Asks,
-                Ok((DeleteStep::Do(permit), room, Some(event))) => (permit, room, event),
-                Ok((DeleteStep::Do(_), _, None)) => return Answer::Refused(DeleteRefusal::Gone),
+            let (permit, room, event) = match judged.map_err(Answer::Failed)? {
+                (DeleteStep::Refuse(refusal), ..) => return Err(Answer::Refused(refusal)),
+                (DeleteStep::Ask, ..) => return Err(Answer::Asks),
+                (DeleteStep::Do(permit), room, Some(event)) => (permit, room, event),
+                (DeleteStep::Do(_), _, None) => {
+                    return Err(Answer::Refused(DeleteRefusal::Gone));
+                }
             };
             if permit.at() != at {
-                return Answer::Asks;
+                return Err(Answer::Asks);
             }
-            match self.redact(&room, &event, &id, &mut tries).await {
-                Ok(Sent::Got(())) => {
-                    drop(kept);
-                    if !which.edited() {
-                        return Answer::Done;
-                    }
-                    return match self.edits(&room, &event).await {
-                        Ok(()) => Answer::Done,
-                        Err(failure) => Answer::EditsLeft(failure),
-                    };
-                }
-                Ok(Sent::Paused) => drop(kept),
-                Err(failure) => return Answer::Failed(failure),
+            let sent = self.redact(&room, &event, &id, &mut tries).await;
+            if let Sent::Got(()) = sent.map_err(Answer::Failed)? {
+                return Ok(event);
             }
         }
     }
@@ -726,9 +773,17 @@ impl Run<'_> {
             .await
     }
 
-    /// Deletes the edits of a message that is deleted: they keep its text.
-    /// They are its sender's, whom the core judged.
-    async fn edits(&mut self, room: &Room, event: &EventId) -> Result<(), Failure> {
+    /// The edits of a message that is deleted: they keep its text. Anybody
+    /// can send an event that says it edits this one, so only those of `by`,
+    /// its sender, whom the core judged, count (inventory row 68).
+    async fn edits(
+        &mut self,
+        room: RoomKey,
+        event: &EventId,
+        by: UserKey,
+    ) -> Result<Vec<OwnedEventId>, Failure> {
+        let room = room_of(self.client, self.keys, room)?;
+        let by = self.keys.user_id(by);
         let mut from = None;
         let mut edits = Vec::new();
         loop {
@@ -748,28 +803,24 @@ impl Run<'_> {
             })
             .await
             .map_err(unread)?;
-            edits.extend(page.chunk.iter().filter_map(edit_left));
+            let left = page
+                .chunk
+                .iter()
+                .filter_map(|raw| edit_left(raw, by.as_ref()));
+            edits.extend(left);
             from = page.next_batch;
             if from.is_none() {
-                break;
+                return Ok(edits);
             }
         }
-        for edit in edits {
-            let id = TransactionId::new();
-            let mut tries = Tries::new(&self.stop, Vec::new());
-            while matches!(
-                self.redact(room, &edit, &id, &mut tries).await?,
-                Sent::Paused
-            ) {}
-        }
-        Ok(())
     }
 }
 
-/// The ID of an edit that is not deleted yet.
-fn edit_left(raw: &Raw<AnyMessageLikeEvent>) -> Option<OwnedEventId> {
+/// The ID of an edit of `by`'s that is not deleted yet.
+fn edit_left(raw: &Raw<AnyMessageLikeEvent>, by: Option<&OwnedUserId>) -> Option<OwnedEventId> {
     let seen = raw.deserialize_as_unchecked::<Seen>().ok()?;
-    (!seen.unsigned.redacted_because).then_some(seen.event_id)
+    let theirs = by == Some(&seen.sender) && !seen.state_key;
+    (theirs && !seen.unsigned.redacted_because).then_some(seen.event_id)
 }
 
 /// Deletes the messages of `batch`, one request at a time, and answers for
@@ -815,7 +866,7 @@ pub async fn run_batch(
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::ruma::{event_id, room_id};
+    use matrix_sdk::ruma::{event_id, room_id, user_id};
     use matrix_sdk::test_utils::mocks::MatrixMockServer;
     use matrix_sdk::test_utils::wiremock::matchers::path_regex;
     use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
@@ -826,7 +877,7 @@ mod tests {
     use super::*;
     use crate::storage::AcctId;
 
-    fn seen(event: serde_json::Value) -> Seen {
+    fn seen(event: &serde_json::Value) -> Seen {
         let mut whole = json!({
             "sender": "@a:example.org", "event_id": "$e:example.org", "origin_server_ts": 5,
         });
@@ -842,37 +893,56 @@ mod tests {
     fn an_event_is_sorted_by_its_type_and_relation() {
         let related = |kind: &str, rel: &str| {
             let relates = json!({ "rel_type": rel, "event_id": "$m:example.org" });
-            seen(json!({ "type": kind, "content": { "m.relates_to": relates } })).sort()
+            seen(&json!({ "type": kind, "content": { "m.relates_to": relates } }))
         };
-        assert_eq!(
-            seen(json!({ "type": "m.room.message" })).sort(),
-            Sort::Message
-        );
-        assert_eq!(related("m.room.message", "m.thread"), Sort::Message);
-        assert_eq!(related("m.room.message", "m.replace"), Sort::Edit);
-        assert_eq!(related("m.room.encrypted", "m.replace"), Sort::Edit);
-        assert_eq!(related("m.room.encrypted", "m.thread"), Sort::Message);
-        assert_eq!(related("m.room.encrypted", "m.reference"), Sort::Other);
-        assert_eq!(related("m.reaction", "m.annotation"), Sort::Other);
-        assert_eq!(
-            seen(json!({ "type": "m.room.redaction" })).sort(),
-            Sort::Other
-        );
+        let plain = |kind: &str| seen(&json!({ "type": kind })).sort(None);
+        assert_eq!(plain("m.room.message"), Sort::Message);
+        assert_eq!(plain("m.room.redaction"), Sort::Other);
+        let sort = |kind: &str, rel: &str| related(kind, rel).sort(None);
+        assert_eq!(sort("m.room.message", "m.thread"), Sort::Message);
+        assert_eq!(sort("m.room.message", "m.replace"), Sort::Edit);
+        assert_eq!(sort("m.room.encrypted", "m.replace"), Sort::Edit);
+        assert_eq!(sort("m.room.encrypted", "m.thread"), Sort::Message);
+        assert_eq!(sort("m.reaction", "m.annotation"), Sort::Other);
+
+        // Whoever sends an encrypted message can write any relation on it.
+        let sealed = related("m.room.encrypted", "m.reference");
+        assert!(sealed.aside() && !related("m.room.encrypted", "m.thread").aside());
+        assert_eq!(sealed.sort(Some("m.poll.response")), Sort::Other);
+        assert_eq!(sealed.sort(Some("m.room.message")), Sort::Message);
+        assert_eq!(sealed.sort(None), Sort::Message);
+    }
+
+    /// A relation of another shape hides no message.
+    #[test]
+    fn an_odd_relation_hides_no_message() {
+        for odd in [
+            json!({ "event_id": 5 }),
+            json!({ "rel_type": "m.replace", "event_id": "no dollar" }),
+            json!({ "rel_type": ["m.replace"] }),
+            json!("m.replace"),
+            json!(null),
+        ] {
+            let content = json!({ "m.relates_to": odd });
+            let seen = seen(&json!({ "type": "m.room.message", "content": content }));
+            assert_eq!(seen.sort(None), Sort::Message);
+        }
     }
 
     /// An empty state key is one, and a deleted event says so.
     #[test]
     fn a_setting_and_a_deleted_event_are_told() {
-        let topic = seen(json!({ "type": "m.room.topic", "state_key": "" }));
+        let topic = seen(&json!({ "type": "m.room.topic", "state_key": "" }));
         assert!(topic.state_key);
-        let gone = seen(json!({
+        let gone = seen(&json!({
             "type": "m.room.message", "content": {}, "unsigned": { "redacted_because": {} },
         }));
         assert!(gone.unsigned.redacted_because && !gone.state_key);
     }
 
-    /// A row that was edited takes its edits along, but not one that is
-    /// deleted already, and a row whose event is not known is gone.
+    /// A row that was edited takes its sender's edits along, but neither one
+    /// that is deleted already nor what somebody else sent as an edit of it,
+    /// and a row whose event is not known is gone.
     #[tokio::test]
     async fn a_row_takes_its_edits_along() {
         let server = MatrixMockServer::new().await;
@@ -892,18 +962,23 @@ mod tests {
             .add_state_event(state("m.room.create", created))
             .add_state_event(state("m.room.power_levels", levels));
         server.sync_room(&client, joined).await;
-        let edit = |id: &str, gone: bool| {
+        let edit = |id: &str, by: &str, gone: bool| {
             let unsigned = if gone {
                 json!({ "redacted_because": {} })
             } else {
                 json!({})
             };
             json!({
-                "type": "m.room.message", "event_id": id, "sender": "@b:example.org",
+                "type": "m.room.message", "event_id": id, "sender": by,
                 "origin_server_ts": 5, "content": {}, "unsigned": unsigned,
             })
         };
-        let edits = json!({ "chunk": [edit("$new", false), edit("$old", true)] });
+        let (ben, eve) = (user_id!("@b:example.org"), "@eve:example.org");
+        let edits = json!({ "chunk": [
+            edit("$eves", eve, false),
+            edit("$new", ben.as_str(), false),
+            edit("$old", ben.as_str(), true),
+        ] });
         Mock::given(path_regex("/relations/[^/]+/m.replace$"))
             .respond_with(ResponseTemplate::new(200).set_body_json(edits))
             .mount(server.server())
@@ -918,6 +993,7 @@ mod tests {
         let row = |row, edited| Which::Row {
             room: keys.room(room),
             row,
+            by: keys.user(ben),
             own: false,
             edited,
         };

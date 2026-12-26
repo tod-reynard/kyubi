@@ -14,7 +14,8 @@ use kyubi_matrix::account::deleting::{
     Answer, Batch, Found, Outcome, Search, Told, Which, Who, run_batch, run_search,
 };
 use kyubi_matrix::account::moderation::{Failure, stopper};
-use kyubi_matrix::account::read_only::ReadOnly;
+use kyubi_matrix::account::read_only::{HeldBack, ReadOnly};
+use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
@@ -99,7 +100,8 @@ impl Respond for Room {
 }
 
 /// An event `ago` minutes before now.
-fn event(id: &str, sender: &str, ago: u64, kind: &str, content: Value) -> Value {
+fn event(id: &str, sender: &str, ago: u64, kind: &str, content: impl Into<Value>) -> Value {
+    let content = content.into();
     json!({
         "event_id": id, "sender": sender, "type": kind, "content": content,
         "origin_server_ts": NOW - ago * MINUTE, "room_id": ROOM,
@@ -330,6 +332,44 @@ async fn a_type_finds_reactions() {
         [Answer::Done]
     );
     assert_eq!(f.deleted(), ["$reaction"]);
+}
+
+/// A room the user keeps read-only (D350) is not read for a deletion, and
+/// one that becomes so in the middle of one keeps the rest.
+#[tokio::test]
+async fn a_read_only_room_keeps_its_messages() {
+    let mut f = fixture(50, busy()).await;
+    let search = f.search(vec![Who::Pattern("*".to_owned())], None, None);
+    let found = f.found(&search).await.found;
+    f.room.pages.lock().expect("lock").clear();
+    let held_back = Failure::HeldBack(HeldBack::ReadOnly);
+
+    // Read-only from the third question on.
+    let (route, mut lookups) = RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        let mut asked = 0;
+        while let Some(request) = lookups.recv().await {
+            if let Some(lookup) = request.into_lookup() {
+                asked += 1;
+                let values = vec![Some(json!(asked > 2)); lookup.keys.len()];
+                let _gone = lookup.reply.send(values);
+            }
+        }
+    });
+    let (client, keys) = (f.client.clone(), f.keys.clone());
+    f.gate = ReadOnly::new(client, keys, AcctId::new_random(), Some(route));
+    let answers = f.delete(which(&found), Some(found.len()), false).await;
+    assert_eq!(answers[..2], [Answer::Done; 2]);
+    assert!(answers[2..].iter().all(|a| *a == Answer::Failed(held_back)));
+    assert!(answers.len() > 2 && f.deleted().len() == 2);
+
+    let outcome = f.found(&search).await;
+    assert_eq!(outcome.missed, [(search.rooms[0], held_back)]);
+    assert_eq!(
+        f.room.pages.lock().expect("lock").len(),
+        0,
+        "nothing is read"
+    );
 }
 
 /// Without the power to delete others' messages they are listed as such,

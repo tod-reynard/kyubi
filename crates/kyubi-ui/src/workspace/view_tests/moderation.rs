@@ -98,9 +98,6 @@ impl AccountHandle for Moderating {
             }
         }
         match command {
-            ModerationCommand::Own { .. }
-            | ModerationCommand::FindMessages { .. }
-            | ModerationCommand::DeleteMessages { .. } => {}
             ModerationCommand::Plan { batch, answers, .. } => {
                 for (at, pair) in batch.pairs.iter().enumerate() {
                     let _sent = answers.send((at, judged(batch.act, pair)));
@@ -144,7 +141,11 @@ impl AccountHandle for Moderating {
                     heard.edited.push(changes);
                 }
             }
-            ModerationCommand::Person { .. } | ModerationCommand::Rights { .. } => {}
+            ModerationCommand::Own { .. }
+            | ModerationCommand::FindMessages { .. }
+            | ModerationCommand::DeleteMessages { .. }
+            | ModerationCommand::Person { .. }
+            | ModerationCommand::Rights { .. } => {}
         }
         Ok(())
     }

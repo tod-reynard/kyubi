@@ -1014,6 +1014,11 @@ impl Workspace {
         };
         if question.stage == Stage::Reading {
             question.drop_reading();
+            // Whoever ends it early wants to see what was found, also after
+            // `--yes`.
+            if let Some(question) = self.deleting.question.as_mut() {
+                question.yes = false;
+            }
         } else {
             self.refuse("Refused: no messages are being read", cx);
         }

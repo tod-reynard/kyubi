@@ -40737,10 +40737,11 @@ pub fn delete_step(at: usize, own: bool, deletable: bool, may_redact_own: bool,
   behind the list later, but never changes a place it has.
 - **`delete_step` is asked right before each request**, with the facts
   of that moment: `own` by the sender, `deletable` false for a setting
-  of the room and for what is deleted by then, and the two rights by the
-  room's power levels as [component 93](#93-message-edits-and-deletions)
-  has them. The call that sends the request takes the permit by value
-  and redacts the event at its place, and no other.
+  of the room and for a row that is gone by then, and the two rights by
+  the room's power levels as
+  [component 93](#93-message-edits-and-deletions) has them. The call
+  that sends the request takes the permit by value and redacts the event
+  at its place, and no other.
 - **A room kept read-only** (D350) is held back by
   [component 102](#102-wrong-account-guards) before the request, as for
   every other act, and is not a flag here.
@@ -40900,10 +40901,13 @@ core makes them: `kyubi-core::own_member`.
 
 **Status.** Specified on 2026-12-26 and proved with its first bodies,
 with no assumption (ledger entry "The account's own name and picture in
-one room, verified"). Not audited yet (D89). The specifier's own mutants
-were all refused; the independent pass (D84) has not run, and its
-property test is not written (D77). It decides whether an account may
-come to join a room, so it is on the
+one room, verified"). Audited on 2026-12-26 (D89): no clause was wrong,
+and D469 now names the three fields that `carries` leaves behind. The
+specifier's own mutants were all refused; the independent pass (D84) has
+not run, and its property test is not written (D77). That the shell
+writes the field it was asked to change, and no other, is shown by its
+tests alone. It decides whether an account may come to join a room, so
+it is on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
 *Sketch (each function also has the clauses below):*
@@ -40931,7 +40935,8 @@ assumes, and does not prove:
 - `AccountOwn` holds the account's global name or picture, as the
   homeserver gave it just before. That it could not be read is an error
   of the command and never `AccountOwn(None)`, which takes the field
-  away.
+  away. A homeserver that knows no profile of the account
+  (`M_NOT_FOUND`) says that it has none.
 - **What is written** for `Write(value)`: `membership: join`, every
   top-level field of the content for which `carries` is true, with the
   value it had, and the changed field with `value`, or no such field for

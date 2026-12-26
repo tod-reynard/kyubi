@@ -10,7 +10,8 @@
 //! nobody else's. What may be written is `kyubi_core::own_member`'s to say
 //! (component 182): only where the homeserver says that the account is in the
 //! room, since the same event with `join` would let an invited or removed
-//! account in, and every field but the one asked for as it was.
+//! account in, and every field but the one asked for as it was. Three
+//! fields that belong to the join they came with are left out.
 //!
 //! Matrix has no write that fails when the room has changed since it was
 //! read. So the read and the write follow each other in one turn of the
@@ -20,6 +21,7 @@
 use kyubi_core::own_member::{Refusal, Step, Wanted, Which, carries, step};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::api::client::profile::get_profile;
+use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use serde_json::{Map, Value};
@@ -216,8 +218,17 @@ impl Own<'_> {
                 .send(request.clone())
                 .with_request_config(once());
             async move {
-                let profile = request.await?;
-                Ok(profile.get(field).cloned())
+                match request.await {
+                    Ok(profile) => Ok(profile.get(field).cloned()),
+                    // An account without a name and a picture may have no
+                    // profile at all.
+                    Err(error)
+                        if matches!(error.client_api_error_kind(), Some(ErrorKind::NotFound)) =>
+                    {
+                        Ok(None)
+                    }
+                    Err(error) => Err(error.into()),
+                }
             }
         })
         .await

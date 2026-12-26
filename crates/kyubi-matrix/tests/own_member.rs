@@ -10,9 +10,10 @@
 use std::sync::{Arc, Mutex};
 
 use kyubi_matrix::account::attachments::PictureError;
-use kyubi_matrix::account::moderation::stopper;
+use kyubi_matrix::account::moderation::{Failure, stopper};
 use kyubi_matrix::account::own_member::{OwnChange, OwnChanged, OwnError, change_own};
-use kyubi_matrix::account::read_only::ReadOnly;
+use kyubi_matrix::account::read_only::{HeldBack, ReadOnly};
+use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::storage::AcctId;
 use matrix_sdk::Client;
@@ -26,12 +27,17 @@ use serde_json::{Value, json};
 const ROOM: &str = "!room:a.example";
 
 /// What the homeserver holds of the account, and what it was sent.
+/// A request: its path and its body.
+type Sent = (String, Vec<u8>);
+
 #[derive(Clone, Default)]
 struct Held {
     member: Arc<Mutex<Value>>,
     profile: Arc<Mutex<Option<Value>>>,
+    /// Whether an account without a profile is not found, or unreadable.
+    no_profile: Arc<Mutex<bool>>,
     /// Each request that is no plain read: its path and its body.
-    sent: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
+    sent: Arc<Mutex<Vec<Sent>>>,
     /// How many writes are answered with a pause first; the account is out
     /// of the room after it.
     removed_in_a_pause: Arc<Mutex<bool>>,
@@ -48,6 +54,8 @@ impl Respond for Held {
             if path.contains("/profile/") {
                 return match self.profile.lock().expect("lock").clone() {
                     Some(profile) => ok(profile),
+                    None if *self.no_profile.lock().expect("lock") => ResponseTemplate::new(404)
+                        .set_body_json(json!({ "errcode": "M_NOT_FOUND", "error": "none" })),
                     None => ResponseTemplate::new(500),
                 };
             }
@@ -106,14 +114,22 @@ fn id() -> &'static RoomId {
 
 impl Fixture {
     async fn change(&self, change: OwnChange) -> Result<OwnChanged, OwnError> {
+        self.change_in(change, None).await
+    }
+
+    async fn change_in(
+        &self,
+        change: OwnChange,
+        settings: Option<RoomSettingsLookups>,
+    ) -> Result<OwnChanged, OwnError> {
         let acct = AcctId::new_random();
-        let gate = ReadOnly::new(self.client.clone(), self.keys.clone(), acct, None);
+        let gate = ReadOnly::new(self.client.clone(), self.keys.clone(), acct, settings);
         let (_stopper, stop) = stopper();
         let room = self.keys.room(id());
         change_own(&self.client, &self.keys, &gate, acct, room, change, stop).await
     }
 
-    fn sent(&self) -> Vec<(String, Vec<u8>)> {
+    fn sent(&self) -> Vec<Sent> {
         self.held.sent.lock().expect("lock").clone()
     }
 
@@ -205,6 +221,33 @@ async fn nobody_is_joined_by_a_name() {
     assert_eq!(own.sent(), []);
 }
 
+/// In a room the user keeps read-only (D350) nothing is changed, and no
+/// picture is uploaded.
+#[tokio::test]
+async fn a_read_only_room_holds_it_back() {
+    let own = fixture(joined()).await;
+    for change in [
+        OwnChange::Name("Here".to_owned()),
+        OwnChange::AccountName,
+        OwnChange::Picture(picture()),
+        OwnChange::AccountPicture,
+    ] {
+        let (route, mut lookups) = RoomSettingsLookups::channel();
+        tokio::spawn(async move {
+            while let Some(request) = lookups.recv().await {
+                if let Some(lookup) = request.into_lookup() {
+                    let read_only = vec![Some(json!(true)); lookup.keys.len()];
+                    let _gone = lookup.reply.send(read_only);
+                }
+            }
+        });
+        let held_back = Failure::HeldBack(HeldBack::ReadOnly);
+        let came = own.change_in(change, Some(route)).await;
+        assert_eq!(came, Err(OwnError::Failed(held_back)));
+    }
+    assert_eq!(own.sent(), []);
+}
+
 /// Back to the account's own: its value now, or none. One that cannot be
 /// read changes nothing.
 #[tokio::test]
@@ -225,6 +268,16 @@ async fn the_accounts_own_comes_back() {
 
     let own = fixture(member.clone()).await;
     *own.held.profile.lock().expect("lock") = Some(json!({}));
+    assert_eq!(
+        own.change(OwnChange::AccountName).await,
+        Ok(OwnChanged::Done)
+    );
+    assert_eq!(own.written().get("displayname"), None);
+
+    // A homeserver may know no profile of an account that never set one.
+    let own = fixture(member.clone()).await;
+    *own.held.profile.lock().expect("lock") = None;
+    *own.held.no_profile.lock().expect("lock") = true;
     assert_eq!(
         own.change(OwnChange::AccountName).await,
         Ok(OwnChanged::Done)

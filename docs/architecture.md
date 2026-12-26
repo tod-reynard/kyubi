@@ -10573,7 +10573,12 @@ The owner asked for these on 2026-12-26.
   written, in one turn of the account, and `kyubi_core::own_member`
   (component 182) says whether it is written and which fields it keeps:
   never for an account that is invited, removed or banned, and all but
-  the changed field as they were.
+  the changed field as they were. Three fields are left out, since they
+  belong to the join they came with and not to a change of name:
+  `reason`, `third_party_invite` and `join_authorised_via_users_server`.
+  A homeserver refuses a new event that repeats the last one without
+  that server's signature
+  ([room version 8](https://spec.matrix.org/v1.16/rooms/v8/#authorization-rules)).
 - **A picture goes out clean.** It is chosen in the system's file
   dialog. Everybody can fetch it from the homeserver, without a key, so
   it is cleaned and made at most 1024 pixels wide or high as an

@@ -164,6 +164,21 @@ fn everybodys_messages_go_without_a_question(cx: &mut TestAppContext) {
     assert_eq!(w.said().as_deref(), Some("Deleted 3 events and 1 edit"));
 }
 
+/// A reading that the user ends asks about what it found, also with
+/// `--yes`: only a list that is whole goes without a question.
+#[gpui::test]
+fn an_ended_reading_asks_in_spite_of_yes(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.delete("/delete * --all -y");
+    w.keys("s");
+    w.finds(found());
+    assert_eq!(w.asked().deletions.len(), 0);
+    assert_eq!(w.deleting().map(|q| q.stage), Some("asked"));
+    w.keys("y");
+    let batch = w.deletes(|_| Answer::Done);
+    assert_eq!((batch.agreed, batch.yes), (Some(4), false));
+}
+
 /// By mouse alone: the reading is ended, what was found is asked about,
 /// and the deletion goes to the background.
 #[gpui::test]
