@@ -11,7 +11,7 @@ use super::*;
 verus! {
 
 /// [`spec_covered`] with a quantifier.
-pub(super) proof fn lemma_covered(mentions: Seq<Mention>, at: int)
+pub(crate) proof fn lemma_covered(mentions: Seq<Mention>, at: int)
     ensures
         spec_covered(mentions, at) <==> exists|i: int|
             0 <= i < mentions.len() && (#[trigger] mentions[i]).start <= at < mentions[i].end,
@@ -136,7 +136,7 @@ pub(super) proof fn lemma_text_uncovered(mentions: Seq<Mention>, start: int, end
 }
 
 /// What [`spec_fits`] says is SL-6's.
-pub(super) proof fn lemma_fits(len: int, mentions: Seq<Mention>)
+pub(crate) proof fn lemma_fits(len: int, mentions: Seq<Mention>)
     ensures
         spec_fits(len, mentions) == crate::composer::spec_mentions_ok(len, mentions),
         spec_fits(len, mentions) ==> spec_apart(mentions),
@@ -177,7 +177,7 @@ pub(super) proof fn lemma_fits_apart(len: int, mentions: Seq<Mention>)
 }
 
 /// Where a word starts.
-pub(super) proof fn lemma_word_start(text: Seq<u8>, mentions: Seq<Mention>, at: int)
+pub(crate) proof fn lemma_word_start(text: Seq<u8>, mentions: Seq<Mention>, at: int)
     requires
         0 <= at <= text.len(),
     ensures
@@ -195,7 +195,7 @@ pub(super) proof fn lemma_word_start(text: Seq<u8>, mentions: Seq<Mention>, at: 
 }
 
 /// The one place where a word starts.
-pub(super) proof fn lemma_word_start_is(text: Seq<u8>, mentions: Seq<Mention>, at: int, start: int)
+pub(crate) proof fn lemma_word_start_is(text: Seq<u8>, mentions: Seq<Mention>, at: int, start: int)
     requires
         0 <= at <= start <= text.len(),
         forall|i: int| at <= i < start ==> #[trigger] spec_break(text, mentions, i),
@@ -208,7 +208,7 @@ pub(super) proof fn lemma_word_start_is(text: Seq<u8>, mentions: Seq<Mention>, a
 }
 
 /// Where a word ends.
-pub(super) proof fn lemma_word_end(text: Seq<u8>, mentions: Seq<Mention>, at: int)
+pub(crate) proof fn lemma_word_end(text: Seq<u8>, mentions: Seq<Mention>, at: int)
     requires
         0 <= at <= text.len(),
     ensures
@@ -226,7 +226,7 @@ pub(super) proof fn lemma_word_end(text: Seq<u8>, mentions: Seq<Mention>, at: in
 }
 
 /// The one place where a word ends.
-pub(super) proof fn lemma_word_end_is(text: Seq<u8>, mentions: Seq<Mention>, at: int, end: int)
+pub(crate) proof fn lemma_word_end_is(text: Seq<u8>, mentions: Seq<Mention>, at: int, end: int)
     requires
         0 <= at <= end <= text.len(),
         forall|i: int| at <= i < end ==> !#[trigger] spec_break(text, mentions, i),
@@ -340,7 +340,7 @@ pub(super) proof fn lemma_hidden_flag(text: Seq<u8>, mentions: Seq<Mention>, at:
 }
 
 /// Where a quotation closes, and what stands before that.
-pub(super) proof fn lemma_close(text: Seq<u8>, mentions: Seq<Mention>, mark: u8, at: int)
+pub(crate) proof fn lemma_close(text: Seq<u8>, mentions: Seq<Mention>, mark: u8, at: int)
     requires
         0 <= at,
     ensures

@@ -27,16 +27,22 @@
 //! number of its own: it hands the numbers out one by one and never hashes, or
 //! two bots could have one number. The draft is the user's. Nothing here is
 //! written to a log.
+#![expect(
+    clippy::manual_range_contains,
+    reason = "the comparisons are the spec functions' ranges, written as they write them"
+)]
 use vstd::prelude::*;
 
 #[cfg(verus_only)]
 use crate::command::{
-    Holds, spec_behind_wide, spec_boundary, spec_break, spec_close, spec_fits, spec_in_marks,
-    spec_plain, spec_quoted, spec_space, spec_span, spec_typable, spec_unquote, spec_wide,
-    spec_word_end, spec_word_start,
+    Holds, lemma_close, lemma_covered, lemma_escaped, lemma_fits, lemma_word_end,
+    lemma_word_end_is, lemma_word_start, lemma_word_start_is, spec_apart, spec_behind_wide,
+    spec_boundary, spec_break, spec_close, spec_escaped, spec_fits, spec_in_marks, spec_passed,
+    spec_plain, spec_quoted, spec_space, spec_span, spec_typable, spec_typable_from, spec_unquote,
+    spec_wide, spec_word_end, spec_word_start,
 };
-use crate::command::{Span, Takes};
-use crate::composer::Mention;
+use crate::command::{Span, Takes, close, parts, quoted, space, span, wide, word_end, word_start};
+use crate::composer::{Mention, mentions_ok};
 
 verus! {
 
@@ -1026,6 +1032,1098 @@ pub enum Resolved {
     Unknown,
 }
 
+/// What has been cut into words before `at`: [`spec_parted`], up to `at`.
+spec fn spec_parted_to(
+    text: Seq<u8>,
+    mentions: Seq<Mention>,
+    from: int,
+    at: int,
+    words: Seq<Span>,
+) -> bool {
+    &&& forall|i: int|
+        0 <= i < words.len() ==> from <= (#[trigger] words[i]).start < words[i].end <= at
+    &&& forall|i: int, j: int|
+        0 <= i < j < words.len() ==> (#[trigger] words[i]).end < (#[trigger] words[j]).start
+    &&& forall|b: int|
+        from <= b < at && !(#[trigger] spec_in_a_word(words, b)) ==> spec_gap(text, mentions, b)
+    &&& forall|i: int, b: int|
+        0 <= i < words.len() && (#[trigger] words[i]).start <= b < words[i].end
+            && #[trigger] spec_gap(text, mentions, b) ==> spec_marked(text, mentions, words[i])
+}
+
+/// [`spec_gap`] is what parts two words.
+proof fn lemma_gap(text: Seq<u8>, mentions: Seq<Mention>, at: int)
+    requires
+        0 <= at < text.len(),
+    ensures
+        spec_gap(text, mentions, at) <==> spec_break(text, mentions, at),
+{
+    lemma_covered(mentions, at);
+}
+
+/// White space behind the words stands outside them.
+proof fn lemma_parted_gap(
+    text: Seq<u8>,
+    mentions: Seq<Mention>,
+    from: int,
+    at: int,
+    start: int,
+    words: Seq<Span>,
+)
+    requires
+        0 <= from <= at <= start <= text.len(),
+        spec_parted_to(text, mentions, from, at, words),
+        forall|i: int| at <= i < start ==> #[trigger] spec_break(text, mentions, i),
+    ensures
+        spec_parted_to(text, mentions, from, start, words),
+{
+    assert forall|b: int|
+        from <= b < start && !(#[trigger] spec_in_a_word(words, b)) implies spec_gap(
+        text,
+        mentions,
+        b,
+    ) by {
+        if b >= at {
+            lemma_gap(text, mentions, b);
+            assert(spec_break(text, mentions, b));
+        }
+    }
+}
+
+/// One word more, which is in marks or holds no white space.
+proof fn lemma_parted_word(
+    text: Seq<u8>,
+    mentions: Seq<Mention>,
+    from: int,
+    start: int,
+    words: Seq<Span>,
+    word: Span,
+)
+    requires
+        0 <= from <= start < word.end <= text.len(),
+        word.start == start,
+        spec_parted_to(text, mentions, from, start, words),
+        words.len() > 0 ==> words.last().end < start,
+        spec_marked(text, mentions, word) || forall|i: int|
+            start <= i < word.end ==> !#[trigger] spec_break(text, mentions, i),
+    ensures
+        spec_parted_to(text, mentions, from, word.end as int, words.push(word)),
+{
+    let more = words.push(word);
+    assert forall|b: int|
+        from <= b < word.end && !(#[trigger] spec_in_a_word(more, b)) implies spec_gap(
+        text,
+        mentions,
+        b,
+    ) by {
+        if b >= start {
+            assert(more[words.len() as int].start <= b < more[words.len() as int].end);
+        } else if spec_in_a_word(words, b) {
+            let i = choose|i: int|
+                0 <= i < words.len() && (#[trigger] words[i]).start <= b < words[i].end;
+            assert(more[i].start <= b < more[i].end);
+        }
+    }
+    assert forall|i: int, b: int|
+        0 <= i < more.len() && (#[trigger] more[i]).start <= b < more[i].end && #[trigger] spec_gap(
+            text,
+            mentions,
+            b,
+        ) implies spec_marked(text, mentions, more[i]) by {
+        if i < words.len() {
+            assert(more[i] == words[i]);
+        } else {
+            lemma_gap(text, mentions, b);
+        }
+    }
+    assert forall|i: int, j: int| 0 <= i < j < more.len() implies (#[trigger] more[i]).end < (
+    #[trigger] more[j]).start by {
+        assert(more[i] == words[i]);
+        if i < words.len() - 1 {
+            assert(words[i].end < words[words.len() - 1].start);
+        }
+    }
+}
+
+/// [`spec_first_many`] with quantifiers.
+proof fn lemma_first_many(parameters: Seq<Fill>, at: int)
+    requires
+        0 <= at,
+    ensures
+        match spec_first_many(parameters, at) {
+            Some(many) => at <= many < parameters.len() && parameters[many] is Many && forall|
+                i: int,
+            |
+                at <= i < many ==> !(#[trigger] parameters[i] is Many),
+            None => forall|i: int|
+                at <= i < parameters.len() ==> !(#[trigger] parameters[i] is Many),
+        },
+    decreases parameters.len() - at,
+{
+    if at < parameters.len() && !(parameters[at] is Many) {
+        lemma_first_many(parameters, at + 1);
+    }
+}
+
+/// The first parameter that takes any number of words (BO-3).
+fn first_many(parameters: &[Fill]) -> (r: Option<usize>)
+    ensures
+        match r {
+            Some(many) => spec_first_many(parameters@, 0) == Some(many as int),
+            None => spec_first_many(parameters@, 0) is None,
+        },
+{
+    let mut at: usize = 0;
+    while at < parameters.len()
+        invariant
+            at <= parameters@.len(),
+            spec_first_many(parameters@, 0) == spec_first_many(parameters@, at as int),
+        decreases parameters@.len() - at,
+    {
+        if matches!(parameters[at], Fill::Many) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The parameter that takes the words left over (BO-3).
+fn taker(parameters: &[Fill]) -> (r: Option<usize>)
+    ensures
+        match r {
+            Some(taker) => spec_taker(parameters@) == Some(taker as int),
+            None => spec_taker(parameters@) is None,
+        },
+{
+    let many = first_many(parameters);
+    if many.is_some() {
+        many
+    } else if !parameters.is_empty() && matches!(parameters[parameters.len() - 1], Fill::Text) {
+        Some(parameters.len() - 1)
+    } else {
+        None
+    }
+}
+
+/// [`spec_fit`] with quantifiers (BO-7).
+proof fn lemma_fit(kinds: Seq<Kind>, word: WordFacts)
+    ensures
+        match spec_fit(kinds, word) {
+            None => forall|i: int| 0 <= i < kinds.len() ==> !spec_reads(#[trigger] kinds[i], word),
+            Some(at) => 0 <= at < kinds.len() && spec_reads(kinds[at], word) && forall|i: int|
+                0 <= i < kinds.len() && spec_reads(#[trigger] kinds[i], word) ==> spec_order(
+                    kinds[at],
+                    word.quoted,
+                ) < spec_order(kinds[i], word.quoted) || spec_order(kinds[i], word.quoted)
+                    == spec_order(kinds[at], word.quoted) && at <= i,
+        },
+    decreases kinds.len(),
+{
+    if kinds.len() > 0 {
+        let less = kinds.drop_last();
+        lemma_fit(less, word);
+        assert forall|i: int| 0 <= i < less.len() implies #[trigger] kinds[i] == less[i] by {}
+    }
+}
+
+/// Whether a word can be read as a kind (BO-7).
+fn reads(kind: Kind, word: WordFacts) -> (r: bool)
+    ensures
+        r == spec_reads(kind, word),
+{
+    match kind {
+        Kind::Text => true,
+        Kind::Literal { equal, text } => !word.mixed && equal && (text || !word.quoted)
+            && !word.mentioned,
+        Kind::Integer => !word.mixed && word.integer && !word.mentioned,
+        Kind::Boolean => !word.mixed && word.boolean && !word.mentioned,
+        Kind::ServerName => !word.mixed && word.server_name && !word.mentioned,
+        Kind::User => !word.mixed && word.user,
+        Kind::RoomAlias => !word.mixed && word.room_alias,
+        Kind::Room => !word.mixed && word.room,
+        Kind::Event => !word.mixed && word.event,
+    }
+}
+
+/// Which kind goes first: the one with the lower number (BO-7).
+fn order(kind: Kind, quoted: bool) -> (r: u8)
+    ensures
+        r == spec_order(kind, quoted),
+{
+    match kind {
+        Kind::Literal { .. } => 0,
+        Kind::Text => if quoted {
+            1
+        } else {
+            9
+        },
+        Kind::Integer => 2,
+        Kind::Boolean => 3,
+        Kind::User => 4,
+        Kind::RoomAlias => 5,
+        Kind::Room => 6,
+        Kind::Event => 7,
+        Kind::ServerName => 8,
+    }
+}
+
+/// What digits and one more come to (BO-6).
+proof fn lemma_amount_push(digits: Seq<u8>, digit: u8)
+    ensures
+        spec_amount(digits.push(digit)) == 10 * spec_amount(digits) + (digit - b'0'),
+{
+    assert(digits.push(digit).drop_last() =~= digits);
+}
+
+/// Digits in front of others come to no more than all of them (BO-6).
+proof fn lemma_amount_grows(digits: Seq<u8>, upto: int)
+    requires
+        0 <= upto <= digits.len(),
+        forall|i: int| 0 <= i < digits.len() ==> b'0' <= #[trigger] digits[i] <= b'9',
+    ensures
+        0 <= spec_amount(digits.take(upto)) <= spec_amount(digits),
+    decreases digits.len(),
+{
+    if digits.len() == 0 {
+        assert(digits.take(upto) =~= digits);
+    } else {
+        let less = digits.drop_last();
+        lemma_amount_grows(less, 0);
+        if upto == digits.len() {
+            assert(digits.take(upto) =~= digits);
+        } else {
+            lemma_amount_grows(less, upto);
+            assert(less.take(upto) =~= digits.take(upto));
+        }
+    }
+}
+
+/// What the digits from `from` on come to, if there is one and nothing else,
+/// and it is not too large (BO-6).
+fn amount(bytes: &[u8], from: usize) -> (r: Option<i64>)
+    requires
+        from <= bytes@.len(),
+    ensures
+        ({
+            let digits = bytes@.skip(from as int);
+            match r {
+                Some(amount) => spec_digits(digits) && spec_amount(digits) == amount && 0 <= amount
+                    <= LARGEST_WHOLE,
+                None => !spec_digits(digits) || spec_amount(digits) > LARGEST_WHOLE,
+            }
+        }),
+{
+    let ghost digits = bytes@.skip(from as int);
+    let mut amount: i64 = 0;
+    let mut at = from;
+    if at >= bytes.len() {
+        return None;
+    }
+    while at < bytes.len()
+        invariant
+            from <= at <= bytes@.len(),
+            digits == bytes@.skip(from as int),
+            forall|i: int| 0 <= i < at - from ==> b'0' <= #[trigger] digits[i] <= b'9',
+            amount == spec_amount(digits.take(at - from)),
+            0 <= amount <= LARGEST_WHOLE,
+        decreases bytes@.len() - at,
+    {
+        let byte = bytes[at];
+        assert(digits[at - from] == byte);
+        if !(b'0' <= byte && byte <= b'9') {
+            return None;
+        }
+        amount = 10 * amount + i64::from(byte - b'0');
+        proof {
+            let next = digits.take(at - from + 1);
+            assert(next =~= digits.take(at - from).push(byte));
+            lemma_amount_push(digits.take(at - from), byte);
+            if spec_digits(digits) {
+                lemma_amount_grows(digits, at - from + 1);
+            }
+        }
+        if amount > LARGEST_WHOLE {
+            return None;
+        }
+        at += 1;
+    }
+    proof {
+        assert(digits.take(at - from) =~= digits);
+    }
+    Some(amount)
+}
+
+/// Whether a byte is a letter, given in lower case, in either case (BO-15).
+fn is_letter(byte: u8, lower: u8) -> (r: bool)
+    requires
+        b'a' <= lower <= b'z',
+    ensures
+        r == (byte == lower || b'A' <= byte <= b'Z' && byte + 0x20 == lower),
+        r == spec_either(byte, (lower - 0x20) as u8, lower),
+{
+    byte == lower || byte == lower - 0x20
+}
+
+/// [`spec_has_key`] with a quantifier (BO-8).
+proof fn lemma_has_key(parameters: Seq<ParameterFacts>, key: u64)
+    ensures
+        spec_has_key(parameters, key) <==> exists|i: int|
+            0 <= i < parameters.len() && (#[trigger] parameters[i]).key == key,
+    decreases parameters.len(),
+{
+    if parameters.len() > 0 {
+        let less = parameters.drop_last();
+        lemma_has_key(less, key);
+        assert forall|i: int| 0 <= i < less.len() implies #[trigger] parameters[i] == less[i] by {}
+        if spec_has_key(less, key) {
+            let i = choose|i: int| 0 <= i < less.len() && (#[trigger] less[i]).key == key;
+            assert(parameters[i].key == key);
+        }
+    }
+}
+
+/// A place behind those of a list goes to its end (BO-8 and BO-9).
+proof fn lemma_push(list: Seq<usize>, place: usize)
+    ensures
+        forall|i: usize| #[trigger]
+            list.push(place).contains(i) <==> list.contains(i) || i == place,
+        spec_rising(list) && (forall|i: usize| #[trigger] list.contains(i) ==> i < place)
+            ==> spec_rising(list.push(place)),
+{
+    let more = list.push(place);
+    assert forall|i: usize| #[trigger] more.contains(i) <==> list.contains(i) || i == place by {
+        if list.contains(i) {
+            let k = choose|k: int| 0 <= k < list.len() && list[k] == i;
+            assert(more[k] == i);
+        }
+        assert(more[list.len() as int] == place);
+        if more.contains(i) {
+            let k = choose|k: int| 0 <= k < more.len() && more[k] == i;
+            if k < list.len() {
+                assert(list[k] == i);
+            }
+        }
+    }
+    if spec_rising(list) && (forall|i: usize| #[trigger] list.contains(i) ==> i < place) {
+        assert forall|k: int, l: int| 0 <= k < l < more.len() implies #[trigger] more[k]
+            < #[trigger] more[l] by {
+            assert(more[k] == list[k]);
+            assert(list.contains(list[k]));
+        }
+    }
+}
+
+/// Why a command is hidden, with quantifiers (BO-8).
+spec fn spec_hidden(parameters: Seq<ParameterFacts>) -> bool {
+    ||| exists|i: int, j: int|
+        0 <= i < j < parameters.len() && (#[trigger] parameters[i]).key == (
+        #[trigger] parameters[j]).key
+    ||| exists|i: int|
+        0 <= i < parameters.len() && !(#[trigger] parameters[i]).readable && !parameters[i].optional
+    ||| exists|i: int|
+        0 <= i < parameters.len() && (#[trigger] parameters[i]).readable
+            && !parameters[i].default_fits
+}
+
+/// [`spec_kept`] with quantifiers (BO-8).
+proof fn lemma_kept(parameters: Seq<ParameterFacts>)
+    requires
+        parameters.len() <= usize::MAX,
+    ensures
+        spec_kept(parameters) is None <==> spec_hidden(parameters),
+        spec_kept(parameters) matches Some(list) ==> spec_rising(list) && forall|i: usize|
+         #[trigger]
+            list.contains(i) <==> i < parameters.len() && parameters[i as int].readable && (
+            parameters[i as int].typable || !parameters[i as int].optional),
+    decreases parameters.len(),
+{
+    if parameters.len() > 0 {
+        let less = parameters.drop_last();
+        let last = parameters.last();
+        lemma_kept(less);
+        lemma_has_key(less, last.key);
+        assert forall|i: int| 0 <= i < less.len() implies #[trigger] parameters[i] == less[i] by {}
+        if spec_hidden(less) {
+            if exists|i: int, j: int|
+                0 <= i < j < less.len() && (#[trigger] less[i]).key == (#[trigger] less[j]).key {
+                let (i, j) = choose|i: int, j: int|
+                    0 <= i < j < less.len() && (#[trigger] less[i]).key == (#[trigger] less[j]).key;
+                assert(parameters[i].key == parameters[j].key);
+            } else if exists|i: int|
+                0 <= i < less.len() && !(#[trigger] less[i]).readable && !less[i].optional {
+                let i = choose|i: int|
+                    0 <= i < less.len() && !(#[trigger] less[i]).readable && !less[i].optional;
+                assert(!parameters[i].readable);
+            } else {
+                let i = choose|i: int|
+                    0 <= i < less.len() && (#[trigger] less[i]).readable && !less[i].default_fits;
+                assert(parameters[i].readable);
+            }
+        } else if spec_has_key(less, last.key) {
+            let i = choose|i: int| 0 <= i < less.len() && (#[trigger] less[i]).key == last.key;
+            assert(parameters[i].key == parameters[parameters.len() - 1].key);
+        }
+        if let Some(before) = spec_kept(less) {
+            lemma_push(before, (parameters.len() - 1) as usize);
+        }
+    } else {
+        assert(spec_kept(parameters) == Some(Seq::<usize>::empty()));
+    }
+}
+
+/// Whether one of the first `upto` parameters has this key (BO-8).
+fn has_key(parameters: &[ParameterFacts], upto: usize, key: u64) -> (r: bool)
+    requires
+        upto <= parameters@.len(),
+    ensures
+        r == spec_has_key(parameters@.take(upto as int), key),
+{
+    let ghost before = parameters@.take(upto as int);
+    let mut i: usize = 0;
+    while i < upto
+        invariant
+            i <= upto <= parameters@.len(),
+            before == parameters@.take(upto as int),
+            forall|k: int| 0 <= k < i ==> (#[trigger] before[k]).key != key,
+        decreases upto - i,
+    {
+        if parameters[i].key == key {
+            proof {
+                assert(before[i as int].key == key);
+                lemma_has_key(before, key);
+            }
+            return true;
+        }
+        i += 1;
+    }
+    proof {
+        lemma_has_key(before, key);
+    }
+    false
+}
+
+/// [`spec_listed`] with a quantifier (BO-9).
+proof fn lemma_listed(described: Seq<Described>, list: Seq<usize>, command: BotCommand)
+    ensures
+        spec_listed(described, list, command) <==> exists|k: int|
+            0 <= k < list.len() && described[(#[trigger] list[k]) as int].command.bot == command.bot
+                && described[list[k] as int].command.name == command.name,
+    decreases list.len(),
+{
+    if list.len() > 0 {
+        let less = list.drop_last();
+        lemma_listed(described, less, command);
+        assert forall|k: int| 0 <= k < less.len() implies #[trigger] list[k] == less[k] by {}
+        if spec_listed(described, less, command) {
+            let k = choose|k: int|
+                0 <= k < less.len() && described[(#[trigger] less[k]) as int].command.bot
+                    == command.bot && described[less[k] as int].command.name == command.name;
+            assert(list[k] == less[k]);
+        }
+    }
+}
+
+/// [`spec_offered`] by what [`spec_is_offered`] says (BO-9).
+proof fn lemma_offered(described: Seq<Described>)
+    requires
+        described.len() <= usize::MAX,
+    ensures
+        spec_rising(spec_offered(described)),
+        forall|i: usize| #[trigger]
+            spec_offered(described).contains(i) <==> spec_is_offered(described, i as int),
+    decreases described.len(),
+{
+    if described.len() > 0 {
+        let less = described.drop_last();
+        let last = described.last();
+        let n = described.len() - 1;
+        let before = spec_offered(less);
+        lemma_offered(less);
+        lemma_listed(described, before, last.command);
+        lemma_push(before, n as usize);
+        assert forall|i: int| 0 <= i < n implies #[trigger] described[i] == less[i] by {}
+        assert forall|i: int| 0 <= i < n implies spec_is_offered(less, i) == spec_is_offered(
+            described,
+            i,
+        ) by {
+            assert(forall|k: int| 0 <= k < i ==> #[trigger] less[k] == described[k]);
+        }
+        if last.joined && last.usable {
+            if spec_listed(described, before, last.command) {
+                let k = choose|k: int|
+                    0 <= k < before.len() && described[(#[trigger] before[k]) as int].command.bot
+                        == last.command.bot && described[before[k] as int].command.name
+                        == last.command.name;
+                assert(before.contains(before[k]));
+                assert(!spec_is_offered(described, n));
+            } else if !spec_is_offered(described, n) {
+                let i = choose|i: int|
+                    0 <= i < n && (#[trigger] described[i]).joined && described[i].usable
+                        && described[i].command.bot == last.command.bot && described[i].command.name
+                        == last.command.name;
+                let first = lemma_first_offered(described, i);
+                assert(spec_is_offered(less, first));
+                assert(before.contains(first as usize));
+                let k = choose|k: int| 0 <= k < before.len() && before[k] == first as usize;
+                assert(described[before[k] as int].command.bot == last.command.bot);
+            }
+        }
+    }
+}
+
+/// Of a command that is usable and whose bot is in the room, one description is
+/// offered, no later than any (BO-9).
+proof fn lemma_first_offered(described: Seq<Described>, at: int) -> (first: int)
+    requires
+        0 <= at < described.len(),
+        described[at].joined,
+        described[at].usable,
+    ensures
+        0 <= first <= at,
+        spec_is_offered(described, first),
+        described[first].command.bot == described[at].command.bot,
+        described[first].command.name == described[at].command.name,
+    decreases at,
+{
+    if spec_is_offered(described, at) {
+        at
+    } else {
+        let i = choose|i: int|
+            0 <= i < at && (#[trigger] described[i]).joined && described[i].usable
+                && described[i].command.bot == described[at].command.bot
+                && described[i].command.name == described[at].command.name;
+        lemma_first_offered(described, i)
+    }
+}
+
+/// Whether one of the descriptions in the list is of the bot and the name of
+/// `command` (BO-9).
+fn listed(described: &[Described], list: &[usize], command: BotCommand) -> (r: bool)
+    requires
+        forall|k: int| 0 <= k < list@.len() ==> (#[trigger] list@[k]) < described@.len(),
+    ensures
+        r == spec_listed(described@, list@, command),
+{
+    let mut k: usize = 0;
+    while k < list.len()
+        invariant
+            k <= list@.len(),
+            forall|l: int| 0 <= l < list@.len() ==> (#[trigger] list@[l]) < described@.len(),
+            forall|l: int|
+                0 <= l < k ==> !(described@[(#[trigger] list@[l]) as int].command.bot == command.bot
+                    && described@[list@[l] as int].command.name == command.name),
+        decreases list@.len() - k,
+    {
+        let other = described[list[k]].command;
+        if other.bot == command.bot && other.name == command.name {
+            proof {
+                assert(described@[list@[k as int] as int].command == other);
+                lemma_listed(described@, list@, command);
+            }
+            return true;
+        }
+        k += 1;
+    }
+    proof {
+        lemma_listed(described@, list@, command);
+    }
+    false
+}
+
+/// Whether the description at `at` is offered (BO-9).
+fn is_offered(described: &[Described], at: usize) -> (r: bool)
+    ensures
+        r == spec_is_offered(described@, at as int),
+{
+    if at >= described.len() {
+        return false;
+    }
+    let one = described[at];
+    if !one.joined || !one.usable {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < at
+        invariant
+            i <= at < described@.len(),
+            one == described@[at as int],
+            forall|k: int|
+                0 <= k < i && (#[trigger] described@[k]).joined && described@[k].usable
+                    ==> described@[k].command.bot != one.command.bot || described@[k].command.name
+                    != one.command.name,
+        decreases at - i,
+    {
+        let other = described[i];
+        if other.joined && other.usable && other.command.bot == one.command.bot
+            && other.command.name == one.command.name {
+            assert(described@[i as int] == other);
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// [`spec_first_meant`] with quantifiers (BO-10).
+proof fn lemma_first_meant(
+    described: Seq<Described>,
+    places: Seq<usize>,
+    asked: Asked,
+    name: u64,
+    from: int,
+)
+    requires
+        0 <= from,
+    ensures
+        match spec_first_meant(described, places, asked, name, from) {
+            Some(at) => exists|k: int|
+                from <= k < places.len() && (#[trigger] places[k]) == at && spec_meant(
+                    described[at].command,
+                    asked,
+                    name,
+                ) && forall|l: int|
+                    from <= l < k ==> !spec_meant(
+                        described[(#[trigger] places[l]) as int].command,
+                        asked,
+                        name,
+                    ),
+            None => forall|k: int|
+                from <= k < places.len() ==> !spec_meant(
+                    described[(#[trigger] places[k]) as int].command,
+                    asked,
+                    name,
+                ),
+        },
+    decreases places.len() - from,
+{
+    if from < places.len() {
+        if spec_meant(described[places[from] as int].command, asked, name) {
+            assert(places[from] == places[from] as int);
+        } else {
+            lemma_first_meant(described, places, asked, name, from + 1);
+        }
+    }
+}
+
+/// [`spec_another_meant`] with a quantifier (BO-10 and BO-12).
+proof fn lemma_another_meant(
+    described: Seq<Described>,
+    places: Seq<usize>,
+    asked: Asked,
+    name: u64,
+    bot: u64,
+    from: int,
+)
+    requires
+        0 <= from,
+    ensures
+        spec_another_meant(described, places, asked, name, bot, from) <==> exists|k: int|
+            from <= k < places.len() && spec_meant(
+                described[(#[trigger] places[k]) as int].command,
+                asked,
+                name,
+            ) && described[places[k] as int].command.bot != bot,
+    decreases places.len() - from,
+{
+    if from < places.len() {
+        lemma_another_meant(described, places, asked, name, bot, from + 1);
+    }
+}
+
+/// Whether a command that is offered can be meant and is not `bot`'s (BO-10 and
+/// BO-12).
+spec fn spec_others(described: Seq<Described>, asked: Asked, name: u64, bot: u64) -> bool {
+    exists|i: int| #[trigger]
+        spec_is_meant(described, i, asked, name) && described[i].command.bot != bot
+}
+
+/// The walks over what is offered, by [`spec_is_meant`] (BO-10 and BO-12).
+proof fn lemma_meant(described: Seq<Described>, asked: Asked, name: u64, bot: u64)
+    requires
+        described.len() <= usize::MAX,
+    ensures
+        match spec_first_meant(described, spec_offered(described), asked, name, 0) {
+            Some(at) => spec_is_meant(described, at, asked, name) && forall|i: int| #[trigger]
+                spec_is_meant(described, i, asked, name) ==> at <= i,
+            None => forall|i: int| !#[trigger] spec_is_meant(described, i, asked, name),
+        },
+        spec_another_meant(described, spec_offered(described), asked, name, bot, 0)
+            <==> spec_others(described, asked, name, bot),
+{
+    let places = spec_offered(described);
+    lemma_offered(described);
+    lemma_first_meant(described, places, asked, name, 0);
+    lemma_another_meant(described, places, asked, name, bot, 0);
+    assert forall|k: int| 0 <= k < places.len() implies spec_is_offered(
+        described,
+        (#[trigger] places[k]) as int,
+    ) by {
+        assert(places.contains(places[k]));
+    }
+    assert forall|i: int| #[trigger] spec_is_meant(described, i, asked, name) implies exists|k: int|
+
+        0 <= k < places.len() && #[trigger] places[k] == i by {
+        assert(places.contains(i as usize));
+    }
+    if spec_another_meant(described, places, asked, name, bot, 0) {
+        let k = choose|k: int|
+            0 <= k < places.len() && spec_meant(
+                described[(#[trigger] places[k]) as int].command,
+                asked,
+                name,
+            ) && described[places[k] as int].command.bot != bot;
+        assert(spec_is_meant(described, places[k] as int, asked, name));
+    }
+}
+
+/// One bot has one command of a name that is offered (BO-9 and BO-10).
+proof fn lemma_one_meant(described: Seq<Described>, i: int, j: int, asked: Asked, name: u64)
+    requires
+        spec_is_meant(described, i, asked, name),
+        spec_is_meant(described, j, asked, name),
+        described[i].command.bot == described[j].command.bot,
+    ensures
+        i == j,
+{
+}
+
+/// [`spec_resolve`] by [`spec_is_meant`] (BO-10).
+proof fn lemma_resolve(own: bool, asked: Asked, name: u64, described: Seq<Described>)
+    requires
+        described.len() <= usize::MAX,
+    ensures
+        match spec_resolve(own, asked, name, described) {
+            Resolved::Own => own && asked is Plain,
+            Resolved::Unknown => !(own && asked is Plain) && forall|i: int|
+                !#[trigger] spec_is_meant(described, i, asked, name),
+            Resolved::Bot(at) => !(own && asked is Plain) && spec_is_meant(
+                described,
+                at as int,
+                asked,
+                name,
+            ) && forall|i: int| #[trigger] spec_is_meant(described, i, asked, name) ==> i == at,
+            Resolved::Ambiguous => !(own && asked is Plain) && !(asked is Bot) && exists|
+                i: int,
+                j: int,
+            |
+                0 <= i < j < described.len() && #[trigger] spec_is_meant(described, i, asked, name)
+                    && #[trigger] spec_is_meant(described, j, asked, name),
+        },
+{
+    if !(own && asked is Plain) {
+        lemma_meant(described, asked, name, 0);
+        if let Some(at) = spec_first_meant(described, spec_offered(described), asked, name, 0) {
+            let bot = described[at].command.bot;
+            lemma_meant(described, asked, name, bot);
+            if spec_others(described, asked, name, bot) {
+                let j = choose|j: int| #[trigger]
+                    spec_is_meant(described, j, asked, name) && described[j].command.bot != bot;
+                assert(at < j);
+            } else {
+                assert forall|i: int| #[trigger] spec_is_meant(described, i, asked, name) implies i
+                    == at by {
+                    lemma_one_meant(described, i, at, asked, name);
+                }
+            }
+        }
+    }
+}
+
+/// Whether what was typed fits a command (BO-10).
+fn meant(command: BotCommand, asked: Asked, name: u64) -> (r: bool)
+    ensures
+        r == spec_meant(command, asked, name),
+{
+    command.name == name && match asked {
+        Asked::Plain => true,
+        Asked::Local(local) => command.local == local,
+        Asked::Bot(bot) => command.bot == bot,
+        Asked::Nobody => false,
+    }
+}
+
+/// The first description that is offered and can be meant (BO-10). Only one
+/// that could be meant is asked whether it is offered.
+fn first_meant(described: &[Described], asked: Asked, name: u64) -> (r: Option<usize>)
+    ensures
+        match r {
+            Some(at) => spec_is_meant(described@, at as int, asked, name) && forall|i: int|
+             #[trigger]
+                spec_is_meant(described@, i, asked, name) ==> at <= i,
+            None => forall|i: int| !#[trigger] spec_is_meant(described@, i, asked, name),
+        },
+{
+    let mut at: usize = 0;
+    while at < described.len()
+        invariant
+            at <= described@.len(),
+            forall|i: int| #[trigger] spec_is_meant(described@, i, asked, name) ==> at <= i,
+        decreases described@.len() - at,
+    {
+        let one = described[at];
+        if one.joined && one.usable && meant(one.command, asked, name) && is_offered(
+            described,
+            at,
+        ) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Whether a command that is offered can be meant and is not `bot`'s (BO-10 and
+/// BO-12). Only one that could be is asked whether it is offered.
+fn others(described: &[Described], asked: Asked, name: u64, bot: u64) -> (r: bool)
+    ensures
+        r == spec_others(described@, asked, name, bot),
+{
+    let mut at: usize = 0;
+    while at < described.len()
+        invariant
+            at <= described@.len(),
+            forall|i: int| #[trigger]
+                spec_is_meant(described@, i, asked, name) && described@[i].command.bot != bot ==> at
+                    <= i,
+        decreases described@.len() - at,
+    {
+        let one = described[at];
+        if one.joined && one.usable && one.command.bot != bot && meant(one.command, asked, name)
+            && is_offered(described, at) {
+            assert(spec_is_meant(described@, at as int, asked, name));
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Whether a byte may stand in a key (BO-13).
+spec fn spec_key_byte(byte: u8) -> bool {
+    b'a' <= byte <= b'z' || b'A' <= byte <= b'Z' || b'0' <= byte <= b'9' || byte == b'-'
+}
+
+/// [`spec_key_from`] with a quantifier (BO-13).
+proof fn lemma_key_from(key: Seq<u8>, at: int)
+    requires
+        0 <= at,
+    ensures
+        spec_key_from(key, at) <==> forall|i: int|
+            at <= i < key.len() ==> spec_key_byte(#[trigger] key[i]),
+    decreases key.len() - at,
+{
+    if at < key.len() {
+        lemma_key_from(key, at + 1);
+    }
+}
+
+/// What a name may hold at `at` (BO-13).
+spec fn spec_name_byte(name: Seq<u8>, at: int) -> bool {
+    name[at] != b'@' && !spec_space(name[at]) && spec_wide(name, at) == 0 && !spec_hides(name, at)
+        && 0x20u8 <= name[at] && name[at] != 0x7fu8
+}
+
+/// [`spec_name_from`] with a quantifier (BO-13).
+proof fn lemma_name_from(name: Seq<u8>, at: int)
+    requires
+        0 <= at,
+    ensures
+        spec_name_from(name, at) <==> forall|i: int|
+            at <= i < name.len() ==> #[trigger] spec_name_byte(name, i),
+    decreases name.len() - at,
+{
+    if at < name.len() {
+        let here = spec_name_byte(name, at);
+        lemma_name_from(name, at + 1);
+    }
+}
+
+/// What a name may hold, by the bytes and by the character's number (BO-13).
+proof fn lemma_name_byte(name: Seq<u8>, at: int)
+    requires
+        0 <= at < name.len(),
+    ensures
+        spec_name_byte(name, at) <==> name[at] != 0x40 && (spec_character(name, at) matches Some(
+            character,
+        ) ==> !spec_not_in_a_name(character)),
+{
+}
+
+/// Whether a character starts at `at` that is not seen or that turns the
+/// direction of the text about it (BO-13).
+fn hides(name: &[u8], at: usize) -> (r: bool)
+    requires
+        at < name@.len(),
+    ensures
+        r == spec_hides(name@, at as int),
+{
+    let left = name.len() - at;
+    let first = name[at];
+    if left < 2 {
+        return false;
+    }
+    let second = name[at + 1];
+    if first == 0xc2 && (0x80 <= second && second <= 0x9f || second == 0xad) || first == 0xd8
+        && second == 0x9c {
+        return true;
+    }
+    if left < 3 {
+        return false;
+    }
+    let third = name[at + 2];
+    if first == 0xe1 && second == 0xa0 && third == 0x8e || first == 0xe2 && second == 0x80 && (0x8b
+        <= third && third <= 0x8f || 0xa8 <= third && third <= 0xae) || first == 0xe2 && second
+        == 0x81 && 0xa0 <= third && third <= 0xaf || first == 0xef && second == 0xb8 && 0x80
+        <= third && third <= 0x8f || first == 0xef && second == 0xbb && third == 0xbf {
+        return true;
+    }
+    left > 3 && first == 0xf3 && second == 0xa0 && 0x80 <= third && third <= 0xbf && 0x80 <= name[at
+        + 3] && name[at + 3] <= 0xbf
+}
+
+/// Words that stand at characters, and more of them, stand at characters
+/// (BO-1).
+proof fn lemma_uncut(text: Seq<u8>, mentions: Seq<Mention>, at: int, words: Seq<Span>)
+    requires
+        0 <= at <= text.len() <= usize::MAX,
+        spec_boundary(text, at),
+        forall|i: int|
+            0 <= i < text.len() && (#[trigger] text[i]) < 0x80u8 ==> spec_boundary(text, i + 1),
+        forall|i: int|
+            0 <= i < words.len() ==> spec_boundary(text, (#[trigger] words[i]).start as int)
+                && spec_boundary(text, words[i].end as int),
+    ensures
+        match spec_words_on(text, mentions, at, words) {
+            Ok(words) => forall|i: int|
+                0 <= i < words.len() ==> spec_boundary(text, (#[trigger] words[i]).start as int)
+                    && spec_boundary(text, words[i].end as int),
+            Err(BrokenWords::Malformed) => true,
+            Err(BrokenWords::Unclosed { start, .. }) => spec_boundary(text, start as int),
+            Err(BrokenWords::Behind { start, at, .. }) => spec_boundary(text, start as int)
+                && spec_boundary(text, at as int),
+        },
+    decreases text.len() - at,
+{
+    let start = spec_word_start(text, mentions, at);
+    lemma_word_start(text, mentions, at);
+    if start < text.len() {
+        if start > at {
+            assert(spec_break(text, mentions, start - 1));
+            assert(text[start - 1] < 0x80u8);
+        }
+        if spec_quoted(text, mentions, start) {
+            lemma_close(text, mentions, text[start], start + 1);
+        } else {
+            lemma_word_end(text, mentions, start);
+        }
+        if let WordReach::At(end) = spec_word_reach(text, mentions, start) {
+            if start < end <= text.len() {
+                if spec_quoted(text, mentions, start) {
+                    assert(text[end - 1] < 0x80u8);
+                }
+                assert(spec_boundary(text, end));
+                lemma_uncut(text, mentions, end, words.push(spec_span(mentions, start, end)));
+            }
+        } else if let WordReach::Behind(behind) = spec_word_reach(text, mentions, start) {
+            assert(text[behind - 1] < 0x80u8);
+        }
+    }
+}
+
+/// How a number is written, by its digits (BO-6).
+proof fn lemma_written(number: nat)
+    ensures
+        spec_digits(spec_written(number)),
+        spec_amount(spec_written(number)) == number,
+    decreases number,
+{
+    reveal_with_fuel(spec_amount, 2);
+    if number >= 10 {
+        lemma_written(number / 10);
+        lemma_amount_push(spec_written(number / 10), (0x30 + number % 10) as u8);
+    } else {
+        assert(spec_written(number).drop_last() =~= Seq::empty());
+    }
+}
+
+/// A key's bytes are what a long name of component 114 may hold (BO-13).
+proof fn lemma_typable_from(key: Seq<u8>, at: int)
+    requires
+        0 <= at,
+        forall|i: int| 0 <= i < key.len() ==> spec_key_byte(#[trigger] key[i]),
+    ensures
+        spec_typable_from(key, at),
+    decreases key.len() - at,
+{
+    if at < key.len() {
+        lemma_typable_from(key, at + 1);
+    }
+}
+
+/// What each form of a command that is offered comes to (BO-12).
+proof fn lemma_forms(own: bool, at: int, described: Seq<Described>)
+    requires
+        described.len() <= usize::MAX,
+        spec_is_offered(described, at),
+    ensures
+        ({
+            let command = described[at].command;
+            let others = |asked: Asked| spec_others(described, asked, command.name, command.bot);
+            let means = |form: Written|
+                spec_resolve(own, spec_asked(form, command), command.name, described)
+                    == Resolved::Bot(at as usize);
+            &&& spec_form(own, at, described) == if !own && !others(Asked::Plain) {
+                Some(Written::Name)
+            } else if !others(Asked::Local(command.local)) {
+                Some(Written::Local)
+            } else {
+                Some(Written::Whole)
+            }
+            &&& means(Written::Name) == (!own && !others(Asked::Plain))
+            &&& means(Written::Local) == !others(Asked::Local(command.local))
+            &&& means(Written::Whole)
+        }),
+{
+    let command = described[at].command;
+    assert forall|form: Written|
+        #![trigger spec_asked(form, command)]
+        {
+            let asked = spec_asked(form, command);
+            &&& spec_is_meant(described, at, asked, command.name)
+            &&& spec_another_meant(
+                described,
+                spec_offered(described),
+                asked,
+                command.name,
+                command.bot,
+                0,
+            ) == spec_others(described, asked, command.name, command.bot)
+            &&& (spec_resolve(own, asked, command.name, described) == Resolved::Bot(at as usize))
+                == (!(own && form is Name) && !spec_others(
+                described,
+                asked,
+                command.name,
+                command.bot,
+            ))
+        } by {
+        let asked = spec_asked(form, command);
+        lemma_meant(described, asked, command.name, command.bot);
+        lemma_resolve(own, asked, command.name, described);
+        assert(spec_is_meant(described, at, asked, command.name));
+        if !spec_others(described, asked, command.name, command.bot) {
+            assert forall|i: int| #[trigger]
+                spec_is_meant(described, i, asked, command.name) implies i == at by {
+                lemma_one_meant(described, i, at, asked, command.name);
+            }
+        }
+    }
+    assert(spec_asked(Written::Name, command) is Plain);
+    assert(spec_asked(Written::Local, command) == Asked::Local(command.local));
+    assert(spec_asked(Written::Whole, command) == Asked::Bot(command.bot));
+    lemma_meant(described, Asked::Bot(command.bot), command.name, command.bot);
+}
+
 /// Gives the words of the rest of the draft, from `from` on, which is the
 /// `rest` of [`Reading`](crate::command::Reading). `text` is the whole draft
 /// and `mentions` its mention list. [`unquote`](crate::command::unquote) gives
@@ -1072,7 +2170,79 @@ pub fn value_words(text: &[u8], mentions: &[Mention], from: usize) -> (r: Result
             || text@[start as int] == b'\'') && !spec_gap(text@, mentions@, at as int) && 2 * before
             <= start - from,
 {
-    Err(BrokenWords::Malformed)
+    if from > text.len() || !mentions_ok(text.len(), mentions) {
+        proof {
+            lemma_fits(text@.len() as int, mentions@);
+        }
+        return Err(BrokenWords::Malformed);
+    }
+    proof {
+        lemma_fits(text@.len() as int, mentions@);
+    }
+    let mut words: Vec<Span> = Vec::new();
+    let mut place: usize = 0;
+    let mut at = from;
+    while at < text.len()
+        invariant
+            from <= at <= text@.len(),
+            spec_fits(text@.len() as int, mentions@),
+            spec_apart(mentions@),
+            spec_passed(mentions@, place as int, at as int),
+            spec_words_on(text@, mentions@, from as int, Seq::empty()) == spec_words_on(
+                text@,
+                mentions@,
+                at as int,
+                words@,
+            ),
+            spec_parted_to(text@, mentions@, from as int, at as int, words@),
+            words@.len() > 0 ==> words@.last().end == at && (at == text@.len() || spec_break(
+                text@,
+                mentions@,
+                at as int,
+            )),
+            words@.len() > 0 ==> 2 * words@.len() - 1 <= at - from,
+        decreases text@.len() - at,
+    {
+        let start = word_start(text, mentions, &mut place, at);
+        proof {
+            lemma_word_start(text@, mentions@, at as int);
+            lemma_parted_gap(text@, mentions@, from as int, at as int, start as int, words@);
+        }
+        if start >= text.len() {
+            return Ok(words);
+        }
+        let ahead = place;
+        let end = if quoted(text, mentions, &mut place, start) {
+            let mark = text[start];
+            let Some(last) = close(text, mentions, &mut place, mark, start + 1) else {
+                return Err(BrokenWords::Unclosed { before: words.len(), start });
+            };
+            let end = last + 1;
+            proof {
+                lemma_close(text@, mentions@, mark, start as int + 1);
+                lemma_covered(mentions@, start as int);
+            }
+            if end < text.len() && !parts(text, mentions, &mut place, end) {
+                proof {
+                    lemma_gap(text@, mentions@, end as int);
+                }
+                return Err(BrokenWords::Behind { before: words.len(), start, at: end });
+            }
+            end
+        } else {
+            proof {
+                lemma_word_end(text@, mentions@, start as int);
+            }
+            word_end(text, mentions, &mut place, start)
+        };
+        let word = span(mentions, ahead, start, end);
+        proof {
+            lemma_parted_word(text@, mentions@, from as int, start as int, words@, word);
+        }
+        words.push(word);
+        at = end;
+    }
+    Ok(words)
 }
 
 /// Shares `words` words out among the required `parameters`, which stand in the
@@ -1105,7 +2275,53 @@ pub fn share(words: usize, parameters: &[Fill]) -> (r: Result<Vec<Share>, Misfit
         r matches Err(Misfit::Missing { parameter }) ==> parameter == words,
         r matches Err(Misfit::TooMany { word }) ==> word == parameters@.len(),
 {
-    Err(Misfit::Missing { parameter: 0 })
+    let count = parameters.len();
+    proof {
+        lemma_first_many(parameters@, 0);
+    }
+    if words < count {
+        return Err(Misfit::Missing { parameter: words });
+    }
+    let over = words - count;
+    let taker = if over == 0 {
+        count
+    } else {
+        match taker(parameters) {
+            Some(taker) => taker,
+            None => return Err(Misfit::TooMany { word: count }),
+        }
+    };
+    let mut shares: Vec<Share> = Vec::new();
+    let mut at: usize = 0;
+    while at < count
+        invariant
+            at <= count == parameters@.len(),
+            count + over == words,
+            shares@.len() == at,
+            forall|i: int|
+                0 <= i < at ==> #[trigger] shares@[i] == spec_part(taker as int, over as int, i),
+        decreases count - at,
+    {
+        let from = if at <= taker {
+            at
+        } else {
+            at + over
+        };
+        let to = if at < taker {
+            at + 1
+        } else {
+            at + over + 1
+        };
+        shares.push(Share { from, to });
+        at += 1;
+    }
+    proof {
+        assert(shares@ =~= Seq::new(
+            parameters@.len(),
+            |i: int| spec_part(taker as int, over as int, i),
+        ));
+    }
+    Ok(shares)
 }
 
 /// Says which required parameters the word `word` of `words` may be for, both
@@ -1140,7 +2356,41 @@ pub fn parameter_at(word: usize, words: usize, parameters: &[Fill]) -> (r: Optio
         r matches Some(reach) ==> parameters@[reach.first as int] is Many || reach.first
             == reach.last,
 {
-    None
+    if word >= words {
+        return None;
+    }
+    let count = parameters.len();
+    proof {
+        lemma_first_many(parameters@, 0);
+    }
+    let last = if words <= count {
+        word
+    } else {
+        let over = words - count;
+        match taker(parameters) {
+            Some(taker) => if word < taker {
+                word
+            } else if word - taker <= over {
+                taker
+            } else {
+                word - over
+            },
+            None => if word < count {
+                word
+            } else {
+                return None;
+            },
+        }
+    };
+    let first = match first_many(parameters) {
+        Some(many) => if many <= last {
+            many
+        } else {
+            last
+        },
+        None => last,
+    };
+    Some(Reach { first, last })
 }
 
 /// Reads a whole number.
@@ -1161,7 +2411,45 @@ pub fn whole_number(bytes: &[u8]) -> (r: Option<i64>)
                 == 0x2d,
         bytes@.len() == 1 && 0x30 <= bytes@[0] <= 0x39 ==> r == Some((bytes@[0] - 0x30) as i64),
 {
-    None
+    let minus = !bytes.is_empty() && bytes[0] == b'-';
+    let amount = if minus {
+        amount(bytes, 1)
+    } else {
+        amount(bytes, 0)
+    };
+    proof {
+        let from: int = if minus {
+            1
+        } else {
+            0
+        };
+        let digits = bytes@.skip(from);
+        if minus {
+            assert(digits =~= bytes@.drop_first());
+        } else {
+            assert(digits =~= bytes@);
+        }
+        if amount is Some {
+            assert forall|i: int| 0 <= i < bytes@.len() implies 0x30 <= #[trigger] bytes@[i] <= 0x39
+                || i == 0 && bytes@[i] == 0x2d by {
+                if i >= from {
+                    assert(digits[i - from] == bytes@[i]);
+                }
+            }
+            assert(digits.last() == bytes@.last());
+        }
+        if bytes@.len() == 1 {
+            reveal_with_fuel(spec_amount, 2);
+        }
+    }
+    match amount {
+        Some(amount) => if minus {
+            Some(-amount)
+        } else {
+            Some(amount)
+        },
+        None => None,
+    }
 }
 
 /// Reads a boolean, by the text a word stands for.
@@ -1199,7 +2487,27 @@ pub fn truth(word: &[u8]) -> (r: Option<bool>)
             )
         },
 {
-    None
+    proof {
+        reveal_with_fuel(spec_says, 6);
+    }
+    let len = word.len();
+    if len == 4 && is_letter(word[0], b't') && is_letter(word[1], b'r') && is_letter(word[2], b'u')
+        && is_letter(word[3], b'e') || len == 3 && is_letter(word[0], b'y') && is_letter(
+        word[1],
+        b'e',
+    ) && is_letter(word[2], b's') {
+        Some(true)
+    } else if len == 5 && is_letter(word[0], b'f') && is_letter(word[1], b'a') && is_letter(
+        word[2],
+        b'l',
+    ) && is_letter(word[3], b's') && is_letter(word[4], b'e') || len == 2 && is_letter(
+        word[0],
+        b'n',
+    ) && is_letter(word[1], b'o') {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 /// Says which variant of a parameter's type a word is, by its place in `kinds`.
@@ -1247,7 +2555,36 @@ pub fn fit(kinds: &[Kind], word: WordFacts) -> (r: Option<usize>)
             || kinds@[at as int] is Integer || kinds@[at as int] is Boolean
             || kinds@[at as int] is ServerName)),
 {
-    None
+    let mut best: Option<usize> = None;
+    let mut i: usize = 0;
+    while i < kinds.len()
+        invariant
+            i <= kinds@.len(),
+            match best {
+                Some(at) => at < i && spec_fit(kinds@.take(i as int), word) == Some(at as int),
+                None => spec_fit(kinds@.take(i as int), word) is None,
+            },
+        decreases kinds@.len() - i,
+    {
+        proof {
+            assert(kinds@.take(i + 1).drop_last() =~= kinds@.take(i as int));
+        }
+        if reads(kinds[i], word) {
+            let better = match best {
+                None => true,
+                Some(at) => order(kinds[i], word.quoted) < order(kinds[at], word.quoted),
+            };
+            if better {
+                best = Some(i);
+            }
+        }
+        i += 1;
+    }
+    proof {
+        assert(kinds@.take(i as int) =~= kinds@);
+        lemma_fit(kinds@, word);
+    }
+    best
 }
 
 /// Says whether a command may be shown, and gives the places of the parameters
@@ -1280,7 +2617,50 @@ pub fn kept(parameters: &[ParameterFacts]) -> (r: Option<Vec<usize>>)
             list@.contains(i) <==> i < parameters@.len() && parameters@[i as int].readable && (
             parameters@[i as int].typable || !parameters@[i as int].optional),
 {
-    None
+    proof {
+        lemma_kept(parameters@);
+    }
+    let mut list: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < parameters.len()
+        invariant
+            i <= parameters@.len(),
+            spec_kept(parameters@.take(i as int)) == Some(list@),
+            spec_kept(parameters@) is None <==> spec_hidden(parameters@),
+        decreases parameters@.len() - i,
+    {
+        let one = parameters[i];
+        proof {
+            assert(parameters@.take(i + 1).drop_last() =~= parameters@.take(i as int));
+        }
+        if has_key(parameters, i, one.key) {
+            proof {
+                let before = parameters@.take(i as int);
+                lemma_has_key(before, one.key);
+                let k = choose|k: int|
+                    0 <= k < before.len() && (#[trigger] before[k]).key == one.key;
+                assert(parameters@[k].key == parameters@[i as int].key);
+            }
+            return None;
+        }
+        let hides = if one.readable {
+            !one.default_fits
+        } else {
+            !one.optional
+        };
+        if hides {
+            assert(parameters@[i as int] == one);
+            return None;
+        }
+        if one.readable && (one.typable || !one.optional) {
+            list.push(i);
+        }
+        i += 1;
+    }
+    proof {
+        assert(parameters@.take(i as int) =~= parameters@);
+    }
+    Some(list)
 }
 
 /// Gives the places of the descriptions that are offered, in their order.
@@ -1295,7 +2675,43 @@ pub fn offered(described: &[Described]) -> (list: Vec<usize>)
         spec_rising(list@),
         forall|i: usize| #[trigger] list@.contains(i) <==> spec_is_offered(described@, i as int),
 {
-    Vec::new()
+    let mut list: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < described.len()
+        invariant
+            i <= described@.len(),
+            list@ == spec_offered(described@.take(i as int)),
+        decreases described@.len() - i,
+    {
+        let one = described[i];
+        let ghost before = described@.take(i as int);
+        let ghost next = described@.take(i + 1);
+        proof {
+            assert(next.drop_last() =~= before);
+            lemma_offered(before);
+            assert forall|k: int| 0 <= k < list@.len() implies (#[trigger] list@[k]) < i by {
+                assert(list@.contains(list@[k]));
+            }
+            lemma_listed(next, list@, one.command);
+            lemma_listed(described@, list@, one.command);
+            assert forall|k: int| 0 <= k < list@.len() implies next[(#[trigger] list@[k]) as int]
+                == described@[list@[k] as int] by {}
+            assert(spec_listed(next, list@, one.command) == spec_listed(
+                described@,
+                list@,
+                one.command,
+            ));
+        }
+        if one.joined && one.usable && !listed(described, &list, one.command) {
+            list.push(i);
+        }
+        i += 1;
+    }
+    proof {
+        assert(described@.take(i as int) =~= described@);
+        lemma_offered(described@);
+    }
+    list
 }
 
 /// Says which command a name means. `own` is whether Kyubi or one of its
@@ -1334,7 +2750,28 @@ pub fn resolve(own: bool, asked: Asked, name: u64, described: &[Described]) -> (
         asked is Nobody ==> r is Unknown,
         asked is Bot ==> !(r is Ambiguous),
 {
-    Resolved::Unknown
+    proof {
+        assert(described@.len() == described.len());
+        lemma_resolve(own, asked, name, described@);
+        lemma_meant(described@, asked, name, 0);
+    }
+    if own && matches!(asked, Asked::Plain) {
+        return Resolved::Own;
+    }
+    match first_meant(described, asked, name) {
+        None => Resolved::Unknown,
+        Some(at) => {
+            let bot = described[at].command.bot;
+            proof {
+                lemma_meant(described@, asked, name, bot);
+            }
+            if others(described, asked, name, bot) {
+                Resolved::Ambiguous
+            } else {
+                Resolved::Bot(at)
+            }
+        },
+    }
 }
 
 /// Says how the menu writes the command described at `at`, where it is offered.
@@ -1357,7 +2794,27 @@ pub fn written(own: bool, at: usize, described: &[Described]) -> (r: Option<Writ
             &&& form is Whole ==> means(Written::Local) != Resolved::Bot(at)
         },
 {
-    None
+    if !is_offered(described, at) {
+        proof {
+            if at < described@.len() {
+                assert(described@.len() == described.len());
+                let command = described@[at as int].command;
+                lemma_meant(described@, Asked::Bot(command.bot), command.name, command.bot);
+            }
+        }
+        return None;
+    }
+    let command = described[at].command;
+    proof {
+        lemma_forms(own, at as int, described@);
+    }
+    if !own && !others(described, Asked::Plain, command.name, command.bot) {
+        Some(Written::Name)
+    } else if !others(described, Asked::Local(command.local), command.name, command.bot) {
+        Some(Written::Local)
+    } else {
+        Some(Written::Whole)
+    }
 }
 
 /// Says whether a parameter's key, as it is typed, can be a flag.
@@ -1373,7 +2830,31 @@ pub fn key_typable(key: &[u8]) -> (r: bool)
             0 <= i < key@.len() ==> 0x30 <= #[trigger] key@[i] <= 0x39 || 0x41 <= key@[i] <= 0x5a
                 || 0x61 <= key@[i] <= 0x7a || key@[i] == 0x2d,
 {
-    false
+    proof {
+        lemma_key_from(key@, 0);
+    }
+    if key.is_empty() || key[0] == b'-' {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < key.len()
+        invariant
+            i <= key@.len(),
+            forall|k: int| 0 <= k < i ==> spec_key_byte(#[trigger] key@[k]),
+        decreases key@.len() - i,
+    {
+        let byte = key[i];
+        if !(b'a' <= byte && byte <= b'z' || b'A' <= byte && byte <= b'Z' || b'0' <= byte && byte
+            <= b'9' || byte == b'-') {
+            proof {
+                assert(!spec_key_byte(key@[i as int]));
+                lemma_key_from(key@, 0);
+            }
+            return false;
+        }
+        i += 1;
+    }
+    true
 }
 
 /// Says whether a command's name, as it is typed, can stand behind a `/`, and a
@@ -1394,7 +2875,43 @@ pub fn name_typable(name: &[u8]) -> (r: bool)
                 i,
             ) matches Some(character) ==> !spec_not_in_a_name(character)),
 {
-    false
+    proof {
+        lemma_name_from(name@, 0);
+        assert forall|i: int| 0 <= i < name@.len() implies (#[trigger] spec_name_byte(name@, i)
+            <==> name@[i] != 0x40 && (spec_character(name@, i) matches Some(character)
+            ==> !spec_not_in_a_name(character))) by {
+            lemma_name_byte(name@, i);
+        }
+    }
+    if name.is_empty() || name[0] == b'/' {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < name.len()
+        invariant
+            i <= name@.len(),
+            forall|k: int| 0 <= k < i ==> #[trigger] spec_name_byte(name@, k),
+        decreases name@.len() - i,
+    {
+        let byte = name[i];
+        if byte == b'@' || space(byte) || byte < 0x20 || byte == 0x7f || wide(name, i) != 0
+            || hides(name, i) {
+            proof {
+                assert(!spec_name_byte(name@, i as int));
+                lemma_name_byte(name@, i as int);
+                lemma_name_from(name@, 0);
+            }
+            return false;
+        }
+        i += 1;
+    }
+    proof {
+        assert forall|i: int| 0 <= i < name@.len() implies (#[trigger] name@[i]) != 0x40 && (
+        spec_character(name@, i) matches Some(character) ==> !spec_not_in_a_name(character)) by {
+            assert(spec_name_byte(name@, i));
+        }
+    }
+    true
 }
 
 /// Says what an optional parameter takes as a flag.
@@ -1410,7 +2927,13 @@ pub fn takes(shape: Shape) -> (r: Takes)
         r is Nothing <==> !shape.array && shape.boolean && !shape.default_true,
         r is One <==> !shape.array && (shape.boolean ==> shape.default_true),
 {
-    Takes::One
+    if shape.array {
+        Takes::Many
+    } else if shape.boolean && !shape.default_true {
+        Takes::Nothing
+    } else {
+        Takes::One
+    }
 }
 
 /// Says how many words a required parameter takes.
@@ -1425,7 +2948,13 @@ pub fn fill(shape: Shape) -> (r: Fill)
         r is Text <==> !shape.array && shape.text,
         r is One <==> !shape.array && !shape.text,
 {
-    Fill::One
+    if shape.array {
+        Fill::Many
+    } else if shape.text {
+        Fill::Text
+    } else {
+        Fill::One
+    }
 }
 
 /// BO-1. Any text can be a word: in quotation marks, with a backslash before
@@ -1444,6 +2973,18 @@ pub proof fn lemma_bo1_any_text_can_be_a_word(bytes: Seq<u8>, mark: u8)
             &&& spec_unquote(text, Seq::empty(), 0, text.len() as int) == bytes
         }),
 {
+    let text = spec_in_marks(bytes, mark);
+    let len = text.len() as int;
+    assert(text.subrange(1, len - 1) =~= spec_escaped(bytes, mark));
+    lemma_escaped(text, 1, bytes, mark);
+    assert(spec_word_start(text, Seq::empty(), 0) == 0);
+    assert(spec_word_reach(text, Seq::empty(), 0) == WordReach::At(len));
+    let word = spec_span(Seq::empty(), 0, len);
+    assert(word == spec_plain(0, len as usize));
+    assert(spec_words_on(text, Seq::empty(), len, seq![word]) == Ok::<Seq<Span>, BrokenWords>(
+        seq![word],
+    ));
+    assert(Seq::<Span>::empty().push(word) =~= seq![word]);
 }
 
 /// BO-1. No word cuts a character, in a text where, as in every UTF-8 text, a
@@ -1469,6 +3010,7 @@ pub proof fn lemma_bo1_no_character_is_cut(text: Seq<u8>, mentions: Seq<Mention>
                 && spec_boundary(text, at as int),
         },
 {
+    lemma_uncut(text, mentions, from, Seq::empty());
 }
 
 /// BO-1, in values: white space, quotations, marks within a word, dashes, and
@@ -1726,6 +3268,11 @@ pub proof fn lemma_bo5_the_hint_is_what_runs(word: int, words: int, parameters: 
             },
         },
 {
+    lemma_first_many(parameters, 0);
+    if let Ok(shares) = spec_share(words, parameters) {
+        let at = spec_parameter_at(word, words, parameters)->Some_0;
+        assert(0 <= at < shares.len());
+    }
 }
 
 /// BO-5. The hint's range is where running may put the word, however many words
@@ -1754,6 +3301,26 @@ pub proof fn lemma_bo5_the_range_is_where_it_may_come_to(
             None => forall|at: int| !(#[trigger] spec_comes_to(word, words, parameters, at)),
         },
 {
+    let count = parameters.len() as int;
+    lemma_first_many(parameters, 0);
+    if let Some(reach) = spec_reach(word, words, parameters) {
+        if words <= count || spec_share(words, parameters) is Ok {
+            let now = if words <= count {
+                count
+            } else {
+                words
+            };
+            let shares = spec_share(now, parameters)->Ok_0;
+            assert(shares[reach.last as int].from <= word < shares[reach.last as int].to);
+            assert(spec_comes_to(word, words, parameters, reach.last as int));
+            if reach.first != reach.last {
+                let all = count + word - reach.first;
+                let shares = spec_share(all, parameters)->Ok_0;
+                assert(shares[reach.first as int].from <= word < shares[reach.first as int].to);
+                assert(spec_comes_to(word, words, parameters, reach.first as int));
+            }
+        }
+    }
 }
 
 /// BO-5, in values: the second word of `ban`, a room, users and a number, once
@@ -1843,6 +3410,10 @@ pub proof fn lemma_bo6_what_is_written_is_read(number: nat)
             None
         },
 {
+    let digits = spec_written(number);
+    lemma_written(number);
+    assert((seq![b'-'] + digits).drop_first() =~= digits);
+    assert(b'0' <= digits[0]);
 }
 
 /// BO-6, in values.
@@ -2167,6 +3738,10 @@ pub proof fn lemma_bo10_no_bot_stands_in_the_way(own: bool, described: Seq<Descr
             described,
         ) == Resolved::Bot(at as usize),
 {
+    let command = described[at].command;
+    let asked = Asked::Bot(command.bot);
+    lemma_resolve(own, asked, command.name, described);
+    assert(spec_is_meant(described, at, asked, command.name));
 }
 
 /// BO-10 and BO-12, for the values below. Bots 1 and 2 are `helper` of two
@@ -2350,6 +3925,24 @@ pub proof fn lemma_bo12_a_handle_reads_back(name: Seq<u8>, local: Seq<u8>, serve
                 0 <= i < text.len() ==> (#[trigger] text[i] == 0x40 <==> i == 1 + name.len())
         }),
 {
+    let text = seq![b'/'] + name + seq![b'@'] + local + server;
+    lemma_name_from(name, 0);
+    lemma_name_from(local, 0);
+    assert forall|i: int| 0 <= i < text.len() implies !spec_space(#[trigger] text[i]) && (text[i]
+        == 0x40 <==> i == 1 + name.len()) by {
+        let behind = 2 + name.len() as int;
+        if 1 <= i < 1 + name.len() {
+            assert(text[i] == name[i - 1]);
+            assert(spec_name_byte(name, i - 1));
+        } else if behind <= i < behind + local.len() {
+            assert(text[i] == local[i - behind]);
+            assert(spec_name_byte(local, i - behind));
+        } else if behind + local.len() <= i {
+            assert(text[i] == server[i - behind - local.len()]);
+        }
+    }
+    lemma_word_start_is(text, Seq::empty(), 0, 0);
+    lemma_word_end_is(text, Seq::empty(), 0, text.len() as int);
 }
 
 /// BO-13. What the rules are for: a key that can be typed is a long name that
@@ -2365,6 +3958,25 @@ pub proof fn lemma_bo13_what_is_typable_is_found(key: Seq<u8>, name: Seq<u8>)
             0,
         ) == name.len(),
 {
+    if spec_key_typable(key) {
+        lemma_key_from(key, 0);
+        lemma_typable_from(key, 0);
+        assert forall|at: int| 1 <= at <= key.len() implies !(#[trigger] spec_behind_wide(
+            key,
+            at,
+        )) by {
+            assert(forall|i: int|
+                0 <= i < key.len() ==> spec_key_byte(#[trigger] key[i]) && key[i] < 0x80);
+        }
+    }
+    if spec_name_typable(name) {
+        lemma_name_from(name, 0);
+        assert forall|i: int| 0 <= i < name.len() implies !spec_space(#[trigger] name[i]) by {
+            assert(spec_name_byte(name, i));
+        }
+        lemma_word_start_is(name, Seq::empty(), 0, 0);
+        lemma_word_end_is(name, Seq::empty(), 0, name.len() as int);
+    }
 }
 
 /// BO-13, in values.

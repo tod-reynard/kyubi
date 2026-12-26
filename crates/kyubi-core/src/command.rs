@@ -53,6 +53,14 @@ mod words;
 use vstd::prelude::*;
 
 #[cfg(verus_only)]
+pub(crate) use self::{
+    built::lemma_escaped,
+    words::{
+        lemma_close, lemma_covered, lemma_fits, lemma_word_end, lemma_word_end_is,
+        lemma_word_start, lemma_word_start_is,
+    },
+};
+#[cfg(verus_only)]
 use self::{
     built::*, caret::*, cut::*, hidden::*, names::*, pattern::*, place::*, reader::*, same::*,
     words::*,
@@ -1665,7 +1673,7 @@ impl State {
 
 /// Whether no mention is empty and each ends where the next one starts or
 /// before it: [`spec_fits`] without the text's length.
-spec fn spec_apart(mentions: Seq<Mention>) -> bool {
+pub(crate) open spec fn spec_apart(mentions: Seq<Mention>) -> bool {
     &&& forall|i: int| 0 <= i < mentions.len() ==> (#[trigger] mentions[i]).start < mentions[i].end
     &&& forall|i: int, j: int|
         0 <= i < j < mentions.len() ==> (#[trigger] mentions[i]).end <= (
@@ -1673,13 +1681,13 @@ spec fn spec_apart(mentions: Seq<Mention>) -> bool {
 }
 
 /// Whether every mention before `place` ends at `at` or before.
-spec fn spec_passed(mentions: Seq<Mention>, place: int, at: int) -> bool {
+pub(crate) open spec fn spec_passed(mentions: Seq<Mention>, place: int, at: int) -> bool {
     &&& 0 <= place <= mentions.len()
     &&& forall|i: int| 0 <= i < place ==> (#[trigger] mentions[i]).end <= at
 }
 
 /// Whether a byte is white space (CL-1).
-fn space(byte: u8) -> (r: bool)
+pub(crate) fn space(byte: u8) -> (r: bool)
     ensures
         r == spec_space(byte),
 {
@@ -1713,7 +1721,7 @@ fn wide_three(a: u8, b: u8, c: u8) -> (r: bool)
 }
 
 /// How many bytes the white space at `at` has that parts no words (CL-8).
-fn wide(text: &[u8], at: usize) -> (r: usize)
+pub(crate) fn wide(text: &[u8], at: usize) -> (r: usize)
     ensures
         r == spec_wide(text@, at as int),
 {
@@ -1783,7 +1791,7 @@ fn held(mentions: &[Mention], place: &mut usize, at: usize) -> (r: bool)
 }
 
 /// Whether the byte at `at` parts two words (CL-1).
-fn parts(text: &[u8], mentions: &[Mention], place: &mut usize, at: usize) -> (r: bool)
+pub(crate) fn parts(text: &[u8], mentions: &[Mention], place: &mut usize, at: usize) -> (r: bool)
     requires
         spec_apart(mentions@),
         spec_passed(mentions@, *old(place) as int, at as int),
@@ -1796,7 +1804,8 @@ fn parts(text: &[u8], mentions: &[Mention], place: &mut usize, at: usize) -> (r:
 }
 
 /// Where the next word from `from` on starts, or the text's end (CL-1).
-fn word_start(text: &[u8], mentions: &[Mention], place: &mut usize, from: usize) -> (at: usize)
+pub(crate) fn word_start(text: &[u8], mentions: &[Mention], place: &mut usize, from: usize) -> (at:
+    usize)
     requires
         spec_apart(mentions@),
         spec_passed(mentions@, *old(place) as int, from as int),
@@ -1829,7 +1838,8 @@ fn word_start(text: &[u8], mentions: &[Mention], place: &mut usize, from: usize)
 }
 
 /// Where the word that holds `from` ends (CL-1).
-fn word_end(text: &[u8], mentions: &[Mention], place: &mut usize, from: usize) -> (at: usize)
+pub(crate) fn word_end(text: &[u8], mentions: &[Mention], place: &mut usize, from: usize) -> (at:
+    usize)
     requires
         spec_apart(mentions@),
         spec_passed(mentions@, *old(place) as int, from as int),
@@ -1914,7 +1924,7 @@ fn char_end(text: &[u8], from: usize) -> (at: usize)
 
 /// The span from `start` up to `end` (CL-10). `place` is one the mentions
 /// before `start` lie before.
-fn span(mentions: &[Mention], place: usize, start: usize, end: usize) -> (r: Span)
+pub(crate) fn span(mentions: &[Mention], place: usize, start: usize, end: usize) -> (r: Span)
     requires
         spec_apart(mentions@),
         spec_passed(mentions@, place as int, start as int),
@@ -2153,7 +2163,7 @@ fn find_short(flags: &[Flag<'_>], byte: u8) -> (r: Option<usize>)
 }
 
 /// Whether a quotation starts at `at` (CL-5).
-fn quoted(text: &[u8], mentions: &[Mention], place: &mut usize, at: usize) -> (r: bool)
+pub(crate) fn quoted(text: &[u8], mentions: &[Mention], place: &mut usize, at: usize) -> (r: bool)
     requires
         spec_apart(mentions@),
         spec_passed(mentions@, *old(place) as int, at as int),
@@ -2190,9 +2200,13 @@ fn escapes(
 }
 
 /// Where a quotation that `mark` began ends (CL-5).
-fn close(text: &[u8], mentions: &[Mention], place: &mut usize, mark: u8, from: usize) -> (r: Option<
-    usize,
->)
+pub(crate) fn close(
+    text: &[u8],
+    mentions: &[Mention],
+    place: &mut usize,
+    mark: u8,
+    from: usize,
+) -> (r: Option<usize>)
     requires
         spec_apart(mentions@),
         spec_passed(mentions@, *old(place) as int, from as int),
