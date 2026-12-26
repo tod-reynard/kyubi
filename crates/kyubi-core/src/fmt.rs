@@ -1161,6 +1161,25 @@ impl fmt::Debug for crate::layout::OpenKind {
     }
 }
 
+impl fmt::Debug for crate::layout::SidePlace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Beside => "Beside",
+            Self::OwnGroup => "OwnGroup",
+        })
+    }
+}
+
+impl fmt::Debug for crate::layout::Settled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Left => "Left",
+            Self::Held => "Held",
+            Self::Closed => "Closed",
+        })
+    }
+}
+
 impl fmt::Debug for crate::layout::OpenTarget {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -10498,6 +10517,15 @@ impl fmt::Debug for crate::vim::Done {
     }
 }
 
+// The keys when another tab is shown (TK-1 to TK-6): parts of a tab, which
+// name nothing.
+debug_variants!(crate::tab_keys::TabKeys {
+    Typing,
+    Commands,
+    Messages,
+    List
+});
+
 // The room's sidebar (RB-1 to RB-7): which list and a flag, which name
 // nothing.
 debug_variants!(crate::room_sidebar::SidebarList { Members, Threads });
@@ -10892,6 +10920,23 @@ impl fmt::Debug for crate::decoding::Starts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Starts")
             .field("failures", &self.failures())
+            .finish()
+    }
+}
+
+// The tabs of a group (TO-1 to TO-3): pixels of the window, which name
+// nothing.
+impl fmt::Debug for crate::tab_row::Span {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}..{}", self.from, self.to)
+    }
+}
+
+impl fmt::Debug for crate::tab_row::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Place")
+            .field("across", &self.across)
+            .field("down", &self.down)
             .finish()
     }
 }

@@ -1440,7 +1440,7 @@ impl Arena {
     }
 
     /// Rules 5 and 6 for an open into tab group `g`.
-    fn land_in_op(&self, g: NodeId, kind: OpenKind) -> (r: OpenPlan)
+    pub(crate) fn land_in_op(&self, g: NodeId, kind: OpenKind) -> (r: OpenPlan)
         requires
             self.repr_ok(),
             self@.core(),
@@ -1543,7 +1543,7 @@ impl Arena {
 
     /// The most recent tab group of the centre, other than `own`, that holds
     /// a timeline's thread panel (LT-30).
-    fn thread_group_op(&self, own: NodeId) -> (r: Option<NodeId>)
+    pub(crate) fn thread_group_op(&self, own: NodeId) -> (r: Option<NodeId>)
         requires
             self.repr_ok(),
             self@.wf(),
@@ -2057,7 +2057,7 @@ impl Arena {
 
     /// Rules 2 to 6: makes the new panel where `plan` says, repairs, and
     /// focuses it unless the open is a preview (LT-3, LT-20, LT-30).
-    fn open_create(
+    pub(crate) fn open_create(
         &mut self,
         from: PanelId,
         facts: PanelFacts,
@@ -3722,7 +3722,7 @@ proof fn lemma_mark_fits(m: LayoutModel, p: PanelId, opener: PanelId, k: OpenedA
 }
 
 /// Setting a fitting mark keeps the core of well-formedness.
-proof fn lemma_set_mark_core(
+pub(crate) proof fn lemma_set_mark_core(
     m: LayoutModel,
     m2: LayoutModel,
     p: PanelId,
@@ -3774,7 +3774,7 @@ proof fn lemma_set_mark_core(
 }
 
 /// Setting a fitting mark keeps marks, links and focus sound.
-proof fn lemma_set_mark_rest(
+pub(crate) proof fn lemma_set_mark_rest(
     m: LayoutModel,
     m2: LayoutModel,
     p: PanelId,
