@@ -60,10 +60,12 @@ use matrix_sdk::{Client, Room};
 use matrix_sdk_base::check_validity_of_replacement_events;
 use matrix_sdk_ui::timeline::{EmbeddedEvent, MsgLikeContent, MsgLikeKind, TimelineItemContent};
 use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::task::JoinSet;
 use tokio::time::Sleep;
+use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, StateCell, next_change};
-use super::readers::person_in;
+use super::readers::{MemberChanges, Members, next_members, person_in};
 use super::rows::{
     self, Keys, Person, PoolEntry, PoolMark, ReplyPreview, RoomKey, RowKey, SPOILER_TEXT,
     may_hold_spoiler, quoted_text,
@@ -430,6 +432,10 @@ enum Note {
     Deleted(OwnedRoomId, OwnedEventId),
     /// A sync brought an edit of an event.
     Edited(OwnedRoomId, OwnedEventId),
+    /// Look for the name and the avatar of the person a message is from.
+    Name(RoomKey, OwnedUserId),
+    /// Members of a room may have others now.
+    Members(RoomKey, Members),
 }
 
 /// One message.
@@ -473,6 +479,12 @@ struct Inner {
     held: Vec<Held>,
     ignored: HashSet<OwnedUserId>,
     seat: Option<Seat>,
+    /// The senders of the messages that replies answer, as the store has
+    /// them. The SDK fills a loaded message in once, with what it knew of
+    /// its sender then, and never again (matrix-sdk-ui 0.20.1,
+    /// `update_missing_sender_profiles`), so a quote would keep a user ID
+    /// or an old name for good (B708).
+    people: HashMap<(RoomKey, OwnedUserId), Person>,
 }
 
 impl Inner {
@@ -598,6 +610,20 @@ impl Quotes {
         number
     }
 
+    /// `user` of `room`, who sent a message that is answered: as the
+    /// account's runner found them last, and until it has, as `person`.
+    fn named(&self, room: RoomKey, user: &UserId, person: Person) -> Person {
+        let place = (room, user.to_owned());
+        let mut inner = self.lock();
+        if let Some(person) = inner.people.get(&place) {
+            return person.clone();
+        }
+        inner.people.insert(place, person.clone());
+        drop(inner);
+        self.note(Note::Name(room, user.to_owned()));
+        person
+    }
+
     /// The quote of the message `event` of `room` that a row answers and
     /// its timeline has not loaded.
     pub(super) fn preview(&self, keys: &Keys, room: RoomKey, event: &EventId) -> ReplyPreview {
@@ -609,14 +635,14 @@ impl Quotes {
             return ReplyPreview::default();
         };
         let stage = held.replied.stage();
-        let sender = held.holds.as_ref().map(|holds| Sender {
-            user: &holds.sender,
-            person: holds.person.clone(),
-        });
+        let holds = held.holds.as_ref();
+        let sender = holds.map(|holds| (holds.sender.clone(), holds.person.clone()));
+        let text = holds.map(|holds| holds.says().clone());
         let ignored = sender
             .as_ref()
-            .is_some_and(|sender| inner.ignored.contains(sender.user));
-        let text = held.holds.as_ref().map(|holds| holds.says().clone());
+            .is_some_and(|(user, _)| inner.ignored.contains(user));
+        drop(inner);
+        let sender = sender.map(|(user, person)| self.named(room, &user, person));
         ReplyPreview {
             quoted: Some(Quoted { number, stage }),
             ..show(stage, ignored, pool, sender, text)
@@ -627,6 +653,7 @@ impl Quotes {
     pub(super) fn loaded(
         &self,
         keys: &Keys,
+        room: RoomKey,
         event: &EventId,
         loaded: &EmbeddedEvent,
     ) -> ReplyPreview {
@@ -644,10 +671,8 @@ impl Quotes {
         let pool = seat
             .filter(|_| stage == Stage::Undecryptable)
             .and_then(|seat| seat.entry(event));
-        let sender = Sender {
-            user: &loaded.sender,
-            person: rows::person_of(keys, &loaded.sender, &loaded.sender_profile),
-        };
+        let person = rows::person_of(keys, &loaded.sender, &loaded.sender_profile);
+        let sender = self.named(room, &loaded.sender, person);
         let text = QuoteText::of_item(&loaded.content);
         show(stage, ignored, pool, Some(sender), Some(text))
     }
@@ -766,6 +791,8 @@ impl Quotes {
             touched: HashSet::new(),
             settle: None,
             stale: HashSet::new(),
+            followed: HashSet::new(),
+            follows: JoinSet::new(),
         })
     }
 }
@@ -809,19 +836,13 @@ impl Answered {
     }
 }
 
-/// Who sent a message.
-struct Sender<'a> {
-    user: &'a UserId,
-    person: Person,
-}
-
 /// What a quote shows (D691): the core's answer (RP-9), with what the shell
 /// has for it.
 fn show(
     stage: Stage,
     ignored: bool,
     pool: Option<PoolEntry>,
-    sender: Option<Sender<'_>>,
+    sender: Option<Person>,
     text: Option<QuoteText>,
 ) -> ReplyPreview {
     let own = item_own(
@@ -848,7 +869,7 @@ fn show(
         shown,
         QuoteShown::Own | QuoteShown::Pooled | QuoteShown::Undecryptable
     );
-    let person = sender.filter(|_| named).map(|sender| sender.person);
+    let person = sender.filter(|_| named);
     ReplyPreview {
         quoted: None,
         shown,
@@ -921,6 +942,10 @@ pub(super) struct Runner {
     /// had a deletion that came at the same time, or edited, and the store
     /// may not have the edit yet.
     stale: HashSet<u64>,
+    /// The rooms whose changes of members are listened to, for the senders
+    /// of the messages answered there. The tasks end with this.
+    followed: HashSet<RoomKey>,
+    follows: JoinSet<()>,
 }
 
 /// The keys that came: the rooms' sessions they are for, or `None` when some
@@ -1012,6 +1037,22 @@ impl Runner {
                 }
             }
             Note::Online => self.step_all(|_| Some(Input::Online)),
+            Note::Name(room, user) => {
+                // First, so that no change falls between.
+                self.follow(room);
+                self.name(room, vec![user]).await;
+            }
+            Note::Members(room, members) => {
+                let mut users: Vec<OwnedUserId> = {
+                    let inner = self.quotes.lock();
+                    let of_room = inner.people.keys().filter(|(of, _)| *of == room);
+                    of_room.map(|(_, user)| user.clone()).collect()
+                };
+                if let Members::Some(changed) = members {
+                    users.retain(|user| changed.contains(user));
+                }
+                self.name(room, users).await;
+            }
             Note::Deleted(room, event) => self.deleted(&room, &event),
             Note::Edited(room, event) => {
                 let place = (self.keys.room(&room), event);
@@ -1024,6 +1065,54 @@ impl Runner {
                     self.stale.insert(quote);
                 }
             }
+        }
+    }
+
+    /// Listens to the changes of `room`'s members from now on.
+    fn follow(&mut self, room: RoomKey) {
+        let sdk_room = self.keys.room_id(room);
+        let sdk_room = sdk_room.and_then(|id| self.client.get_room(&id));
+        let Some(sdk_room) = sdk_room.filter(|_| self.followed.insert(room)) else {
+            return;
+        };
+        let mut members = Some(MemberChanges::of(&sdk_room));
+        let quotes = self.quotes.notes.downgrade();
+        let follow = async move {
+            while let Some(changed) = next_members(&mut members).await {
+                let Some(quotes) = quotes.upgrade() else {
+                    return;
+                };
+                if quotes.send(Note::Members(room, changed)).is_err() {
+                    return;
+                }
+            }
+        };
+        self.follows.spawn(follow.in_current_span());
+    }
+
+    /// Reads the names and avatars of `users` in `room` from the store. One
+    /// that it does not have stays as they are drawn.
+    async fn name(&mut self, room: RoomKey, users: Vec<OwnedUserId>) {
+        let sdk_room = self.keys.room_id(room);
+        let Some(sdk_room) = sdk_room.and_then(|id| self.client.get_room(&id)) else {
+            return;
+        };
+        let mut changed = false;
+        for user in users {
+            let Ok(Some(member)) = sdk_room.get_member_no_sync(&user).await else {
+                continue;
+            };
+            let name = member.display_name().map(ToOwned::to_owned);
+            let person = Person::new(&self.keys, &user, name, member.avatar_url());
+            let mut inner = self.quotes.lock();
+            let before = inner.people.insert((room, user), person.clone());
+            changed |= before != Some(person);
+        }
+        if changed {
+            // A composer names whom its draft answers.
+            let of_room = |held: &Held| held.room == room && held.drafted;
+            let drafted = self.quotes.lock().held.iter().any(of_room);
+            self.say(room, drafted);
         }
     }
 

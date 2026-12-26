@@ -259,6 +259,9 @@ struct PanelUi {
     /// The row that was selected before the keys came from the composer,
     /// for `timeline::ReturnToRow` (D863).
     earlier: Option<RowKey>,
+    /// The row a jump led to, drawn as selected while it is, also where the
+    /// composer has the keys (D521).
+    led: Option<RowKey>,
     /// Where the pointer is among a thread panel's rows.
     pointed: Pointed,
     /// A thread panel's open card about the selected row (`who_reacted.rs`,
@@ -283,6 +286,7 @@ impl Default for PanelUi {
         Self {
             row: None,
             earlier: None,
+            led: None,
             pointed: Pointed::default(),
             card: None,
             send_confirm: None,
@@ -486,6 +490,13 @@ impl ThreadsUi {
     /// The row selected in thread panel `panel`.
     pub(super) fn selected_row(&self, panel: u64) -> Option<RowKey> {
         self.panels.get(&panel)?.row
+    }
+
+    /// Whether the row now selected in thread panel `panel` is one that a
+    /// jump led to.
+    fn points_out(&self, panel: u64) -> bool {
+        let ui = self.panels.get(&panel);
+        ui.is_some_and(|ui| ui.led.is_some() && ui.led == ui.row)
     }
 
     /// Selects a row of thread panel `panel`, for the view tests.
@@ -1515,6 +1526,16 @@ impl Workspace {
         self.status = None;
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Selects `row` in the focused thread panel and points it out, as a
+    /// jump there. Says whether the panel lists it.
+    pub(super) fn jump_in_thread(&mut self, row: RowKey, cx: &mut Context<'_, Self>) -> bool {
+        self.select_thread_row(row.0, cx);
+        let panel = self.layout.focused_panel().raw();
+        let ui = self.threads.panels.entry(panel).or_default();
+        ui.led = ui.row.filter(|now| *now == row);
+        ui.led.is_some()
     }
 
     /// The (account, room) whose thread list `panel` shows: a thread list's
@@ -2944,7 +2965,7 @@ impl Workspace {
                 row: r,
                 at: Some((at, loaded)),
                 selected: is_selected,
-                shown: self.selection_shown(p),
+                shown: self.selection_shown(p) || self.threads.points_out(p),
                 label: drawn.label,
                 readers: Some(row_readers::at_row(rows, places, ix)),
                 run,
@@ -2997,7 +3018,7 @@ impl Workspace {
             row: r,
             at: Some((at, loaded)),
             selected: is_selected,
-            shown: self.selection_shown(p),
+            shown: self.selection_shown(p) || self.threads.points_out(p),
             label,
             readers: Some(row_readers::at_row(rows, places, ix)),
             run,

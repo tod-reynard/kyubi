@@ -293,6 +293,49 @@ fn shows(quote: &ReplyPreview, shown: QuoteShown, said: Option<&str>) {
     assert_eq!(quote.sender.is_some(), named);
 }
 
+/// `user`'s membership, with their display name.
+fn member(id: &str, user: &str, name: &str) -> Value {
+    let content = json!({ "membership": "join", "displayname": name });
+    let mut member = event(id, user, 500, "m.room.member", &content);
+    member["state_key"] = json!(user);
+    member
+}
+
+/// B708: sliding sync leaves out most members, so the messages answered are
+/// first shown under user IDs. Once the room's member list or a sync names
+/// their senders, the quotes name them too: over a reply to a message that
+/// is loaded, and to one that is not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quote_names_its_sender_once_the_name_is_known() {
+    const ANSWERED: &str = "$answered:hs.test";
+    let newest = [
+        text(ANSWERED, CAROL, "hello"),
+        reply("$r:hs.test", ANSWERED),
+        reply("$far:hs.test", OLD),
+    ];
+    let mut run = Run::start("quotes-names", &newest).await;
+    run.answers(200, &text(OLD, CAROL, "long ago"));
+    assert!(run.turn("$far:hs.test").await);
+    for id in ["$r:hs.test", "$far:hs.test"] {
+        assert_eq!(run.quote(id).sender_name, CAROL);
+        assert!(run.quote(id).named_by_id);
+    }
+    for (event, name) in [("$one:hs.test", "Carol"), ("$two:hs.test", "Caroline")] {
+        run.syncs.push(json!({
+            "pos": "1",
+            "lists": { "all_rooms": { "count": 1 } },
+            "rooms": { ROOM: { "required_state": [member(event, CAROL, name)] } },
+        }));
+        run.account.settle().await;
+        for id in ["$r:hs.test", "$far:hs.test"] {
+            let quote = run.quote(id);
+            assert_eq!(quote.sender_name, name, "over {id}");
+            assert!(!quote.named_by_id);
+        }
+    }
+    run.stop().await;
+}
+
 /// A message that the device keeps from an earlier sync, before a gap, is
 /// shown over the reply and asked of nobody, also in a thread.
 #[tokio::test(flavor = "multi_thread")]

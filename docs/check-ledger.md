@@ -7289,3 +7289,15 @@ Backfilled on 2026-12-19 (issue 2).
   `--features serde_json/preserve_order,schemars/preserve_order`, in
   this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, a sum halved by hand in the quote's curve, lint
+
+- **Check**: `cargo clippy --workspace --all-targets`, in a cloud
+  container.
+- **Change under test**: what a message replies to as a line over its
+  head (D693).
+- **What failed**: `clippy::manual_midpoint` on the height of the curve.
+- **Cause**: the lint asks for `f32::midpoint`.
+- **Bug**: none.
+- **Follow-up**: it is used, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
