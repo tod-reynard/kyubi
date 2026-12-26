@@ -112,7 +112,7 @@ impl AccountHandle for Knowing {
                 let wants: Vec<String> = wants.iter().map(|w| w.avatar.0.to_string()).collect();
                 format!("pictures {}", wants.join(" "))
             }
-            Command::LoadPreviews { wants } => {
+            Command::LoadPreviews { wants, .. } => {
                 // What the media rules decide on is not the view's to ask.
                 let clicked: Vec<String> = wants
                     .iter()

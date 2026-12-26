@@ -16,7 +16,7 @@ use std::process::ExitCode;
 
 use kyubi_core::decoding::MOST_FILE_BYTES;
 use kyubi_decoder::wire::{Head, Hello, Question, Wanted, read_exactly};
-use kyubi_decoder::{MEMORY, PROCESSOR, clean_font, decode};
+use kyubi_decoder::{MEMORY, PROCESSOR, clean_font, decode, draw};
 use kyubi_platform::{Attempts, STARTED_BY_REACH, confine_self, reach};
 
 fn main() -> ExitCode {
@@ -42,6 +42,10 @@ fn main() -> ExitCode {
 }
 
 /// Reads the one file and answers.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the decoding process is where these run (D850)"
+)]
 fn serve() -> io::Result<()> {
     let mut input = io::stdin().lock();
     let question = Question::read(&mut input)?;
@@ -55,6 +59,13 @@ fn serve() -> io::Result<()> {
             (
                 Head::Picture(image.width(), image.height()),
                 image.into_raw(),
+            )
+        }),
+        Wanted::Drawing(side, palette) => draw(side, &palette, &file).map(|drawn| {
+            let (width, height) = drawn.image.dimensions();
+            (
+                Head::Drawing(width, height, drawn.says),
+                drawn.image.into_raw(),
             )
         }),
         Wanted::Font(number) => {

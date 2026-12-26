@@ -220,6 +220,8 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::DiscardAttachment { .. }
         | Command::LoadAvatars { .. }
         | Command::LoadPreviews { .. }
+        | Command::DrawCode { .. }
+        | Command::ViewDrawing { .. }
         | Command::PreviewTexts { .. }
         | Command::ViewText { .. }
         | Command::LookAtFiles { .. }

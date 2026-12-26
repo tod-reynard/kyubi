@@ -153,6 +153,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                         metadata: None,
                         shortened: true,
                         spoilers: Some("masked".to_owned()),
+                        drawings: Vec::new(),
                         details: vec!["closed".to_owned()],
                         image: Some("held".to_owned()),
                         quote: Some("failed".to_owned()),

@@ -3414,10 +3414,14 @@ second is a matter for
 - Rule 4 holds for whole files: a file that does not have its hash is
   not shown, kept, saved or sent on. Nothing streams yet.
 - Rule 2 holds for pictures: avatars, previews, the viewer, stickers and
-  thumbnails, as JPEG, PNG, GIF or WebP. Where `kyubi-decoder` is
-  missing or cannot be confined, no received picture is shown.
-  `clippy.toml` refuses the decoders everywhere else. The confinement
-  was tested on Linux and Windows; the test for macOS has not run.
+  thumbnails, as JPEG, PNG, GIF or WebP, and for the SVG pictures of
+  messages and the code blocks tagged `svg`
+  ([D930 to D933](architecture.md#decision-records), since 2026-12-26),
+  which are drawn without their scripts and without anything they link
+  to. Where `kyubi-decoder` is missing or cannot be confined, no
+  received picture is shown. `clippy.toml` refuses the decoders
+  everywhere else. The confinement was tested on Linux and Windows; the
+  test for macOS has not run.
 - One reader is outside it: what a received file gives away
   ([D580](architecture.md#decision-records)) is read from its metadata
   in the main process, and only the kinds of what was found are shown

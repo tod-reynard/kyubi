@@ -28,10 +28,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kyubi_core::attachment::saved_name;
-use kyubi_core::egress::MediaKind;
+use kyubi_core::egress::{MediaKind, PreviewFetch, PreviewFile};
 use kyubi_core::received::{
     FileRefusal, FileUse, ReceivedImage, WholeFetch, image_fetch, image_kept,
 };
+use kyubi_decoder::{NotDecoded, Palette};
 use kyubi_platform::write_received;
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFetcher as _, MediaFormat, MediaRequestParameters};
@@ -44,10 +45,11 @@ pub use kyubi_platform::{InternetMark, Writes};
 
 use super::actor::{Busy, BusyGuard};
 use super::avatars::{AuthenticatedMedia, altered};
+use super::drawings::{CodeText, DrawnFor};
 use super::file_facts::Known;
 use super::media_rules::MediaGate;
-use super::pictures::Pictures;
-use super::previews::{PreviewAnswer, decoded, len, locked, uri};
+use super::pictures::{Pictures, Svg};
+use super::previews::{Made, PreviewAnswer, decoded, len, locked, uri};
 use super::received::{Body, keep, kept, waiting};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{FileKind, Keys, RoomKey};
@@ -374,16 +376,43 @@ impl Downloads {
 
     /// Fetches the image `file`, shown in `room`, for the media viewer, and
     /// answers `done`.
-    pub fn view(&mut self, file: FileKey, room: RoomKey, done: oneshot::Sender<PreviewAnswer>) {
+    pub fn view(
+        &mut self,
+        file: FileKey,
+        room: RoomKey,
+        palette: Palette,
+        done: oneshot::Sender<PreviewAnswer>,
+    ) {
         let loader = self.loader.clone();
         self.run(done, async move {
-            let answer = loader.for_viewing(file, room).await;
+            let answer = loader.for_viewing(file, room, palette).await;
             log_events::ended!(
                 !matches!(answer, PreviewAnswer::Failed), debug | warn,
                 name: log_events::ACCOUNT_FILE_VIEWED,
                 outcome = answer.name()
             );
             answer
+        });
+    }
+
+    /// Draws the code `text` large for the media viewer, and answers `done`
+    /// (D932). The user asked for it, and no server is.
+    pub fn view_drawing(
+        &mut self,
+        CodeText(text): CodeText,
+        palette: Palette,
+        done: oneshot::Sender<PreviewAnswer>,
+    ) {
+        let pictures = self.loader.pictures.clone();
+        self.run(done, async move {
+            let drawn = pictures
+                .drawing(DrawnFor::Viewer, palette, Svg::Code(text))
+                .await;
+            match drawn {
+                Ok((image, shown)) => PreviewAnswer::Drawn(image.into(), shown),
+                Err(NotDecoded::Refused) => PreviewAnswer::Refused,
+                Err(NotDecoded::Unavailable) => PreviewAnswer::Failed,
+            }
         });
     }
 
@@ -455,7 +484,7 @@ impl Loader {
     }
 
     /// The image's pixels, or why there are none.
-    async fn for_viewing(&self, key: FileKey, room: RoomKey) -> PreviewAnswer {
+    async fn for_viewing(&self, key: FileKey, room: RoomKey, palette: Palette) -> PreviewAnswer {
         let Some(file) = self.keys.sent_file(key) else {
             return PreviewAnswer::Failed;
         };
@@ -486,8 +515,14 @@ impl Loader {
             return PreviewAnswer::TooLarge;
         }
         let bytes = Arc::new(bytes);
-        let answer = decoded(&self.pictures, Arc::clone(&bytes), VIEW_SIDE).await;
-        if fetched && matches!(answer, PreviewAnswer::Loaded(_)) {
+        let itself = PreviewFetch::Fetch(PreviewFile::Image);
+        let made = Made {
+            side: VIEW_SIDE,
+            drawing: DrawnFor::Viewer,
+            palette,
+        };
+        let answer = decoded(&self.pictures, itself, Arc::clone(&bytes), made).await;
+        if fetched && answer.has_pixels() {
             let body = Body::fetched(self.gate.acct(), &request, bytes);
             keep(&self.client, &body).await;
         }

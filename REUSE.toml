@@ -36,6 +36,14 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2016 keyring Developers", "2026 The Kyubi contributors"]
 SPDX-License-Identifier = "MIT OR Apache-2.0"
 
+# A flowchart as Mermaid writes it, with its own style sheet, for the
+# decoder's tests (D933).
+[[annotations]]
+path = "crates/kyubi-decoder/tests/samples/mermaid-*.svg"
+precedence = "override"
+SPDX-FileCopyrightText = ["2014-2022 Knut Sveidqvist", "2026 The Kyubi contributors"]
+SPDX-License-Identifier = "MIT"
+
 # The bundled interface typefaces, unmodified from their upstream releases
 # (docs/dependencies.md, Bundled fonts).
 [[annotations]]

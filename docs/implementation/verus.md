@@ -112,7 +112,9 @@ rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
 
-The decoding process (component 153) is `kyubi-core`'s `decoding`.
+The decoding process (component 153) is `kyubi-core`'s `decoding`, and
+received drawings (component 161) are its `drawing` and `code_block`
+modules.
 
 Text files (component 124) are `text_file`'s.
 
@@ -305,6 +307,7 @@ From
   forwarding (component 93).
 - **`MI-`** is the prefix of the message index (component 157).
 - **`DC-`** is the prefix of the decoding process (component 153).
+- **`DS-`** is the prefix of received drawings (component 161).
 - **`TF-`** is the prefix of text files (component 124).
 - **`SU-`** is the prefix of how a sum is spelled (component 164).
 - **`DL-`** is the prefix of deleting many messages (component 176).
@@ -1951,6 +1954,10 @@ DC-5, DC-12 and DC-13, which of its answers are believed.
 
 Component 173 (fonts a theme brings) is on it too: FT-2, that no such
 file is cleaned, drawn in or handed to the system without a yes.
+
+Component 161 (received drawings) is on it too: DS-1 to DS-3, what may
+be asked of such a process for an SVG picture, which answer is believed,
+and for how long it is let work, and DS-6, which file is drawn.
 
 ### Checking a spec by mutating it
 

@@ -2004,6 +2004,9 @@ pub(super) mod rich;
 /// The previews of images in messages (`view_tests/previews.rs`, D190).
 mod previews;
 
+/// Drawings in messages (`view_tests/drawings.rs`, D932, D933).
+mod drawings;
+
 /// Saving a message's file, and the media viewer (D300, D301).
 mod media;
 /// Text files on their cards and in the media viewer (D570, D571).

@@ -892,7 +892,11 @@ impl Workspace {
         let away = matches!(answer, Some(FileAnswer::NotHere { waits: false }));
         let (panel, key) = (Some(p), Some(row.key.0));
         let open = (away && file == FileKind::Image).then(|| {
-            let open = super::media::actions::Open { panel, row: key };
+            let open = super::media::actions::Open {
+                panel,
+                row: key,
+                drawing: None,
+            };
             let act: Vec<Box<dyn Action>> = vec![Box::new(open)];
             self.facts_button(p, row.key, "metadata.open", "Open picture", act)
         });

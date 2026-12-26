@@ -15,10 +15,16 @@
 //!
 //! A preview is shrunk to the device pixels it covers off the main thread
 //! (`picture::pictured_later`; D143).
+//!
+//! A code block that is drawn (D932, `drawings.rs`) is kept here too, under a
+//! key that its text gives it, and asked for with `Command::DrawCode`. Every
+//! ask takes the theme's colours along, and a drawing that uses them is asked
+//! for again once they are others, while the old one stands (D933).
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::{Arc, Weak};
 
 use gpui::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _,
@@ -27,7 +33,12 @@ use gpui::{
 };
 use image::RgbaImage;
 use kyubi_core::account_state::AccountState;
+use kyubi_core::decoding::code_block::{
+    BlockFacts, BlockState, asks_by_itself, asks_for_colours, drawing_place,
+};
+use kyubi_decoder::Palette;
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::drawings::{CodeText, CodeWant, DrawnAs};
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewWant};
 use kyubi_matrix::account::rows::{RoomKey, RowImage, RowKey, TimelineRow};
 use tokio::sync::mpsc;
@@ -116,8 +127,62 @@ impl Shown {
 /// An answer, and the frame that last drew it.
 struct Entry {
     shown: Shown,
+    /// How it is shown, where it is a drawing.
+    drawn_as: Option<DrawnAs>,
+    /// Whether it is a code block that no drawing can be made of, whoever asks
+    /// and whenever.
+    refused: bool,
     bytes: usize,
     drawn: Cell<u64>,
+}
+
+impl Entry {
+    /// How far a drawing is that stands here (DS-9).
+    const fn state(&self) -> BlockState {
+        match self.shown {
+            Shown::Loading => BlockState::Asked,
+            Shown::Picture(_) => BlockState::Ready,
+            Shown::Held => BlockState::Held,
+            Shown::TooLarge | Shown::Failed => BlockState::Failed,
+        }
+    }
+}
+
+/// What was asked for at a place, last.
+struct Asked {
+    /// The theme's colours it was asked in; none where they may have been lost
+    /// with an ask that nobody answered.
+    colours: Option<Palette>,
+    /// Whether the answer is still to come. The account takes no second ask
+    /// until then.
+    waits: bool,
+    /// The message of a drawing that another account's key opened: the drawing
+    /// goes when the message does, as its text does (D46).
+    pooled: Option<Weak<str>>,
+}
+
+/// Whose wish an ask is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Wish {
+    /// A row is drawn.
+    Nobodys,
+    /// What is shown already is wanted in the theme's new colours.
+    NewColours,
+    /// The reader pressed.
+    Readers,
+}
+
+/// What the task that carries the asks to the actors is given.
+enum Ask {
+    Preview(PreviewWant),
+    Code(CodeWant),
+}
+
+/// One account's asks in one theme's colours.
+#[derive(Default)]
+struct Batch {
+    previews: Vec<PreviewWant>,
+    codes: Vec<CodeWant>,
 }
 
 /// The window's image previews.
@@ -125,36 +190,59 @@ pub(super) struct PreviewsUi {
     answers: HashMap<Place, Entry>,
     /// What was asked for and is not asked for again. Drawing only reads
     /// the workspace, so it is behind a cell.
-    asked: RefCell<HashSet<Place>>,
+    asked: RefCell<HashMap<Place, Asked>>,
     /// What each room of a connected account waits for, and whether one of
     /// those that came meanwhile could not be loaded.
     on_way: HashMap<(usize, RoomKey), (HashSet<PreviewKey>, bool)>,
-    wants: mpsc::UnboundedSender<(usize, PreviewWant)>,
+    /// The theme's colours now.
+    palette: Palette,
+    wants: mpsc::UnboundedSender<(usize, Palette, Ask)>,
 }
 
 impl PreviewsUi {
     /// No previews yet, with the task that carries the asks to the actors.
     pub(super) fn new(cx: &mut Context<'_, Workspace>) -> Self {
-        let (wants, mut asked) = mpsc::unbounded_channel::<(usize, PreviewWant)>();
+        let (wants, mut asked) = mpsc::unbounded_channel::<(usize, Palette, Ask)>();
         cx.spawn(async move |this, cx| {
             while let Some(first) = asked.recv().await {
-                let mut by_account: HashMap<usize, Vec<PreviewWant>> = HashMap::new();
+                let mut batches: HashMap<(usize, Palette), Batch> = HashMap::new();
                 let mut next = Some(first);
-                while let Some((account, want)) = next {
-                    by_account.entry(account).or_default().push(want);
+                while let Some((account, palette, ask)) = next {
+                    let batch = batches.entry((account, palette)).or_default();
+                    match ask {
+                        Ask::Preview(want) => batch.previews.push(want),
+                        Ask::Code(want) => batch.codes.push(want),
+                    }
                     next = asked.try_recv().ok();
                 }
                 let told = this.update(cx, |this, cx| {
-                    for (account, wants) in by_account {
-                        if let Some(model) = this.accounts.get(account).filter(|m| !m.removed) {
-                            let places: Vec<(RoomKey, PreviewKey)> =
-                                wants.iter().map(|want| (want.room, want.preview)).collect();
-                            // A stopped account's images stay "loading"
-                            // until it syncs again.
-                            let sent = model.handle.command(Command::LoadPreviews { wants });
-                            if sent.is_ok() && model.state == AccountState::Syncing {
-                                this.previews_on_way(account, places, cx);
-                            }
+                    for ((account, palette), batch) in batches {
+                        let Some(model) = this.accounts.get(account).filter(|m| !m.removed) else {
+                            continue;
+                        };
+                        let Batch { previews, codes } = batch;
+                        if !codes.is_empty() {
+                            let wants = codes;
+                            let draw = Command::DrawCode { wants, palette };
+                            let _stopped = model.handle.command(draw);
+                        }
+                        if previews.is_empty() {
+                            continue;
+                        }
+                        // One that is only drawn again in new colours is here
+                        // already.
+                        let places: Vec<(RoomKey, PreviewKey)> = previews
+                            .iter()
+                            .filter(|want| !want.shown)
+                            .map(|want| (want.room, want.preview))
+                            .collect();
+                        // A stopped account's images stay "loading" until it
+                        // syncs again.
+                        let wants = previews;
+                        let load = Command::LoadPreviews { wants, palette };
+                        let sent = model.handle.command(load);
+                        if sent.is_ok() && model.state == AccountState::Syncing {
+                            this.previews_on_way(account, places, cx);
                         }
                     }
                 });
@@ -168,8 +256,20 @@ impl PreviewsUi {
             answers: HashMap::new(),
             asked: RefCell::default(),
             on_way: HashMap::new(),
+            palette: Palette::PAPER,
             wants,
         }
+    }
+
+    /// Takes the theme's colours. What is drawn in others is asked for again
+    /// as it is next drawn.
+    pub(super) const fn colour(&mut self, palette: Palette) {
+        self.palette = palette;
+    }
+
+    /// The theme's colours, for a drawing.
+    pub(super) const fn palette(&self) -> Palette {
+        self.palette
     }
 
     /// What a row shows for the preview at `place`, having asked for it if
@@ -177,12 +277,99 @@ impl PreviewsUi {
     pub(super) fn draw(&self, place: Place, frame: u64) -> Shown {
         if let Some(entry) = self.answers.get(&place) {
             entry.drawn.set(frame);
+            let facts = BlockFacts {
+                masked: false,
+                state: entry.state(),
+                code_asked: false,
+            };
+            if entry.drawn_as.is_some() && asks_for_colours(facts, self.asked_in_these(place)) {
+                self.ask(place, None, Wish::NewColours);
+            }
             return entry.shown.clone();
         }
-        if self.asked.borrow_mut().insert(place) {
-            self.ask(place, false);
+        if !self.asked.borrow().contains_key(&place) {
+            self.ask(place, None, Wish::Nobodys);
         }
         Shown::Loading
+    }
+
+    /// Whether nothing is gained by asking for the drawing at `place` in the
+    /// theme's colours as they are now: it uses none, it was asked for in
+    /// these, or an answer is still to come, after which this is looked at
+    /// again.
+    fn asked_in_these(&self, place: Place) -> bool {
+        let follows = self
+            .drawn_as(place)
+            .is_some_and(|drawn| drawn.follows_theme);
+        let asked = self.asked.borrow();
+        let asked = asked.get(&place);
+        !follows || asked.is_some_and(|a| a.waits || a.colours == Some(self.palette))
+    }
+
+    /// How the drawing at `place` is shown; none where there is none.
+    pub(super) fn drawn_as(&self, place: Place) -> Option<DrawnAs> {
+        self.answers.get(&place)?.drawn_as
+    }
+
+    /// How far the drawing of the code block at `place` is (DS-9).
+    pub(super) fn code_state(&self, place: Place) -> BlockState {
+        match self.answers.get(&place) {
+            Some(entry) => entry.state(),
+            None if self.asked.borrow().contains_key(&place) => BlockState::Asked,
+            None => BlockState::Unasked,
+        }
+    }
+
+    /// A frame shows the code block at `place`, whose text is `text`, as
+    /// `facts` say. It is asked for where the core says so, and `facts` are
+    /// what they are from then on. `pooled` is its message, where another
+    /// account's key opened that.
+    pub(super) fn draw_code(
+        &self,
+        place: Place,
+        text: &Arc<str>,
+        mut facts: BlockFacts,
+        pooled: Option<Weak<str>>,
+        frame: u64,
+    ) -> BlockFacts {
+        if let Some(entry) = self.answers.get(&place) {
+            entry.drawn.set(frame);
+        }
+        let code = || Some((text, pooled.clone()));
+        if asks_by_itself(facts) {
+            self.ask(place, code(), Wish::Nobodys);
+            facts.state = BlockState::Asked;
+        } else if asks_for_colours(facts, self.asked_in_these(place)) {
+            self.ask(place, code(), Wish::NewColours);
+        }
+        if let Some(asked) = self.asked.borrow_mut().get_mut(&place) {
+            asked.pooled = pooled;
+        }
+        facts
+    }
+
+    /// Asks for the drawing of the code block at `place` as the reader's own
+    /// wish, for which no setting has it wait. `pooled` is as in
+    /// [`Self::draw_code`]: the row need not be drawn again.
+    pub(super) fn press_code(&mut self, place: Place, text: &Arc<str>, pooled: Option<Weak<str>>) {
+        self.answers.remove(&place);
+        self.ask(place, Some((text, pooled)), Wish::Readers);
+    }
+
+    /// Drops the drawings of messages that another account's key opened and
+    /// that are gone (D46). Run once a frame, after `rich_rows::forget_gone`.
+    pub(super) fn forget_gone(&mut self) {
+        let answers = &mut self.answers;
+        self.asked.borrow_mut().retain(|place, asked| {
+            let gone = asked
+                .pooled
+                .as_ref()
+                .is_some_and(|message| message.strong_count() == 0);
+            if gone {
+                answers.remove(place);
+            }
+            !gone
+        });
     }
 
     /// What a row shows for the preview at `place`, asking for nothing.
@@ -192,14 +379,36 @@ impl PreviewsUi {
             .map_or(Shown::Loading.name(), |entry| entry.shown.name())
     }
 
-    fn ask(&self, (account, room, preview): Place, clicked: bool) {
+    /// Asks for the preview at `place`, or for the drawing of the code block
+    /// there: its text, and its message where another account's key opened
+    /// that.
+    fn ask(&self, place: Place, code: Option<(&Arc<str>, Option<Weak<str>>)>, wish: Wish) {
+        let (account, room, preview) = place;
         let want = PreviewWant {
             preview,
             room,
-            clicked,
+            clicked: wish == Wish::Readers,
+            shown: wish == Wish::NewColours,
         };
+        let (ask, pooled) = match code {
+            Some((text, pooled)) => {
+                let code = CodeWant {
+                    want,
+                    text: CodeText(Arc::clone(text)),
+                    pooled: pooled.clone(),
+                };
+                (Ask::Code(code), pooled)
+            }
+            None => (Ask::Preview(want), None),
+        };
+        let asked = Asked {
+            colours: Some(self.palette),
+            waits: true,
+            pooled,
+        };
+        self.asked.borrow_mut().insert(place, asked);
         // The task ends only with the workspace.
-        let _closed = self.wants.send((account, want));
+        let _closed = self.wants.send((account, self.palette, ask));
     }
 
     /// Whether [`Self::insist`] would ask for the preview at `place`.
@@ -214,8 +423,7 @@ impl PreviewsUi {
         let waits = self.waits(place);
         if waits {
             self.answers.remove(&place);
-            self.asked.borrow_mut().insert(place);
-            self.ask(place, true);
+            self.ask(place, None, Wish::Readers);
         }
         waits
     }
@@ -224,8 +432,25 @@ impl PreviewsUi {
     /// ago while there are too many: never one the last frame drew, which
     /// the next would ask for again.
     pub(super) fn answered(&mut self, place: Place, answer: PreviewAnswer, frame: u64) {
+        let drawn_as = match &answer {
+            PreviewAnswer::Drawn(_, drawn) => Some(*drawn),
+            _ => None,
+        };
+        if let Some(asked) = self.asked.borrow_mut().get_mut(&place) {
+            asked.waits = false;
+            // The account answers the first of two asks alone, so these need
+            // not be the colours of the last.
+            if let Some(drawn) = drawn_as {
+                asked.colours = Some(drawn.palette);
+            }
+        } else if place.2.is_code() {
+            // Its message is gone, and with it what would drop this (D46). A
+            // block that is still there is asked for again as it is drawn.
+            return;
+        }
+        let refused = place.2.is_code() && matches!(answer, PreviewAnswer::Refused);
         let (shown, bytes) = match answer {
-            PreviewAnswer::Loaded(pixels) => {
+            PreviewAnswer::Loaded(pixels) | PreviewAnswer::Drawn(pixels, _) => {
                 let bytes = pixels.rgba.len();
                 RgbaImage::from_raw(pixels.width, pixels.height, pixels.rgba)
                     .map_or((Shown::Failed, 0), |image| {
@@ -236,14 +461,23 @@ impl PreviewsUi {
             PreviewAnswer::TooLarge => (Shown::TooLarge, 0),
             PreviewAnswer::Failed | PreviewAnswer::Refused => (Shown::Failed, 0),
         };
-        // An answer that nobody asked for by now, or a slower one that
-        // would take an image away, changes nothing.
-        let known = self.answers.get(&place).map(|entry| &entry.shown);
-        if matches!(known, Some(Shown::Picture(_))) && !matches!(shown, Shown::Picture(_)) {
+        // A slower answer that would take an image away changes nothing, but
+        // for a drawing in the colours of another theme: those may not be
+        // readable on the ground of this one (section 161).
+        let known = self.answers.get(&place);
+        let good = known.is_some_and(|entry| {
+            matches!(entry.shown, Shown::Picture(_))
+                && entry
+                    .drawn_as
+                    .is_none_or(|drawn| !drawn.follows_theme || drawn.palette == self.palette)
+        });
+        if good && !matches!(shown, Shown::Picture(_)) {
             return;
         }
         let entry = Entry {
             shown,
+            drawn_as,
+            refused,
             bytes,
             drawn: Cell::new(frame),
         };
@@ -270,15 +504,25 @@ impl PreviewsUi {
     /// changed, and either may be why it did not. One account's state never
     /// makes another ask (D11).
     pub(super) fn ask_again(&mut self, of: Option<usize>) {
-        let stays = |(account, ..): &Place, shown: Option<&Shown>| {
+        let stays = |(account, ..): &Place, entry: Option<&Entry>| {
             of.is_some_and(|of| of != *account)
-                || matches!(shown, Some(Shown::Picture(_) | Shown::TooLarge))
+                || entry.is_some_and(|entry| {
+                    // Of a code block that was refused nothing else can come:
+                    // no server and no setting has a part in it.
+                    entry.refused || matches!(entry.shown, Shown::Picture(_) | Shown::TooLarge)
+                })
         };
-        self.asked
-            .borrow_mut()
-            .retain(|place| stays(place, self.answers.get(place).map(|entry| &entry.shown)));
+        self.asked.borrow_mut().retain(|place, asked| {
+            let stays = stays(place, self.answers.get(place));
+            if stays && asked.waits && of.is_none_or(|of| of == place.0) {
+                // The answer may never come.
+                asked.waits = false;
+                asked.colours = None;
+            }
+            stays
+        });
         self.answers
-            .retain(|place, entry| stays(place, Some(&entry.shown)));
+            .retain(|place, entry| stays(place, Some(entry)));
     }
 
     /// Waits for nothing more of account `account`.
@@ -289,7 +533,7 @@ impl PreviewsUi {
     /// Drops a removed account's previews and what was asked for it.
     pub(super) fn forget_account(&mut self, account: usize) {
         self.answers.retain(|(of, ..), _| *of != account);
-        self.asked.borrow_mut().retain(|(of, ..)| *of != account);
+        self.asked.borrow_mut().retain(|(of, ..), _| *of != account);
         self.let_go(account);
     }
 }
@@ -377,8 +621,8 @@ impl Workspace {
         if self.accounts.get(account).is_none_or(|m| m.removed) {
             return;
         }
-        let missed = matches!(answer, PreviewAnswer::Failed);
-        let loaded = matches!(answer, PreviewAnswer::Loaded(_));
+        let missed = matches!(answer, PreviewAnswer::Failed | PreviewAnswer::Refused);
+        let loaded = matches!(answer, PreviewAnswer::Loaded(_) | PreviewAnswer::Drawn(..));
         self.previews
             .answered((account, room, preview), answer, self.frames);
         if let Some((left, any_missed)) = self.previews.on_way.get_mut(&(account, room))
@@ -397,6 +641,7 @@ impl Workspace {
         self.remeasure_rows(account, room, &|row| {
             image_of(row).is_some_and(|image| image.preview == preview)
                 || emoji_of(row).any(|emoji| emoji == preview)
+                || (preview.is_code() && self.draws(row, preview))
         });
         self.data_revision += 1;
     }
@@ -436,17 +681,28 @@ impl Workspace {
         let Some(image) = image_of(row) else {
             return text;
         };
-        let shown = self
-            .previews
-            .draw((account, room, image.preview), self.frames);
+        let place = (account, room, image.preview);
+        let shown = self.previews.draw(place, self.frames);
         let texted = shows_text(image.captioned, &shown);
+        let drawn = self.previews.drawn_as(place);
+        let misses = drawn.is_some_and(|drawn| drawn.missing_text);
         div()
             .flex()
             .flex_col()
             .items_start()
             .gap(scaled(4.))
             .min_w_0()
-            .child(self.render_preview(p, row.key, image, shown, asks))
+            .child(
+                // Across which it is stretched.
+                div().w_full().flex().flex_col().child(self.render_preview(
+                    p,
+                    row.key,
+                    image,
+                    (shown, drawn),
+                    asks,
+                )),
+            )
+            .when(misses, |d| d.child(self.drawing_misses_text()))
             .when(texted, |d| d.child(div().w_full().min_w_0().child(text)))
             .into_any_element()
     }
@@ -457,7 +713,7 @@ impl Workspace {
         p: u64,
         key: RowKey,
         image: RowImage,
-        shown: Shown,
+        (shown, drawn): (Shown, Option<DrawnAs>),
         asks: bool,
     ) -> AnyElement {
         let t = &self.tokens;
@@ -468,13 +724,29 @@ impl Workspace {
             _ => None,
         };
         let most = if image.sticker { STICKER_MOST } else { MOST };
-        let (width, height) = preview_size(image.size, actual, most);
+        // A drawing has a rule of its own (D932), which goes by what the event
+        // declares until it is there.
+        let declared = image.size.filter(|_| image.drawing);
+        let place = match drawn {
+            Some(drawn) => drawn.place,
+            None => declared.map(|size| drawing_place(size, size.0.max(size.1))),
+        };
+        let (width, height) = match place {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "at most 600 logical pixels (DS-13)"
+            )]
+            Some(place) => (place.width as f32, place.height as f32),
+            None => preview_size(image.size, actual, most),
+        };
         let frame = |width: f32, height: f32| -> Stateful<Div> {
             div()
                 .id(SharedString::from(format!("preview-{p}-{}", key.0)))
                 .debug_selector(|| format!("preview-{p}-{}", key.0))
-                .w(scaled(width))
-                .max_w_full()
+                // As wide as the message, up to its own width, and as high as
+                // that makes it. A width of its own would keep its height
+                // where a narrower message shrinks it (B961).
+                .max_w(scaled(width))
                 .aspect_ratio(width / height)
                 .flex_none()
         };
@@ -483,16 +755,23 @@ impl Workspace {
             let open = super::media::actions::Open {
                 panel: Some(p),
                 row: Some(key.0),
+                drawing: None,
             };
+            let white = drawn.is_some_and(|drawn| self.drawing_on_white(drawn));
+            let cut = drawn.is_some_and(|drawn| drawn.cut);
             return frame(width, height)
                 .role(Role::Image)
                 .aria_label(words)
+                .relative()
+                .rounded(RADIUS_CONTROL)
+                .when(white, |d| d.bg(gpui::white()))
                 .cursor_pointer()
                 .pressable(id, move |_, window: &mut Window, cx: &mut App| {
                     cx.stop_propagation();
                     window.dispatch_action(Box::new(open.clone()), cx);
                 })
                 .child(pictured_later(picture, Cut::Rounded(RADIUS_CONTROL)).size_full())
+                .when(cut, |d| d.child(self.drawing_goes_on()))
                 .into_any_element();
         }
         let loading = matches!(shown, Shown::Loading);

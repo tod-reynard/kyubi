@@ -3363,7 +3363,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `+` | open the [emoji picker](#the-emoji-picker) for a reaction (`timeline::PickReaction`) | yes |
 | `1` … `9`, not with Vim keys, where digits are a count | toggle the nth existing reaction | yes |
 | `y` / `shift-y` | copy the plain text, or the part of it that is selected (`timeline::CopyText`, D207) / copy a permalink | yes |
-| `o`; `enter` in the `standard` preset | open what the message holds (`media::Open`, D301): an image or a text file in the [media viewer](#media-viewer), another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
+| `o`; `enter` in the `standard` preset | open what the message holds (`media::Open`, D301): an image, a [drawing](#drawings) or a text file in the [media viewer](#media-viewer), another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
 | `s`, `secondary-s` | save the message's file, or give up fetching it (`media::Save`, D300; [Files in messages](#files-in-messages)); the `standard` preset has `secondary-s` alone. In a thread panel and an event panel too, as `o` is | yes |
 | `shift-v`; `v` too with Vim keys | open the event's text read-only, to select a part of it by key (`timeline::SelectText`, D207): there `y` or `enter` copies the part, or all of it, and closes it, and `escape` closes it. With Vim keys it opens in Normal mode, with every motion, object and yank (D563) | yes |
 | `ctrl-c` (`cmd-c`) | copy the text selected in the window, from anywhere, or the selected message where none is (`input::Copy`; in a field, the field's own selection first) | no |
@@ -3376,6 +3376,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g k` | show what each link of the event names, or close that: a card like that of who reacted, in its place (`timeline::ShowLinks`, D713; [What a link names](#what-a-link-names)) | yes |
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
 | `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
+| `g z` | show the code of the message's drawings, or the drawings again; also draws one that waits for a click or failed (`timeline::ToggleDrawing`, D932; [Drawings](#drawings); also a click on the words under it) | yes |
 | `g l` | load the message the selected reply answers, after that failed (`timeline::LoadReplied`, D691; also *Try again* on the quote) | yes |
 | `g i` | load the message's image where it waits for a click or did not load (`timeline::ShowImage`, D190; also a click on the tile in its place) | yes |
 | `g o` | go to the message this one answers (`timeline::GoToReplied`, D521; also a click on the quote over it); one that is not loaded opens in an event panel (D68) | yes |
@@ -3694,7 +3695,7 @@ hosted by `kyubi-ui`.
 | `y` | copy the selected message's text (`timeline::CopyText`) | yes |
 | `.` | the menu of the selected message | yes |
 | `+`; `1` … `9`; `g +` | pick a reaction to the selected message, toggle its nth reaction, show who reacted, as in a [timeline](#timelineevent); the `kyubi` preset's quick reactions `l`, `h` and `d` too (built 2026-12-23, D614). `r` writes in the thread here | yes |
-| `o`, `g h`, `g d` | on the selected message, as in a timeline panel: open what it holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details` (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click). The link's question waits in this panel and is answered with the timeline's keys | yes |
+| `o`, `g h`, `g d`, `g z` | on the selected message, as in a timeline panel: open what it holds, an image, a drawing, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details`, show the code of its [drawings](#drawings) (`timeline::ToggleDrawing`, D932) (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click). The link's question waits in this panel and is answered with the timeline's keys | yes |
 
 *Built (2026-12-03):* the thread panel (view `thread`, key context
 `ThreadPanel`) and the thread list (view `thread_list`, key context
@@ -4322,7 +4323,7 @@ as a timeline panel's does (D25), in context `EventPanel && !Input`:
 | `ctrl-d` / `ctrl-u`, `pagedown` / `pageup` | half a page down / up, a page down / up (`event::HalfPageDown`, `HalfPageUp`, `PageDown`, `PageUp`; built 2026-12-22) | yes |
 | `g g`, `home` | select the oldest loaded row (`event::SelectOldestRow`) | yes |
 | `shift-g`, `end` | select the newest loaded row (`event::SelectNewestRow`) | yes |
-| `o`, `g h`, `g d` | open what the selected message holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details`, as in a timeline panel (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click) | yes |
+| `o`, `g h`, `g d`, `g z` | open what the selected message holds, an image, a drawing, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details`, show the code of its [drawings](#drawings) (`timeline::ToggleDrawing`, D932), as in a timeline panel (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click) | yes |
 | `g f` | forward the selected message, as in a [timeline](#timelineevent) (D252) | yes |
 | `g l` | load the message the selected reply answers, after that failed, as in a [timeline](#timelineevent) (D691) | yes |
 
@@ -5556,7 +5557,9 @@ the [media viewer](#media-viewer), which fetches the image itself.
   or fewer is fetched in place of a thumbnail that has more. The core's
   `media_loads` then says whether that file may load, as for an avatar.
   The account's own image that is still being sent is read from the
-  store the SDK put it in.
+  store the SDK put it in. An image whose event declares an SVG is
+  always fetched itself, up to 1 MiB, and one over that is not, clicked
+  or not ([D931](architecture.md#decision-records)).
 - **Where it comes from.** As [avatars](#avatars) do: drawing the row
   asks the actor of the panel's account once, naming the image by an
   interned key and the room it is shown in; a request nobody clicked for
@@ -5565,18 +5568,20 @@ the [media viewer](#media-viewer), which fetches the image itself.
   two accounts show one room, both fetch its images; that only the
   focused panel's account does so by itself is decided and not built
   ([Q481](open-questions.md#for-the-user)). The actor decodes the image
-  (jpeg, png, gif or webp, the first frame alone) on a blocking thread,
-  shrinks it to at most 640 pixels a side and hands the window its
+  (jpeg, png, gif or webp, the first frame alone, or an SVG, which is
+  drawn as [Drawings](#drawings) says) in the decoding process, shrinks
+  a picture to at most 640 pixels a side and hands the window its
   pixels. No bytes from a server or a sender reach GPUI. A file is kept
   in the account's media cache once it proved to be an image, a
   decrypted one under a hash of its keys, so no other message is drawn
   from it.
 - **Its size.** It is drawn at the size the event declares, shrunk to
   fit 320 by 320 design pixels and the panel's width, and never
-  enlarged. A row whose event declares no size is measured again when
-  the image comes. It is resized to the device pixels it covers off the
-  main thread ([D143](architecture.md#decision-records)); while a new
-  size is made, the one made last is drawn.
+  enlarged; an SVG gets the place of a [drawing](#drawings). A row whose
+  event declares no size is measured again when the image comes. It is
+  resized to the device pixels it covers off the main thread
+  ([D143](architecture.md#decision-records)); while a new size is made,
+  the one made last is drawn.
 - **While it is not shown** a tile stands in its place and says why:
   "Loading image", "Show image" with its declared size where it waits
   for the user, "Image could not be loaded. Try again", or "Image too
@@ -5601,6 +5606,49 @@ Not drawn as previews: videos, images inside a formatted body that are
 no custom emoji, and the images of messages that only the key pool could
 decrypt. A spoiler mark on an image is not read
 ([Q350](open-questions.md#for-the-user)).
+
+### Drawings
+
+*Built (2026-12-26, [D932 and D933](architecture.md#decision-records);
+`kyubi-ui` `workspace/drawings.rs`).* A code block tagged `svg` in a
+formatted message is shown as the drawing it is, in a timeline, a thread
+panel and an event panel. What a bot has to send is in
+[for-bot-authors.md](for-bot-authors.md).
+
+- **What stands there** is the core's answer
+  ([verification.md §161](verification.md#161-received-drawings)): a
+  quiet tile with "Drawing", then the drawing with *Show code* under it.
+  Where the room's media waits for a click the code stands with
+  *Show drawing*, and where nothing could be drawn with "Could not be
+  drawn. Try again". A ninth block and one that is no SVG are ordinary
+  code.
+- **Its code** is a click on *Show code* or `g z`
+  (`timeline::ToggleDrawing`) away, for all drawings of the selected
+  message; the palette and `kyubi-ctl do` can name one. Each panel keeps
+  which it shows as code.
+- **Its size.** At most 600 by 400 design pixels, never wider than the
+  message and never larger than the file says it is. One more than half
+  as tall again as would fit shows its upper part at two thirds of its
+  size, over the words "Goes on. Open to see it all".
+- **In the viewer.** A click, or `o` for the message's first, opens it
+  in the [media viewer](#media-viewer), which steps through a message's
+  drawings as through images. There is no file to save.
+- **The theme.** Colours the file takes from the reader's theme follow
+  it, and a change of theme draws it again, with the old one standing
+  until then. Any other drawing stands on white in a dark theme.
+- **Missing text** is said beside it, "Some text may be missing", where
+  the file has HTML in it.
+- **The SVG of an image message** has the same place, ground, edge and
+  words, and no code to show.
+- **As text** a drawing is the word "Drawing": in a notification, the
+  navigator, the inbox, a list of pins, a reply's quote and a masked
+  message. Copying gives the code.
+- **Without pixels.** The drawing is a `Button` with the accessibility
+  ID `kyubi.panel.<view>.<p>.row.<k>.drawing.<n>`, and the words under
+  it are one with `.code` after that. The snapshot's row says for each
+  in `rich.drawings` whether it is `loading`, `shown`, `code`, `held`,
+  `failed` or `masked` (automation protocol 83). None holds a word of
+  the file.
 
 ### Custom emoji and stickers
 
@@ -5833,6 +5881,9 @@ closes the viewer.
   pixels; saving it gives the file as it was sent. An animation shows
   its first frame.
 - **What it fetches** is the image it shows and never its neighbours.
+- **A drawing** ([Drawings](#drawings)) is stepped to like an image. It
+  is all of the drawing, on white where it has to be, and follows a
+  change of theme. A code block has no file, so *Save* is not there.
 - **Answering it** ([D303](architecture.md#decision-records)). Under the
   image stand *Reply*, the message's reactions, the
   [quick ones](#quick-reactions) it does not have, and *React* for the

@@ -59,9 +59,11 @@ use gpui::{
 };
 use kyubi_core::app_link::{self, AppLink};
 use kyubi_core::copied::copied_pieces;
+use kyubi_core::decoding::code_block::draws_block;
 use kyubi_core::egress::{LinkAction, LinkShows, link_action_for, link_shows};
 use kyubi_core::ids::{MatrixUri, UriKind};
 use kyubi_core::layout::OpenKind;
+use kyubi_core::layout::PanelId;
 use kyubi_core::message_text::{looked_through, only_emoji};
 use kyubi_core::renderer::FallbackRow;
 use kyubi_core::rich_text::{HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
@@ -72,15 +74,18 @@ use kyubi_matrix::account::knocking::Place;
 use kyubi_matrix::account::links::{
     LinkCame, LinkCommand, LinkError, LinkTarget, LinkedEvent, link_reply,
 };
+use kyubi_matrix::account::previews::PreviewKey;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
-    RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, may_hold_spoiler, quote_name,
+    RoomKey, RowContent, RowKey, SPOILER_TEXT, SentAs, TimelineRow, body_as_line, may_hold_spoiler,
+    quote_name,
 };
 use kyubi_matrix::markdown::emoji_text;
 use kyubi_matrix::typed_links::typed_links;
 use tokio::sync::oneshot;
 
 use super::custom_emoji::{ReactionKey, over_text};
+use super::drawings::{CodeDrawing, Drawn, Where};
 use super::emoji_large::{self, Large};
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
@@ -261,6 +266,8 @@ struct Block {
     cell: Option<TableCell>,
     /// Whether it begins with the marker of a list's item.
     item: bool,
+    /// What a code block is drawn as, where it is (D932).
+    drawing: Option<CodeDrawing>,
 }
 
 /// A cell of a table: a block inside one has the cell's place.
@@ -355,6 +362,7 @@ impl Block {
             actor: None,
             cell: None,
             item: false,
+            drawing: None,
         }
     }
 
@@ -385,6 +393,7 @@ impl Block {
             actor: Some(ACTION_MARK.len()..by.saturating_sub(1)),
             cell: self.cell,
             item: self.item,
+            drawing: self.drawing.clone(),
         }
     }
 
@@ -505,6 +514,7 @@ impl Block {
         out.fold.clone_from(&self.fold);
         out.cell = self.cell;
         out.item = self.item;
+        out.drawing.clone_from(&self.drawing);
         for piece in copied_pieces(0, self.text.len(), &self.spoilers) {
             let start = out.text.len();
             if piece.masked {
@@ -752,6 +762,12 @@ impl Prepared {
     fn has_spoilers(&self) -> bool {
         self.blocks.iter().any(|b| !b.spoilers.is_empty())
     }
+
+    /// The blocks that are drawn (D932), in document order.
+    fn drawings(&self) -> impl Iterator<Item = (&CodeDrawing, &Block)> {
+        let blocks = self.blocks.iter();
+        blocks.filter_map(|block| Some((block.drawing.as_ref()?, block)))
+    }
 }
 
 /// What a message that may hold a spoiler shows, as its text and in its
@@ -773,14 +789,37 @@ const SPOILER_LABEL: &str = "\u{a0}Spoiler\u{a0}";
 /// What stands for a masked spoiler in a row's label and snapshot text.
 const SPOILER_MASK_TEXT: &str = "(spoiler)";
 
+/// What stands for a drawing in a row's label and snapshot text, as the core
+/// writes it for one in a `body` (DS-12).
+const DRAWING_TEXT: &str = "Drawing";
+
 /// A parsed body's text with each spoiler replaced by
 /// [`SPOILER_MASK_TEXT`], block by block.
 fn masked_text(rich: &Prepared) -> String {
+    laid_out(rich, |block, out| {
+        block.push_shown(out, &(0..block.text.len()), false);
+    })
+}
+
+/// [`masked_text`] with [`DRAWING_TEXT`] for a block that is drawn, but for one
+/// in a spoiler.
+fn masked_line(rich: &Prepared) -> String {
+    laid_out(rich, |block, out| {
+        if block.drawing.is_some() && block.spoilers.is_empty() {
+            out.push_str(DRAWING_TEXT);
+        } else {
+            block.push_shown(out, &(0..block.text.len()), false);
+        }
+    })
+}
+
+/// The text of `rich`, block by block, each as `said` puts it.
+fn laid_out(rich: &Prepared, said: impl Fn(&Block, &mut String)) -> String {
     let mut out = String::new();
     let mut before = None;
     for block in rich.blocks.iter().filter(|b| b.kind != BlockKind::Rule) {
         out.push_str(break_before(before.replace(block), block));
-        block.push_shown(&mut out, &(0..block.text.len()), false);
+        said(block, &mut out);
     }
     out
 }
@@ -788,23 +827,20 @@ fn masked_text(rich: &Prepared) -> String {
 /// A parsed body's text with its spoilers in the clear, block by block, as
 /// [`masked_text`] lays it out.
 fn clear_text(rich: &Prepared) -> String {
-    let mut out = String::new();
-    let mut before = None;
-    for block in rich.blocks.iter().filter(|b| b.kind != BlockKind::Rule) {
-        out.push_str(break_before(before.replace(block), block));
-        block.push_said(&mut out, &(0..block.text.len()));
-    }
-    out
+    laid_out(rich, |block, out| {
+        block.push_said(out, &(0..block.text.len()));
+    })
 }
 
 /// A message's `body` for a place that cannot mask a spoiler (a desktop
 /// notification): [`SPOILER_PENDING_TEXT`] when `html`, its formatted
-/// body, may hold a spoiler, and `body` otherwise.
+/// body, may hold a spoiler, and `body` otherwise, with a word for each
+/// drawing in it ([`body_as_line`]).
 pub(super) fn spoiler_free(html: Option<&str>, body: &str) -> String {
     if html.is_some_and(may_hold_spoiler) {
         SPOILER_PENDING_TEXT.to_owned()
     } else {
-        body.to_owned()
+        body_as_line(body)
     }
 }
 
@@ -935,16 +971,26 @@ impl Workspace {
     /// parsed text with each spoiler masked, and before that, or when the
     /// sanitizer kept nothing, [`SPOILER_PENDING_TEXT`]. A media message's
     /// formatted caption is read the same way (D136). Every other message
-    /// shows `body`.
+    /// shows `body`. A drawing in a formatted body is the word for it (D932).
     pub(super) fn shown_body(&self, p: u64, row: &TimelineRow, body: &str) -> String {
-        let revealed = self
-            .timeline_ui
-            .get(&p)
-            .is_some_and(|ui| ui.spoilers.contains(&row.key));
-        if revealed {
-            return body.to_owned();
+        let parsed = |html: &Arc<str>| cached(html, reading(&self.tokens));
+        let slot = row.rich_html().and_then(parsed);
+        // Of a message without formatting, or none that is kept, `body` is all
+        // that is drawn.
+        let all = row.rich_html().is_none() || matches!(slot, Some(Slot::Done(None)));
+        if !self.spoilers_revealed(p, row.key)
+            && row.rich_html().is_some_and(|h| may_hold_spoiler(h))
+        {
+            return match slot {
+                Some(Slot::Done(Some(rich))) => masked_line(&rich),
+                _ => SPOILER_PENDING_TEXT.to_owned(),
+            };
         }
-        self.masked_body(row, body)
+        if all {
+            body.to_owned()
+        } else {
+            body_as_line(body)
+        }
     }
 
     /// Message `row`'s text with its spoilers masked whatever any panel
@@ -1148,6 +1194,11 @@ fn prepare_tokens(
             if done.kind == BlockKind::Code
                 && let Some(language) = &done.language
             {
+                let before = blocks.iter().filter(|b| b.drawing.is_some()).count();
+                let counted = u32::try_from(before).unwrap_or(u32::MAX);
+                if draws_block(language, done.text.as_bytes(), counted) {
+                    done.drawing = Some(CodeDrawing::new(before, &done.text));
+                }
                 done.syntax = syntax::highlight(language, &done.text, until);
             }
             blocks.push(done);
@@ -1889,6 +1940,13 @@ fn prepare_within(
     Some(prepared)
 }
 
+/// Whether the message body `html` may hold a block that is drawn: it has the
+/// tag of one, so that no other message is read for its drawings.
+fn may_be_drawn(html: &str) -> bool {
+    let mut tags = html.as_bytes().windows(4);
+    tags.any(|tag| tag.eq_ignore_ascii_case(b"<pre"))
+}
+
 /// Where a body stands in the cache.
 #[derive(Clone)]
 enum Slot {
@@ -2338,7 +2396,22 @@ impl Workspace {
                 workspace: &workspace,
                 links_in: Some((account, room, link_tips::came(row))),
             };
-            let line = self.draw_block(&rich, block, &spot, cx).ml(left);
+            let line = match &block.drawing {
+                None => self.draw_block(&rich, block, &spot, cx),
+                Some(drawing) => {
+                    let masked = !revealed && !block.spoilers.is_empty();
+                    let at = Where {
+                        view,
+                        p,
+                        key,
+                        place: (account, room),
+                    };
+                    self.render_code_drawing(at, row, (drawing, masked), || {
+                        self.draw_block(&rich, block, &spot, cx).into_any_element()
+                    })
+                }
+            };
+            let line = line.ml(left);
             let line = match block.fold.summary {
                 Some(d) => self.summary_line(line, view, (p, key, d), open(d)),
                 None => line.into_any_element(),
@@ -2866,6 +2939,7 @@ impl Workspace {
                     .collect()
             }),
             shortened: rich.as_ref().is_some_and(|r| r.shortened),
+            drawings: self.drawing_names(p, (account, room), row),
             image: self.preview_state((account, room), row),
             file: self.file_state((account, room), row),
             text: self.text_state((account, room), row),
@@ -2877,6 +2951,75 @@ impl Workspace {
                 .filter(|r| r.has_spoilers())
                 .map(|_| if revealed { "revealed" } else { "masked" }),
         }
+    }
+
+    /// The drawings in the text of `row` of `place` that panel `p` shows
+    /// (D932), each as it has them now, in document order: none in a closed
+    /// `details`. With `now`, a body not parsed yet is parsed on the spot;
+    /// else it has none.
+    pub(super) fn row_drawings(
+        &self,
+        p: u64,
+        place: (usize, RoomKey),
+        row: &TimelineRow,
+        now: bool,
+    ) -> Vec<Drawn> {
+        let theme = reading(&self.tokens);
+        let Some(source) = RichSource::of(row).filter(|source| may_be_drawn(&source.text)) else {
+            return Vec::new();
+        };
+        let rich = match cached(&source.text, theme) {
+            Some(Slot::Done(done)) => done,
+            _ if now => prepared_now(&source, theme),
+            _ => None,
+        };
+        let revealed = self.spoilers_revealed(p, row.key);
+        let at = Where {
+            view: "",
+            p,
+            key: row.key,
+            place,
+        };
+        rich.iter()
+            .flat_map(|rich| rich.drawings())
+            .filter(|(_, block)| {
+                let mut around = block.fold.inside.iter();
+                around.all(|d| self.details_open(p, row.key, *d))
+            })
+            .map(|(drawing, block)| Drawn {
+                facts: self.drawing_facts(at, drawing, !revealed && !block.spoilers.is_empty()),
+                drawing: drawing.clone(),
+            })
+            .collect()
+    }
+
+    /// Has the bodies of `panel`'s messages that may hold a drawing parsed in
+    /// the background, for the media viewer, which steps to messages that no
+    /// frame has drawn.
+    pub(super) fn prepare_drawings(&self, panel: PanelId, cx: &mut Context<'_, Self>) {
+        let theme = reading(&self.tokens);
+        let Some((account, room, rows)) = self.message_rows(panel) else {
+            return;
+        };
+        for row in rows {
+            let source = RichSource::of(row).filter(|source| may_be_drawn(&source.text));
+            if let Some(source) = source
+                && cached(&source.text, theme).is_none()
+            {
+                parse_in_background(source, theme, (account, room, row.key), cx);
+            }
+        }
+    }
+
+    /// Whether a code block of `row` is drawn under `preview`, whatever panel
+    /// shows it.
+    pub(super) fn draws(&self, row: &TimelineRow, preview: PreviewKey) -> bool {
+        let source = RichSource::of(row).filter(|source| may_be_drawn(&source.text));
+        let slot = source.and_then(|source| cached(&source.text, reading(&self.tokens)));
+        let Some(Slot::Done(Some(rich))) = slot else {
+            return false;
+        };
+        rich.drawings().any(|(drawing, _)| drawing.key == preview)
     }
 
     /// A body parsed in the background is in the cache, and its rich text
