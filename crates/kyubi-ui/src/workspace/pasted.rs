@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What a paste into a composer and a file dropped on a timeline attach
+//! What a paste into a composer and a file dropped on a panel of messages attach
 //! ([ui-and-keyboard.md, Composer](../../../../docs/ui-and-keyboard.md#composer)).
 //!
 //! A copied file or picture opens the review dialog (`attachment_review.rs`)
@@ -22,10 +22,10 @@ use image::codecs::png::PngEncoder;
 use image::{DynamicImage, ImageDecoder as _, Limits};
 use kyubi_core::layout::PanelId;
 
+use super::Workspace;
 use super::saved_layouts::PanelAt;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::{PanelKind, Workspace};
 
 /// The largest side of a pasted bitmap, and the most memory its pixels may
 /// take: what `kyubi-media` decodes at most.
@@ -93,16 +93,16 @@ fn bitmap_as_png(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 impl Workspace {
-    /// A paste into timeline panel `panel`'s composer. Answers whether it
-    /// attached something, or refused to: otherwise the paste is the
-    /// composer's.
+    /// A paste into the composer of `panel`, a timeline or a thread. Answers
+    /// whether it attached something, or refused to: otherwise the paste is
+    /// the composer's.
     pub(super) fn paste_attachment(
         &mut self,
         panel: PanelId,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        if !matches!(self.panel_kind(panel), PanelKind::Timeline(..)) {
+        if self.messages_at(panel).is_none() {
             return false;
         }
         let Some(item) = cx.read_from_clipboard() else {
@@ -152,7 +152,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Opens the review dialog of timeline panel `panel` with the first of
+    /// Opens the review dialog of `panel` with the first of
     /// `paths`; one file is attached at a time.
     pub(super) fn attach_paths(
         &mut self,

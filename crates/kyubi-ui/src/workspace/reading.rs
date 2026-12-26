@@ -36,12 +36,14 @@ use kyubi_core::reading::{Arrival, Buttons, Entry, Next, ReadRow, ReadUpTo, Read
 use kyubi_core::timeline_list::{PageOutcome, Screen};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
+use kyubi_matrix::account::quiet::Shown;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::unread::{
     ReceiptAnswer, ReceiptAt, UnreadCommand, place_reply, receipt_reply,
 };
 use tokio::sync::oneshot;
 
+use super::focused_row::{PanelRow, Shows};
 use super::page_turns::AskedBy;
 use super::pointing::Shows as _;
 use super::timeline_list::{Ask, OnScreen, reveal_row, screen_of};
@@ -860,8 +862,9 @@ impl Workspace {
     }
 
     /// `timeline::GoToReplied`: goes to the message that `row` of the
-    /// focused timeline, or else the selected one, replies to. One the
-    /// timeline has not loaded opens in an event panel (D68).
+    /// focused panel, or else the selected one, replies to. One the panel
+    /// has not loaded opens in an event panel (D68), as does one that a
+    /// thread's message answers outside of the thread.
     pub(super) fn go_to_replied(
         &mut self,
         row: Option<u64>,
@@ -869,17 +872,23 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let panel = self.layout.focused_panel();
-        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
-            return;
+        let PanelRow { at, row, .. } = match self.message_row(None, row) {
+            Ok(found) => found,
+            Err(why) => return self.refuse(why, cx),
         };
-        let selected = self.timeline_ui.get(&panel.raw()).and_then(|u| u.selected);
-        let Some(row) = row.map(RowKey).or(selected) else {
-            self.status = Some("Refused: no message selected".into());
-            cx.notify();
-            return;
+        let (account, room) = (at.account, at.room);
+        let shown = match at.shows {
+            Shows::Room => Shown::Room,
+            Shows::Thread(thread) => Shown::Thread(thread),
+            Shows::Event(focus) => Shown::Event(focus),
         };
         let (done, answer) = place_reply();
-        let asked = Command::Links(LinkCommand::Replied { room, row, done });
+        let asked = Command::Links(LinkCommand::Replied {
+            room,
+            shown,
+            row,
+            done,
+        });
         let from = Some(row);
         self.go_where(panel, (account, room), from, (asked, answer), window, cx);
     }

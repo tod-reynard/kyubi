@@ -942,8 +942,8 @@ impl Workspace {
             {
                 moved(key);
             }
-            if let Some(PendingSend::Sticker(sticker)) = ui.send_confirm.as_mut()
-                && let Some(key) = sticker.answers()
+            if let Some(PendingSend::NonText(send)) = ui.send_confirm.as_mut()
+                && let Some(key) = send.answers()
             {
                 moved(key);
             }

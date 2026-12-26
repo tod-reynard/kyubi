@@ -41,7 +41,8 @@ use zeroize::Zeroizing;
 
 use crate::a11y::Pressable as _;
 use crate::os_contrast::SystemContrast;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, Wanted, scaled, shape::Depth as _, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, Wanted, scaled, spaced};
+use crate::workspace::key_tip::ButtonLook as _;
 
 /// The window's actions.
 pub mod actions {
@@ -705,11 +706,7 @@ impl Unlock {
             .px(scaled(12.))
             .py(spaced(5.))
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
-            .stands_out(false)
-            .border_color(if strong { t.accent } else { t.border })
-            .bg(t.surface_raised)
-            .when(strong, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+            .button_look(t, strong)
             .child(label)
             .into_any_element()
     }

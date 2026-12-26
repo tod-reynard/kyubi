@@ -62322,6 +62322,82 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   equal; a private broadcast lemma for one more push then gives the
   stage and the number of requests.
 
+### 2026-12-26, The message a reply answers (whom a reply notifies), not verified
+
+- **Component and properties**:
+  [139. The message a reply answers](verification.md#139-the-message-a-reply-answers),
+  RP-13 and RP-14, new properties for
+  [D695](architecture.md#decision-records): `ReplyBell`, `reply_bell`
+  and `lemma_rp14_turning_the_bell` in `kyubi-core::replied`. RP-1 to
+  RP-12 and their contracts are unchanged. Audited, not proved here.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes D695 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. It
+  also wrote the body, a match of three arms, as the brief allowed, so
+  specification and code are one author's. No verus-prover has taken
+  part.
+
+- **Size**: one type, one specification function, one exec function and
+  one lemma with an empty body, about 75 lines with their comments.
+  `Debug` for the type in `fmt.rs`.
+
+- **Effort**: one session, with no verification result. Two starts of
+  `cargo verus focus` ended before any proof on their arguments:
+  `--locked` has to stand before `-j2`, and `--verify-only-module` is
+  not allowed with `--no-cheating`. The run without that option was not
+  permitted in the session. verusfmt was not at hand and has not run.
+
+- **Exec bugs a failed proof exposed**: none; no proof ran.
+
+- **Second statements**: RP-13, the three clauses of `reply_bell`, one
+  for each answer. RP-14, the lemma, by two choices side by side, and
+  the same three clauses, by cases.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) RP-13, not known counts as somebody else's, so that a
+  bell claims to notify a person nobody has found: the clause for
+  `Hidden`; (2) RP-13, one's own message shows the bell: the same; (3)
+  RP-13, the choice says "silence" and not "notify": the clauses for
+  `Notifies` and `Silent`; (4) RP-14, turning the bell off hides it, so
+  that it cannot be turned on again: the lemma and the clause for
+  `Silent`. Slips, the body alone: (5) `notify` not read; (6) `own` not
+  read.
+
+- **Second check**: missing. The brief asked for no property test now,
+  and the open `TODO.md` item of the component names RP-1 to RP-12 only.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against the brief of the
+  session that writes D695 (the record itself was not there to read),
+  against `AddMentions` in ruma-events 0.36.0, which adds the sender of
+  the replied-to message and nobody else, and against the shell that
+  will call it: `Answered::reply` in `account/quotes.rs`, which already
+  leaves out the account itself, and `account/actor/quoted.rs`. A body
+  that always answers `Hidden` contradicts the clause for `Notifies`.
+  Audited the same day by the verus-auditor, `claude-fable-5-2` (D89),
+  against D695 and the shell being written: nothing wrong in the
+  contract. Its six remarks were about the words around it, and changed
+  no `ensures`: what the shell still has to do (threads, the start from
+  the setting, a bell that isn't shown) now stands under *Not proved*,
+  and a reply is said to mention nobody *by itself*.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: all of RP-13 and RP-14, until Verus has run; and
+  what section 139 lists under *Not proved*.
+
 ### 2026-12-23, Timing schedule (the queue of turns), verified
 
 - **Component and properties**:

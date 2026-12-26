@@ -910,7 +910,9 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::SelectThreadRoot",
         "Go to the start of the selected message's thread",
     ),
-    on_message(
+    one(
+        MESSAGE,
+        IN_MESSAGES,
         "timeline::GoToReplied",
         "Go to the message the selected one replies to",
     ),

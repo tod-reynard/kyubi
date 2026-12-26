@@ -48,6 +48,7 @@ use super::key_tip::Words;
 use super::navigator_view::id_tip;
 use super::pointing::Shows as _;
 use super::questions::{Answer, module_action};
+use super::quotes::QUOTE_APART;
 use super::rich_rows::as_said;
 use super::room_sidebar::{self, keeps_keys};
 use super::row_actions::{Pointed, PointedAt};
@@ -89,7 +90,10 @@ const HINT: f32 = 0.75;
 const BODY_LINE: f32 = 1.48;
 /// The gap between a row's head and what stands below it, in design
 /// pixels.
-const ROW_GAP: f32 = 3.;
+pub(super) const ROW_GAP: f32 = 3.;
+/// The gap between a row's avatar and what stands beside it, in design
+/// pixels.
+pub(super) const AVATAR_GAP: f32 = 10.;
 
 /// The space above a message's head and below the last message under it.
 const ROW_PAD: f32 = 6.;
@@ -495,14 +499,27 @@ impl Workspace {
                     self.render_composer(at, p, account, room, state, cx)
                 })
             });
-        let dropped = SharedString::from(format!("drop-files-{p}"));
         div()
             .flex()
             .flex_col()
             .size_full()
-            // A file let go anywhere on the timeline is attached, as
-            // `composer::Attach` does it (`pasted.rs`).
-            .relative()
+            .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.beside(p, cx).draw(messages, below, sidebar)),
+            )
+            .map(|d| self.takes_files(d, panel, cx))
+            .into_any_element()
+    }
+
+    /// `body`, all of panel `panel`, with a file let go anywhere on it
+    /// attached, as `composer::Attach` does it (`pasted.rs`).
+    pub(super) fn takes_files(&self, body: Div, panel: PanelId, cx: &Context<'_, Self>) -> Div {
+        let p = panel.raw();
+        let dropped = SharedString::from(format!("drop-files-{p}"));
+        body.relative()
             .group(dropped.clone())
             .on_drop(cx.listener(move |this, files: &ExternalPaths, window, cx| {
                 this.activate_panel(p, window, cx);
@@ -511,15 +528,7 @@ impl Workspace {
                 }
                 this.attach_paths(panel, files.paths(), window, cx);
             }))
-            .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.beside(p, cx).draw(messages, below, sidebar)),
-            )
             .child(self.render_drop_hint(dropped))
-            .into_any_element()
     }
 
     /// What stands in timeline panel `p` while it holds no row yet: a room
@@ -563,7 +572,7 @@ impl Workspace {
         Some(come_late(format!("awaited-{p}-comes"), shown))
     }
 
-    /// What lies over a timeline while a file is dragged across it.
+    /// What lies over a panel while a file is dragged across it.
     fn render_drop_hint(&self, group: SharedString) -> Div {
         let t = &self.tokens;
         div()
@@ -1373,14 +1382,12 @@ impl Workspace {
                                         "Insert an emoji",
                                         vec![Box::new(composer::PickEmoji)],
                                     ))
-                                    .when(place == ComposerPlace::Timeline, |d| {
-                                        d.child(button(
-                                            "attach",
-                                            Icon::Attach,
-                                            "Attach a file",
-                                            vec![Box::new(composer::Attach::default())],
-                                        ))
-                                    })
+                                    .child(button(
+                                        "attach",
+                                        Icon::Attach,
+                                        "Attach a file",
+                                        vec![Box::new(composer::Attach::default())],
+                                    ))
                                     .child(button(
                                         "send",
                                         Icon::Send,
@@ -1835,7 +1842,8 @@ impl Workspace {
 
     /// A message as every panel draws it: the sender's avatar, then their
     /// name in their colour and their user ID (D123) with the time and the
-    /// row's marks, what it replies to, and `below`. One that continues the
+    /// row's marks, and `below`; what it replies to stands over all of it
+    /// (D693). One that continues the
     /// same person's message above it has no avatar, name and user ID
     /// (D264). A click selects the row.
     pub(super) fn row_frame(&self, frame: RowFrame<'_>, below: Vec<AnyElement>) -> Stateful<Div> {
@@ -1928,6 +1936,21 @@ impl Workspace {
                 .debug_selector(|| format!("row-{p}-{key}-time"))
                 .into_any_element()
         };
+        // D693: what a message replies to is a line over its head, whose
+        // curve starts at the avatar. A reply always has a head (D264).
+        let quote = r
+            .reply
+            .as_deref()
+            .map(|reply| self.render_quote(reply, (p, key), account));
+        let beside = if quote.is_some() {
+            div()
+                .flex_none()
+                .mt(scaled(QUOTE_APART))
+                .child(beside)
+                .into_any_element()
+        } else {
+            beside
+        };
         // One edge at most: the selection's says where the keys act, so it
         // goes before a mention's. The message being edited has the edge
         // the bar above the composer has (D250).
@@ -1983,7 +2006,7 @@ impl Workspace {
                     .pb(spaced(if run.goes_on { RUN_PAD } else { ROW_PAD }))
                     .flex()
                     .flex_row()
-                    .gap(scaled(10.))
+                    .gap(scaled(AVATAR_GAP))
                     .when(run.head, |d| d.rounded_t(RADIUS_CONTROL))
                     .when(!run.goes_on, |d| d.rounded_b(RADIUS_CONTROL))
                     .when_some(back, |d, token| d.bg(t.colour(token)).shows(token))
@@ -2000,14 +2023,11 @@ impl Workspace {
                             .flex_col()
                             .gap(scaled(ROW_GAP))
                             .line_height(relative(BODY_LINE))
+                            .children(quote)
                             .children(head)
                             .map(|content| {
-                                let quote = r
-                                    .reply
-                                    .as_deref()
-                                    .map(|r| self.render_quote(r, (p, key), account));
                                 if readers.is_none() && notes.is_none() {
-                                    return content.children(quote).children(below);
+                                    return content.children(below);
                                 }
                                 // D185: under the time, a column as wide on
                                 // every row, whoever stands in it.
@@ -2024,7 +2044,6 @@ impl Workspace {
                                                 .flex()
                                                 .flex_col()
                                                 .gap(scaled(3.))
-                                                .children(quote)
                                                 .children(below),
                                         )
                                         .children(notes.map(|notes| {
@@ -2050,25 +2069,6 @@ impl Workspace {
                             }),
                     ),
             )
-    }
-
-    /// The line that a message a row replies to is drawn on, still empty:
-    /// `quotes.rs` fills it.
-    pub(super) fn quote_line(&self) -> Div {
-        let t = &self.tokens;
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(scaled(7.))
-            .px(scaled(8.))
-            .py(spaced(2.))
-            .border_l_2()
-            .border_color(t.border)
-            .rounded_r(scaled(3.))
-            .bg(t.code_background)
-            .shows(Token::CodeBackground)
-            .text_size(scaled(11.8))
     }
 
     /// The reactions under a message of panel `p`, a `view`. A click sends
@@ -2230,7 +2230,12 @@ impl Workspace {
         // line. A message without a head has no such line (D264), so there
         // they stand over the row above, which is not the one pointed at.
         // Their right edge is the head's.
-        .top(scaled(if above.is_none() { 5. } else { -22. }))
+        .top(scaled(match above {
+            Some(_) => -22.,
+            // What the message replies to stands over that line (D693).
+            None if r.reply.is_some() => 5. + QUOTE_APART,
+            None => 5.,
+        }))
         .left(scaled(16.))
         .right(scaled(20.))
         .w_auto()

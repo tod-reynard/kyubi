@@ -9,8 +9,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    Action, AnyView, App, AppContext as _, Div, EmptyView, FocusHandle, SharedString, Window, div,
-    prelude::*,
+    Action, AnyView, App, AppContext as _, Div, EmptyView, FocusHandle, FontWeight, SharedString,
+    Window, div, prelude::*,
 };
 use gpui_component::tooltip::Tooltip;
 
@@ -19,6 +19,7 @@ use super::id_draw::{self, Drawn};
 use super::navigator_view::{Tip, id_ranges};
 use crate::a11y::shortcut;
 use crate::assets::MONO;
+use crate::theme::shape::Depth as _;
 use crate::theme::{OUTLINE, RADIUS_SMALL, Tokens, scaled, spaced};
 
 /// A key, or keys pressed in turn, as a small cap.
@@ -36,6 +37,35 @@ pub(crate) fn key_cap(tokens: &Tokens, keys: &str) -> Div {
         .text_color(tokens.text_muted)
         .child(keys.to_owned())
 }
+
+/// How a button with words looks.
+pub(crate) trait ButtonLook: Styled + InteractiveElement + FluentBuilder + Sized {
+    /// `strong` is the one answer of a question or dialog that carries on,
+    /// which is filled. No button has an outline in the theme's accent
+    /// colour, which would be taken for the focus ring (D694).
+    #[must_use]
+    fn button_look(self, t: &Tokens, strong: bool) -> Self {
+        let (fill, line, pointed) = if strong {
+            (t.accent, t.accent, t.accent.opacity(POINTED))
+        } else {
+            (t.surface_raised, t.divider, t.hover)
+        };
+        self.border(OUTLINE)
+            .stands_out(false)
+            .border_color(line)
+            .bg(fill)
+            .hover(|d| d.bg(pointed))
+            .text_size(scaled(12.5))
+            .when(strong, |d| {
+                d.text_color(t.on_accent).font_weight(FontWeight::SEMIBOLD)
+            })
+    }
+}
+
+impl<E: Styled + InteractiveElement + FluentBuilder> ButtonLook for E {}
+
+/// How much of its fill a strong button keeps under the pointer.
+const POINTED: f32 = 0.88;
 
 /// The tooltip of a button that is no workspace's: `words`, then `keys`.
 pub(crate) fn plain_tip(

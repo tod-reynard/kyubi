@@ -289,7 +289,7 @@ attempt, successful or not, is recorded in
 | 136 | The lock | `kyubi-core::lock` | LK-1 to LK-6 | Kyubi locks only where a passphrase opens its keys: always when the user asks, and by itself exactly as each setting says, after so many minutes without input, with the system's own lock, or when the machine goes to sleep; without a passphrase the user is told so, and the wait until the next look ends exactly when the lock is due ([D636](architecture.md#decision-records)); specified, frozen, audited and proved 2026-12-23 |
 | 137 | Log files | `kyubi-core::log_file` | LE-1 to LE-10 | The frames read from a log file are numbered from 0 without a gap, nothing is read after one that did not open or after the last, a file counts as closed only with its last frame, one that was cut is read up to the cut, and anything else that does not fit is refused; a run writes only where the setting wants a file and the key is there, and begins nothing once it is ending, a file ends at 8 MiB, and the newest ten are kept; by its first bytes a file is plain text, a log of this version, or one kyubi does not know ([D635](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-23 |
 | 138 | Background tasks | `kyubi-core::tasks` | BT-1 to BT-18 | A task is one step for each person, room, setting or message that is deleted; a step whose end is known never changes again, and one that the task was told is on its way is never said not to have been sent; the task is over exactly when no step waits or is on its way, and says how; it offers to pause, go on, cancel and try again only where that does something, and says that it is paused only once nothing is on its way; no request begins while it is paused, after it was cancelled, once it is over, or before the pause the homeserver asked for has passed, up to an hour; one that was cut off, by a stop or by a restart, says so, and nothing of it goes on by itself; what is left to ask about leaves out what was done, what the rules refused and a message that may still go out by itself; only commands on more than one person or room are kept over a restart; a slow task is listed after five seconds and for two at least, others at once and until cleared, fifty at most beside those that were cut off ([D680, D681, D682](architecture.md#decision-records)); specified, audited, revised, frozen again and verified 2026-12-23; `kept` (BT-17) narrowed after a second audit the same day and proved again. A run of a broadcast (component 49) can be paused and go on: while it is held no target is asked for, going on asks for the next one of each account that is sending to none, and a run held with targets left has not ended ([D681](architecture.md#decision-records)): BR-16 to BR-18, with BR-9 to BR-11 amended, specified, audited and verified 2026-12-23 |
-| 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-14 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message; and a reply by itself mentions the person it answers exactly when its bell says so, which is the user's choice for that reply, and never for the account's own message or while nobody knows whose it is ([D690, D691, D692, D695](architecture.md#decision-records)); specified and proved 2026-12-23, RP-13 and RP-14 specified 2026-12-26, not proved yet |
 | 141 | App links | `kyubi-core::app_link` | KL-1 to KL-12 | A text is an app link exactly when it is `kyubi://`, a kind, `/` and a rest of the characters D710 lists, at most 1,024 bytes; it opens a setting exactly when its kind is `settings` and its rest is a key, and that key, small ASCII letters, digits, `_` and single dots, is all that a link can say and is made by nothing but reading one; the link written of a key reads back as that key; and those typed in a text are found outside its web addresses, none missed, each accepted by itself ([D710](architecture.md#decision-records)); specified and proved 2026-12-23. While a guard stands on a setting that a link opened, a key that would change it acts only a second or more after one that did nothing, and a click only a second or more after the opening or the last that did nothing, so a held key never acts (KL-9 to KL-12, specified and proved 2026-12-23) |
 | 144 | Asking to join | `kyubi-core::knocking` | KN-1 to KN-14 | An account asks to join only where it is not in the room, invited, waiting or banned, only once the user agreed or named the room, and only with a permit that names the one room and holds the reason as typed but for the blanks at its ends, at most 500 characters, never cut; a window offers the question where the room takes requests, after a refused join where it also lets in members of other rooms; what a change of membership says of a request tells an answer from a withdrawal, and claims neither where it is not known who made it; a request is listed only for an account that moderation lets answer it, in a room that is not read-only, the newest 500 of a room first, and told of only where the account could also turn it down; the desktop is told at most once a room until the user looks, at most once for each person while no more than 2000 asked, never of what a start finds, and quiet neither tells nor uses that one up; a room's list is read at most once in ten seconds; what is drawn of a stranger's reason is one line of at most 500 characters without controls or characters that reorder text ([D740, D741 and D742](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
@@ -40804,11 +40804,15 @@ panel's loaded messages alone, and said "A message that is not loaded"
 for all the rest, a deleted message and a poll included. D690 has the
 account look for the message, on the device and then at its own
 homeserver; D691 says what the quote shows; and D692 lets a stored draft
-answer the message as soon as it is found. When the homeserver is asked,
-for which rows, what an answer changes, what the quote shows and what
-becomes of the draft are choices over plain data, so under D15 the core
-makes them: `kyubi-core::replied`. It decides what is asked of a
-homeserver and whose text is shown, so it belongs on the
+answer the message as soon as it is found. A reply also mentions the
+person it answers, which notifies them, and a bell in the composer's
+reply bar turns that off or on for one reply
+([D695](architecture.md#decision-records)). When the homeserver is
+asked, for which rows, what an answer changes, what the quote shows,
+what becomes of the draft and what the bell says are choices over plain
+data, so under D15 the core makes them: `kyubi-core::replied`. It
+decides what is asked of a homeserver and whose text is shown, so it
+belongs on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
 **Status.** Specified and frozen on 2026-12-23 (ledger entry "The
@@ -40818,9 +40822,13 @@ day, RP-1 to RP-12, with no assumption (ledger entry "The message a
 reply answers, verified"). Its mutants have not run (D84) and its
 property test is not written (D77). The shell calls it since the same
 day: `kyubi-matrix`'s `account/quotes.rs`, and in `kyubi-ui`
-`workspace/quotes.rs` and `drafts.rs`.
+`workspace/quotes.rs` and `drafts.rs`. RP-13 and RP-14, whom a reply
+notifies (D695), are specified 2026-12-26 (ledger entry "The message a
+reply answers (whom a reply notifies), not verified"). The contract is
+audited; the body of `reply_bell` is written, but Verus has not run on
+it yet. RP-1 to RP-12 are unchanged.
 
-*Sketch (as frozen):*
+*Sketch (as frozen; `ReplyBell` and `reply_bell` since 2026-12-26):*
 
 ```rust
 pub enum Found { Readable, Undecryptable, Deleted }
@@ -40836,6 +40844,7 @@ pub struct Replied { stage: Stage }               // private; one a message and 
 pub struct Quoted { pub number: u64, pub stage: Stage }
 pub enum QuoteShown { Loading, Own, Pooled, Undecryptable, Deleted, Ignored, Refused, Failed }
 pub enum DraftStep { Send, AskFirst, Wait, Refuse }
+pub enum ReplyBell { Hidden, Notifies, Silent }
 
 impl Replied {
     pub fn looking() -> Replied;
@@ -40846,6 +40855,7 @@ pub fn quotes_to_ask(rows: &[Option<Quoted>], screen: Option<Screen>, waiting: &
 pub fn still_to_ask(rows: &[Option<Quoted>], screen: Option<Screen>, number: u64) -> bool;
 pub fn quote_shown(stage: Stage, ignored: bool, standing: RowStanding) -> QuoteShown;
 pub fn draft_step(quote: QuoteShown, confirm: ConfirmRead, confirmed: bool) -> DraftStep;
+pub fn reply_bell(own: Option<bool>, notify: bool) -> ReplyBell;
 ```
 
 `Screen` is [component 36](#36-timeline-list)'s, `RowStanding` and
@@ -40892,8 +40902,15 @@ account, until the account stops.
    account over with `Replied::looking()`: a homeserver may refuse the
    message of somebody the account ignores (Synapse does), and that is
    not final once the account ignores them no more.
+9. `reply_bell` whenever the composer draws its reply bar, or the review
+   dialog the box of a file that is sent as an answer, with the choice
+   kept for this reply, and again in the account's actor when the reply
+   is sent, with the choice that came with it. What is drawn and said
+   comes from the first answer, and a bell that is not shown cannot be
+   turned. The second adds the replied-to person to the mentions exactly
+   for `Notifies`.
 
-**Properties to prove** (proposed, D690 to D692).
+**Properties to prove** (proposed, D690 to D692 and D695).
 
 - RP-1. Once. Over any sequence of inputs the homeserver is asked at
   most `1 + p + r` times, with `p` the presses of *Try again* and `r`
@@ -40957,6 +40974,18 @@ account, until the account stops.
   sequence of inputs, any rows and any `screen`, also one that ends
   before it begins or past the last row.
 
+- RP-13. Whom a reply notifies (D695). For a message of the account's
+  own, and while it is not known whose the message is, no bell is shown
+  and the reply mentions nobody by itself, whatever the choice. For
+  anybody else's message the bell shows exactly the choice, and the
+  reply mentions the person exactly when the bell says that it notifies.
+  That is one answer, for the bell and for what is sent. Mentions typed
+  in the text are no input: they are the draft's and stay.
+
+- RP-14. Turning the bell. Where a bell is shown, turning it leaves it
+  shown and changes whether the person is mentioned. Where none is
+  shown, the other choice brings none and mentions nobody.
+
 Second statements (D77), each written apart from the spec function its
 contract names:
 
@@ -40987,6 +41016,9 @@ contract names:
   `lemma_rp11_a_draft_by_what_came_of_the_message`, which leaves the
   quote out.
 - RP-12: the signatures, which have no `requires`.
+- RP-13: three clauses of `reply_bell`, one for each answer.
+- RP-14: `lemma_rp14_turning_the_bell` states it, by two choices side by
+  side; the three clauses of `reply_bell` say it again, by cases.
 
 What the library delivers, as read in matrix-sdk 0.20.1's `room/mod.rs`
 on 2026-12-23:
@@ -41046,6 +41078,23 @@ Readings chosen, where D690 to D692 are silent:
     the shell reads that setting yet (KS-41); until one does, the shell
     passes `Unresolved`, which asks as KS-24 does.
 
+And where D695 is silent:
+
+13. **"Own" means the account that sends the reply.** Another of the
+    user's accounts is another person to Matrix: a reply to it shows the
+    bell and mentions it.
+14. **A sender the composer may not name counts as not known.** For the
+    message of a stored draft, which is known only as a quote, the shell
+    passes `None` too where it was deleted or its sender is ignored.
+    Nothing can be sent there (RP-11), and a bell would offer to notify
+    somebody whom the quote does not name.
+15. **The choice is kept while no bell is shown.** A choice made by the
+    setting for a draft whose message is still looked for counts as soon
+    as the message is found to be somebody else's.
+16. **"Silent" speaks of the reply's own mention only.** The person is
+    still mentioned if the text names them, and their own rules may
+    notify them of any message, as in a direct chat.
+
 **Not proved.** That the shell gives each input when it happened and as
 its documentation says: in particular one `Answer` for each request;
 `busy` read from the request; `Turn` only after `still_to_ask`; the same
@@ -41059,7 +41108,13 @@ keeps no text of a deleted or replaced message, takes the newest valid
 edit (MS-9), and covers spoilers (B441). That a confirmation is for this
 message and no other. That a deletion the homeserver never reports, as
 in a gap of the sync that nobody loads, is noticed: a kept text then
-stays until the account stops.
+stays until the account stops. That the bell drawn and the reply sent
+get the same `own` and the same choice, and that the actor adds the
+mention for `Notifies` alone, to a text, a file and a sticker alike.
+That the choice starts as the setting has it, for each new reply, that
+it stays with its draft, and that a bell that isn't shown is not turned.
+And that no bell is asked for in a thread's composer, whose messages
+answer the thread and add no mention.
 
 **Effort.** Small: a state machine of eight stages and seven inputs, two
 inductions over runs, one list. Every lemma and body was tried on a copy

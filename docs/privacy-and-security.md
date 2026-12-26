@@ -3281,15 +3281,16 @@ dialog (`workspace/attachment_review.rs`; its keys are in
 made of the bytes that would be uploaded, the sending account, the name
 from the core's `outbound_name`, the MIME type, dimensions and size, and
 each kind of thing the parse of what would be uploaded found, in words.
-The event's `body` is the caption, or the name when there is none, so
-neither is listed again. `alt-c` confirms every finding at once, and
-does nothing while none is shown. Of an animation the picture is one
-still, and a picture over the preview's bounds is not shown; a line says
-so. While a send is under way, or waits for the answer to the send-as
-question, nothing in the dialog can be changed, so what goes is what it
-shows. Not shown yet ([TODO.md](../TODO.md)): whether the room is
-encrypted, a duration, the thumbnail and blurhash (not generated), and
-what was removed beside what remains. Since 2026-12-12
+Since 2026-12-26 it also names the sender of the message the file
+answers. The event's `body` is the caption, or the name when there is
+none, so neither is listed again. `alt-c` confirms every finding at
+once, and does nothing while none is shown. Of an animation the picture
+is one still, and a picture over the preview's bounds is not shown; a
+line says so. While a send is under way, or waits for the answer to the
+send-as question, nothing in the dialog can be changed, so what goes is
+what it shows. Not shown yet ([TODO.md](../TODO.md)): whether the room
+is encrypted, a duration, the thumbnail and blurhash (not generated),
+and what was removed beside what remains. Since 2026-12-12
 `privacy.attachments.strip`, `.original_quality`, `.keep_filenames` and
 `.review` are registered and read for the room with `.unstrippable` when
 an item is prepared: the step runs under the room's `strip`, and the

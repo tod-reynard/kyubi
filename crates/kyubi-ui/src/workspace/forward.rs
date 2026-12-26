@@ -720,6 +720,7 @@ impl Workspace {
         let review = self.review_dialogs.dialogs.get_mut(&to.panel);
         if let Some(review) = review {
             review.rooms = rooms;
+            review.forwarded = true;
         }
         if let Some(caption) = caption
             && let Some(review) = self.review_dialogs.dialogs.get(&to.panel)

@@ -1043,12 +1043,13 @@ impl Workspace {
 
     /// Begins to send `file`, which the review dialog of the timeline panel
     /// `panel` showed, with `caption`: to `rooms`, or to those the user ticks
-    /// next. The composer's draft stays.
+    /// next, who is told where the dialog called it a reply (`was_reply`),
+    /// since it is none there. The composer's draft stays.
     pub(super) fn open_file_broadcast(
         &mut self,
         panel: PanelId,
         file: SeveralFile,
-        caption: String,
+        (caption, was_reply): (String, bool),
         rooms: Option<Vec<Target>>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -1066,6 +1067,7 @@ impl Workspace {
         });
         let mut flow = self.new_flow(origin, composer, panel, caption, window, cx);
         flow.file = Some(file);
+        flow.was_reply = was_reply;
         self.status = None;
         self.begin_flow(flow, window, cx);
     }

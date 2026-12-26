@@ -6672,6 +6672,33 @@ Backfilled on 2026-12-19 (issue 2).
   `tests/quotes.rs`.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, the pinned protocol schema after a build of one crate, slip
+
+- **Check**: `the_protocol_schema_is_pinned_with_its_version`, read in
+  the diff before it could fail on GitHub's machines.
+- **Change under test**: the same (protocol 74).
+- **What failed**: the snapshot differed in 11,000 lines, not 21.
+- **Cause**: it was written by a build of `kyubi-automation-proto`
+  alone, where `serde_json` sorts the keys. In the workspace `gpui`
+  turns on `preserve_order`.
+- **Bug**: none.
+- **Follow-up**: written again with
+  `--features serde_json/preserve_order,schemars/preserve_order`, in
+  this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, a sum halved by hand in the quote's curve, lint
+
+- **Check**: `cargo clippy --workspace --all-targets`, in a cloud
+  container.
+- **Change under test**: what a message replies to as a line over its
+  head (D693).
+- **What failed**: `clippy::manual_midpoint` on the height of the curve.
+- **Cause**: the lint asks for `f32::midpoint`.
+- **Bug**: none.
+- **Follow-up**: it is used, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, the third use of `Room::decrypt_event` is not in the inventory, slip
 
 - **Check**: `kyubi-e2e`'s

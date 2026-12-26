@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The pre-send review panel of a timeline panel's attachment
+//! The pre-send review panel of a file attached in a timeline or a thread panel
 //! ([privacy-and-security.md, The pre-send review panel](../../../../docs/privacy-and-security.md#the-pre-send-review-panel);
 //! [verification.md §17](../../../../docs/verification.md#17-attachment-decisions),
 //! AT-7; D25).
@@ -14,8 +14,10 @@
 //! machine before `Send`.
 //!
 //! A file copied in a file manager, or a copied picture, pasted into the
-//! composer, and a file dropped on the timeline open the same dialog
-//! (`pasted.rs`).
+//! composer, and a file dropped on the panel open the same dialog
+//! (`pasted.rs`). The file goes where the composer's text goes: to the
+//! thread of a thread's panel, or as the answer to the message the composer
+//! replies to, which the dialog names (B1060). `nontext.rs` sends it.
 //!
 //! The dialog opens under the panel's rows with a caption field, and shows
 //! a small picture made of the bytes that would be uploaded; the account it
@@ -26,8 +28,8 @@
 //! thing it found in what would be uploaded. Every choice is a button and a
 //! key of the caption field, which each button's tooltip names:
 //!
-//! - `ctrl-enter` sends (`attachment_review::Send`), and `enter` starts a
-//!   new line;
+//! - `enter` sends (`attachment_review::Send`), as it does in the composer,
+//!   and so does `ctrl-enter`; `shift-enter` starts a new line;
 //! - `escape` drops the item (`Cancel`);
 //! - `alt-n` keeps or drops the original name (`ToggleKeepName`);
 //! - `alt-q` asks for original quality, which runs the step again
@@ -35,7 +37,12 @@
 //! - `alt-c` confirms every finding listed (`ConfirmFindings`), the
 //!   explicit confirmation an item that is not clean needs under
 //!   `privacy.attachments.unstrippable = ask`. It does nothing while there
-//!   is no finding on the screen to confirm.
+//!   is no finding on the screen to confirm;
+//! - `tab` and `shift-tab` move the keys through the dialog's buttons and
+//!   back to the caption (`NextControl`, `PrevControl`), and `enter`
+//!   there presses the one that has them (`PressControl`), which alone is
+//!   drawn with the focus ring. So does `space`, as on every button, but
+//!   with Vim's keys, whose sequences begin with it (D564).
 //!
 //! An item whose parse failed has nothing to confirm: no confirmation gets
 //! it a permit ([Q141](../../../../docs/open-questions.md#for-the-user),
@@ -53,34 +60,41 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement as _, ParentElement as _, PathPromptOptions, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    Action, AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _, PathPromptOptions,
+    Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use gpui_base::input::{InputAccessibility, Textarea, TextareaState};
 use image::RgbaImage;
 use kyubi_core::attachment::{FindingKind, Unstrippable, neutral_name, outbound_name};
 use kyubi_core::layout::PanelId;
+use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::{AccountHandle, Command};
-use kyubi_matrix::account::attachments::{Attachment, Done, PrepareError, Review, ReviewedFile};
+use kyubi_matrix::account::attachments::{
+    Attachment, AttachmentSend, Done, PrepareError, Review, ReviewedFile,
+};
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::badges::Badged as _;
 use super::broadcast::{ForwardRoom, SeveralFile, rooms_text};
 use super::key_tip::Words;
+use super::messages_at::MessagesAt;
 use super::navigator_view::id_wrap;
+use super::nontext::What;
 use super::previews::in_words;
+use super::questions::keep_focus;
+use super::quotes::Whose;
 use super::saved_layouts::PanelAt;
 use super::send_as::PendingSend;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::timeline_view::click_all;
-use super::{PanelKind, Workspace};
-use crate::a11y::Pressable as _;
+use super::{PanelKind, Workspace, move_in};
+use crate::a11y::{Pressable as _, field_border, ring_around};
 use crate::accounts::{AccountModel, Text};
 use crate::device_px::preview_size;
 use crate::picture::{Cut, Picture, pictured_later};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// The longest side the picture is drawn at, in design pixels.
 const PICTURE_MOST: f32 = 160.;
@@ -109,6 +123,12 @@ pub mod actions {
             /// Confirm every kind of thing found in the attachment, or take
             /// the confirmation back.
             ConfirmFindings,
+            /// Give the keys to the dialog's next button or box.
+            NextControl,
+            /// Give the keys to the dialog's button or box before.
+            PrevControl,
+            /// Press the button or tick the box that has the keys.
+            PressControl,
         ]
     );
 }
@@ -122,6 +142,47 @@ pub(super) enum ReviewStep {
     ToggleKeepName,
     ToggleOriginalQuality,
     ConfirmFindings,
+    /// Gives the keys to the control after or before the one that has them.
+    Move(Step),
+    /// Presses the control that has the keys.
+    Press,
+}
+
+/// What of the dialog can have the keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Control {
+    OriginalQuality,
+    KeepName,
+    Confirm,
+    Caption,
+    Send,
+    SendToRooms,
+    Cancel,
+}
+
+impl Control {
+    /// Those that are pressed.
+    const PRESSED: [Self; 6] = [
+        Self::OriginalQuality,
+        Self::KeepName,
+        Self::Confirm,
+        Self::Send,
+        Self::SendToRooms,
+        Self::Cancel,
+    ];
+
+    /// What a press of it does; nothing for the caption.
+    const fn step(self) -> Option<ReviewStep> {
+        Some(match self {
+            Self::OriginalQuality => ReviewStep::ToggleOriginalQuality,
+            Self::KeepName => ReviewStep::ToggleKeepName,
+            Self::Confirm => ReviewStep::ConfirmFindings,
+            Self::Caption => return None,
+            Self::Send => ReviewStep::Send,
+            Self::SendToRooms => ReviewStep::SendToRooms,
+            Self::Cancel => ReviewStep::Cancel,
+        })
+    }
 }
 
 /// The most lines of a caption the dialog shows at once; past them it
@@ -138,7 +199,7 @@ enum Stage {
     Failed(PrepareError),
 }
 
-/// One timeline panel's attachment under review.
+/// One timeline or thread panel's attachment under review.
 pub(super) struct ReviewDraft {
     /// The file as the user gave it, kept to run the step again.
     bytes: Arc<Vec<u8>>,
@@ -165,6 +226,9 @@ pub(super) struct ReviewDraft {
     /// What goes is what the dialog showed then, so until it is answered
     /// nothing in the dialog can be changed.
     sending: bool,
+    /// Whose message the file on its way answers, if it answers one: the
+    /// composer may answer another by then.
+    answers: Option<Whose>,
     /// Whether the caption takes the keys when its panel is next focused.
     wants_keys: bool,
     /// The original quality the current run was asked for.
@@ -176,6 +240,10 @@ pub(super) struct ReviewDraft {
     /// The rooms a forwarded file goes to (D235); none for the panel's own
     /// room.
     pub(super) rooms: Vec<ForwardRoom>,
+    /// Whether it is another message's file, which answers nothing.
+    pub(super) forwarded: bool,
+    /// What gives the keys to each control but the caption.
+    controls: HashMap<Control, FocusHandle>,
     /// Lines are kept: a forwarded caption may have several (D252).
     pub(super) caption: Entity<TextareaState>,
 }
@@ -262,6 +330,41 @@ impl ReviewDraft {
         }
     }
 
+    /// What gives the keys to `control`.
+    fn handle_of(&self, control: Control, cx: &gpui::App) -> FocusHandle {
+        let pressed = self.controls.get(&control).cloned();
+        pressed.unwrap_or_else(|| self.caption.read(cx).focus_handle(cx))
+    }
+
+    /// Which control has the keys, if one of them does.
+    pub(super) fn keys_on(&self, window: &Window, cx: &gpui::App) -> Option<Control> {
+        let mut all = Control::PRESSED.into_iter().chain([Control::Caption]);
+        all.find(|control| self.handle_of(*control, cx).is_focused(window))
+    }
+
+    /// The boxes to tick: original quality for a picture, the original name
+    /// where the file has one, and the confirmation where there is something
+    /// to confirm.
+    fn boxes(&self) -> impl Iterator<Item = Control> + use<> {
+        let other = matches!(&self.stage, Stage::Ready(review) if review.dimensions.is_none());
+        [
+            (!other, Control::OriginalQuality),
+            (!self.name.is_empty(), Control::KeepName),
+            (self.asks(), Control::Confirm),
+        ]
+        .into_iter()
+        .filter_map(|(shown, control)| shown.then_some(control))
+    }
+
+    /// Why the item cannot be sent now whatever is confirmed, if it cannot.
+    const fn unsendable(&self) -> Option<&'static str> {
+        match &self.stage {
+            Stage::Preparing => Some("Refused: the file is still being processed"),
+            Stage::Ready(review) if review.parse_ok => None,
+            Stage::Ready(_) | Stage::Failed(_) => Some("Refused: the file cannot be sent"),
+        }
+    }
+
     /// Notes whether a send of the item is under way, which holds the
     /// caption as it is.
     fn set_sending(&mut self, sending: bool, cx: &mut gpui::App) {
@@ -298,8 +401,8 @@ impl ReviewDraft {
 }
 
 impl Workspace {
-    /// `composer::Attach` in timeline panel `panel`: the file `path` names,
-    /// or the one the platform's file dialog gives.
+    /// `composer::Attach` in timeline or thread panel `panel`: the file `path`
+    /// names, or the one the platform's file dialog gives.
     pub(super) fn attach(
         &mut self,
         panel: PanelId,
@@ -307,10 +410,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if !matches!(self.panel_kind(panel), PanelKind::Timeline(..)) {
-            return;
-        }
-        if self.refuse_read_only(panel, cx) {
+        if self.messages_at(panel).is_none() || self.refuse_read_only(panel, cx) {
             return;
         }
         let panel = self.panel_at(panel);
@@ -381,7 +481,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Opens the review dialog in timeline panel `panel` for a file, in
+    /// Opens the review dialog in timeline or thread panel `panel` for a file, in
     /// place of one already open there, and runs the processing step. While
     /// that one's send is under way the file is refused instead: its answer
     /// would find another dialog. The caption field gets the keys, unless
@@ -395,13 +495,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(id) = self.layout.panels().into_iter().find(|p| p.raw() == panel) else {
+        let Some(at) = self.messages_in(panel) else {
             return;
         };
-        let PanelKind::Timeline(account, _) = self.panel_kind(id) else {
-            return;
-        };
-        let Some(account) = self.accounts.get(account).map(|m| Arc::clone(&m.handle)) else {
+        let Some(account) = self.accounts.get(at.account).map(|m| Arc::clone(&m.handle)) else {
             return;
         };
         if self
@@ -424,7 +521,7 @@ impl Workspace {
                     .with_label(Some("Caption".into()))
                     .with_placeholder(Some(CAPTION_HINT.into()))
                     .with_accessibility_id(Some(
-                        format!("kyubi.panel.timeline.{panel}.attachment.caption").into(),
+                        format!("kyubi.panel.{}.{panel}.attachment.caption", at.view()).into(),
                     )),
             );
             state
@@ -442,11 +539,16 @@ impl Workspace {
                 original_quality_set: false,
                 confirmed: false,
                 sending: false,
+                answers: None,
                 wants_keys: true,
                 asked: None,
                 run: 0,
                 stage: Stage::Preparing,
                 rooms: Vec::new(),
+                forwarded: false,
+                controls: Control::PRESSED
+                    .map(|control| (control, cx.focus_handle()))
+                    .into(),
                 caption,
             },
         );
@@ -465,6 +567,7 @@ impl Workspace {
         if self.timeline_ui.get(&panel).is_some_and(asks)
             || self.link_asking(panel)
             || self.edits.is_asking(panel)
+            || self.threads.waits(panel)
         {
             return None;
         }
@@ -477,10 +580,7 @@ impl Workspace {
     /// for a dialog that is gone is discarded. A dialog has one run at a
     /// time: a choice made during one is asked for when it ends.
     fn prepare_review(&mut self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(id) = self.layout.panels().into_iter().find(|p| p.raw() == panel) else {
-            return;
-        };
-        let PanelKind::Timeline(_, room) = self.panel_kind(id) else {
+        let Some(at) = self.messages_in(panel) else {
             return;
         };
         let Some(draft) = self.review_dialogs.dialogs.get_mut(&panel) else {
@@ -495,7 +595,8 @@ impl Workspace {
         let run = draft.run;
         let (done, answer) = kyubi_matrix::account::actor::prepare_reply();
         let command = Command::PrepareAttachment {
-            room,
+            room: at.room,
+            thread: at.thread,
             attachment: Attachment {
                 bytes: draft.bytes.as_ref().clone(),
                 name: draft.name.clone(),
@@ -506,6 +607,7 @@ impl Workspace {
         if handle.command(command).is_err() {
             draft.stage = Stage::Failed(PrepareError::Gone);
         }
+        self.keep_review_keys(panel, window, cx);
         self.data_revision += 1;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
@@ -573,6 +675,7 @@ impl Workspace {
             }
             (None, Err(_)) => {}
         }
+        self.keep_review_keys(panel, window, cx);
         self.data_revision += 1;
         cx.notify();
     }
@@ -583,13 +686,16 @@ impl Workspace {
         let Some(draft) = self.review_dialogs.dialogs.remove(&panel) else {
             return;
         };
-        if let Some(ui) = self.timeline_ui.get_mut(&panel)
-            && matches!(ui.send_confirm, Some(PendingSend::Attachment { item, .. })
-                if Some(item) == draft.item())
-        {
-            ui.send_confirm = None;
-        }
         if let Some(item) = draft.item() {
+            if let Some(ui) = self.timeline_ui.get_mut(&panel)
+                && matches!(&ui.send_confirm, Some(PendingSend::NonText(send))
+                    if send.file() == Some(item))
+            {
+                ui.send_confirm = None;
+            }
+            if self.threads.file_waits(panel, item) {
+                let _dropped = self.threads.drop_waiting(panel);
+            }
             self.broadcasts.forget_file(panel, item);
         }
         draft.discard();
@@ -608,17 +714,28 @@ impl Workspace {
         let Some(draft) = self.review_dialogs.dialogs.get_mut(&raw) else {
             return;
         };
+        let at = draft.keys_on(window, cx);
+        let step = match step {
+            ReviewStep::Move(step) => return self.move_review_keys(raw, step, window, cx),
+            ReviewStep::Press => match at.and_then(Control::step) {
+                Some(pressed) => pressed,
+                None => return,
+            },
+            step => step,
+        };
         // What is on its way is what the dialog showed when it was sent.
         if draft.sending && step != ReviewStep::Cancel {
             return;
         }
-        // A press on a button leaves the keys with the caption, where the
-        // dialog's other keys are.
-        if step != ReviewStep::Cancel {
+        // The keys stay where the user moved them. Else a press on a button
+        // leaves them with the caption, where the dialog's other keys are.
+        if step != ReviewStep::Cancel && at.is_none() {
             let caption = draft.caption.read(cx).focus_handle(cx);
             window.focus(&caption, cx);
         }
         match step {
+            // Answered above.
+            ReviewStep::Move(_) | ReviewStep::Press => return,
             ReviewStep::ToggleKeepName => {
                 draft.keep_name = !draft.keep_name;
                 draft.keep_name_set = true;
@@ -657,41 +774,130 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The controls panel `panel`'s dialog shows, in the order the keys go
+    /// through them.
+    fn review_controls(&self, panel: u64, draft: &ReviewDraft) -> Vec<Control> {
+        let several = self.offers_review_rooms(panel, draft);
+        let buttons = [
+            Some(Control::Caption),
+            Some(Control::Send),
+            several.then_some(Control::SendToRooms),
+            Some(Control::Cancel),
+        ];
+        let buttons = buttons.into_iter().flatten();
+        draft.boxes().chain(buttons).collect()
+    }
+
+    /// `attachment_review::NextControl` and `PrevControl`: gives the keys to
+    /// the dialog's next control, and from its last one to its first.
+    fn move_review_keys(
+        &self,
+        panel: u64,
+        step: Step,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(draft) = self.review_dialogs.dialogs.get(&panel) else {
+            return;
+        };
+        let controls = self.review_controls(panel, draft);
+        let at = controls
+            .iter()
+            .position(|control| draft.handle_of(*control, cx).is_focused(window));
+        let around = match step {
+            Step::Prev => Step::Last,
+            _ => Step::First,
+        };
+        let to = move_in(at, controls.len(), step)
+            .filter(|to| Some(*to) != at)
+            .or_else(|| move_in(at, controls.len(), around));
+        if let Some(to) = to.and_then(|to| controls.get(to)) {
+            window.focus(&draft.handle_of(*to, cx), cx);
+        }
+        cx.notify();
+    }
+
+    /// Gives the keys to the caption where the control that had them is no
+    /// longer shown, or nothing would hear them.
+    fn keep_review_keys(&self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(draft) = self.review_dialogs.dialogs.get(&panel) else {
+            return;
+        };
+        let shown = self.review_controls(panel, draft);
+        let at = draft.keys_on(window, cx);
+        if at.is_some_and(|at| !shown.contains(&at)) {
+            window.focus(&draft.handle_of(Control::Caption, cx), cx);
+        }
+    }
+
     /// Sends the panel's attachment as the dialog shows it, through the
-    /// send-as check (`send_as.rs`). Only an item the step processed
+    /// send-as check (`nontext.rs`). Only an item the step processed
     /// whose parse succeeded goes: a failed parse has nothing to confirm
     /// (Q141), so the dialog keeps it and says so.
     fn send_review(&mut self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(id) = self.layout.panels().into_iter().find(|p| p.raw() == panel) else {
+        let Some(at) = self.messages_in(panel) else {
             return;
         };
-        let PanelKind::Timeline(account, room) = self.panel_kind(id) else {
+        let Some(draft) = self.review_dialogs.dialogs.get(&panel) else {
             return;
         };
-        let Some(draft) = self.review_dialogs.dialogs.get_mut(&panel) else {
-            return;
-        };
+        if let Some(why) = draft.unsendable() {
+            return self.say_attaching(why, cx);
+        }
         let Stage::Ready(review) = &draft.stage else {
             return;
         };
-        if draft.sending || !review.parse_ok {
-            return;
-        }
         let confirmed = if draft.confirmed {
             review.findings.iter().map(|f| f.id).collect()
         } else {
             Vec::new()
         };
-        let pending = PendingSend::Attachment {
+        let file = What::File(AttachmentSend {
             item: review.item,
             caption: draft.caption(cx),
             keep_name: draft.keep_name,
             confirmed,
+        });
+        let send = match self.to_send(at, file, self.review_answers(panel, draft)) {
+            Ok(send) => send,
+            Err(why) => return self.say_attaching(why, cx),
         };
-        draft.set_sending(true, cx);
-        self.dispatch_send(panel, account, room, pending, false, window, cx);
+        let answers = self.review_reply(at, draft);
+        self.hold_review(panel, answers, cx);
+        self.send_nontext(send, false, window, cx);
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Whether the file under review in `panel` answers what the panel's
+    /// draft answers.
+    fn review_answers(&self, panel: u64, draft: &ReviewDraft) -> bool {
+        !draft.forwarded && draft.rooms.is_empty() && !self.is_editing(panel)
+    }
+
+    /// Whose message the file of `draft`, the dialog of the panel of `at`,
+    /// answers: what the panel's draft answers now, and once the file is on
+    /// its way, what it answered then.
+    pub(super) fn review_reply(&self, at: MessagesAt, draft: &ReviewDraft) -> Option<Whose> {
+        if draft.sending {
+            return draft.answers.clone();
+        }
+        self.review_answers(at.panel.raw(), draft)
+            .then(|| self.answered_said(at))?
+    }
+
+    /// Whether the dialog of `panel` is open on the attachment `item`.
+    pub(super) fn reviews(&self, panel: u64, item: u64) -> bool {
+        let draft = self.review_dialogs.dialogs.get(&panel);
+        draft.is_some_and(|draft| draft.item() == Some(item))
+    }
+
+    /// Whether the dialog of `panel` offers to send to several rooms.
+    fn offers_review_rooms(&self, panel: u64, draft: &ReviewDraft) -> bool {
+        draft.rooms.is_empty()
+            && self
+                .panel_numbered(panel)
+                .is_some_and(|panel| self.offers_rooms(panel))
     }
 
     /// Whether the broadcast module is on in the room of `panel`, so that
@@ -721,8 +927,8 @@ impl Workspace {
 
     /// Opens the list of rooms with the panel's attachment as the dialog
     /// shows it (`broadcast.rs`), or sends it to those it was forwarded to,
-    /// or says why it cannot go yet. The dialog
-    /// stays until the sending begins.
+    /// or says why it cannot go yet. The dialog stays until the sending
+    /// begins.
     pub(super) fn review_to_rooms(
         &mut self,
         panel: PanelId,
@@ -737,7 +943,6 @@ impl Workspace {
                 "Refused: sending to several rooms is off here"
             }
             _ if draft.sending => "Refused: the file is already being sent",
-            Stage::Preparing => "Refused: the file is still being processed",
             Stage::Ready(review) if draft.sendable() => {
                 let file = SeveralFile {
                     file: ReviewedFile {
@@ -758,13 +963,16 @@ impl Workspace {
                 let caption = draft.caption(cx).unwrap_or_default();
                 let rooms: Vec<_> = draft.rooms.iter().map(|room| room.target).collect();
                 let rooms = (!rooms.is_empty()).then_some(rooms);
+                let was_reply = self
+                    .messages_at(panel)
+                    .is_some_and(|at| self.review_reply(at, draft).is_some());
                 let item = review.item;
                 // No picker covers the dialog while the rooms are read, so it
                 // is held as it is, like one that goes to its own room.
                 if rooms.is_some() {
-                    self.hold_review(panel.raw(), cx);
+                    self.hold_review(panel.raw(), None, cx);
                 }
-                self.open_file_broadcast(panel, file, caption, rooms, window, cx);
+                self.open_file_broadcast(panel, file, (caption, was_reply), rooms, window, cx);
                 if !self.broadcasts.forwards_file(panel.raw(), item) {
                     self.review_sent(panel.raw(), item, false, cx);
                 }
@@ -773,15 +981,18 @@ impl Workspace {
             Stage::Ready(review) if review.parse_ok && !refused(review) => {
                 "Refused: confirm what was found in the file first"
             }
-            Stage::Ready(_) | Stage::Failed(_) => "Refused: the file cannot be sent",
+            _ => draft
+                .unsendable()
+                .unwrap_or("Refused: the file cannot be sent"),
         };
         self.say_attaching(why, cx);
     }
 
     /// Lets nothing in the panel's dialog change while its attachment is on
-    /// its way.
-    fn hold_review(&mut self, panel: u64, cx: &mut gpui::App) {
+    /// its way, as the answer to a message of `answers`, if to any.
+    fn hold_review(&mut self, panel: u64, answers: Option<Whose>, cx: &mut gpui::App) {
         if let Some(draft) = self.review_dialogs.dialogs.get_mut(&panel) {
+            draft.answers = answers;
             draft.set_sending(true, cx);
         }
     }
@@ -801,12 +1012,7 @@ impl Workspace {
     /// The attachment `item` of the panel's dialog is on its way to several
     /// rooms: its dialog closes, if it still holds it.
     pub(super) fn review_left(&mut self, panel: u64, item: u64) {
-        if self
-            .review_dialogs
-            .dialogs
-            .get(&panel)
-            .is_some_and(|draft| draft.item() == Some(item))
-        {
+        if self.reviews(panel, item) {
             self.drop_review(panel);
         }
     }
@@ -831,8 +1037,8 @@ impl Workspace {
         }
     }
 
-    /// Drops the dialogs of panels that are gone, and their items. `live` lists the open
-    /// panels' raw IDs.
+    /// Drops the dialogs of panels that are gone, and their items. `live`
+    /// lists the open panels' raw IDs.
     pub(super) fn keep_review_dialogs(&mut self, live: &[u64]) {
         let gone: Vec<u64> = self
             .review_dialogs
@@ -873,46 +1079,48 @@ impl Workspace {
     ) -> Option<AnyElement> {
         let draft = self.review_dialogs.dialogs.get(&p)?;
         let t = &self.tokens;
-        let base = format!("kyubi.panel.timeline.{p}.attachment");
+        let at = self.messages_in(p)?;
+        let base = format!("kyubi.panel.{}.{p}.attachment", at.view());
         let caption = draft.caption.read(cx).focus_handle(cx);
         let title = "Review the attachment before it is sent";
+        let button = |control, name: &str, label: String, strong| {
+            let action: Box<dyn Action> = match control {
+                Control::Send => Box::new(actions::Send),
+                Control::SendToRooms => Box::new(actions::SendToRooms),
+                _ => Box::new(actions::Cancel),
+            };
+            let button = self.plain_text_button(
+                p,
+                vec![caption.clone()],
+                format!("{base}.{name}"),
+                label,
+                strong,
+                vec![action],
+            );
+            self.review_control(button, &draft.handle_of(control, cx))
+        };
+        let send = match draft.rooms.len() {
+            0 => "Send".to_owned(),
+            n => format!("Send to {}", rooms_text(n)),
+        };
         let several = self
-            .panel_numbered(p)
-            .is_some_and(|panel| draft.rooms.is_empty() && self.offers_rooms(panel))
-            .then(|| {
-                self.text_button_in(
-                    p,
-                    vec![caption.clone()],
-                    format!("{base}.several"),
-                    "Send to several rooms\u{2026}",
-                    false,
-                    vec![Box::new(actions::SendToRooms)],
-                )
-            });
+            .offers_review_rooms(p, draft)
+            .then(|| "Send to several rooms\u{2026}".to_owned())
+            .map(|label| button(Control::SendToRooms, "several", label, false));
+        // The one that carries on first, as in every question, so that the
+        // first Tab from the caption goes to it and not to Cancel.
         let buttons = div()
             .flex()
             .flex_row()
-            .justify_end()
+            .flex_wrap()
             .gap(scaled(8.))
-            .child(self.text_button_in(
-                p,
-                vec![caption.clone()],
-                format!("{base}.cancel"),
-                "Cancel",
-                false,
-                vec![Box::new(actions::Cancel)],
-            ))
+            .child(button(Control::Send, "send", send, draft.sendable()))
             .children(several)
-            .child(self.text_button_in(
-                p,
-                vec![caption.clone()],
-                format!("{base}.send"),
-                match draft.rooms.len() {
-                    0 => "Send".to_owned(),
-                    n => format!("Send to {}", rooms_text(n)),
-                },
-                draft.sendable(),
-                vec![Box::new(actions::Send)],
+            .child(button(
+                Control::Cancel,
+                "cancel",
+                "Cancel".to_owned(),
+                false,
             ));
         Some(
             div()
@@ -947,7 +1155,7 @@ impl Workspace {
                                 .flex_1()
                                 .min_w(scaled(210.))
                                 .gap(scaled(3.))
-                                .children(self.review_lines(&base, draft, model)),
+                                .children(self.review_lines(&base, (at, draft), model)),
                         ),
                 )
                 .child(
@@ -958,19 +1166,19 @@ impl Workspace {
                         .gap_x(scaled(16.))
                         .gap_y(scaled(6.))
                         .when(draft.sending, |d| d.opacity(t.fade(0.5)))
-                        .children(self.review_toggles(p, &base, draft, &caption)),
+                        .children(self.review_toggles(p, &base, draft, cx)),
                 )
                 .child(
                     div()
                         .key_context("AttachmentCaption")
+                        .relative()
+                        .child(field_border(&draft.caption, t.divider))
                         .min_h(scaled(30.))
                         .py(spaced(4.))
                         .px(scaled(8.))
                         .flex()
                         .items_center()
                         .rounded(RADIUS_CONTROL)
-                        .border(OUTLINE)
-                        .border_color(t.divider)
                         .bg(t.background)
                         .child(
                             div()
@@ -1009,7 +1217,7 @@ impl Workspace {
     fn review_lines(
         &self,
         base: &str,
-        draft: &ReviewDraft,
+        (at, draft): (MessagesAt, &ReviewDraft),
         model: &AccountModel,
     ) -> Vec<AnyElement> {
         let t = &self.tokens;
@@ -1046,6 +1254,24 @@ impl Workspace {
                 quiet("rooms", names.join(", ")),
             ]
         };
+        if let Some(whose) = self.review_reply(at, draft) {
+            let said = Text::new(|reader| format!("As a reply to {}", whose.text(reader)));
+            let id = format!("{base}.reply");
+            lines.push(
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .role(Role::Paragraph)
+                    .aria_label(said.label)
+                    .accessibility_id(id)
+                    .debug_selector(|| "attachment-reply".to_owned())
+                    .child(id_wrap(
+                        &said.drawn,
+                        whose.id().as_slice(),
+                        "attachment-reply-to",
+                    ))
+                    .into_any_element(),
+            );
+        }
         let status = match &draft.stage {
             Stage::Preparing => "Processing the file…".to_owned(),
             Stage::Failed(e) => format!("Nothing can be sent: {e}"),
@@ -1081,96 +1307,97 @@ impl Workspace {
         lines
     }
 
-    /// The dialog's choices, each a box to tick: original quality for a
-    /// picture, the original name where the file has one, and the
-    /// confirmation where there is something to confirm.
+    /// The dialog's choices, each a box to tick.
     fn review_toggles(
         &self,
         p: u64,
         base: &str,
         draft: &ReviewDraft,
-        caption: &FocusHandle,
+        cx: &gpui::App,
     ) -> Vec<AnyElement> {
-        let mut toggles = Vec::new();
-        let other = matches!(&draft.stage, Stage::Ready(review) if review.dimensions.is_none());
-        let toggle = |id: &str, label, on, action| {
-            self.review_toggle((p, format!("{base}.{id}")), label, on, action, caption)
-        };
-        if !other {
-            toggles.push(toggle(
-                "original_quality",
-                "Original quality",
-                draft.original_quality,
-                Box::new(actions::ToggleOriginalQuality),
-            ));
-        }
-        if !draft.name.is_empty() {
-            toggles.push(toggle(
-                "keep_name",
-                "Keep the file's name",
-                draft.keep_name,
-                Box::new(actions::ToggleKeepName),
-            ));
-        }
-        if draft.asks() {
-            toggles.push(toggle(
-                "confirm",
-                "Send it with what was found",
-                draft.confirmed,
-                Box::new(actions::ConfirmFindings),
-            ));
-        }
-        toggles
+        let caption = draft.handle_of(Control::Caption, cx);
+        let toggles = draft.boxes().filter_map(|control| {
+            let (id, label, on, action): (_, _, _, Box<dyn Action>) = match control {
+                Control::OriginalQuality => (
+                    "original_quality",
+                    "Original quality",
+                    draft.original_quality,
+                    Box::new(actions::ToggleOriginalQuality),
+                ),
+                Control::KeepName => (
+                    "keep_name",
+                    "Keep the file's name",
+                    draft.keep_name,
+                    Box::new(actions::ToggleKeepName),
+                ),
+                Control::Confirm => (
+                    "confirm",
+                    "Send it with what was found",
+                    draft.confirmed,
+                    Box::new(actions::ConfirmFindings),
+                ),
+                _ => return None,
+            };
+            let id = (p, format!("{base}.{id}"));
+            let keys = draft.handle_of(control, cx);
+            let toggle = self.review_toggle(id, label, on, action, (&caption, &keys));
+            Some(self.review_control(toggle, &keys))
+        });
+        toggles.collect()
     }
 
-    /// One of the dialog's choices.
+    /// `control`, which `keys` gives the keys: `tab` stops at it, and it has
+    /// the focus ring while they are on it. A press of the mouse leaves them
+    /// where they are.
+    fn review_control(&self, control: Stateful<Div>, keys: &FocusHandle) -> AnyElement {
+        control
+            .key_context("AttachmentControl")
+            .track_focus(keys)
+            .on_mouse_down(MouseButton::Left, keep_focus)
+            .relative()
+            .child(ring_around(keys, self.tokens.focus_ring))
+            .into_any_element()
+    }
+
+    /// One of the dialog's choices, which `keys` gives the keys. They stay
+    /// on it when `space` presses it.
     fn review_toggle(
         &self,
         (p, id): (u64, String),
         label: &'static str,
         on: bool,
         action: Box<dyn Action>,
-        caption: &FocusHandle,
-    ) -> AnyElement {
-        let t = &self.tokens;
+        (caption, keys): (&FocusHandle, &FocusHandle),
+    ) -> Stateful<Div> {
         let named = action.boxed_clone();
+        let (here, alone) = (keys.clone(), action.boxed_clone());
+        let click = click_all(p, vec![action]);
         let tip = self.badge_tip_in(
             Words::OnButton(label.into()),
             vec![caption.clone()],
             move |_| vec![named.boxed_clone()],
         );
-        let mark = div()
-            .flex_none()
-            .size(scaled(14.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(RADIUS_SMALL)
-            .border(OUTLINE)
-            .border_color(if on { t.accent } else { t.border })
-            .when(on, |d| {
-                d.child(
-                    div()
-                        .size(scaled(8.))
-                        .rounded(crate::theme::shape::Corner::Small(1.5))
-                        .bg(t.accent),
-                )
-            });
         div()
             .id(SharedString::from(id.clone()))
             .role(Role::CheckBox)
             .aria_label(label)
             .aria_toggled(on.into())
-            .pressable(id, click_all(p, vec![action]))
+            .pressable(id, move |event, window, cx| {
+                if here.is_focused(window) {
+                    cx.stop_propagation();
+                    window.dispatch_action(alone.boxed_clone(), cx);
+                } else {
+                    click(event, window, cx);
+                }
+            })
             .key_tipped(tip)
             .cursor_pointer()
             .flex()
             .flex_row()
             .items_center()
             .gap(scaled(8.))
-            .child(mark)
+            .child(self.tick_mark(on))
             .child(label)
-            .into_any_element()
     }
 
     /// The panel's review dialog, for its snapshot.
@@ -1193,6 +1420,9 @@ impl Workspace {
             animated: false,
             pictured: draft.picture.is_some(),
             caption_chars,
+            replies: self
+                .messages_in(p)
+                .is_some_and(|at| self.review_reply(at, draft).is_some()),
         };
         match &draft.stage {
             Stage::Preparing => {}
@@ -1266,7 +1496,7 @@ fn review_status(draft: &ReviewDraft, review: &Review) -> String {
 }
 
 /// What a panel's open review dialog holds, without the file's name or the
-/// caption: the timeline's snapshot gives it.
+/// caption: the snapshot of the timeline or the thread gives it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReviewSnap {
     /// `preparing`, `ready` or `failed`.
@@ -1300,6 +1530,8 @@ pub struct ReviewSnap {
     pub pictured: bool,
     /// How many characters the caption holds.
     pub caption_chars: usize,
+    /// Whether it goes as the answer to the message the composer replies to.
+    pub replies: bool,
 }
 
 #[cfg(test)]

@@ -17,6 +17,7 @@ use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_ui::timeline::{TimelineBuilder, TimelineFocus, TimelineReadReceiptTracking};
 
+use super::super::quiet::Shown;
 use super::*;
 
 const GENERATION: u64 = 3;
@@ -342,24 +343,38 @@ async fn a_reply_leads_to_its_message() {
         let _changed = futures_util::StreamExt::next(&mut seen).await;
     }
     let mut links = Links::default();
-    let live = |_| Some((Arc::clone(&timeline), GENERATION));
+    let open = |_, shown| {
+        let room = matches!(shown, Shown::Room);
+        room.then(|| (Arc::clone(&timeline), GENERATION))
+    };
     let acct = crate::storage::AcctId::parse("acct-00000000-0000-4000-8000-000000000001")
         .expect("an account");
     let read_only =
         super::super::read_only::ReadOnly::new(client.clone(), keys.clone(), acct, None);
     let mut answers = Vec::new();
-    for id in ["$1:hs.test", "$4:hs.test", "$5:hs.test"] {
+    for (id, shown) in [
+        ("$1:hs.test", Shown::Room),
+        ("$4:hs.test", Shown::Room),
+        ("$5:hs.test", Shown::Room),
+        ("$4:hs.test", Shown::Event(1)),
+    ] {
         let row = row(&timeline, &keys, room, id).await;
         let (done, answer) = place_reply();
-        let asked = super::super::links::LinkCommand::Replied { room, row, done };
+        let asked = super::super::links::LinkCommand::Replied {
+            room,
+            shown,
+            row,
+            done,
+        };
         let links = &mut links;
-        super::super::links::command(&client, &keys, None, links, &read_only, live, asked).await;
+        super::super::links::command(&client, &keys, None, links, &read_only, open, asked).await;
         answers.push(answer.await.expect("answered"));
     }
     let to = row(&timeline, &keys, room, "$2:hs.test").await;
     assert!(answers[0].is_none(), "no reply");
     assert!(matches!(answers[1], Some(LinkedEvent::Row(at)) if at == to));
     assert!(matches!(answers[2], Some(LinkedEvent::NotLoaded(_))));
+    assert!(answers[3].is_none(), "looked for where the row is shown");
     tokio::task::yield_now().await;
 }
 

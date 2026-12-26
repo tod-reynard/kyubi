@@ -9395,6 +9395,11 @@ debug_variants!(crate::replied::DraftStep {
     Wait,
     Refuse
 });
+debug_variants!(crate::replied::ReplyBell {
+    Hidden,
+    Notifies,
+    Silent
+});
 
 // Sealed settings (SD-1 to SD-8): what was found and what is done, no text.
 debug_variants!(crate::sealed_settings::SealedFound {

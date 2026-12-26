@@ -16,7 +16,8 @@
 //! with the room and the original name, and answers with a [`Review`]: what
 //! the review panel shows. `SendAttachment` names the handle, the caption,
 //! whether the user kept the original name, and the findings the user
-//! confirmed. The actor asks the send-as check for the room, reads
+//! confirmed, beside the message it answers or the thread it goes to
+//! (B1060). The actor asks the send-as check for the room, reads
 //! `privacy.attachments.unstrippable`, and asks the core's
 //! `attachment_permit` over the kept item's inventory; only its permit,
 //! with the send-as permit and the item itself, reaches [`upload`], which
@@ -68,9 +69,11 @@ use matrix_sdk::attachment::{
     AttachmentConfig, AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo,
 };
 use matrix_sdk::config::RequestConfig;
-use matrix_sdk::room::reply::Reply;
+use matrix_sdk::room::reply::{Reply, ReplyError};
 use matrix_sdk::ruma::events::Mentions;
-use matrix_sdk::ruma::events::room::message::TextMessageEventContent;
+use matrix_sdk::ruma::events::room::message::{
+    RoomMessageEventContent, RoomMessageEventContentWithoutRelation, TextMessageEventContent,
+};
 use matrix_sdk::ruma::{OwnedMxcUri, UInt};
 use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
@@ -103,6 +106,7 @@ impl std::fmt::Debug for Attachment {
 }
 
 /// What the user chose for a prepared item in the review panel.
+#[derive(Clone)]
 pub struct AttachmentSend {
     /// The prepared item's handle, from its [`Review`].
     pub item: u64,
@@ -327,18 +331,17 @@ impl Items {
     }
 
     /// The core's permit for the item `send` names in `room`, under
-    /// `policy`, with the item taken out when it is issued and its event
-    /// `fits` there. A refusal keeps the item, so the user can confirm, or
-    /// shorten the caption, and send again.
+    /// `policy`, and the item. The item is kept, so that the user can confirm,
+    /// shorten the caption or try again: once it is queued, the caller
+    /// discards it.
     pub(super) fn permit(
         &self,
         acct: AcctId,
         room: RoomKey,
         send: &AttachmentSend,
         policy: Unstrippable,
-        fits: impl FnOnce(&AttachmentPermit) -> bool,
     ) -> Result<(AttachmentPermit, Reviewed), SendError> {
-        let mut items = self
+        let items = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -354,13 +357,7 @@ impl Items {
             &send.confirmed,
             policy,
         )?;
-        if !fits(&permit) {
-            return Err(SendError::TooLarge(TooLarge::File));
-        }
-        let held = items
-            .remove(&send.item)
-            .ok_or(SendError::NoSuchAttachment)?;
-        Ok((permit, held.item))
+        Ok((permit, held.item.clone()))
     }
 }
 
@@ -636,11 +633,57 @@ fn declared(item: &Prepared) -> AttachmentInfo {
     }
 }
 
+/// What a file's event says of the message it answers or of its thread: the
+/// relation, and whom that mentions.
+///
+/// It is made before [`upload`]. The SDK would make it from a [`Reply`] only
+/// after it has stored the file, which it leaves there when that fails, and
+/// it would ask the homeserver for a message that the event cache lacks, for
+/// as long as its client's requests are tried again (15 minutes).
+pub struct FileRelation {
+    relation: serde_json::Value,
+    mentions: Mentions,
+}
+
+impl FileRelation {
+    /// The answer that the text `message` gives. `None` if it answers nothing.
+    pub(super) fn of(message: &RoomMessageEventContent) -> Option<Self> {
+        let mut content = serde_json::to_value(message).ok()?;
+        Some(Self {
+            relation: content.get_mut(RELATION)?.take(),
+            mentions: message.mentions.clone().unwrap_or_default(),
+        })
+    }
+
+    /// The answer `reply` describes, to a message the timeline has loaded.
+    ///
+    /// # Errors
+    ///
+    /// What `Room::make_reply_event` fails with, and
+    /// [`ReplyError::Deserialization`] when it gives an answer to another
+    /// message.
+    pub(super) async fn to(room: &Room, reply: Reply) -> Result<Self, ReplyError> {
+        let asked = reply.event_id.clone();
+        let empty = RoomMessageEventContentWithoutRelation::text_plain("");
+        let made = Box::pin(room.make_reply_event(empty, reply)).await?;
+        Self::of(&made)
+            .filter(|answer| {
+                let to = answer.relation.pointer("/m.in_reply_to/event_id");
+                to.and_then(serde_json::Value::as_str) == Some(asked.as_str())
+            })
+            .ok_or(ReplyError::Deserialization)
+    }
+}
+
+/// The field of an event's content that says what it answers.
+const RELATION: &str = "m.relates_to";
+
 /// Queues the upload of one prepared item and its media event in `room`,
 /// under the send-as check's permit and the core's attachment permit, both
 /// taken by value (SA-7, AT-7), and gives the queued message's handle.
-/// `reply` is the thread it replies in, if any. The only call of an SDK
-/// upload or attachment method in kyubi.
+/// `answer` says which message it answers, or its thread, if any, and whom
+/// that mentions besides `mentions`. The only
+/// call of an SDK upload or attachment method in kyubi.
 ///
 /// Each call has the SDK upload the bytes anew, with a key of its own where
 /// the room is encrypted, so an item sent to several rooms has no address or
@@ -657,11 +700,11 @@ fn declared(item: &Prepared) -> AttachmentInfo {
 )]
 pub async fn upload(
     room: &Room,
-    reply: Option<Reply>,
+    answer: Option<FileRelation>,
     send: SendPermit,
     permit: AttachmentPermit,
     item: &Prepared,
-    mentions: Mentions,
+    mut mentions: Mentions,
 ) -> Result<SendHandle, SendError> {
     let bound = permit.acct().raw() == send.account().raw()
         && permit.dest() == UploadDest::Room(send.room())
@@ -673,6 +716,11 @@ pub async fn upload(
         .mime_type()
         .parse()
         .map_err(|_unparsable| SendError::PermitMismatch)?;
+    let relation = answer.map(|answer| {
+        mentions.user_ids.extend(answer.mentions.user_ids);
+        mentions.room |= answer.mentions.room;
+        answer.relation
+    });
     // The server refuses an event past Matrix's limit, and one that waits in
     // the queue for that holds up those after it (D670).
     if !long_messages::file_fits(room, permit.name(), permit.body(), &mentions) {
@@ -686,7 +734,7 @@ pub async fn upload(
         caption,
         // Said even of nobody, as a text message says it (D410).
         mentions: Some(mentions),
-        reply,
+        extra_content: relation.map(|it| serde_json::Map::from_iter([(RELATION.to_owned(), it)])),
         ..AttachmentConfig::default()
     };
     room.send_queue()

@@ -19,7 +19,7 @@ use gpui::{
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
 use super::Workspace;
-use super::key_tip::key_cap;
+use super::key_tip::{ButtonLook as _, key_cap};
 use crate::a11y::Pressable as _;
 use crate::actions::{self, layouts};
 use crate::assets::{Icon, icon};
@@ -780,13 +780,7 @@ impl LayoutList {
                     .px(scaled(12.))
                     .py(spaced(5.))
                     .rounded(RADIUS_CONTROL)
-                    .border(OUTLINE)
-                    .stands_out(false)
-                    .border_color(if strong { t.accent } else { t.divider })
-                    .bg(t.surface_raised)
-                    .hover(|d| d.border_color(t.border))
-                    .text_size(scaled(12.5))
-                    .when(strong, |d| d.font_weight(FontWeight::SEMIBOLD))
+                    .button_look(t, strong)
                     .child(label)
                     .children(keys.map(|keys| key_cap(t, &keys)))
             };

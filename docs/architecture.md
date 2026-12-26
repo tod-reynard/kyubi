@@ -14224,6 +14224,139 @@ of D412 stands.
 Reason: the draft was written as an answer, and its author should not
 have to go and find the message again to send it.
 
+### D693. What a message replies to is a faint line over its sender's name (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 for replies drawn as Sable draws them, and
+showed how they look there: Sable's "connected" style, its default (read
+in Sable's source, AGPL-3.0, on 2026-12-25; none of its code is used).
+Until then the quote was a box with a bar at its side, between the head
+and the message. What a quote says ([D691](#decision-records)) stays.
+
+- **One small line over the head**, with no box, bar or background: the
+  name of the person answered, in their colour, then the text, in the
+  muted colour and cut off at the line's end. A long name takes at most
+  half of the line (**proposed**).
+- **A thin curve** leads from the top of the replier's avatar up and
+  over to that line. It is decoration: the row's words say the same, so
+  it has no accessible node. In a high-contrast theme it is drawn in
+  full strength (D400).
+- **The head stays one block.** The avatar, the name, the notes and the
+  time stand below the quote, on their own lines as on every row, and
+  the message's buttons (D206) stand on the head's line, clear of the
+  quote.
+- **The name is the one the person has now.** A message's own row takes
+  a name that comes later, and so does every quote of it (bug B708). The
+  names are read from the account's store; nobody is asked for them.
+- **It leads to its message in every panel that shows messages.** The
+  click and `g o` of [D521](#decision-records) hold in a thread panel
+  and in an event panel too: they go to the message within that panel
+  and point it out, and open an event panel (D68) where the panel has
+  not loaded it. This takes the place of D521's last word on those two
+  panels for the replies alone; they still have no way back.
+- A reply always has a head ([D264](#decision-records)), so there is
+  always an avatar for the curve to start at.
+
+Reason: read from the top, the quote comes before the answer, as the
+messages did, and the message under its sender's name looks like any
+other. The box weighed more than the message it introduced.
+
+### D694. A file is sent as a text is, and only what has the keys looks so (accepted; the choices listed as proposed are proposed)
+
+2026-12-26. The owner reported that a file could not be sent as a reply,
+that `enter` in its caption made a new line, that `tab` and then `enter`
+did nothing, and that the button *Send* looked as if it had the keys
+while the caption had them.
+
+- **A file goes where the composer's text would go**: as the answer to
+  the message the composer answers, with its sender mentioned, and to
+  the thread whose composer it was attached in. The review dialog names
+  the message's sender. What a text asks before it is sent (D46, D56), a
+  file asks too. A sent file takes the reply off the composer and leaves
+  its text; a dropped one leaves both (**proposed**).
+- **Kyubi makes the relation itself**, from what is held of the message,
+  as D692 has it for a text. matrix-sdk (0.20.1) would make it from the
+  message's ID after it has stored the file, and ask the homeserver for
+  a message that its event cache lacks, for up to 15 minutes while that
+  fails.
+- **The dialog names the message the file answers.** Once the file is on
+  its way that is the one it was sent as an answer to, whatever the
+  composer answers by then. In the list of several rooms, where it is no
+  reply, the user is told so, as with a text (D230).
+- **`enter` in the caption sends and `shift-enter` makes a new line**,
+  as in the composer.
+- **`tab` reaches every button and box of the dialog**, *Send* first
+  (**proposed**), and `enter` presses the one that has the keys. `space`
+  does too, but not while a sequence of Vim's keys or of a feature
+  module begins with it, as everywhere.
+- **An outline in the accent colour means the keys, and nothing else.**
+  The button that does what a dialog is for was drawn with such an
+  outline. It is filled with the accent colour instead, in every dialog
+  (**proposed**), as the mockup has it.
+- **A prepared file is kept until it is queued.** One that was refused,
+  or whose question was answered with no, can be sent again from the
+  same dialog.
+
+Reason: a file is a message, and the dialog stands between the composer
+and the room only to show what the file gives away.
+
+### D695. A bell on a reply says whether it notifies the person it answers (accepted; the choices listed as proposed are proposed)
+
+2026-12-26. The owner asked for the bell that Sable has on its reply
+bar, which decides whether a reply mentions the person it answers. Read
+in Sable's source that day (AGPL-3.0, none of its code is used): the
+bell belongs to one reply, starts as a setting says, and only leaves the
+person answered out of `m.mentions`. Until then every reply in Kyubi
+mentioned them.
+
+- **The bell stands at the right end of the reply line** over the
+  composer, and in the review dialog of a file that is sent as the
+  answer ([D694](#decision-records)). A bell means that the person is
+  notified, a bell struck through and drawn fainter that they are not.
+  Its tooltip says so in words, with their name and the key. In the
+  dialog, where every choice is a box to tick, it is one. `alt-b` turns
+  it, as do the palette, the composer's menu and `kyubi-ctl do`
+  (`composer::ToggleReplyBell`).
+- **It is the reply's, and starts as `composer.notify_on_reply` says**:
+  on, as before, and settable down to one room. A setting that is not
+  read yet counts as on, and so does a draft stored before there was a
+  bell. The choice is kept with the draft ([D412](#decision-records)),
+  in every panel that shows it and across restarts, and holds for text,
+  a file and a sticker alike. A new reply starts from the setting again.
+- **It is only about the mention that the reply adds.** Somebody named
+  in the text is mentioned all the same, the person answered included.
+  And who is notified of every message of the room is notified of this
+  one, which the tooltip says too: a mention adds to that and nothing
+  takes it away.
+- **Nothing else calls them.** The specification switches the old rules
+  that look for a name in the text off for an event that has an
+  `m.mentions`
+  ([v1.19, User and room mentions](https://spec.matrix.org/v1.19/client-server-api/#user-and-room-mentions),
+  read 2026-12-26), and Kyubi writes one on every message, an empty one
+  too ([D410](#decision-records)). The text holds no copy of the message
+  answered.
+- **An edit does not bring the mention back.** An edit keeps the
+  mentions its message was sent with (D410), and a silent reply has only
+  those that its text names.
+- **No bell where it would mean nothing**: on an answer to one's own
+  message, which never mentions oneself, as the specification asks, and
+  while whose message it is isn't known yet. In a thread's composer
+  there is none either: what is written there answers the thread, and
+  the message it names for clients without threads is not mentioned.
+- **A sticker carries the mention too** (**proposed**). Stickers named
+  nobody until now, since ruma's type (`ruma-events` 0.36.0) has no
+  field for it. The push rule asks for the field in any event, and a
+  bell that promised what is not sent would be worse than none.
+- **The reply line has a cross that ends the reply** (**proposed**;
+  `composer::CancelReply`). Until then only `escape` did, which nobody
+  who uses the mouse alone could find (D200).
+
+The rule for when a bell is shown and when the person is mentioned is
+one function of the core (component 139, RP-13 and RP-14), asked by the
+interface and by the account alike.
+
+Reason: an answer that needs nobody's attention should not take it, and
+only its author knows which one that is.
+
 ### D710. A link can open a setting: `kyubi://settings/<key>` (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 for a copy button on every setting, which

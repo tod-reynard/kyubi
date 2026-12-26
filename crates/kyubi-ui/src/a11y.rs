@@ -25,14 +25,13 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    Action, App, BorderStyle, Bounds, ClickEvent, Entity, FocusHandle, Focusable as _, Global,
-    Hsla, IntoElement, KeybindingKeystroke, OperatingSystem, ParentElement, Pixels, SharedString,
+    Action, App, BorderStyle, Bounds, ClickEvent, Entity, FocusHandle, Focusable, Global, Hsla,
+    IntoElement, KeybindingKeystroke, OperatingSystem, ParentElement, Pixels, SharedString,
     StatefulInteractiveElement, Styled, Window, WindowId, canvas, outline, px,
 };
-use gpui_base::input::InputState;
 
 use crate::actions::ActivatePanel;
-use crate::theme::RADIUS_CONTROL;
+use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// What pressing an element does: what its click handler does.
 pub type Press = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -149,7 +148,7 @@ pub fn field_target(id: impl Into<SharedString>, focus: FocusHandle) -> impl Int
 /// the focus there (D495), else `idle`. Its parent is the field's own box,
 /// which draws no border itself, since GPUI would draw that one over it.
 /// It is painted by where the focus is then, so the box needs no state.
-pub fn field_border(field: &Entity<InputState>, idle: Hsla) -> impl IntoElement {
+pub fn field_border<F: Focusable>(field: &Entity<F>, idle: Hsla) -> impl IntoElement {
     let field = field.clone();
     canvas(
         |_, _, _| (),
@@ -159,6 +158,35 @@ pub fn field_border(field: &Entity<InputState>, idle: Hsla) -> impl IntoElement 
             let color = if keyed { ring } else { idle };
             let corners = RADIUS_CONTROL.to_pixels(window.rem_size());
             window.paint_quad(outline(bounds, color, BorderStyle::Solid).corner_radii(corners));
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// The focus ring of a control that is no text field, a little way outside
+/// it: drawn in `color` while `keys` has the focus and the last input was a
+/// key, as after `tab`. The control draws no other outline that could be
+/// taken for it. The ring's parent is the control itself, positioned
+/// `relative`.
+pub fn ring_around(keys: &FocusHandle, color: Hsla) -> impl IntoElement {
+    let keys = keys.clone();
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            if !keys.is_focused(window) || !window.last_input_was_keyboard() {
+                return;
+            }
+            let rem = window.rem_size();
+            let around = scaled(3.).to_pixels(rem);
+            let corners = RADIUS_CONTROL.to_pixels(rem) + around;
+            window.paint_quad(
+                outline(bounds.dilate(around), color, BorderStyle::Solid)
+                    .corner_radii(corners)
+                    .border_widths(scaled(1.5).to_pixels(rem)),
+            );
         },
     )
     .absolute()

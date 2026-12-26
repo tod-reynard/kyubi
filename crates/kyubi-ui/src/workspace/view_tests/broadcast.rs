@@ -26,7 +26,8 @@ use kyubi_matrix::account::broadcast::{
 };
 use kyubi_matrix::account::downloads::ReceivedFile;
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
-use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, UserKey};
+use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowKey, UserKey};
+use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::account::spaces::SpaceRef;
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
@@ -1235,6 +1236,31 @@ fn a_reviewed_file_goes_to_rooms_of_two_accounts(cx: &mut TestAppContext) {
         ws.handle_for(panel, cx).contains_focused(window, cx)
     });
     assert!(in_panel);
+}
+
+/// The list of rooms says that a file is no reply there, where its dialog
+/// called it one, and only there.
+#[gpui::test]
+fn a_file_for_several_rooms_is_no_reply(cx: &mut TestAppContext) {
+    let mut home = Home::new(cx);
+    home.module(true);
+    let (panel, acct) = (home.panel, home.one.acct);
+    let room = home.one.room("kitchen");
+    for replies in [false, true] {
+        home.workspace.update(home.cx, |ws, _| {
+            let target = Target { acct, room };
+            let reply = replies.then_some((RowKey(5), false, target));
+            ws.timeline_ui.entry(panel.raw()).or_default().reply_to = reply;
+        });
+        home.attach("");
+        home.keys("ctrl-shift-enter");
+        let told = home.workspace.read_with(home.cx, |ws, _| {
+            ws.broadcasts.flow.as_ref().map(|f| f.was_reply)
+        });
+        assert_eq!(told, Some(replies));
+        home.keys("escape escape");
+        assert_eq!(home.dialog(), (false, false));
+    }
 }
 
 /// What was found in a file is confirmed in its dialog first, and goes with
