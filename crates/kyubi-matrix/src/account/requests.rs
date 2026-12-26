@@ -371,6 +371,7 @@ const LATER_MS: u64 = 3_600_000;
 
 /// The account's own requests to join, and when the homeserver is next
 /// asked about them.
+#[derive(Default)]
 struct Mine {
     /// The rooms it asks to join, those of an earlier run too.
     rooms: HashSet<OwnedRoomId>,
@@ -405,6 +406,18 @@ impl Mine {
             return self.rooms.iter().cloned().collect();
         }
         self.rooms.intersection(&soon).cloned().collect()
+    }
+
+    /// The homeserver says that the request to join `room` is over. Whether
+    /// it said so [`DOUBT_MS`] ago already; until then it is asked again
+    /// when that time is up, whatever looks come in between.
+    fn is_over(&mut self, room: &OwnedRoomId, now: u64) -> bool {
+        let since = *self.doubted.entry(room.clone()).or_insert(now);
+        let left = DOUBT_MS.saturating_sub(now.saturating_sub(since));
+        if left > 0 {
+            self.look_at(room.clone(), now, left);
+        }
+        left == 0
     }
 
     fn done(&mut self, room: &OwnedRoomId) {
@@ -442,11 +455,7 @@ async fn follow(
             .filter(|room| room.state() == RoomState::Knocked)
             .map(|room| room.room_id().to_owned())
             .collect(),
-        doubted: HashMap::new(),
-        untold: HashSet::new(),
-        soon: HashSet::new(),
-        look: None,
-        look_at_all: None,
+        ..Mine::default()
     };
     while !parts.events.is_closed() {
         let next = rooms
@@ -818,9 +827,7 @@ async fn look_after(
             continue;
         }
         // At first the sync may only be late.
-        let since = *mine.doubted.entry(id.clone()).or_insert_with(now);
-        if now().saturating_sub(since) < DOUBT_MS {
-            mine.look_at(id, now(), DOUBT_MS);
+        if !mine.is_over(&id, now()) {
             continue;
         }
         let noted = note_state(&room, |state| state == held, state_of(says)).await;

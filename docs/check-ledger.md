@@ -7269,6 +7269,21 @@ Backfilled on 2026-12-19 (issue 2).
   pass, where three tries before had failed within 200.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, `an_answer_the_sync_does_not_tell_is_asked_for` ran out of time, bug in the change
+
+- **Check**: that end-to-end test in `kyubi-e2e`, against the test
+  homeserver in a cloud container, 5 of 13 runs of the four tests of
+  `knocking::` side by side. Alone it passed.
+- **Change under test**: asking to join (D740 to D742), before it
+  landed.
+- **What failed**: no answer within 90 s.
+- **Cause**: the homeserver is asked twice, 45 s apart. A look at all
+  requests, once the room list is complete, fell between the two and
+  counted the 45 s from there.
+- **Bug**: with B759, as one of its kind.
+- **Follow-up**: this entry's commit, with a test that needs no clock.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, two tests of `quotes::` on a slow Windows machine, wrong check
 
 - **Check**: `quotes::an_ignored_sender_is_not_shown` and

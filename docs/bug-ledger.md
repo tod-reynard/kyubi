@@ -10045,7 +10045,11 @@ found is answered under I or V, which would have come before it.
   of. A list stayed when the account's connection was changed, or when
   the room was made read-only. The question to turn somebody down kept
   its words when they had joined meanwhile, and a later invitation was
-  headed as the answer to an old request.
+  headed as the answer to an old request. The repair of the first of
+  these had one more, which `kyubi-e2e`'s
+  `an_answer_the_sync_does_not_tell_is_asked_for` found on 2026-12-26: a
+  look at another request that came in between put the second question
+  off by another 45 s.
 - **Since**: D741's and D742's shell; it never landed.
 - **Would have caught it first**: random runs of what a sync, the
   homeserver and the user can do, in any order
@@ -10053,7 +10057,8 @@ found is answered under I or V, which would have come before it.
   homeserver agreeing in the end on who asks and who waits.
 - **Regression test**: in `account/requests_tests.rs`
   `an_answer_faster_than_the_reply_is_noticed`,
-  `a_request_the_sync_told_first_ends_as_any_other` and
+  `a_request_the_sync_told_first_ends_as_any_other`,
+  `looks_in_between_put_nothing_off` and
   `a_changed_setting_takes_the_list_away_and_back`; in `kyubi-ui`
   `an_empty_list_can_be_looked_at`,
   `the_question_names_the_act_as_it_is_now`,

@@ -409,6 +409,23 @@ async fn a_request_that_ended_unseen_is_noticed() {
     }
 }
 
+/// A look at all requests that comes in between does not put off the second
+/// question about one that ended.
+#[test]
+fn looks_in_between_put_nothing_off() {
+    let room = tea().to_owned();
+    let mut mine = Mine::default();
+    mine.rooms.insert(room.clone());
+    assert!(!mine.is_over(&room, 1_000));
+    assert_eq!(mine.look, Some(1_000 + DOUBT_MS));
+    mine.look_at_all = Some(1_100);
+    assert_eq!(mine.due(1_100), [room.clone()]);
+    assert!(!mine.is_over(&room, 1_100));
+    assert_eq!(mine.look, Some(1_000 + DOUBT_MS));
+    assert_eq!(mine.due(1_000 + DOUBT_MS), [room.clone()]);
+    assert!(mine.is_over(&room, 1_000 + DOUBT_MS));
+}
+
 /// One that still waits, or of which the homeserver says nothing, is left
 /// as it is.
 #[tokio::test]
