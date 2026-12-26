@@ -98,6 +98,8 @@ const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";
 const IN_PERSON: &str = "Person";
 const IN_SETTINGS: &str = "SettingsEditor";
+/// While the settings shown are open in a text editor.
+const IN_TEXT: &str = "SettingsEditor && text_open";
 const IN_VERIFICATION: &str = "Verification";
 
 const fn one(
@@ -1469,6 +1471,20 @@ pub(crate) const ROWS: &[Row] = &[
         "settings_editor::OpenFile",
         "Edit the settings file",
         "open config configuration toml jsonc yaml text editor",
+    ),
+    found_by(
+        SETTINGS,
+        IN_TEXT,
+        "settings_editor::FinishText",
+        "Finish editing settings as text",
+        "done close delete file text editor",
+    ),
+    found_by(
+        SETTINGS,
+        IN_TEXT,
+        "settings_editor::DiscardText",
+        "Discard settings edited as text",
+        "cancel give up mistakes file text editor",
     ),
     found_by(
         SETTINGS,

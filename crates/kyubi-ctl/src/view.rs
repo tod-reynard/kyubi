@@ -575,6 +575,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             message,
             error,
             rows,
+            text_edit,
         } => {
             let mut scopes = Node::new("tablist", "scopes");
             for target in targets {
@@ -600,6 +601,14 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             if let Some(message) = message {
                 panel = panel.child(Node::new("status", message.clone()).flag("error", *error));
+            }
+            if let Some(edit) = text_edit {
+                panel = panel.child(
+                    Node::new("status", edit.text.clone())
+                        .attr("of", "text-editor")
+                        .flag("refused", edit.refused)
+                        .attr("notes", edit.notes.to_string()),
+                );
             }
             let mut grid = Node::new("grid", "settings");
             for row in rows {

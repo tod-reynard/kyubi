@@ -455,6 +455,9 @@ pub const ACCOUNT_OLDER_PICTURES_CHECKED: &str = "account.older_pictures_checked
 /// The system reports no changes of the settings and keymap files, so they
 /// are read at the start alone.
 pub const CONFIG_FILES_NOT_WATCHED: &str = "config.files_not_watched";
+/// Sealed settings that an earlier run gave out as text, and could not
+/// delete, are still there (D622).
+pub const CONFIG_TEXTS_NOT_DELETED: &str = "config.texts_not_deleted";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -1221,6 +1224,11 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: CONFIG_FILES_NOT_WATCHED,
+        level: "warn",
+        fields: &[],
+    },
+    EventDecl {
+        name: CONFIG_TEXTS_NOT_DELETED,
         level: "warn",
         fields: &[],
     },

@@ -8,7 +8,7 @@ use std::ffi::{OsStr, OsString, c_void};
 use std::fs::File;
 use std::io;
 use std::os::windows::ffi::OsStrExt as _;
-use std::os::windows::io::AsRawHandle as _;
+use std::os::windows::io::{AsRawHandle as _, IntoRawHandle as _};
 use std::path::Path;
 use std::ptr::NonNull;
 
@@ -34,7 +34,8 @@ use windows::Win32::Storage::FileSystem::{
     GetVolumeInformationByHandleW, GetVolumeInformationW, GetVolumePathNameW,
 };
 use windows::Win32::System::Console::{
-    ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE,
+    ATTACH_PARENT_PROCESS, AllocConsole, AttachConsole, FreeConsole, GetStdHandle,
+    STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
 };
 use windows::Win32::System::ErrorReporting::{
     WER_FAULT_REPORTING_FLAG_NOHEAP, WerAddExcludedApplication, WerSetFlags,
@@ -126,6 +127,31 @@ pub(crate) fn attach_parent_console() -> bool {
     // SAFETY: the call takes no pointer and returns a borrowed handle.
     let stderr = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
     attached || stderr.is_ok_and(|handle| !handle.is_invalid())
+}
+
+/// Leaves the console this process has, if any, and opens one of its own
+/// for its standard streams. Whether all three lead there.
+#[expect(unsafe_code, reason = "Win32 console window (D623)")]
+pub(crate) fn new_console() -> bool {
+    // SAFETY: the call takes no pointer. Without a console it fails, which is
+    // as good.
+    let _none = unsafe { FreeConsole() };
+    // SAFETY: the call takes no pointer.
+    unsafe { AllocConsole() }.is_ok()
+        && [
+            (STD_INPUT_HANDLE, "CONIN$"),
+            (STD_OUTPUT_HANDLE, "CONOUT$"),
+            (STD_ERROR_HANDLE, "CONOUT$"),
+        ]
+        .into_iter()
+        .all(|(stream, device)| {
+            let Ok(file) = File::options().read(true).write(true).open(device) else {
+                return false;
+            };
+            // SAFETY: the handle is open and stays so until the process ends:
+            // nothing owns it from here on.
+            unsafe { SetStdHandle(stream, HANDLE(file.into_raw_handle())) }.is_ok()
+        })
 }
 
 /// A modal error dialog with an OK button, in front of other windows.

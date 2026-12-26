@@ -23,7 +23,11 @@
 //!   a window of the profile, and with `--explain` every layer that set it.
 //!
 //! An account's own settings, and those of its rooms, are sealed (D620,
-//! D146) and need its keys, so none of these reads them.
+//! D146) and need its keys, so none of these reads them. One more does, with
+//! the keys:
+//!
+//! - `edit [--room | --space]` opens the settings of an account, or of a
+//!   room or a space of it, in the user's text editor (`edit_text.rs`).
 //!
 //! Each takes `--data-root <dir>` like the app, so the configuration
 //! directory is the one `kyubi_core::dirs::choose_root` picks. A usage
@@ -42,6 +46,8 @@ use kyubi_settings::store::{Context, FileId, Settings};
 use kyubi_ui::keymap;
 use serde_json::{Value, json};
 
+use crate::authenticate::KeySource;
+use crate::edit_text::Which;
 use crate::{build_kind, choose_dirs, load_settings, refuse};
 
 /// One `kyubi config` subcommand.
@@ -77,6 +83,8 @@ pub(crate) enum Command {
         /// `--profile <name>`, `default` when absent.
         profile: String,
     },
+    /// `edit`: sealed settings in the user's text editor.
+    Edit(Which, KeySource),
 }
 
 /// A file `convert` writes in another format.
@@ -91,7 +99,8 @@ pub(crate) enum Convertible {
 const USAGE: &str = "config takes check [--format text|json] [--scope <scope>], path, \
      defaults [--format toml|jsonc|yaml|json], schema, \
      convert <application|profile|policy|keymap> --to toml|jsonc|yaml [--profile <name>], \
-     or get <key> [--explain] [--profile <name>]";
+     get <key> [--explain] [--profile <name>], or edit [--room | --space] \
+     [--key-file <path>] [--passphrase-fd <n>]";
 
 /// The format a word names.
 fn format(word: &str) -> Option<FileFormat> {
@@ -117,8 +126,13 @@ pub(crate) fn parse(
     let mut key = None;
     let mut defaults = Some(FileFormat::Toml);
     let mut to = None;
+    let mut which = Which::Account;
+    let mut from = KeySource::default();
     while let Some(arg) = it.next() {
         let word = arg.to_str().ok_or(USAGE)?;
+        if sub == "edit" && from.take(word, it)? {
+            continue;
+        }
         let mut value = |what: &str| {
             it.next()
                 .and_then(|v| v.to_str().map(str::to_owned))
@@ -151,6 +165,8 @@ pub(crate) fn parse(
             (Some("convert"), "--to") => {
                 to = Some(format(&value("--to")?).ok_or("--to takes toml, jsonc or yaml")?);
             }
+            (Some("edit"), "--room") if which == Which::Account => which = Which::Room,
+            (Some("edit"), "--space") if which == Which::Account => which = Which::Space,
             (Some("get"), "--explain") => explain = true,
             (Some("get" | "convert"), "--profile") => profile = Some(value("--profile")?),
             (Some("get" | "convert"), _) if key.is_none() && !word.starts_with("--") => {
@@ -183,6 +199,13 @@ pub(crate) fn parse(
             Command::Convert { file, to }
         }
         Some("schema") => Command::Schema,
+        Some("edit") if from.takes_standard_input() => {
+            return Err(
+                "config edit asks its questions on standard input, so --passphrase-fd cannot be 0"
+                    .to_owned(),
+            );
+        }
+        Some("edit") => Command::Edit(which, from),
         Some("get") => Command::Get {
             key: key.ok_or("config get needs a setting's key")?,
             explain,
@@ -206,6 +229,9 @@ fn print(text: &str) {
 
 /// Runs one subcommand.
 pub(crate) fn run(data_root: Option<PathBuf>, command: Command) -> ExitCode {
+    if let Command::Edit(which, from) = &command {
+        return crate::edit_text::run(data_root, *which, from);
+    }
     let config = match choose_dirs(build_kind(), data_root) {
         Ok((_, dirs)) => dirs.config,
         Err(reason) => return refuse(&reason),
@@ -295,7 +321,7 @@ pub(crate) fn run(data_root: Option<PathBuf>, command: Command) -> ExitCode {
             }
             Err(reason) => refuse(&reason),
         },
-        Command::Schema => ExitCode::SUCCESS,
+        Command::Schema | Command::Edit(..) => ExitCode::SUCCESS,
     }
 }
 
@@ -383,4 +409,30 @@ fn get(settings: &Settings, key: &str, explain: bool, profile: &str) -> Result<V
             "unread": l.unread,
         })).collect::<Vec<_>>(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(words: &[&str]) -> Result<Command, String> {
+        parse(&mut words.iter().map(OsString::from), None).map(|(_, command)| command)
+    }
+
+    /// `edit` takes the options of `kyubi logs` for the keys (D623), and no
+    /// other subcommand does.
+    #[test]
+    fn edit_takes_what_opens_the_keys() {
+        let mut from = KeySource::default();
+        for option in ["--passphrase-fd", "--key-file"] {
+            let taken = from.take(option, &mut std::iter::once(OsString::from("3")));
+            assert_eq!(taken, Ok(true));
+        }
+        let words = ["edit", "--passphrase-fd", "3", "--room", "--key-file", "3"];
+        assert_eq!(parsed(&words), Ok(Command::Edit(Which::Room, from)));
+        let words = ["edit", "--passphrase-fd", "0"];
+        let refused = parsed(&words).expect_err("the questions need it");
+        assert!(refused.contains("standard input"), "{refused}");
+        let _refused = parsed(&["path", "--key-file", "3"]).expect_err("it reads no key");
+    }
 }

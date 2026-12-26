@@ -889,6 +889,7 @@ fn reports(
     let report = RoomReport {
         space,
         settings: [("notifications.level", setting)].into(),
+        draft: None,
     };
     cx.update(|_, cx| {
         let acct = workspace.read(cx).accounts[0].acct.to_string();

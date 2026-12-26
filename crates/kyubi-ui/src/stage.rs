@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, AppContext as _, BorrowAppContext as _, Context, Entity, FocusHandle, Global,
+    App, AppContext as _, AsyncApp, BorrowAppContext as _, Context, Entity, FocusHandle, Global,
     InteractiveElement as _, IntoElement, MouseDownEvent, MouseMoveEvent, ParentElement as _,
     QuitMode, Render, ScrollEvent, SharedString, Styled as _, Subscription, Window, canvas, div,
 };
@@ -55,6 +55,7 @@ use crate::at_rest::{Again, IdleWatch};
 use crate::capture;
 use crate::settings::SettingsGlobal;
 use crate::taskbar;
+use crate::text_edit;
 use crate::theme::scaled;
 use crate::workspace::{LastShown, Seat, Windows, Workspace};
 
@@ -1467,14 +1468,32 @@ impl Stage {
     fn closing(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
         if self.seats.len() > 1 {
             self.quit(window, cx);
+        } else if !self.quitting && text_edit::any(cx) {
+            // As in `quit`, the last saves of texts come first.
+            let texts = text_edit::end_all(cx);
+            cx.spawn_in(window, async move |this, cx| {
+                texts.await;
+                // Else the window is gone already.
+                let _closed = this.update_in(cx, |this, window, cx| {
+                    this.save_at_close(window, cx);
+                    window.remove_window();
+                });
+            })
+            .detach();
         } else if !self.quitting {
-            let shown = self.workspace().clone();
-            shown.update(cx, |ws, cx| {
-                ws.see_window(window, cx);
-                ws.save_at_close(cx);
-            });
+            self.save_at_close(window, cx);
         }
-        true
+        // While texts end the window stays, and is closed after them. On
+        // most systems the last window takes the process with it.
+        !text_edit::any(cx)
+    }
+
+    fn save_at_close(&self, window: &Window, cx: &mut Context<'_, Self>) {
+        let shown = self.workspace().clone();
+        shown.update(cx, |ws, cx| {
+            ws.see_window(window, cx);
+            ws.save_at_close(cx);
+        });
     }
 
     /// Whether a quit has begun.
@@ -1493,6 +1512,23 @@ impl Stage {
         if let Some(manager) = cx.try_global::<AccountsGlobal>() {
             manager.0.close();
         }
+        if !text_edit::any(cx) {
+            self.quit_now(window, cx);
+            return;
+        }
+        // The last saves of texts are taken before the accounts stop (D622).
+        let texts = text_edit::end_all(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            texts.await;
+            if this.update_in(cx, Self::quit_now).is_err() {
+                // Without its window: through the app, which is still there.
+                AsyncApp::update(cx, |cx| cx.quit());
+            }
+        })
+        .detach();
+    }
+
+    fn quit_now(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let shown = self.workspace().clone();
         shown.update(cx, |ws, cx| ws.see_window(window, cx));
         let mut saves = Vec::new();

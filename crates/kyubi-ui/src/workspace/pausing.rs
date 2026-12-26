@@ -465,7 +465,7 @@ impl Workspace {
         let Some(model) = self.accounts.get(index).filter(|a| !a.removed) else {
             return IdleStep::Never;
         };
-        let (state, handle) = (model.state, Arc::clone(&model.handle));
+        let (state, handle, acct) = (model.state, Arc::clone(&model.handle), model.acct);
         if self.rests.left {
             return IdleStep::Never;
         }
@@ -479,7 +479,8 @@ impl Workspace {
             || handle.busy() > 0
             || self.account_changes(index)
             || self.recoveries.get(&index) == Some(&"recovering")
-            || self.verification.under_way(index);
+            || self.verification.under_way(index)
+            || self.has_room_text(acct);
         connect_when::idle(IdleFacts {
             state,
             mode,

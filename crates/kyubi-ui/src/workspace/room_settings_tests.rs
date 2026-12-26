@@ -21,16 +21,19 @@ use kyubi_settings::edit::EditOp;
 use kyubi_settings::rooms::RoomsText;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{AccountInfo, Options, Place, Settings};
-use kyubi_settings::write::{Edit, Target};
+use kyubi_settings::write::{Edit, Target, WriteError};
 
 use super::context_menu_tests::{click, drawn, pick, right_click};
 use super::drag_tests::{press, rooms, run, status};
 use super::open_by_mouse_tests::{BACK, side_button};
 use super::room_settings::actions::{OpenSettings, ResetSettings};
+use super::text_edits_tests::{saved, settle, stand_in};
 use super::{PanelKind, SettingsOf, Workspace};
 use crate::settings::{RoomReports, SettingsGlobal};
-use crate::settings_editor::{Select, Set};
+use crate::settings_editor::{DiscardText, FinishText, OpenFile, Select, Set};
 use crate::snapshot::{ModelSnap, SettingRowSnap};
+use crate::text_edit::Whose;
+use crate::text_editor::Opened;
 
 const AUTOLOAD: &str = "privacy.media.autoload";
 const RECEIPTS: &str = "privacy.receipts.public";
@@ -55,6 +58,8 @@ impl AccountHandle for Keeping {
             Command::ReportRoomSettings { .. }
                 | Command::ChangeRoomSettings { .. }
                 | Command::ResetRoomSettings { .. }
+                | Command::TypeRoomSettings { .. }
+                | Command::ReloadRoomSettings
         );
         if kept && let Ok(mut inbox) = self.inbox.lock() {
             inbox.push(command);
@@ -206,6 +211,27 @@ impl Window<'_> {
                 })
                 .expect("taken");
                 let _gone = done.send(Ok(()));
+            }
+            Command::TypeRoomSettings { room, typed, done } => {
+                let (settings, target) = (&cx.global::<SettingsGlobal>().0, target(&acct, room));
+                let text = settings.accept_room_text(
+                    &acct,
+                    &target,
+                    &typed.typed,
+                    typed.base.as_ref().map(|b| b.as_str()),
+                );
+                let answer = text
+                    .map_err(|e| match e {
+                        WriteError::Conflict => RoomSettingsError::Changed,
+                        e => RoomSettingsError::Refused(e.to_string()),
+                    })
+                    .map(|text| {
+                        cx.update_global::<SettingsGlobal, _>(|settings, _| {
+                            settings.0.set_rooms(&acct, RoomsText::Text(text))
+                        })
+                        .expect("taken");
+                    });
+                let _gone = done.send(answer);
             }
             Command::ResetRoomSettings { room, done } => {
                 cx.update_global::<SettingsGlobal, _>(|settings, _| {
@@ -596,5 +622,147 @@ fn a_rooms_name_is_drawn_with_the_chosen_emoji(cx: &mut TestAppContext) {
             .any(|text| text.starts_with("Settings for Room \u{1f3e0}")),
         "{drawn:?}"
     );
+    let _clean = std::fs::remove_dir_all(&w.config);
+}
+
+/// What the tests below change in a room's text.
+const SENDS_TYPING: &str = "privacy.typing.send";
+
+/// A room's settings are edited as text as an account's are (D622): a save
+/// goes through the room's account, a change made in the app reaches the
+/// file, and neither the file nor what it holds names the room.
+#[gpui::test]
+fn a_rooms_settings_are_edited_as_text(cx: &mut TestAppContext) {
+    let mut w = window(cx);
+    let cache = w.config.join("cache");
+    w.cx.update(|_, cx| crate::text_edit::install_unwatched(&cache, cx));
+    let files = stand_in(w.cx, Ok(Opened::Editor));
+    w.menu_entry(2, "settings");
+    w.serve();
+    press(w.cx, "o");
+    let file = files.borrow().last().cloned().expect("a file");
+    let text = std::fs::read_to_string(&file).expect("the text");
+    assert!(!text.contains("example.org") && !text.contains(&w.acct));
+
+    let typed = "{ \"privacy.typing.send\": true /* here */ }";
+    std::fs::write(&file, typed).expect("saved");
+    saved(w.cx);
+    assert_eq!(
+        w.row(SENDS_TYPING).0,
+        "false",
+        "the account has not answered"
+    );
+    w.serve();
+    settle(w.cx);
+    w.serve();
+    assert_eq!(w.row(SENDS_TYPING), is("true", "this-room", Some("true")));
+    let said = |w: &mut Window<'_>| {
+        let whose = Whose::Room(w.acct.clone(), RoomKey(2));
+        w.cx.update(|_, cx| crate::text_edit::said(&whose, cx).map(|s| s.text.clone()))
+    };
+    let after = said(&mut w).expect("the bar");
+    assert_eq!(after, "Your last save applies.");
+    let text = std::fs::read_to_string(&file).expect("the file");
+    assert_eq!(text, typed, "a save is not written over");
+
+    let (key, value) = (AUTOLOAD.to_owned(), "never".to_owned());
+    run(w.cx, Set { key, value });
+    w.serve();
+    settle(w.cx);
+    let text = std::fs::read_to_string(&file).expect("the file");
+    assert!(
+        text.contains("/* here */") && text.contains(AUTOLOAD),
+        "{text}"
+    );
+
+    // Something saved while the account takes the save before it is looked at
+    // too, also when the user is done meanwhile.
+    std::fs::write(&file, "{ /* third */ }").expect("saved");
+    saved(w.cx);
+    std::fs::write(&file, "{ /* fourth */ }").expect("saved");
+    run(w.cx, FinishText);
+    for _ in 0..3 {
+        w.serve();
+        settle(w.cx);
+    }
+    assert!(!file.exists());
+    let rooms = |w: &mut Window<'_>| {
+        w.cx.update(|_, cx| {
+            let settings = &cx.global::<SettingsGlobal>().0;
+            let file = settings.rooms(&w.acct).expect("the rooms");
+            file.text.clone()
+        })
+    };
+    assert!(rooms(&mut w).contains("/* fourth */"));
+
+    // What the account cannot take is not tried again once it is given up.
+    run(w.cx, OpenFile);
+    w.serve();
+    let file = files.borrow().last().cloned().expect("a file");
+    std::fs::write(&file, "{ /* fifth */ }").expect("saved");
+    saved(w.cx);
+    for command in std::mem::take(&mut *w.inbox.lock().expect("the inbox")) {
+        if let Command::TypeRoomSettings { done, .. } = command {
+            let _gone = done.send(Err(RoomSettingsError::Refused("full".to_owned())));
+        }
+    }
+    settle(w.cx);
+    assert!(said(&mut w).expect("the bar").contains("could not be"));
+    run(w.cx, DiscardText);
+    settle(w.cx);
+    w.serve();
+    settle(w.cx);
+    assert!(!file.exists());
+    assert!(rooms(&mut w).contains("/* fourth */"));
+
+    run(w.cx, OpenFile);
+    w.serve();
+    let file = files.borrow().last().cloned().expect("a file");
+    // The settings close with a save that was not looked at yet.
+    std::fs::write(&file, "{ /* last */ }").expect("saved");
+    run(w.cx, crate::actions::Close);
+    settle(w.cx);
+    w.serve();
+    settle(w.cx);
+    assert!(!file.exists());
+    assert!(rooms(&mut w).contains("/* last */"));
+}
+
+/// An account that paused and connected again, or took another route, has a
+/// new handle, which takes what is saved from then on.
+#[gpui::test]
+fn a_text_goes_to_the_account_as_it_is_now(cx: &mut TestAppContext) {
+    let mut w = window(cx);
+    let cache = w.config.join("cache");
+    w.cx.update(|_, cx| crate::text_edit::install_unwatched(&cache, cx));
+    let files = stand_in(w.cx, Ok(Opened::Editor));
+    w.menu_entry(2, "settings");
+    w.serve();
+    press(w.cx, "o");
+    w.serve();
+    let file = files.borrow().last().cloned().expect("a file");
+
+    let before = std::mem::take(&mut w.inbox);
+    let inbox = Arc::clone(&w.inbox);
+    w.workspace.update(w.cx, |ws, _| {
+        let acct = ws.accounts[0].acct;
+        ws.accounts[0].handle = Arc::new(Keeping { acct, inbox });
+    });
+    let typed = "{ \"privacy.typing.send\": true }";
+    std::fs::write(&file, typed).expect("saved");
+    saved(w.cx);
+    assert!(
+        before.lock().expect("the inbox").is_empty(),
+        "it has stopped"
+    );
+    w.serve();
+    settle(w.cx);
+    w.serve();
+    assert_eq!(w.row(SENDS_TYPING), is("true", "this-room", Some("true")));
+    run(w.cx, FinishText);
+    settle(w.cx);
+    w.serve();
+    settle(w.cx);
+    assert!(!file.exists());
     let _clean = std::fs::remove_dir_all(&w.config);
 }

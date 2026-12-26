@@ -268,6 +268,25 @@ pub fn attach_parent_console() -> bool {
     }
 }
 
+/// Opens a console window of this process's own, in the place of the
+/// terminal it was started from, and has standard input, output and error
+/// lead there. Whether it did; elsewhere than on Windows there is nothing to
+/// open and the answer is `false`.
+///
+/// For a windowed process that asks questions: a shell may not wait for one,
+/// and then reads what the user types itself.
+#[must_use]
+pub fn new_console() -> bool {
+    #[cfg(windows)]
+    {
+        windows::new_console()
+    }
+    #[cfg(unix)]
+    {
+        false
+    }
+}
+
 /// Whether the user asked the operating system for high contrast: a contrast
 /// theme on Windows, "Increase contrast" on macOS. `None` when the system
 /// does not say, and elsewhere, where a desktop is asked through its

@@ -122,7 +122,7 @@ All crates live under `crates/` in one Cargo workspace, except
 
 | Crate | Kind | Holds | Depends on |
 |---|---|---|---|
-| `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|convert` subcommands | everything below, `gpui_platform` |
+| `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|edit\|convert` subcommands | everything below, `gpui_platform` |
 | `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
@@ -262,6 +262,9 @@ MXID, a room ID or a homeserver name.
   accounts/<acct-id>/            matrix-sdk event-cache and media stores; other
                                  disposable caches
   logs/                          opt-in log files, redacted and encrypted (D74)
+  edit/<random>/                 the text of sealed settings that is open in an
+                                 editor, without names (D622); gone when it ends
+  edit/<random>.lock, edit/lock  held by the program that has it open; empty
 ```
 
 `acct-id` is `acct-` followed by a random UUID. The account key, and the
@@ -12743,8 +12746,8 @@ sealed.
   may be set on an account, a space or a room declares `identifies`,
   true or false; a test of the registry fails otherwise.
 - **The room tables in an old account file** (from before D146) go into
-  `rooms.enc`, under what is there already, key by key. Until that is
-  built they apply from the account's sealed text.
+  `rooms.enc`, under what is there already, key by key, when the account
+  starts.
 
 Reason: a text shown outside kyubi would otherwise have to be searched
 for names each time, and a room's comments would have no place.
@@ -12756,7 +12759,7 @@ This answers [Q422](open-questions.md#for-the-user). The owner asked on
 the plan below before it was built.
 
 - **One scope at a time**: an account, a room or a space. The settings
-  editor of that scope has a button, `settings::EditAsText`, which
+  editor of that scope has a button, `settings_editor::OpenFile`, which
   writes the scope's text to a file with a random name and opens it in
   the user's editor.
 - **The file names nobody.** It says whether it is for an account, a
@@ -12768,11 +12771,18 @@ the plan below before it was built.
   the other files kyubi watches. A change made in the app meanwhile is
   written to the file as soon as that holds no save kyubi has not taken.
   A save that comes first wins, since it is a whole text, and kyubi says
-  that it replaced the change.
-- **The end.** "Done", closing the settings editor, the account's stop
-  and kyubi's end each take the last save and delete the file. "Done"
-  with a mistake in the last save keeps the file, so that nothing typed
-  is lost unasked; the other ends drop that save.
+  that it replaced the change, also where the change came from another
+  program and kyubi had not noticed it yet. An editor that still shows
+  the older text and saves it later puts that back, which kyubi cannot
+  tell from a wish.
+- **The end.** "Done" (`settings_editor::FinishText`), closing the
+  settings editor, the window's close button, the account's stop and
+  kyubi's end each take the last save and delete the file. "Done" with a
+  mistake in the last save keeps the file, so that nothing typed is lost
+  unasked; the other ends drop that save, and so does "Discard last
+  save" (`settings_editor::DiscardText`). A file that cannot be deleted,
+  as one that a program keeps open on Windows, is tried again while
+  kyubi runs and at its next start, and kyubi says so.
 - **Where.** `<cache>/edit/`, which does not roam on Windows and is not
   the shared temporary directory, in a directory of this run with
   owner-only permissions. Kyubi holds a lock in it while it runs. At its
@@ -12791,6 +12801,46 @@ the plan below before it was built.
 Reason: the settings that D146 and D620 took out of reach of a text
 editor stay editable in one. What is sensitive is mostly whose settings
 they are, which the file does not say.
+
+### D623. A command edits sealed settings through the key storage in use (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for a command that edits the files D620
+and D146 sealed, authenticated as `kyubi logs` is (D74).
+
+- **`kyubi config edit`** edits an account's settings, with `--room` or
+  `--space` those of one room or space. The text, the temporary file and
+  what is left out of it are D622's.
+- **The key storage in use is the gate**, as D74 says for logs: the
+  command opens the same store the app would and adds no way around it.
+  A passphrase is asked for on the terminal, or read from the descriptor
+  `--passphrase-fd` names, as D635 has it for logs. Standard input is
+  refused as that descriptor: the command's own questions are answered
+  there.
+- **It makes and moves nothing it does not need.** Without accounts it
+  creates no key and no registry, and a registry whose key is missing
+  stays where the app will find it (`AccountBook::open_existing`).
+- **Nothing on the command line says whose settings** (**proposed**).
+  Command lines are kept in the shell's history and other programs can
+  read them, so the command asks for the account and the room.
+- **One save** (**proposed**). The text is taken when the editor ends,
+  as `git commit` does. The live saves of D622 need the app, where the
+  user sees what a save did.
+- **The app and the command keep each other's changes.** Each change
+  takes the scope's lock, starts from the file and replaces it whole. A
+  text that would replace a change made while it was open is taken only
+  when the user says so, and then in the place of what is there at that
+  moment and of nothing later.
+- **The text goes however the command ends**, by Ctrl-C, by a signal and
+  by closing the terminal too. While the editor runs, Ctrl-C is the
+  editor's.
+- **A console window of its own on Windows** (**proposed**), in release
+  builds. They are linked as programs with windows, for which `cmd` and
+  PowerShell do not wait, so shell and command would both read what the
+  user types.
+
+Reason: settings out of reach of scripts and editors would be a loss
+against the plain files, and a key storage that already decides who may
+start kyubi needs no second rule.
 
 ### D630. The SDK's databases are encrypted page by page (accepted; the choices listed as proposed are proposed)
 

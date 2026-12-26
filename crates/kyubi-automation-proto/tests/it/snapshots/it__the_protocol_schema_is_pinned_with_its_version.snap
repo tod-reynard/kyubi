@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 78,
+  "protocol_version": 79,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1297,6 +1297,18 @@ expression: schema
               "error": {
                 "description": "Whether that message reports a failure.",
                 "type": "boolean"
+              },
+              "text_edit": {
+                "description": "What is said of the settings shown while they are open in a text\neditor (protocol 63).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/TextEditSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "rows": {
                 "description": "The settings the search lists, in the editor's order.",
@@ -4334,6 +4346,31 @@ expression: schema
         "required": [
           "name",
           "selected"
+        ]
+      },
+      "TextEditSnapshot": {
+        "description": "Settings that are open in a text editor (protocol 63).",
+        "type": "object",
+        "properties": {
+          "refused": {
+            "description": "Whether the last save was not taken.",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "What became of the last save.",
+            "type": "string"
+          },
+          "notes": {
+            "description": "How many notes on the text's lines are shown.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "refused",
+          "text",
+          "notes"
         ]
       },
       "SettingRowSnapshot": {

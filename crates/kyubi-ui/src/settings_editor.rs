@@ -110,9 +110,16 @@ gpui::actions!(
         LeaveSearch,
         /// Empty the search field and go back to the settings.
         ClearSearch,
-        /// Open the settings file shown, or the profile's, in your text
-        /// editor, and make it first if there is none.
+        /// Open the settings shown, or the profile's, as text in your text
+        /// editor. A file that is not there is made first; an account's, a
+        /// room's and a space's settings, which Kyubi keeps encrypted, go to
+        /// a file without names until you are done.
         OpenFile,
+        /// Be done with the text of encrypted settings: take the last save
+        /// and delete the file. With a mistake in that save it stays open.
+        FinishText,
+        /// Give up a save that has mistakes, and delete the text file.
+        DiscardText,
     ]
 );
 

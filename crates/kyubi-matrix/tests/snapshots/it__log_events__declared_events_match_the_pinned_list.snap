@@ -109,6 +109,7 @@ account.room_marked_read debug public:boolean
 account.room_mark_failed warn reason:string
 config.schemas_not_written warn 
 config.files_not_watched warn 
+config.texts_not_deleted warn 
 ui.fonts_not_loaded warn count:number
 account.avatar debug outcome:string
 account.preview debug outcome:string

@@ -3750,11 +3750,26 @@ A thief with the disk can still see:
   sealed since 2026-12-23 ([D620](architecture.md#decision-records));
   blocks of a deleted file can stay on the disk until they are used
   again, and in backups;
+- settings open
+  [as text](configuration.md#editing-sealed-settings-as-text) while they
+  are edited, without whose they are, and what the editor keeps of them;
 - OS-level artefacts outside kyubi: notification history, swap and
   hibernation files, and the file manager's thumbnails of files saved
   out of kyubi.
 
 Config files never contain tokens or keys.
+
+*Searched, 2026-12-23*: two accounts of a local test server were signed
+in, sent and received messages, and had settings, drafts and saved
+window layouts. Every file of the data root, and every file name, was
+then searched for the user names, the server's name and address, the
+room IDs and the text of messages, as plain text, UTF-16, hexadecimal
+and base64. Before the stores were encrypted whole (D630), matrix-sdk's
+encryption store named the user in the keys of its `kv` table. With that
+and with D620 nothing was found, while kyubi ran and after it quit, also
+after an upgrade of a root with an old plain settings file that named
+the user in a comment. The search does not see freed blocks of the disk,
+and it was made on Linux alone.
 
 ### File permissions
 

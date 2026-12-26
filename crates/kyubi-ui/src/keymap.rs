@@ -419,6 +419,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET: &str = "SettingsEditor && !Input && !resetting";
     const SET_ASKS: &str = "SettingsEditor && resetting && !Input";
     // Nor while the list of a setting's values is open over the rows.
+    const SET_TEXT: &str = "SettingsEditor && text_open && !Input";
     const SET_ROWS: &str = "SettingsEditor && !Input && !choosing && !resetting";
     const SET_CHOICES: &str = "SettingsEditor && choosing && !Input";
     const SET_VALUE: &str = "SettingsValue > Input";
@@ -1749,6 +1750,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("secondary-f", settings_editor::FocusSearch, SET_ROWS),
         all("escape", settings_editor::ClearSearch, SET_ROWS),
         bare("o", settings_editor::OpenFile, SET_ROWS),
+        bare("shift-o", settings_editor::FinishText, SET_TEXT),
+        bare("shift-d", settings_editor::DiscardText, SET_TEXT),
         all("enter", settings_editor::Apply, SET_CHOICES),
         all("escape", settings_editor::Cancel, SET_CHOICES),
         all("enter", settings_editor::Apply, SET_VALUE),

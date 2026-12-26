@@ -16,7 +16,7 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_e2e_peer::Peer;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command};
 use kyubi_matrix::account::room_settings::{
-    RoomChange, RoomEditKind, RoomRequest, RoomSettingsLookups, RoomsOwn, SpaceSetting,
+    RoomChange, RoomEditKind, RoomRefusal, RoomRequest, RoomSettingsLookups, RoomsOwn, SpaceSetting,
 };
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::rooms::RoomsRead;
@@ -98,7 +98,7 @@ fn serve(settings: &mut Settings, request: RoomRequest) {
             settings
                 .set_rooms(&given.account, rooms)
                 .expect("the store takes them");
-            let _gone = given.taken.send(());
+            let _gone = given.taken.send(None);
         }
         // This test asks for no report, and clears no room.
         RoomRequest::Report(_) => {}
@@ -128,7 +128,7 @@ fn serve(settings: &mut Settings, request: RoomRequest) {
             let text = settings
                 .edit_rooms(&edit.account, &edits)
                 .map(Into::into)
-                .map_err(|refused| refused.to_string());
+                .map_err(|refused| RoomRefusal::Because(refused.to_string()));
             let _gone = edit.reply.send(text);
         }
         RoomRequest::Spaces(lookup) => {

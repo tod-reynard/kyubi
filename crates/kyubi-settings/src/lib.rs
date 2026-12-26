@@ -20,6 +20,7 @@ pub mod accounts;
 pub mod check;
 pub mod convert;
 pub mod edit;
+pub mod edit_dir;
 pub mod groups;
 pub mod jsonc;
 pub mod keymap;

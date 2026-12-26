@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 78;
+pub const PROTOCOL_VERSION: u32 = 79;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -889,6 +889,10 @@ pub enum PanelModel {
         message: Option<String>,
         /// Whether that message reports a failure.
         error: bool,
+        /// What is said of the settings shown while they are open in a text
+        /// editor (protocol 63).
+        #[serde(default)]
+        text_edit: Option<TextEditSnapshot>,
         /// The settings the search lists, in the editor's order.
         rows: Vec<SettingRowSnapshot>,
     },
@@ -2067,6 +2071,17 @@ pub struct SettingsTargetSnapshot {
     pub name: String,
     /// Whether it is the edited scope.
     pub selected: bool,
+}
+
+/// Settings that are open in a text editor (protocol 63).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TextEditSnapshot {
+    /// Whether the last save was not taken.
+    pub refused: bool,
+    /// What became of the last save.
+    pub text: String,
+    /// How many notes on the text's lines are shown.
+    pub notes: usize,
 }
 
 /// One setting of a settings editor.

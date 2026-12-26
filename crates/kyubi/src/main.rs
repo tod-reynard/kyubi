@@ -28,6 +28,7 @@
 mod authenticate;
 mod config;
 mod contrast;
+mod edit_text;
 mod features;
 mod folders;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -39,6 +40,7 @@ mod room_settings;
 mod start_again;
 #[cfg(all(test, feature = "automation"))]
 mod start_rules_tests;
+mod stop;
 mod vault;
 mod wakes;
 
@@ -164,7 +166,7 @@ enum Run {
 
 const USAGE: &str = "kyubi takes --data-root <dir>, --profile <name>, --automation, \
      --set <key>=<value>, --log-filter <directives>, --window <presence>; or logs [<file>]; or config \
-     check|path|defaults|schema|get";
+     check|path|defaults|schema|get|edit";
 
 /// Parses the command line: `logs [<file>] [--show FIELD]...`, `config ...`,
 /// or the app's `--data-root <dir>`, `--profile <name>`, `--automation`,
@@ -1150,6 +1152,14 @@ fn main() -> ExitCode {
         Ok(modules) => modules,
         Err(reason) => return refuse(&reason),
     };
+    // Before any key is there: a text that a crash left needs none to go
+    // (D622).
+    if kyubi_settings::edit_dir::clean(&dirs.cache).is_err() {
+        tracing::warn!(
+            name: log_events::CONFIG_TEXTS_NOT_DELETED,
+            "texts of settings left by an earlier run not deleted"
+        );
+    }
     let start = Start {
         build,
         automation: args.automation,
@@ -1297,6 +1307,8 @@ struct Start {
 struct Opened {
     /// The configuration directory.
     config: PathBuf,
+    data: PathBuf,
+    cache: PathBuf,
     manager: Arc<Manager>,
     settings: Settings,
     lookups:
@@ -1417,6 +1429,8 @@ impl Start {
         );
         Ok(Opened {
             config: dirs.config,
+            data: dirs.data,
+            cache: dirs.cache,
             manager,
             settings,
             lookups,
@@ -1437,6 +1451,8 @@ impl Opened {
     fn show(self, left: &Rc<Left>, before: Option<gpui::AnyWindowHandle>, cx: &mut gpui::App) {
         let Self {
             config,
+            data,
+            cache,
             manager,
             settings,
             lookups,
@@ -1466,6 +1482,8 @@ impl Opened {
         // Every built-in binding is made; the user's come after them (D531).
         kyubi_ui::keymap::user::install(Some(config.clone()), cx);
         kyubi_ui::live_files::install(cx);
+        kyubi_ui::sealed_files::install(&data, cx);
+        kyubi_ui::text_edit::install(&cache, cx);
         write_schemas(config, cx);
         // GPUI opens the window on the executor's next turn; the rest of
         // the start follows once it is open.

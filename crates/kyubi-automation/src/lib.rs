@@ -43,8 +43,8 @@ use kyubi_automation_proto::{
     RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, RequestsSnapshot,
     ResetSnapshot, Response, RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
     SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
-    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
-    ViewerSnapshot, VimSnapshot,
+    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, TextEditSnapshot,
+    ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1759,6 +1759,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             search,
             total,
             message,
+            text_edit,
             rows,
         } => PanelModel::Settings {
             account: account.map(|a| format!("acct:{a}")),
@@ -1780,6 +1781,11 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             total: *total,
             message: message.as_ref().map(|(text, _)| text.clone()),
             error: message.as_ref().is_some_and(|(_, error)| *error),
+            text_edit: text_edit.as_ref().map(|t| TextEditSnapshot {
+                refused: t.refused,
+                text: t.text.clone(),
+                notes: t.notes,
+            }),
             rows: rows
                 .iter()
                 .map(|r| SettingRowSnapshot {

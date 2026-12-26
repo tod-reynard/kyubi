@@ -22,6 +22,7 @@ use crate::schema::{FileFormat, Slot, SlotPermit};
 use crate::store::{
     Context, FileId, Inspection, Origin, Place, ScopeFile, Settings, SettingsError,
 };
+use crate::text::Draft;
 use crate::write::{Edit, Target, WriteError};
 
 /// What the actor found in an account's sealed file. It has no `Debug`,
@@ -59,6 +60,9 @@ pub struct RoomReport {
     pub space: bool,
     /// Each setting by its key.
     pub settings: BTreeMap<&'static str, RoomSetting>,
+    /// What is set there, as a text to edit outside kyubi, unless it cannot
+    /// be given out (D622). It names no room either.
+    pub draft: Option<Draft>,
 }
 
 impl RoomSetting {
@@ -382,6 +386,7 @@ impl Settings {
         Ok(RoomReport {
             space: matches!(target, Target::Space { .. }),
             settings,
+            draft: self.draft(&target).ok(),
         })
     }
 }

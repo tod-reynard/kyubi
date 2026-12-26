@@ -238,6 +238,8 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ResetRoomSettings { .. }
         | Command::RestoreRoomSetting { .. }
         | Command::ReportRoomSettings { .. }
+        | Command::TypeRoomSettings { .. }
+        | Command::ReloadRoomSettings
         | Command::UnwatchRoomFacts { .. }
         | Command::StartServices { .. }
         | Command::StopServices { .. }

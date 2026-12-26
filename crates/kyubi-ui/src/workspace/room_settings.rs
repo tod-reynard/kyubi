@@ -38,6 +38,7 @@ use super::status::StatusLine;
 use super::{PanelKind, SettingsOf, Workspace};
 use crate::settings::{RoomReports, SettingsGlobal};
 use crate::settings_editor::{self, EditorState, Message, RoomWrite, STILL_SAVING, Subject};
+use crate::text_edit::Whose;
 use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
 
@@ -114,6 +115,13 @@ const DISAGREE: &str = "An account's old settings file says something else than 
                         Kyubi, so the safest values are in use. The command \u{201c}Discard \
                         unread account settings\u{201d} deletes the old file and keeps the \
                         settings in Kyubi.";
+
+/// [`LOST_OWN`] and [`DISAGREE`] in the settings editor of that account, with
+/// a button beside them.
+const LOST_OWN_HERE: &str = "This account's settings could not be read, so the safest values are \
+                             in use.";
+const DISAGREE_HERE: &str = "This account's old settings file says something else than its \
+                             settings in Kyubi, so the safest values are in use.";
 
 /// Said when plain settings of accounts that are not here were found.
 const LEFT_UNKNOWN: &str = "Kyubi's configuration folder holds readable settings of accounts \
@@ -441,6 +449,87 @@ impl Workspace {
                 )
                 .into_any_element(),
         )
+    }
+
+    /// What settings editor `p` of `of` says above settings that could not be
+    /// read, each with the way to start again.
+    pub(super) fn render_lost(&self, p: u64, of: SettingsOf, cx: &gpui::App) -> Vec<AnyElement> {
+        let (acct, own) = match self.sealed_text(p, of) {
+            Some(Whose::Account(acct)) => {
+                let own = self.lost_own(cx).remove(&acct);
+                (acct, own)
+            }
+            Some(Whose::Room(acct, _)) => (acct, None),
+            None => return Vec::new(),
+        };
+        let mut bars = Vec::new();
+        if let Some(why) = own {
+            let start: Box<dyn gpui::Action> =
+                Box::new(crate::actions::DiscardUnreadAccountSettings);
+            let (text, button) = match why {
+                Lost::NotOpened | Lost::InUse | Lost::Sealed => {
+                    (LOST_OWN_HERE, Some(("Start again without them", start)))
+                }
+                Lost::OldFile => (OLD_FILE, None),
+                Lost::Disagree => (DISAGREE_HERE, Some(("Delete the old settings file", start))),
+            };
+            bars.push(self.lost_bar(p, "own", text.to_owned(), button));
+        }
+        let rooms = self.lost_here(cx);
+        if rooms.contains(&acct) {
+            // The button starts again for each of them.
+            let whose = match rooms.len() {
+                1 => "this account".to_owned(),
+                n => format!("{n} accounts, this one among them,"),
+            };
+            let text = format!(
+                "The room settings of {whose} could not all be read, so the safest values are in \
+                 use."
+            );
+            let start = Box::new(crate::actions::DiscardUnreadRoomSettings);
+            let button = Some(("Start again without them", start as _));
+            bars.push(self.lost_bar(p, "rooms", text, button));
+        }
+        bars
+    }
+
+    fn lost_bar(
+        &self,
+        p: u64,
+        what: &str,
+        text: String,
+        button: Option<(&'static str, Box<dyn gpui::Action>)>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let id = format!("kyubi.panel.settings.{p}.lost.{what}");
+        let button = button.map(|(label, action)| {
+            div().flex().flex_row().child(self.text_button(
+                p,
+                format!("{id}.discard"),
+                label,
+                false,
+                action,
+            ))
+        });
+        div()
+            .id(gpui::SharedString::from(id.clone()))
+            .role(Role::Alert)
+            .aria_label(text.clone())
+            .accessibility_id(id)
+            .flex_none()
+            .m(scaled(11.))
+            .px(scaled(11.))
+            .py(scaled(8.))
+            .rounded(RADIUS_CONTROL)
+            .border_1()
+            .border_color(t.danger)
+            .bg(t.overlay)
+            .flex()
+            .flex_col()
+            .gap(scaled(8.))
+            .child(text)
+            .children(button)
+            .into_any_element()
     }
 
     /// Those of [`lost`] that are this window's: another profile's are not

@@ -28,8 +28,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use kyubi_core::send::PrivacyRead;
 use kyubi_core::settings::{
@@ -48,6 +47,7 @@ use zeroize::Zeroizing;
 
 use super::rows::RoomKey;
 use crate::log_events;
+use crate::storage::account_settings::Locked;
 use crate::storage::rooms::RoomsRead;
 use crate::storage::{self, AcctId, StoreKey};
 
@@ -135,7 +135,7 @@ impl RoomRequest {
         match self {
             Self::Lookup(lookup) => Some(lookup),
             Self::Given(given) => {
-                let _gone = given.taken.send(());
+                let _gone = given.taken.send(None);
                 None
             }
             Self::Edit(_) | Self::Spaces(_) | Self::Rooms(_) | Self::Report(_) => None,
@@ -238,8 +238,11 @@ pub struct RoomsGiven {
     pub account: String,
     /// What the file holds.
     pub rooms: RoomsRead,
-    /// Answered once the store has taken them.
-    pub taken: oneshot::Sender<()>,
+    /// Answered once the store has taken them: with a text to seal in their
+    /// place, where the account's own settings still held tables of rooms
+    /// from before those were sealed on their own (D621). Once that text is
+    /// given in turn, the store takes the old tables away.
+    pub taken: oneshot::Sender<Option<Zeroizing<String>>>,
 }
 
 /// One change to a room's or a space's own settings.
@@ -285,6 +288,24 @@ pub enum RoomEditKind {
     Change(Vec<RoomChange>),
     /// They all go.
     Clear,
+    /// A text the user edited outside kyubi takes their place (D622).
+    Text(TypedText),
+}
+
+/// A text as the user typed it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TypedText {
+    /// The text.
+    pub typed: Zeroizing<String>,
+    /// The text it started from, which it is to replace and no other; `None`
+    /// replaces whatever is there.
+    pub base: Option<Zeroizing<String>>,
+}
+
+impl std::fmt::Debug for TypedText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TypedText").finish_non_exhaustive()
+    }
 }
 
 /// A change to one room's or space's own settings, for the store to check
@@ -300,7 +321,16 @@ pub struct RoomEdit {
     /// What becomes of its settings.
     pub kind: RoomEditKind,
     /// The new text, or why the changes are refused.
-    pub reply: oneshot::Sender<Result<Zeroizing<String>, String>>,
+    pub reply: oneshot::Sender<Result<Zeroizing<String>, RoomRefusal>>,
+}
+
+/// Why the store refused a change of a room's settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RoomRefusal {
+    /// They are no longer what [`TypedText::base`] says.
+    Changed,
+    /// A message that names no room and no value.
+    Because(String),
 }
 
 impl std::fmt::Debug for RoomEdit {
@@ -355,9 +385,15 @@ pub enum RoomSettingsError {
     /// The store refused the change, with its reason.
     #[error("{0}")]
     Refused(String),
+    /// They are no longer what the typed text started from.
+    #[error("the settings were changed meanwhile")]
+    Changed,
     /// The sealed file could not be written, or set aside.
     #[error("the room settings could not be saved")]
     NotSaved,
+    /// Another program kept the sealed file for itself for too long.
+    #[error("another program is changing the room settings")]
+    InUse,
 }
 
 /// What `SealedRooms::discard` did.
@@ -371,15 +407,16 @@ pub enum Discarded {
 }
 
 /// An account's sealed room settings: the file, its key and the store that
-/// reads its text. The actor's command loop makes one change at a time, so
-/// each starts from the text the last one left.
+/// reads its text. The actor's command loop makes one change at a time, and
+/// each starts, under a lock, from what the file holds then, which another
+/// program such as `kyubi config edit` may have written.
 pub(crate) struct SealedRooms {
     lookups: Option<RoomSettingsLookups>,
     data: PathBuf,
     acct: AcctId,
     key: Arc<StoreKey>,
-    /// Whether the last read of the file gave no text.
-    unopened: AtomicBool,
+    /// What the store was given last.
+    given: Mutex<Option<RoomsRead>>,
 }
 
 impl SealedRooms {
@@ -394,7 +431,7 @@ impl SealedRooms {
             data,
             acct,
             key,
-            unopened: AtomicBool::new(false),
+            given: Mutex::new(None),
         }
     }
 
@@ -408,19 +445,83 @@ impl SealedRooms {
             name: log_events::ACCOUNT_ROOMS_READ,
             outcome = rooms.name()
         );
-        self.unopened
-            .store(rooms == RoomsRead::Unread, Ordering::Relaxed);
         rooms
+    }
+
+    /// Keeps other programs from changing the file until the answer is
+    /// dropped.
+    async fn lock(&self) -> Result<Option<std::fs::File>, RoomSettingsError> {
+        let (data, acct) = (self.data.clone(), self.acct);
+        tokio::task::spawn_blocking(move || {
+            storage::account_settings::lock(&data, acct, Locked::Rooms)
+        })
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or(RoomSettingsError::InUse)
+    }
+
+    /// Seals `text` and writes it.
+    async fn write(&self, text: Zeroizing<String>) -> Result<(), RoomSettingsError> {
+        let (data, acct, key) = (self.data.clone(), self.acct, Arc::clone(&self.key));
+        let written =
+            tokio::task::spawn_blocking(move || storage::rooms::write(&data, acct, &key, &text))
+                .await;
+        let ok = matches!(written, Ok(Ok(())));
+        log_events::ended!(
+            ok, debug | warn,
+            name: log_events::ACCOUNT_ROOMS_WRITTEN,
+            ok
+        );
+        if ok {
+            Ok(())
+        } else {
+            Err(RoomSettingsError::NotSaved)
+        }
+    }
+
+    fn given(&self) -> MutexGuard<'_, Option<RoomsRead>> {
+        self.given.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Gives the store `rooms`. The answer is a text to seal in their place,
+    /// if the store has one.
+    async fn give(&self, rooms: RoomsRead) -> Result<Option<Zeroizing<String>>, RoomSettingsError> {
+        let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
+        let more = lookups
+            .give(self.acct, rooms.clone())
+            .await
+            .ok_or(RoomSettingsError::NoStore)?;
+        *self.given() = Some(rooms);
+        Ok(more)
     }
 
     /// Reads the file and gives the store what it holds. Called before
     /// anything asks for a room's settings; until then the store resolves
-    /// none.
+    /// none. Old tables of rooms in the account's own settings are sealed
+    /// here with the rest; until that works they apply from where they are.
     pub(crate) async fn load(&self) {
-        let Some(lookups) = &self.lookups else {
+        if self.lookups.is_none() {
             return;
-        };
-        let _taken = lookups.give(self.acct, self.read().await).await;
+        }
+        let lock = self.lock().await;
+        let more = self.give(self.read().await).await;
+        if let (Ok(_lock), Ok(Some(text))) = (lock, more)
+            && self.write(text.clone()).await.is_ok()
+        {
+            // The store takes the old tables away once it has this.
+            let _taken = self.give(RoomsRead::Text(text)).await;
+        }
+    }
+
+    /// Reads the file again and gives the store what it holds, if that is
+    /// something else than before. Answers whether it was.
+    pub(crate) async fn reload(&self) -> Result<bool, RoomSettingsError> {
+        let rooms = self.read().await;
+        if self.given().as_ref() == Some(&rooms) {
+            return Ok(false);
+        }
+        self.give(rooms).await.map(|_more| true)
     }
 
     /// Edits the own settings of a room, or of a space: the store checks the
@@ -433,6 +534,8 @@ impl SealedRooms {
         kind: RoomEditKind,
     ) -> Result<(), RoomSettingsError> {
         let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
+        let _lock = self.lock().await?;
+        self.reload().await?;
         let (reply, answer) = oneshot::channel();
         lookups
             .0
@@ -447,25 +550,12 @@ impl SealedRooms {
         let text = answer
             .await
             .map_err(|_closed| RoomSettingsError::NoStore)?
-            .map_err(RoomSettingsError::Refused)?;
-        let (data, acct, key) = (self.data.clone(), self.acct, Arc::clone(&self.key));
-        let sealed = text.clone();
-        let written =
-            tokio::task::spawn_blocking(move || storage::rooms::write(&data, acct, &key, &sealed))
-                .await;
-        let ok = matches!(written, Ok(Ok(())));
-        log_events::ended!(
-            ok, debug | warn,
-            name: log_events::ACCOUNT_ROOMS_WRITTEN,
-            ok
-        );
-        if !ok {
-            return Err(RoomSettingsError::NotSaved);
-        }
-        lookups
-            .give(self.acct, RoomsRead::Text(text))
-            .await
-            .ok_or(RoomSettingsError::NoStore)
+            .map_err(|refusal| match refusal {
+                RoomRefusal::Changed => RoomSettingsError::Changed,
+                RoomRefusal::Because(why) => RoomSettingsError::Refused(why),
+            })?;
+        self.write(text.clone()).await?;
+        self.give(RoomsRead::Text(text)).await.map(|_more| ())
     }
 
     /// Has the store report the settings of the room `inputs` describe,
@@ -497,15 +587,15 @@ impl SealedRooms {
     /// that did not open is read once more first, since what stopped it may
     /// have passed, such as another program holding it.
     pub(crate) async fn discard(&self) -> Result<Discarded, RoomSettingsError> {
-        let lookups = self.lookups.as_ref().ok_or(RoomSettingsError::NoStore)?;
-        if self.unopened.load(Ordering::Relaxed) {
+        if self.lookups.is_none() {
+            return Err(RoomSettingsError::NoStore);
+        }
+        let _lock = self.lock().await?;
+        let unopened = *self.given() == Some(RoomsRead::Unread);
+        if unopened {
             let rooms = self.read().await;
             if matches!(rooms, RoomsRead::Text(_)) {
-                return lookups
-                    .give(self.acct, rooms)
-                    .await
-                    .map(|()| Discarded::ReadAgain)
-                    .ok_or(RoomSettingsError::NoStore);
+                return self.give(rooms).await.map(|_more| Discarded::ReadAgain);
             }
         }
         let (data, acct) = (self.data.clone(), self.acct);
@@ -514,11 +604,9 @@ impl SealedRooms {
         if !matches!(set_aside, Ok(Ok(()))) {
             return Err(RoomSettingsError::NotSaved);
         }
-        lookups
-            .give(self.acct, RoomsRead::Missing)
+        self.give(RoomsRead::Missing)
             .await
-            .map(|()| Discarded::SetAside)
-            .ok_or(RoomSettingsError::NoStore)
+            .map(|_more| Discarded::SetAside)
     }
 }
 
@@ -652,8 +740,9 @@ impl RoomSettingsLookups {
     }
 
     /// Gives the store an account's room settings, and waits until it has
-    /// taken them. `None` when nothing serves the route any more.
-    async fn give(&self, acct: AcctId, rooms: RoomsRead) -> Option<()> {
+    /// taken them. The answer is a text to seal in their place, if there is
+    /// one; `None` when nothing serves the route any more.
+    async fn give(&self, acct: AcctId, rooms: RoomsRead) -> Option<Option<Zeroizing<String>>> {
         let (taken, answer) = oneshot::channel();
         self.0
             .send(RoomRequest::Given(RoomsGiven {

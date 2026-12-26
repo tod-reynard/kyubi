@@ -77,6 +77,7 @@ mod reading_tests;
 #[cfg(test)]
 mod rich_text_tests;
 mod scroll;
+pub mod sealed_files;
 pub mod secret_clipboard;
 pub mod settings;
 pub mod settings_editor;
@@ -86,6 +87,7 @@ pub mod stage;
 mod switcher_order_tests;
 pub mod syntax;
 pub mod taskbar;
+pub mod text_edit;
 pub mod text_editor;
 pub mod theme;
 pub mod unlock;

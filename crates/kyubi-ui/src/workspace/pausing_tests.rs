@@ -17,13 +17,14 @@ use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
 use serde_json::json;
 
-use super::Workspace;
 use super::account_page::actions as account;
 use super::account_page_tests::{Sent, keeping, run, shows, status, take};
 use super::pausing::Draw;
 use super::reroute::For;
 use super::view_tests::navigator::settings;
 use super::view_tests::workspace_of;
+use super::{SettingsOf, Workspace};
+use crate::text_edit::Whose;
 
 /// Two accounts, each in room 1, in state `state`, whose settings are these.
 fn two<'a>(
@@ -346,6 +347,31 @@ fn a_recovery_that_ended_holds_no_pause_back(cx: &mut TestAppContext) {
     }
     assert!(a.lock().unwrap().iter().all(|c| !is_count(c)), "it runs");
     workspace.update(cx, |ws, _| ws.recoveries.insert(0, "failed"));
+    wait_for_count(&a, 2, cx);
+}
+
+/// D622: only the account can take a room's settings from a text file, so
+/// it stays while one is open.
+#[gpui::test]
+fn a_rooms_open_text_holds_the_pause_back(cx: &mut TestAppContext) {
+    let set = [
+        (ON_DEMAND.0, json!(ON_DEMAND.1)),
+        ("accounts.idle_pause_minutes", json!(8)),
+    ];
+    let (workspace, [a, _], cx) = two(cx, AccountState::Syncing, &set);
+    open(&workspace, 0, cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_editor(SettingsOf::Room(0, RoomKey(1)), window, cx);
+        let acct = ws.accounts[0].acct.to_string();
+        ws.edited_texts.push(Whose::Room(acct, RoomKey(1)));
+    });
+    open(&workspace, 1, cx);
+    for _ in 0..12 * 60 {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    }
+    assert!(a.lock().unwrap().iter().all(|c| !is_count(c)), "it runs");
+    workspace.update(cx, |ws, _| ws.edited_texts.clear());
     wait_for_count(&a, 2, cx);
 }
 

@@ -305,6 +305,10 @@ const WRITERS: &[(&str, &str)] = &[
         "the null device, as a child's output",
     ),
     (
+        "crates/kyubi-settings/src/edit_dir.rs",
+        "sealed settings the user edits as text, until they are done (D622)",
+    ),
+    (
         "crates/kyubi-settings/src/schema.rs",
         "the settings' schemas",
     ),

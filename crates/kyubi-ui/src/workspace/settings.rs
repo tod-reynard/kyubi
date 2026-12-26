@@ -28,7 +28,7 @@ use crate::settings_editor::{
     self, Asked, EditorAction, EditorState, EditorView, Mode, ModuleNotes, SetTarget, Subject, Tab,
     TabView, TargetArg,
 };
-use crate::snapshot::{ModelSnap, SettingRowSnap};
+use crate::snapshot::{ModelSnap, SettingRowSnap, TextEditSnap};
 use crate::theme::scaled;
 use crate::views::ViewKind;
 
@@ -71,7 +71,7 @@ impl Workspace {
     /// The accounts with a tab: those signed in, but for one whose removal
     /// has closed its panels, since a change to it would be lost, or would
     /// make its deleted settings file again.
-    fn settings_accounts(&self) -> Vec<usize> {
+    pub(super) fn settings_accounts(&self) -> Vec<usize> {
         let mut accounts = self.live_accounts();
         accounts.retain(|a| !self.removal.leaving.contains(a));
         accounts
@@ -340,6 +340,7 @@ impl Workspace {
             })
             .detach();
         }
+        self.keep_texts(cx);
         self.data_revision += 1;
         cx.notify();
     }
@@ -605,7 +606,7 @@ impl Workspace {
                     search_key: self.frame_keys.settings_search(p),
                     searching: self.frame_keys.settings_searching(p),
                     reset_tip: Rc::new(self.key_tip(Words::say("Reset"), Some(p), reset)),
-                    open_file: self.edited_file(p, of, cx).map(|_| {
+                    open_file: self.can_edit_text(p, of, cx).then(|| {
                         self.text_button(
                             p,
                             format!("kyubi.panel.settings.{p}.open_file"),
@@ -626,15 +627,20 @@ impl Workspace {
                 .child(text)
                 .into_any_element(),
         };
-        let Some(question) = self.render_room_reset(p) else {
+        let question = self.render_room_reset(p);
+        let text = self.render_text_edit(p, of, cx);
+        let lost = self.render_lost(p, of, cx);
+        if question.is_none() && text.is_none() && lost.is_empty() {
             return body;
-        };
+        }
         div()
             .flex()
             .flex_col()
             .size_full()
             .min_h_0()
-            .child(question)
+            .children(lost)
+            .children(question)
+            .children(text)
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }
@@ -668,6 +674,7 @@ impl Workspace {
                     search: String::new(),
                     total: 0,
                     message: Some((text, true)),
+                    text_edit: None,
                     rows: Vec::new(),
                 });
             }
@@ -729,6 +736,11 @@ impl Workspace {
                 Some(_) => state.message.clone().map(|m| (m.text, m.error)),
                 None => Some((TAB_GONE.to_owned(), true)),
             },
+            text_edit: self.text_said(panel, of, cx).map(|said| TextEditSnap {
+                refused: said.refused,
+                text: said.text.clone(),
+                notes: said.notes.len(),
+            }),
             rows,
             targets,
         })

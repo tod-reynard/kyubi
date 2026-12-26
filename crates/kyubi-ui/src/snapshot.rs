@@ -361,6 +361,9 @@ pub enum ModelSnap {
         total: usize,
         /// The editor's last message, and whether it reports a failure.
         message: Option<(String, bool)>,
+        /// What is said of the settings shown while they are open in a text
+        /// editor.
+        text_edit: Option<TextEditSnap>,
         /// The settings the search lists, in the editor's order.
         rows: Vec<SettingRowSnap>,
     },
@@ -1044,6 +1047,18 @@ pub struct LeaveRoomSnap {
     pub chosen: bool,
     /// Whether it is selected.
     pub selected: bool,
+}
+
+/// The bar over settings that are open in a text editor (D622).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextEditSnap {
+    /// Whether the last save was not taken.
+    pub refused: bool,
+    /// What the bar says.
+    pub text: String,
+    /// How many notes on the text's lines it has. They quote what the user
+    /// typed, so they are counted only.
+    pub notes: usize,
 }
 
 /// One row of a settings editor.

@@ -58,6 +58,9 @@ pub enum BookError {
     /// Every label number or every order is taken (ST-6, ST-7).
     #[error("no label number or order is left for a new account")]
     Exhausted,
+    /// The account registry is there, and the key it is sealed under is not.
+    #[error("the key of the account registry is not in the key storage")]
+    NoKey,
     /// The lock was poisoned by a panic in another writer.
     #[error("the account registry lock was poisoned")]
     Poisoned,
@@ -140,6 +143,28 @@ impl AccountBook {
             registry: Mutex::new(registry),
             set_aside,
         })
+    }
+
+    /// Opens the book of `data` for a program that only works on accounts
+    /// that are there, such as `kyubi config edit`: it makes no key and no
+    /// registry, and moves none aside. `None` when there is no account yet.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open`], and [`BookError::NoKey`] when a registry is there
+    /// and its key is not.
+    pub fn open_existing(store: &dyn SecretStore, data: &Path) -> Result<Option<Self>, BookError> {
+        let key = StateKey::read(store).map_err(BookError::Key)?;
+        let exists = data
+            .join(REGISTRY_FILE)
+            .try_exists()
+            .map_err(BookError::Look)?;
+        match kyubi_core::storage::state_key_action(store.kind(), key.is_some(), exists) {
+            StateKeyAction::Refuse => Err(BookError::NotThisStores),
+            StateKeyAction::UseExisting if exists => Self::open(store, data).map(Some),
+            StateKeyAction::UseExisting | StateKeyAction::CreateFresh => Ok(None),
+            StateKeyAction::SetAsideRegistry => Err(BookError::NoKey),
+        }
     }
 
     /// The file an unreadable registry was moved to at opening, if one was.

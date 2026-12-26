@@ -330,10 +330,11 @@ own settings can say it, so no file under `<config>` holds one.
   changes.
 - **If it cannot be read**, the window says so and the safest values
   apply. "Discard unread account settings"
-  (`workspace::DiscardUnreadAccountSettings`) tries once more, then
-  renames the file to `settings.enc.rejected-N`, of which three are
-  kept, and the profile's settings apply again. A lock that another
-  program holds for more than two seconds counts as not read, too.
+  (`workspace::DiscardUnreadAccountSettings`), also a button on the
+  account's tab, tries once more, then renames the file to
+  `settings.enc.rejected-N`, of which three are kept, and the profile's
+  settings apply again. A lock that another program holds for more than
+  two seconds counts as not read, too.
 - **An old plain file**, `<config>/accounts/<acct-id>/settings.*`, is
   moved into the sealed one when kyubi next starts, with its comments,
   and deleted once the sealed copy is on the disk and is read as the old
@@ -351,12 +352,80 @@ own settings can say it, so no file under `<config>` holds one.
 
 ### Editing sealed settings as text
 
-Decided 2026-12-23 ([D622](architecture.md#decision-records)); not in
-the app yet ([TODO.md](../TODO.md)). The settings store's part is built:
-`Settings::draft` gives the text of one account, room or space without
-what identifies anyone, `Settings::check_text` says what is wrong with
-one and where, and `accept_account_text` and `accept_room_text` take it
-back with every comment and space.
+Built 2026-12-23 ([D622](architecture.md#decision-records)). "Edit as
+text" in the settings editor of an account, a room or a space (`o`,
+`settings_editor::OpenFile`) opens what is set there in the user's text
+editor, with every comment and space as it was typed.
+
+- **The file** lies in `<cache>/edit/`, in a directory that only the
+  user can read, under a random name. A comment at its top says what
+  kind of settings it holds, never whose, and lists the settings it
+  leaves out because their values may name a person, a room or a server;
+  those are changed in kyubi. The schema for completion lies beside it.
+- **Each save applies at once.** The settings editor says so in a bar,
+  with the settings that wait for the account's next start. A save with
+  a mistake changes nothing, and the bar names the line.
+- **A change made in kyubi**, or by
+  [`kyubi config edit`](#editing-from-a-terminal), is written to the
+  file, unless that has a save of its own. That save is a whole text and
+  wins, and the bar says that it replaced the change.
+- **"Done"** (`shift-o`) takes the last save and deletes the file. So do
+  closing the settings editor or the window, locking and quitting. With
+  a mistake in the last save "Done" keeps the file; "Discard last save"
+  (`shift-d`) and the other ends drop that save.
+- **The account of a room** does not pause by itself while the room's
+  settings are open as text, since only the account can take them.
+  Paused by hand it takes no save, and the bar says so; it takes the
+  next one once it is connected again.
+- **After a crash** the file goes at the next start. A file that a
+  program keeps open on Windows is tried again until it can be deleted.
+- **What stays**: an editor's own copies, such as backups and the list
+  of recent files. They hold settings, not whose they are.
+
+As built: the core decides what becomes of a save
+(`kyubi_core::sealed_settings`), `kyubi_settings::edit_dir` keeps the
+directory and its lock, `kyubi_ui::text_edit` runs the session, and
+`Settings::draft`, `check_text`, `accept_account_text` and
+`accept_room_text` give the text and take it back.
+
+### Editing from a terminal
+
+Built 2026-12-23 ([D623](architecture.md#decision-records)).
+`kyubi config edit` edits an account's own settings,
+`kyubi config edit --room` those of a room and
+`kyubi config edit --space` those of a space, in the editor that
+`VISUAL` or `EDITOR` names, or else in the one the system opens text
+files with.
+
+- **It asks for what `kyubi logs` asks for**
+  ([D635](architecture.md#decision-records)). The keys come from the key
+  storage in use: a locked keyring asks as it does at the app's start,
+  and a passphrase is typed on the terminal, which does not show it.
+  `--passphrase-fd <n>` reads it from an open file instead, but not from
+  standard input, where the command's own questions are answered.
+  `--key-file <path>` names a key file, once for each.
+- **It asks which one is meant**: the account by a number, then the room
+  by a number from the list of those that have settings, or by its ID.
+  Rooms are listed by ID, since their names are in the account's
+  database, which the command does not open.
+- **The text is taken when the editor closes.** With a mistake in it the
+  command names the lines and offers to edit again or to discard the
+  text. An editor that comes back within a second has probably handed
+  the file to a window, so the command waits for Enter then; for VS Code
+  and others that can wait, name them with their option for it, as in
+  `code --wait`.
+- **The app may run meanwhile.** Both take the same lock and start from
+  what is on the disk. If the app changed the settings while the editor
+  was open, the command asks whether to replace them. The app takes over
+  what the command saved, and says which of it waits for the account's
+  next start.
+- **The text is deleted however the command ends**, by Ctrl-C, by a
+  signal and by closing the terminal too.
+- **On Windows** a release build opens a console window of its own,
+  since shells there do not wait for a program with windows.
+- The text stands in `<cache>/edit/` as for the
+  [app](#editing-sealed-settings-as-text), and the command deletes what
+  a crash left there before it does anything else.
 
 ### Sealed room settings
 
@@ -387,18 +456,19 @@ writes holds one.
   [unreadable](#what-cannot-be-read), the window says so, and changes
   are refused, since they would lose what it holds. The file stays where
   it is, so the next start finds the same. The command "Discard unread
-  room settings" (`workspace::DiscardUnreadRoomSettings`) first tries a
+  room settings" (`workspace::DiscardUnreadRoomSettings`), also a button
+  in the settings editor of the account and of its rooms, first tries a
   file that did not open once more, since what stopped it may have
   passed. If it still does not open, or its text could not be read in
   full, the command renames it to `rooms.enc.rejected-N`, of which three
   are kept, and starts again without room settings.
 - **Old tables.** `rooms` and `spaces` tables that an account's settings
-  file held before 2026-12-22 were sealed with it (D620) and still
-  apply. Where both hold a room, the sealed values are set over the
-  plain ones, key by key. Where one of the two is lost, the other no
-  longer counts for that room or space: the lost one may have had a
-  stricter condition block. No action moves the old tables yet
-  ([TODO.md](../TODO.md)).
+  file held before 2026-12-22 were sealed with it (D620). When the
+  account starts, or `kyubi config edit` opens it, they move into
+  `rooms.enc` under what is there, key by key. A comment in them, or a
+  key kyubi does not know, does not move along. Where one of the two
+  files is lost, the other no longer counts for that room or space: the
+  lost one may have had a stricter condition block.
 
 One room's or space's values can be edited as text by
 [D622](#editing-sealed-settings-as-text).
@@ -1854,6 +1924,13 @@ While kyubi runs, a saved settings or keymap file is in force at once
   store holds already, so it changes nothing. Accounts' settings are
   sealed and not among them
   ([Sealed account settings](#sealed-account-settings)).
+- **Sealed files** (`kyubi_ui::sealed_files`, D623). Each account's
+  directory is watched for `settings.enc` and `rooms.enc`, which
+  [`kyubi config edit`](#editing-from-a-terminal) writes. They are read
+  again as a whole, the rooms' by the account's actor, and what changed
+  applies as after a change in the settings view. A change that comes
+  just as the watch begins is found by the look that follows. If an
+  account's directory cannot be watched, the status line says so.
 - **A mistake keeps what was in force.** A file that does not parse, a
   second file for its scope or a link that leads nowhere leaves all the
   scope's values as they were, also where the scope had no file before.
@@ -2023,10 +2100,11 @@ schema), `deprecated`, `extends-chain`, `restricted-from-sync`,
   accounts or network, prints diagnostics (rendered with miette), and
   exits non-zero if any error exists. `--format json` prints
   machine-readable output for scripts and agents. `--scope <scope>`
-  limits it. Accounts' settings and their rooms' are sealed, so none of
-  these commands reads them. Siblings: `kyubi config schema` writes the
-  schemas, `kyubi config defaults` prints the defaults,
-  `kyubi config path` prints the scope file paths.
+  limits it. Accounts' settings and their rooms' are sealed, so of these
+  commands only [`kyubi config edit`](#editing-from-a-terminal) reads
+  them. Siblings: `kyubi config schema` writes the schemas,
+  `kyubi config defaults` prints the defaults, `kyubi config path`
+  prints the scope file paths.
 
   As built (M3, 2026-12-01): `kyubi_settings::check::report` collects
   every scope file's diagnostics from the store, limited by `--scope`,

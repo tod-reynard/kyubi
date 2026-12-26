@@ -7988,3 +7988,31 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test activates its window first, in this entry's
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `polls::sync_adds_responses_and_redactions_drop_them` hangs once under load, open
+
+- **Check**: `kyubi-matrix`'s integration tests, in a cloud container
+  with eight tests at a time on four cores.
+- **Change under test**: D622, which touches nothing the test uses.
+- **What failed**: the test did not end within 400 seconds. Alone it
+  takes 0.3 seconds and passed six times in a row.
+- **Cause**: not found. A mock server dropped inside a long poll is
+  known to spin (wiremock 0.6.5).
+- **Bug**: none known.
+- **Follow-up**: none.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `edit_text::tests::a_rooms_text_is_its_own` finds a word that another setting's description holds
+
+- **Check**: the `kyubi` crate's unit tests, on the editing of sealed
+  settings merged with the features waiting to land beside it.
+- **Change under test**: D623.
+- **What failed**: the test asked that a space's text doesn't contain
+  "here", the comment it had put into a room's. The text also lists the
+  settings that can be set, with their descriptions, and a new one of
+  another feature has the word.
+- **Cause**: the test looked for a common word in place of the whole
+  comment. It passed on the change alone.
+- **Bug**: none.
+- **Follow-up**: it looks for `/* here */`.
+- **Model**: Claude Opus 5.6 in Claude Code.
