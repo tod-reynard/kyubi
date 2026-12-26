@@ -68379,7 +68379,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     rustdoc with warnings denied, and verusfmt 0.7.4, passed.
     `scripts/verus-api-check.py`: 0 findings in 886 files.
   - The gate on the whole crate was not run by the prover: the session
-    that started it runs it before landing.
+    that started it had CI run it before landing (run 51963823615,
+    success).
 
 - **Exec bugs a failed proof exposed**: none; no failed run was about a
   wrong answer.
@@ -68578,7 +68579,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   crate. With `--no-cheating`, in a harness outside the tree of the
   module, `registry::same_text` and `room_list::Membership`: 17
   verified, 0 errors, in about 2 s. The gate on the whole crate was not
-  run.
+  run then; CI ran it later that day over the merge with that day's
+  master (run 51963823615, success). The audit (D89), Claude Fable 5.2
+  as the verus-auditor, found no clause wrong; it found that D469 did
+  not name the three fields left behind, and now it does.
 - **Exec bugs a failed proof exposed**: none.
 - **Second statements**: named under each property in verification.md:
   the literal clauses of `step` and `carries`,

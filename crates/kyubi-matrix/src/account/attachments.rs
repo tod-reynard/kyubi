@@ -20,7 +20,7 @@
 //! `privacy.attachments.unstrippable`, and asks the core's
 //! `attachment_permit` over the kept item's inventory; only its permit,
 //! with the send-as permit and the item itself, reaches [`upload`], which
-//! with [`upload_own`], for the picture the account is shown with in a room
+//! with `upload_own`, for the picture the account is shown with in a room
 //! (D469), is the only code in kyubi that calls one of the SDK's upload or
 //! attachment methods (clippy's `disallowed-methods` and `kyubi-e2e`'s
 //! inventory test hold that).

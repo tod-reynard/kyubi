@@ -7633,6 +7633,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: declared as `boolean`.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, rustdoc of `upload_own`, slip
+
+- **Check**: `cargo doc` with warnings denied, in a cloud container.
+- **Change under test**: `/myroomavatar` (D469).
+- **What failed**: the public text of `attachments` linked a function
+  that only the crate sees.
+- **Cause**: a link where a name was enough.
+- **Bug**: none.
+- **Follow-up**: it is named without a link.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, view tests of the older commands after D466, wrong checks
 
 - **Check**: `kyubi-ui`'s view tests of the slash commands.
