@@ -10207,6 +10207,28 @@ found is answered under I or V, which would have come before it.
   `another_actor_starts_with_no_requests`.
 - **Fixed by**: this entry's commit.
 
+### B709. 2026-12-25, a room whose newest messages are all in a thread shows none
+
+- **Found by**: use of the running app, with a thread of 32 replies in a
+  room where nothing else was said.
+- **Where**: `kyubi-matrix`'s `account/actor.rs`, unverified shell.
+- **What goes wrong**: opening a room loads its newest 30 events. Where
+  all of them are left out of the timeline, as the replies of a thread
+  are, the room has no row. A panel with no row asks for no older ones
+  (TL-11), so it stayed at "Loading messages…" until somebody wrote in
+  the room itself.
+- **Since**: rooms leave out the replies of threads; the commit was not
+  looked up.
+- **Would have caught it first**: random rooms, with long runs of every
+  kind of event the timeline leaves out, opened over a mock homeserver,
+  judged by one rule: once nothing is under way, a room shows a message
+  or its start. It does not exist.
+- **Regression test**:
+  `a_room_of_thread_replies_loads_until_it_shows_a_message` in
+  `tests/actor_timelines.rs`.
+- **Fixed by**: this entry's commit: opening a room goes on loading
+  until there is a message to show, or the room's start.
+
 ### B730. 2026-12-23, classical key exchange still ends in a long message
 
 - **Found by**: the `shell-reviewer` (D90), with a scratch client
