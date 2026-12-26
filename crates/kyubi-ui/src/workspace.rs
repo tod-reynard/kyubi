@@ -196,6 +196,9 @@ mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
 #[cfg(test)]
 mod open_by_mouse_tests;
+mod own_asks;
+#[cfg(test)]
+mod own_asks_tests;
 mod page_turns;
 #[cfg(test)]
 mod palette_tests;

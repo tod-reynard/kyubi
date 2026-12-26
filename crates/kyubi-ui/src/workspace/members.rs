@@ -94,6 +94,7 @@ use kyubi_matrix::account::members::{
     chat_reply,
 };
 use kyubi_matrix::account::moderation::Rights;
+use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
 use super::acting::{ROLES, RoleWords, Target, Wanted, role_words};
@@ -441,7 +442,7 @@ struct PanelState {
     scroll: UniformListScrollHandle,
     /// The member the panel asks about starting a direct chat with, while
     /// the question waits.
-    chat: Option<UserKey>,
+    chat: Option<(UserKey, Option<OwnAsked>)>,
     /// Whether a direct chat the user agreed to is being created: until
     /// the account answers, the panel neither asks again nor starts
     /// another, so one answer creates one room.
@@ -1586,8 +1587,10 @@ impl Workspace {
                         this.open_room(account, room, OpenKind::Target, window, cx);
                     }
                     // The question is of the panel's account.
-                    Ok(Err(ChatError::NoChat)) if !this.still_shows(asked.at, cx) => {}
-                    Ok(Err(ChatError::NoChat)) => this.ask_member_chat(panel.raw(), member, cx),
+                    Ok(Err(ChatError::NoChat(_))) if !this.still_shows(asked.at, cx) => {}
+                    Ok(Err(ChatError::NoChat(own))) => {
+                        this.ask_member_chat(panel.raw(), (member, own), cx);
+                    }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => {
                         this.status = Some("Refused: the account is not connected".into());
@@ -1599,9 +1602,10 @@ impl Workspace {
         .detach();
     }
 
-    /// Puts the question before a new direct chat with `member` in members
-    /// panel `panel`, unless another dialog waits there.
-    fn ask_member_chat(&mut self, panel: u64, member: UserKey, cx: &gpui::App) {
+    /// Puts the question before a new direct chat with a member in members
+    /// panel `panel`, unless another dialog waits there. `chat` says too
+    /// what there is to ask of an account of the user's own (D821).
+    fn ask_member_chat(&mut self, panel: u64, chat: (UserKey, Option<OwnAsked>), cx: &gpui::App) {
         if self.report_snap(panel, cx).is_some() {
             self.status = Some(super::link_opener::LINK_WAITS.into());
             return;
@@ -1617,7 +1621,7 @@ impl Workspace {
             self.status = Some(CHAT_STARTING.into());
             return;
         }
-        state.chat = Some(member);
+        state.chat = Some(chat);
         self.status = None;
         self.data_revision += 1;
     }
@@ -1638,12 +1642,12 @@ impl Workspace {
 
     /// The focused members panel's question, taken from it, with the
     /// panel and its account.
-    fn take_member_chat(&mut self) -> Option<(u64, usize, UserKey)> {
+    fn take_member_chat(&mut self) -> Option<(u64, usize, (UserKey, Option<OwnAsked>))> {
         let panel = self.layout.focused_panel();
         let (account, _) = self.members_of(panel)?;
-        let member = self.members.panels.get_mut(&panel.raw())?.chat.take()?;
+        let chat = self.members.panels.get_mut(&panel.raw())?.chat.take()?;
         self.data_revision += 1;
-        Some((panel.raw(), account, member))
+        Some((panel.raw(), account, chat))
     }
 
     /// `room::StartDm`: answers the focused members panel's question yes.
@@ -1651,7 +1655,7 @@ impl Workspace {
     /// confirmed, and the room the actor answers opens where the layout
     /// core's open rules place it.
     pub(super) fn start_member_dm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some((panel, account, member)) = self.take_member_chat() else {
+        let Some((panel, account, (member, own))) = self.take_member_chat() else {
             self.status = Some("Refused: no direct chat is offered here".into());
             cx.notify();
             return;
@@ -1662,7 +1666,11 @@ impl Workspace {
         let (done, answer) = chat_reply();
         if model
             .handle
-            .command(Command::Members(MembersCommand::StartChat { member, done }))
+            .command(Command::Members(MembersCommand::StartChat {
+                member,
+                own,
+                done,
+            }))
             .is_err()
         {
             self.status = Some("Refused: the account is not connected".into());
@@ -1692,6 +1700,11 @@ impl Workspace {
                         this.status = None;
                         this.open_room(account, room, OpenKind::Target, window, cx);
                     }
+                    // The member became an account of the user's own since
+                    // the question was shown.
+                    Ok(Err(ChatError::NoChat(own @ Some(_)))) if this.still_shows(asked.at, cx) => {
+                        this.ask_member_chat(panel, (member, own), cx);
+                    }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => {
                         this.status = Some("Refused: the account is not connected".into());
@@ -1712,19 +1725,26 @@ impl Workspace {
     }
 
     /// Members panel `p`'s question, while it waits: an `AlertDialog`
-    /// labelled with the question and the keys that answer it. It names
-    /// no member: the list's selection and the question may differ.
+    /// labelled with the question and the keys that answer it. The label
+    /// names no member: the list's selection and the question may differ.
     fn render_member_chat(&self, p: u64) -> Option<AnyElement> {
-        self.members.panels.get(&p)?.chat?;
+        let (account, room) = self.members_of_raw(p)?;
+        let (member, own) = self.members.panels.get(&p)?.chat?;
+        let other = self
+            .member_list(account, room)
+            .iter()
+            .find(|m| m.user == member && own.is_some())
+            .map(|m| m.user_id.as_str());
+        let ids = own.map_or_default(|_| self.own_ids(account, other));
         Some(self.ask(
             p,
             &format!("{}.chat", self.members_id(p)),
-            CHAT_ASK.to_owned(),
+            self.with_own_text(CHAT_ASK, account, own, other),
             vec![
                 Answer::strong("start", "Start the chat".to_owned(), actions::StartDm),
                 Answer::cancel(actions::CancelStartDm),
             ],
-            &[],
+            &ids,
         ))
     }
 
@@ -2430,9 +2450,9 @@ impl Workspace {
             members,
             selected: state.and_then(|s| s.selected).map(|k| k.0),
             report: self.report_snap(panel.raw(), cx),
-            chat: state.and_then(|s| s.chat).map(|member| ChatAskSnap {
+            chat: state.and_then(|s| s.chat).map(|(member, own)| ChatAskSnap {
                 member: member.0,
-                text: CHAT_ASK.to_owned(),
+                text: self.with_own_text(CHAT_ASK, account, own, None).label,
             }),
         })
     }

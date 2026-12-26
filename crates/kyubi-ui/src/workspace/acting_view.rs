@@ -17,7 +17,7 @@ use kyubi_matrix::account::members::Power;
 use kyubi_matrix::account::moderation::Answer;
 
 use super::acting::{Acting, Stage, Target, actions, answer_text, counted, role_words};
-use super::navigator_view::id_text;
+use super::navigator_view::{id_text, id_wrap};
 use super::questions::Answer as Button;
 use super::{Workspace, id_draw, reason_field};
 use crate::a11y::{self, Pressable as _};
@@ -145,11 +145,25 @@ impl Workspace {
         } else {
             Vec::new()
         };
+        let own = question
+            .own_accounts()
+            .filter(|_| question.stage == Stage::Asked)
+            .map(|(count, asked, others)| {
+                let text = if count == 1 {
+                    self.own_text(question.account, asked, others.first().copied())
+                } else {
+                    self.own_text_of_several(question.account, count, &others)
+                };
+                let mut ids = self.own_ids(question.account, None);
+                ids.extend(others);
+                (text, ids)
+            });
         let label = format!(
-            "{title} As {}. {} {}",
+            "{title} As {}. {} {} {}",
             model.label,
             lines.join(" "),
-            warnings.join(" ")
+            warnings.join(" "),
+            own.as_ref().map_or("", |(text, _)| text.label.as_str()),
         );
         // One person's user ID stands under the title, and one room's people
         // in the list, so that nobody is taken for a namesake.
@@ -170,7 +184,7 @@ impl Workspace {
                 .listed
                 .first()
                 .and_then(|l| l.answer)
-                .is_some_and(|a| !answer_text(a).is_empty()))
+                .is_some_and(|a| !matches!(a, Answer::AsksOwn(_)) && !answer_text(a).is_empty()))
         .then(|| self.render_acting_list(p, &base, question, people > 1, rooms > 1, cx));
         Some(
             div()
@@ -222,6 +236,12 @@ impl Workspace {
                         .text_size(scaled(12.5))
                         .text_color(t.warning)
                         .child(line)
+                }))
+                .children(own.map(|(text, ids)| {
+                    div()
+                        .text_size(scaled(12.5))
+                        .text_color(t.warning)
+                        .child(id_wrap(&text.drawn, &ids, &format!("{base}-own")))
                 }))
                 .children(self.render_space_rooms(p, &base, question))
                 .children(

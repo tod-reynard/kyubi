@@ -2352,6 +2352,7 @@ async fn msc4268_invite_shares_history_with_the_invitee() {
             room,
             user: Invitee(b.user_id.clone()),
             reason: Reason::given("for the plans"),
+            own: None,
             done,
         })
         .await;
@@ -2427,6 +2428,7 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
             room,
             user: Invitee(b.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;
@@ -2508,6 +2510,7 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
             room,
             user: Invitee(c.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;
@@ -2567,6 +2570,7 @@ async fn invite_into_an_unknown_room_keeps_nothing() {
             room: RoomKey(u64::MAX),
             user: Invitee(b.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;
@@ -3176,6 +3180,7 @@ async fn key_pool_asks_again_when_another_account_receives_the_key() {
             room: at_s,
             user: Invitee(a.user_id.clone()),
             reason: None,
+            own: None,
             done,
         })
         .await;

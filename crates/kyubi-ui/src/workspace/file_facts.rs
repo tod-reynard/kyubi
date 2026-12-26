@@ -40,6 +40,7 @@ use kyubi_matrix::account::links::LinkedEvent;
 use kyubi_matrix::account::members::{ChatError, MembersCommand, chat_reply};
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::previews::PreviewKey;
+use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::rows::{FileKind, RoomKey, RowKey, SendState, TimelineRow};
 use kyubi_matrix::account::search::locate_reply;
 use tokio::sync::mpsc;
@@ -177,6 +178,8 @@ struct Telling {
     account: usize,
     /// The user has said yes, or has not been asked yet.
     waits: bool,
+    /// What there is to ask of an account of the user's own (D821).
+    own: Option<OwnAsked>,
 }
 
 /// How many of an account's own files were looked at since kyubi started,
@@ -882,6 +885,13 @@ impl Workspace {
         let muted = |text: String| div().text_color(t.text_muted).child(text);
         let told = self.file_facts.telling(p, row.key);
         let asks = told.is_some_and(|telling| !telling.waits);
+        let own = told.and_then(|telling| Some((telling.account, telling.own?)));
+        let own = own.map(|(account, asked)| {
+            let id = format!("metadata-{p}-{}", row.key.0);
+            let (line, says) = self.own_ask_line(&id, account, asked, row.sender_id.as_deref());
+            let _infallible = write!(label, ". {says}");
+            line
+        });
         let tells = facts.is_some_and(|facts| self.may_tell_of(p, row, facts));
         let tell = actions::TellSender {
             panel: Some(p),
@@ -944,6 +954,7 @@ impl Workspace {
                      them but the invitation until you send the draft.",
                 ))
             })
+            .children(own)
             .child(
                 div()
                     .flex()
@@ -1143,20 +1154,20 @@ impl Workspace {
             Ok(asked) => asked,
             Err(why) => return self.say(why, cx),
         };
-        let create = match self.file_facts.telling(found.at.panel, found.row) {
+        let agreed = match self.file_facts.telling(found.at.panel, found.row) {
             Some(telling) if telling.waits => return self.say(STARTING, cx),
-            Some(_) => true,
-            None => false,
+            Some(telling) => Some(telling.own),
+            None => None,
         };
+        let create = agreed.is_some();
         let Some(panel) = self.panel_numbered(found.at.panel) else {
             return;
         };
         let account = found.at.account;
         let (done, answer) = chat_reply();
-        let command = if create {
-            MembersCommand::StartChat { member, done }
-        } else {
-            MembersCommand::OpenChat { member, done }
+        let command = match agreed {
+            Some(own) => MembersCommand::StartChat { member, own, done },
+            None => MembersCommand::OpenChat { member, done },
         };
         let sent = self
             .accounts
@@ -1174,6 +1185,7 @@ impl Workspace {
             row: found.row,
             account,
             waits: true,
+            own: None,
         });
         self.remeasure_row(found);
         self.status = create.then(|| "Starting the direct chat".into());
@@ -1201,20 +1213,29 @@ impl Workspace {
                     Ok(Ok(_)) if create => {
                         this.status = Some("The direct chat was started".into());
                     }
-                    Ok(Err(ChatError::NoChat)) if here && !create => {
+                    Ok(Err(ChatError::NoChat(own))) if here && (!create || own.is_some()) => {
                         this.file_facts.telling = Some(Telling {
                             at,
                             row: found.row,
                             account,
                             waits: false,
+                            own,
                         });
                         this.remeasure_message(found);
                         this.status = Some(
-                            "You have no direct chat with the sender. Do it again to start one"
-                                .into(),
+                            if own.is_some() {
+                                "The sender may be another account of yours: read the question, \
+                                 and do it again to start a chat"
+                            } else {
+                                "You have no direct chat with the sender. Do it again to start one"
+                            }
+                            .into(),
                         );
                     }
-                    Ok(Ok(_) | Err(ChatError::NoChat)) => {}
+                    Ok(Err(ChatError::NoChat(_))) if create => {
+                        this.status = Some("No direct chat was started".into());
+                    }
+                    Ok(Ok(_) | Err(ChatError::NoChat(_))) => {}
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => {
                         this.status = Some("Refused: the account is not connected".into());

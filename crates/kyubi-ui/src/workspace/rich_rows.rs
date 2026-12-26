@@ -80,7 +80,7 @@ use super::emoji_large::{self, Large};
 use super::focused_row::{PanelRow, Shows};
 use super::identity::Element;
 use super::key_tip::Words;
-use super::link_opener::{LINK_DONE, LinkAsk, facts};
+use super::link_opener::{Agreed, LINK_DONE, LinkAsk, facts};
 use super::navigator_view::tip;
 use super::page_turns::AskedBy;
 use super::previews::Shown;
@@ -2954,7 +2954,7 @@ impl Workspace {
             LinkAction::OpenInApp => {
                 let row = self.message_row(action.panel, action.row).ok();
                 let from = (panel, row.map(|found| found.row));
-                self.send_link_from(from, account, href, false, window, cx);
+                self.send_link_from(from, account, href, Agreed::No, window, cx);
             }
             LinkAction::Confirm { bypasses_proxy } => self.ask_link(
                 panel,
@@ -3007,25 +3007,25 @@ impl Workspace {
         panel: u64,
         account: usize,
         href: String,
-        confirmed: bool,
+        agreed: Agreed,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        self.send_link_from((panel, None), account, href, confirmed, window, cx);
+        self.send_link_from((panel, None), account, href, agreed, window, cx);
     }
 
     /// Asks `account`'s actor what the Matrix link `href` names, from
     /// panel `panel` and the message `row` that holds it, if one does, and
     /// carries out the core's answer: opens the room and goes to the event
-    /// the link names, or asks the user before a join or a chat. With
-    /// `confirmed`, the user agreed to the join or the chat this link asked
-    /// about (LA-9).
+    /// the link names, or asks the user before a join or a chat. `agreed`
+    /// says whether the user agreed to the join or the chat this link asked
+    /// about (LA-9, D821).
     fn send_link_from(
         &mut self,
         (panel, row): (u64, Option<RowKey>),
         account: usize,
         href: String,
-        confirmed: bool,
+        agreed: Agreed,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -3035,8 +3035,12 @@ impl Workspace {
         let (done, answer) = link_reply();
         let command = LinkCommand::Open {
             href: href.clone(),
-            confirmed,
+            confirmed: agreed != Agreed::No,
             reason: None,
+            own: match agreed {
+                Agreed::No => None,
+                Agreed::To(own) => own,
+            },
             done,
         };
         if model.handle.command(Command::Links(command)).is_err() {
@@ -3055,7 +3059,7 @@ impl Workspace {
                     // The user went elsewhere while the answer was under way.
                     // What they agreed to is done all the same.
                     Ok(Ok(LinkTarget::Room { .. })) if !there => {
-                        if confirmed {
+                        if agreed != Agreed::No {
                             this.status = Some(LINK_DONE.into());
                         }
                     }
@@ -3086,10 +3090,12 @@ impl Workspace {
                     }
                     // The panel's question is answered for the panel's
                     // account, which has to be the one asked here.
-                    Ok(Ok(LinkTarget::AskJoin | LinkTarget::AskChat))
+                    Ok(Ok(LinkTarget::AskJoin | LinkTarget::AskChat { .. }))
                         if asked.is_some_and(|asked| !this.still_shows(asked.at, cx)) => {}
                     Ok(Ok(LinkTarget::AskJoin)) => this.ask_link(panel, LinkAsk::Join { href }, cx),
-                    Ok(Ok(LinkTarget::AskChat)) => this.ask_link(panel, LinkAsk::Chat { href }, cx),
+                    Ok(Ok(LinkTarget::AskChat { own })) => {
+                        this.ask_link(panel, LinkAsk::Chat { href, own }, cx);
+                    }
                     Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
                     Err(_gone) => {
                         this.status = Some("Refused: the account is not connected".into());

@@ -40,9 +40,12 @@ use kyubi_matrix::account::links::{LinkCommand, LinkOutcome, LinkTarget, link_re
 use kyubi_matrix::account::new_room::{
     CreateError, CreateOutcome, CreateRoom, NewRoomKind, create_reply,
 };
+use kyubi_matrix::account::reach::OwnAsked;
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::RoomKey;
 
+use super::link_opener::linked_user;
+use super::navigator_view::id_wrap;
 use super::staged::InPlace as _;
 use super::{Workspace, id_draw, move_in};
 use crate::a11y::{self, Pressable as _};
@@ -173,6 +176,13 @@ enum Problem {
     Create(CreateError),
     /// The join or the chat failed.
     Link(SharedString),
+    /// The address names another of the user's own accounts, which the
+    /// button starts a chat with when it is pressed again (D821).
+    Own {
+        /// The address it was asked of.
+        address: String,
+        asked: OwnAsked,
+    },
 }
 
 impl Problem {
@@ -183,6 +193,7 @@ impl Problem {
             Self::Stopped => "stopped",
             Self::Create(error) => error.name(),
             Self::Link(_) => "link",
+            Self::Own { .. } => "own_account",
         }
     }
 
@@ -193,6 +204,8 @@ impl Problem {
                               @name:example.org, or a matrix.to link."
                 .into(),
             Self::Stopped => "The account is not connected. Nothing was sent.".into(),
+            // The dialog names the accounts (`own_text`).
+            Self::Own { .. } => "This is another account of yours. Nothing was sent.".into(),
             Self::Create(error) => match error {
                 CreateError::Request => "The request could not be written. Nothing was sent.",
                 CreateError::NotAllowed => "The homeserver does not let this account create it.",
@@ -242,6 +255,15 @@ impl CreateJoin {
         match self.page {
             Page::Room | Page::Space => &self.name,
             Page::Address => &self.address,
+        }
+    }
+
+    /// What the user agrees to by asking for `typed` again: what the dialog
+    /// said of an account of theirs at that address.
+    fn agrees(&self, typed: &str) -> Option<OwnAsked> {
+        match self.problem.as_ref()? {
+            Problem::Own { address, asked } if address == typed => Some(*asked),
+            _ => None,
         }
     }
 }
@@ -511,12 +533,15 @@ impl Workspace {
         if MatrixUri::parse_link(&href).is_none() {
             return Some(Problem::Address);
         }
+        let own = dialog.agrees(typed);
+        let address = typed.to_owned();
         let (done, answer) = link_reply();
         let command = Command::Links(LinkCommand::Open {
             href,
             // The dialog's button is the question (LA-9).
             confirmed: true,
             reason: None,
+            own,
             done,
         });
         if !self.send_from_dialog(account, command) {
@@ -533,8 +558,16 @@ impl Workspace {
                             this.go_to_linked(account, room, event, window, cx);
                         }
                     }
-                    // The core asks nothing of a confirmed link (LA-9).
-                    Some(Ok(LinkTarget::AskJoin | LinkTarget::AskChat)) => {
+                    // An account of the user's own is asked about where the
+                    // dialog is still there to ask in; nothing was sent.
+                    Some(Ok(LinkTarget::AskChat { own: Some(asked) })) => {
+                        let open = this.navigator.create.as_ref();
+                        if open.is_some_and(|d| d.id == id) {
+                            this.create_failed(id, Problem::Own { address, asked });
+                        }
+                    }
+                    // The core asks nothing else of a confirmed link (LA-9).
+                    Some(Ok(LinkTarget::AskJoin | LinkTarget::AskChat { own: None })) => {
                         this.create_failed(id, Problem::Link("Nothing was opened.".into()));
                     }
                     Some(Err(error)) => {
@@ -685,16 +718,36 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .child(text)
         });
-        let problem = dialog.problem.as_ref().map(|problem| {
-            let text = problem.text();
+        // The question about an own account goes once its address does.
+        let typed = dialog.address.read(cx).value();
+        let shown = dialog.problem.as_ref().filter(|problem| match problem {
+            Problem::Own { address, .. } => address == typed.trim(),
+            _ => true,
+        });
+        let problem = shown.map(|problem| {
+            let (text, ids) = match problem {
+                Problem::Own { address, asked } => {
+                    let link = address_link(address);
+                    let other = linked_user(&link);
+                    let text = self.own_text(dialog.account, *asked, other.as_deref());
+                    let ids = self.own_ids(dialog.account, other.as_deref());
+                    (text, ids.into_iter().map(str::to_owned).collect())
+                }
+                _ => (problem.text().to_string().into(), Vec::new()),
+            };
+            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
             div()
                 .id(SharedString::from(format!("create-problem-{p}")))
                 .role(Role::Alert)
-                .aria_label(text.clone())
+                .aria_label(text.label)
                 .accessibility_id(format!("{base}.problem"))
                 .text_size(scaled(12.))
                 .text_color(t.warning)
-                .child(text)
+                .child(id_wrap(
+                    &text.drawn,
+                    &ids,
+                    &format!("create-problem-{p}-text"),
+                ))
         });
         let form = div()
             .id(SharedString::from(format!("create-join-{p}")))
@@ -915,7 +968,14 @@ fn submit_word(dialog: &CreateJoin, cx: &App) -> &'static str {
     match dialog.page {
         Page::Room => "Create room",
         Page::Space => "Create space",
-        Page::Address => address_verb(&dialog.address.read(cx).value()),
+        Page::Address => {
+            let typed = dialog.address.read(cx).value();
+            if dialog.agrees(typed.trim()).is_some() {
+                "Chat with my account"
+            } else {
+                address_verb(&typed)
+            }
+        }
     }
 }
 

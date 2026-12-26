@@ -7284,6 +7284,37 @@ Backfilled on 2026-12-19 (issue 2).
   pass, where three tries before had failed within 200.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, clippy on the frozen spec of an invite between own accounts, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets --locked` with
+  warnings denied, in a cloud container, while the bodies were written.
+- **Change under test**: the spec frozen in `a64e0c82` (KV-23 to KV-25).
+- **What failed**: `unnameable_types` on `ReachModel`, the public ghost
+  type of `ReachQuestion`'s view, which its private module's parent did
+  not export.
+- **Cause**: the spec was checked with Verus and `cargo check`, and not
+  with clippy, before it was frozen.
+- **Bug**: none.
+- **Follow-up**: `key_verification.rs` exports it with the module's
+  other types, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the inventory of what writes files and sends, slip
+
+- **Check**: `cargo test -p kyubi-e2e --test it inventory`, in a cloud
+  container, on the changes of one branch together.
+- **Change under test**: the move of the data directory (D792) and the
+  question between own accounts (D821).
+- **What failed**: `every_place_that_writes_a_file_is_listed`, which did
+  not know `data_move.rs`, and `inventory_rows_name_code_that_exists`,
+  as row 47 named `links::start_chat`, which the change had taken out.
+- **Cause**: each change ran the tests of its own crates and not this
+  one.
+- **Bug**: none.
+- **Follow-up**: `data_move.rs` is listed, and `start_chat` is a
+  function again, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-25, two tests of `quotes::` on a slow Windows machine, wrong check
 
 - **Check**: `quotes::an_ignored_sender_is_not_shown` and

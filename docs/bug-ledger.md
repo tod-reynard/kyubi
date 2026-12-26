@@ -10037,6 +10037,41 @@ found is answered under I or V, which would have come before it.
   `kyubi-net`.
 - **Fixed by**: this entry's commit.
 
+### B805. 2026-12-23, accounts of a profile that is not active do not count as the user's own
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading the change
+  for D821.
+- **Where**: `kyubi-matrix`'s `account/manager.rs`, unverified shell.
+- **What goes wrong**: the list of the user's own accounts, by which a
+  verification is refused and an invite asked about, held only the
+  accounts whose keys a start had read: those of the activated profile
+  that were not paused. An account moved to a profile that was not
+  active left the list too. An invite to any of them went out unasked.
+- **Since**: the list took the accounts of every profile (D821); that
+  change had not landed. For paused accounts, since the list (KV-14).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) over several profiles, judged by
+  no request naming an account of the registry without a question.
+- **Regression test**: `accounts_that_do_not_run_are_the_users_own_too`
+  in `kyubi-matrix`.
+- **Fixed by**: this entry's commit (D793).
+
+### B806. 2026-12-23, `enter` held down answers the navigator dialog's question
+
+- **Found by**: the same.
+- **Where**: `kyubi-ui`'s `workspace/held_keys.rs`, unverified shell.
+- **What goes wrong**: the dialog's `enter` both opens the question
+  about an own account and agrees to it, and was not among the actions
+  that run once for each press. A key held a little too long started the
+  chat before the question could be read.
+- **Since**: the change for D821, which had not landed.
+- **Would have caught it first**: a view test that holds `enter` in
+  every dialog whose answer comes from an account, judged by one command
+  for each press. It does not exist.
+- **Regression test**: `the_address_dialog_asks_before_it_starts_a_chat`
+  in `kyubi-ui`.
+- **Fixed by**: this entry's commit.
+
 ### B810. 2026-12-23, the window that asks for the passphrase has no title
 
 - **Found by**: the trial of the AppImage in a new container, which

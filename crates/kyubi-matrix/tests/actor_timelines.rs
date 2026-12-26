@@ -298,7 +298,12 @@ impl Account {
     }
 
     /// [`Self::start`], with the actor's options.
-    async fn start_with(name: &str, history: u64, synced: u64, options: Options) -> Self {
+    pub(crate) async fn start_with(
+        name: &str,
+        history: u64,
+        synced: u64,
+        options: Options,
+    ) -> Self {
         let syncs = Syncs {
             first: Mutex::new(Some(first_sync(history, synced))),
         };
@@ -534,7 +539,7 @@ impl Account {
     }
 
     /// How many requests went to a path that holds `part`.
-    async fn asked(&self, part: &str) -> usize {
+    pub(crate) async fn asked(&self, part: &str) -> usize {
         self.server
             .server()
             .received_requests()
@@ -1191,6 +1196,7 @@ async fn a_failed_invitation_keeps_its_reason() {
         room,
         user: Invitee(user_id!("@bob:hs.test").to_owned()),
         reason: Reason::given("for the plans"),
+        own: None,
         done,
     };
     let failed = |outcome: Result<(), CryptoError>| -> InviteKey {
@@ -1582,6 +1588,7 @@ async fn a_read_only_account_s_actor_sends_nothing() {
             href: "https://matrix.to/#/@stranger:hs.test".into(),
             confirmed: true,
             reason: None,
+            own: None,
             done,
         }));
         let link = account.answer(link).await;

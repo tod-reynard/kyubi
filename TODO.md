@@ -1300,19 +1300,6 @@ What M6 built is under Done. What is left of the rules in
       conversion. Done when the test exists, fails on the frozen spec's
       stubs and passes on the proved bodies.
 
-- [ ] Ask before one of the user's accounts reaches another
-      ([D821](docs/architecture.md#decision-records), M6). *Problem:* an
-      invite to another account kyubi holds goes out without a word, and
-      a direct chat with one asks only the question every new chat asks,
-      so two accounts are linked on both homeservers by a slip.
-      *Intended outcome:* both ask each time, naming the two accounts
-      and what their homeservers will see, whichever profile holds the
-      other account. The rule is a core answer over the acting account,
-      the user ID typed and the accounts held; the list of a
-      verification (KV-13 to KV-16) takes every profile's accounts too.
-      Done when the invite dialog, a link, the members view and the room
-      dialog ask it, with a test for each that a refusal sends nothing.
-
 - [ ] The navigator's selection follows its room (B221,
       [Q322](docs/open-questions.md#for-the-user)). It is a place in the
       list, so a new message or a new room puts another room under it,
@@ -4146,8 +4133,6 @@ What is left:
   - The account's own member is offered a chat with itself: a decision
     for the core (D15), whose input is whether the member is the
     account.
-  - A member who is another local account is asked about and started
-    like any other ([Q239](docs/open-questions.md#for-the-user)).
   - `reporting::ReportUser` opens its dialog even while the question
     about a chat waits.
   - The owner's word on the order of members
@@ -4734,17 +4719,7 @@ What is left:
 
       The panel opens by itself when a request arrives since 2026-12-22;
       the view's attention to a new tab out of sight is open in
-      [Q251](docs/open-questions.md#for-the-user). Left: the invite dialog's
-      sentence when the invitee is another local account, which needs
-      an own-account decision for invites: for the verus-specifier, an
-      answer over the account's user ID, the typed user ID and the
-      profile's user IDs as read (or unread), whose property says when
-      the dialog names the invitee as one of the user's accounts.
-      `key_verification::party` (KV-13) answers this for verification
-      only, and the list it reads waits on
-      [Q258](docs/open-questions.md#for-the-user); whether the dialog
-      then asks before sending is the owner's
-      ([Q312](docs/open-questions.md#for-the-user)). The space browser's
+      [Q251](docs/open-questions.md#for-the-user). Left: the space browser's
       and thread panels' markers. R18-A is done (2026-12-14, M6 14C and
       17A): in the window, with `kyubi-ctl peer verify` as the other
       user, the panel accepts a peer's request and compares the emoji
@@ -4880,7 +4855,7 @@ What is left:
       `own_accounts::every_step_action_and_party_against_the_table`
       (KV-1's table written out, with the rows of an own account), and
       the actor test
-      `own_accounts::a_request_between_two_accounts_of_a_profile_is_refused`
+      `own_accounts::a_request_between_two_accounts_of_the_user_is_refused`
       (no key query for the other account; one for another user). Still
       open: the panel's `allowed_with`, which needs the party in the
       verification events and so touches Q259 (2), whether the panel
@@ -5017,26 +4992,6 @@ What is left:
       time but comes from a device kyubi does not know yet, for which no
       key follows; a test that refuses a reading once and expects the
       next one (B453).
-
-- [ ] The test of an invite between two of the user's accounts, which
-      does not come from the specification
-      ([verification.md §25](docs/verification.md#25-verification-actions),
-      KV-23 to KV-25). The verus-specifier wrote the rule on 2026-12-23
-      and nothing checks it apart from them. *Intended outcome:* a test
-      in `kyubi-matrix`, by neither Verus role
-      ([D77](docs/architecture.md#decision-records)), written from
-      [D821](docs/architecture.md#decision-records) and the section's
-      words without reading the specification functions. Done when it
-      runs every account and other user of four IDs, two of them apart
-      in the case of one letter, against every list of up to three and a
-      list not read, for both steps, with no yes and with a yes to every
-      question over two accounts, the four IDs, both steps and both
-      states of the list, built through a `match` with no wildcard; when
-      it spends a permit as every account for every step; when an actor
-      test shows that an invite and a direct chat to an account of
-      another profile send nothing before the yes and one request after
-      it; and when it fails on the frozen spec's stubs and passes on the
-      proved bodies.
 
 - [ ] The test of from where a room's last messages are read again for a
       verification, which does not come from the specification
@@ -6402,6 +6357,23 @@ to a verified rule begins with the verus-specifier.
       ID and key fields. `kyubi`'s `logs::tests` pin the dropped names
       and feed the layer the SDK's shape with a localpart, an email
       address and a number.
+
+- [x] Ask before one of the user's accounts reaches another (2026-12-23,
+      [D821](docs/architecture.md#decision-records), Q312, Q239). An
+      invite to another account kyubi holds, of whichever profile, and a
+      new direct chat with one ask first, each time, naming both
+      accounts and what their homeservers see: the invite dialog,
+      `/invite` also with `--yes`, a link, `/msg`, the navigator's
+      dialog, the members view, a person's panel and the note to a
+      file's sender. A verification with one is refused across profiles
+      too. Proved in `kyubi-core` (KV-23 to KV-25); a refusal sends
+      nothing on every route (`kyubi-matrix`'s `own_invites::` and
+      `moderation::`, `kyubi-ui`'s `own_asks_tests::`). The test by
+      neither Verus role is
+      `own_accounts::an_own_account_is_reached_after_a_yes_to_that_question`:
+      every pair of four IDs against every list of up to three and one
+      not read, both steps and every agreement; it fails on the frozen
+      spec's stubs and passes on the proved bodies.
 
 - [x] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)). The property is

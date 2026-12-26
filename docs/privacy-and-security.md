@@ -2341,10 +2341,10 @@ invites the user, so under D16 the path needs its inventory row and item
   lookup any room could claim the alias and open in its place (bug
   B263). A failed lookup opens nothing.
 - *Items 12 and 14.* The request is the SDK's own, with its own
-  User-Agent (D23), and nothing in it names kyubi. Whether a link that
-  names another local account's user should start a chat at all, which
-  links the two accounts on their homeservers, is
-  [Q239](open-questions.md#for-the-user).
+  User-Agent (D23), and nothing in it names kyubi. A link that names
+  another of the user's accounts asks before a chat links the two on
+  their homeservers ([D821](architecture.md#decision-records)), and so
+  does every other way to a new chat or an invite.
 - *Item 16.* The question names the panel's account before the chat
   starts.
 - *Item 17.* `just leak-test` was not run for this change; the request
