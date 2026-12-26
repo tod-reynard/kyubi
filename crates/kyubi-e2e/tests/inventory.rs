@@ -64,6 +64,11 @@ enum Class {
     RoomLeave,
     /// A scripted peer's call of it, on the test homeserver.
     DevLeave,
+    /// The one call of `Client::knock`, under a `KnockPermit` that names the
+    /// room and the reason (D740, inventory row 63).
+    RoomKnock,
+    /// A scripted peer's call of it, on the test homeserver.
+    DevKnock,
 }
 
 /// Every exception site: file, the item that follows the attribute (or
@@ -191,6 +196,12 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::BlockingSleep,
     ),
     ("crates/kyubi-e2e-peer/src/lib.rs", "leave", Class::DevLeave),
+    (
+        "crates/kyubi-matrix/src/account/knocking.rs",
+        "send",
+        Class::RoomKnock,
+    ),
+    ("crates/kyubi-e2e-peer/src/lib.rs", "knock", Class::DevKnock),
 ];
 
 /// Text that builds a client or opens an outgoing socket, and the only
@@ -227,6 +238,11 @@ const CONSTRUCTORS: &[(&str, &[&str])] = &[
     ("to_socket_addrs", &[]),
 ];
 
+/// The tests' mock server, a copy of a published crate that opens sockets and
+/// builds clients in its examples (D337). No program that ships holds it, see
+/// [`the_mock_server_is_for_tests_alone`].
+const MOCK_SERVER: &str = "crates/wiremock/";
+
 /// Text that makes, writes or names a file, wherever the standard library
 /// or a crate of ours offers it.
 const WRITES: &[&str] = &[
@@ -260,6 +276,10 @@ const WRITERS: &[(&str, &str)] = &[
     ("crates/kyubi-ctl/src/session.rs", "development tool"),
     ("crates/kyubi-e2e-peer/src/fixture.rs", "development tool"),
     ("crates/kyubi-e2e-peer/src/lib.rs", "development tool"),
+    (
+        "crates/kyubi-matrix/src/account/message_index/table.rs",
+        "a file of one word at most that says rooms are read into the message index again",
+    ),
     (
         "crates/kyubi-matrix/src/storage/account_settings.rs",
         "the locks beside sealed settings, which stay empty",
@@ -325,8 +345,18 @@ const UNDER_PERMIT: &[(&str, &str)] = &[
         "crates/kyubi-matrix/src/account.rs",
     ),
     ("SqliteStoreConfig::", "crates/kyubi-matrix/src/account.rs"),
-    (".sqlite_store", "crates/kyubi-matrix/src/account.rs"),
+    // The store of what is fetched, opened with that key (D890: the stores are
+    // opened one by one, so that the message index stands before its own).
+    (
+        "SqliteMediaStore::open_with_config(&cached)",
+        "crates/kyubi-matrix/src/account.rs",
+    ),
+    ("SqliteMediaStore::", "crates/kyubi-matrix/src/account.rs"),
+    (".sqlite_store", NOWHERE),
 ];
+
+/// No file: what nothing calls.
+const NOWHERE: &str = "";
 
 /// How `kyubi-matrix` may fetch by the SDK's media calls: `false` keeps the
 /// SDK from putting the file into the store itself, unasked.
@@ -504,7 +534,7 @@ fn constructors_appear_only_at_sanctioned_sites() {
     let files = sources();
     let mut stray = Vec::new();
     for (path, text) in &files {
-        if path == "crates/kyubi-e2e/tests/inventory.rs" {
+        if path == "crates/kyubi-e2e/tests/inventory.rs" || path.starts_with(MOCK_SERVER) {
             continue;
         }
         for (token, allowed) in CONSTRUCTORS {
@@ -517,6 +547,34 @@ fn constructors_appear_only_at_sanctioned_sites() {
         stray.is_empty(),
         "client constructors or sockets outside the sanctioned sites: {stray:#?}"
     );
+}
+
+/// The mock server, and matrix-sdk's feature that brings it, are named among
+/// the dependencies of tests alone (D337).
+#[test]
+fn the_mock_server_is_for_tests_alone() {
+    let root = Path::new(ROOT);
+    let mut manifests = vec![root.join("Cargo.toml")];
+    for entry in std::fs::read_dir(root.join("crates")).expect("the crates") {
+        manifests.push(entry.expect("a crate").path().join("Cargo.toml"));
+    }
+    let mut for_tests = 0;
+    for manifest in manifests.iter().filter(|m| m.is_file()) {
+        let text = std::fs::read_to_string(manifest).expect("a readable manifest");
+        let mut section = "";
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                section = line;
+            } else if section.contains("dependencies")
+                && (line.starts_with("wiremock") || line.contains("\"testing\""))
+            {
+                let path = relative(manifest);
+                assert!(section.contains("dev-dependencies"), "{line} in {path}");
+                for_tests += 1;
+            }
+        }
+    }
+    assert!(for_tests > 0, "the feature has another name now");
 }
 
 /// A place that writes a file is known by name, so that no picture, preview

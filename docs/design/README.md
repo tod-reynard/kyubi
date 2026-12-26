@@ -293,6 +293,9 @@ Key query parameters on `mockups/workspace.html`:
 | Thread inbox | [mockups/workspace-threads-dark.png](mockups/workspace-threads-dark.png) | Cross-account inbox, per-thread policies, standalone thread panel |
 | Attachment redaction | [mockups/workspace-redact-dark.png](mockups/workspace-redact-dark.png) | Pre-send redaction editor and hashed filename controls |
 | Background tasks | [mockups/workspace-tasks-dark.png](mockups/workspace-tasks-dark.png) | Bottom dock tasks view with rate-limit backoff |
+| Search — All accounts | [mockups/workspace-search-dark.png](mockups/workspace-search-dark.png) | One search across accounts, what it covers, results by meaning, and fetching old messages as background tasks (`?scene=search`) |
+| Search — The question asked once | [mockups/workspace-search-ask-dark.png](mockups/workspace-search-ask-dark.png) | How far back to fetch, asked at a profile's first search (`&search=ask`) |
+| Search — Settings | [mockups/workspace-search-setup-dark.png](mockups/workspace-search-setup-dark.png) | Depth, age and space limits, finding by meaning, and per-room choices (`&search=setup`) |
 | Privacy dashboard | [mockups/workspace-privacy-dark.png](mockups/workspace-privacy-dark.png) | Privacy findings, exclusive groups, account startup modes |
 | VPN proxy pools | [mockups/workspace-vpn-dark.png](mockups/workspace-vpn-dark.png) | Per-account SOCKS5 relay assignments and reroll |
 | Theme editor — Kyubi | [mockups/workspace-theme-editor-dark.png](mockups/workspace-theme-editor-dark.png) | The editor beside a live room, a colour open with its contrast |

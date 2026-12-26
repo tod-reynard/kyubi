@@ -885,6 +885,13 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::OpenMembers",
         "Open the members in a tab",
     ),
+    found_by(
+        ROOM,
+        ANYWHERE,
+        "timeline::OpenRequests",
+        "Show who asks to join",
+        "knock request members let in",
+    ),
     one(
         ROOM,
         IN_TIMELINE,
@@ -924,6 +931,13 @@ pub(crate) const ROWS: &[Row] = &[
         NOT_JOINED,
         "room::WithdrawRequest",
         "Withdraw the request to join",
+    ),
+    found_by(
+        ROOM,
+        NOT_JOINED,
+        "room::AskToJoin",
+        "Ask to join again",
+        "knock request",
     ),
     found_by(
         ROOM,
@@ -1012,6 +1026,12 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         SEARCH,
+        ANYWHERE,
+        "search::InAllAccounts",
+        "Search the messages of all your accounts",
+    ),
+    one(
+        SEARCH,
         IN_SEARCH,
         "search::Open",
         "Go to the selected message",
@@ -1021,7 +1041,13 @@ pub(crate) const ROWS: &[Row] = &[
         SEARCH,
         "MessageSearch || (SearchField > Input)",
         "search::ToggleScope",
-        "Search every room, or only this one",
+        "Search this room, this account or all accounts",
+    ),
+    one(
+        SEARCH,
+        IN_SEARCH,
+        "search::NextAccount",
+        "Open the selected message as another account",
     ),
     one(
         SEARCH,
