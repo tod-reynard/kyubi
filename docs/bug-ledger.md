@@ -82,7 +82,7 @@ found is answered under I or V, which would have come before it.
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 7: B88, B227, B244, B245, B269, B503, B1115 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it; and an emoji looks as the same glyph drawn much larger and averaged | 2: B92, B640 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); since 2026-12-23 `crates/kyubi/tests/faces.rs` compares every 29th glyph of the bundled emoji fonts on Windows; nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
 | V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 8: B89, B94, B165, B166, B168, B170, B357, B641 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
-| K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 3: B95, B171, B172 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
+| K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 4: B95, B171, B172, B689 | in part: `just land-test` makes up a refused deletion, a refused takeover, a refused push to master and a GitHub that gives no answer, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 6: B178, B340, B341, B342, B343, B348 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
 | H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 1: B1030 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
@@ -10829,6 +10829,32 @@ found is answered under I or V, which would have come before it.
   files set to large values, one place at a time (488,817 files). The
   largest single request was 258 MB, for a progressive JPEG that claims
   7,900 by 7,900 pixels, which the limits allow.
+
+### B689. 2026-12-26, one question GitHub doesn't answer ends a landing
+
+- **Found by**: another agent, whose `just land` stopped with "no CI run
+  appeared for the push" while GitHub's limit on calls was used up,
+  though the run was there.
+- **Where**: `verdict` and `watch` in `scripts/land.py`, `watch` and
+  `failures` in `scripts/land_together.py`.
+- **What goes wrong**: a failed call of `gh` was read as "this commit
+  has no run". From ten minutes after the push on, one such answer was
+  enough: the script gave up, and where no other feature was in the run
+  it also withdrew its request and ended a run that might have passed.
+  And a failed run that the script asked about while GitHub was silent
+  counted as sound from then on, so its culprit could be taken along
+  again.
+- **Since**: `just land` itself (D93) and shared landings (D220).
+- **Would have caught it first**: each `gh` call of the landing scripts
+  failing in turn, at any minute of a run
+  ([K](#checks-the-entries-call-for)); the family's check does this for
+  chosen calls only.
+- **Regression test**: `test_unanswered` and `test_forgotten_failure` in
+  `scripts/land-test.py`.
+- **Fixed by**: this entry's commit: no answer is no longer an answer.
+  Only GitHub's own word that there is no run counts towards the ten
+  minutes, and a landing gives up on a silent GitHub after 75 minutes,
+  since the calls are there again within the hour, and says so.
 
 ### B1022. 2026-12-26, an address from before a move to Tor is called a Tor exit
 
