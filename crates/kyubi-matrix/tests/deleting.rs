@@ -22,6 +22,7 @@ use kyubi_matrix::storage::AcctId;
 use matrix_sdk::Client;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, UserId};
+use matrix_sdk::send_queue::LocalEchoContent;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::path_regex;
 use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
@@ -370,6 +371,47 @@ async fn a_read_only_room_keeps_its_messages() {
         0,
         "nothing is read"
     );
+}
+
+/// An edit of an own message that waits for the connection goes with the
+/// message: sent later, it would bring the text back. An edit of another
+/// message goes on waiting.
+#[tokio::test]
+async fn an_edit_that_waits_goes_with_its_message() {
+    let mine = "@example:localhost";
+    let f = fixture(0, vec![said("$mine", mine, 1), said("$other", mine, 2)]).await;
+    assert_eq!(f.client.user_id().map(UserId::as_str), Some(mine));
+    f.client.send_queue().set_enabled(false).await;
+    let queue = f.client.get_room(id()).expect("the room").send_queue();
+    for of in ["$mine", "$other"] {
+        let edit = json!({
+            "msgtype": "m.text", "body": "* better",
+            "m.new_content": { "msgtype": "m.text", "body": "better" },
+            "m.relates_to": { "rel_type": "m.replace", "event_id": of },
+        });
+        let edit = Raw::new(&edit).expect("an edit").cast_unchecked();
+        let kind = "m.room.message".to_owned();
+        queue.send_raw(edit, kind).await.expect("the edit waits");
+    }
+
+    let search = f.search(vec![f.person(mine)], None, Some("1"));
+    let found = f.found(&search).await.found;
+    assert_eq!(
+        f.delete(which(&found), Some(1), false).await,
+        [Answer::Done]
+    );
+    assert_eq!(f.deleted(), ["$mine"]);
+    let (waiting, _updates) = queue.subscribe().await.expect("the queue");
+    let [left] = &waiting[..] else {
+        panic!("one edit is left, not {}", waiting.len());
+    };
+    let LocalEchoContent::Event {
+        serialized_event, ..
+    } = &left.content
+    else {
+        panic!("an event");
+    };
+    assert!(serialized_event.raw().0.json().get().contains("$other"));
 }
 
 /// Without the power to delete others' messages they are listed as such,

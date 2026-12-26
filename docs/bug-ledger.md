@@ -10705,6 +10705,26 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: the commit that adds this entry: both say so in the
   status bar.
 
+### B488. 2026-12-26, an edit that waits goes out after `/delete` deleted its message
+
+- **Found by**: the review of deleting the messages that are selected,
+  which goes the same way.
+- **Where**: `kyubi-matrix`'s `account::deleting`, unverified shell.
+- **What goes wrong**: an edit of an own message that waits in the send
+  queue, as without a connection, stayed there when `/delete` deleted
+  the message. It was sent later and brought the text back to the
+  homeserver. Deleting one message from its menu drops such edits first.
+- **Since**: the first version of the path, on its branch. It was never
+  on master.
+- **Would have caught it first**: a random walk over sending, editing
+  and deleting, with the connection cut now and then, that looks at the
+  end for the text of deleted messages in what the server got
+  ([P](#checks-the-entries-call-for)); not built.
+- **Regression test**: `an_edit_that_waits_goes_with_its_message` in
+  `crates/kyubi-matrix/tests/deleting.rs`.
+- **Fixed by**: the commit that adds this entry: the waiting edits of an
+  own message are dropped right before its deletion is sent.
+
 ### B690. 2026-12-25, `/join` on several addresses leaves an invitation's history behind
 
 - **Found by**: an agent, merging the background tasks (D680) with
