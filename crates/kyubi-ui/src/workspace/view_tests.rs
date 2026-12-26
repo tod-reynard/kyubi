@@ -1948,6 +1948,10 @@ pub(super) mod navigator;
 /// D117, D127).
 mod identity;
 
+/// Changes of the room in a timeline (`view_tests/changes.rs`, D1030,
+/// D1031).
+mod changes;
+
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
 

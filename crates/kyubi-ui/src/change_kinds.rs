@@ -5,6 +5,8 @@
 //! the timeline's lines and for the setting that says how each is shown
 //! (D1032).
 
+use crate::workspace::plain_name;
+
 /// A kind of change: its event type, what the settings call it, and what
 /// somebody did who made it.
 pub(crate) struct ChangeKind {
@@ -114,7 +116,8 @@ pub(crate) fn did(event_type: &str) -> String {
         .iter()
         .find(|kind| kind.event_type == event_type)
         .map_or_else(
-            || format!("changed {event_type}"),
+            // The type is whatever its sender wrote.
+            || format!("changed {}", plain_name(event_type)),
             |kind| kind.did.to_owned(),
         )
 }

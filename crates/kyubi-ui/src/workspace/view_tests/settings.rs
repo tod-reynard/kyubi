@@ -523,6 +523,43 @@ fn a_sets_values_are_pressed_or_typed(cx: &mut TestAppContext) {
     let _removed = std::fs::remove_dir_all(&dir);
 }
 
+/// A map of choices has a line for each entry, whose choice a press sets
+/// and whose own button sets it back; `enter` types the map (D1032).
+#[gpui::test]
+fn a_maps_entries_are_pressed_or_typed(cx: &mut TestAppContext) {
+    let (workspace, dir, cx) = editor(cx, Keymap::vim(KeymapPreset::Standard));
+    let key = "timeline.event_visibility";
+    select(cx, key);
+    assert_eq!(shown(&workspace, cx).row(key).widget, "table");
+    let here = |cx: &mut VisualTestContext| shown(&workspace, cx).row(key).here.clone();
+    let clear = format!(".{key}.clear.m.room.topic");
+    assert!(drawn(cx, &clear).is_none(), "nothing to set back");
+    click(cx, &format!(".{key}.value.m.room.topic.shown"));
+    assert_eq!(here(cx).as_deref(), Some(r#"{"m.room.topic":"shown"}"#));
+    click(cx, &format!(".{key}.value.m.room.name.hidden"));
+    assert_eq!(
+        here(cx).as_deref(),
+        Some(r#"{"m.room.name":"hidden","m.room.topic":"shown"}"#),
+    );
+    click(cx, &clear);
+    assert_eq!(here(cx).as_deref(), Some(r#"{"m.room.name":"hidden"}"#));
+    click(cx, &format!(".{key}.clear.m.room.name"));
+    assert_eq!(here(cx), None, "the last one gone, so is the map");
+
+    keys(cx, "enter");
+    assert!(shown(&workspace, cx).editing);
+    cx.simulate_input("org.example.door = hidden");
+    keys(cx, "enter");
+    assert_eq!(
+        here(cx).as_deref(),
+        Some(r#"{"org.example.door":"hidden"}"#)
+    );
+    // The type somebody typed has a line of its own.
+    click(cx, &format!(".{key}.value.org.example.door.shown"));
+    assert_eq!(here(cx).as_deref(), Some(r#"{"org.example.door":"shown"}"#));
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
 /// A number is typed in a field in its row: text that does not fit is
 /// refused there and stays to be corrected, and the field has the keys
 /// again when its panel does.

@@ -27,6 +27,8 @@ mod backup_refetch;
 mod broadcast;
 #[path = "../broadcast_queue.rs"]
 mod broadcast_queue;
+#[path = "../changes.rs"]
+mod changes;
 #[path = "../cross_verify.rs"]
 mod cross_verify;
 #[path = "../custom_reactions.rs"]

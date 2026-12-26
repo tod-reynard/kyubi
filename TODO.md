@@ -976,12 +976,12 @@ What M6 built is under Done. What is left of the rules in
       [verification.md §177](docs/verification.md#177-changes-of-the-room),
       in `kyubi-ui`. What it covers is in its row of
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell).
-      With them `reading_tests` learns that a change of the room is
-      never new, is no message below the view, and may be where a jump
-      is made from (RR-1, RR-7, RR-9), and `kyubi-matrix`'s
-      `tests/timeline_list.rs` that the selection rests on one (KS-35).
-      Done when they fail on the frozen spec's stub bodies and pass on
-      the proved ones.
+      `reading_tests` and `kyubi-matrix`'s `tests/timeline_list.rs`
+      already take a change of the room as the design has it (RR-1,
+      RR-7, RR-9, KS-35); `kyubi-ui`'s `view_tests/changes.rs` and
+      `kyubi-matrix`'s `tests/changes.rs` hold the fixed cases of the
+      change itself, written by who built it. Done when they fail on the
+      frozen spec's stub bodies and pass on the proved ones.
 
 - [ ] The independent mutation pass over the components proved since
   2026-12-17 ([D84](docs/architecture.md#decision-records)). One item
@@ -1026,6 +1026,9 @@ What M6 built is under Done. What is left of the rules in
     second pass concern `keys::highest_first`.
   - Component 128, "The room's sidebar, verified" and "The width of a
     thread's split, verified".
+  - Component 177, "Changes of the room, verified", and with it the
+    clauses that took in a change of the room in component 119 (RR-1,
+    RR-7, RR-9) and in KS-35.
 
 - [ ] The tests of when an account is connected (CW-1 to CW-18,
       component 146, and PD-15 and PD-16, component 126;
@@ -4472,20 +4475,20 @@ What is left:
       section headings, search with `@modified`, `@tag:`, `@scope:`,
       `@id:` and `@feature:`, and a checkbox, drop-down list or text
       field by the value's type
-      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#settingseditor)).
-      Left, from
-      [configuration.md](docs/configuration.md#the-settings-ui): the
-      filters `@stored:`, `@managed` and `@deprecated`; an editor for a
-      map's entries in place of JSON; the row menu ("Use for all
-      profiles" (D145), copy ID, copy as JSONC, YAML or TOML, open in
-      file); condition-block targets and the user's lock file; fan-out
-      to all accounts in a room; the confirmation before moving a
-      security-ordered setting toward its unsafe end; hiding deprecated
-      settings; the settings text view and the Problems panel; and
-      writes off the UI thread. A file edited outside kyubi is seen only
-      at the next start until the watcher exists (the settings store
-      item below). Done when each is built or dropped from
-      configuration.md.
+      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#settingseditor)),
+      and since 2026-12-26 a list for a map of choices (D1032). Left,
+      from [configuration.md](docs/configuration.md#the-settings-ui):
+      the filters `@stored:`, `@managed` and `@deprecated`; an editor
+      for the entries of the other maps in place of JSON; the row menu
+      ("Use for all profiles" (D145), copy ID, copy as JSONC, YAML or
+      TOML, open in file); condition-block targets and the user's lock
+      file; fan-out to all accounts in a room; the confirmation before
+      moving a security-ordered setting toward its unsafe end; hiding
+      deprecated settings; the settings text view and the Problems
+      panel; and writes off the UI thread. A file edited outside kyubi
+      is seen only at the next start until the watcher exists (the
+      settings store item below). Done when each is built or dropped
+      from configuration.md.
 
 - [ ] Settings per profile, account and room
       ([D145, D146](docs/architecture.md#decision-records),
@@ -4546,8 +4549,12 @@ What is left:
       `room` can be read for `Place::Account` alone, and a room's own
       value is then ignored without a word. Wanted: a check, in the
       registry's tests or `just lint`, that each such read outside the
-      account actors is on a list with its reason. Done when removing an
-      entry of the list fails the check.
+      account actors is on a list with its reason. And that every
+      registered setting is read by something at all (B1180): on
+      2026-12-26 a search for each key and its field's name found one
+      that is not, `privacy.clipboard.mark_messages`, which has an item
+      of its own. Done when removing an entry of the list fails the
+      check, and so does a new setting that nothing reads.
 
 - [ ] The settings store over the core's layer model. Built (M3,
       2026-12-01): `kyubi_settings::store::Settings` reads every scope

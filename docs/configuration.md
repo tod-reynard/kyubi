@@ -169,10 +169,10 @@ its condition hold ([the initial set](#the-initial-set)).
 - **Stored.** In the binary. Values come from each group's `Default`
   implementation. A group may also declare **conditional defaults**:
   condition blocks at the default scope.
-- **Example.** `timeline.show_membership_events` defaults to `true`,
-  with a conditional default
-  `"[public]": { "timeline.show_membership_events": false }`, so large
-  public rooms do not fill with joins and leaves unless the user asks.
+- **Example.** `timeline.show_membership_events` defaults to `true`. No
+  setting has a conditional default yet; an example would be
+  `"[public]": { "timeline.show_membership_events": false }`, which
+  keeps joins and leaves out of large public rooms.
 - `kyubi config defaults --format toml` prints the defaults as a file.
   The settings UI shows them in each setting's "Default" row. As built
   (M3, 2026-12-01), `kyubi config defaults` prints them as one JSON
@@ -1246,8 +1246,8 @@ security-ordered, with the safe end first.
 | `notifications.level` | `all`, **`mentions`**, `quiet`, `mute` | room | replace | [D500](architecture.md#decision-records): which messages notify, and which leave a mark; sealed for a room or a space. `mute` for an account mutes the account, direct messages included ([D504](architecture.md#decision-records)) |
 | `notifications.direct_level` | **`all`**, `mentions`, `quiet`, `mute`, `same` | account | replace | [D500](architecture.md#decision-records): the level of direct messages, except in a muted account; `same` follows `notifications.level` |
 | `notifications.keywords` | set of strings | account | (homeserver) | stored as `m.push_rules` |
-| `timeline.show_membership_events` | **`true`**, `false` | room | replace | |
-| `timeline.event_visibility` | map: event type to `shown`, `collapsed`, `hidden` | room | deep-merge | |
+| `timeline.show_membership_events` | **`true`**, `false` | room | replace | [D1030](architecture.md#decision-records): whether the timeline shows joining, leaving, invitations, removals and bans, and changes of names and pictures, which are one event type (`m.room.member`). Read since 2026-12-26 |
+| `timeline.event_visibility` | map: event type to `shown`, `collapsed`, `hidden`, default empty | room | deep-merge | [D1030](architecture.md#decision-records): how each type of change of the room is drawn: a line of its own, one that folds together with its neighbours, or none. A type that is not in the map is `collapsed`. Messages are not changes. Read since 2026-12-26 |
 | `timeline.unsupported_events` | **`show`**, `stub`, `hide` | room | replace | the generic fallback renderer of [features-and-mscs.md](features-and-mscs.md) |
 | `timeline.group_window_minutes` | integer, bounded | room | replace | |
 | `composer.send_key` | **`enter`**, `ctrl-enter` | room | replace | |
@@ -2025,7 +2025,14 @@ The widget comes from the value type's own schema
 with each choice's description for an enum, a text field for text, a
 number with its bounds, and a list of words, a toggle per value for a
 set of an enum's values, which can be typed as words too, and a field of
-JSON for a map or anything else. There is no table editor for a map yet.
+JSON for a map or anything else. Since 2026-12-26 a map to an enum's
+values, `timeline.event_visibility`, has a list instead
+([D1032](architecture.md#decision-records)): a line for each entry with
+its choices as buttons, those of the changes Kyubi has words for by
+those words, and a way back for each entry the edited scope sets. A
+press writes the scope's own entries with that one changed, never what
+other scopes set. "Another type", or `enter`, opens the entries as text,
+`name = value, …`. Other maps still have no such editor.
 
 A row's notes name an origin by its layer or `default`, without an
 `acct-id` or room ID; a value from `kyubi --set` shows the command line

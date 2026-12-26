@@ -85,7 +85,7 @@ found is answered under I or V, which would have come before it.
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 3: B95, B171, B172 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 6: B178, B340, B341, B342, B343, B348 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
-| J. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 2: B98, B651 | no; `TODO.md`, "A lint for settings read in too broad a place" |
+| J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 3: B98, B651, B1180 | no; `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
 
@@ -10911,3 +10911,21 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `a_field_that_does_not_fit_hides_nothing`.
 - **Fixed by**: this entry's commit: a field of the wrong kind counts as
   missing.
+
+### B1180. 2026-12-26, two settings of the timeline do nothing
+
+- **Found by**: the owner using the app.
+- **Where**: `kyubi-ui`'s timeline, unverified shell.
+- **What goes wrong**: `timeline.show_membership_events` and
+  `timeline.event_visibility` stand in the settings with titles and
+  descriptions, and nothing reads them: the timeline draws no change of
+  the room whatever they say.
+- **Since**: the first settings groups (M3); the timeline skipped those
+  rows from its first form.
+- **Would have caught it first**: A list of every registered setting,
+  checked against the places that read one
+  ([J](#checks-the-entries-call-for)); not built.
+- **Regression test**: `kyubi-ui`'s
+  `the_settings_do_what_they_say`.
+- **Fixed by**: this entry's commit
+  ([D1030](architecture.md#decision-records)).

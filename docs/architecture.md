@@ -14213,8 +14213,9 @@ says or does not exist, and a power user wants to see what changed.
   shifted list.
 - **Known types in words.** For permissions the lines compare what
   applies, not what is written: a level that is missing is its default,
-  and a changed default says so. Servers, addresses, pins and the like
-  are named as their panels name them. People are named as in the room.
+  and the line says "the default" beside it. Servers, addresses, pins
+  and the like are named as their panels name them. People are named as
+  in the room.
 - **It never claims what it does not know.** Homeservers may leave out
   the content before a change. The line then says what the value is now,
   without "was", and the difference says that the homeserver did not
@@ -14230,6 +14231,6 @@ says or does not exist, and a power user wants to see what changed.
 2026-12-26. `timeline.event_visibility` was a JSON field in the settings
 editor. It gets a list: one row for each type of change Kyubi has words
 for, by those words, with its choice, then the types the user added, and
-a field that adds one by its type. A row that is not set says what holds
-and can be set back to that. The JSON of the whole map stays where the
-editor offers the file.
+a field that adds one by its type. A row that is set can be set back.
+The same field holds the scope's whole map as `name = value, …`, so that
+it can be typed too.

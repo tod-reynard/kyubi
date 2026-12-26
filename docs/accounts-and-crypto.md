@@ -2224,8 +2224,9 @@ Where the build differs from or adds to the text below:
   plaintext and the row is asked again.
 - **The selection** rests only on rows the core's `selectable` takes
   (KS-35): messages, the pool's included, rows that show as
-  undecryptable, and the rows a feature module's renderer or the generic
-  fallback draws ([D55](architecture.md#decision-records)).
+  undecryptable, the rows a feature module's renderer or the generic
+  fallback draws ([D55](architecture.md#decision-records)), and changes
+  of the room (D1030).
 - **The confirmation** is `timeline::Reply`, `timeline::Quote` and
   `timeline::React` on the selected row, answered with
   `pooled_row::Continue`, `pooled_row::OpenInDecrypter` (the room in the

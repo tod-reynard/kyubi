@@ -722,3 +722,183 @@ fn lines(before: Option<Vec<Flat>>, after: Vec<Flat>) -> Vec<Line> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// What a state event of `event_type` with this content did, where
+    /// `before` was there; nobody says what was for `null`.
+    fn done(event_type: &str, before: &Value, after: &Value) -> What {
+        let contents = Contents::read(&event(before, after)).expect("a state event");
+        read(&Keys::default(), event_type, &contents)
+    }
+
+    fn event(before: &Value, after: &Value) -> String {
+        json!({"content": after, "unsigned": {"prev_content": before}}).to_string()
+    }
+
+    /// Each line of the difference as `path: old -> new`, with `-` for a side
+    /// that has nothing.
+    fn differs(before: &Value, after: &Value) -> Vec<String> {
+        let difference = Difference::read(&event(before, after)).expect("a state event");
+        assert_eq!(difference.said, !before.is_null());
+        let side =
+            |value: Option<Arc<str>>| value.map_or_else(|| "-".to_owned(), |v| v.to_string());
+        difference
+            .lines
+            .into_iter()
+            .map(|line| {
+                let path: Vec<&str> = line.path.iter().map(|key| &**key).collect();
+                let path = path.join(".");
+                format!("{path}: {} -> {}", side(line.before), side(line.after))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_value_says_what_it_was_or_that_nobody_said() {
+        let name = |before, after| match done("m.room.name", &before, &after) {
+            What::Value(swap) => (
+                match swap.before {
+                    Was::NotSaid => "not said".to_owned(),
+                    Was::Unset => "unset".to_owned(),
+                    Was::Set(text) => text.to_string(),
+                },
+                swap.after.map(|text| text.to_string()),
+            ),
+            _ => panic!("a value"),
+        };
+        let one = |before: &str, after: Option<&str>| (before.to_owned(), after.map(str::to_owned));
+        let named = |name: &str| json!({"name": name});
+        assert_eq!(name(named("Tea"), named("Cup")), one("Tea", Some("Cup")));
+        assert_eq!(name(json!({}), named("Cup")), one("unset", Some("Cup")));
+        assert_eq!(name(named(""), named("Cup")), one("unset", Some("Cup")));
+        assert_eq!(name(named("Tea"), json!({})), one("Tea", None));
+        assert_eq!(
+            name(Value::Null, named("Cup")),
+            one("not said", Some("Cup"))
+        );
+    }
+
+    #[test]
+    fn lists_are_counted_only_against_what_was_said() {
+        let pinned = |list: &[&str]| json!({"pinned": list});
+        let pins = |before: &Value, after: &Value| match done("m.room.pinned_events", before, after)
+        {
+            What::Pins(pins) => pins,
+            _ => panic!("pins"),
+        };
+        let after = pinned(&["$b", "$c", "$d"]);
+        assert_eq!(pins(&pinned(&["$a", "$b"]), &after), Some((2, 1)));
+        assert_eq!(pins(&json!({}), &after), Some((3, 0)));
+        assert_eq!(pins(&Value::Null, &after), None);
+    }
+
+    #[test]
+    fn a_link_without_a_server_is_none() {
+        for (after, linked) in [
+            (json!({"via": ["example.org"]}), true),
+            (json!({"via": []}), false),
+            (json!({}), false),
+        ] {
+            let what = done("m.space.child", &Value::Null, &after);
+            assert!(what == What::Link(linked), "{after}");
+        }
+    }
+
+    /// The people and the actions whose level is another one, with the
+    /// defaults that hold where nothing is set, and texts read as numbers.
+    #[test]
+    fn levels_are_told_by_what_applies() {
+        let found = |before: &Value, after: &Value| {
+            let contents = Contents::read(&event(before, after)).expect("a state event");
+            let found = levels(&contents);
+            let people: Vec<_> = found
+                .people
+                .into_iter()
+                .map(|p| (p.of, p.before, p.after))
+                .collect();
+            let actions: Vec<_> = found
+                .actions
+                .into_iter()
+                .map(|a| (a.of, a.before, a.after))
+                .collect();
+            (found.said, people, actions)
+        };
+        let (ann, ben) = ("@ann:example.org", "@ben:example.org");
+        let before = json!({"users": {ann: 100, ben: "50"}, "events": {"m.room.topic": 50}});
+        let after = json!({
+            "users": {ann: 100}, "invite": 50, "kick": 50, "events": {"m.room.topic": 0},
+        });
+        assert_eq!(
+            found(&before, &after),
+            (
+                true,
+                vec![(ben.to_owned(), Some(50), Some(0))],
+                vec![
+                    (
+                        LevelName::Event("m.room.topic".to_owned()),
+                        Some(50),
+                        Some(0)
+                    ),
+                    (LevelName::Invite, Some(0), Some(50)),
+                ]
+            )
+        );
+        // Written out or not, the default is the same level.
+        assert_eq!(
+            found(&json!({}), &json!({"ban": 50, "users_default": 0})),
+            (true, vec![], vec![])
+        );
+        let (said, people, _) = found(&Value::Null, &before);
+        assert!(!said);
+        assert_eq!(
+            people,
+            [
+                (ann.to_owned(), None, Some(100)),
+                (ben.to_owned(), None, Some(50))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_difference_goes_into_objects_and_through_lists() {
+        assert_eq!(
+            differs(
+                &json!({"a": {"b": 1, "c": true}, "l": ["x", "y", "y"], "same": "s", "o": {}}),
+                &json!({"a": {"b": 2}, "l": ["y", "z"], "same": "s", "n": null}),
+            ),
+            [
+                "a.b: 1 -> 2",
+                "a.c: true -> -",
+                "l: \"x\" -> -",
+                "l: \"y\" -> -",
+                "l: - -> \"z\"",
+                "n: - -> null",
+                "o: {} -> -",
+            ]
+        );
+        // The order of keys, and of a list, is no difference.
+        let one = json!([{"a": 1, "b": 2}, 3]);
+        let other: Value = serde_json::from_str(r#"[3, {"b": 2, "a": 1}]"#).expect("JSON");
+        assert!(differs(&json!({"l": one}), &json!({"l": other})).is_empty());
+        assert!(differs(&json!({}), &json!({})).is_empty());
+        // Nobody said what was there: everything there is now.
+        assert_eq!(
+            differs(&Value::Null, &json!({"b": 1, "a": "x"})),
+            ["a: - -> \"x\"", "b: - -> 1"]
+        );
+    }
+
+    #[test]
+    fn what_is_no_event_has_no_difference() {
+        assert!(Difference::read("{").is_none());
+        assert!(Difference::read("{}").is_none());
+        // What was there before is an object or it is not said.
+        let odd = r#"{"content": {"a": 1}, "unsigned": {"prev_content": 5}}"#;
+        assert!(Difference::read(odd).is_some_and(|d| !d.said && d.lines.len() == 1));
+    }
+}

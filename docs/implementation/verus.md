@@ -75,11 +75,11 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, `taskbar`, plus `trusted`. The names for
-components 8 to 18 are **proposed**. A new decision gets its own module,
-or a fold into an existing one as verification.md proposes, never a
-helper in the shell crate that needed it. Kept sends (component 99) are
-`send_queue`'s. Message edits and forwarding (component 93) are
+`account_edit`, `reactions`, `taskbar`, `changes`, plus `trusted`. The
+names for components 8 to 18 are **proposed**. A new decision gets its
+own module, or a fold into an existing one as verification.md proposes,
+never a helper in the shell crate that needed it. Kept sends (component
+99) are `send_queue`'s. Message edits and forwarding (component 93) are
 `message_edit`'s, completion (component 108) is `completion`'s, and a
 broadcast's message in its room's send queue (component 91) is
 `broadcast_queue`'s. What a file gives away (component 125) is
@@ -257,6 +257,7 @@ From
 - **`RP-`** is the prefix of the message a reply answers (component
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **`RC-`** is the prefix of changes of the room (component 177).
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **`AF-`** is the prefix of what an address says (component 167).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
@@ -1550,6 +1551,17 @@ pinned release.
   `take(i)`.** Each step needs one hint,
   `s.take(i + 1).drop_last() =~= s.take(i)`, and the end one,
   `s.take(s.len()) =~= s`.
+
+### Findings of 2026-12-26, changes of the room
+
+- **Two closures with one text are two functions.** A closure in a
+  specification that captures a variable is not equal, to the solver, to
+  the same closure written again in a lemma, so a fact about
+  `s.filter(|x| f(x, a))` proved there does not reach the code's. Give
+  the predicate a name and an argument, or state the lemma over the
+  sequence the closure made.
+- **`if let ... && ...` is refused** in verified code at the pinned
+  release. Nest the two.
 
 ### The rustc argument file on Windows (2026-12-13)
 

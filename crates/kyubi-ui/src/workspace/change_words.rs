@@ -502,7 +502,8 @@ pub(super) fn run_line<'r>(
                 }
             }
             if one.others > 0 {
-                said.say(&format!(" and {} others", one.others));
+                let others = if one.others == 1 { "other" } else { "others" };
+                said.say(&format!(" and {} {others}", one.others));
             }
             if parts == 0 {
                 said.say("Somebody");
@@ -661,5 +662,276 @@ fn exact(said: &mut Said, text: &str, server: bool) {
         said.label.push_str(HIDDEN);
     } else {
         said.label.push_str(&shown);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_matrix::account::changes::LevelSwap;
+    use kyubi_matrix::account::room_admin::LevelName;
+    use kyubi_matrix::account::rows::{RowContent, UserKey};
+    use serde_json::json;
+
+    use super::super::people::tests::person;
+    use super::super::view_tests::{change, message_row};
+    use super::*;
+
+    fn who(user: u64, name: &str) -> Person {
+        person(user, Some(name), &format!("@{name}:example.org"))
+    }
+
+    /// A row of `event_type` that Ann sent, and the change it holds.
+    fn sent(event_type: &str, what: What) -> (TimelineRow, Change) {
+        let row = TimelineRow {
+            sender: Some(UserKey(1)),
+            sender_name: "Ann".to_owned(),
+            sender_id: Some("@ann:example.org".to_owned()),
+            content: change(event_type, what),
+            ..message_row(1, false)
+        };
+        let RowContent::Change(change) = &row.content else {
+            panic!("a change");
+        };
+        let change = Change::clone(change);
+        (row, change)
+    }
+
+    fn said(event_type: &str, what: What) -> String {
+        let (row, change) = sent(event_type, what);
+        line(&row, &change).label
+    }
+
+    fn swap(before: Option<&str>, after: Option<&str>) -> What {
+        What::Value(Swap {
+            before: before.map_or(Was::Unset, |text| Was::Set(text.into())),
+            after: after.map(Into::into),
+        })
+    }
+
+    #[test]
+    fn a_value_goes_from_old_to_new() {
+        let unsaid = What::Value(Swap {
+            before: Was::NotSaid,
+            after: Some("Cup".into()),
+        });
+        for (event_type, what, expected) in [
+            (
+                "m.room.name",
+                swap(Some("Tea"), Some("Cup")),
+                "Ann changed the name from \u{201c}Tea\u{201d} to \u{201c}Cup\u{201d}",
+            ),
+            (
+                "m.room.name",
+                swap(None, Some("Cup")),
+                "Ann set the name to \u{201c}Cup\u{201d}",
+            ),
+            (
+                "m.room.name",
+                swap(Some("Tea"), None),
+                "Ann removed the name, which was \u{201c}Tea\u{201d}",
+            ),
+            (
+                "m.room.name",
+                unsaid,
+                "Ann changed the name to \u{201c}Cup\u{201d}",
+            ),
+            (
+                "m.room.name",
+                swap(Some("Tea"), Some("Tea")),
+                "Ann changed the name",
+            ),
+            (
+                "m.room.join_rules",
+                swap(Some("invite"), Some("public")),
+                "Ann changed who can join from people who are invited to anyone",
+            ),
+            (
+                "m.room.canonical_alias",
+                swap(Some("#tea:example.org"), Some("#cup:example.org")),
+                "Ann changed the main address from an address to an address",
+            ),
+            (
+                "com.example.lamp",
+                What::Other,
+                "Ann changed com.example.lamp",
+            ),
+            (
+                "m.room.topic",
+                What::Deleted,
+                "Ann changed the topic; what it said was deleted",
+            ),
+            (
+                "m.room.pinned_events",
+                What::Pins(Some((2, 1))),
+                "Ann pinned 2 messages and unpinned a message",
+            ),
+        ] {
+            assert_eq!(said(event_type, what), expected);
+        }
+    }
+
+    #[test]
+    fn a_membership_says_who_did_it() {
+        let member = |deed, reason: Option<&str>| {
+            said(
+                "m.room.member",
+                What::Member {
+                    who: who(2, "Ben"),
+                    deed,
+                    reason: reason.map(Into::into),
+                },
+            )
+        };
+        assert_eq!(member(Deed::Joined, None), "Ben joined");
+        assert_eq!(member(Deed::Invited, None), "Ann invited Ben");
+        assert_eq!(
+            member(Deed::Removed, Some("spam\u{202E}")),
+            "Ann removed Ben: \u{201c}spam\u{201d}"
+        );
+        assert_eq!(member(Deed::LetIn, None), "Ann let Ben in");
+    }
+
+    fn levels(said: bool, people: Vec<LevelSwap<Person>>, invite: Option<(i64, i64)>) -> What {
+        What::Levels(Levels {
+            said,
+            people,
+            actions: invite
+                .map(|(before, after)| LevelSwap {
+                    of: LevelName::Invite,
+                    before: Some(before),
+                    after: Some(after),
+                })
+                .into_iter()
+                .collect(),
+            everyone: (0, 0),
+        })
+    }
+
+    fn raised(user: u64, name: &str) -> LevelSwap<Person> {
+        LevelSwap {
+            of: who(user, name),
+            before: Some(0),
+            after: Some(50),
+        }
+    }
+
+    #[test]
+    fn roles_and_permissions_have_words() {
+        let kind = "m.room.power_levels";
+        for (what, expected) in [
+            (
+                levels(true, vec![raised(2, "Ben")], None),
+                "Ann changed the role of Ben from Member to Moderator",
+            ),
+            (
+                levels(
+                    true,
+                    vec![raised(2, "Ben"), raised(3, "Cem")],
+                    Some((0, 50)),
+                ),
+                "Ann changed the roles of 2 people and a permission",
+            ),
+            (
+                levels(true, Vec::new(), Some((0, 50))),
+                "Ann changed a permission: Invite people, from everyone to moderators",
+            ),
+            (
+                levels(false, vec![raised(2, "Ben")], None),
+                "Ann changed roles or permissions",
+            ),
+        ] {
+            assert_eq!(said(kind, what), expected);
+        }
+    }
+
+    /// A run names two people of one deed and counts the rest, says how
+    /// often one did the same, and names one only once for all they did.
+    #[test]
+    fn a_run_is_told_in_one_line() {
+        let run = |changes: &[(&str, What)]| {
+            let sent: Vec<_> = changes
+                .iter()
+                .map(|(event_type, what)| sent(event_type, what.clone()))
+                .collect();
+            run_line(sent.iter().map(|(row, change)| (row, change))).label
+        };
+        let member = |user, name, deed| {
+            let who = who(user, name);
+            let reason = None;
+            ("m.room.member", What::Member { who, deed, reason })
+        };
+        let joined = |user, name| member(user, name, Deed::Joined);
+        assert_eq!(
+            run(&[
+                joined(2, "Ben"),
+                joined(3, "Cem"),
+                joined(4, "Dan"),
+                joined(5, "Eve"),
+                member(3, "Cem", Deed::Left),
+            ]),
+            "Ben, Cem and 2 others joined \u{b7} Cem left"
+        );
+        assert_eq!(
+            run(&[
+                joined(2, "Ben"),
+                member(2, "Ben", Deed::Left),
+                joined(2, "Ben"),
+            ]),
+            "Ben joined (2 times), left"
+        );
+        assert_eq!(
+            run(&[
+                ("m.room.name", What::Other),
+                ("m.room.topic", What::Other),
+                ("m.room.topic", What::Other),
+            ]),
+            "Ann changed the name, changed the topic (2 times)"
+        );
+    }
+
+    /// The lines of a difference draw what there is, and say no identifier.
+    #[test]
+    fn a_difference_hides_identifiers_from_labels() {
+        let json = json!({
+            "content": {"users": {"@ben:example.org": 50}, "x": {"@ben:example.org": "a\u{202E}b"}},
+            "unsigned": {"prev_content": {"users": {}}},
+        });
+        let difference = Difference::read(&json.to_string()).expect("an event");
+        let (_, change) = sent(
+            "m.room.power_levels",
+            levels(true, vec![raised(2, "Ben")], None),
+        );
+        let lines = differs(&change, &difference);
+        let text = |said: &Option<Said>| {
+            said.as_ref()
+                .map(|said| (said.drawn().text.to_string(), said.label.clone()))
+        };
+        let both = |text: &str| Some((text.to_owned(), text.to_owned()));
+        let [role, other] = &*lines else {
+            panic!("two lines: {}", lines.len());
+        };
+        assert_eq!(role.of.label, "Ben");
+        assert_eq!(text(&role.before), both("Member, power level 0"));
+        assert_eq!(text(&role.after), both("Moderator, power level 50"));
+        assert_eq!(
+            other.of.drawn().text.as_ref() as &str,
+            "x \u{203a} @ben:example.org"
+        );
+        assert_eq!(other.of.label, "x \u{203a} an identifier");
+        assert_eq!(text(&other.before), None);
+        assert_eq!(text(&other.after), both("\"a\\u{202e}b\""));
+    }
+
+    #[test]
+    fn a_long_value_is_cut_and_says_so() {
+        let mut said = Said::default();
+        exact(&mut said, &"a".repeat(VALUE + 1), false);
+        assert!(
+            said.label
+                .ends_with("(601 characters; the source has them all)")
+        );
+        let mut said = Said::default();
+        exact(&mut said, &"a".repeat(VALUE), false);
+        assert_eq!(said.label.len(), VALUE);
     }
 }

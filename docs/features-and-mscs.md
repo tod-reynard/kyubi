@@ -1496,7 +1496,7 @@ custom event (`rel_type` `m.replace`), then `body` before `m.text`.
 | Message-like with `m.text` or `org.matrix.msc1767.text`, as a string or a representations array | the `text/plain` representation if present, else the first one, sanitized like formatted messages. Same tag |
 | Message-like with neither | a one-line stub "`<sender>` sent an unsupported `<type>` event" |
 | `m.room.message` with an unknown `msgtype` | `body`, as above |
-| Unknown state event (`OtherState`) | a one-line stub "`<sender>` changed `<type>`" |
+| Unknown state event (`OtherState`) | a line "`<sender>` changed `<type>`" that opens to what changed, as every [change of the room](ui-and-keyboard.md#changes-of-the-room) (since 2026-12-26, D1030; `timeline.event_visibility` decides on it, not `timeline.unsupported_events`) |
 | Relation-only event (see [Limits](#limits-of-the-module-path)) | hidden (zero-height row) |
 
 An event of a kind some module draws, where that module is not active,

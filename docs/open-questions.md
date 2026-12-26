@@ -4181,7 +4181,12 @@ document in brackets at the end of an entry is the one that raised it.
 
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): readings 33 and 39 stay.
-  An untouched room fills the screen and loads ten rows more.
+  An untouched room fills the screen and loads ten rows more. Since
+  2026-12-26 ([D1030](architecture.md#decision-records)) changes of the
+  room are rows the selection rests on, so they count too, a folded run
+  once and a hidden change not at all. A room whose changes all fold or
+  are hidden still loads until ten such rows stand or its start is
+  reached.
 
 - **Q372. Are the readings of a stop and of a Tor outage right?** The
   one-time audit found that a pause was lost to the stop of the
