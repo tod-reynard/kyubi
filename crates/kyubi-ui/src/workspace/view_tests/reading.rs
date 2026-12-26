@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use eyeball_im::VectorDiff;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use kyubi_core::inbox::removal::How;
 use kyubi_core::layout::{Axis, OpenKind, PanelId, Side};
-use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, PageAnswer};
+use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, PageAnswer};
 use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
 use kyubi_matrix::account::receipts::ReceiptCommand;
 use kyubi_matrix::account::rows::{
@@ -24,6 +25,7 @@ use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
 
 use super::super::{PanelKind, Workspace};
+use super::inbox::put_out;
 use super::{feed, message_row, workspace};
 use crate::a11y::Pressables;
 use crate::accounts;
@@ -318,6 +320,27 @@ fn a_room_opens_at_its_first_unread_message(cx: &mut TestAppContext) {
     assert_eq!(look(&workspace, cx).screen.1, 80);
     assert_eq!(fake.receipts(), 1);
     assert_eq!(look(&workspace, cx).line, Some(13), "the line stays");
+}
+
+/// A room the account was removed from takes no receipt, whatever comes on
+/// screen there (D438).
+#[gpui::test]
+fn a_room_one_is_out_of_takes_no_receipt(cx: &mut TestAppContext) {
+    let (workspace, cx, fake) = room(cx, 1..=3, Some(3));
+    arrive(&workspace, cx, vec![message_row(4, false)]);
+    assert!(fake.receipts() > 0, "while the account is in the room");
+    let entry = put_out::out(1, How::Removed, None, None);
+    let told = AccountEvent::PutOut(vec![entry]);
+    let values = eyeball_im::Vector::new();
+    let unlisted = AccountEvent::Rooms(vec![VectorDiff::Reset { values }]);
+    workspace.update(cx, |ws, cx| {
+        ws.account_event(0, unlisted, cx);
+        ws.account_event(0, told, cx);
+    });
+    cx.run_until_parked();
+    arrive(&workspace, cx, vec![message_row(5, false)]);
+    assert_eq!(look(&workspace, cx).screen.1, 5);
+    assert_eq!(fake.receipts(), 0);
 }
 
 /// An answer from a timeline that holds rows the panel does not have yet
