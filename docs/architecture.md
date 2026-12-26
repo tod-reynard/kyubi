@@ -132,7 +132,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
-| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
+| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, opening a text file in the user's editor (D532), `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
 | `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `kyubi-platform` (D639), `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
 | `wiremock` | lib, vendored, tests only | The mock HTTP server under matrix-sdk's `MatrixMockServer`, MIT or Apache-2.0, changed so that its drop cannot hang a test (D337) | tokio, hyper |
@@ -7320,6 +7320,33 @@ The owner asked for quick ways to reply and react from the viewer
   yet, so each lacks what it cannot do. (Since D614 a thread panel's
   messages take reactions.)
 
+### D304. A disk with no room for the internet mark is no reason to warn (accepted)
+
+Every save to some disks ended in a warning that the file could not be
+marked as coming from the internet (2026-12-25). It had been D300's
+**proposed** choice to say so. This supersedes that sentence and leaves
+the rest of D300.
+
+- **Why it comes.** On Windows the mark is a named stream of the file.
+  NTFS keeps those. exFAT, many network shares and other mounted file
+  systems need not. Checked 2026-12-25 on a CI runner: on an exFAT disk
+  the file is written and its mark is refused, where NTFS takes both.
+- **The rule.** Where the file system says that it holds no named
+  streams, or refuses the stream's name, the file is saved and the
+  status line says "File saved", as on Linux. Nobody can act on more: it
+  is so for every file on that disk. Chromium lets a download go on in
+  silence too when it cannot mark it
+  ([base_file.cc](https://chromium.googlesource.com/chromium/src/+/ca82da4b11/components/download/internal/common/base_file.cc),
+  read 2026-12-25). What protects such a file is its name, which never
+  ends in what a system runs unless the user types it (AT-34 to AT-36).
+  What is lost is Office's Protected View for a document there.
+- **What is still said.** A file system that could have held the mark
+  and did not is unexpected, and the status line says that the file is
+  not marked.
+- **In the log** `account.file_saved` tells the two apart as
+  `no_room_for_mark` and `unmarked`, and has the system's error number
+  in `code`, which was thrown away until now.
+
 ### D310. An account is added over the network policy its user chose, and an add that fails leaves nothing behind (accepted; the choices listed as proposed are proposed)
 
 The form for a new account added `direct` accounts by password alone.
@@ -7693,7 +7720,7 @@ Proposed with [D340](#decision-records), on the same day.
 Reason: seven rules of the core and any number of push rules can silence
 a message, and until now none of them said so.
 
-### D330. The core gives a timeline its thread place, and a link moves to the group that touches the removed one (proposed)
+### D330. The core gives a timeline its thread place, and a link moves to the group that touches the removed one (proposed; its first and third points superseded by D615 on 2026-12-25)
 
 The one-time audit of the core's specifications found three live faults
 in how threads open
@@ -9783,7 +9810,7 @@ desktop notification.
   selected, nothing more is loaded, and the room sends receipts as usual
   again.
 
-### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed)
+### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed; that the log's button carries no count superseded by D814 on 2026-12-26)
 
 The owner asked for both on 2026-12-23: a click on the inbox in the
 status bar shows the inbox, also where the bottom dock shows something
@@ -10270,6 +10297,60 @@ other sender.
 
 Reason: the owner's request. In a room of many, a message without its
 sender says little.
+
+### D453. The navigator can always show the open room (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 for an option to have the navigator always
+show the active room. `navigator::RevealFocused` did so once, on a
+press. The [plan](plans/navigator-and-splits.md) had proposed the option
+as `navigator.sync`.
+
+- **`navigator.follow_open_room`**, off by default (**proposed**), as
+  moving between two rooms side by side would otherwise take the
+  navigator back and forth. It belongs to the profile, since one
+  navigator shows all its accounts.
+- **The open room** is the focused panel's, or from the navigator the
+  one last looked at. While another view without a room has the focus,
+  such as the settings or the inbox, there is none, so a second room
+  beside it does not draw the navigator away. A thread, a member list or
+  a search in a room count as that room.
+- **When another room becomes the open one**, however that came about,
+  the navigator shows it: it selects the room's row and scrolls to it.
+  Where the tree it shows has a row for the room, nothing else changes.
+  Otherwise it browses the room's account and a tab that has it, and
+  unfolds what the room stands under, as `navigator::RevealFocused`
+  does. Focus stays where it is.
+- **Browsing stays possible.** The navigator goes to a room once. Who
+  then looks at another space, folds the one the room is in or scrolls
+  away is left alone until another room is opened (**proposed**). The
+  settings or another view in front of the room and closed again change
+  nothing; a room closed and opened again is shown again.
+- **The room stays in sight.** Where a new message elsewhere moves the
+  room's row, the list scrolls after it, if the row was in sight and
+  selected.
+- **It waits** while there is text in the filter or the form that
+  creates or joins is open, and shows the room afterwards, so that it
+  takes nothing away that the user is typing. It waits too while the
+  navigator is not on screen, and until the account lists the room and
+  has told its spaces, as at a start.
+- **Ways to it:** the settings, a right click on the button that shows
+  the open room, the palette, and `navigator::ToggleFollow`
+  (`space n a`). The button looks pressed while the option is on.
+- **Of several rows of one room** a reveal selects the one nearest to
+  the selection, so a room selected under one subspace stays there, and
+  the first one in a tab just browsed (**proposed**).
+- **The core decides** (`kyubi_core::navigator::follow` and `row_of`,
+  NV-8 and NV-10 to NV-13,
+  [verification.md §22](verification.md#22-account-markers-and-selection-moves)).
+  [D824](#decision-records) is built with it (`kept_row`, NV-9): with
+  the option on or off, the selection stays on its room when the list
+  changes.
+
+Reason: the owner's request. Editors have the same option for the open
+file
+([VS Code, `explorer.autoReveal`](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/files/browser/files.contribution.ts),
+read 2026-12-25), and the open room is easily lost in a long list or
+another space.
 
 ### D460. A slash command is read as a shell command with `getopt_long` flags (accepted; the choices listed as proposed are proposed)
 
@@ -11271,6 +11352,135 @@ button then leads back to the reply.
 Reason: a room that opens in the middle of its messages needs a short
 way to their end, and a jump that cannot be undone is one people learn
 not to make.
+
+### D530. A condition block may ask for the operating system (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for one configuration that works on every
+computer, whatever its system.
+[Condition blocks](configuration.md#condition-blocks) gain three
+conditions, `[os=linux]`, `[os=macos]` and `[os=windows]`.
+
+- **What holds.** Exactly the one that names the system kyubi runs on,
+  in every lookup, with a room or without one. FreeBSD counts as Linux,
+  as GPUI has it. Two of them in one block never hold together, and the
+  file's diagnostics say so.
+- **What such a block may set.** A block that asks for the system alone
+  may set whatever the plain values around it may set, an
+  application-only setting such as `privacy.attachments.ffmpeg_path`
+  included, since no member of a room can make the condition hold. As
+  soon as a block also has a condition of a room or a panel, the old
+  rule stands and it holds only settings a room may set.
+- **Trust.** The condition is trusted. A block with an untrusted
+  condition beside it stays untrusted.
+- **Precedence** (**proposed**). As every block: over the plain values
+  of its own section and under the next scope, with ties broken by name.
+- **The editor writes where the value is** (**proposed**). Where a
+  file's own block for this system sets a setting, an edit or a reset of
+  that setting in that file goes to the block, since a plain value
+  beneath it would change nothing here. The other systems' values stay.
+- **Policy files** still hold plain values only.
+
+Reason: a file that a user keeps in a repository and shares between
+computers otherwise needs a copy for each system, only because a
+program's path or the zoom that suits its screens differs there.
+
+### D531. Your own keys are a list in one keymap file, and it is the same file on every system (accepted as a feature; the choices listed as proposed are proposed)
+
+The user keymap was designed as sections of a key context with a table
+of keys ([ui-and-keyboard.md](ui-and-keyboard.md#user-keymap-files)),
+and as a list of rules in
+[the keybindings plan](plans/keybindings-and-actions.md). On 2026-12-23
+the owner asked for it with the operating system in `when`. The list is
+built; the sections are dropped.
+
+- **One file,** `<config>/keymap.jsonc`, `.yaml` or `.toml`, for every
+  profile and account. An entry of its `bindings` has `keys` (one or a
+  list), `action` (a name, or `false` to take the keys away), and may
+  have `args` and `when`. Accounts, rooms and profiles have no keys of
+  their own ([Q366](open-questions.md#for-the-user), D840).
+- **`when` may ask for the system,** as `os=macos`, anywhere beside
+  other conditions, with `!`, `&&`, `||` and parentheses. The answer is
+  put in when the file is read, so it is the same at every depth of the
+  focus; GPUI would find it only on an element that carries it. `=` and
+  `==` mean the same. A side of `>` that on some system holds by the
+  system alone is refused on all of them, since it is no place to be
+  inside of.
+- **`secondary-`** is Command on macOS and Ctrl elsewhere, as in the
+  built-in presets, so most entries need no condition.
+- **Every entry is checked on every system,** also one for another
+  system, so a mistake in it is seen where the file is written. An entry
+  with a mistake is left out and the rest applies.
+- **Order.** The file's entries come after the preset's and the
+  modules', in file order, so at one depth the later one wins.
+- **When it is read** (**proposed**). At the start, when it is saved
+  ([D533](#decision-records)) and by `keymap::Reload`. A file that stops
+  parsing leaves the keys of its last good read. `keymap::OpenFile`
+  makes the file if there is none and opens it in the user's editor.
+
+Reason: with a list, two keys for one action and one key with two
+conditions are each one entry, and `when` is the word VS Code's users
+know. The conditions of settings and of keys use the same names for the
+systems, so one word is learned once.
+
+### D532. New files are TOML, and Kyubi opens them in the user's own editor (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner said on 2026-12-23 that TOML was meant to be the default, that
+the schemas the files name were missing, and that the settings view
+should have a button that opens the file.
+
+- **TOML** is the format of every settings and keymap file kyubi makes,
+  and of `kyubi config defaults`. A file that exists stays as it is.
+- **`kyubi config convert`** writes a file in another format with its
+  comments, and never leaves two that count for one scope
+  ([configuration.md](configuration.md#another-format)). The old file is
+  kept beside it as `.bak` (**proposed**).
+- **The schemas are written at every start** where they differ, and a
+  start goes on without them.
+- **"Edit as text"** opens the file of all profiles or of a profile in
+  the program the system opens it with, else in the plain text editor,
+  else shows its folder
+  ([configuration.md](configuration.md#opening-the-files)). An account's
+  settings, a room's and a space's have none, since they say whom the
+  user talks to.
+
+Reason: TOML has comments, no commas to forget and one way to write a
+section. A text editor completes the keys and marks a mistake only where
+the schema is there.
+
+### D533. Saved files are in force at once, and a mistake keeps what was (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 whether kyubi reloads an edited
+configuration while it runs. It did not. It does now, for the settings
+files and the keymap file
+([configuration.md](configuration.md#watching-files)).
+
+- **A mistake loosens nothing and breaks nothing** (**proposed**). As
+  D147 says for a file that stops parsing, what was in force stays. That
+  now holds for each way a whole file cannot be read, a second file for
+  one scope among them, and for a scope that had no file. A single value
+  that cannot be read is the safest one where D147 names one, so
+  `network.require_tor = "yes"` requires Tor and disconnects what is not
+  on it. A setting without a safety order keeps the value it had.
+- **A deleted file is believed at the second look** (**proposed**), one
+  second later, since many editors replace the file they save.
+- **The accounts' settings are not looked at.** They are sealed (D620).
+- **It is said** (**proposed**): in which file, line and setting a
+  mistake is, without a word of the file, or that the settings were read
+  again and which of the changed ones wait for a start.
+- **Each file stands alone** (**proposed**). One that cannot be opened,
+  and a directory that cannot be watched, hold up none of the others: a
+  `network.require_tor` saved in one profile's file must not wait for a
+  broken file of another.
+- **The watcher's own log records are dropped**, at every `log.filter`:
+  `notify` writes paths into them.
+- **No debouncer.** `notify-debouncer-full` pairs renames and follows
+  each file. A look reads every file, so 100 ms of quiet is enough.
+  Nothing uses the crate any more; it leaves the manifests in a change
+  of its own.
+
+Reason: a user who edits the file sees at once whether it says what they
+meant. The files are few and small, so reading all of them is cheaper
+than being wrong about which one changed.
 
 ### D540. The account manager has a page for each account (accepted as a feature; the choices listed as proposed are proposed)
 
@@ -12489,6 +12699,57 @@ This supersedes the part of D303's last point that says so.
 
 Reason: someone who reads a thread expects its messages to behave as
 those of the room it hangs in.
+
+### D615. A thread opens in the split that is there (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 that a thread open in an existing split
+instead of a new one. Under D330 the first thread of each timeline made
+a split of its own, whatever stood beside the timeline, so with two
+rooms side by side, or after going on to the next room, a third column
+appeared. This supersedes D330's first point ("The first thread splits,
+always") and its third ("Where the split does not fit, a tab"); the rest
+of D330 stands.
+
+- **Only a centre that is not split is split.** The first thread from a
+  timeline in the centre that has no thread place opens in another tab
+  group of the centre, and in a new group to the right only when the
+  timeline's group is the centre's only one.
+- **Threads gather** (proposed). Of several other groups the thread goes
+  to the most recently used one that holds a timeline's thread panel,
+  not counting a thread that was kept or moved, and without one to the
+  most recently used. A thread never opens over its own room, so two
+  rooms side by side have their threads in each other's group. It is a
+  tab after the active one there and in front of it, so a room that
+  stood there is one press on its tab away.
+- **The group becomes the thread place in the same edit**, as before, so
+  the timeline's next thread takes the first one's place and one undo
+  takes back both.
+- **The next room goes on with the thread place** (proposed). A timeline
+  previewed in place of another, from the navigator or by back and
+  forward, takes over that room's thread place, and the thread panel in
+  it is then the new room's: it stays on screen until the new room's
+  first thread takes its place. A thread that was kept (`shift-p`) or
+  moved stays, as with the same room's next thread.
+- **`threads.open_in` stays as it is.** `split` means this rule, `tab`
+  the tab beside the room. No setting brings D330's third column back.
+- **The case without room is gone.** A new group is made only beside the
+  centre's one group, where a split always fits.
+
+Reason: a column for each room's threads leaves none of them wide enough
+to read, and the user who made a split has said where the second thing
+goes. What D330 guarded against, a thread that covers a conversation, is
+what the owner asks for; the conversation keeps its tab. Without the
+fourth point, someone who clicks from room to room would gather a thread
+tab for each, which D200 rules out.
+
+In the fourth point a "timeline" is a room's or a thread's, as the core
+has one role for both: a thread that back leads to in the room's place
+hands the thread place on to the room that comes after it.
+
+Not chosen: a third value of `threads.open_in` for a split of its own,
+which `ctrl-w` and a drag give already; and closing the last room's
+thread when the next room is previewed, which takes away what may be
+being read beside it.
 
 ### D620. An account's settings are sealed under the state key, and read before the account starts (accepted; the choices listed as proposed are proposed)
 
@@ -13893,6 +14154,76 @@ unseen. Making it an ordinary tab from the start would put a tab bar
 before everybody who only looked. The shell has no rule of its own about
 what still runs: the core says it (KV-1, IR-10).
 
+### D812. What stands at the window's edge takes its last pixel (accepted)
+
+A pointer thrown at the edge of a maximized window stops there, which
+makes a target at the edge the easiest one to hit. Kyubi wasted it: a
+tab group's one-pixel frame, a scroll bar's inset and the space round
+the window bar's buttons owned the outermost pixels. The owner asked for
+these targets on 2026-12-25.
+
+- **The window bar's controls are as high as the bar**, with the same
+  drawing inside.
+- **Along the other sides the pointer is moved inwards**: a listener
+  before all others stops an event in a narrow band and sends it again
+  from just inside. The media viewer has a band at the top as well. A
+  side the app itself resizes the window by has none.
+- **A selection of text is not moved** once it began elsewhere.
+
+Reason: one rule for the window covers every panel, those not yet
+written too, and changes no drawing. Extending each control by itself
+would have to be remembered for each new one, and cannot reach through a
+frame. The window bar is not done the same way because Windows asks what
+is under the pointer there before it sends a press, to move, snap and
+close the window.
+
+### D813. The log opens with a chord in the default keys (accepted)
+
+The owner asked for a log button in the status bar on 2026-12-25. There
+was one (D436), but nobody could see it: its icon was drawn without a
+colour, which GPUI does not draw at all (B822). Its tooltip had no key
+either, since only Vim's keys reached the log.
+
+- **`secondary-shift-l` runs `workspace::OpenLog`** in the `kyubi`
+  preset, beside `secondary-shift-m` for the inbox. The `standard`
+  preset keeps the chord for the right dock.
+- **The tooltip of a button that shows a view** has the toggle's key, or
+  while the view is not shown the key that opens it.
+- **A test reads the sources**: every icon names its colour.
+
+### D814. The log's button counts the warnings and errors nobody has seen (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for a badge on the log's button, "for
+warnings and above". It supersedes D436's "It carries no count".
+
+- **What counts**: every record of level `warn` or `error` that was
+  stored in the log, Kyubi's own and the libraries', of every profile,
+  since the log was last on screen. The count goes on from the start of
+  the run, so what went wrong before the window opened is in it.
+- **A record the full log has dropped still counts** (**proposed**). The
+  log holds the newest 4,096 records, so the badge can say more than the
+  panel lists. The other choice lets an error nobody saw leave the count
+  by itself.
+- **What clears it**: a log panel on screen, in any window. The window
+  that shows one has no badge, and what its panel has read counts as
+  seen in every other window. What the panel's filter leaves out counts
+  as seen too (**proposed**). A window that is not drawn, as a minimized
+  one may be, shows nobody the log, so it clears nothing.
+- **An error is louder than a warning.** With warnings alone the badge
+  is as quiet as the inbox's. With an error among them it is in the
+  danger colour and has an exclamation mark before the number, so that
+  nobody needs the colour to tell (**proposed**). The number is that of
+  both together.
+- **The button says it in words** to a screen reader and in its tooltip:
+  how many errors, and how many warnings.
+- **It costs nothing at rest.** The windows wake when a warning or an
+  error is stored and when the log was seen, at most four times a
+  second, and nothing asks in between. A wake that comes too early is
+  put off, never dropped.
+- **The core decides** what counts, what is unseen and how loud the
+  badge is (`kyubi_core::log_badge`,
+  [verification.md §151](verification.md#151-the-badge-of-the-logs-button)).
+
 ### D820. M6 ends with a usable, installable release, and the rest is M7 (accepted)
 
 M6 asked for every *Verified core* item to be closed. Each new feature
@@ -13961,8 +14292,8 @@ another room under it. The owner decided on 2026-12-23, answering Q322:
 after a change of the list, the folds or the order, the selection is on
 the room it was on, and moves to the nearest row when that room leaves
 the list. Which row is nearest is for the specification to say, in
-`kyubi_core::navigator` (D15). Not built yet: [TODO.md](../TODO.md),
-"The navigator's selection follows its room".
+`kyubi_core::navigator` (D15). Built 2026-12-25 (`kept_row`, NV-9): the
+row now at the room's old place, or the last one.
 
 ### D825. On Unix the directory check reads the owner too (accepted)
 
@@ -14534,6 +14865,56 @@ the user remembers a message, not the account that received it.
 Interleaving the lists in the window keeps D11's rule that no account
 handles another's data. A list for each account would show a shared
 room's messages twice and hide which is the newest.
+
+### D930. Received SVG pictures are drawn, whole, each in a decoding process with a short time limit; Mermaid stays code (accepted; the choices listed as proposed are proposed)
+
+The owner chose on 2026-12-25 that kyubi draws SVG pictures that people
+send, once the decoding process exists, and that a Mermaid diagram stays
+the code it was sent as. The measurements are in
+[the research of that day](research/2026-12-25-svg-and-mermaid.md).
+
+- **Only the decoding process reads an SVG**
+  ([D841](#decision-records)), a new process for each file, with resvg.
+  It answers with pixels. Received bytes never reach GPUI's own SVG or
+  image elements, which run in the main process and open local files
+  that an SVG names.
+- **An SVG reaches nothing outside itself.** Links to files and
+  addresses are refused by kyubi's own resolver, and the process could
+  not follow them. A picture embedded in the SVG is drawn.
+- **No list of allowed elements** (**proposed**). Everyday files use
+  styles, `use`, clip paths and text, and a list that keeps out every
+  slow file would refuse many of them. What a hostile file can do is
+  crash or hold up a process that has nothing but that file. This rests
+  on each picture having a process of its own. If several come to share
+  one, the list is needed.
+- **Two seconds, once** (**proposed**). An SVG that takes longer, or
+  whose process ends without an answer, is shown as a file, and is not
+  tried again by itself, whatever other pictures get, since tiny files
+  that never finish are easy to make. The slowest of 1,508 everyday
+  files took 0.12 s at 1,024 px, and of 257 at 3,840 px 0.9 s.
+- **At most 1 MiB, not compressed** (**proposed**). The largest everyday
+  file had 452 kB.
+- **Kyubi chooses the size in pixels**, from the space on screen and the
+  shape the process reports, never from the size the file asks for. A
+  larger view is drawn anew.
+- **Text is drawn with kyubi's own fonts** (**proposed**), since the
+  process can open no others. It can look different from what the sender
+  saw.
+- **Avatars are not covered.** One is drawn unasked, in many places, for
+  everybody in a room, so SVG avatars would keep to a strict profile as
+  well. That is for their own record.
+- **Mermaid is not drawn.** The code stays readable and can be copied.
+  mermaid.js needs a browser engine. The one Rust port that withstood
+  hostile diagrams is ten months old, is released weekly, and made a
+  test program of 27 MB with three kinds of diagram
+  ([D842](#decision-records)).
+
+Reason: an SVG picture is an ordinary thing to send, and today it is a
+file that has to be opened in a browser, which runs its scripts. resvg
+runs none. It does crash and hang on crafted files, so what makes it
+safe is where it runs and for how long, not trust in it. Three of its
+faults are reported (upstream wait `resvg-hostile-files`). Their fixes
+will not loosen the limits, since resvg does not bound its own work.
 
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 

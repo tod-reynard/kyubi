@@ -74,6 +74,7 @@ pub(super) fn account_one() -> AccountModel {
         out: Vec::new(),
         tab_rooms_for: Some(Tab::Outside),
         space_children: Vec::new(),
+        told: crate::accounts::Told::default(),
         own_profile: None,
         gone: Vec::new(),
         user_id: None,
@@ -318,7 +319,7 @@ fn the_palette_offers_what_the_kyubi_preset_leaves_unbound() {
         .map(|d| d.action.name())
         .collect();
     for gone in [
-        "workspace::OpenLog",
+        "workspace::ToggleLog",
         "workspace::ToggleDockAutoHide",
         "workspace::MoveToRegion",
         "workspace::ResetLayout",

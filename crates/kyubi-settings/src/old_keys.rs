@@ -97,7 +97,7 @@ impl Settings {
             && let Some((text, _)) = without(&text, format)?
         {
             write_atomic(&path, &text)?;
-            self.record_write(&id, crate::write::hash(&text))?;
+            self.record_write(&id)?;
         }
         Ok(vim)
     }

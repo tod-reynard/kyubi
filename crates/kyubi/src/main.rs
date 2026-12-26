@@ -296,7 +296,7 @@ fn load_settings(config: &Path) -> Result<Settings, String> {
         config: config.to_path_buf(),
         machine_policy: None,
         env: kyubi_net::environment_findings(),
-        new_file_format: kyubi_settings::schema::FileFormat::Jsonc,
+        new_file_format: kyubi_settings::schema::FileFormat::Toml,
     })
     .map_err(|e| format!("the settings did not load: {e}"))
 }
@@ -1205,6 +1205,23 @@ fn main() -> ExitCode {
     }
 }
 
+/// Writes the schemas that a text editor reads beside the settings and the
+/// keymap files, off the main thread. A start without them works as well, so
+/// a failure is only logged.
+fn write_schemas(config: PathBuf, cx: &gpui::App) {
+    cx.background_executor()
+        .spawn(async move {
+            let written = config::write_schemas(&config);
+            if written.is_err() {
+                tracing::warn!(
+                    name: log_events::CONFIG_SCHEMAS_NOT_WRITTEN,
+                    "schemas not written"
+                );
+            }
+        })
+        .detach();
+}
+
 /// What the window adds where the keyring did not open and the key file from
 /// before the keys moved there is still kept (D634). Kyubi does not go back to
 /// it by itself: accounts that were added since have their keys in the keyring
@@ -1240,6 +1257,8 @@ struct Start {
 
 /// The start with its accounts opened: what the main window needs.
 struct Opened {
+    /// The configuration directory.
+    config: PathBuf,
     manager: Arc<Manager>,
     settings: Settings,
     lookups:
@@ -1359,6 +1378,7 @@ impl Start {
                 .with_key_pool(kyubi_matrix::key_pool::KeyPool::new()),
         );
         Ok(Opened {
+            config: dirs.config,
             manager,
             settings,
             lookups,
@@ -1378,6 +1398,7 @@ impl Opened {
     /// once it is open: the last window's end is the application's.
     fn show(self, left: &Rc<Left>, before: Option<gpui::AnyWindowHandle>, cx: &mut gpui::App) {
         let Self {
+            config,
             manager,
             settings,
             lookups,
@@ -1405,6 +1426,10 @@ impl Opened {
         // bound after the core's (features-and-mscs.md, Build tier).
         kyubi_ui::features::install(modules, cx);
         kyubi_ui::keymap::follow(cx);
+        // Every built-in binding is made; the user's come after them (D531).
+        kyubi_ui::keymap::user::install(Some(config.clone()), cx);
+        kyubi_ui::live_files::install(cx);
+        write_schemas(config, cx);
         // GPUI opens the window on the executor's next turn; the rest of
         // the start follows once it is open.
         let opening = kyubi_ui::open_main_window(cx, presence, profile.as_deref());

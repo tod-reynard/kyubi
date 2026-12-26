@@ -11,7 +11,11 @@ panel modifier (`alt`, `ctrl-alt` on macOS) for panels and docks,
 `secondary` chords for the app, no `space` leader and no `ctrl-alt` on
 Windows or Linux, so the `kyubi` rows of the tables below
 (`ctrl-h/j/k/l`, `f4`, `ctrl-b`, `secondary-\`, `secondary-1..9` for
-groups) are history. The Vim mode was adopted on 2026-12-23
+groups) are history. Keymap files, `when` and `os=` followed on
+2026-12-23 as one application-wide file
+([D531](../architecture.md#decision-records)): its form is phase 1's,
+with the list at the top level of `keymap.*` and not in the settings
+files. The Vim mode was adopted the same day
 ([D560 to D563](../architecture.md#decision-records);
 [Vim keys](../ui-and-keyboard.md#vim-keys) is the design), with
 `keymap.modal` and `keymap.modal_scope` as proposed here and these
@@ -22,8 +26,8 @@ differences: `keymap.preset` keeps its name and loses `vim-like`,
 account. Since 2026-12-26 Vim is a preset and the two modal settings are
 gone ([D566](../architecture.md#decision-records)), which decides
 against option B below. The rest is **proposed** and no code depends on
-it: keymap files, `when` predicates, scoped bindings, rebinding from the
-palette, other programs' keymaps and the Helix mode. Tracked in
+it: scoped bindings, rebinding from the palette, other programs' keymaps
+and the Helix mode. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 ## Current state vs intent (answering "what are presets?")

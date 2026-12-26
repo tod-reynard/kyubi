@@ -28,6 +28,7 @@ use super::super::Workspace;
 use super::super::media::actions::{Open, Save};
 use super::super::media_viewer::actions as viewer;
 use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
+use super::super::status::StatusLine;
 use super::super::{OpenKind, PanelKind, media::SaveFolder};
 use super::rich::{draw, html_row, rich, shown_with, status};
 use crate::actions::palette;
@@ -489,6 +490,49 @@ fn the_viewer_steps_through_the_images(cx: &mut TestAppContext) {
     assert_eq!(selected.map(|key| key.0), Some(4));
 }
 
+/// A pointer thrown at an edge of the window is on what the viewer has
+/// there: the neighbour at the sides, the head's buttons at the top, the
+/// answers at the bottom, and the button that closes it in the corner
+/// (D812).
+#[gpui::test]
+fn the_viewer_is_worked_from_the_windows_edges(cx: &mut TestAppContext) {
+    let half = px(0.5);
+    let mut shown = shown(cx, 3);
+    shown.keys("o");
+    shown.image(pixels(400, 200));
+    let size = shown.cx.update(|window, _| window.viewport_size());
+    let (right, bottom) = (size.width - half, size.height - half);
+    let click = |shown: &mut Shown<'_>, x, y| {
+        shown.cx.simulate_click(point(x, y), Modifiers::default());
+        shown.settle();
+    };
+    let row = |shown: &mut Shown<'_>| shown.viewer().and_then(|v| v.row);
+    click(&mut shown, right, size.height / 2.);
+    assert_eq!(row(&mut shown), Some(7));
+    click(&mut shown, half, size.height / 2.);
+    assert_eq!(row(&mut shown), Some(3));
+
+    shown.image(pixels(400, 200));
+    let middle = |shown: &mut Shown<'_>, selector| {
+        let at = shown.cx.debug_bounds(selector).expect("it is drawn");
+        at.center().x
+    };
+    let scale = |shown: &mut Shown<'_>| shown.viewer().and_then(|v| v.scale);
+    let before = scale(&mut shown);
+    let closer = middle(&mut shown, "media-viewer-zoom_in");
+    click(&mut shown, closer, half);
+    assert!(scale(&mut shown) > before);
+
+    click(&mut shown, right, half);
+    assert_eq!(shown.viewer(), None, "the corner closes it");
+
+    shown.keys("o");
+    let reply = middle(&mut shown, "media-viewer-reply");
+    click(&mut shown, reply, bottom);
+    assert_eq!(shown.viewer(), None);
+    assert_eq!(shown.answering().1, Some(3));
+}
+
 /// Keys and the wheel step the zoom, `0` fits the image again and `1` shows
 /// its own pixels, and a click on it goes between the two. A click beside it
 /// closes the viewer, and a drag does not.
@@ -930,6 +974,43 @@ fn the_viewer_picks_a_reaction(cx: &mut TestAppContext) {
     shown.change(3, |row| row.source = None);
     assert_eq!(shown.viewer(), None);
     assert!(!picks(&mut shown));
+}
+
+/// A message comes, goes by itself and is dismissed over the image, which
+/// stays where it is and as large as it is (B247).
+#[gpui::test]
+fn a_message_moves_nothing_in_the_viewer(cx: &mut TestAppContext) {
+    let mut shown = shown(cx, 3);
+    shown.cx.update(|window, _| window.activate_window());
+    shown.keys("o");
+    shown.image(pixels(800, 600));
+    let stage = |shown: &mut Shown<'_>| shown.cx.debug_bounds("media-viewer-stage");
+    let drawn = |shown: &mut Shown<'_>| shown.cx.debug_bounds("media-viewer-message").is_some();
+    let say = |shown: &mut Shown<'_>, text: &str| {
+        let line = StatusLine::from(text.to_owned());
+        shown.workspace.update(shown.cx, |ws, cx| {
+            ws.notice = None;
+            ws.status = Some(line);
+            cx.notify();
+        });
+        shown.settle();
+    };
+    say(&mut shown, "File saved");
+    assert!(drawn(&mut shown));
+    let with = stage(&mut shown);
+    let wait = std::time::Duration::from_secs(21);
+    shown.cx.executor().advance_clock(wait);
+    shown.settle();
+    assert!(!drawn(&mut shown), "it leaves by itself");
+    let without = stage(&mut shown);
+    assert!(without.is_some());
+    assert_eq!(with, without);
+
+    say(&mut shown, &"a long message ".repeat(40));
+    assert_eq!(stage(&mut shown), without);
+    shown.click("kyubi.status.dismiss");
+    assert!(!drawn(&mut shown), "a click dismisses it");
+    assert!(shown.viewer().is_some(), "and does no more");
 }
 
 /// A reaction that has to be confirmed closes the viewer, so that the

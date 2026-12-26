@@ -6,7 +6,8 @@
 //!
 //! GPUI's keymap only grows or is emptied, so [`change`] empties it and binds
 //! everything again in the order of the start: the libraries' bindings, the
-//! default keymap of the settings, and those of the feature modules.
+//! default keymap of the settings, those of the feature modules, and the
+//! user's own.
 
 use gpui::{App, Global, KeyBinding};
 use kyubi_settings::groups::{Keymap, KeymapPreset};
@@ -73,6 +74,7 @@ fn change(keys: Keymap, cx: &mut App) {
     cx.bind_keys(libraries);
     super::bind_preset(cx, keys);
     features::install(modules, cx);
+    super::user::rebind(cx);
 }
 
 #[cfg(test)]
