@@ -14492,7 +14492,7 @@ send. This is how.
   message still shows it no larger than its event says. No file took
   longer than 0.2 s at 2,560 pixels.
 - **Text is in Source Sans 3 and Source Code Pro** (**proposed**), which
-  the decoding program holds. A character they lack is left out.
+  the decoding program holds. A character they lack is an empty box.
 - **On macOS nothing limits a drawing's memory but its two seconds.**
   The system enforces no limit ([D850](#decision-records)), and unlike
   the decoders of pictures resvg has none of its own: many nested
@@ -14508,6 +14508,101 @@ drawing itself is the one file every such message has. Asking the core
 for a drawing apart from a picture keeps the rules of
 [D850](#decision-records) as they were proved, and makes a second try
 something the shell has no value to ask with.
+
+### D932. A code block tagged `svg` is drawn in the message, with its code a press away (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 how to write an SVG in a message, and
+wants it as a code block tagged `svg`: the fence in `body` and an
+ordinary code block with its language in `formatted_body`, so that every
+other client shows the code. The use in mind is a bot that shows a
+diagram inline, such as Mermaid that it has turned into SVG
+([D930](#decision-records) keeps Mermaid itself as code), with something
+readable, such as the Mermaid source, in `body`.
+
+- **Nothing new is sent.** The composer already writes a fence tagged
+  `svg` as `<pre><code class="language-svg">` and keeps the fence in
+  `body`. An SVG never goes into `formatted_body` as markup, which other
+  clients drop, and the event gets no field of kyubi's.
+- **What is drawn.** A code block of the formatted body whose language
+  is `svg`, in any ASCII case, whose text begins with `<` as a file has
+  to ([D931](#decision-records)). A language is never guessed from the
+  text. The text that is drawn is just the text that is shown as code,
+  after the sanitizer. `body` is not looked at, so it may say something
+  else.
+- **At most eight blocks of a message** (**proposed**). An event has
+  room for a thousand tiny ones that never finish. The others stay code.
+- **By the rules of every SVG**: the decoding process, two seconds,
+  once, kyubi's own fonts and no links ([D930](#decision-records),
+  [D931](#decision-records)). It shares the account's places there with
+  its pictures.
+- **The media settings decide** (**proposed**). Nothing is fetched, but
+  what appears is a picture that somebody else chose. So where a room's
+  media waits for a click, the block is code with a button that draws
+  it. Whether other servers' media loads does not matter, since no
+  server is asked.
+- **The code stands until the drawing is there**, and stays where there
+  is none: waiting for a click, refused, or too slow. A block in a
+  masked spoiler is neither drawn nor asked for.
+- **The code is a press away.** Under a drawing stands "Show code", and
+  under code that has a drawing "Show drawing".
+  `timeline::ToggleDrawing` does the same from the keyboard (`g k`), the
+  palette and `kyubi-ctl`. A press on the drawing, or `o`, opens it
+  large in the viewer.
+- **No larger than it says it is, and at most 480 pixels** on its longer
+  side (**proposed**), so that an icon stays an icon and a diagram can
+  be read. The process draws 960 pixels for a sharp picture on a display
+  at 200 %, and says what size the file gives itself. That is a hint for
+  the layout, like the size an event declares.
+- **Missing text is said.** resvg passes over `foreignObject`, which
+  holds HTML, and Mermaid by default writes its labels so. A drawing
+  whose code has one gets the words "Some text may be missing" beside
+  it. This goes for the SVG of an image message too.
+- **As plain text** a message is its `body`: in a notification, the
+  navigator, the inbox, a list of pins and for a screen reader. There a
+  fence tagged `svg` reads "Drawing" and not as markup. What is copied
+  or quoted keeps all of it.
+- **Markdown files keep the code** (**proposed**): a file opened in the
+  viewer ([D571](#decision-records)) may have any number of blocks.
+
+Reason: a code block is the one form that every client already shows,
+and that a person can write by hand. Drawing is only another way to show
+text that was received already, so taking it back is a press.
+
+### D933. Drawings follow the reader's theme through the colour names CSS has (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 whether an SVG can adapt to the reader's
+theme, as Mermaid can. It can where its colours are names that the
+reader's program fills in. resvg 0.49 knows one of these,
+`currentColor`, and draws every other as solid black (tested that day),
+among them `light-dark()`, which draw.io offers for its diagrams.
+
+- **Standard names, none of kyubi's** (**proposed**). `currentColor` is
+  the theme's text. Of CSS's system colours, `Canvas`, `CanvasText`,
+  `GrayText`, `LinkText`, `AccentColor`, `AccentColorText`,
+  `ButtonFace`, `ButtonBorder` and `Mark` are the theme's own, and the
+  rest the nearest of these. `light-dark(a, b)` is `a` on a light theme
+  and `b` on a dark one, and a `prefers-color-scheme` block of a style
+  sheet counts where it fits the theme. `var(--name, other)` is `other`:
+  no variable is set. A browser reads all of them the same way.
+- **The decoding process fills them in**, since that means reading the
+  file: in the attributes and style sheets that hold colours, never in
+  text. Kyubi hands over the theme's colours with the file.
+- **A drawing that uses none of them stands on white in a dark theme**
+  (**proposed**), since most are made for white paper and draw black
+  lines on nothing. The process says whether it met one. On a light
+  theme there is no ground.
+- **A change of theme draws again.** An answer made for other colours is
+  not shown.
+- **The SVG of an image message** follows the theme in the same way. A
+  person's picture in the viewer does too.
+
+The question to the process and its answer both grow, so their version
+goes up by one ([D850](#decision-records)).
+
+Reason: a name that browsers and drawing programs already use costs an
+author nothing to learn and works in other places. The colours never
+leave the computer: they go to a process that can reach nothing, and
+come back as pixels.
 
 ### D960. A setting has previews become tabs only when that is asked for (accepted; the choices listed as proposed are proposed)
 
