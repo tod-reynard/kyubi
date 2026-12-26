@@ -2370,6 +2370,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space n n` | open the next unread room of any account, mentions first (`notifications::OpenNextUnread`, D430) | yes |
 | none; the palette | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | |
 | `space n f` | go to the user's newest message whose file gives something away, and show what (`media::ShowExposed`, D581; [Metadata of files](#metadata-of-files)) | yes |
+| `space n p` / `n shift-p` | check the user's own older photos for what they give away, downloading those that are not here (`media::CheckOlderPhotos`, D584) / start no further download (`media::StopCheckingPhotos`) | yes |
 | `space n d` | turn "do not disturb" on until kyubi exits, or off again (`notifications::DoNotDisturb`, built 2026-12-05: the session toggle of `notifications.enabled`; the timed form `{ "minutes": n }`, through the palette or `kyubi-ctl do`, built 2026-12-07, ends by itself when the core's `dnd_holds` says it no longer holds, and since 2026-12-13 says so in the status line) | yes |
 | `space q m` / `q u` | `notifications::Mute` / `notifications::Unmute`: mute the room for a while, or take the mute off ([Quiet](#quiet), built 2026-12-22); `standard` and `kyubi` reach them through menus and the palette | yes |
 | `space q n` | `notifications::Levels`: choose how much the room notifies ([Quiet](#quiet), D500, built 2026-12-23); `standard` and `kyubi` reach it through menus and the palette | yes |
@@ -5365,7 +5366,20 @@ only the key pool could decrypt.
   *Delete message* and *Hide* (`media::HideWarning`, `g shift-m`), which
   hides it until kyubi quits. `privacy.media.check_own` says which files
   are looked at. `media::ShowExposed` (`space n f`) goes to the newest
-  such message, of any account in the window or of the one it names.
+  such message, of any account in the window or of the one it names. One
+  that no timeline has loaded opens with its context.
+- **The user's older photos** (D584). `media::CheckOlderPhotos`
+  (`space n p`) checks one account's own pictures in the messages kyubi
+  has: those that are here at once, the others by downloading them, one
+  every two to ten seconds, which the status line says the homeserver
+  sees. `media::StopCheckingPhotos` (`space n shift-p`) starts no
+  further download. The status line says when a check has ended, how
+  many files give something away, and how many pictures were not
+  downloaded and so not checked; it never says that the rest are clean.
+  The privacy dashboard ([D590](architecture.md#decision-records), not
+  built yet) is to have both as buttons, with how many pictures a check
+  would download and how many are left. A download that failed is tried
+  again by the next check alone.
 - **Telling the sender.** *Tell the sender* (`media::TellSender`, `g w`)
   is there while the details of somebody else's file are open. It opens
   the direct chat and puts a draft behind what stood there: when the
@@ -5382,7 +5396,8 @@ only the key pool could decrypt.
   included; the status line and the snapshot name kinds alone. The
   snapshot's row says `rich.metadata` (automation protocol 62). The log
   has `account.file_looked_at` and `account.own_picture_fetched` with
-  the outcome alone.
+  the outcome alone, and `account.older_pictures_checked` with how many
+  were left.
 
 Not built: audio, documents and archives, and what XMP and IPTC blocks
 say.

@@ -1104,7 +1104,7 @@ struct KeysInner {
     previews: HashMap<String, PreviewKey>,
     preview_files: HashMap<PreviewKey, Arc<PreviewFiles>>,
     /// The messages seen to hold each file.
-    file_events: HashMap<FileKey, HashSet<OwnedEventId>>,
+    file_events: HashMap<FileKey, HashMap<OwnedEventId, u64>>,
     /// By everything the event says of the file, as `previews` is.
     /// The mark says whether the file claims to be text (`Keys::text_file`).
     files: HashMap<(String, bool), FileKey>,
@@ -1310,20 +1310,25 @@ impl Keys {
         self.inner.lock().unwrap().sent_files.get(&key).cloned()
     }
 
-    /// Notes that the message `event` holds the file `key`.
-    pub fn holds(&self, event: &EventId, key: FileKey) {
+    /// Notes that the message `event`, sent at `sent` in milliseconds since
+    /// the Unix epoch, holds the file `key`.
+    pub fn holds(&self, event: &EventId, key: FileKey, sent: u64) {
         let mut inner = self.inner.lock().unwrap();
         let events = inner.file_events.entry(key).or_default();
-        if !events.contains(event) {
-            events.insert(event.to_owned());
+        if !events.contains_key(event) {
+            events.insert(event.to_owned(), sent);
         }
     }
 
-    /// The messages seen to hold the file `key`.
-    pub(crate) fn holders(&self, key: FileKey) -> Vec<OwnedEventId> {
+    /// The messages seen to hold the file `key`, in any room, the newest
+    /// first, and when each was sent.
+    pub(crate) fn holders(&self, key: FileKey) -> Vec<(u64, OwnedEventId)> {
         let inner = self.inner.lock().unwrap();
         let events = inner.file_events.get(&key);
-        events.into_iter().flatten().cloned().collect()
+        let events = events.into_iter().flatten();
+        let mut events: Vec<_> = events.map(|(event, sent)| (*sent, event.clone())).collect();
+        events.sort_unstable_by(|a, b| b.cmp(a));
+        events
     }
 
     /// Names the account's own user.
@@ -1795,6 +1800,90 @@ fn image(keys: &Keys, event: &EventTimelineItem) -> Option<RowImage> {
     })
 }
 
+/// What a media message says of its file.
+pub(super) struct NamedFile<'a> {
+    kind: FileKind,
+    source: &'a MediaSource,
+    name: &'a str,
+    bytes: Option<u64>,
+    mime: Option<&'a str>,
+    captioned: bool,
+}
+
+impl<'a> NamedFile<'a> {
+    /// The file a message of this kind names, if it is a media message.
+    pub(super) fn of(message: &'a MessageType) -> Option<Self> {
+        let (kind, source, name, bytes, mime, captioned) = match message {
+            MessageType::Image(content) => (
+                FileKind::Image,
+                &content.source,
+                content.filename(),
+                content.info.as_deref().and_then(|info| info.size),
+                content
+                    .info
+                    .as_deref()
+                    .and_then(|info| info.mimetype.as_deref()),
+                content.caption().is_some(),
+            ),
+            MessageType::Video(content) => (
+                FileKind::Video,
+                &content.source,
+                content.filename(),
+                content.info.as_deref().and_then(|info| info.size),
+                content
+                    .info
+                    .as_deref()
+                    .and_then(|info| info.mimetype.as_deref()),
+                content.caption().is_some(),
+            ),
+            MessageType::Audio(content) => (
+                FileKind::Audio,
+                &content.source,
+                content.filename(),
+                content.info.as_deref().and_then(|info| info.size),
+                content
+                    .info
+                    .as_deref()
+                    .and_then(|info| info.mimetype.as_deref()),
+                content.caption().is_some(),
+            ),
+            MessageType::File(content) => (
+                FileKind::File,
+                &content.source,
+                content.filename(),
+                content.info.as_deref().and_then(|info| info.size),
+                content
+                    .info
+                    .as_deref()
+                    .and_then(|info| info.mimetype.as_deref()),
+                content.caption().is_some(),
+            ),
+            _ => return None,
+        };
+        Some(Self {
+            kind,
+            source,
+            name,
+            bytes: bytes.map(u64::from),
+            mime,
+            captioned,
+        })
+    }
+
+    /// The file as the account's interner knows it. `own` says that the
+    /// account sent the message, `pending` that it is still being uploaded.
+    pub(super) fn sent(&self, own: bool, pending: bool) -> SentFile {
+        SentFile {
+            source: self.source.clone(),
+            name: self.name.to_owned(),
+            bytes: self.bytes,
+            pending,
+            own,
+            picture: super::downloads::declares_picture(self.kind, self.mime),
+        }
+    }
+}
+
 /// The file of a media message or a sticker.
 fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
     if let Some(sticker) = event.content().as_sticker() {
@@ -1819,84 +1908,28 @@ fn file(keys: &Keys, event: &EventTimelineItem) -> Option<RowFile> {
         });
     }
     let message = event.content().as_message()?;
-    let (kind, source, name, bytes, mime, captioned) = match message.msgtype() {
-        MessageType::Image(content) => (
-            FileKind::Image,
-            &content.source,
-            content.filename(),
-            content.info.as_deref().and_then(|info| info.size),
-            content
-                .info
-                .as_deref()
-                .and_then(|info| info.mimetype.as_deref()),
-            content.caption().is_some(),
-        ),
-        MessageType::Video(content) => (
-            FileKind::Video,
-            &content.source,
-            content.filename(),
-            content.info.as_deref().and_then(|info| info.size),
-            content
-                .info
-                .as_deref()
-                .and_then(|info| info.mimetype.as_deref()),
-            content.caption().is_some(),
-        ),
-        MessageType::Audio(content) => (
-            FileKind::Audio,
-            &content.source,
-            content.filename(),
-            content.info.as_deref().and_then(|info| info.size),
-            content
-                .info
-                .as_deref()
-                .and_then(|info| info.mimetype.as_deref()),
-            content.caption().is_some(),
-        ),
-        MessageType::File(content) => (
-            FileKind::File,
-            &content.source,
-            content.filename(),
-            content.info.as_deref().and_then(|info| info.size),
-            content
-                .info
-                .as_deref()
-                .and_then(|info| info.mimetype.as_deref()),
-            content.caption().is_some(),
-        ),
-        _ => return None,
-    };
-    let bytes = bytes.map(u64::from);
-    let text = match message.msgtype() {
-        MessageType::File(content) => {
-            let declared = content.info.as_deref();
-            let declared = declared.and_then(|info| info.mimetype.as_deref());
-            text_claim(name, declared.unwrap_or_default())
-        }
+    let named = NamedFile::of(message.msgtype())?;
+    let text = match named.kind {
+        FileKind::File => text_claim(named.name, named.mime.unwrap_or_default()),
         _ => TextClaim::Nothing,
     };
-    let sent = SentFile {
-        source: source.clone(),
-        name: name.to_owned(),
-        bytes,
-        pending: event.is_local_echo() && unsent(source),
-        own: event.is_own(),
-        picture: super::downloads::declares_picture(kind, mime),
-    };
+    let pending = event.is_local_echo() && unsent(named.source);
+    let sent = named.sent(event.is_own(), pending);
     let key = if text == TextClaim::Nothing {
         keys.file(sent)
     } else {
         keys.text_file(sent)
     };
+    let event_time = event.timestamp().0.into();
     if let Some(event) = event.event_id() {
-        keys.holds(event, key);
+        keys.holds(event, key, event_time);
     }
     Some(RowFile {
         file: key,
-        kind,
-        name: Arc::from(name),
-        bytes,
-        captioned,
+        kind: named.kind,
+        name: Arc::from(named.name),
+        bytes: named.bytes,
+        captioned: named.captioned,
         text,
     })
 }
