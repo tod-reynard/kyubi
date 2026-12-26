@@ -16,10 +16,9 @@
 //! spaces without their own follow. What is shown while an account carries
 //! changes out is the core's too (`kyubi_core::space_order`, SO-1 to SO-8).
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    BorrowAppContext as _, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Styled as _, TextOverflow, div, relative,
+    BorrowAppContext as _, Context, Div, FontWeight, ParentElement as _, Styled as _, TextOverflow,
+    TextStyleRefinement, WhiteSpace, div,
 };
 use kyubi_core::ids::UserId;
 use kyubi_core::room_order::{LatestNames, RoomOrder, WriteScope, next_order, write_scope};
@@ -39,6 +38,7 @@ use tokio::sync::oneshot;
 use super::head_line::on_line_baseline;
 use super::navigator::Placed;
 use super::rich_rows::spoiler_free;
+use super::sender_line::{Sender, SenderLine};
 use super::status::StatusLine;
 use super::{Workspace, id_draw};
 use crate::accounts::UNNAMED_SENDER;
@@ -217,60 +217,53 @@ impl LatestLine {
 
     /// The line as drawn: the name first, which takes at most two fifths of
     /// the line and is cut there, and then the message, cut where the line
-    /// ends. `name` names the two for the tests.
-    ///
-    /// The two are children in the other order, from the right: where the
-    /// message would have less than its least width, the name wraps to a
-    /// second line, which is not seen, and the message has the first alone.
+    /// ends. Where the message would have less than its least width, it has
+    /// the line alone. `name` names the two for the tests.
     pub(super) fn draw(self, name: &str) -> Div {
         let Self { who, mark, what } = self;
         // The space is the name's, so it goes where the name goes.
         let mark = format!("{mark} ");
-        let who = who.map(|who| {
-            let who_name = format!("{name}-who");
-            let by_id = matches!(who, Who::Id(_));
-            let text = match who {
-                Who::Name(name) => crate::emoji::text(format!("{name}{mark}")).into_any_element(),
+        let sender = who.map(|who| {
+            let probe = format!("{name}-who");
+            // A name that is cut keeps its colon after the ellipsis.
+            let style = TextStyleRefinement {
+                font_weight: Some(FontWeight::MEDIUM),
+                white_space: Some(WhiteSpace::Nowrap),
+                text_overflow: Some(TextOverflow::Truncate(format!("…{mark}").into())),
+                ..TextStyleRefinement::default()
+            };
+            match who {
+                Who::Name(name) => {
+                    let text = crate::emoji::text(format!("{name}{mark}"));
+                    Sender::new(text, |text| text, style, probe)
+                }
                 Who::Id(id) => {
                     let whole = 0..id.len();
                     let drawn = id_draw::draw_ids(&format!("{id}{mark}"), &[whole]);
-                    let drawn = id_draw::styled(drawn, &[]);
-                    on_line_baseline(drawn, || format!("{who_name}-id")).into_any_element()
+                    let baseline = format!("{probe}-id");
+                    // The colon and the ellipsis too, or the cut is measured
+                    // in another face than it is drawn in.
+                    let style = TextStyleRefinement {
+                        font_family: Some(MONO.into()),
+                        ..style
+                    };
+                    let text = id_draw::styled(drawn, &[]);
+                    Sender::new(text, |t| on_line_baseline(t, || baseline), style, probe)
                 }
-            };
-            // A name that is cut keeps its colon after the ellipsis.
-            div()
-                .flex_none()
-                .max_w(relative(WHO_MAX))
-                .truncate()
-                .text_overflow(TextOverflow::Truncate(format!("…{mark}").into()))
-                .font_weight(FontWeight::MEDIUM)
-                // The colon and the ellipsis too, or the cut is measured in
-                // another face than it is drawn in.
-                .when(by_id, |d| d.font_family(MONO))
-                .debug_selector(|| who_name)
-                .child(text)
+            }
         });
-        let what_name = format!("{name}-what");
         div()
             .min_w_0()
             .h(scaled(LINE))
             .line_height(scaled(LINE))
             .overflow_hidden()
-            .flex()
-            .flex_row_reverse()
-            .flex_wrap()
-            .child(
-                div()
-                    .flex_grow_1()
-                    .flex_shrink_1()
-                    .flex_basis(scaled(WHAT_MIN))
-                    .min_w_0()
-                    .truncate()
-                    .debug_selector(|| what_name)
-                    .child(crate::emoji::text(what)),
-            )
-            .children(who)
+            .child(SenderLine {
+                sender,
+                text: crate::emoji::text(what),
+                most: WHO_MAX,
+                least: scaled(WHAT_MIN),
+                probe: format!("{name}-what"),
+            })
     }
 }
 

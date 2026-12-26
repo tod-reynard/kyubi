@@ -261,6 +261,7 @@ mod select;
 mod select_tests;
 mod send_as;
 mod sender_facts;
+mod sender_line;
 mod server_page;
 mod session;
 mod session_file;
