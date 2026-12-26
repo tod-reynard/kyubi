@@ -12,9 +12,15 @@
 //! and a space where one block ends and the next begins.
 //!
 //! What a reader would have to open stays closed: a text or an image inside a
-//! spoiler says that it is hidden, and of a `details` only the summary is on
-//! the line. A quotation is somebody else's words and is left out, a table is
-//! one part that says so, and of a code block there is its first line.
+//! spoiler says that it is hidden, and of a `details` only its own summary is
+//! on the line, the first `summary` that is its child, as in browsers. A
+//! quotation is somebody else's words and is left out, a table is one part
+//! that says so, and of a code block there is its first line.
+//!
+//! Where the parts show nothing, [`RichLine::shows`] says why: the message has
+//! nothing to draw and is itself drawn from its plain body, or it has, and
+//! the line left it out. The second must never fall back to the plain body,
+//! which holds what a `details` folds away.
 //!
 //! A text part names the input text it comes from and how many of its bytes
 //! are kept; the shell slices the text there, on a character boundary, and
@@ -137,8 +143,22 @@ pub closed spec fn spec_nodes(tokens: Seq<RichTokenModel>, upto: int) -> Seq<Nod
     }
 }
 
+/// OL-2. Where the innermost Matrix link among these nodes starts.
+pub closed spec fn spec_mention(nodes: Seq<Node>) -> Option<usize>
+    decreases nodes.len(),
+{
+    if nodes.len() == 0 {
+        None
+    } else if nodes.last().kind is MatrixLink {
+        Some(nodes.last().at as usize)
+    } else {
+        spec_mention(nodes.drop_last())
+    }
+}
+
 /// OL-2 and the other styles. How what stands inside these nodes is drawn:
-/// each style exactly when one of them gives it, however many are inside it.
+/// each style exactly when one of them gives it, however many are inside it,
+/// and the link that a mention is of.
 pub closed spec fn spec_style(nodes: Seq<Node>) -> LineStyle {
     LineStyle {
         bold: exists|i: int| 0 <= i < nodes.len() && (#[trigger] nodes[i]).kind is Bold,
@@ -147,23 +167,43 @@ pub closed spec fn spec_style(nodes: Seq<Node>) -> LineStyle {
         code: exists|i: int|
             0 <= i < nodes.len() && ((#[trigger] nodes[i]).kind is Code
                 || nodes[i].kind is CodeBlock),
-        mention: exists|i: int| 0 <= i < nodes.len() && (#[trigger] nodes[i]).kind is MatrixLink,
+        mention: spec_mention(nodes),
         spoiler: exists|i: int| 0 <= i < nodes.len() && (#[trigger] nodes[i]).kind is Spoiler,
     }
 }
 
-/// OL-3. Whether what stands directly inside the node at place `i` of these
-/// is left out: a quotation's content, a table's, and a `details`' but for a
-/// `summary` that is its child.
-pub closed spec fn spec_leaves_out(nodes: Seq<Node>, i: int) -> bool {
-    ||| nodes[i].kind is Quote
-    ||| nodes[i].kind is Table
-    ||| (nodes[i].kind is Details && !(i + 1 < nodes.len() && nodes[i + 1].kind is Summary))
+/// Where the node starts that the token at `q` stands directly in, if one
+/// does.
+pub closed spec fn spec_parent(tokens: Seq<RichTokenModel>, q: int) -> Option<int> {
+    let nodes = spec_nodes(tokens, q);
+    if nodes.len() == 0 {
+        None
+    } else {
+        Some(nodes.last().at)
+    }
 }
 
-/// OL-3. Whether what stands inside these nodes is left out.
-pub closed spec fn spec_left_out(nodes: Seq<Node>) -> bool {
-    exists|i: int| 0 <= i < nodes.len() && #[trigger] spec_leaves_out(nodes, i)
+/// OL-3. Whether no `summary` starts directly inside the `details` at `d`
+/// before the one at `s`, which is then its own.
+pub closed spec fn spec_first_summary(tokens: Seq<RichTokenModel>, d: int, s: int) -> bool {
+    forall|q: int|
+        d < q < s && #[trigger] spec_parent(tokens, q) == Some(d) ==> spec_kind_at(tokens, q)
+            != Some(KindModel::Summary)
+}
+
+/// OL-3. Whether what stands directly inside the node at place `i` of these,
+/// which are nodes of `tokens`, is left out: a quotation's content, a table's,
+/// and a `details`' but for its own `summary`, the first that is its child.
+pub closed spec fn spec_leaves_out(tokens: Seq<RichTokenModel>, nodes: Seq<Node>, i: int) -> bool {
+    ||| nodes[i].kind is Quote
+    ||| nodes[i].kind is Table
+    ||| (nodes[i].kind is Details && !(i + 1 < nodes.len() && nodes[i + 1].kind is Summary
+        && spec_first_summary(tokens, nodes[i].at, nodes[i + 1].at)))
+}
+
+/// OL-3. Whether what stands inside these nodes of `tokens` is left out.
+pub closed spec fn spec_left_out(tokens: Seq<RichTokenModel>, nodes: Seq<Node>) -> bool {
+    exists|i: int| 0 <= i < nodes.len() && #[trigger] spec_leaves_out(tokens, nodes, i)
 }
 
 /// OL-8. Where the outermost code block among these nodes starts.
@@ -232,7 +272,7 @@ pub closed spec fn spec_shows_at(
     tokens: Seq<RichTokenModel>,
     i: int,
 ) -> bool {
-    !spec_left_out(spec_nodes(tokens, i)) && match tokens[i] {
+    !spec_left_out(tokens, spec_nodes(tokens, i)) && match tokens[i] {
         RichTokenModel::Image { .. } => true,
         RichTokenModel::Open { kind, .. } => kind is Table,
         RichTokenModel::Text { source, len } => spec_solid(
@@ -262,7 +302,7 @@ pub closed spec fn spec_breaks_line(
     s: int,
     j: int,
 ) -> bool {
-    !spec_left_out(spec_nodes(tokens, j)) && match tokens[j] {
+    !spec_left_out(tokens, spec_nodes(tokens, j)) && match tokens[j] {
         RichTokenModel::Break { .. } => spec_shown_since(input, tokens, s, j),
         RichTokenModel::Text { source, len } => {
             let bytes = spec_bytes_at(input, source);
@@ -317,7 +357,7 @@ pub closed spec fn spec_part(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>,
         None => false,
         Some(s) => spec_line_over(input, tokens, s, k),
     };
-    if spec_left_out(nodes) || over {
+    if spec_left_out(tokens, nodes) || over {
         None
     } else {
         match tokens[k] {
@@ -519,6 +559,33 @@ pub closed spec fn spec_blank(input: Seq<HtmlToken>, parts: Seq<LinePartModel>) 
     forall|i: int| 0 <= i < parts.len() ==> !spec_part_shows(input, #[trigger] parts[i])
 }
 
+/// OL-7. What the line shows: the message's plain body where the sanitizer
+/// had `nothing_to_draw`, whatever the parts are; else that something was left
+/// out, where no part shows anything; else the parts.
+pub closed spec fn spec_line_shows(
+    nothing_to_draw: bool,
+    input: Seq<HtmlToken>,
+    parts: Seq<LinePartModel>,
+) -> LineShows {
+    if nothing_to_draw {
+        LineShows::Body
+    } else if spec_blank(input, parts) {
+        LineShows::LeftOut
+    } else {
+        LineShows::Parts
+    }
+}
+
+/// OL-2. The link that a part names as the mention it is of.
+pub open spec fn spec_part_mention(part: LinePartModel) -> Option<usize> {
+    match part {
+        LinePartModel::Text { style, .. } => style.mention,
+        LinePartModel::Image { style, .. } => style.mention,
+        LinePartModel::Table { style } => style.mention,
+        LinePartModel::Space { .. } => None,
+    }
+}
+
 // ---- The rules a second time, by which nodes hold what ----
 /// How many more nodes the first `upto` tokens open than they close.
 pub closed spec fn spec_level(tokens: Seq<RichTokenModel>, upto: int) -> int
@@ -552,31 +619,44 @@ pub open spec fn spec_kind_at(tokens: Seq<RichTokenModel>, q: int) -> Option<Kin
 }
 
 /// OL-3, said again. Whether a `details` that opens at `d` shows what it holds
-/// at `k`: a `summary` in it, one level further in, holds that too.
+/// at `k`: a `summary` in it, one level further in, holds that too, and every
+/// `summary` that began at that level before `k` still does, so that none has
+/// ended.
 pub closed spec fn spec_in_its_summary(tokens: Seq<RichTokenModel>, d: int, k: int) -> bool {
-    exists|s: int|
+    &&& exists|s: int|
         d < s && #[trigger] spec_holds(tokens, s, k) && spec_kind_at(tokens, s) == Some(
             KindModel::Summary,
         ) && spec_level(tokens, s) == spec_level(tokens, d) + 1
+    &&& forall|r: int|
+        d < r < k && #[trigger] spec_level(tokens, r) == spec_level(tokens, d) + 1 && spec_kind_at(
+            tokens,
+            r,
+        ) == Some(KindModel::Summary) ==> spec_holds(tokens, r, k)
+}
+
+/// OL-8, said again. Whether the token at `j` shows something: an image, a
+/// table, or a text with a byte other than white space, not left out. The
+/// bytes of white space are written out: they are HTML's.
+pub closed spec fn spec_ink_at(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>, j: int) -> bool {
+    &&& !spec_left_out(tokens, spec_nodes(tokens, j))
+    &&& tokens[j] is Image || spec_kind_at(tokens, j) == Some(KindModel::Table) || (
+    tokens[j] matches RichTokenModel::Text { source, len } && exists|a: int|
+        0 <= a < spec_kept(input, source, len) && spec_is_ink(
+            #[trigger] spec_bytes_at(input, source)[a],
+        ))
 }
 
 /// OL-8, said again. Whether the token at `j` shows something and a line break
 /// follows in the one at `i`, which may be the same text. Neither is left out.
-/// The bytes of white space are written out: they are HTML's.
 pub closed spec fn spec_shown_then_broken(
     input: Seq<HtmlToken>,
     tokens: Seq<RichTokenModel>,
     j: int,
     i: int,
 ) -> bool {
-    &&& !spec_left_out(spec_nodes(tokens, j))
-    &&& !spec_left_out(spec_nodes(tokens, i))
+    &&& !spec_left_out(tokens, spec_nodes(tokens, i))
     &&& if j < i {
-        &&& tokens[j] is Image || spec_kind_at(tokens, j) == Some(KindModel::Table) || (
-        tokens[j] matches RichTokenModel::Text { source, len } && exists|a: int|
-            0 <= a < spec_kept(input, source, len) && spec_is_ink(
-                #[trigger] spec_bytes_at(input, source)[a],
-            ))
+        &&& spec_ink_at(input, tokens, j)
         &&& tokens[i] is Break || (tokens[i] matches RichTokenModel::Text { source, len } && exists|
             b: int,
         |
@@ -700,8 +780,11 @@ pub struct LineStyle {
     pub strike: bool,
     /// Code, inline or a block's.
     pub code: bool,
-    /// The text of a Matrix link: a mention, or a link to a room or message.
-    pub mention: bool,
+    /// Inside a Matrix link, a mention or a link to a room or message: the
+    /// position of that link's `Open` among the sanitizer's tokens, the
+    /// innermost one's. So the shell can read the link's target, and two
+    /// mentions side by side are told apart.
+    pub mention: Option<usize>,
     /// Inside a spoiler, which nothing on the line opens.
     pub spoiler: bool,
 }
@@ -754,15 +837,29 @@ impl View for LinePart {
     }
 }
 
+/// What the line over a reply shows of a message.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LineShows {
+    /// The parts.
+    Parts,
+    /// The message's plain body, and not the parts: the sanitizer had nothing
+    /// to draw ([`RichText::is_empty`]), so that the message itself is drawn
+    /// from its body too.
+    Body,
+    /// That there is a message whose content is not on the line, in words of
+    /// the shell's own. Never the plain body: that would show what a `details`
+    /// folds away.
+    LeftOut,
+}
+
 /// A message on one line. Only [`rich_line`] makes one.
 pub struct RichLine {
     /// The parts, in order.
     parts: Vec<LinePart>,
     /// Whether a limit cut the line short, or the message before it.
     cut: bool,
-    /// Whether no part shows anything: no text but white space, no image and
-    /// no table.
-    blank: bool,
+    /// What the line shows: the parts, or what instead of them.
+    shows: LineShows,
 }
 
 impl RichLine {
@@ -776,10 +873,9 @@ impl RichLine {
         self.cut
     }
 
-    /// Whether no part shows anything, as a spec value. `rich_line` states
-    /// what it is.
-    pub closed spec fn shows_nothing(&self) -> bool {
-        self.blank
+    /// What the line shows, as a spec value. `rich_line` states what it is.
+    pub closed spec fn showing(&self) -> LineShows {
+        self.shows
     }
 
     /// The parts, in order.
@@ -799,14 +895,14 @@ impl RichLine {
         self.cut
     }
 
-    /// Whether nothing on the line shows, so that the shell says what the
-    /// message is in another way: no text but ASCII white space, no image and
-    /// no table.
-    pub fn is_empty(&self) -> (empty: bool)
+    /// What the line shows: its parts, or the message's plain body, or that
+    /// what the message holds is not on the line. The parts are the same
+    /// whatever this says.
+    pub fn shows(&self) -> (shows: LineShows)
         ensures
-            empty == self.shows_nothing(),
+            shows == self.showing(),
     {
-        self.blank
+        self.shows
     }
 }
 
@@ -832,6 +928,8 @@ struct Frame {
     out: bool,
     /// Whether it is a `details`.
     details: bool,
+    /// Whether a `summary` has started directly inside it.
+    summed: bool,
     /// Whether it is a block or a table's cell, and so ends a line.
     block: bool,
     /// Whether it is the code block that the position is in, and not one
@@ -968,14 +1066,19 @@ fn text_at(input: &[HtmlToken], source: usize) -> (text: Option<&String>)
     }
 }
 
-/// The style inside a node of kind `kind` whose surroundings have `style`.
-fn style_in(kind: &Kind, style: LineStyle) -> (inside: LineStyle)
+/// The style inside the node of kind `kind` that starts at `at` and whose
+/// surroundings have `style`.
+fn style_in(kind: &Kind, at: usize, style: LineStyle) -> (inside: LineStyle)
     ensures
         inside.bold == (style.bold || kind@ is Bold),
         inside.italic == (style.italic || kind@ is Italic),
         inside.strike == (style.strike || kind@ is Strike),
         inside.code == (style.code || kind@ is Code || kind@ is CodeBlock),
-        inside.mention == (style.mention || kind@ is MatrixLink),
+        inside.mention == (if kind@ is MatrixLink {
+            Some(at)
+        } else {
+            style.mention
+        }),
         inside.spoiler == (style.spoiler || kind@ is Spoiler),
 {
     match kind {
@@ -983,7 +1086,7 @@ fn style_in(kind: &Kind, style: LineStyle) -> (inside: LineStyle)
         Kind::Italic => LineStyle { italic: true, ..style },
         Kind::Strike => LineStyle { strike: true, ..style },
         Kind::Code { .. } | Kind::CodeBlock => LineStyle { code: true, ..style },
-        Kind::MatrixLink { .. } => LineStyle { mention: true, ..style },
+        Kind::MatrixLink { .. } => LineStyle { mention: Some(at), ..style },
         Kind::Spoiler { .. } => LineStyle { spoiler: true, ..style },
         _ => style,
     }
@@ -1046,14 +1149,15 @@ fn put(
 ///   text, never empty, and ends on a character boundary; the parts are in
 ///   the message's order, and no token gives two.
 /// - OL-2: what is inside a spoiler says so, and so does a space with a
-///   spoiler on both sides.
-/// - OL-3: nothing of a quotation or a table, and of a `details` only its
-///   `summary`.
+///   spoiler on both sides; and what is inside a Matrix link names it.
+/// - OL-3: nothing of a quotation or a table, and of a `details` only its own
+///   `summary`, the first that is its child.
 /// - OL-4: the two limits.
 /// - OL-5: all the rest is there in full, unless [`RichLine::cut`] says that
 ///   it was cut short, and then what stands before the cut is.
 /// - OL-6: one space where a block or a line ends between two parts.
-/// - OL-7: [`RichLine::is_empty`] when nothing on the line shows.
+/// - OL-7: [`RichLine::shows`] says [`LineShows::Body`] when the sanitizer had
+///   nothing to draw, else [`LineShows::LeftOut`] when no part shows anything.
 /// - OL-8: of a code block, its first line.
 ///
 /// It takes any two arguments. A text token that does not fit `input` shows
@@ -1062,7 +1166,7 @@ pub fn rich_line(input: &[HtmlToken], rich: &RichText) -> (line: RichLine)
     ensures
         line.listed() == spec_line(input@, rich.models()),
         line.limited() == (!spec_fits(spec_whole(input@, rich.models())) || rich.cut_short()),
-        line.shows_nothing() == spec_blank(input@, line.listed()),
+        line.showing() == spec_line_shows(rich.nothing_to_draw(), input@, line.listed()),
         // OL-1, in the words that the shell relies on.
         forall|i: int|
             0 <= i < line.listed().len() ==> match #[trigger] line.listed()[i] {
@@ -1074,6 +1178,14 @@ pub fn rich_line(input: &[HtmlToken], rich: &RichText) -> (line: RichLine)
                     && rich.models()[at] is Image,
                 _ => true,
             },
+        // OL-2. A mention names the start of a Matrix link.
+        forall|i: int|
+            0 <= i < line.listed().len() ==> (spec_part_mention(
+                #[trigger] line.listed()[i],
+            ) matches Some(link) ==> link < rich.models().len() && (spec_kind_at(
+                rich.models(),
+                link as int,
+            ) matches Some(KindModel::MatrixLink { .. }))),
         // OL-1, OL-2, OL-5 and OL-6, part by part.
         exists|places: Seq<int>| #[trigger]
             spec_placed(
@@ -1089,6 +1201,11 @@ pub fn rich_line(input: &[HtmlToken], rich: &RichText) -> (line: RichLine)
         // OL-5.
         !line.limited() ==> line.listed() == spec_whole(input@, rich.models()),
         rich.cut_short() ==> line.limited(),
+        // OL-7, each answer by itself.
+        line.showing() is Body <==> rich.nothing_to_draw(),
+        line.showing() is LeftOut <==> !rich.nothing_to_draw() && spec_blank(input@, line.listed()),
+        line.showing() is Parts <==> !rich.nothing_to_draw() && exists|i: int|
+            0 <= i < line.listed().len() && spec_part_shows(input@, #[trigger] line.listed()[i]),
 {
     let tokens = rich.tokens();
     let count = tokens.len();
@@ -1099,7 +1216,7 @@ pub fn rich_line(input: &[HtmlToken], rich: &RichText) -> (line: RichLine)
         italic: false,
         strike: false,
         code: false,
-        mention: false,
+        mention: None,
         spoiler: false,
     };
     // Whether the position is in a quotation, a table or a closed `details`.
@@ -1134,17 +1251,20 @@ pub fn rich_line(input: &[HtmlToken], rich: &RichText) -> (line: RichLine)
                     code,
                     CodeLine::Outside
                 );
-                // A `details` shows its summary alone.
-                let opened = if matches!(kind, Kind::Summary) && !frames.is_empty() {
-                    let around = &frames[frames.len() - 1];
-                    if around.details {
-                        Some(around.out)
-                    } else {
-                        None
-                    }
+                // A `details` shows the first `summary` directly inside it, and
+                // nothing else.
+                let mut opened = None;
+                let around = if matches!(kind, Kind::Summary) {
+                    frames.pop()
                 } else {
                     None
                 };
+                if let Some(around) = around {
+                    if around.details && !around.summed {
+                        opened = Some(around.out);
+                    }
+                    frames.push(Frame { summed: true, ..around });
+                }
                 gap = gap || block;
                 if matches!(kind, Kind::Table) && !out && !ended {
                     placed =
@@ -1152,11 +1272,11 @@ pub fn rich_line(input: &[HtmlToken], rich: &RichText) -> (line: RichLine)
                     cut = !placed;
                 }
                 solid = placed;
-                frames.push(Frame { style, out, details, block, code_block });
+                frames.push(Frame { style, out, details, summed: false, block, code_block });
                 if code_block {
                     code = CodeLine::Before;
                 }
-                style = style_in(kind, style);
+                style = style_in(kind, at, style);
                 out =
                 match opened {
                     Some(around) => around,
@@ -1259,7 +1379,14 @@ pub fn rich_line(input: &[HtmlToken], rich: &RichText) -> (line: RichLine)
         }
         at += 1;
     }
-    RichLine { parts, cut: cut || rich.shortened(), blank }
+    let shows = if rich.is_empty() {
+        LineShows::Body
+    } else if blank {
+        LineShows::LeftOut
+    } else {
+        LineShows::Parts
+    };
+    RichLine { parts, cut: cut || rich.shortened(), shows }
 }
 
 // ---- OL-1: what a text shows ----
@@ -1315,7 +1442,8 @@ pub proof fn lemma_ol2_what_a_spoiler_element_holds_is_covered(
 }
 
 /// OL-2 and the other styles, by which nodes hold the position `k`: each style
-/// is there exactly when such a node opened before it and has not ended.
+/// is there exactly when such a node opened before it and has not ended; and a
+/// mention is of the last Matrix link that did.
 pub proof fn lemma_ol2_the_styles_of_the_nodes_around(tokens: Seq<RichTokenModel>, k: int)
     requires
         0 <= k <= tokens.len(),
@@ -1333,8 +1461,66 @@ pub proof fn lemma_ol2_the_styles_of_the_nodes_around(tokens: Seq<RichTokenModel
                 tokens,
                 q,
             )->0 is CodeBlock),
-        spec_style(spec_nodes(tokens, k)).mention <==> exists|q: int| #[trigger]
-            spec_holds(tokens, q, k) && spec_kind_at(tokens, q)->0 is MatrixLink,
+        spec_style(spec_nodes(tokens, k)).mention is None <==> forall|q: int| #[trigger]
+            spec_holds(tokens, q, k) ==> !(spec_kind_at(tokens, q)->0 is MatrixLink),
+        forall|q: int| #[trigger]
+            spec_holds(tokens, q, k) && spec_kind_at(tokens, q)->0 is MatrixLink && (forall|r: int|
+                q < r && #[trigger] spec_holds(tokens, r, k) ==> !(spec_kind_at(
+                    tokens,
+                    r,
+                )->0 is MatrixLink)) ==> spec_style(spec_nodes(tokens, k)).mention == Some(
+                q as usize,
+            ),
+{
+}
+
+/// OL-2 by example, of a mention: `<a><b>a</b>b</a><a>c</a>d`, two Matrix links
+/// side by side and texts of one byte. What is in the first names the first,
+/// also after the bold node in it has ended, `c` names the second though
+/// nothing stands between them, and `d` names none.
+pub proof fn lemma_ol2_mentions_by_example(
+    input: Seq<HtmlToken>,
+    first: Seq<char>,
+    second: Seq<char>,
+    plain: LineStyle,
+)
+    requires
+        forall|i: int| 0 <= i < 4 ==> (#[trigger] spec_bytes_at(input, i)).len() == 1,
+        !plain.bold && !plain.italic && !plain.strike && !plain.code && plain.mention is None
+            && !plain.spoiler,
+    ensures
+        spec_line(
+            input,
+            seq![
+                RichTokenModel::Open { kind: KindModel::MatrixLink { href: first }, source: 9 },
+                RichTokenModel::Open { kind: KindModel::Bold, source: 9 },
+                RichTokenModel::Text { source: 0, len: 1 },
+                RichTokenModel::Close,
+                RichTokenModel::Text { source: 1, len: 1 },
+                RichTokenModel::Close,
+                RichTokenModel::Open { kind: KindModel::MatrixLink { href: second }, source: 9 },
+                RichTokenModel::Text { source: 2, len: 1 },
+                RichTokenModel::Close,
+                RichTokenModel::Text { source: 3, len: 1 },
+            ],
+        ) == seq![
+            LinePartModel::Text {
+                source: 0,
+                len: 1,
+                style: LineStyle { bold: true, mention: Some(0usize), ..plain },
+            },
+            LinePartModel::Text {
+                source: 1,
+                len: 1,
+                style: LineStyle { mention: Some(0usize), ..plain },
+            },
+            LinePartModel::Text {
+                source: 2,
+                len: 1,
+                style: LineStyle { mention: Some(6usize), ..plain },
+            },
+            LinePartModel::Text { source: 3, len: 1, style: plain },
+        ],
 {
 }
 
@@ -1373,7 +1559,7 @@ pub proof fn lemma_ol2_by_example(
                     italic: false,
                     strike: false,
                     code: false,
-                    mention: false,
+                    mention: None,
                     spoiler: true,
                 },
             },
@@ -1385,7 +1571,7 @@ pub proof fn lemma_ol2_by_example(
                     italic: false,
                     strike: false,
                     code: false,
-                    mention: false,
+                    mention: None,
                     spoiler: true,
                 },
             },
@@ -1396,7 +1582,7 @@ pub proof fn lemma_ol2_by_example(
                     italic: false,
                     strike: false,
                     code: false,
-                    mention: false,
+                    mention: None,
                     spoiler: true,
                 },
             },
@@ -1408,7 +1594,7 @@ pub proof fn lemma_ol2_by_example(
                     italic: false,
                     strike: false,
                     code: false,
-                    mention: false,
+                    mention: None,
                     spoiler: false,
                 },
             },
@@ -1418,13 +1604,13 @@ pub proof fn lemma_ol2_by_example(
 
 // ---- OL-3: what is left out ----
 /// OL-3, by which nodes hold the position `k`: it is left out exactly when a
-/// quotation or a table does, or a `details` does and no `summary` that is its
-/// child.
+/// quotation or a table does, or a `details` does and its own `summary`, the
+/// first that is its child, does not.
 pub proof fn lemma_ol3_what_is_left_out(tokens: Seq<RichTokenModel>, k: int)
     requires
         0 <= k <= tokens.len(),
     ensures
-        spec_left_out(spec_nodes(tokens, k)) <==> exists|q: int| #[trigger]
+        spec_left_out(tokens, spec_nodes(tokens, k)) <==> exists|q: int| #[trigger]
             spec_holds(tokens, q, k) && (spec_kind_at(tokens, q) == Some(KindModel::Quote)
                 || spec_kind_at(tokens, q) == Some(KindModel::Table) || (spec_kind_at(tokens, q)
                 == Some(KindModel::Details) && !spec_in_its_summary(tokens, q, k))),
@@ -1438,7 +1624,7 @@ pub proof fn lemma_ol3_what_is_left_out(tokens: Seq<RichTokenModel>, k: int)
 pub proof fn lemma_ol3_ol6_by_example(input: Seq<HtmlToken>, plain: LineStyle)
     requires
         forall|i: int| 0 <= i < 7 ==> (#[trigger] spec_bytes_at(input, i)).len() == 1,
-        !plain.bold && !plain.italic && !plain.strike && !plain.code && !plain.mention
+        !plain.bold && !plain.italic && !plain.strike && !plain.code && plain.mention is None
             && !plain.spoiler,
     ensures
         spec_line(
@@ -1476,6 +1662,91 @@ pub proof fn lemma_ol3_ol6_by_example(input: Seq<HtmlToken>, plain: LineStyle)
 {
 }
 
+/// OL-3 by example, of which `summary` is a `details`' own, with one-byte
+/// texts:
+///
+/// - `<details><summary>a</summary>b<summary>c</summary></details>d` is `a d`:
+///   the second is folded away like the rest.
+/// - `<details><summary>a<details><summary>b</summary>c</details>d</summary>e</details>f`
+///   is `a b d f`: a `details` in a summary shows its own, and the summary
+///   around it goes on after it.
+/// - `<details><b><summary>a</summary></b><summary>b</summary></details>c` is
+///   `b c`: the first one is not a child of the `details`.
+pub proof fn lemma_ol3_its_own_summary_by_example(input: Seq<HtmlToken>, plain: LineStyle)
+    requires
+        forall|i: int| 0 <= i < 6 ==> (#[trigger] spec_bytes_at(input, i)).len() == 1,
+        !plain.bold && !plain.italic && !plain.strike && !plain.code && plain.mention is None
+            && !plain.spoiler,
+    ensures
+        spec_line(
+            input,
+            seq![
+                RichTokenModel::Open { kind: KindModel::Details, source: 9 },
+                RichTokenModel::Open { kind: KindModel::Summary, source: 9 },
+                RichTokenModel::Text { source: 0, len: 1 },
+                RichTokenModel::Close,
+                RichTokenModel::Text { source: 1, len: 1 },
+                RichTokenModel::Open { kind: KindModel::Summary, source: 9 },
+                RichTokenModel::Text { source: 2, len: 1 },
+                RichTokenModel::Close,
+                RichTokenModel::Close,
+                RichTokenModel::Text { source: 3, len: 1 },
+            ],
+        ) == seq![
+            LinePartModel::Text { source: 0, len: 1, style: plain },
+            LinePartModel::Space { spoiler: false },
+            LinePartModel::Text { source: 3, len: 1, style: plain },
+        ],
+        spec_line(
+            input,
+            seq![
+                RichTokenModel::Open { kind: KindModel::Details, source: 9 },
+                RichTokenModel::Open { kind: KindModel::Summary, source: 9 },
+                RichTokenModel::Text { source: 0, len: 1 },
+                RichTokenModel::Open { kind: KindModel::Details, source: 9 },
+                RichTokenModel::Open { kind: KindModel::Summary, source: 9 },
+                RichTokenModel::Text { source: 1, len: 1 },
+                RichTokenModel::Close,
+                RichTokenModel::Text { source: 2, len: 1 },
+                RichTokenModel::Close,
+                RichTokenModel::Text { source: 3, len: 1 },
+                RichTokenModel::Close,
+                RichTokenModel::Text { source: 4, len: 1 },
+                RichTokenModel::Close,
+                RichTokenModel::Text { source: 5, len: 1 },
+            ],
+        ) == seq![
+            LinePartModel::Text { source: 0, len: 1, style: plain },
+            LinePartModel::Space { spoiler: false },
+            LinePartModel::Text { source: 1, len: 1, style: plain },
+            LinePartModel::Space { spoiler: false },
+            LinePartModel::Text { source: 3, len: 1, style: plain },
+            LinePartModel::Space { spoiler: false },
+            LinePartModel::Text { source: 5, len: 1, style: plain },
+        ],
+        spec_line(
+            input,
+            seq![
+                RichTokenModel::Open { kind: KindModel::Details, source: 9 },
+                RichTokenModel::Open { kind: KindModel::Bold, source: 9 },
+                RichTokenModel::Open { kind: KindModel::Summary, source: 9 },
+                RichTokenModel::Text { source: 0, len: 1 },
+                RichTokenModel::Close,
+                RichTokenModel::Close,
+                RichTokenModel::Open { kind: KindModel::Summary, source: 9 },
+                RichTokenModel::Text { source: 1, len: 1 },
+                RichTokenModel::Close,
+                RichTokenModel::Close,
+                RichTokenModel::Text { source: 2, len: 1 },
+            ],
+        ) == seq![
+            LinePartModel::Text { source: 1, len: 1, style: plain },
+            LinePartModel::Space { spoiler: false },
+            LinePartModel::Text { source: 2, len: 1, style: plain },
+        ],
+{
+}
+
 // ---- OL-4, OL-5: the limits and what is there without them ----
 /// OL-4. A text is cut as late as it can be: at a character boundary, with
 /// none after it up to the room there is.
@@ -1504,7 +1775,7 @@ pub proof fn lemma_ol5_all_the_rest_is_there(
 )
     requires
         0 <= k < tokens.len(),
-        !spec_left_out(spec_nodes(tokens, k)),
+        !spec_left_out(tokens, spec_nodes(tokens, k)),
         forall|q: int| #[trigger]
             spec_holds(tokens, q, k) ==> spec_kind_at(tokens, q) != Some(KindModel::CodeBlock),
     ensures
@@ -1559,7 +1830,7 @@ pub proof fn lemma_ol4_ol5_by_example(input: Seq<HtmlToken>, plain: LineStyle)
             } else {
                 0xa9u8
             }),
-        !plain.bold && !plain.italic && !plain.strike && !plain.code && !plain.mention
+        !plain.bold && !plain.italic && !plain.strike && !plain.code && plain.mention is None
             && !plain.spoiler,
     ensures
         ({
@@ -1619,8 +1890,8 @@ pub proof fn lemma_rl_every_part_has_its_place(input: Seq<HtmlToken>, tokens: Se
 }
 
 // ---- OL-7: nothing to show ----
-/// OL-7 in values: a line is empty exactly when it has no image and no table
-/// and its texts are of HTML's five bytes of white space alone.
+/// OL-7 in values: no part shows anything exactly when there is no image and no
+/// table and the texts are of HTML's five bytes of white space alone.
 pub proof fn lemma_ol7_by_bytes(input: Seq<HtmlToken>, parts: Seq<LinePartModel>)
     ensures
         spec_blank(input, parts) <==> forall|i: int|
@@ -1636,9 +1907,9 @@ pub proof fn lemma_ol7_by_bytes(input: Seq<HtmlToken>, parts: Seq<LinePartModel>
 {
 }
 
-/// OL-7 with HS-8: of a message with nothing to draw the line shows nothing,
-/// but for saying that there is a table, which is a block without content to
-/// the sanitizer.
+/// OL-7 with HS-8: of a message with nothing to draw the line answers `Body`,
+/// and no part that shows is lost by it, but for the word that there is a
+/// table: to the sanitizer that is a block, and here it has no content.
 pub proof fn lemma_ol7_nothing_to_draw_shows_nothing(
     input: Seq<HtmlToken>,
     tokens: Seq<RichTokenModel>,
@@ -1651,6 +1922,55 @@ pub proof fn lemma_ol7_nothing_to_draw_shows_nothing(
                 input,
                 #[trigger] spec_line(input, tokens)[i],
             ) || spec_line(input, tokens)[i] is Table,
+        spec_line_shows(
+            spec_nothing_to_draw(input, tokens),
+            input,
+            spec_line(input, tokens),
+        ) is Body,
+{
+}
+
+/// OL-7 by example, with the text `a`: `<details>a</details>` and `<hr>` draw
+/// something and have no part, so the line says that something was left out;
+/// `<table></table>` has a part and draws nothing, so the line says the plain
+/// body; and `a` is shown by its part.
+pub proof fn lemma_ol7_by_example(input: Seq<HtmlToken>, plain: LineStyle)
+    requires
+        spec_bytes_at(input, 0) == seq![0x61u8],
+        !plain.bold && !plain.italic && !plain.strike && !plain.code && plain.mention is None
+            && !plain.spoiler,
+    ensures
+        ({
+            let folded = seq![
+                RichTokenModel::Open { kind: KindModel::Details, source: 9 },
+                RichTokenModel::Text { source: 0, len: 1 },
+                RichTokenModel::Close,
+            ];
+            let parts = spec_line(input, folded);
+            &&& parts.len() == 0
+            &&& spec_line_shows(spec_nothing_to_draw(input, folded), input, parts) is LeftOut
+        }),
+        ({
+            let rule = seq![RichTokenModel::Rule { source: 9 }];
+            let parts = spec_line(input, rule);
+            &&& parts.len() == 0
+            &&& spec_line_shows(spec_nothing_to_draw(input, rule), input, parts) is LeftOut
+        }),
+        ({
+            let table = seq![
+                RichTokenModel::Open { kind: KindModel::Table, source: 9 },
+                RichTokenModel::Close,
+            ];
+            let parts = spec_line(input, table);
+            &&& parts == seq![LinePartModel::Table { style: plain }]
+            &&& spec_line_shows(spec_nothing_to_draw(input, table), input, parts) is Body
+        }),
+        ({
+            let letter = seq![RichTokenModel::Text { source: 0, len: 1 }];
+            let parts = spec_line(input, letter);
+            &&& parts == seq![LinePartModel::Text { source: 0, len: 1, style: plain }]
+            &&& spec_line_shows(spec_nothing_to_draw(input, letter), input, parts) is Parts
+        }),
 {
 }
 
@@ -1676,8 +1996,9 @@ pub proof fn lemma_ol8_where_the_first_line_ends(bytes: Seq<u8>, len: int, shown
 /// OL-8 between the tokens of a code block, by the nodes that hold them. `s`
 /// is the outermost code block that holds `k`. Once something showed in it and
 /// a line break followed, neither of them left out, nothing at `k` is on the
-/// line; and an image or a table that OL-3 keeps is missing for no other
-/// reason.
+/// line; an image or a table that OL-3 keeps is missing for no other reason;
+/// and once something showed in it before `k`, what is on the line of a text
+/// at `k` holds no line feed, not even as its first byte.
 pub proof fn lemma_ol8_nothing_after_the_first_line(
     input: Seq<HtmlToken>,
     tokens: Seq<RichTokenModel>,
@@ -1700,21 +2021,33 @@ pub proof fn lemma_ol8_nothing_after_the_first_line(
             k,
         ) is None,
         (tokens[k] is Image || spec_kind_at(tokens, k) == Some(KindModel::Table)) && !spec_left_out(
+            tokens,
             spec_nodes(tokens, k),
         ) && spec_part(input, tokens, k) is None ==> exists|j: int, i: int|
             s < j <= i < k && #[trigger] spec_shown_then_broken(input, tokens, j, i),
+        (exists|j: int| s < j < k && #[trigger] spec_ink_at(input, tokens, j)) ==> (spec_part(
+            input,
+            tokens,
+            k,
+        ) matches Some(LinePartModel::Text { source, len, .. }) ==> forall|b: int|
+            0 <= b < len ==> #[trigger] spec_bytes_at(input, source)[b] != 10),
 {
 }
 
 /// OL-8 by example, with the texts `\n a\nb`, `c` and `d`: of
 /// `<pre><code>\n a\nb</code>c</pre>d` the line is `\n a`, as code, and `d`;
-/// and of `<pre>c<br>d</pre>` it is `c`.
+/// of `<pre>c<br>d</pre>` it is `c`; and of
+/// `<pre><code><span>let x;</span>\nlet y;</code></pre>`, whose `span` is no
+/// node, it is `let x;` alone: the second text begins with the line feed that
+/// ends the line.
 pub proof fn lemma_ol8_by_example(input: Seq<HtmlToken>, plain: LineStyle, code: LineStyle)
     requires
         spec_bytes_at(input, 0) == seq![0x0au8, 0x20u8, 0x61u8, 0x0au8, 0x62u8],
         spec_bytes_at(input, 1) == seq![0x63u8],
         spec_bytes_at(input, 2) == seq![0x64u8],
-        !plain.bold && !plain.italic && !plain.strike && !plain.code && !plain.mention
+        spec_bytes_at(input, 3) == seq![0x6cu8, 0x65u8, 0x74u8, 0x20u8, 0x78u8, 0x3bu8],
+        spec_bytes_at(input, 4) == seq![0x0au8, 0x6cu8, 0x65u8, 0x74u8, 0x20u8, 0x79u8, 0x3bu8],
+        !plain.bold && !plain.italic && !plain.strike && !plain.code && plain.mention is None
             && !plain.spoiler,
         code == (LineStyle { code: true, ..plain }),
     ensures
@@ -1744,6 +2077,17 @@ pub proof fn lemma_ol8_by_example(input: Seq<HtmlToken>, plain: LineStyle, code:
                 RichTokenModel::Close,
             ],
         ) == seq![LinePartModel::Text { source: 1, len: 1, style: code }],
+        spec_line(
+            input,
+            seq![
+                RichTokenModel::Open { kind: KindModel::CodeBlock, source: 9 },
+                RichTokenModel::Open { kind: KindModel::Code { language: None }, source: 9 },
+                RichTokenModel::Text { source: 3, len: 6 },
+                RichTokenModel::Text { source: 4, len: 7 },
+                RichTokenModel::Close,
+                RichTokenModel::Close,
+            ],
+        ) == seq![LinePartModel::Text { source: 3, len: 6, style: code }],
 {
 }
 

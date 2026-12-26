@@ -13468,9 +13468,8 @@ links in full, and a message that may hold a spoiler said that alone.
 
 - **The line is made from what the message itself is drawn from**: the
   sanitizer's answer
-  ([verification.md §16](verification.md#16-rich-text-sanitizer)),
-  never from the HTML anew. Nothing that a message may not show gets
-  onto it.
+  ([verification.md §16](verification.md#16-rich-text-sanitizer)), never
+  from the HTML anew. Nothing that a message may not show gets onto it.
 - **Kept**: custom emoji as pictures as high as the line, bold, italic
   and struck-through text, code in its face, and mentions as names.
 - **A spoiler covers its own words and no others**, and stays covered:
@@ -13484,10 +13483,15 @@ links in full, and a message that may hold a spoiler said that alone.
   space.
 - **Left out** (**proposed**): quotations, which are somebody else's
   words, and what a `details` folds away ([D139](#decision-records)), of
-  which the summary is shown. A table is the word "table" and another
-  picture than an emoji its description, in brackets, and of a code
-  block there is the first line.
-- **Where nothing is left**, the line says what it said before.
+  which its own summary is shown, the first that is its child, as in
+  browsers. A table is the word "table" and another picture than an
+  emoji its description, in brackets, and of a code block there is the
+  first line.
+- **Where nothing is left**, it matters why. A message that had nothing
+  to draw is itself drawn from its plain body, and the line says that.
+  Where a message had something and all of it was left out, the line
+  says that it is a message without text, and never the plain body,
+  which would show what a `details` folds away.
 - **An emoji's picture is fetched as the message's own is**, by the
   account that shows it and under the same setting for the room, only
   when it is on screen and never while a spoiler covers it. Where it may
