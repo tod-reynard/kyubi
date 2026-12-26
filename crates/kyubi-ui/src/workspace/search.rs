@@ -60,7 +60,7 @@ use crate::accounts::Reader;
 use crate::assets::{Icon, icon};
 use crate::scroll::list_scroll_bar;
 use crate::snapshot::{FoundSnap, ModelSnap};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, shape::Depth as _, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// The view name in accessibility IDs and saved layouts.
 pub(super) const SEARCH_VIEW: &str = "search";
@@ -1103,8 +1103,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .rounded(RADIUS_CONTROL)
-                .border(OUTLINE)
-                .stands_out(false)
+                .border_1()
                 .border_color(t.divider)
                 .text_size(scaled(12.))
                 .map(|d| {
