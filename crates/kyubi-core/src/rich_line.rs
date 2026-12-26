@@ -1774,20 +1774,14 @@ impl Pass {
         at: usize,
         Ghost(input): Ghost<Seq<HtmlToken>>,
         Ghost(w): Ghost<Walk>,
-        Ghost(source): Ghost<int>,
+        Ghost(token): Ghost<RichTokenModel>,
     )
         requires
             spec_goes_on(input, w, *old(self)),
+            token matches RichTokenModel::Open { kind: opened, .. } && opened == kind@,
         ensures
-            spec_went_on(
-                input,
-                w,
-                RichTokenModel::Open { kind: kind@, source },
-                at as int,
-                *final(self),
-            ),
+            spec_went_on(input, w, token, at as int, *final(self)),
     {
-        let ghost token = RichTokenModel::Open { kind: kind@, source };
         let ghost given = spec_given(input, w, token, at as int);
         proof {
             assert(self.parts@.len() == w.row.len());
@@ -1807,13 +1801,8 @@ impl Pass {
             self.code = CodeLine::Before;
         }
         self.enter(kind, block, outside);
+        assert(!self.cut ==> self.code == spec_next_code(input, w, token, at as int));
         self.style = style_in(kind, at, self.style);
-        proof {
-            if !self.cut {
-                assert(self.style == spec_next_style(w, token, at as int));
-                assert(self.code == spec_next_code(input, w, token, at as int));
-            }
-        }
     }
 
     /// Opens the frame of a node of kind `kind`, which is a `block` or not and
@@ -1861,10 +1850,8 @@ impl Pass {
         }
         let code_block = matches!(kind, Kind::CodeBlock) && outside;
         self.frames.push(Frame { style, out, details, summed: false, block, code_block });
+        assert(self.frames@ =~= spec_frames_in(before, kind@, self.frames@.last()));
         self.out = inside;
-        proof {
-            assert(self.frames@ =~= spec_frames_in(before, kind@, self.frames@.last()));
-        }
     }
 
     /// The end of the innermost node.
@@ -1879,7 +1866,9 @@ impl Pass {
         ensures
             spec_went_on(input, w, RichTokenModel::Close, at, *final(self)),
     {
-        if let Some(frame) = self.frames.pop() {
+        let popped = self.frames.pop();
+        assert(self.frames@ =~= spec_next_frames(w, RichTokenModel::Close));
+        if let Some(frame) = popped {
             self.style = frame.style;
             self.out = frame.out;
             if frame.block {
@@ -1889,9 +1878,6 @@ impl Pass {
                 self.code = CodeLine::Outside;
             }
         }
-        proof {
-            assert(self.frames@ =~= spec_next_frames(w, RichTokenModel::Close));
-        }
     }
 
     /// A line break.
@@ -1899,13 +1885,14 @@ impl Pass {
         &mut self,
         Ghost(input): Ghost<Seq<HtmlToken>>,
         Ghost(w): Ghost<Walk>,
+        Ghost(token): Ghost<RichTokenModel>,
         Ghost(at): Ghost<int>,
-        Ghost(source): Ghost<int>,
     )
         requires
             spec_goes_on(input, w, *old(self)),
+            token is Break,
         ensures
-            spec_went_on(input, w, RichTokenModel::Break { source }, at, *final(self)),
+            spec_went_on(input, w, token, at, *final(self)),
     {
         self.gap = true;
         if !self.out && matches!(self.code, CodeLine::Within) {
@@ -2105,14 +2092,14 @@ pub fn rich_line(input: &[HtmlToken], rich: &RichText) -> (line: RichLine)
             assert(token == tokens@[at as int]@);
         }
         match &tokens[at] {
-            RichToken::Open { kind, source } => {
-                pass.open(kind, at, Ghost(input@), Ghost(w), Ghost(*source as int));
+            RichToken::Open { kind, .. } => {
+                pass.open(kind, at, Ghost(input@), Ghost(w), Ghost(token));
             },
             RichToken::Close => {
                 pass.close(Ghost(input@), Ghost(w), Ghost(at as int));
             },
-            RichToken::Break { source } => {
-                pass.end_line(Ghost(input@), Ghost(w), Ghost(at as int), Ghost(*source as int));
+            RichToken::Break { .. } => {
+                pass.end_line(Ghost(input@), Ghost(w), Ghost(token), Ghost(at as int));
             },
             RichToken::Rule { .. } => {
                 pass.gap = true;
@@ -3856,6 +3843,7 @@ pub proof fn lemma_ol2_mentions_by_example(
     ];
     assert(t.len() == 10);
     let w0 = spec_start();
+    assert(spec_walk(input, t, 0) == w0);
     let f_1 = spec_mark(KindModel::MatrixLink { href: first }, plain, false, false, false);
     let style_1 = LineStyle { mention: Some(0usize), ..plain };
     let w1 = Walk { frames: seq![f_1], style: style_1, ..w0 };
@@ -3992,6 +3980,7 @@ pub proof fn lemma_ol2_by_example(
     ];
     assert(t.len() == 8);
     let w0 = spec_start();
+    assert(spec_walk(input, t, 0) == w0);
     let f_1 = spec_mark(KindModel::Spoiler { reason }, spec_plain(), false, false, false);
     let style_1 = LineStyle { spoiler: true, ..spec_plain() };
     let w1 = Walk { frames: seq![f_1], style: style_1, ..w0 };
@@ -4211,6 +4200,7 @@ pub proof fn lemma_ol3_ol6_by_example(input: Seq<HtmlToken>, plain: LineStyle)
     ];
     assert(t.len() == 17);
     let w0 = spec_start();
+    assert(spec_walk(input, t, 0) == w0);
     let f_1 = spec_mark(KindModel::Paragraph, plain, false, false, false);
     let w1 = Walk { frames: seq![f_1], gap: true, ..w0 };
     assert(spec_same(spec_walk(input, t, 1), w1));
@@ -4324,6 +4314,7 @@ proof fn lemma_own_summary_second(input: Seq<HtmlToken>, plain: LineStyle)
     ];
     assert(t.len() == 10);
     let w0 = spec_start();
+    assert(spec_walk(input, t, 0) == w0);
     let f_1 = spec_mark(KindModel::Details, plain, false, false, false);
     let w1 = Walk { frames: seq![f_1], out: true, gap: true, ..w0 };
     assert(spec_same(spec_walk(input, t, 1), w1));
@@ -4406,6 +4397,7 @@ proof fn lemma_own_summary_nested(input: Seq<HtmlToken>, plain: LineStyle)
     ];
     assert(t.len() == 14);
     let w0 = spec_start();
+    assert(spec_walk(input, t, 0) == w0);
     let f_1 = spec_mark(KindModel::Details, plain, false, false, false);
     let w1 = Walk { frames: seq![f_1], out: true, gap: true, ..w0 };
     assert(spec_same(spec_walk(input, t, 1), w1));
@@ -4503,6 +4495,7 @@ proof fn lemma_own_summary_further_in(input: Seq<HtmlToken>, plain: LineStyle)
     ];
     assert(t.len() == 11);
     let w0 = spec_start();
+    assert(spec_walk(input, t, 0) == w0);
     let f_1 = spec_mark(KindModel::Details, plain, false, false, false);
     let w1 = Walk { frames: seq![f_1], out: true, gap: true, ..w0 };
     assert(spec_same(spec_walk(input, t, 1), w1));
@@ -4790,6 +4783,7 @@ pub proof fn lemma_ol4_ol5_by_example(input: Seq<HtmlToken>, plain: LineStyle)
     lemma_a_whole_text(input, 0);
     lemma_a_whole_text(input, 1);
     assert(plain == spec_plain());
+    assert(spec_walk(input, t, 0) == spec_start());
     assert(spec_same(spec_walk(input, t, 1), Walk { row: seq![one], ..spec_start() }));
     assert(spec_same(spec_walk(input, t, 2), Walk { row: seq![one, long], ..spec_start() }));
     assert(spec_same(spec_walk(input, t, 3), Walk { row: seq![one, long, one], ..spec_start() }));
@@ -5103,6 +5097,7 @@ pub proof fn lemma_ol7_by_example(input: Seq<HtmlToken>, plain: LineStyle)
     assert(folded.len() == 3 && rule.len() == 1 && table.len() == 2 && letter.len() == 1);
     lemma_a_whole_text(input, 0);
     assert(plain == spec_plain());
+    assert(spec_walk(input, folded, 0) == spec_start());
     assert(spec_walk(input, folded, 1).out);
     assert(spec_walk(input, folded, 1).row =~= Seq::<LinePartModel>::empty());
     assert(spec_walk(input, folded, 2).row =~= Seq::<LinePartModel>::empty());
@@ -5110,13 +5105,16 @@ pub proof fn lemma_ol7_by_example(input: Seq<HtmlToken>, plain: LineStyle)
     lemma_short_line(input, folded, spec_walk(input, folded, 3).row);
     assert(spec_token_text(input, folded[1])[0] == 0x61u8);
     assert(spec_draws(input, folded[1]));
+    assert(spec_walk(input, rule, 0) == spec_start());
     assert(spec_walk(input, rule, 1).row =~= Seq::<LinePartModel>::empty());
     lemma_short_line(input, rule, spec_walk(input, rule, 1).row);
     assert(spec_draws(input, rule[0]));
+    assert(spec_walk(input, table, 0) == spec_start());
     assert(spec_walk(input, table, 1).row =~= seq![LinePartModel::Table { style: plain }]);
     assert(spec_walk(input, table, 2).row =~= seq![LinePartModel::Table { style: plain }]);
     lemma_short_line(input, table, spec_walk(input, table, 2).row);
     assert(spec_nothing_to_draw(input, table));
+    assert(spec_walk(input, letter, 0) == spec_start());
     assert(spec_walk(input, letter, 1).row =~= seq![part]);
     lemma_short_line(input, letter, spec_walk(input, letter, 1).row);
     assert(spec_token_text(input, letter[0])[0] == 0x61u8);
@@ -5384,6 +5382,7 @@ proof fn lemma_first_line_text(input: Seq<HtmlToken>, plain: LineStyle, code: Li
     ];
     assert(t.len() == 7);
     let w0 = spec_start();
+    assert(spec_walk(input, t, 0) == w0);
     let f_1 = spec_mark(KindModel::CodeBlock, plain, false, false, true);
     let style_1 = LineStyle { code: true, ..plain };
     let w1 = Walk { frames: seq![f_1], style: style_1, code: CodeLine::Before, gap: true, ..w0 };
@@ -5450,6 +5449,7 @@ proof fn lemma_first_line_break(input: Seq<HtmlToken>, plain: LineStyle, code: L
     ];
     assert(t.len() == 5);
     let w0 = spec_start();
+    assert(spec_walk(input, t, 0) == w0);
     let f_1 = spec_mark(KindModel::CodeBlock, plain, false, false, true);
     let style_1 = LineStyle { code: true, ..plain };
     let w1 = Walk { frames: seq![f_1], style: style_1, code: CodeLine::Before, gap: true, ..w0 };
@@ -5522,6 +5522,7 @@ proof fn lemma_first_line_leading_feed(input: Seq<HtmlToken>, plain: LineStyle, 
     ];
     assert(t.len() == 6);
     let w0 = spec_start();
+    assert(spec_walk(input, t, 0) == w0);
     let f_1 = spec_mark(KindModel::CodeBlock, plain, false, false, true);
     let style_1 = LineStyle { code: true, ..plain };
     let w1 = Walk { frames: seq![f_1], style: style_1, code: CodeLine::Before, gap: true, ..w0 };
