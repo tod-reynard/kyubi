@@ -286,11 +286,7 @@ impl Layout {
             assert(tabs@.take(i as int) =~= tabs@);
             assert(tabs@.contains(shown));
         }
-        let at = if let Some(at) = index_of_panel(&first, shown) {
-            at
-        } else {
-            0
-        };
+        let at = index_of_panel(&first, shown).unwrap_or(0);
         (first, at)
     }
 

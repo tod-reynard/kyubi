@@ -184,7 +184,7 @@ fn the_button_lists_every_tab(cx: &mut TestAppContext) {
     assert_eq!(entries(&workspace, cx).len(), 12);
     let first = panels(&workspace, cx)[0];
     pick(cx, &format!("tab.{first}"));
-    assert!(entries(&workspace, cx).is_empty());
+    assert_eq!(entries(&workspace, cx).len(), 0);
     assert_eq!(reading(&workspace, cx), Some(1));
     let (_, place) = bar(&workspace, cx);
     assert!(tabs(&workspace, cx)[0].left() >= place.left() - px(1.));
@@ -233,10 +233,7 @@ fn tabs_go_on_in_more_rows(cx: &mut TestAppContext) {
     let (workspace, cx) = many(cx, 12, 1000.);
     assert_eq!(more(cx), None);
     let rows = |cx: &mut VisualTestContext| {
-        let mut tops: Vec<i32> = tabs(&workspace, cx)
-            .iter()
-            .map(|t| f32::from(t.top()) as i32)
-            .collect();
+        let mut tops: Vec<Pixels> = tabs(&workspace, cx).iter().map(Bounds::top).collect();
         tops.dedup();
         tops.len()
     };

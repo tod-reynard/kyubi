@@ -38667,7 +38667,7 @@ mutation pass are open ([TODO.md](../TODO.md)).
 // tab_row
 pub struct Span { pub from: i32, pub to: i32 }
 pub struct Place { pub across: Span, pub down: Span }
-pub fn hidden_tabs(tabs: &Vec<Place>, view: Place, button: u32, shown: Option<usize>)
+pub fn hidden_tabs(tabs: &[Place], view: Place, button: u32, shown: Option<usize>)
     -> (r: Option<Vec<usize>>);
 
 // layout

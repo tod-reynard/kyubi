@@ -72,8 +72,8 @@ fn within(inner: Span, outer: Span) -> (r: bool)
     ensures
         r == spec_within(inner, outer),
 {
-    outer.from as i64 - SLACK as i64 <= inner.from as i64 && inner.to as i64 <= outer.to as i64
-        + SLACK as i64
+    i64::from(outer.from) - i64::from(SLACK) <= i64::from(inner.from) && i64::from(inner.to)
+        <= i64::from(outer.to) + i64::from(SLACK)
 }
 
 /// How long `along` is, if it is as long as from `first`'s beginning to
@@ -82,8 +82,8 @@ fn holds(along: Span, first: Span, last: Span, more: u32) -> (r: bool)
     ensures
         r == (last.to - first.from <= along.to - along.from + more + 2 * SLACK),
 {
-    last.to as i64 - first.from as i64 <= along.to as i64 - along.from as i64 + more as i64 + 2
-        * SLACK as i64
+    i64::from(last.to) - i64::from(first.from) <= i64::from(along.to) - i64::from(along.from)
+        + i64::from(more) + 2 * i64::from(SLACK)
 }
 
 /// TO-2, TO-3. The places of the hidden tabs, in their order, while the row
@@ -92,7 +92,7 @@ fn holds(along: Span, first: Span, last: Span, more: u32) -> (r: bool)
 /// drawn, and `shown` the place of the tab whose panel is shown, or `None`
 /// where these are a part of the group's tabs that it is not in. The answer's
 /// places are places in `tabs`.
-pub fn hidden_tabs(tabs: &Vec<Place>, view: Place, button: u32, shown: Option<usize>) -> (r: Option<
+pub fn hidden_tabs(tabs: &[Place], view: Place, button: u32, shown: Option<usize>) -> (r: Option<
     Vec<usize>,
 >)
     ensures
