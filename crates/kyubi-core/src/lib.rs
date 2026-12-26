@@ -171,7 +171,8 @@
 //!
 //! For received pictures and video, which a confined process of its own
 //! decodes: when it may be given a file, which of its answers are believed,
-//! and when it is asked or started again ([`decoding`]).
+//! and when it is asked or started again ([`decoding`]). An SVG picture has
+//! limits of its own there ([`decoding::drawing`]).
 //!
 //! For when an account is connected: how it starts with its profile, what
 //! connects one that rests, when one pauses by itself, and which profiles never
