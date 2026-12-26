@@ -270,6 +270,12 @@ From
   BT-1, BT-4, BT-5, BT-7, BT-8, BT-17 and BT-18, what is sent after a
   pause, a cancel or a restart, what is asked about again, and what is
   written to the session file.
+- **`TV-`** is the prefix of the theme lookup (component 156, module
+  `theme_lookup`).
+- **`TW-`** is the prefix of see-through surfaces (component 171, module
+  `see_through`).
+- **`HC-`** is the prefix of strengthened colour schemes (component 172,
+  module `strong_scheme`).
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **`AF-`** is the prefix of what an address says (component 167).
 - **The privacy audit** (component 126) is the module `privacy_audit`,

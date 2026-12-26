@@ -3871,6 +3871,73 @@ pub(crate) proof fn lemma_hs7_the_luminance_of_888888()
     reveal(spec_linear_8);
 }
 
+/// HS-7, in values: the linear values on both sides of the greys that WCAG's
+/// ratios set on white and on black, for the worked examples of
+/// `crate::theme_lookup` (TV-8).
+pub(crate) proof fn lemma_hs7_linear_at_wcags_greys()
+    ensures
+        spec_linear(0x59) == 999,
+        spec_linear(0x5a) == 1022,
+        spec_linear(0x76) == 1812,
+        spec_linear(0x77) == 1845,
+        spec_linear(0x94) == 2961,
+        spec_linear(0x95) == 3005,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_5);
+    reveal(spec_linear_7);
+    reveal(spec_linear_9);
+}
+
+/// HS-7. The luminance of a grey is ten thousand times its linear value.
+pub(crate) proof fn lemma_hs7_the_luminance_of_a_grey(grey: u8)
+    ensures
+        spec_luminance(Rgb { red: grey, green: grey, blue: grey }) == 10_000 * spec_linear(
+            grey as int,
+        ),
+{
+}
+
+/// HS-7. The linear value of the next channel value is no lower.
+proof fn lemma_linear_rises_by_one(c: int)
+    requires
+        0 <= c < 255,
+    ensures
+        spec_linear(c) <= spec_linear(c + 1),
+{
+    reveal(spec_linear);
+    reveal(spec_linear_0);
+    reveal(spec_linear_1);
+    reveal(spec_linear_2);
+    reveal(spec_linear_3);
+    reveal(spec_linear_4);
+    reveal(spec_linear_5);
+    reveal(spec_linear_6);
+    reveal(spec_linear_7);
+    reveal(spec_linear_8);
+    reveal(spec_linear_9);
+    reveal(spec_linear_10);
+    reveal(spec_linear_11);
+    reveal(spec_linear_12);
+    reveal(spec_linear_13);
+    reveal(spec_linear_14);
+    reveal(spec_linear_15);
+}
+
+/// HS-7. A higher channel value never has a lower linear value.
+pub(crate) proof fn lemma_hs7_linear_rises(lower: int, higher: int)
+    requires
+        0 <= lower <= higher <= 255,
+    ensures
+        spec_linear(lower) <= spec_linear(higher),
+    decreases higher - lower,
+{
+    if lower < higher {
+        lemma_hs7_linear_rises(lower, higher - 1);
+        lemma_linear_rises_by_one(higher - 1);
+    }
+}
+
 /// HS-7. What the contrast check computes: two colours have a contrast of
 /// at least 4.5:1 exactly when twice the lighter luminance plus 0.05 is at
 /// least nine times the darker plus 0.05, in hundred-millionths.
