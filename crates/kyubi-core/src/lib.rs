@@ -87,7 +87,8 @@
 //! through which account each goes, whether the user is asked first, and in
 //! which order they are sent, also after a pause ([`broadcast`]); and whether a
 //! room's send queue takes such a message, and what one that failed there comes
-//! to ([`broadcast_queue`]). For a room an account is invited to, has joined or
+//! to ([`broadcast_queue`]); and which rooms a space keeps out of such messages
+//! ([`broadcast_spaces`]). For a room an account is invited to, has joined or
 //! has asked to join: what it may do about it, which way it is left, and what
 //! leaving it warns of ([`membership`]). Against acting as
 //! the wrong account: what an account may do where it is read-only, and when a
@@ -228,6 +229,8 @@ pub mod attachment;
 pub mod broadcast;
 
 pub mod broadcast_queue;
+
+pub mod broadcast_spaces;
 
 pub mod capture;
 

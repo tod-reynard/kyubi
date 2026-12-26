@@ -6641,6 +6641,14 @@ account ([D350](architecture.md#decision-records)); its actor refuses a
 message there whatever the picker says. A room listed twice is one
 checkbox, and ticking it under a second account moves it there.
 
+**A room can be kept out** of such messages
+([D237](architecture.md#decision-records)) with `broadcast.keep_out`, in
+its own settings or those of a space or an account. Its row cannot be
+ticked and says "kept out by its settings". A tick on several rooms at
+once, by a flag, a key or a parent's checkbox, passes over it, and the
+picker and the question name the rooms that were passed over. Forwarding
+to that room alone still works.
+
 A press on a row ticks it, and a press on its triangle folds it. The
 summary names each account that would send, with its number of rooms.
 
