@@ -213,7 +213,7 @@ fn a_changed_identity_is_verified_or_taken_note_of(cx: &mut TestAppContext) {
         assert_eq!(log(&asked), [verified]);
         open(&workspace, cx);
     }
-    cx.simulate_keystrokes("g v");
+    cx.simulate_keystrokes("g k");
     cx.run_until_parked();
     assert_eq!(log(&asked).len(), 1);
     open(&workspace, cx);
@@ -221,7 +221,7 @@ fn a_changed_identity_is_verified_or_taken_note_of(cx: &mut TestAppContext) {
     say(&workspace, cx, None);
     assert_eq!(snap(&workspace, cx, panel), None);
     cx.simulate_keystrokes("g y");
-    cx.simulate_keystrokes("g v");
+    cx.simulate_keystrokes("g k");
     cx.run_until_parked();
     assert_eq!(log(&asked), []);
 }
@@ -260,7 +260,7 @@ fn several_changed_identities_are_said_together(cx: &mut TestAppContext) {
         Some(notice(IdentityChange::Reset, &[1, 2, 3], false)),
     );
     assert_eq!(buttons(cx), ["accept"]);
-    cx.simulate_keystrokes("g v");
+    cx.simulate_keystrokes("g k");
     cx.run_until_parked();
     assert_eq!(log(&asked), []);
     cx.simulate_keystrokes("g y");

@@ -7044,5 +7044,6 @@ Backfilled on 2026-12-19 (issue 2).
   message that a reply answers. Two tests of the notice failed with it.
 - **Cause**: two features took the same free key on their own branches.
 - **Bug**: none on master; the check is there for this.
-- **Follow-up**: taking note is `g y` now.
+- **Follow-up**: taking note is `g y` now. Verifying became `g k` when
+  `g v` went the same way with who read a message.
 - **Model**: Claude Opus 5.6 in Claude Code.

@@ -718,7 +718,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("delete", edits::DeleteMessage, row),
             bare("g a", unsent::SendAgain, row),
             bare("g x", unsent::GiveUp, row),
-            bare("g v", identity::VerifyIdentity, row),
+            bare("g k", identity::VerifyIdentity, row),
             bare("g y", identity::AcceptIdentity, row),
         ]);
     }

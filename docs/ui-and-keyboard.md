@@ -3040,7 +3040,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `shift-d`, `delete`; `d d` with Vim keys | delete, after a confirmation dialog (`timeline::DeleteMessage`, D250) | yes |
 | `g a` | send again what failed and holds back the room's sends, whichever message it is of (`timeline::SendAgain`, D251) | yes |
 | `g x` | give that up: drop the edit, the deletion, the reaction or the vote, or take the message back after a question (`timeline::GiveUp`, D251) | yes |
-| `g v` | verify the person of whom the notice over the composer says that their identity changed (`timeline::VerifyIdentity`, D870) | yes |
+| `g k` | verify the person of whom the notice over the composer says that their identity changed (`timeline::VerifyIdentity`, D870) | yes |
 | `g y` | take note of the changed identities the notice tells of: dismiss a reset, or go on without verifying (`timeline::AcceptIdentity`, D870) | yes |
 | `g f` | forward the message: choose a room of any account, where it waits in the composer, or its file in the attachment review, to be sent (`timeline::Forward`, D252; [Forwarding a message](#forwarding-a-message)) | yes |
 | `+` | open the [emoji picker](#the-emoji-picker) for a reaction (`timeline::PickReaction`) | yes |
@@ -3115,7 +3115,7 @@ and of more two and how many others, by display name and user ID; its
 accessible label has the display names alone. It has the error colour
 where the user had verified the person and the warning colour otherwise.
 Its buttons are "Verify", or "Verify again", where it is about one
-person (`.identity.verify`, `g v`), and "OK" or "Go on without
+person (`.identity.verify`, `g k`), and "OK" or "Go on without
 verifying" (`.identity.accept`, `g y`). Both actions are in the palette.
 The bar goes away when the account says that it is settled, and an
 answer about an identity that changed once more meanwhile does nothing
@@ -3382,7 +3382,7 @@ hosted by `kyubi-ui`.
 | `shift-s` | toggle the thread subscription (MSC4306; gated per account) | yes |
 | `e`; `shift-d`, `delete` | edit, delete the selected message, as in a [timeline](#timelineevent) (D250) | yes |
 | `g a` / `g x` | send again / give up what was not sent, as in a [timeline](#timelineevent) (D251) | yes |
-| `g v` / `g y` | verify the person whose identity changed / take note of it, as in a [timeline](#timelineevent) (D870) | yes |
+| `g k` / `g y` | verify the person whose identity changed / take note of it, as in a [timeline](#timelineevent) (D870) | yes |
 | `g f` | forward the selected message, as in a [timeline](#timelineevent) (D252) | yes |
 | `g l` | load the message the selected reply answers, after that failed, as in a [timeline](#timelineevent) (D691) | yes |
 | `y` | copy the selected message's text (`timeline::CopyText`) | yes |
