@@ -62,10 +62,10 @@ found is answered under I or V, which would have come before it.
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
 | W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 175: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B541, B542, B544, B545, B560, B561, B563, B584, B587, B590, B591, B593, B594, B596, B598, B599, B610, B615, B650, B652, B654, B672, B780, B801, B820, B958, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1116, B1152 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 53: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430, B502, B512, B951, B1011, B1017 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 54: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430, B502, B512, B951, B1011, B1017, B1156 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 22: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B954, B1112, B1117, B1151 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 7: B1, B91, B251, B457, B1000, B1113, B1118 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 20: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B459, B490, B501, B510, B543, B595, B612, B952, B1023, B1153 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 21: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B459, B490, B501, B510, B543, B595, B612, B952, B1023, B1153, B1157 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 14: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B1012, B1080 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 5: B11, B781, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 5: B810, B811, B812, B813, B814 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
@@ -75,7 +75,7 @@ found is answered under I or V, which would have come before it.
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 8: B40, B41, B44, B45, B48, B142, B271, B326 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 31: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B571, B572, B583, B585, B586, B597, B673, B674, B730, B953, B959, B1081, B1111, B1114 | yes, with every change |
-| L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 9: B58, B81, B211, B407, B474, B475, B582, B1150, B1154 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
+| L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 11: B58, B81, B211, B407, B474, B475, B582, B955, B1150, B1154, B1155 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 2: B65, B800 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 8: B56, B71, B111, B116, B120, B216, B217, B671 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths; marks that hold one place in the rows of a list have their middles on one line | 9: B82, B83, B85, B86, B121, B390, B492, B588, B613 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
@@ -84,7 +84,7 @@ found is answered under I or V, which would have come before it.
 | V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 8: B89, B94, B165, B166, B168, B170, B357, B641 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 3: B95, B171, B172 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
-| Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 7: B178, B340, B341, B342, B343, B348, B955 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
+| Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 6: B178, B340, B341, B342, B343, B348 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
 | J. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 2: B98, B651 | no; `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
@@ -10354,6 +10354,32 @@ found is answered under I or V, which would have come before it.
   fetcher and by the store's one reader, which compares every encrypted
   file with its hash.
 
+### B1000. 2026-12-25, whoever reacts to a message vanishes from its readers
+
+- **Found by**: the owner using the app: read receipts disappeared after
+  a second message was sent.
+- **Where**: `kyubi-matrix`'s `account/filter.rs`, unverified shell,
+  with matrix-sdk-ui 0.20.1.
+- **What goes wrong**: the timeline's filter answered yes for reactions,
+  edits, deletions, poll votes, the ends of polls and shared locations,
+  and declined calls, through the fallback that admits any type nobody
+  claims. The SDK joins these onto another message and gives them no
+  row, but takes the yes to mean that they have one. A person whose
+  receipt stood on one, or who had sent one, was drawn at no message
+  until they read the next.
+- **Since**: the filter's third term (2026-12-03), with the readers'
+  avatars (D185).
+- **Would have caught it first**: randomised peers
+  ([P](#checks-the-entries-call-for)) that read, react, edit and vote,
+  with the rule that every peer stands at the last message they read.
+- **Regression test**: `kyubi-matrix`'s
+  `readers::who_has_read_everything_stands_at_the_last_message`, with 17
+  kinds of events, and
+  `a_second_message_leaves_the_readers_of_the_first`.
+- **Fixed by**: this entry's commit. Tried against tuwunel with two
+  people reading, reacting, editing, deleting and replying at random, 69
+  steps, a restart among them.
+
 ### B950. 2026-12-25, a bot's command can look like another
 
 - **Found by**: the shell-reviewer's review of the commands of bots
@@ -10456,10 +10482,11 @@ found is answered under I or V, which would have come before it.
   snapshots and the status line as the bot wrote them, so a choice among
   user IDs put them all there, against D92. The line had no limit.
 - **Since**: the first version of D920, before it landed.
-- **Would have caught it first**: the accessibility contract
-  ([Y](#checks-the-entries-call-for)), which judges that no label holds
-  an identifier, over a workspace whose bots plant some. It exists, and
-  its fixtures have no bot.
+- **Would have caught it first**: planted data
+  ([L](#checks-the-entries-call-for)): identifiers in every text a bot
+  or a person writes, judged by "no label holds one", as the
+  accessibility contract judges it. It exists, without the texts of
+  bots.
 - **Regression test**: `view_tests::bot_commands`'
   `what_a_bot_wrote_names_nobody_in_a_label`.
 - **Fixed by**: this entry's commit, before landing.
@@ -10534,32 +10561,6 @@ found is answered under I or V, which would have come before it.
   `bot_buttons::a_press_on_a_root_goes_where_it_was_made` and
   `view_tests::bot_buttons::a_reply_shown_in_the_room_is_answered_in_its_thread`.
 - **Fixed by**: this entry's commit, before landing.
-
-### B1000. 2026-12-25, whoever reacts to a message vanishes from its readers
-
-- **Found by**: the owner using the app: read receipts disappeared after
-  a second message was sent.
-- **Where**: `kyubi-matrix`'s `account/filter.rs`, unverified shell,
-  with matrix-sdk-ui 0.20.1.
-- **What goes wrong**: the timeline's filter answered yes for reactions,
-  edits, deletions, poll votes, the ends of polls and shared locations,
-  and declined calls, through the fallback that admits any type nobody
-  claims. The SDK joins these onto another message and gives them no
-  row, but takes the yes to mean that they have one. A person whose
-  receipt stood on one, or who had sent one, was drawn at no message
-  until they read the next.
-- **Since**: the filter's third term (2026-12-03), with the readers'
-  avatars (D185).
-- **Would have caught it first**: randomised peers
-  ([P](#checks-the-entries-call-for)) that read, react, edit and vote,
-  with the rule that every peer stands at the last message they read.
-- **Regression test**: `kyubi-matrix`'s
-  `readers::who_has_read_everything_stands_at_the_last_message`, with 17
-  kinds of events, and
-  `a_second_message_leaves_the_readers_of_the_first`.
-- **Fixed by**: this entry's commit. Tried against tuwunel with two
-  people reading, reacting, editing, deleting and replying at random, 69
-  steps, a restart among them.
 
 ### B1010. 2026-12-25, the profile switcher's question hears no key
 
