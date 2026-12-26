@@ -30,6 +30,9 @@ external crate versions, provider documentation and benchmarks checked
 on that date. So was the plan for playing videos, whose library the
 owner chose the same day (D851).
 
+The plan for SVG avatars is of **2026-12-25** too. Its question is
+Q1200.
+
 ## Index
 
 | Plan | Scope | Core / Verus impact | Touches existing decisions |
@@ -58,6 +61,7 @@ owner chose the same day (D851).
 | [AI agent](ai-agent.md) | Privacy-first in-app AI agent: local Qwen 4, attested TEE/Tinfoil, NanoGPT Private Mode and ZDR, ACP/CLI subscriptions, built-in Exa and stdio MCP, system prompt and skills, right-side dock/split/tab UI, `/ai`, data-minimised obfuscated tools, prompt-injection taint guards, inspectable sealed Monty scripts, fine-grained `Allow`/`Ask`/`Deny` and per-room controls | `kyubi-core::ai_policy`, `kyubi-core::ai_taint`, `kyubi-core::ai_handle`, `kyubi-core::ai_script` (`AI-1`..`AI-22`) | Separate `ai/` workspace (parallels D5); extends D16, D17, D20, D23, D25, D36, D46, D134, D146, D462 |
 | [Search over all past messages](message-search-index.md) | Fetching every room's history in the background, an encrypted full-text index per account, one search across the accounts of the profile, limits on age and disk space, and later finding by meaning on this computer; accepted in outline as D890 on 2026-12-25 | `kyubi-core::message_index` (component 157): index steps in any order, lookups that hide nothing, coverage, fetch order, deletion | Supersedes part of D360; keeps D361; uses D630, D680, D146; upholds D11, D134, D16 |
 | [Local machine translation](machine-translation.md) | Offline-first live language detection (pure-Rust `fasttext-pure-rs` + GlotLID v4-small, zero Java) and local translation (`fxtranslate` Bergamot CPU + optional `Hy-MT3-1.8B/7B`), auto timeline mode with `Show original`, outgoing composer auto-translate + back-check, manual action/menu/`/translate`, viewport-deferred encrypted caching, per-space/room overrides, and explicit opt-in AI Agent LLM backend | `kyubi-core::translate` (`TR-1`..`TR-16`): pre-clean, known-language skip, spoiler isolation, remote/auto opt-in gates, URL-injection guard | Shares `ai/` workspace (`kyubi-ai-host`); enforces D16 item 9 (no sender-triggered cloud egress), D23 clean wire, D146 `rooms.enc`, D462, D630 |
+| [SVG avatars](svg-avatars.md) | An optional second picture in `m.room.avatar`: an SVG that clients may fill with the theme's colours, for which a Matrix proposal is drafted; drawing the ones Sable's users have set; setting one with its PNG for all other clients | which picture is shown, and the limits of the SVG profile (component 159) | Uses the decoding process of D850, and a stricter profile than D930; step 4 touches D16 and D23; Q1200 |
 
 ## Reading order and connections
 
@@ -103,5 +107,7 @@ owner chose the same day (D851).
 - **Search over all past messages** runs its fetching in the
   **Background tasks view** and would run its language model in the
   helper process of the **AI agent** plan.
+- **SVG avatars** take their colours from the theme
+  (**Runtime theming**).
 - Every open tracking entry lives in
   [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).

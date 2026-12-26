@@ -272,11 +272,11 @@ Key query parameters on `mockups/workspace.html`:
 - `?scene=theming&tab=colours|shape|text|icons|window` opens the theme
   editor at a tab.
 - `?menu=create-join` opens the space-rail `+` Create / Join popover.
-- `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|i18n|plugins|ai|translate`
+- `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|avatars|i18n|plugins|ai|translate`
   selects a scene (`&layout=nested`, `&rail=wide&multi=1`, `&locale=pl`,
   `&ai=spam|script|injection|setup`, `&place=dock|split|tab`,
-  `&tr=timeline|setup`, `&slash=1`, `&display=below`, `&trpop=1` for
-  variants).
+  `&square=1`, `&unsaid=1`, `&tr=timeline|setup`, `&slash=1`,
+  `&display=below`, `&trpop=1` for variants).
 
 ### Rendered frameless PNGs (`1440 × 900`)
 
@@ -302,6 +302,8 @@ Key query parameters on `mockups/workspace.html`:
 | Theme editor — Aizome | [mockups/workspace-theme-editor-aizome.png](mockups/workspace-theme-editor-aizome.png) | Round corners, gaps, shadows and grain; the Shape tab |
 | Theme editor — Iron 98 | [mockups/workspace-theme-editor-iron98.png](mockups/workspace-theme-editor-iron98.png) | Raised edges and square corners; the lock keeps Kyubi's colour on its own ground |
 | Theme editor — System | [mockups/workspace-theme-editor-system.png](mockups/workspace-theme-editor-system.png) | A see-through window, the system's accent colour and font; the Window tab |
+| SVG avatars — Dark | [mockups/workspace-svg-avatars-dark.png](mockups/workspace-svg-avatars-dark.png) | Setting a room's SVG avatar, its look in the four themes and as a PNG elsewhere, the three settings, and avatars filled with the room's colour in the room list |
+| SVG avatars — Light, filled square | [mockups/workspace-svg-avatars-light.png](mockups/workspace-svg-avatars-light.png) | The warning for a picture with a filled background, and an avatar set for Sable filled by the third setting |
 | Localisation (Polski) | [mockups/workspace-i18n-pl.png](mockups/workspace-i18n-pl.png) | Fluent plural forms, bidi isolation, and wire barrier |
 | Plugins (exploratory) | [mockups/workspace-plugins-dark.png](mockups/workspace-plugins-dark.png) | Capability-scoped WASM plugin permissions |
 | AI Agent — Right dock | [mockups/workspace-ai-dock-dark.png](mockups/workspace-ai-dock-dark.png) | VS Code-style right dock, `/ai` composer bar, NanoGPT Private Mode (EHBP), wire inspector and de-obfuscated approval card |

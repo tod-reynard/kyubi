@@ -5822,6 +5822,19 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): neither, for now.
 
+- **Q1200. How should avatars that take the theme's colours work?**
+  (Raised 2026-12-25 with the [plan](plans/svg-avatars.md).) Four
+  choices shape both kyubi and the draft of the Matrix proposal. (a)
+  What may be recoloured: the whole shape in one colour, or parts of the
+  SVG that name theme colours. (b) Which colour fills it: the room's
+  identity colour, or one for all rooms, as in Sable. (c) Who can have
+  one: rooms and spaces, or people too. (d) Whether SVG is worth its
+  risk, or a PNG with a flag "fill my shape" is enough. **Recommended:**
+  the whole shape, since one colour always has contrast and needs no
+  names every client agrees on; the room's colour, which keeps rooms
+  apart; rooms and spaces only; and SVG, read in the confined process,
+  because it is sharp at every size and Sable's rooms have it already.
+
 - **Q1170. What is drawn when a security mark cannot be made readable?**
   (Raised 2026-12-25 with component 156,
   [D882, D883](architecture.md#decision-records).) Where no mix of the
