@@ -10,8 +10,9 @@ use kyubi_settings::read::Severity;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Context, Options, Settings};
 use kyubi_settings::theme::{
-    Colour, ColourError, Given, Part, ReadTheme, Scheme, SchemeKind, Token, own_themes, read_icon,
-    read_theme, theme_schema,
+    Change, Colour, ColourError, Given, NewTheme, Part, ReadTheme, SaveError, Scheme, SchemeKind,
+    Token, changed, free_theme_id, own_themes, read_icon, read_theme, save_theme, theme_schema,
+    valid_theme_id,
 };
 use serde_json::{Value, json};
 
@@ -536,4 +537,124 @@ fn a_theme_names_its_fonts() {
     let settings = read.theme.expect("a theme").settings;
     let interface = ("appearance.fonts.interface", json!("Atkinson Hyperlegible"));
     assert_eq!(settings, [interface].into_iter().collect());
+}
+
+/// An edit in the theme editor changes the lines of its values and nothing
+/// else, in each format: comments, order and names of the palette stay
+/// (D889).
+#[test]
+fn a_saved_change_keeps_the_rest_of_the_file() {
+    let toml = "# Mine\nname = \"Mine\"\n\n[palette]\nsea = \"#003366\"\n\n[light]\n# the sea\nlink = \"sea\"\naccent = \"#aa0000\" # red\n";
+    let changes = [
+        Change::Colour(SchemeKind::Light, Token::Accent, Some(Colour([0, 0xaa, 0]))),
+        Change::Colour(SchemeKind::Dark, Token::Text, Some(Colour([255; 3]))),
+        Change::Setting("appearance.shape.corners", Some(json!(9))),
+        Change::Setting("appearance.focus_border", Some(json!("dim"))),
+    ];
+    assert_eq!(
+        changed(toml, FileFormat::Toml, &changes).expect("changed"),
+        "# Mine\nname = \"Mine\"\n\n[palette]\nsea = \"#003366\"\n\n[light]\n# the sea\nlink = \"sea\"\naccent = \"#00aa00\" # red\n\n[dark]\ntext = \"#ffffff\"\n\n[shape]\ncorners = 9\nfocus_border = \"dim\"\n"
+    );
+    let jsonc = "{\n  // Mine\n  \"name\": \"Mine\",\n  \"light\": {\n    \"accent\": \"#aa0000\" // red\n  }\n}\n";
+    let new = changed(jsonc, FileFormat::Jsonc, &changes).expect("changed");
+    assert!(new.starts_with("{\n  // Mine\n  \"name\": \"Mine\",\n  \"light\": {\n    \"accent\": \"#00aa00\" // red\n  }"), "{new}");
+    let yaml = "# Mine\nname: Mine\nlight:\n  accent: '#aa0000' # red\n";
+    let new = changed(yaml, FileFormat::Yaml, &changes).expect("changed");
+    assert!(
+        new.contains("# Mine\nname: Mine\nlight:\n  accent: '#00aa00' # red\n"),
+        "{new}"
+    );
+
+    // Taking the values out again leaves no empty tables behind.
+    let without = [
+        Change::Colour(SchemeKind::Light, Token::Accent, None),
+        Change::Colour(SchemeKind::Dark, Token::Text, None),
+    ];
+    let new = changed(toml, FileFormat::Toml, &without).expect("changed");
+    assert!(!new.contains("accent") && new.contains("link") && !new.contains("dark"));
+}
+
+/// A change that no theme can hold, or one of a file that can't be read, is
+/// refused.
+#[test]
+fn a_change_that_cannot_be_kept_is_refused() {
+    let change = |key, value| [Change::Setting(key, Some(value))];
+    let text = "name = \"Mine\"\n";
+    let refused =
+        |text: &str, changes: &[Change]| changed(text, FileFormat::Toml, changes).is_err();
+    assert!(refused(text, &change("appearance.zoom", json!(200))));
+    assert!(refused(
+        text,
+        &change("appearance.shape.corners", json!(99))
+    ));
+    assert!(refused(
+        "name = \n",
+        &change("appearance.shape.corners", json!(1))
+    ));
+    assert!(refused(
+        "name = \"a\"\nshape = 3\n",
+        &change("appearance.shape.corners", json!(1))
+    ));
+    assert!(!refused(
+        text,
+        &change("appearance.shape.corners", json!(1))
+    ));
+}
+
+/// The first change of a bundled theme makes the user's own of the same id,
+/// which extends it; the next goes into that file (D880).
+#[test]
+fn a_theme_is_saved_in_its_directory() {
+    for format in [FileFormat::Toml, FileFormat::Jsonc, FileFormat::Yaml] {
+        let config = std::env::temp_dir().join(format!(
+            "kyubi-saved-{}-{}",
+            format.name(),
+            std::process::id()
+        ));
+        let _clean = std::fs::remove_dir_all(&config);
+        let new = NewTheme {
+            name: "Nord",
+            extends: Some("nord"),
+            format,
+        };
+        let corners = |n: u8| [Change::Setting("appearance.shape.corners", Some(json!(n)))];
+        save_theme(&config, "nord", new, &corners(3)).expect("saved");
+        let accent = Colour([1, 2, 3]);
+        let change = Change::Colour(SchemeKind::Dark, Token::Accent, Some(accent));
+        let read = save_theme(&config, "nord", new, &[change]).expect("saved");
+        let themes = own_themes(&config).expect("read");
+        std::fs::remove_dir_all(&config).expect("removed");
+        let theme = themes.first().and_then(|t| t.read.theme.clone());
+        assert_eq!(theme, read.theme);
+        let theme = theme.expect("a theme");
+        assert_eq!(mistakes(&read), [], "{format:?}");
+        assert_eq!(
+            (theme.name.as_str(), theme.extends.as_deref()),
+            ("Nord", Some("nord"))
+        );
+        assert_eq!(theme.settings["appearance.shape.corners"], json!(3));
+        assert_eq!(
+            theme.schemes[&SchemeKind::Dark].colours[&Token::Accent],
+            accent
+        );
+    }
+    let new = NewTheme {
+        name: "x",
+        extends: None,
+        format: FileFormat::Toml,
+    };
+    let nowhere = std::path::Path::new("/nowhere");
+    assert!(matches!(
+        save_theme(nowhere, "../x", new, &[]),
+        Err(SaveError::Id)
+    ));
+}
+
+#[test]
+fn a_new_theme_gets_an_id_of_its_own() {
+    assert_eq!(free_theme_id("My Theme!", &[]), "my-theme");
+    assert_eq!(free_theme_id("Nord", &["nord", "nord-2"]), "nord-3");
+    assert_eq!(free_theme_id("夜", &[]), "theme");
+    let long = free_theme_id(&"a b".repeat(40), &[]);
+    assert!(valid_theme_id(&long), "{long}");
 }

@@ -30,6 +30,9 @@ pub enum SchemaFile {
     Policy,
 }
 
+/// The directory of the schemas in the configuration directory.
+pub(crate) const SCHEMAS_DIR: &str = "schemas";
+
 /// The file name of a theme's schema under `<config>/schemas/` (D880).
 pub const THEME_SCHEMA: &str = "theme.schema.json";
 
@@ -656,7 +659,7 @@ pub fn write_schemas(
     registry: &Registry,
     config: &std::path::Path,
 ) -> Result<Vec<(&'static str, bool)>, WriteSchemasError> {
-    let dir = config.join("schemas");
+    let dir = config.join(SCHEMAS_DIR);
     std::fs::create_dir_all(&dir).map_err(|source| WriteSchemasError::Io {
         step: "directory creation",
         source,
@@ -684,7 +687,7 @@ pub fn write_schemas(
 ///
 /// As [`write_schemas`].
 pub fn write_theme_schema(config: &std::path::Path) -> Result<bool, WriteSchemasError> {
-    let dir = config.join("schemas");
+    let dir = config.join(SCHEMAS_DIR);
     std::fs::create_dir_all(&dir).map_err(|source| WriteSchemasError::Io {
         step: "directory creation",
         source,

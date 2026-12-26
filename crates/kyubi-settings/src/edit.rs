@@ -550,6 +550,65 @@ fn insert_plan(
     })
 }
 
+/// Plans an edit of the one entry at `path`, in a file whose keys are no
+/// settings: each table is written as its own, and a missing one is made.
+pub(crate) fn plan_at(
+    root: &Node,
+    text: &str,
+    path: &[&str],
+    op: &EditOp,
+    comment_markers: &[&str],
+) -> Result<Plan, EditError> {
+    let (last, tables) = path.split_last().ok_or(EditError::Ambiguous)?;
+    let mut container = Vec::new();
+    let mut at = root;
+    for (depth, table) in tables.iter().enumerate() {
+        if let Some((i, node)) = unique_child(at, table)? {
+            container.push(i);
+            at = node;
+            continue;
+        }
+        let missing = path.get(depth..).unwrap_or_default();
+        return Ok(match op {
+            EditOp::Remove => Plan::Unchanged,
+            EditOp::Set(value) => Plan::Insert {
+                container,
+                keys: missing.iter().map(|key| (*key).to_owned()).collect(),
+                section_keys: missing.len() - 1,
+                value: value.clone(),
+            },
+        });
+    }
+    let entries = at.entries().ok_or(EditError::Ambiguous)?;
+    let mut found = entries.iter().enumerate().filter(|(_, e)| e.key == *last);
+    match (found.next(), found.next(), op) {
+        (Some(_), Some(_), _) => Err(EditError::Duplicate),
+        (None, _, EditOp::Remove) => Ok(Plan::Unchanged),
+        (None, _, EditOp::Set(value)) => Ok(Plan::Insert {
+            container,
+            keys: vec![(*last).to_owned()],
+            section_keys: 0,
+            value: value.clone(),
+        }),
+        (Some((i, _)), None, op) => {
+            container.push(i);
+            Ok(match op {
+                EditOp::Set(value) => Plan::Replace {
+                    at: container,
+                    value: value.clone(),
+                },
+                EditOp::Remove => {
+                    let prune = prune_depth(root, text, &container, comment_markers);
+                    Plan::Remove {
+                        at: container,
+                        prune,
+                    }
+                }
+            })
+        }
+    }
+}
+
 /// Splits a leading UTF-8 byte-order mark off `text`.
 pub(crate) fn split_bom(text: &str) -> (&str, &str) {
     match text.strip_prefix('\u{feff}') {
