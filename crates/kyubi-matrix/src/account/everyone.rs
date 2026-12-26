@@ -24,7 +24,7 @@ use matrix_sdk::Room;
 use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::push::{
-    AnyPushRuleRef, PredefinedOverrideRuleId, PushConditionRoomCtx, Ruleset,
+    Action, AnyPushRuleRef, PredefinedOverrideRuleId, PushConditionRoomCtx, Ruleset,
 };
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId};
@@ -293,7 +293,7 @@ fn counted<'a>(events: &'a [TimelineEvent], last: Option<&OwnedEventId>) -> Vec<
         .iter()
         .filter(|event| {
             let actions = event.push_actions().unwrap_or_default();
-            actions.iter().any(|action| action.is_highlight())
+            actions.iter().any(Action::is_highlight)
         })
         .collect()
 }
@@ -390,7 +390,7 @@ mod tests {
         .expect("a raw event")
     }
 
-    fn state(kind: &str, key: &str, content: Value) -> Raw<AnySyncStateEvent> {
+    fn state(kind: &str, key: &str, content: &Value) -> Raw<AnySyncStateEvent> {
         Raw::from_json_string(
             json!({
                 "type": kind, "state_key": key, "event_id": format!("${kind}{key}"),
@@ -417,17 +417,21 @@ mod tests {
             .await;
         let own = user_id!("@example:localhost");
         let mut joined = JoinedRoomBuilder::new(room())
-            .add_state_event(state("m.room.member", OWN, json!({ "membership": "join" })))
+            .add_state_event(state(
+                "m.room.member",
+                OWN,
+                &json!({ "membership": "join" }),
+            ))
             // Without it the SDK takes nobody to have the power to do so.
             .add_state_event(state(
                 "m.room.create",
                 "",
-                json!({ "creator": CAROL, "room_version": "10" }),
+                &json!({ "creator": CAROL, "room_version": "10" }),
             ))
             .add_state_event(state(
                 "m.room.power_levels",
                 "",
-                json!({ "users": { CAROL: 100 } }),
+                &json!({ "users": { CAROL: 100 } }),
             ));
         for name in names {
             joined = joined.add_timeline_event(said(name));

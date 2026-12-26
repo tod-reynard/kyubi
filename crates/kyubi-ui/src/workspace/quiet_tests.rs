@@ -1291,7 +1291,7 @@ fn an_answer_says_that_a_message_was_to_everyone(cx: &mut TestAppContext) {
         ),
     ] {
         told.lock().expect("the lock").message = Some(MessageNotifies {
-            event: Some(named(1)).filter(|_| rule == PushRule::Notifies),
+            event: (rule == PushRule::Notifies).then(|| named(1)),
             own: false,
             rule,
             level: Some(MENTIONS),

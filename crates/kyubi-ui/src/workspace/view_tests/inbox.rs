@@ -1016,7 +1016,11 @@ fn a_message_to_everyone_is_told_apart(cx: &mut TestAppContext) {
         0,
         AccountEvent::RoomMentions(vec![RoomKey(1)]),
     );
-    assert_eq!(said(cx), [to_user.clone()], "no level lets it through");
+    assert_eq!(
+        said(cx),
+        std::slice::from_ref(&to_user),
+        "no level lets it through"
+    );
     level_is(cx, Level::All);
     assert_eq!(said(cx), [to_user.clone(), to_all(false)]);
     tell(&workspace, cx, 0, AccountEvent::RoomMentions(Vec::new()));

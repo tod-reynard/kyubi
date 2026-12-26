@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 76,
+  "protocol_version": 77,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -5574,6 +5574,11 @@ expression: schema
             "description": "Whether it mentions the account, or a room's unread messages do.",
             "type": "boolean"
           },
+          "everyone": {
+            "description": "Whether the message is to everyone in the room, and to the account\nonly so (protocol 77, D506).",
+            "type": "boolean",
+            "default": false
+          },
           "thread": {
             "description": "Whether the message is a reply in a thread.",
             "type": "boolean"
@@ -5912,6 +5917,13 @@ expression: schema
               "string",
               "null"
             ]
+          },
+          "ticked": {
+            "description": "Its checkboxes that are ticked, by ID (protocol 77, D506).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "selected": {
             "description": "Which button is selected, from 0.",
