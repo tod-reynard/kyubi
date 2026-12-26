@@ -30344,6 +30344,61 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Second check**: missing. An item of [TODO.md](../TODO.md), "The
   property test of emoji that are found", asks for it.
 
+### 2026-12-26, Emoji that are found, verified
+
+- **Component and properties**:
+  [183. Emoji that are found](verification.md#183-emoji-that-are-found),
+  ES-1 to ES-8, all proved, in `kyubi-core::emoji_search`, against the
+  specification of the entry "Emoji that are found, not verified" of the
+  same day. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
+  container), in the session that wrote the specification, with no human
+  help and no switch of model.
+
+- **Size**: `emoji_search.rs` 1,357 lines, 1,165 without blank and
+  comment lines: one public exec function and 10 private ones.
+
+- **Effort**: runs of `cargo verus focus` on the module until 45 were
+  verified and none failed. What failed on the way: facts lost inside
+  loops (`query.len() >= 3`, the length of the text), a trigger that the
+  switched letters did not give, `spec_separates` that cannot be
+  computed in the examples, and an `exists` over places that needed a
+  predicate of its own for its trigger. The rule changed after the audit
+  and again after the first look at the menu; the second change failed
+  once at the call of `lemma_the_answer`, though each clause held by
+  itself, until the clause on what was taken over so far became a
+  predicate (`spec_taken_over`).
+
+  The gate, in the container and not on CI:
+  `cargo verus verify -p kyubi-core` with
+  `--fwd-verus-args-to roots --check-toolchain -- --no-cheating`, 10,162
+  verified, 0 errors, in about 9 minutes. verusfmt 0.7.4 and clippy
+  passed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: 17, by the session that wrote the proof, so this is no
+  part of the independent pass (D84). Slips in the body alone: all
+  entries but the far ones listed beside a piece; near up to step 10;
+  two letters scattered; a slip in three letters; three others between
+  near ones; a spread kept for near ones; a wrong first letter; a wrong
+  letter for a space; any place taken for a word's start; the farthest
+  place instead of the nearest; steps 15 and 16 mixed up. Misreadings,
+  in the body and the specification together: near up to 10; slips from
+  three letters; letters left out of two; three others between; a wrong
+  letter for a space; steps 10 to 14 always listed. Verus rejected 16.
+  "Near up to 10" passed, because the bound stood as a number in two
+  places; it is now `spec_near`, which `lemma_es7_in_other_words` states
+  by places in the text, and the mutant is rejected.
+
+- **Second check**: missing, as the earlier entry says.
+
 ### 2026-12-15, Announcements (AN-10 on four more inputs), not verified
 
 - **Component and properties**:

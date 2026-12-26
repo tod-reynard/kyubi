@@ -7310,6 +7310,25 @@ Backfilled on 2026-12-19 (issue 2).
   *Reply*, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, a right short code lists emoji that have nothing to do with it, slip
+
+- **Check**: `kyubi-ui`'s view tests of the completion menu, in a cloud
+  container.
+- **Change under test**: emoji found with letters left out or a slip
+  (D517).
+- **What failed**: two tests that type a whole short code and expect one
+  entry. `:wave` had "wales", "watermelon" and five more behind the
+  waving hand.
+- **Cause**: the rule was tried on mistyped codes, where the first
+  entries were right, and its lists for right ones were not read to the
+  end. Neither the proof nor the audit could object: the specification
+  said the same.
+- **Bug**: none on master.
+- **Follow-up**: where something holds what is typed in one piece, only
+  that and near matches are listed (ES-5, D517), in the commit that uses
+  the rule.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, the quick reactions do not say whether they identify someone, slip
 
 - **Check**: `kyubi-settings`'

@@ -12,8 +12,9 @@
 //! CM-6) and whether a space follows an entry (`space_after`, CM-7). What
 //! `enter` and `escape` do while the menu is open is `enter_step`'s and
 //! `escape_step`'s. The entries for a query are in the order of the core's
-//! `keys::rank_named` (D551). This file gathers what there is to offer,
-//! shows it, and puts an entry in the draft.
+//! `keys::rank_named` (D551), and the emoji in that of its `emoji_search`
+//! (D517). This file gathers what there is to offer, shows it, and puts an
+//! entry in the draft.
 //!
 //! A person or a room goes in as one inline token (`draft_text.rs`). The
 //! people are the room's members as the panel's account has them: from its
@@ -46,8 +47,9 @@ use tokio::sync::oneshot;
 use super::Workspace;
 use super::command_line::{self, Offers};
 use super::command_table::{Does, IN};
-use super::custom_emoji::{self, pack_name, placed, written};
+use super::custom_emoji::{pack_name, placed, written};
 use super::draft_text;
+use super::emoji_search::{self, Found, Search};
 use super::identity::Element;
 use super::messages_at::MessagesAt;
 use super::navigator_view::id_text;
@@ -67,6 +69,16 @@ use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, scaled};
 /// How many entries the menu shows at once, and how many people, rooms or
 /// emoji it has. Commands and flags are few, and it has them all.
 const SHOWN: u8 = 8;
+
+/// The place of the selected entry while none is, since the best match is too
+/// far from what was typed for `enter` to take it (D517). No menu holds it, so
+/// `enter` sends (SL-12) and a step goes to the first or the last (CM-6).
+const UNSELECTED: usize = usize::MAX;
+
+/// The place `tab` takes: the selected one, or the first while none is.
+const fn or_first(selected: usize) -> usize {
+    if selected == UNSELECTED { 0 } else { selected }
+}
 
 /// The height of an entry, in pixels before scaling.
 const ENTRY_HEIGHT: f32 = 28.;
@@ -220,6 +232,7 @@ struct Menu {
     /// What was typed of the entry.
     query: String,
     entries: Vec<Choice>,
+    /// The selected entry's place, or [`UNSELECTED`].
     selected: usize,
 }
 
@@ -409,9 +422,22 @@ impl Workspace {
         // An answer that comes while the menu is open keeps the selection.
         let selected = open
             .filter(|menu| menu.panel == panel && menu.trigger == trigger && menu.query == query)
-            .map_or(0, |menu| menu.selected);
+            .map(|menu| menu.selected);
         self.completion.made_with = self.completion.answers;
-        let entries = self.choices(at, trigger.kind, query, caret, cx);
+        let (entries, near) = match trigger.kind {
+            Kind::Message(Completes::Emoji) => self.emoji_and_near(at, query),
+            kind => (self.choices(at, kind, query, caret, cx), true),
+        };
+        let selected = match selected {
+            Some(UNSELECTED) => UNSELECTED,
+            Some(entry) => entry.min(entries.len().saturating_sub(1)),
+            None if near => 0,
+            None => {
+                // No entry's place brings the list back to its top.
+                self.completion.scroll.set_offset(gpui::Point::default());
+                UNSELECTED
+            }
+        };
         self.completion.nothing = entries
             .is_empty()
             .then(|| (at, trigger, caret, query.to_owned()));
@@ -420,7 +446,7 @@ impl Workspace {
             trigger,
             caret,
             query: query.to_owned(),
-            selected: selected.min(entries.len() - 1),
+            selected,
             entries,
         });
         self.completion.scroll.scroll_to_item(selected);
@@ -744,28 +770,38 @@ impl Workspace {
         }
     }
 
-    /// The emoji whose code `query` stands in: Unicode's, and behind them the
-    /// packs', which have half of the menu where both would fill it. One of
-    /// theirs called exactly that comes first.
+    /// The emoji whose code `query` finds, Unicode's and the packs' in one
+    /// order (D517).
     fn emoji_for(&self, at: MessagesAt, query: &str) -> Vec<Choice> {
+        self.emoji_and_near(at, query).0
+    }
+
+    /// As [`Self::emoji_for`], and whether the first is near what was typed.
+    fn emoji_and_near(&self, at: MessagesAt, query: &str) -> (Vec<Choice>, bool) {
         let packs = self.image_packs(at.account, at.room);
-        let custom = custom_emoji::found(&packs, |image| image.emoji, query, false);
-        let named = custom_emoji::before_unicode(&packs, &custom, query);
-        let known = crate::emoji_table::by_code(query);
-        let shown = usize::from(SHOWN);
-        let known = known.into_iter().take(shown - custom.len().min(shown / 2));
-        let known = known.map(|emoji| crate::emoji_table::toned(emoji, self.emoji_tone));
-        let mut custom = custom.into_iter().filter_map(|(n, image)| {
-            let pack = packs.get(n)?;
-            Some(Choice::Picture {
-                image: pack.images.get(image)?.clone(),
-                pack: pack_name(pack),
-            })
-        });
-        let mut all: Vec<Choice> = custom.by_ref().take(named.min(shown)).collect();
-        all.extend(known.map(Choice::Emoji).chain(custom));
-        all.truncate(shown);
-        all
+        let search = Search {
+            unicode: true,
+            packs: &packs,
+            takes: |image| image.emoji,
+            words: false,
+            used: &self.used_emoji(at.account),
+        };
+        let found = emoji_search::shared(search.found(query), SHOWN.into());
+        let near = found.first().is_some_and(|(_, near)| *near);
+        let choice = |(one, _)| match one {
+            Found::Emoji(emoji) => {
+                let emoji = crate::emoji_table::toned(emoji, self.emoji_tone);
+                Some(Choice::Emoji(emoji))
+            }
+            Found::Picture(n, image) => {
+                let pack = packs.get(n)?;
+                Some(Choice::Picture {
+                    image: pack.images.get(image)?.clone(),
+                    pack: pack_name(pack),
+                })
+            }
+        };
+        (found.into_iter().filter_map(choice).collect(), near)
     }
 
     /// The people to mention for `query`, and `@room`, by how well it fits
@@ -960,7 +996,7 @@ impl Workspace {
         };
         let Some(put) = menu
             .entries
-            .get(entry.unwrap_or(menu.selected))
+            .get(entry.unwrap_or(or_first(menu.selected)))
             .map(Choice::put)
         else {
             self.completion.menu = Some(menu);
@@ -1474,7 +1510,7 @@ impl Workspace {
                 Kind::Command(Offers::Values(_)) => "values",
             },
             entries: menu.entries.iter().map(Choice::label).collect(),
-            selected: menu.selected + 1,
+            selected: menu.selected.checked_add(1).unwrap_or(0),
         })
     }
 }

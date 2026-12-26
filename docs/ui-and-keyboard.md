@@ -3580,7 +3580,7 @@ answered by a test on 2026-12-14;
 | `escape` | `Composer > Input` | in order: close the completion menu, cancel the edit, cancel the reply, leave the composer for the newest event on screen, scrolling nothing (D863) |
 | `up` | `(Composer && empty) > Input` | edit the last message this account sent that can be edited (`composer::EditLast`, D250) |
 | `up` / `down`, `ctrl-p` / `ctrl-n`, `shift-tab` | `(Composer && completing) > Input` | previous / next entry of the completion menu (`composer::PrevCompletion`, `NextCompletion`), wrapping |
-| `tab` | `(Composer && completing) > Input` | accept the selected completion (`composer::Accept`) |
+| `tab` | `(Composer && completing) > Input` | accept the selected completion, or the first while none is selected (`composer::Accept`) |
 | `tab` | `Composer > Input` | with no menu open, complete the word before the caret as a person's name, or what may stand at the caret of a slash command (`composer::Complete`) |
 | `secondary-e` | `Composer` | the emoji picker (`composer::PickEmoji`, [The emoji picker](#the-emoji-picker)); once more, its stickers |
 | `secondary-b` / `secondary-i` / `` secondary-` `` | `Composer > Input` | bold / italic / inline code (Markdown markers around the selection) |
@@ -6403,9 +6403,14 @@ handling, and stable accessibility IDs.
   fit equally well the one who wrote last in what the panel has loaded
   comes first. The keys above move in it, `enter`, `tab` or a click
   takes an entry, and a closing colon takes the emoji whose whole short
-  code was typed (`:tada:`). What the menu completes, which bytes an
-  entry replaces and whether a space follows it are the core's
-  `completion` module's.
+  code was typed (`:tada:`). An emoji is also found with letters left
+  out (`:thmbup`) or one slip of the finger (`:thumsbup`), and of those
+  that fit equally well the ones used most stand first
+  ([D517](architecture.md#decision-records)). When the best of them is
+  no near match, nothing is selected: `enter` sends the text as it
+  stands, `tab` takes the first entry, and the arrow keys select one.
+  What the menu completes, which bytes an entry replaces and whether a
+  space follows it are the core's `completion` module's.
 - **Mentions** ([D410](architecture.md#decision-records), built
   2026-12-22). A chosen person, room or `@room` is one inline token of
   the text field, drawn as a pill, deleted as a unit and kept in place
@@ -6519,7 +6524,7 @@ is open.
 
 | Keys | Action |
 |---|---|
-| typing | filter; a name or short code matches where it holds what was typed |
+| typing | filter; a name or short code matches where it holds what was typed, or nearly does (D517) |
 | the four arrows | move in the grid (`emoji_picker::SelectLeft`, `SelectRight`, `SelectUp`, `SelectDown`; the core's `grid_move`) |
 | `alt-t` | the next of the six skin tones (`emoji_picker::NextTone`) |
 | `secondary-e` | over a composer, turn from the emoji to the stickers and back (`emoji_picker::ToggleStickers`) |
@@ -6547,13 +6552,13 @@ one button among the categories leads to them. Over a composer, two tabs
 at the top, "Emoji" and "Stickers", turn the picker, as `secondary-e`
 does. A sticker is sent as soon as it is taken, by a click or `enter`,
 as an answer to the reply target if there is one, and the draft stays.
-The filter finds a picture by its short code and its description;
-Unicode's emoji come first, but a picture called exactly what was typed
-comes before them. The foot names the pack a picture is from, and in an
-encrypted room says that the picture is not encrypted.
-`composer::PickSticker` ("Send a sticker" in the palette and in the
-composer's menu) opens the picker at the stickers. Which pictures show
-at all follows the media settings, as
+The filter finds a picture by its short code and its description, in one
+order with Unicode's emoji, which come first where both fit equally well
+(D517). The foot names the pack a picture is from, and in an encrypted
+room says that the picture is not encrypted. `composer::PickSticker`
+("Send a sticker" in the palette and in the composer's menu) opens the
+picker at the stickers. Which pictures show at all follows the media
+settings, as
 [below](#custom-emoji-and-stickers).
 
 ### Long messages
