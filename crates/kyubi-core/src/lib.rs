@@ -288,6 +288,8 @@ pub mod inbox;
 
 pub mod invite;
 
+pub mod kept_read;
+
 pub mod key_pool;
 
 pub mod key_verification;
