@@ -28579,15 +28579,16 @@ those stopping.
   is `Failed` if any of them could not be changed. `DropOld` deletes the
   old folder, or the link, and the old layout entry, and is `Failed`
   with nothing deleted while the settings of another profile are still
-  built on the old name. `TakeCopyAway` deletes what `Copy` made under
-  the new name, and nothing where `Copy` made nothing: a copy left in
-  the middle has no name yet. `Reconnect` is `show`, for the new name if
-  `renamed` and for the old one otherwise; without `shown` it is
-  followed by `show` for the profile shown at that moment, before a
-  frame of the other is drawn, since the user may have switched
-  meanwhile. After `Renamed` the shell knows the profile by its new
-  name, whatever was left behind. Until the run has ended the profile
-  has the number it began with in the table.
+  built on the old name, or may be because they cannot be read.
+  `TakeCopyAway` deletes what `Copy` made under the new name, and
+  nothing where `Copy` made nothing: a copy left in the middle has no
+  name yet. `Reconnect` is `show`, for the new name if `renamed` and for
+  the old one otherwise; without `shown` it is followed by `show` for
+  the profile shown at that moment, before a frame of the other is
+  drawn, since the user may have switched meanwhile. After `Renamed` the
+  shell knows the profile by its new name, whatever was left behind.
+  Until the run has ended the profile has the number it began with in
+  the table.
 - **What a deletion is given.** `accounts` are all the accounts the
   registry names for the profile, paused and signed-out ones too, and
   the shell keeps the list: a step names an account by its place in it.
@@ -28602,12 +28603,14 @@ those stopping.
   the step's `loss_confirmed`; it is `Done` only when that run finished,
   and a removal that is refused, for keys that are at stake by now or
   for another removal that runs, is `Failed`. `Disconnect` is as for a
-  rename, and done at once for an inactive profile. `MoveAll` is one
-  write of the registry for every account of the list whose fate is a
-  move, made whole or not at all. `EraseLayout` deletes the saved
-  layout. `ClearStart` resets `application.start_profile` where it names
-  the profile, and is done at once where it does not. `EraseSettings`
-  deletes the settings folder, or the link that stands for it.
+  rename, and done at once for an inactive profile; it is `Failed` where
+  an account is by then being added, read or changed, as `accounts_busy`
+  would have refused. `MoveAll` is one write of the registry for every
+  account of the list whose fate is a move, made whole or not at all.
+  `EraseLayout` deletes the saved layout. `ClearStart` resets
+  `application.start_profile` where it names the profile, and is done at
+  once where it does not. `EraseSettings` deletes the settings folder,
+  or the link that stands for it.
 - **`left`** is counted in the registry as it is after the step, for
   every step of a deletion. A rename and a move do not read it.
 - **Moved accounts start** whenever the end of a deletion says `moved`,
