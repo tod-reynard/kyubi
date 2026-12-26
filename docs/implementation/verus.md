@@ -109,7 +109,8 @@ the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
 
 The decoding process (component 153) is `kyubi-core`'s `decoding`, and
-received drawings (component 161) are its `drawing` module.
+received drawings (component 161) are its `drawing` and `code_block`
+modules.
 
 Text files (component 124) are `text_file`'s.
 

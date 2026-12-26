@@ -67492,3 +67492,140 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Human help**: none. The owner has not read the clauses of DS-1 to
   DS-3, DS-6 and PI-10. The independent mutation pass has not run
   ([TODO.md](../TODO.md)).
+
+### 2026-12-26, Drawings in code blocks, not verified
+
+- **Component and properties**:
+  [161. Received drawings](verification.md#161-received-drawings), DS-8
+  to DS-12, in the new module `kyubi-core::decoding::code_block`, for
+  [D932 and D933](architecture.md#decision-records). Specified and
+  frozen in the commit "Freeze the spec of drawings in code blocks". Not
+  proved. The eight exec functions have stub bodies: they draw no block,
+  show code with nothing offered, ask for nothing, keep or turn round
+  what was asked for, take the ground the wrong way round and give an
+  empty text.
+
+  Outside the module: `PROTOCOL` of component 153 is 3, since the
+  question and the answer grow (D933). No statement names the number.
+  DS-1 to DS-7 are as they were.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: seven types of plain data, one constant, eight exec
+  functions, 28 specification functions and 42 lemmas, eight of them
+  public, in 1,979 lines. The lemmas and their proofs take 1,371.
+
+- **Effort**: one session. In the crate
+  (`cargo verus focus -p kyubi-core --check-toolchain -- --verify-module <module>`,
+  for `decoding`, `decoding::drawing` and `decoding::code_block`) the
+  spec is well formed: 122 verified and 8 errors in 2 minutes 23 s with
+  the build. The eight are the stubs. Every lemma verifies, with proofs
+  the specifier wrote, and with six seeds of the solver in a harness of
+  the one module, which took 4 to 10 s a run. Clippy with warnings
+  denied, rustdoc with warnings denied, `scripts/verus-api-check.py` and
+  verusfmt 0.7.4 pass. The whole crate's gate was not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: DS-8: the literal clause of `draws_block` and
+  `lemma_ds8_blocks_in_values`. DS-9: the clauses of `block_shown` and
+  `asks_by_itself` on the facts, and
+  `lemma_ds9_a_masked_block_says_nothing`. DS-10: the clauses of
+  `pressed`, `key_press` and `pressed_by_key` on the facts,
+  `lemma_ds10_a_press_and_what_follows`,
+  `lemma_ds10_the_key_moves_all_one_way` and
+  `lemma_ds10_the_key_in_values`. DS-11: the three clauses of `on_white`
+  and `lemma_ds11_the_ground_in_values`. DS-12: the clauses of
+  `without_drawings` on a body without a drawing's fence and on the
+  length, `lemma_ds12_a_fence_among_its_neighbours` and
+  `lemma_ds12_bodies_in_values`. DS-5, which holds for these functions
+  too, is the signatures, which have no `requires`.
+
+- **Mutants**: planned for the independent mutation pass (D84).
+  Misreadings, applied to the specification function and the body
+  together. DS-8: (1) the case of the language counts; (2) a language
+  that begins with `svg` is one; (3) the first byte does not count; (4)
+  nine blocks are drawn; (5) the text has to be under 1 MiB. DS-9: (6) a
+  masked block is shown like any other; (7) or asked for; (8) a block
+  whose code is wanted is not asked for; (9) one that failed offers
+  nothing; (10) one that is held is asked for by itself. DS-10: (11) to
+  draw keeps the code asked for; (12) "show drawing" asks the account;
+  (13) the key goes to the code first; (14) a failed block counts with
+  the drawings; (15) the key takes every offer, of whatever kind. DS-11:
+  (16) white in every dark theme; (17) white in a light one too. DS-12:
+  (18) a fence closes only with just as many backticks; (19) or with any
+  three; (20) a tag inside another fence counts; (21) a fence that
+  nothing closes stays; (22) the tag is all that stands behind the
+  backticks; (23) four spaces may stand before them; (24) two backticks
+  open a fence; (25) a backtick may stand behind them; (26) words may
+  stand behind the closing ones; (27) a carriage return is no blank;
+  (28) the case of the tag counts; (29) the word is another; (30) the
+  closing line stays. Slips, the body alone: (31) the spoiler is not
+  looked at; (32) a failed block is asked for by itself; (33) "show
+  code" does not ask for it; (34) the key passes over the first block;
+  (35) it takes each block's offer, whatever its answer was; (36) the
+  ground goes by the wrong answer; (37) the line break behind a closing
+  line is lost; (38) the last line is lost where no line break ends it;
+  (39) `before` is not looked at.
+
+  The specifier tried (1) to (36) on copies outside the tree, with
+  bodies for DS-9 to DS-11 thrown away since, and Verus rejected each.
+  For DS-8 and DS-12 there was no body: (1) to (5) fail at the literal
+  clause, stated of the specification function, and (1) to (4) in
+  `lemma_ds8_blocks_in_values` too; and (18) to (30) fail in a lemma,
+  most of them in one that ties the walk to the places
+  (`lemma_svg_line`, `lemma_closes`, `lemma_opens_at`,
+  `lemma_read_a_fence`), on which the public lemmas rest. That is the
+  specifier's own check and no independent one.
+
+- **Second check**: none yet: the row "Drawings in code blocks" of
+  *Property tests in the shell* and the `TODO.md` item "The tests of
+  drawings in code blocks", for somebody who has not read the
+  specification functions.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D930 to D933, and
+  against what the callers have today: the sanitizer's reading of a code
+  block's language (HS-2) and the composer's (`markdown.rs` of
+  `kyubi-matrix`), the masks of `workspace/rich_rows.rs`, and the
+  answers of `account/previews.rs`. The callers themselves are not
+  written yet. Two rules of the task were changed for D932's purpose: a
+  fence is tagged by its first word, since Markdown libraries name the
+  language so and the block is then drawn, and a tab or any carriage
+  return is a blank behind the backticks, since a fence that is not seen
+  to close would swallow the text after it. On a copy the contracts of
+  DS-9 to DS-11 verified with bodies, and the clauses of
+  `without_drawings` and `draws_block` were proved to follow from their
+  specification functions, so they contradict nothing. Each stub fails
+  its contract. Not audited yet (D89). The owner has not read it. None
+  of it is on the high-stakes list, on which DS-1 to DS-3 and DS-6 of
+  this component are.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the eight bodies, the verus-prover's; what
+  section 161 lists under *Not proved*.
+
+- **Notes**: `is_drawing` with `Fetch(Image)` has both forms of what
+  `draws_block` promises of the text, and `lemma_svg_letters` has those
+  of the language. For `without_drawings`, `lemma_without_a_drawing` and
+  `lemma_no_longer` give the second and third clause from the first.
+  Fuel, and `by (compute_only)`, over these walks did not end on a body
+  of 16 characters, so each body in values has a small lemma that goes
+  through the rule by parts. A lemma that put the walk, the places and
+  the grouping of five texts in one proof spent its budget with some
+  seeds, until each had a lemma of its own and the walk was hidden from
+  the last.

@@ -28,16 +28,17 @@
 //! asked for under the same rule as a picture.
 //!
 //! An SVG picture is asked for apart, once and with less time: [`drawing`],
-//! component 161.
+//! component 161. [`code_block`] has the rules for one in a message's code.
 use vstd::prelude::*;
 
+pub mod code_block;
 pub mod drawing;
 
 verus! {
 
 /// DC-1. The version of the messages between kyubi and the decoding process.
 /// Both programs read it here, and a change of the messages raises it.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 /// DC-3. The most bytes of a file that are handed over: 512 MiB.
 pub const MOST_FILE_BYTES: u64 = 512 * 1024 * 1024;

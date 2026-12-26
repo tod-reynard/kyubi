@@ -3341,6 +3341,17 @@ What M6 built is under Done. What is left of the rules in
       above `kyubi_decoder::MEMORY`. *Done when* a stand-in that takes
       more is ended on macOS in a test.
 
+- [ ] The tests of drawings in code blocks (DS-8 to DS-12, component
+      161;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read the
+      specification functions of `kyubi-core`'s `decoding::code_block`
+      (D77), written from
+      [D932 and D933](docs/architecture.md#decision-records) and the
+      prose of the properties. What they cover is in the row "Drawings
+      in code blocks". Done when they stand in `kyubi-ui`, fail on the
+      frozen spec's stubs and pass on the proved bodies.
+
 - [ ] The mutation pass of component 161 and of PI-10 (verification.md
       sections 161 and 82,
       [D84](docs/architecture.md#decision-records)), by neither Verus
