@@ -248,6 +248,7 @@ fn first_link(panel: PanelId, row: RowKey) -> OpenLink {
         panel: Some(panel.raw()),
         row: Some(row.0),
         link: 0,
+        ask: false,
     }
 }
 

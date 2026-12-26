@@ -31,12 +31,10 @@ use gpui::{
     list, px, uniform_list,
 };
 use gpui_base::TextSelection;
-use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::rich_text::Theme;
 use kyubi_core::text_file::{MarkdownView, text_rows};
 
-use super::Workspace;
-use super::link_opener::{LinkAsk, facts};
+use super::link_panel::Followed;
 use super::media_viewer::{MediaViewer, SIDE, actions};
 use super::rich_rows::document::{self, Document};
 use super::status::StatusLine;
@@ -567,8 +565,8 @@ impl MediaViewer {
         });
     }
 
-    /// `media_viewer::OpenLink`: opens a link of the document as the core
-    /// says for the account's network policy, as a message's link is opened.
+    /// `media_viewer::OpenLink`: opens a link of the document as a message's
+    /// link is opened.
     pub(super) fn open_link(
         &mut self,
         action: &actions::OpenLink,
@@ -578,14 +576,32 @@ impl MediaViewer {
         let found = self
             .page_mut()
             .and_then(|page| page.shown_document())
-            .and_then(|(document, _)| document.link(action.link))
-            .map(ToOwned::to_owned);
-        let Some(href) = found else {
+            .and_then(|(document, _)| {
+                let href = document.link(action.link)?.to_owned();
+                Some((href, document.link_text(action.link)))
+            });
+        let Some((href, text)) = found else {
             return;
         };
-        let (panel, account, row) = (self.panel, self.place.0, self.at.row);
+        let followed = Followed {
+            panel: self.panel.raw(),
+            account: self.place.0,
+            room: self.place.1,
+            thread: false,
+            row: self.at.row,
+            href,
+            text: Some(text),
+            drawn: format!("kyubi.media_viewer.link.{}", action.link),
+        };
+        let ask = action.ask;
         self.ask(
-            move |ws, window, cx| ws.open_file_link(panel, account, row, href, window, cx),
+            move |ws, window, cx| {
+                let thread = ws
+                    .panel_numbered(followed.panel)
+                    .and_then(|panel| ws.messages_at(panel))
+                    .is_some_and(|at| at.thread.is_some());
+                ws.open_followed(Followed { thread, ..followed }, ask, window, cx);
+            },
             window,
             cx,
         );
@@ -611,7 +627,7 @@ impl MediaViewer {
                     ix,
                     (panel, kyubi_matrix::account::rows::RowKey(row)),
                     &picked,
-                    Rc::new(|link| Box::new(actions::OpenLink { link })),
+                    Rc::new(|link, ask| Box::new(actions::OpenLink { link, ask })),
                 )
             });
             (
@@ -687,48 +703,6 @@ impl MediaViewer {
             .children(empty)
             .child(bar)
             .into_any_element()
-    }
-}
-
-impl Workspace {
-    /// Opens `href`, a link of a file of message `row` in `panel`, which the
-    /// viewer shows. One that opens in the app closes the viewer first; the
-    /// question about another is drawn over it.
-    fn open_file_link(
-        &mut self,
-        panel: kyubi_core::layout::PanelId,
-        account: usize,
-        row: Option<kyubi_matrix::account::rows::RowKey>,
-        href: String,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        // As for a link of the message itself (D46).
-        let pooled = self.message_rows(panel).is_some_and(|(_, _, rows)| {
-            let row = rows.iter().find(|r| Some(r.key) == row);
-            row.is_some_and(|row| row.pool.is_some())
-        });
-        if pooled {
-            self.say(super::rich_rows::POOLED_LINK, cx);
-            return;
-        }
-        let policy = self.panel_policy(account, cx);
-        let panel = panel.raw();
-        match link_action_for(&facts(&href), policy) {
-            LinkAction::OpenInApp => {
-                self.close_viewer(window, cx);
-                self.send_link(panel, account, href, false, window, cx);
-            }
-            LinkAction::Confirm { bypasses_proxy } => {
-                let ask = LinkAsk::Open {
-                    href,
-                    bypasses_proxy,
-                };
-                self.ask_link(panel, ask, cx);
-            }
-            LinkAction::CopyOnly => self.ask_link(panel, LinkAsk::Copy { href }, cx),
-            LinkAction::Refuse => self.say("Refused: this link is never opened", cx),
-        }
     }
 }
 

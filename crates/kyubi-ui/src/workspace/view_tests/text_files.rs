@@ -433,14 +433,13 @@ fn press_link(shown: &mut Shown<'_>, href: &str) {
 #[gpui::test]
 fn a_link_of_a_document_asks_first(cx: &mut TestAppContext) {
     let mut shown = shown(cx);
-    // Where the policy is not known the link is only copied (LA-11).
     press_link(&mut shown, "https://example.org/fox");
     let panel = shown.panel;
     let asking = |shown: &mut Shown<'_>| {
         let ws = shown.workspace.clone();
         shown.cx.update(|_, cx| ws.read(cx).link_snap(panel))
     };
-    assert_eq!(asking(&mut shown).map(|ask| ask.ask), Some("copy"));
+    assert_eq!(asking(&mut shown).map(|ask| ask.ask), Some("browser"));
     assert_eq!(shown.viewing(), Some((5, "shown", Some("document"))));
     // The viewer's own keys wait.
     shown.keys("m");
@@ -449,8 +448,13 @@ fn a_link_of_a_document_asks_first(cx: &mut TestAppContext) {
     assert!(asking(&mut shown).is_none());
     assert!(shown.viewer().is_some());
 
-    shown.run(viewer::OpenLink { link: 0 });
-    shown.run(link::Confirm);
+    let again = viewer::OpenLink {
+        link: 0,
+        ask: false,
+    };
+    shown.run(again);
+    assert!(asking(&mut shown).is_some());
+    shown.run(link::Copy);
     assert_eq!(shown.copied().as_deref(), Some("https://example.org/fox"));
     assert_eq!(shown.cx.opened_url(), None);
     assert!(shown.viewer().is_some());

@@ -12,10 +12,11 @@ use gpui::{
     TestAppContext, VisualTestContext, point, px, size,
 };
 use kyubi_core::layout::PanelId;
-use kyubi_settings::groups::{Keymap, KeymapPreset};
+use kyubi_settings::groups::{Keymap, KeymapPreset, LinkBrowser};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{Options, Settings};
 
+use super::link_panel::Browsers;
 use super::workspace_in;
 use crate::a11y::Pressables;
 use crate::actions;
@@ -657,4 +658,62 @@ fn do_not_disturb_is_switched_by_mouse(cx: &mut TestAppContext) {
         choose(cx, "quiet");
         assert_eq!(cx.update(|_, cx| do_not_disturb(cx)), on);
     }
+}
+
+/// The browsers that open links have a line each (D900): whether it is
+/// offered, its private window and its place are written by a press, and one
+/// that is not on this computer can be removed. `links.open_with` offers
+/// them by name.
+#[gpui::test]
+fn the_browsers_for_links_are_a_list(cx: &mut TestAppContext) {
+    let (workspace, _dir, cx) = editor(cx, KeymapPreset::Kyubi);
+    let _browsers = Browsers::found(cx, true);
+    select(cx, "links.browsers");
+    cx.update(|window, cx| {
+        window.refresh();
+        cx.refresh_windows();
+    });
+    cx.run_until_parked();
+    let has = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext| -> Vec<String> {
+        let value = shown(workspace, cx).row("links.browsers").value.clone();
+        let list: Vec<LinkBrowser> = serde_json::from_str(&value).expect("the list");
+        let line = |one: LinkBrowser| {
+            let private = if one.private { " private" } else { "" };
+            let show = if one.show { "" } else { " hidden" };
+            one.browser + show + private
+        };
+        list.into_iter().map(line).collect()
+    };
+    assert_eq!(has(&workspace, cx), <[String; 0]>::default());
+    click(cx, ".browser.1.show");
+    assert_eq!(has(&workspace, cx), ["fox", "wolf hidden"]);
+    click(cx, ".browser.0.private");
+    assert_eq!(has(&workspace, cx), ["fox private", "wolf hidden"]);
+    assert!(
+        drawn(cx, ".browser.2.private").is_none(),
+        "Tor Browser is always private"
+    );
+    click(cx, ".browser.2.up");
+    assert_eq!(has(&workspace, cx), ["fox private", "tor", "wolf hidden"]);
+    assert!(drawn(cx, ".browser.2.down").is_none(), "it is the last");
+    assert!(drawn(cx, ".browser.0.remove").is_none(), "it is installed");
+
+    let gone = r#"[{ "browser": "gone", "show": true, "private": false }, { "browser": "tor", "show": true, "private": false }]"#;
+    cx.dispatch_action(Set {
+        key: "links.browsers".to_owned(),
+        value: gone.to_owned(),
+    });
+    cx.run_until_parked();
+    click(cx, ".browser.0.remove");
+    assert_eq!(has(&workspace, cx), ["tor"]);
+
+    cx.dispatch_action(Set {
+        key: "links.open_with".to_owned(),
+        value: "wolf".to_owned(),
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        shown(&workspace, cx).row("links.open_with").value,
+        "\"wolf\""
+    );
 }

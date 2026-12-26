@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 71,
+  "protocol_version": 72,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -3813,22 +3813,81 @@ expression: schema
         "type": "object",
         "properties": {
           "ask": {
-            "description": "`open` (in the browser, after the confirmation), `copy` (the\naccount copies only), `join` (a room the account has not joined) or\n`chat` (a user it has no direct room with).",
+            "description": "`browser` (which one opens it), `program` (whether the system's\nprogram for mail or files does), `copy` (no program gets it), `join`\n(a room the account has not joined) or `chat` (a user it has no\ndirect room with).",
             "type": "string"
-          },
-          "bypasses_proxy": {
-            "description": "Whether the question warns that the browser misses the account's\nproxy.",
-            "type": "boolean"
           },
           "text": {
             "description": "The question's text, or a length marker.",
             "type": "string"
+          },
+          "browser": {
+            "description": "What the panel at a link shows, for `browser` and `program`\n(protocol 72, D900).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LinkBrowserSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
           "ask",
-          "bypasses_proxy",
           "text"
+        ]
+      },
+      "LinkBrowserSnapshot": {
+        "description": "The panel at a link (protocol 72, D900).",
+        "type": "object",
+        "properties": {
+          "leaves": {
+            "description": "What the link leaves behind: `nothing`, `proxy` or `tor`.",
+            "type": "string"
+          },
+          "doubtful": {
+            "description": "Whether the address passes for another site's.",
+            "type": "boolean"
+          },
+          "offers": {
+            "description": "The browsers it offers, by name and in order. `link::OpenWith`\ncounts them from 1.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "marked": {
+            "description": "The place of the marked one among them, from 1.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0
+          },
+          "remember": {
+            "description": "Whether \"Don't ask again\" is ticked; none where it is not offered.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "scope": {
+            "description": "Where that holds: `this room`, `this account` or `this profile`.",
+            "type": "string"
+          },
+          "copied": {
+            "description": "Whether it says that the link was copied, since Tor Browser runs and\nmay not take it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "leaves",
+          "doubtful",
+          "offers",
+          "scope",
+          "copied"
         ]
       },
       "PollDraftSnapshot": {

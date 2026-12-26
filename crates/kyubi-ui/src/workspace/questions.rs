@@ -148,7 +148,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
 
 /// A press on a button beside a field leaves the keys in the field, so the
 /// user goes on typing after it.
-fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
+pub(super) fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
     window.prevent_default();
 }
 

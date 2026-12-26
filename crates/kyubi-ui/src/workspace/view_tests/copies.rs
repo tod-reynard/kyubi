@@ -130,15 +130,15 @@ fn a_permalink_is_copied_only_when_the_clipboard_took_it(cx: &mut TestAppContext
 }
 
 /// A link's copy: `link::Copy` where the panel asked to open it, and
-/// `link::Confirm` where the account's policy offers the copy alone.
+/// `link::Confirm` where links of its kind are only copied.
 #[gpui::test]
 fn a_link_is_copied_only_when_the_clipboard_took_it(cx: &mut TestAppContext) {
-    let href = "https://example.org/copied";
-    for (name, policy, confirm) in [
-        ("copies-open", NetworkPolicy::Direct, false),
-        ("copies-only", NetworkPolicy::Tor, true),
+    for (name, href, confirm) in [
+        ("copies-open", "https://example.org/copied", false),
+        ("copies-only", "magnet:?xt=urn:btih:0002", true),
     ] {
-        let (workspace, cx, _) = links::shown(cx, name, Some((policy, false)), href);
+        let policy = Some((NetworkPolicy::Direct, false));
+        let (workspace, cx, _) = links::shown(cx, name, policy, href);
         each_answer(&workspace, cx, "Link", href, |cx| {
             cx.dispatch_action(OpenLink::default());
             cx.run_until_parked();

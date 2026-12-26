@@ -51,10 +51,11 @@ use kyubi_core::settings_search::{SettingEntry, nearest_scope, settings_listed};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::room_settings::RoomChange;
 use kyubi_settings::edit::EditOp;
+use kyubi_settings::groups::OpenLinksWith;
 use kyubi_settings::read::Section as FileSection;
 use kyubi_settings::rooms::{RoomReport, RoomSetting};
 use kyubi_settings::schema::{FileFormat, Slot, SlotPermit, plain_text};
-use kyubi_settings::shape::{Shape, one_line};
+use kyubi_settings::shape::{Choice, Shape, one_line};
 use kyubi_settings::store::{
     Context, ContextStack, FileId, Inspection, LayerReport, Origin, Place, Role as LayerRole,
     Settings, SettingsError,
@@ -69,8 +70,11 @@ use crate::accounts::{Reader, Text};
 use crate::features::ModulesGlobal;
 use crate::palette::fold;
 use crate::settings::SettingsGlobal;
+use crate::workspace::LinkBrowsers;
+use crate::workspace::link_settings::OPEN_WITH;
 use crate::workspace::move_in;
 
+mod browser_list;
 mod render;
 
 pub use render::{Asked, Drawing, TabView, render};
@@ -682,6 +686,9 @@ pub struct ModuleNotes {
     /// by its account-level resolution: their settings are "inactive
     /// here". Empty for a window's editor, which has no single context.
     pub inactive: Vec<&'static str>,
+    /// The browsers found on this computer, by their names in the settings
+    /// and for a reader: the values `links.open_with` offers.
+    pub browsers: Vec<(String, String)>,
 }
 
 impl ModuleNotes {
@@ -697,14 +704,22 @@ impl ModuleNotes {
                 .map(|m| m.id.as_str())
                 .filter(|id| inactive(id))
                 .collect(),
+            browsers: Vec::new(),
         }
     }
 
     /// The notes of the window's installed modules; none before they are
     /// installed.
     pub fn installed(cx: &App, inactive: &dyn Fn(&str) -> bool) -> Self {
-        cx.try_global::<ModulesGlobal>()
-            .map_or_default(|m| Self::of(&m.0, inactive))
+        let notes = cx
+            .try_global::<ModulesGlobal>()
+            .map_or_default(|m| Self::of(&m.0, inactive));
+        Self {
+            browsers: cx
+                .try_global::<LinkBrowsers>()
+                .map_or_default(LinkBrowsers::names),
+            ..notes
+        }
     }
 
     fn is_experimental(&self, group: &SettingGroup) -> bool {
@@ -1182,7 +1197,14 @@ fn row(
         title: meta.title,
         section,
         section_title,
-        facts: Facts::of(meta, group),
+        facts: if meta.key == OPEN_WITH {
+            Rc::new(Facts {
+                shape: open_with(&notes.browsers),
+                ..Facts::new(meta, group)
+            })
+        } else {
+            Facts::of(meta, group)
+        },
         value: shown(&inspection.value),
         default: shown(&inspection.default),
         managed_by: inspection
@@ -1208,6 +1230,34 @@ fn row(
         next_start: notes.next_start.contains(&meta.key),
         next_launch: AT_LAUNCH.contains(&meta.key),
     }
+}
+
+/// The values of `links.open_with`, the `browsers` found among them.
+fn open_with(browsers: &[(String, String)]) -> Shape {
+    let choice = |value: &str, label: &str, description: &str| Choice {
+        value: value.to_owned(),
+        label: label.to_owned(),
+        description: description.to_owned(),
+    };
+    let mut choices = vec![
+        choice(
+            OpenLinksWith::ASK,
+            "Ask for each link",
+            "A panel at the link offers the browsers.",
+        ),
+        choice(
+            OpenLinksWith::LAST,
+            "The browser used last",
+            "The one a link was opened in last.",
+        ),
+        choice(
+            OpenLinksWith::SYSTEM,
+            "The system\u{2019}s browser",
+            "The one other programs open links in.",
+        ),
+    ];
+    choices.extend(browsers.iter().map(|(id, name)| choice(id, name, "")));
+    Shape::Choice(choices)
 }
 
 /// What the editor last said: a write's outcome or why an action was
@@ -2307,6 +2357,7 @@ mod tests {
             experimental: vec!["kyubi_test"],
             next_start: vec![flag],
             inactive: vec!["kyubi_test"],
+            browsers: Vec::new(),
         };
         let noted = view(&settings, &subject, 2, "", &notes).expect("the view");
         let module = row(&noted, flag);

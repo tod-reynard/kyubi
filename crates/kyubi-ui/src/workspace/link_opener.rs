@@ -5,32 +5,26 @@
 //! ([privacy-and-security.md, Links and permalinks](../../../../docs/privacy-and-security.md#matrix-leak-controls);
 //! inventory row 9; D6, D16).
 //!
-//! A link in a message (`timeline::OpenLink`) gets the action the core's
-//! `link_action_for` gives for the panel's network policy (LA-1 to LA-11):
-//! the workspace keeps the policy each account was started under, and reads
-//! the resolved `network.require_tor` for it when a link is opened
-//! ([`Workspace::panel_policy`]). Where the setting cannot be read, the
-//! policy is not known, and the core answers as for the strictest one
-//! (LA-11). The answer is carried out as it stands:
+//! A link in a message (`timeline::OpenLink`) or in a text file of the
+//! media viewer gets what the core's `link_browser` decides (LB-1 to LB-14,
+//! D900): `link_panel.rs` asks it, and shows the panel that asks which
+//! browser. The workspace keeps the policy each account was started under,
+//! and reads the resolved `network.require_tor` for it when a link is opened
+//! ([`Workspace::panel_policy`]); where the setting cannot be read, the
+//! policy is not known, which counts as Tor (LB-2).
 //!
-//! - `OpenInApp`: the panel's account finds what the Matrix link names
-//!   (`rich_rows.rs`), and the core's `link_opens` says what opens: a
-//!   joined room, or a question before a join or a new chat, which the
-//!   panel asks here; `link::Confirm` sends the link again, confirmed;
-//! - `Confirm`: the panel asks first, showing the full link and, for a
-//!   `proxy` account, that the browser does not use the proxy;
-//!   `link::Confirm` (`enter`) opens it in the browser and `link::Copy`
-//!   (`c`, `ctrl-c`) copies it instead;
-//! - `CopyOnly`: the panel offers "Copy link" alone, and `link::Confirm`
-//!   copies;
-//! - `Refuse`: the status line says so, and nothing happens.
+//! The one call that hands such a link to another program is [`hand_over`],
+//! which asks the core again as things stand when the user presses. The page
+//! of a browser login or of an identity reset goes through
+//! [`open_in_browser`] instead, under the core's `link_action_for`: such an
+//! account's browser would show the homeserver its real address, so there
+//! the rule of D6 stays.
 //!
-//! The one call that hands a link to the operating system is
-//! [`open_in_browser`]. It asks the core again with the policy as it stands
-//! when the user confirms, and opens nothing unless the answer is still
-//! `Confirm`. The question keeps the link it showed; it is never read again
-//! from the message, which an edit could change. `link::Cancel` (`escape`)
-//! drops the question.
+//! The rest is asked in the panel of messages ([`LinkAsk`]): a link that no
+//! program gets is copied; before a join or a new chat that a Matrix link
+//! names, `link::Confirm` sends the link again, confirmed. The question
+//! keeps the link it showed; it is never read again from the message, which
+//! an edit could change. `link::Cancel` (`escape`) drops the question.
 //!
 //! One question waits a panel: while it, a pooled row's confirmation or a
 //! send's confirmation waits, another link is refused with a reason in the
@@ -52,14 +46,20 @@
 //! permalink is text that contacts nothing (inventory row 10); it goes to
 //! the clipboard alone, never to the status line, a snapshot or a log.
 
+use std::io;
+
 use gpui::{
-    AnyElement, App, Context, IntoElement as _, ParentElement as _, Role, Styled as _, Window, div,
+    AnyElement, App, Context, IntoElement as _, ParentElement as _, Role, Styled as _, Task,
+    Window, div,
 };
 use kyubi_core::egress::{LinkAction, LinkFacts, PanelPolicy, link_action_for};
 use kyubi_core::ids::MatrixUri;
+use kyubi_core::link_browser::{Leaves, Running, Start, Target, may_open, start};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::links::{LinkCommand, permalink_reply};
 
+use super::link_address::Address;
+use super::link_browsers::{LinkBrowsers, Listed, Program, for_core};
 use super::questions::Answer;
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
@@ -79,16 +79,57 @@ pub mod actions {
     gpui::actions!(
         link,
         [
-            /// Do what the link's question asks: open the link in the
-            /// browser, copy it where the account copies only, join the room
-            /// or start the chat it names.
+            /// Do what the link's question asks: open the link in the marked
+            /// browser, copy it where links of its kind are only copied,
+            /// join the room or start the chat it names.
             Confirm,
             /// Copy the link the question shows, and open nothing.
             Copy,
             /// Drop the question; nothing happens.
             Cancel,
+            /// Mark the next browser of the panel at a link.
+            NextBrowser,
+            /// Mark the browser before it.
+            PrevBrowser,
+            /// Tick "Don't ask again" in the panel at a link, or untick it:
+            /// links then open in the browser chosen now, without asking.
+            ToggleRemember,
+            /// Have "Don't ask again" hold for the next place: this room,
+            /// this account or this profile.
+            NextScope,
+            /// Go back to the browsers, after the link was copied because
+            /// Tor Browser is already open.
+            ChooseAnother,
+            /// Have links in the focused room ask again which browser opens
+            /// them.
+            AskAgain,
+            /// Look again for the browsers of this computer, which links are
+            /// offered to.
+            FindBrowsers,
         ]
     );
+
+    /// Add a program to the browsers that links are offered to: the one at
+    /// a path, or without one the one chosen in the system's file dialog.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, Default, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = link)]
+    pub struct AddBrowser {
+        /// The program's full path.
+        #[serde(default)]
+        pub path: Option<String>,
+    }
+
+    /// Open the link of the panel at a link in one of its browsers.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = link)]
+    pub struct OpenWith {
+        /// The browser's place in the panel, from 1.
+        pub nth: usize,
+    }
 
     gpui::actions!(
         timeline,
@@ -126,13 +167,6 @@ pub(super) const LINK_DONE: &str = "What the link asked for is done: it is in th
 /// it shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum LinkAsk {
-    /// The core's `Confirm`: open the link in the browser.
-    Open {
-        /// The link, as the dialog shows it.
-        href: String,
-        /// Whether the browser's traffic misses the account's proxy.
-        bypasses_proxy: bool,
-    },
     /// The core's `CopyOnly`: offer to copy the link.
     Copy {
         /// The link.
@@ -155,48 +189,24 @@ impl LinkAsk {
     /// The link the question shows.
     pub(super) fn href(&self) -> &str {
         match self {
-            Self::Open { href, .. }
-            | Self::Copy { href }
-            | Self::Join { href }
-            | Self::Chat { href } => href,
+            Self::Copy { href } | Self::Join { href } | Self::Chat { href } => href,
         }
     }
 
     /// What is asked, as snapshots name it.
     pub(super) fn name(&self) -> &'static str {
         match self {
-            Self::Open { .. } => "open",
             Self::Copy { .. } => "copy",
             Self::Join { .. } => "join",
             Self::Chat { .. } => "chat",
         }
     }
 
-    /// Whether the dialog warns that the browser misses the proxy.
-    pub(super) fn bypasses_proxy(&self) -> bool {
-        matches!(
-            self,
-            Self::Open {
-                bypasses_proxy: true,
-                ..
-            }
-        )
-    }
-
     /// The question, without the link, which the dialog draws below it.
     pub(super) fn text(&self) -> String {
         match self {
-            Self::Open {
-                bypasses_proxy: true,
-                ..
-            } => "Open this link in the browser? The browser does not use this account's proxy: \
-                  the site learns your real address, your browser and the time."
-                .to_owned(),
-            Self::Open { .. } => "Open this link in the browser? The site learns your address, \
-                                  your browser and the time."
-                .to_owned(),
             Self::Copy { .. } => {
-                "This account never opens links in the browser. Copy the link?".to_owned()
+                "Kyubi hands links of this kind to no other program. Copy the link?".to_owned()
             }
             Self::Join { .. } => "This account has not joined the room this link names. Join \
                                   it? The servers the link names may learn that it was followed."
@@ -210,7 +220,6 @@ impl LinkAsk {
     /// The answers the dialog has buttons for.
     fn answers(&self) -> Vec<Answer> {
         let (yes, copies) = match self {
-            Self::Open { .. } => ("Open in the browser", true),
             Self::Copy { .. } => ("Copy link", false),
             Self::Join { .. } => ("Join", true),
             Self::Chat { .. } => ("Start the chat", true),
@@ -265,6 +274,84 @@ pub(super) fn open_in_browser(
     }
 }
 
+/// What a link is handed to, and what the core reads to allow it.
+pub(super) struct Handing<'a> {
+    /// The browser, or the system's program.
+    pub(super) target: Target,
+    /// The browsers as the user saw them.
+    pub(super) listed: &'a [Listed],
+    /// What the user was told that the link leaves behind, or agreed to
+    /// before.
+    pub(super) warned: Leaves,
+    /// The connection of the panel's account, as it is now.
+    pub(super) policy: PanelPolicy,
+    /// Whether only another account could read the message.
+    pub(super) pooled: bool,
+}
+
+/// What came of handing a link over.
+pub(super) enum Handed {
+    /// The program was started with it.
+    Opened {
+        /// Whether that started a Tor Browser that did not run.
+        tor_started: bool,
+    },
+    /// A Tor Browser runs that takes no links (LB-13): nothing was started.
+    TakesNone,
+    /// The program did not start, with what the system says.
+    Failed(io::ErrorKind),
+}
+
+/// Hands `address` to a browser or to the system's program for it: the one
+/// call that does for the links of messages (rust.md, Sanctioned sites;
+/// privacy-and-security.md, inventory row 9). It asks the core's `may_open`
+/// with the account's connection as it stands now; `None` where that says
+/// no, and then nothing left (LB-8).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the link opener: a link of a message leaves only where the core's may_open allows it for what the user was told (D900, D902; inventory row 9)"
+)]
+pub(super) fn hand_over(address: &Address, to: &Handing<'_>, cx: &mut App) -> Option<Task<Handed>> {
+    let browsers = for_core(to.listed);
+    let link = address.facts();
+    if !may_open(&link, to.target, &browsers, to.warned, to.policy, to.pooled) {
+        return None;
+    }
+    let Target::Browser(key) = to.target else {
+        cx.open_url(address.as_str());
+        return Some(Task::ready(Handed::Opened { tor_started: false }));
+    };
+    let one = to.listed.iter().find(|one| one.key == key)?;
+    let (tor, private) = (one.known.tor, one.private);
+    let program = one.known.program.clone();
+    let started = cx.default_global::<LinkBrowsers>().tor_started();
+    let address = address.as_str().to_owned();
+    // It reads files and starts a program, which the interface does not wait
+    // for.
+    Some(cx.background_executor().spawn(async move {
+        let running = if tor {
+            program.running(started)
+        } else {
+            Running::Unknown
+        };
+        if start(tor, running) == Start::CopyInstead {
+            return Handed::TakesNone;
+        }
+        let went = match &program {
+            Program::Found(browser) => browser.open(&address, private),
+            #[cfg(test)]
+            Program::Fake(fake) => fake.open(&address, private),
+        };
+        match went {
+            Ok(()) => Handed::Opened {
+                tor_started: tor && running != Running::TakesLinks,
+            },
+            // The kind alone: the whole of it may name a file.
+            Err(why) => Handed::Failed(why.kind()),
+        }
+    }))
+}
+
 impl Workspace {
     /// What the workspace knows of account `account`'s network policy: the
     /// policy it was started under, and the resolved `network.require_tor`
@@ -312,22 +399,25 @@ impl Workspace {
     /// Puts `ask` before the user in panel `panel`, which shows the
     /// message the link is in, unless a question already waits there.
     pub(super) fn ask_link(&mut self, panel: u64, ask: LinkAsk, cx: &mut Context<'_, Self>) {
-        let deleting = self.edits.is_asking(panel);
-        let sends = self.thread_send_confirming(panel);
-        let ui = self.timeline_ui.entry(panel).or_default();
-        if deleting
-            || sends
-            || ui.link.is_some()
-            || ui.confirm.is_some()
-            || ui.send_confirm.is_some()
-        {
+        if self.link_waits(panel) {
             self.status = Some(LINK_WAITS.into());
         } else {
-            ui.link = Some(ask);
+            self.timeline_ui.entry(panel).or_default().link = Some(ask);
             self.status = None;
         }
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Whether a question waits in panel `panel`, so that a link asks none.
+    pub(super) fn link_waits(&self, panel: u64) -> bool {
+        self.link_asking(panel)
+            || self.edits.is_asking(panel)
+            || self.thread_send_confirming(panel)
+            || self
+                .timeline_ui
+                .get(&panel)
+                .is_some_and(|ui| ui.confirm.is_some() || ui.send_confirm.is_some())
     }
 
     /// The focused panel's question, taken from it, with the panel's
@@ -341,17 +431,13 @@ impl Workspace {
 
     /// `link::Confirm`: does what the focused panel's question asks.
     pub(super) fn link_confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.links.panel.is_some() {
+            return self.link_open_marked(window, cx);
+        }
         let Some((panel, account, ask)) = self.take_link() else {
             return;
         };
         match ask {
-            LinkAsk::Open { href, .. } => {
-                let policy = self.panel_policy(account, cx);
-                self.status = Some(match open_in_browser(&href, policy, cx) {
-                    Ok(()) => "Link opened in the browser".into(),
-                    Err(why) => why.into(),
-                });
-            }
             LinkAsk::Copy { href } => self.copy_link(&href, cx),
             LinkAsk::Join { href } | LinkAsk::Chat { href } => {
                 self.send_link(panel, account, href, true, window, cx);
@@ -363,6 +449,12 @@ impl Workspace {
 
     /// `link::Copy`: copies the link the focused panel's question shows.
     pub(super) fn link_copy(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(panel) = self.links.panel.take() {
+            self.copy_link(panel.address(), cx);
+            self.data_revision += 1;
+            cx.notify();
+            return;
+        }
         let Some((panel, _, ask)) = self.take_link() else {
             return;
         };
@@ -374,6 +466,12 @@ impl Workspace {
 
     /// `link::Cancel`: drops the focused panel's question.
     pub(super) fn link_cancel(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.links.panel.take().is_some() {
+            self.status = None;
+            self.data_revision += 1;
+            cx.notify();
+            return;
+        }
         if let Some((panel, ..)) = self.take_link() {
             self.chat_declined(panel, window, cx);
             self.status = None;
@@ -471,20 +569,42 @@ impl Workspace {
         self.status = Some(StatusLine::copied("Link", copied));
     }
 
-    /// Whether panel `panel` waits for an answer to a link's question.
+    /// Whether panel `panel` waits for an answer to a link's question, in it
+    /// or in the panel at a link.
     pub(super) fn link_asking(&self, panel: u64) -> bool {
-        self.timeline_ui
-            .get(&panel)
-            .is_some_and(|ui| ui.link.is_some())
+        self.links
+            .panel
+            .as_ref()
+            .is_some_and(|open| open.is_for(panel))
+            || self
+                .timeline_ui
+                .get(&panel)
+                .is_some_and(|ui| ui.link.is_some())
+    }
+
+    /// The one of `contexts` for the keys of panel `panel` while a link's
+    /// question waits: for a question in the panel, for the panel at a link
+    /// that shows browsers, and for the one that says the link was copied.
+    pub(super) fn link_context(&self, contexts: [&'static str; 3], panel: u64) -> &'static str {
+        let [asks, browsers, copied] = contexts;
+        let open = self.links.panel.as_ref();
+        match open.filter(|open| open.is_for(panel)) {
+            Some(open) if open.is_copied() => copied,
+            Some(_) => browsers,
+            None => asks,
+        }
     }
 
     /// Panel `panel`'s question, as snapshots show it.
     pub(super) fn link_snap(&self, panel: u64) -> Option<LinkAskSnap> {
+        if let Some(open) = self.link_panel_snap(panel) {
+            return Some(open);
+        }
         let ask = self.timeline_ui.get(&panel)?.link.as_ref()?;
         Some(LinkAskSnap {
             ask: ask.name(),
-            bypasses_proxy: ask.bypasses_proxy(),
             text: ask.text(),
+            browser: None,
         })
     }
 

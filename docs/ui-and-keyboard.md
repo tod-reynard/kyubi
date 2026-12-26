@@ -2966,6 +2966,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `1` … `9`, not with Vim keys, where digits are a count | toggle the nth existing reaction | yes |
 | `y` / `shift-y` | copy the plain text, or the part of it that is selected (`timeline::CopyText`, D207) / copy a permalink | yes |
 | `o`; `enter` in the vim-like and standard presets | open what the message holds (`media::Open`, D301): an image or a text file in the [media viewer](#media-viewer), another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
+| `shift-o`; `shift-enter` in the standard preset | open the message's first link and ask which browser does, whatever is set (`timeline::OpenLink` with `ask`, D900; [Links and mentions](#rich-text-formatted_body-to-kyubis-span-model)) | yes |
 | `s`, `secondary-s` | save the message's file, or give up fetching it (`media::Save`, D300; [Files in messages](#files-in-messages)); the `standard` preset has `secondary-s` alone. In a thread panel and an event panel too, as `o` is | yes |
 | `shift-v`; `v` too with Vim keys | open the event's text read-only, to select a part of it by key (`timeline::SelectText`, D207): there `y` or `enter` copies the part, or all of it, and closes it, and `escape` closes it. With Vim keys it opens in Normal mode, with every motion, object and yank (D563) | yes |
 | `ctrl-c` (`cmd-c`) | copy the text selected in the window, from anywhere, or the selected message where none is (`input::Copy`; in a field, the field's own selection first) | no |
@@ -4366,6 +4367,8 @@ mouse must reach by itself, is in
 | Hover an emoji in a message to see it large with its name and short codes | `g e` on the selected event, for all its emoji (D514) |
 | Hover a reaction to see it large and who sent it | `g +` on the selected event, for all its reactions (D267) |
 | Click a link or a mention | `o` on the event, or hint mode (`secondary-j`) |
+| Click a browser in the panel at a link, or *Ask again* in the status line | the browser's number, or an arrow key and `enter`; `link::AskAgain` in the palette |
+| `secondary` with a click on a link, or "Open link with…" in its menu, to be asked whatever is set | `shift-o` on the event (`shift-enter` in the standard preset) |
 | Click a sender's avatar, name or user ID, or a member's avatar, for their [profile](#profile) | `u` on the message or the member; `shift-u` for a split |
 | In a profile: click the picture, a room, or a button | `v`; `shift-j` and `shift-k`, then `enter`; the button's key, which its tooltip names |
 | Click an image, or *Save* on a file (built 2026-12-22, D300, D301) | `o` (or `enter`, by preset); `s` |
@@ -5330,9 +5333,9 @@ The other keys are the viewer's, but those of the zoom.
   the text and one without a width. A copy of the file or its source
   holds the character. A document names them too, in the colour of its
   text.
-- **Links** of a document do what a message's do, with the same question
-  before a browser opens, drawn over the viewer. A link to a room closes
-  the viewer first. A relative link is text. Nothing is fetched for a
+- **Links** of a document do what a message's do, with the same panel
+  that asks for a browser, over the viewer. A link to a room closes the
+  viewer first. A relative link is text. Nothing is fetched for a
   document: an image is its description.
 - **What it says instead of a file:** that it is loading, that it is not
   text, that it is over 4 MiB, or that fetching it failed, with *Save*
@@ -5565,16 +5568,15 @@ handling, and stable accessibility IDs.
   links are parsed with `kyubi-core`'s verified Matrix URI parser and
   become in-app navigation through the panel's account. Other links show
   their real target when the selection reaches them. What opening one
-  does (open in the app, open in the browser after a confirmation that
-  shows the full URL, copy only, or refuse) follows the links and
-  permalinks policy in
-  [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls):
-  a `tor` or `tor-external` account never opens the browser and gets
-  "Copy link" only, `magnet:` links are copied, and `file:` URLs and UNC
-  paths are never linkified. The choice is a `kyubi-core` function of
-  the parsed scheme and host and the account's network policy (D15). The
-  same policy covers the permalinks `shift-y` copies: they are text and
-  contact nothing.
+  does follows the links and permalinks policy in
+  [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
+  and [D900](architecture.md#decision-records): a web link asks which
+  browser opens it, in the panel described below, under every
+  connection; `magnet:` links are copied; and `file:` URLs and UNC paths
+  are never linkified. The choice is a `kyubi-core` function of the
+  parsed link, the browsers, the settings and the account's network
+  policy (D15). The permalinks `shift-y` copies are text and contact
+  nothing.
 
   *Built (2026-12-23):* a `matrix:` URI, a user ID and a room alias
   typed as text are links in a message as well
@@ -5583,44 +5585,87 @@ handling, and stable accessibility IDs.
   `kyubi_matrix::typed_links`. The composer does not colour links while
   they are written yet ([TODO.md](../TODO.md)).
 
-  *Built (2026-12-07, M6 R11-B):* every link the sanitizer keeps is
-  drawn clickable, and a click on it, or `o` on the selected message
-  where it holds no file (its first link; `media::Open` since
-  2026-12-22), runs `timeline::OpenLink`, which asks the core's
-  `link_action_for` with the panel's policy as `PanelPolicy::Known`: the
-  workspace keeps the policy each account was started under and reads
-  the resolved `network.require_tor` for it, and where that cannot be
-  read the policy is not known (LA-11). A Matrix link opens in the app.
-  A link the core confirms waits in the panel as a question, which adds
-  `link_asking` to the panel's context: the `AlertDialog`
-  (`kyubi.panel.timeline.<p>.link`, and since 2026-12-22
-  `kyubi.panel.thread.<p>.link` and `kyubi.panel.event.<p>.link`, D382)
-  says what the site learns, and for a `proxy` account that the browser
-  does not use the proxy, then shows the full link as text with no role
-  or label. `enter` (`link::Confirm`) opens it in the browser, `ctrl-c`
-  or `c` (`link::Copy`) copies it instead, and `escape` (`link::Cancel`)
-  drops the question, in
-  `(Timeline || ThreadPanel || EventPanel) && link_asking && !Input`.
-  Where the core answers "copy only" (a `tor` or `tor-external` account,
-  `network.require_tor`, a `magnet` link, or a policy not known), the
-  dialog offers "Copy link" alone and `enter` copies; a refused link
-  opens nothing and the status line says so. The browser is reached only
-  through `kyubi_ui::workspace::link_opener::open_in_browser`, which
-  asks the core again with the policy as it stands when the user
-  confirms. One question waits a panel: while it, a pooled row's
-  confirmation or a send's confirmation waits, another link is refused
-  with "Refused: a question waits for an answer in this panel".
-  Snapshots show the question as the timeline's `link` (`open` or
-  `copy`, whether it warns of the proxy, and its text), never the link
-  itself (automation protocol 18; on thread and event models since
-  protocol 41). A Matrix link to a room the account has not joined, or
-  to a user it has no direct room with, asks the same way (`join` or
-  `chat` in the snapshot, the core's `AskJoin` and `AskChat`):
-  `link::Confirm` joins over the link's routing servers or starts the
-  direct chat, and the room opens. A link to an event selects it where
-  the room's timeline has loaded it, and opens it in an event panel
-  beside the timeline where it has not (D68; the event panel's snapshot
-  says `opened_from: link`).
+  *Built (2026-12-07, M6 R11-B; the panel 2026-12-26, D900 to D902):*
+  every link the sanitizer keeps is drawn clickable, and a click on it,
+  or `o` on the selected message where it holds no file (its first link;
+  `media::Open` since 2026-12-22), runs `timeline::OpenLink`, which asks
+  the core's `decide`
+  ([verification.md §158](verification.md#158-which-browser-a-link-opens-in))
+  with the panel's policy: the workspace keeps the policy each account
+  was started under and reads the resolved `network.require_tor` for it,
+  and where that cannot be read the policy is not known. A Matrix link
+  opens in the app. A web link opens at once where `links.open_with`
+  names a browser and `links.leave_unasked` covers what that leaves
+  behind, and the status line then says "Opened in Firefox without
+  asking" with *Ask again* beside it. Otherwise the panel at the link
+  asks. A refused link opens nothing and the status line says so.
+
+  *The panel at a link* (`workspace/link_panel.rs`, an `AlertDialog`
+  named `kyubi.link`) stands at the pointer, or at the link where a key
+  followed it. It shows the whole address with its host marked, as text
+  with no role or label; a warning where the message names another site
+  than the link goes to, or the address has a user name in it; a warning
+  where the account uses Tor or a proxy; and the browsers of this
+  computer with their icons, of which one press opens the link. The
+  browser used last is marked, else the system's; in an account over Tor
+  only Tor Browser is ever marked, and in doubt none is. The keys stay
+  with the messages, whose key context gets `link_asking` and
+  `link_browsers`. A press elsewhere closes the panel, as does whatever
+  takes the focus from its messages.
+
+  | Key | Does |
+  |---|---|
+  | `1` … `9`; `alt-1` … `alt-9` in the standard preset | open the link in that browser (`link::OpenWith`) |
+  | `right`, `tab`, `l` / `left`, `shift-tab`, `h` | mark the next browser, or the one before (`link::NextBrowser`, `link::PrevBrowser`) |
+  | `enter` | open the link in the marked browser (`link::Confirm`) |
+  | `a`, `alt-a` | tick "Don't ask again", or untick it (`link::ToggleRemember`) |
+  | `w`, `alt-w` | where that holds: this room, this account, or this profile where the panel does not warn (`link::NextScope`) |
+  | `c`, `ctrl-c` | copy the link instead (`link::Copy`) |
+  | `escape` | open nothing (`link::Cancel`) |
+
+  The letters are not in the standard preset. "Don't ask again" writes
+  `links.open_with`, and where the panel warned `links.leave_unasked`
+  too, for the place that is chosen; what a narrower place had of its
+  own changes with it, so that the room it was said in does not go on
+  asking. *Ask again* in the status line, or `link::AskAgain` from the
+  palette, takes both back. `shift-o` on a message (`shift-enter` in the
+  standard preset), `secondary` with a click on the link, and "Open link
+  with…" in its context menu bring the panel whatever is set.
+
+  A Tor Browser that already runs and was not started to take links gets
+  none: the link is copied, the panel says so, and `backspace`
+  (`link::ChooseAnother`) goes back to the browsers. A `mailto:` or
+  `ftp:` link has the same panel with the system's program alone, and
+  asks every time. Every address is handed over by
+  `kyubi_ui::workspace::link_opener::hand_over` alone, which asks the
+  core's `may_open` with the policy as it stands then: where the
+  connection changed so that more would be left behind than the panel
+  said, nothing opens and the panel asks anew.
+
+  The browsers are looked for when the first link or the settings need
+  them, and again after ten minutes or on request
+  (`link::FindBrowsers`). `links.browsers` has their order, which are
+  offered and which open a private window; its row in the settings
+  editor is a list with a line for each browser, and "Add a browser…"
+  (`link::AddBrowser`) adds a program by its path.
+
+  A `magnet:` link waits in the panel of messages as a question that
+  offers "Copy link" alone, and `enter` copies. A Matrix link to a room
+  the account has not joined, or to a user it has no direct room with,
+  asks there too (the core's `AskJoin` and `AskChat`): `link::Confirm`
+  joins over the link's routing servers or starts the direct chat, and
+  the room opens. One question waits at a time: while it does, or a
+  pooled row's or a send's confirmation waits, another link is refused
+  with "Refused: a question waits for an answer in this panel". A link
+  to an event selects it where the room's timeline has loaded it, and
+  opens it in an event panel beside the timeline where it has not (D68;
+  the event panel's snapshot says `opened_from: link`).
+
+  Snapshots show the question as the panel's `link`: `browser`,
+  `program`, `copy`, `join` or `chat`, its text, and for the first two
+  what is left behind, whether the address is in doubt, the browsers by
+  name with the marked one, and "Don't ask again" (automation protocol
+  72). They never hold the link.
 
 - **Inline images** render only if the setting allows; otherwise their
   `alt` text shows. Any image fetch goes through the account actor.

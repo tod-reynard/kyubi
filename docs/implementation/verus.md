@@ -75,16 +75,16 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `switch`, `levels`, `database`,
 `room_sidebar`, `image_packs`, `command_search`, `account_edit`,
-`reactions`, plus `trusted`. The names for components 8 to 18 are
-**proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
-crate that needed it. Kept sends (component 99) are `send_queue`'s.
-Message edits and forwarding (component 93) are `message_edit`'s,
-completion (component 108) is `completion`'s, and a broadcast's message
-in its room's send queue (component 91) is `broadcast_queue`'s. What a
-file gives away (component 125) is `exposure`'s. Sealed settings
-(component 129) are `sealed_settings`'s. Key badges (component 154) are
-in `keys`, in its `badges` module.
+`reactions`, `link_browser`, plus `trusted`. The names for components 8
+to 18 are **proposed**. A new decision gets its own module, or a fold
+into an existing one as verification.md proposes, never a helper in the
+shell crate that needed it. Kept sends (component 99) are
+`send_queue`'s. Message edits and forwarding (component 93) are
+`message_edit`'s, completion (component 108) is `completion`'s, and a
+broadcast's message in its room's send queue (component 91) is
+`broadcast_queue`'s. What a file gives away (component 125) is
+`exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
+Key badges (component 154) are in `keys`, in its `badges` module.
 
 The message a reply answers (component 139) is `replied`'s. Vim keys
 (component 123) are `vim`'s. Beyond the two crates,

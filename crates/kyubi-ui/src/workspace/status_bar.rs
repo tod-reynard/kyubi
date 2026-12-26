@@ -687,6 +687,36 @@ impl Workspace {
     /// the bar is whole in its tooltip.
     fn status_message(&self, message: &StatusLine) -> AnyElement {
         let t = &self.tokens;
+        let again = self.offers_ask_again(message).then(|| {
+            let action = Box::new(super::link_opener::actions::AskAgain);
+            self.status_button(
+                "ask_again",
+                "Ask again which browser opens links here",
+                a11y::click_handler(None, action),
+            )
+            .border_1()
+            .border_color(t.border)
+            .text_color(t.text)
+            .child("Ask again")
+        });
+        let said = self.status_said(message);
+        if again.is_none() {
+            return said;
+        }
+        div()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(6.))
+            .child(said)
+            .children(again)
+            .into_any_element()
+    }
+
+    /// [`Self::status_message`] without what it offers.
+    fn status_said(&self, message: &StatusLine) -> AnyElement {
+        let t = &self.tokens;
         let (mark, colour) = match message.kind() {
             TextKind::Said => (None, t.text),
             TextKind::Refused => (Some(Icon::Warning), t.warning),

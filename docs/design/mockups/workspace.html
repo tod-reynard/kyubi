@@ -3782,7 +3782,7 @@ input[type="range"] {
 .lk-set { max-width: 720px; }
 .lk-set-row {
   display: grid;
-  grid-template-columns: 16px 18px 26px minmax(0, 1fr) 150px;
+  grid-template-columns: 18px 26px minmax(0, 1fr) 130px 22px 22px;
   gap: 10px;
   align-items: center;
   padding: 7px 10px;
@@ -8634,17 +8634,18 @@ function renderLinkSettings() {
           </div>
           <div class="sec-block">
             <div class="sec-head"><h3>Browsers to offer</h3><span class="lk-key">links.browsers</span></div>
-            <p class="lk-help">The browsers found on this computer, in the order the panel shows them. Drag to reorder, or press Alt with an arrow key.</p>
+            <p class="lk-help">The browsers found on this computer, in the order the panel shows them.</p>
             <div class="lk-set-list">
-              ${LK_BROWSERS.map(b => `
+              ${LK_BROWSERS.map((b, i, all) => `
                 <div class="lk-set-row">
-                  <span style="color:var(--text-muted);" aria-hidden="true">⠿</span>
                   ${box(state.lkShown[b.id], b.id, 'show', `Offer ${b.name}`)}
                   ${lkDisc(b, 24)}
                   <span style="min-width:0;"><span style="display:block;font-weight:550;">${esc(b.name)}</span><span style="color:var(--text-muted);font-size:11.2px;">${esc(b.where)}</span></span>
                   ${b.id === 'tor' || b.id === 'mullvad'
                     ? '<span style="color:var(--text-muted);">Always private</span>'
                     : `<label style="display:inline-flex;align-items:center;gap:6px;">${box(state.lkPrivate[b.id], b.id, 'private', `Open ${b.name} in a private window`)}<span>Private window</span></label>`}
+                  <button class="mini-act" style="border:0;background:transparent;${i ? '' : 'visibility:hidden;'}" aria-label="Move ${esc(b.name)} up"><span style="display:inline-flex;transform:rotate(180deg);">${IC.chevD}</span></button>
+                  <button class="mini-act" style="border:0;background:transparent;${i < all.length - 1 ? '' : 'visibility:hidden;'}" aria-label="Move ${esc(b.name)} down">${IC.chevD}</button>
                 </div>
               `).join('')}
             </div>

@@ -920,11 +920,44 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::link_actions as link;
         const LINK: &str = "(Timeline || ThreadPanel || EventPanel || MediaViewer) \
                             && link_asking && !Input";
+        const BROWSERS: &str = "(Timeline || ThreadPanel || EventPanel || MediaViewer) \
+                                && link_browsers && !Input";
         rows.extend([
             all("enter", link::Confirm, LINK),
             all("ctrl-c", link::Copy, LINK),
             bare("c", link::Copy, LINK),
             all("escape", link::Cancel, LINK),
+        ]);
+        // The panel at a link (D900), which has browsers to choose among.
+        rows.extend(
+            DIGITS
+                .into_iter()
+                .zip(1..)
+                .map(|(digit, nth)| bare(digit, link::OpenWith { nth }, BROWSERS)),
+        );
+        rows.extend(
+            ALT_DIGITS
+                .into_iter()
+                .zip(1..)
+                .map(|(digit, nth)| standard(digit, link::OpenWith { nth }, BROWSERS)),
+        );
+        rows.extend([
+            all("right", link::NextBrowser, BROWSERS),
+            all("left", link::PrevBrowser, BROWSERS),
+            all("tab", link::NextBrowser, BROWSERS),
+            all("shift-tab", link::PrevBrowser, BROWSERS),
+            bare("l", link::NextBrowser, BROWSERS),
+            bare("h", link::PrevBrowser, BROWSERS),
+            bare("a", link::ToggleRemember, BROWSERS),
+            all("alt-a", link::ToggleRemember, BROWSERS),
+            bare("w", link::NextScope, BROWSERS),
+            all("alt-w", link::NextScope, BROWSERS),
+            all(
+                "backspace",
+                link::ChooseAnother,
+                "(Timeline || ThreadPanel || EventPanel || MediaViewer) \
+                 && link_copied && !Input",
+            ),
         ]);
     }
     // The pinned-events list of a timeline panel, offered where the pins
@@ -1879,9 +1912,16 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         rows.push(bare("g shift-m", facts::HideWarning::default(), context));
         rows.push(bare("g w", facts::TellSender::default(), context));
     }
+    let ask = crate::workspace::rich_text_actions::OpenLink {
+        ask: true,
+        ..Default::default()
+    };
     for context in [timeline, THREAD_ROW, event] {
         rows.push(standard("enter", media::Open::default(), context));
         rows.push(bare("o", media::Open::default(), context));
+        // Which browser: also where the settings name one (D900).
+        rows.push(bare("shift-o", ask.clone(), context));
+        rows.push(standard("shift-enter", ask.clone(), context));
         rows.push(all("secondary-s", media::Save::default(), context));
         rows.push(bare("s", media::Save::default(), context));
     }
@@ -2250,6 +2290,9 @@ const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 /// `secondary` with each digit: the centre's groups in `standard`.
 const SECONDARY_DIGITS: [&str; 9] = nine!("secondary-");
+
+/// `alt` with each digit: the browsers of the panel at a link in `standard`.
+const ALT_DIGITS: [&str; 9] = nine!("alt-");
 
 #[cfg(test)]
 mod tests;

@@ -623,6 +623,27 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::OpenLink",
         "Open the selected message's link",
     ),
+    found_by(
+        MESSAGE,
+        IN_MESSAGES,
+        "link::AskAgain",
+        "Ask which browser again for this room\u{2019}s links",
+        "forget remember default choose",
+    ),
+    found_by(
+        SETTINGS,
+        ANYWHERE,
+        "link::FindBrowsers",
+        "Look again for this computer's browsers",
+        "links scan installed refresh",
+    ),
+    found_by(
+        SETTINGS,
+        ANYWHERE,
+        "link::AddBrowser",
+        "Add a browser for links",
+        "program custom path open",
+    ),
     on_message("timeline::ShowImage", "Load the selected message's image"),
     found_by(
         MESSAGE,

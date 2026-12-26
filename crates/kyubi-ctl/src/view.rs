@@ -213,9 +213,21 @@ fn rich_attrs(article: Node, row: &RowSnapshot) -> Node {
 
 /// A link's question, while it waits.
 fn link_node(link: &LinkAskSnapshot) -> Node {
-    Node::new("alertdialog", link.text.clone())
-        .attr("link", link.ask.clone())
-        .flag("bypasses-proxy", link.bypasses_proxy)
+    let node = Node::new("alertdialog", link.text.clone()).attr("link", link.ask.clone());
+    let Some(panel) = &link.browser else {
+        return node;
+    };
+    let mut node = node
+        .attr("leaves", panel.leaves.clone())
+        .flag("doubtful", panel.doubtful)
+        .flag("copied", panel.copied)
+        .flag("remember", panel.remember == Some(true))
+        .attr("scope", panel.scope.clone());
+    for (at, name) in panel.offers.iter().enumerate() {
+        let marked = panel.marked == Some(at + 1);
+        node = node.child(Node::new("button", name.clone()).flag("marked", marked));
+    }
+    node
 }
 
 /// The question before a room is left or its invitation declined: which

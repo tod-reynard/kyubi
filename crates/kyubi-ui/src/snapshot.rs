@@ -1371,15 +1371,42 @@ pub struct ChatAskSnap {
 /// the link, which may hold a Matrix identifier.
 #[derive(Debug)]
 pub struct LinkAskSnap {
-    /// `open` (in the browser, after the confirmation), `copy` (the
-    /// account copies only), `join` (a room the account has not joined) or
-    /// `chat` (a user it has no direct room with).
+    /// `browser` (which one opens it), `program` (whether the system's
+    /// program for mail or files does), `copy` (no program gets it), `join`
+    /// (a room the account has not joined) or `chat` (a user it has no
+    /// direct room with).
     pub ask: &'static str,
-    /// Whether the question warns that the browser misses the account's
-    /// proxy.
-    pub bypasses_proxy: bool,
     /// The question's text, without the link.
     pub text: String,
+    /// What the panel at a link shows, for `browser` and `program`.
+    pub browser: Option<LinkBrowserSnap>,
+}
+
+/// The panel at a link (D900).
+#[derive(Debug)]
+pub struct LinkBrowserSnap {
+    /// What the link leaves behind: `nothing`, `proxy` or `tor`.
+    pub leaves: &'static str,
+    /// Whether the address passes for another site's.
+    pub doubtful: bool,
+    /// What it offers, in order.
+    pub offers: Vec<OfferSnap>,
+    /// Whether "Don't ask again" is ticked; none where it is not offered.
+    pub remember: Option<bool>,
+    /// Where that holds: `this room`, `this account` or `this profile`.
+    pub scope: &'static str,
+    /// Whether it says that the link was copied, since Tor Browser runs and
+    /// may not take it.
+    pub copied: bool,
+}
+
+/// One browser the panel at a link offers.
+#[derive(Debug)]
+pub struct OfferSnap {
+    /// Its name, as the panel shows it.
+    pub name: String,
+    /// Whether `link::Confirm` opens it.
+    pub marked: bool,
 }
 
 /// The confirmation before acting on a pooled row.

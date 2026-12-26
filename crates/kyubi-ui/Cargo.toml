@@ -32,6 +32,8 @@ kyubi-matrix.workspace = true
 # Pictures resized to the device pixels they cover, and modules'
 # thumbnails decoded, through kyubi's own decoders (D143).
 kyubi-media.workspace = true
+# The browsers of this computer and their start (D900, D901).
+kyubi-platform.workspace = true
 kyubi-settings.workspace = true
 schemars.workspace = true
 serde.workspace = true
@@ -47,6 +49,7 @@ two-face.workspace = true
 unicode-properties.workspace = true
 unicode-segmentation.workspace = true
 unicode_names2.workspace = true
+url.workspace = true
 zeroize.workspace = true
 
 # SetWindowDisplayAffinity on the window kyubi-ui holds (D35, D42).
@@ -59,6 +62,8 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsA
 # The marked secret copy (`secret_clipboard`): the general pasteboard on
 # macOS.
 [target.'cfg(target_os = "macos")'.dependencies]
+# The icons of applications, which the system draws as TIFF (D901).
+image = { workspace = true, features = ["tiff"] }
 objc2-app-kit.workspace = true
 objc2-foundation.workspace = true
 

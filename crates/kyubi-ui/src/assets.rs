@@ -200,6 +200,8 @@ icons! {
     RowsPreview => "lucide/layout-list",
     /// Unfolded.
     ChevronDown => "lucide/chevron-down",
+    /// Toward the top: move up in a list.
+    ChevronUp => "lucide/chevron-up",
     /// Folded.
     ChevronRight => "lucide/chevron-right",
     /// The one before.

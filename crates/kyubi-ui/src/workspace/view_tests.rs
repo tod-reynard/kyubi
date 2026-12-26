@@ -1931,6 +1931,10 @@ mod identity;
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
 
+/// The panel at a link, which asks for a browser
+/// (`view_tests/link_panel.rs`, D900).
+mod link_panel;
+
 /// What is marked by what is on screen and what was used last: docks'
 /// buttons, dimmed panels, the keys' row, fields and the way back
 /// (`view_tests/marks.rs`, D491, D493 to D495).

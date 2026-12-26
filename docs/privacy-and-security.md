@@ -1675,27 +1675,43 @@ links.
   ([spec v1.19 appendices](https://spec.matrix.org/v1.19/appendices/)),
   so kyubi never fetches it. Permalinks kyubi generates are text and
   contact nothing.
-- Any other link opens in the system browser only after a confirmation
-  that shows the full URL. The browser runs outside the account's
-  network policy and reveals the real address, the browser's fingerprint
-  and the time of the click.
-- The user chooses the browser, under every connection
-  ([D900](architecture.md#decision-records), accepted 2026-12-25, not
-  built yet). For a `tor` or `tor-external` account the question warns
-  that every browser but Tor Browser shows the site the real address,
-  and marks Tor Browser. Until that is built, and for the page of a
-  browser login
-  ([Login without leaving Tor](#login-without-leaving-tor)) also after
-  it, such an account gets "Copy link" only.
+- A web link opens in a browser of the user's choice, under every
+  connection ([D900](architecture.md#decision-records); built
+  2026-12-26). Kyubi asks in a panel that shows the full URL, unless the
+  user said not to ask. A browser runs outside the account's network
+  policy: the site gets the real address, the browser's fingerprint and
+  the time of the click. The panel says so for a `tor`, `tor-external`
+  or `proxy` account, while `network.require_tor` is on and where the
+  connection is not known, and marks Tor Browser alone in an account
+  over Tor. Whether the link opens is the user's to say.
+- **What opens unasked** is what `links.open_with` names, and only where
+  `links.leave_unasked` (`never`, `proxy`, `tor`) covers what the link
+  would leave behind, or in Tor Browser
+  ([D902](architecture.md#decision-records)). A link whose text names
+  another site, or whose address has a user name or password in it,
+  always asks. "Don't ask again" gives that consent for a room or an
+  account, never for a profile where the panel warned.
+- **The browsers** are found from what the system and the user's folders
+  have registered, without starting any and without a request
+  ([D901](architecture.md#decision-records)). Kyubi starts the chosen
+  one with the address as one argument, never through a shell. Logs and
+  snapshots have neither the address nor a browser's path. The settings
+  file names the browsers in the user's list, a program added by hand
+  with its path; the one used last is kept with the window's layout,
+  which is sealed.
+- For the page of a browser login
+  ([Login without leaving Tor](#login-without-leaving-tor)) and of an
+  identity reset, a `tor` or `tor-external` account gets "Copy link"
+  only.
 - `magnet:` links, which the spec allows in `a href`, are copied, never
   opened, because a torrent client's DHT exposes the address (inferred).
 - `file:` URLs and UNC paths (`\\host\share`) are never linkified. On
   Windows, opening one can make the OS contact an attacker's host over
   SMB and offer NTLM credentials (inferred).
-- Which action a click gets (open in the app, confirm, copy only,
-  refuse) is a `kyubi-core` function of the parsed scheme and host and
-  the account's network policy (D15). The shell parses the URL and asks
-  the OS to open it.
+- Which action a click gets (open in the app, open in a browser, ask,
+  copy only, refuse) is a `kyubi-core` function of the parsed link, the
+  browsers, the settings and the account's network policy (D15). The
+  shell parses the URL and starts the browser.
 
 **OS notifications.** Notification content leaves kyubi's control. On
 Windows the toast payloads are kept in a per-user database,
@@ -1923,7 +1939,7 @@ is open.
 | 6 | Tor bootstrap, directory, guards, bridges, pluggable transports | a third party: the Tor network | TCP; a pluggable transport may use other protocols | The real address, to the guard or bridge, by design. That Tor is in use, unless a bridge hides it. A pluggable transport reveals what its own design does, which differs per transport: snowflake, for example, also reaches a broker through a domain front, STUN servers over UDP and volunteer WebRTC proxies, and transport binaries resolve names through the system resolver (inferred; see each transport's documentation, [Q30](open-questions.md#for-the-user)) | the `kyubi-tor` helper | the user's Tor, outside kyubi | n/a | n/a | while a `tor` account runs | D5 |
 | 7 | Resolving the proxy's host name | the operating system: the system resolver | DNS, outside the proxy | The proxy's host name, to the local resolver | n/a: the host is `127.0.0.1` | warning; an IP literal avoids it | warning; an IP literal avoids it | n/a | as entered | P |
 | 8 | Certificate revocation and AIA fetches by the platform verifier | the operating system, contacting a CA | the OS's own stack | The real address, to the CA; with OCSP, the certificate and so the homeserver | prevented: local roots alone | prevented | prevented | allowed; prevented while `network.direct.ipv4_only` is on (EG-29) | fixed | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
-| 9 | A link opened in the system browser | the operating system: the browser contacts a third party | outside kyubi | The real address, the browser's fingerprint, the URL and the time of the click, to the site | copy only | copy only | after a confirmation showing the full URL and warning that the browser bypasses the proxy | after a confirmation showing the full URL | per click | P |
+| 9 | A link of a message opened in a browser | a browser of the user's choice, or the system's program for `mailto:` and `ftp:`, contacts a third party | outside kyubi | The real address (Tor Browser: that of a Tor exit), the browser's fingerprint, the URL and the time of the click, to the site | after a panel showing the full URL and warning that only Tor Browser stays on Tor, or unasked in Tor Browser or with `links.leave_unasked = tor` | the same | after a panel showing the full URL and warning that the browser bypasses the proxy, or unasked with `links.leave_unasked` at `proxy` or `tor` | after a panel showing the full URL, or unasked where `links.open_with` names a browser | per click | D900, D902 |
 | 10 | Permalinks: `matrix.to` and `matrix:` | none | none | Nothing: parsed locally, never fetched; a permalink `shift-y` copies is written from the store alone, its routing servers the SDK's `Room::route` over the room's server ACL and joined members (since 2026-12-13) ([Links and permalinks](#matrix-leak-controls)) | none | none | none | none | fixed | P |
 | 11 | Client-side URL previews or oEmbed | a third party | TCP | The address or exit, the full URL, the User-Agent and the time, to the site; oEmbed adds a second provider | isolated slot | isolated slot | proxy | direct | absent; if added, off and fetched only from the composer | P |
 | 12 | GIF search | a third party | TCP | The query, the address or exit, view and send timing, the shared app key. Giphy also asks clients for a stable per-user `customer_id` (search snippet only) | isolated slot | isolated slot | proxy | direct | absent; a picked GIF would be re-uploaded as `mxc://`, so recipients never contact the provider | P |
@@ -2181,7 +2197,7 @@ it.
 | 29 | `kyubi_matrix::account::spaces::page` (`/hierarchy`, which the homeserver fetches over federation for a remote space) and `kyubi_matrix::account::spaces::join` (a join over a space child's `via` servers) and `kyubi_matrix::account::spaces::preview` (the room summary of a child the account has not joined, over its `via` servers), and `kyubi_matrix::account::links::join` (since 2026-12-07: a join over the `via` servers a Matrix link names, or of the room an alias resolves to, only after the user confirms the link's question, or presses "Join" for an address in the navigator's dialog, D177, or runs `/join`, whose `--via` names the servers and whose `--reason` goes with the join), and `kyubi_matrix::account::links::named` (since 2026-12-22: `GET /directory/room/{alias}` for a link the user follows, only where a joined room claims its alias; 10 s, no retry), on the account's own client |
 | 6 | `kyubi_net::tor::start` (the supervisor, which spawns `tor/kyubi-tor`; arti makes the connections) |
 | 8 | `kyubi_matrix::account::admit` (the core's revocation answer), `kyubi_net::make_http_client` (platform verifier or bundled roots) |
-| 9 | `kyubi_ui::workspace::link_opener::open_in_browser` (since 2026-12-07: the one call of GPUI's `open_url`, made only when the core's `link_action_for` answers `Confirm` for the panel's policy as it stands when the user confirms the dialog that shows the full link) |
+| 9 | `kyubi_ui::workspace::link_opener::hand_over` (since 2026-12-26, D900: the one call that starts a browser, `kyubi_platform::FoundBrowser::open`, or GPUI's `open_url` with a message's link, made only where the core's `may_open` allows it for what the user was told and the panel's policy as it stands then) |
 | 10 | `kyubi_matrix::account::links::permalink` (since 2026-12-13: writes a row's `matrix.to` permalink through the core's `of_event` and `format_matrix_to`, from the store alone; it sends nothing, and the UI puts the text on the clipboard only) |
 | 30 | `kyubi_automation::listen` |
 | 40 | `kyubi_matrix::account::login::browser_page` (the one call that registers a client with an authorization server, with `registration`'s metadata) |
@@ -2392,7 +2408,7 @@ kyubi does about it (**proposed** unless marked):
 | DNS sent to the local resolver | kyubi's own names resolve at the proxy (`socks5h`, [DNS](#dns)). The OS's own lookups are outside kyubi |
 | IPv6 outside an IPv4-only VPN | Under `tor`, `tor-external` and `proxy`, kyubi connects only to the configured endpoint. A `direct` account follows the OS's routing, so its connections can leave over IPv6 from the real address, unless the opt-in IPv4-only setting is on: then the egress permit restricts `direct` clients to IPv4 ([D43](architecture.md#decision-records), from [Q104](open-questions.md#for-the-user)). Built (M4, 2026-12-01): an `Ipv4` permit (EG-15) makes `make_http_client` bind to `0.0.0.0`, and hyper-util then keeps only IPv4 destinations; `crates/kyubi-net/tests/family.rs` shows such a client refuses `[::1]` and reaches `localhost` over IPv4 only, while an unbound client reaches `[::1]`. The setting is read once at startup. The operating system's revocation fetches are not kyubi's sockets, so EG-29 (proved and tested 2026-12-23) refuses them while the setting is on; a link opened in the browser follows the OS's routing |
 | Split tunnelling and per-application VPN exclusions | Not preventable from inside kyubi. The documentation says that `direct` means whatever route the OS picks |
-| Fetches delegated to the OS: certificate revocation, the browser, `ShellExecute` of a link, notification images, webviews | Never delegated without a decision: local roots for Tor and proxy accounts (Q76), copy-only links on Tor accounts, no notification images, no webview |
+| Fetches delegated to the OS: certificate revocation, the browser, `ShellExecute` of a link, notification images, webviews | Never delegated without a decision: local roots for Tor and proxy accounts (Q76), a warning before a link of a Tor or proxy account opens in a browser (D900), no notification images, no webview |
 | OS connectivity checks, time sync, updates | Not preventable; out of scope |
 | The VPN dropping with no kill switch | `tor`, `tor-external` and `proxy` fail closed (D6 for Tor). `direct` cannot tell that a VPN existed |
 
@@ -4208,7 +4224,10 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | Fixed: webviews | None. Element Call and widgets would bring their own network stack | n/a | n/a | P |
 | `features.calls` | Off until a calls module exists; a [derived policy value](configuration.md#derived-policy-values) pins `false` for `tor`, `tor-external` and `proxy` accounts ([D48](architecture.md#decision-records)) | room | tighten-only\* | D6, D16, D48 (the pin P) |
 | Fixed: call ICE | Relay-only, with no `NoHost` or `All` value; TURN over TLS or TCP, no host or IPv6 candidates. The module does not ship before Q77's test ([Calls](#calls); Q77, Q80) | n/a | n/a | P |
-| Fixed: links | `matrix:` and matrix.to parsed locally, never fetched; other links copy-only on Tor accounts and confirmed with the full URL otherwise; `file:` and UNC paths never linkified | n/a | n/a | P |
+| Fixed: links | `matrix:` and matrix.to parsed locally, never fetched; `magnet:` only copied; local paths refused; an address that passes for another site's always asks | n/a | n/a | P, D900 |
+| `links.open_with` | `ask`: a panel at the link asks which browser opens it | room | replace | D900 |
+| `links.leave_unasked` | `never`: a link that would leave Tor or the account's proxy asks | room | replace | D902 |
+| `links.browsers` | empty: each browser found is offered | profile | replace | D900 |
 | Fixed: client-side third-party fetches (previews, GIFs, map tiles) | None in the first release. If added: off by default, only on an explicit user action, isolated slot per destination under Tor | n/a | n/a | P |
 | `notifications.content` | `generic` | room | replace\* | P |
 | `notifications.show_encrypted_text` | `true`, which has an effect only where `notifications.content` is `full` | room | replace\* | D78, D503 |
@@ -4373,8 +4392,10 @@ a guarantee above.
 - [ ] Do not build the account's `matrix_sdk::Client` before its network
       policy exists. `.well-known` discovery goes through the client it
       was given.
-- [ ] Never open a link in the system browser for a Tor account, never
-      fetch matrix.to, and never linkify `file:` or UNC paths.
+- [ ] Never open a message's link outside Tor for a Tor account without
+      a warning the user saw or the consent of `links.leave_unasked`
+      (D900, D902), never fetch matrix.to, and never linkify `file:` or
+      UNC paths.
 - [ ] Do not enable reqwest's `brotli`, `deflate` or `zstd` features or
       change `http2_*` options. Either changes kyubi's fingerprint.
       Never change cipher suites or the provider (D23). The order of the

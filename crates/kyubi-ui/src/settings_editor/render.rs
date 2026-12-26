@@ -24,6 +24,7 @@ use gpui_base::input::{Input, InputState};
 use kyubi_settings::shape::{Choice, Shape};
 use serde_json::Value;
 
+use super::browser_list::browser_list;
 use super::{
     Apply, Cancel, Edit, EditorState, EditorView, Message, Mode, Reset, Reveal, RowView, Section,
     Select, SelectSection, Set, SetTarget, Tab, TargetArg,
@@ -35,6 +36,8 @@ use crate::assets::{Icon, MONO, icon};
 use crate::live_region;
 use crate::scroll::{Scrolled, list_scroll_bar_telling, scrolled};
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
+use crate::workspace::Arranged;
+use crate::workspace::link_settings::BROWSERS;
 
 /// How tall an entry not drawn yet is taken to be, for the scroll bar.
 const ROW_ABOUT: f32 = 110.;
@@ -77,6 +80,8 @@ pub struct Drawing {
     /// What each account of the profile is called.
     names: Vec<(String, Text)>,
     t: Tokens,
+    /// What the row of `links.browsers` lists.
+    browsers: Vec<Arranged>,
 }
 
 /// One scope tab as it is drawn.
@@ -95,7 +100,7 @@ pub struct TabView {
 
 /// A press that brings the editor forward and dispatches `actions` in
 /// turn, and that the row around the control does not see.
-fn press(
+pub(super) fn press(
     panel: u64,
     actions: Vec<Box<dyn Action>>,
 ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
@@ -163,6 +168,8 @@ pub struct Asked {
     pub gone: Option<&'static str>,
     /// What each account of the profile is called, by its name in a row.
     pub names: Vec<(String, Text)>,
+    /// The browsers that the row of `links.browsers` lists.
+    pub(crate) browsers: Vec<Arranged>,
 }
 
 /// Draws the editor of `state`'s panel.
@@ -206,6 +213,7 @@ pub fn render(
         input: state.input.clone(),
         reset_tip: asked.reset_tip,
         names: asked.names,
+        browsers: asked.browsers,
         t: t.clone(),
         view,
         sections,
@@ -529,6 +537,9 @@ impl Drawing {
                 row.notes(Reader::Eye, &self.names).hash(&mut hasher);
                 self.failure(row).map(|m| &m.text).hash(&mut hasher);
                 (row.reset_in.is_some(), self.open(i)).hash(&mut hasher);
+                if row.key == BROWSERS {
+                    self.browsers.len().hash(&mut hasher);
+                }
                 (row.key, hasher.finish())
             }
         }
@@ -912,6 +923,11 @@ impl Drawing {
             // Typed as words while its field is open, which `enter` opens.
             Shape::Set(choices) if !self.open(i) => {
                 d.child(description).child(self.set(row, choices))
+            }
+            // Written as JSON while its field is open.
+            _ if row.key == BROWSERS && !self.open(i) => {
+                let list = browser_list(&self.browsers, self.panel, row, t);
+                d.child(description).child(list)
             }
             shape => d.child(description).child(self.field(i, row, shape)),
         }

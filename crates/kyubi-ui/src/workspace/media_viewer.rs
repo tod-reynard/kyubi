@@ -83,14 +83,17 @@ pub mod actions {
     use schemars::JsonSchema;
     use serde::Deserialize;
 
-    /// Open a link of the document in the media viewer, as the core says for
-    /// the network policy of the viewer's account.
+    /// Open a link of the document in the media viewer, as a link of the
+    /// message with the file opens.
     #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = media_viewer)]
     pub struct OpenLink {
         /// The link's place among the document's, from 0.
         #[serde(default)]
         pub link: usize,
+        /// Whether to ask which browser, whatever the settings say.
+        #[serde(default)]
+        pub ask: bool,
     }
 
     actions!(
@@ -1620,15 +1623,16 @@ impl Render for MediaViewer {
             .map(|answered| self.render_answers(answered, ws, &t));
         // A press beside the open picker closes it, and does no more.
         let picking = ws.emoji_picker.is_some();
-        let asks = ws.link_asking(self.panel.raw());
         let ask = ws.render_link_ask(self.panel.raw(), true);
         let mut context = gpui::KeyContext::default();
         context.add(CONTEXT);
         if self.at.is_text() {
             context.add("text_file");
         }
-        if asks {
+        if ws.link_asking(self.panel.raw()) {
+            let words = ["link_asking", "link_browsers", "link_copied"];
             context.add("link_asking");
+            context.add(ws.link_context(words, self.panel.raw()));
         }
         let head = self.render_head(viewed, window.scale_factor(), ws, &t);
         let under = under.into_iter().flatten().map(|text| {

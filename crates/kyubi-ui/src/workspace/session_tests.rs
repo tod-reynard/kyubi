@@ -246,6 +246,7 @@ fn every_kind() -> WindowFile {
         }),
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        link_browser: None,
     }
 }
 
@@ -661,6 +662,7 @@ fn window_file() -> impl Strategy<Value = WindowFile> {
                 window: None,
                 layouts: SavedLayouts::default(),
                 dismissed: Dismissals::default(),
+                link_browser: None,
             },
         )
 }
@@ -1288,6 +1290,7 @@ fn what_cannot_be_shown_yet_is_kept_as_written(cx: &mut TestAppContext) {
         window: None,
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        link_browser: None,
     };
     let restored = workspace.update_in(cx, |ws, window_, cx| {
         ws.restore_window(&window, window_, cx)
@@ -1477,6 +1480,7 @@ fn window_of(groups: Vec<Vec<PanelFile>>) -> WindowFile {
         window: None,
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
+        link_browser: None,
     }
 }
 
@@ -2452,6 +2456,7 @@ fn each_profile_keeps_its_own_dismissals(cx: &mut TestAppContext) {
     };
     let entry = |profile, marks: &[Mark]| WindowFile {
         dismissed: Dismissals::of(marks),
+        link_browser: None,
         ..entry_of(profile, "log")
     };
     let theirs = entry(None, &[mark(Kind::Server, &[there])]);

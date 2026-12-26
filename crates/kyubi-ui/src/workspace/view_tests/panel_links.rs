@@ -139,7 +139,7 @@ fn acts(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, view: &str) {
     select(cx, 21);
     cx.simulate_keystrokes("o");
     cx.run_until_parked();
-    assert_eq!(snap(workspace, cx).1, Some("open"));
+    assert_eq!(snap(workspace, cx).1, Some("browser"));
     assert_eq!(cx.opened_url(), None, "nothing opens before the answer");
     cx.simulate_keystrokes("escape");
     assert_eq!(snap(workspace, cx).1, None, "`escape` drops the question");
@@ -149,7 +149,7 @@ fn acts(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, view: &str) {
     click(cx, view, ".row.22.spoiler.0.0");
     assert_eq!(secret(workspace, cx).1, Some("revealed"));
     click(cx, view, ".row.21.link.0");
-    assert_eq!(snap(workspace, cx).1, Some("open"));
+    assert_eq!(snap(workspace, cx).1, Some("browser"));
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(cx.opened_url().as_deref(), Some(HREF));
@@ -192,12 +192,12 @@ fn hides_its_link(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, vie
         (Some("revealed"), None)
     );
     click(cx, view, ".row.23.link.0");
-    assert_eq!(snap(workspace, cx).1, Some("open"));
+    assert_eq!(snap(workspace, cx).1, Some("browser"));
     cx.simulate_keystrokes("escape");
     // By key too, once it is revealed.
     cx.simulate_keystrokes("o");
     cx.run_until_parked();
-    assert_eq!(snap(workspace, cx).1, Some("open"));
+    assert_eq!(snap(workspace, cx).1, Some("browser"));
     cx.simulate_keystrokes("escape");
 }
 
@@ -278,12 +278,11 @@ fn an_event_panels_links_and_spoilers_act(cx: &mut TestAppContext) {
     hides_its_link(&workspace, cx, "event");
 }
 
-/// The policy that decides over a link is the panel's own account's: beside
-/// a direct account whose timeline is open, a thread panel and an event
-/// panel of a `tor` account offer "Copy link" alone, and nothing reaches
-/// the browser (D6, D11, LA-6).
+/// The policy a link is judged by is the panel's own account's: beside a
+/// direct account whose timeline is open, a thread panel and an event panel
+/// of a `tor` account warn that the browser is not on Tor (D11, LB-2).
 #[gpui::test]
-fn a_tor_accounts_panels_copy_links_beside_a_direct_account(cx: &mut TestAppContext) {
+fn a_tor_accounts_panels_warn_beside_a_direct_account(cx: &mut TestAppContext) {
     let direct = AcctId::new_random();
     let tor = AcctId::new_random();
     settings(cx, "two-accounts", direct, NetworkPolicy::Direct, false);
@@ -322,19 +321,19 @@ fn a_tor_accounts_panels_copy_links_beside_a_direct_account(cx: &mut TestAppCont
         ws.threads.apply(1, rows);
         cx.notify();
     });
-    copies_only(&workspace, cx);
+    asks_for_tor(&workspace, cx);
     workspace.update_in(cx, |ws, window, cx| {
         let target = FocusTarget::Thread(ThreadKey(9));
         ws.open_focused(from, 1, RoomKey(1), target, window, cx);
     });
     cx.run_until_parked();
     show_event_rows(&workspace, cx, 1);
-    copies_only(&workspace, cx);
+    asks_for_tor(&workspace, cx);
 }
 
-/// `o` on the linked message of the focused panel asks to copy the link,
-/// and `enter` copies it and opens nothing.
-fn copies_only(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+/// `o` on the linked message of the focused panel asks for a browser and
+/// warns, and `enter` alone opens none, since none is Tor Browser.
+fn asks_for_tor(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     cx.run_until_parked();
     draw(cx);
     cx.run_until_parked();
@@ -342,17 +341,23 @@ fn copies_only(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     workspace.update(cx, |ws, _| ws.select_message(panel, RowKey(21)));
     cx.simulate_keystrokes("o");
     cx.run_until_parked();
-    assert_eq!(snap(workspace, cx).1, Some("copy"));
-    cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".to_owned()));
+    assert_eq!(snap(workspace, cx).1, Some("browser"));
+    let leaves = cx.update(|_, cx| {
+        let asked = workspace.read(cx).link_snap(panel.raw());
+        asked
+            .and_then(|asked| asked.browser)
+            .map(|panel| panel.leaves)
+    });
+    assert_eq!(leaves, Some("tor"));
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(cx.opened_url(), None);
-    let copied = cx.read_from_clipboard().and_then(|c| c.text());
-    assert_eq!(copied.as_deref(), Some(HREF));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(snap(workspace, cx).1, None);
 }
 
 /// A policy that turns strict while the question waits is the one that
-/// decides: `enter` then opens nothing.
+/// decides: `enter` then opens nothing, and the question is asked anew.
 #[gpui::test]
 fn a_policy_that_turned_strict_opens_nothing(cx: &mut TestAppContext) {
     let policy = Some((NetworkPolicy::Direct, false));
@@ -367,7 +372,7 @@ fn a_policy_that_turned_strict_opens_nothing(cx: &mut TestAppContext) {
     workspace.update(cx, |ws, _| ws.select_message(panel, RowKey(21)));
     cx.simulate_keystrokes("o");
     cx.run_until_parked();
-    assert_eq!(snap(&workspace, cx).1, Some("open"));
+    assert_eq!(snap(&workspace, cx).1, Some("browser"));
     workspace.update(cx, |ws, _| ws.accounts[0].policy = NetworkPolicy::Tor);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();

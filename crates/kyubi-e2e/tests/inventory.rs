@@ -168,6 +168,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::LinkOpener,
     ),
     (
+        "crates/kyubi-ui/src/workspace/link_opener.rs",
+        "hand_over",
+        Class::LinkOpener,
+    ),
+    (
         "crates/kyubi-ui/src/workspace/labels.rs",
         "system_zone",
         Class::OsTimeZone,

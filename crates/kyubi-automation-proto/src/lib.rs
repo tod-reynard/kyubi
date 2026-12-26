@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 71;
+pub const PROTOCOL_VERSION: u32 = 72;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -2539,15 +2539,38 @@ pub struct ChatAskSnapshot {
 /// asked, never the link.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LinkAskSnapshot {
-    /// `open` (in the browser, after the confirmation), `copy` (the
-    /// account copies only), `join` (a room the account has not joined) or
-    /// `chat` (a user it has no direct room with).
+    /// `browser` (which one opens it), `program` (whether the system's
+    /// program for mail or files does), `copy` (no program gets it), `join`
+    /// (a room the account has not joined) or `chat` (a user it has no
+    /// direct room with).
     pub ask: String,
-    /// Whether the question warns that the browser misses the account's
-    /// proxy.
-    pub bypasses_proxy: bool,
     /// The question's text, or a length marker.
     pub text: String,
+    /// What the panel at a link shows, for `browser` and `program`
+    /// (protocol 72, D900).
+    #[serde(default)]
+    pub browser: Option<LinkBrowserSnapshot>,
+}
+
+/// The panel at a link (protocol 72, D900).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LinkBrowserSnapshot {
+    /// What the link leaves behind: `nothing`, `proxy` or `tor`.
+    pub leaves: String,
+    /// Whether the address passes for another site's.
+    pub doubtful: bool,
+    /// The browsers it offers, by name and in order. `link::OpenWith`
+    /// counts them from 1.
+    pub offers: Vec<String>,
+    /// The place of the marked one among them, from 1.
+    pub marked: Option<usize>,
+    /// Whether "Don't ask again" is ticked; none where it is not offered.
+    pub remember: Option<bool>,
+    /// Where that holds: `this room`, `this account` or `this profile`.
+    pub scope: String,
+    /// Whether it says that the link was copied, since Tor Browser runs and
+    /// may not take it.
+    pub copied: bool,
 }
 
 /// The confirmation before acting on a row the key pool decrypted.

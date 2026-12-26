@@ -6704,3 +6704,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: none; run these tests one to a process.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the panel at a link against the rules for every action, real
+
+- **Check**: `kyubi-ui`'s unit tests of the keymap and the palette, in a
+  cloud container.
+- **Change under test**: the panel at a link and its actions (D900).
+- **What failed**:
+  `the_standard_preset_has_no_bare_key_or_space_binding` (the digits of
+  the browsers), `every_entry_does_something_*` (a look for browsers
+  that found none said nothing, and "ask again" was offered where links
+  ask already), and `the_first_entries_are_the_ones_everyone_needs`
+  ("open l" found an entry about links before "Open the log").
+- **Cause**: rules that hold for every new action, met only halfway.
+- **Bug**: none, the change had not left its branch.
+- **Follow-up**: `alt` with the digit in the standard preset, a line in
+  the status bar for every look, `needs(..)` for `link::AskAgain`, and
+  other titles, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.

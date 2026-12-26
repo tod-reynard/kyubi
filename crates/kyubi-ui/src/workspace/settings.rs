@@ -17,11 +17,14 @@ use kyubi_core::layout::{AcctRef, ContextKey, PanelAccounts, PanelFacts, PanelId
 use kyubi_core::navigator::Step;
 use kyubi_settings::schema::FileFormat;
 
+use kyubi_settings::groups::LinkBrowser;
+
 use super::identity::Element;
 use super::key_tip::Words;
+use super::link_settings::BROWSERS;
 use super::navigator_view::id_text;
 use super::session::in_window;
-use super::{PanelKind, SettingsOf, Workspace, move_in};
+use super::{Arranged, LinkBrowsers, PanelKind, SettingsOf, Workspace, move_in};
 use crate::accounts::Text;
 use crate::settings::{RoomReports, SettingsGlobal};
 use crate::settings_editor::{
@@ -66,6 +69,17 @@ const NO_TAB: &str = "This editor has no such tab";
 
 /// Said where the tab of an account is asked for, but not of which.
 const WHICH: &str = "Say which account, by its position on the rail";
+
+/// The browsers as the row of `links.browsers` lists them.
+fn arranged(view: &EditorView, cx: &App) -> Vec<Arranged> {
+    let row = view.rows.iter().find(|row| row.key == BROWSERS);
+    let list = row.and_then(|row| serde_json::from_value(row.current.clone()).ok());
+    let list: Vec<LinkBrowser> = list.unwrap_or_default();
+    cx.try_global::<LinkBrowsers>().map_or_else(
+        || LinkBrowsers::default().arranged(&list),
+        |browsers| browsers.arranged(&list),
+    )
+}
 
 impl Workspace {
     /// The accounts with a tab: those signed in, but for one whose removal
@@ -356,6 +370,7 @@ impl Workspace {
             return;
         };
         self.open_in_preview(facts, window, cx);
+        self.look_for_browsers(false, cx);
         // The editor's state exists from its opening, not from its first
         // frame: a minimized window may not draw before the next action.
         self.reconcile_composers(window, cx);
@@ -608,6 +623,7 @@ impl Workspace {
                     tabs: self.tab_views(of, tab, cx),
                     gone: tab.is_none().then_some(TAB_GONE),
                     names: self.account_names(),
+                    browsers: arranged(&view, cx),
                 };
                 settings_editor::render(view, state, p, &heading, asked, t, cx)
             }
