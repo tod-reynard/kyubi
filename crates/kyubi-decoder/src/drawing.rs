@@ -11,9 +11,13 @@
 use std::sync::Arc;
 
 use image::RgbaImage;
-use resvg::tiny_skia::{Pixmap, Transform};
+use resvg::tiny_skia::{Color, Pixmap, Transform};
 use resvg::usvg::fontdb::{Database, ID, Source};
+use resvg::usvg::roxmltree::{Document, ParsingOptions};
 use resvg::usvg::{self, Font, FontFamily, FontResolver, ImageHrefResolver, Options, Tree};
+
+use crate::theme::{Palette, fill};
+use crate::wire::Says;
 
 /// The start of a gzip file, which usvg would unpack.
 const GZIP: [u8; 2] = [0x1f, 0x8b];
@@ -107,24 +111,90 @@ fn options(fonts: Fonts) -> Options<'static> {
     }
 }
 
+/// A drawing, and what its file says (D932, D933).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Drawing {
+    /// Its pixels.
+    pub image: RgbaImage,
+    /// What the process said of its file.
+    pub says: Says,
+}
+
 /// The SVG in `bytes`, drawn so that its longer side is `side` pixels (at
-/// least 1), whatever size it gives itself. `None` when it is no SVG.
+/// least 1), whatever size it gives itself, and in the colours of `palette`
+/// where it asks for the reader's. `None` when it is no SVG.
 #[expect(
     clippy::disallowed_methods,
     reason = "the decoding process is where these run (D930)"
 )]
-pub(crate) fn drawing(bytes: &[u8], side: u32) -> Option<RgbaImage> {
+pub(crate) fn drawing(bytes: &[u8], side: u32, palette: &Palette) -> Option<Drawing> {
     // Not `Tree::from_data`, which unpacks a compressed one (D930).
     let text = std::str::from_utf8(bytes).ok()?;
-    let tree = Tree::from_str(text, &options(Fonts::load()?)).ok()?;
-    let (width, height, scale) = drawn_at(tree.size().width(), tree.size().height(), side)?;
+    // As `Tree::from_str` reads it.
+    let reading = ParsingOptions {
+        allow_dtd: true,
+        ..ParsingOptions::default()
+    };
+    let file = Document::parse_with_options(text, reading).ok()?;
+    let filled = fill(text, &file, palette);
+    let options = options(Fonts::load()?);
+    let tree = match &filled.text {
+        Some(text) => Tree::from_str(text, &options),
+        None => Tree::from_xmltree(&file, &options),
+    }
+    .ok()?;
+    let own = tree.size();
+    let (width, height, scale) = drawn_at(own.width(), own.height(), side)?;
     let mut pixels = Pixmap::new(width, height)?;
+    if let Some(ground) = filled.ground.as_deref().and_then(colour) {
+        pixels.fill(ground);
+    }
     resvg::render(
         &tree,
         Transform::from_scale(scale, scale),
         &mut pixels.as_mut(),
     );
-    RgbaImage::from_raw(width, height, pixels.take_demultiplied())
+    Some(Drawing {
+        image: RgbaImage::from_raw(width, height, pixels.take_demultiplied())?,
+        says: Says {
+            own_side: whole(own.width().max(own.height())),
+            follows_theme: filled.follows_theme,
+            missing_text: filled.missing_text,
+        },
+    })
+}
+
+/// The colour that resvg reads in `written`, or `None` for one it does not
+/// know. A line has it, since a line of no known colour is not drawn.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the decoding process is where these run (D930)"
+)]
+fn colour(written: &str) -> Option<Color> {
+    let line = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\">\
+         <path d=\"M-9 0H9\" stroke-width=\"9\" stroke=\"{written}\"/></svg>"
+    );
+    let tree = Tree::from_str(&line, &Options::default()).ok()?;
+    let mut pixel = Pixmap::new(1, 1)?;
+    resvg::render(&tree, Transform::identity(), &mut pixel.as_mut());
+    let shown = pixel.pixel(0, 0)?.demultiply();
+    Some(Color::from_rgba8(
+        shown.red(),
+        shown.green(),
+        shown.blue(),
+        shown.alpha(),
+    ))
+}
+
+/// A length in whole pixels, at least one.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a cast of a float keeps to the bounds of the whole number"
+)]
+fn whole(length: f32) -> u32 {
+    (length.round() as u32).max(1)
 }
 
 /// The pixels each way, and the scale, at which a picture of `width` by

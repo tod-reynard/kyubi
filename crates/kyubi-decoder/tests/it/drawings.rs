@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use image::{ImageFormat, Rgba, RgbaImage};
-use kyubi_decoder::{Decoder, NotDecoded, Program};
+use kyubi_decoder::{Decoder, NotDecoded, Palette, Program};
 
 const RED: Rgba<u8> = Rgba([255, 0, 0, 255]);
 const GREEN: Rgba<u8> = Rgba([0, 128, 0, 255]);
@@ -23,7 +23,9 @@ fn decoder() -> Decoder {
 /// `file` as this process draws it, without the limits of the other.
 #[expect(clippy::disallowed_methods, reason = "the test made the file")]
 fn draw(side: u32, file: &str) -> RgbaImage {
-    kyubi_decoder::draw(side, file.as_bytes()).expect("it is drawn")
+    kyubi_decoder::draw(side, &Palette::PAPER, file.as_bytes())
+        .expect("it is drawn")
+        .image
 }
 
 /// A picture of 100 by 50 units that holds `inside`.
@@ -82,7 +84,10 @@ fn an_everyday_file_is_drawn_at_the_size_asked_for() {
     let decoder = decoder();
     let file = everyday();
     for side in [640, 2560] {
-        let there = decoder.drawing(side, file.as_bytes()).expect("it is drawn");
+        let there = decoder
+            .drawing(side, Palette::PAPER, file.as_bytes())
+            .expect("it is drawn")
+            .image;
         assert_eq!(there.dimensions(), (side, side / 2));
         let here = draw(side, &file);
         assert!(here == there, "the process draws what the function does");
@@ -189,14 +194,14 @@ fn a_file_that_holds_up_its_process_is_given_up_once() {
     let everyday = everyday();
     for (what, file) in hostile() {
         let from = Instant::now();
-        let answer = decoder.drawing(640, file.as_bytes());
+        let answer = decoder.drawing(640, Palette::PAPER, file.as_bytes());
         let took = from.elapsed();
         assert_eq!(answer.map(|_| ()), Err(NotDecoded::Refused), "{what}");
         // Two seconds and the start of a process on a busy machine. A second
         // try would show in the test of the lying process.
         assert!(took < Duration::from_secs(12), "{what}: {took:?}");
         decoder
-            .drawing(640, everyday.as_bytes())
+            .drawing(640, Palette::PAPER, everyday.as_bytes())
             .expect("the next one is drawn");
     }
 }
@@ -206,7 +211,12 @@ fn what_is_no_svg_or_too_large_is_refused() {
     let decoder = decoder();
     let mut large = svg("");
     large.push_str(&" ".repeat(1_048_576 - large.len()));
-    assert!(decoder.drawing(640, large.as_bytes()).is_ok(), "1 MiB");
+    assert!(
+        decoder
+            .drawing(640, Palette::PAPER, large.as_bytes())
+            .is_ok(),
+        "1 MiB"
+    );
     large.push(' ');
     let gzip = [
         0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -222,7 +232,7 @@ fn what_is_no_svg_or_too_large_is_refused() {
             b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox",
         ),
     ] {
-        let answer = decoder.drawing(640, file).map(|_| ());
+        let answer = decoder.drawing(640, Palette::PAPER, file).map(|_| ());
         assert_eq!(answer, Err(NotDecoded::Refused), "{what}");
     }
 }

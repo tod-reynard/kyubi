@@ -40212,7 +40212,7 @@ pub const MOST_DRAWING_WIDTH: u32 = 600;
 pub const MOST_DRAWING_HEIGHT: u32 = 400;
 pub const MOST_WHOLE_HEIGHT: u32 = 600;
 pub const MOST_OWN_SIDE: u32 = 3_840;
-pub enum BlockState { Waiting, Ready, Held, Failed }
+pub enum BlockState { Unasked, Asked, Ready, Held, Failed }
 pub struct BlockFacts { pub masked: bool, pub state: BlockState, pub code_asked: bool }
 pub enum Stands { Drawing, Code }
 pub enum Offer { Nothing, ShowCode, ShowDrawing, Draw, DrawAgain }

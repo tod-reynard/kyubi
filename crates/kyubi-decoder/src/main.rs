@@ -16,7 +16,7 @@ use std::process::ExitCode;
 
 use kyubi_core::decoding::MOST_FILE_BYTES;
 use kyubi_decoder::wire::{Head, Hello, Question, Wanted};
-use kyubi_decoder::{MEMORY, PROCESSOR, decode, draw};
+use kyubi_decoder::{Drawing, MEMORY, PROCESSOR, Says, decode, draw};
 use kyubi_platform::{Attempts, STARTED_BY_REACH, confine_self, reach};
 
 fn main() -> ExitCode {
@@ -61,16 +61,20 @@ fn serve() -> io::Result<()> {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
     // A decoder that panics refuses its file. Nothing of it is used again.
-    let image = catch_unwind(AssertUnwindSafe(|| match question.wanted {
-        Wanted::Picture(kind) => decode(kind, question.side, &file),
-        Wanted::Drawing => draw(question.side, &file),
+    let drawn = catch_unwind(AssertUnwindSafe(|| match question.wanted {
+        Wanted::Picture(kind) => decode(kind, question.side, &file).map(|image| Drawing {
+            image,
+            says: Says::default(),
+        }),
+        Wanted::Drawing(palette) => draw(question.side, &palette, &file),
     }))
     .unwrap_or(None);
     let mut out = io::stdout().lock();
-    let size = image.as_ref().map(image::RgbaImage::dimensions);
-    Head { size }.write(&mut out)?;
-    if let Some(image) = image {
-        out.write_all(image.as_raw())?;
+    let size = drawn.as_ref().map(|drawn| drawn.image.dimensions());
+    let says = drawn.as_ref().map_or_default(|drawn| drawn.says);
+    Head { size, says }.write(&mut out)?;
+    if let Some(drawn) = drawn {
+        out.write_all(drawn.image.as_raw())?;
     }
     out.flush()
 }

@@ -29,6 +29,7 @@ pub mod device;
 pub mod devices;
 pub mod downloads;
 pub mod drafts;
+pub mod drawings;
 pub mod edits;
 pub mod exposure;
 pub mod facts;

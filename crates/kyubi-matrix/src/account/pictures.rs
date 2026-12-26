@@ -10,8 +10,10 @@ use std::sync::Arc;
 
 use image::RgbaImage;
 use kyubi_core::decoding::MOST_IN_HAND;
-use kyubi_decoder::{Decoder, Kind, NotDecoded};
+use kyubi_decoder::{Decoder, Kind, NotDecoded, Palette};
 use tokio::sync::Semaphore;
+
+use super::drawings::{DrawnAs, DrawnFor};
 
 /// As many files as the decoder takes at once, over all accounts. Further
 /// ones wait here instead of each holding a blocking thread.
@@ -26,6 +28,23 @@ const OF_ONE_ACCOUNT: usize = 2;
 pub struct Pictures {
     decoder: Decoder,
     own: Arc<Semaphore>,
+}
+
+/// Where an SVG is read from.
+pub(super) enum Svg {
+    /// A file.
+    File(Arc<Vec<u8>>),
+    /// The text of a code block.
+    Code(Arc<str>),
+}
+
+impl Svg {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::File(bytes) => bytes,
+            Self::Code(text) => text.as_bytes(),
+        }
+    }
 }
 
 impl Pictures {
@@ -51,22 +70,28 @@ impl Pictures {
             .await
     }
 
-    /// The SVG in `bytes`, drawn with `side` pixels on its longer side (D931).
-    /// It waits as [`Self::picture`] does.
+    /// `svg` drawn in the colours of `palette` for what it is
+    /// `wanted` for (D931 to D933): the part that is shown there, and how. It
+    /// waits as [`Self::picture`] does.
     pub(super) async fn drawing(
         &self,
-        side: u32,
-        bytes: Arc<Vec<u8>>,
-    ) -> Result<RgbaImage, NotDecoded> {
-        self.in_turn(move |decoder| decoder.drawing(side, &bytes))
-            .await
+        wanted: DrawnFor,
+        palette: Palette,
+        svg: Svg,
+    ) -> Result<(RgbaImage, DrawnAs), NotDecoded> {
+        self.in_turn(move |decoder| {
+            decoder
+                .drawing(wanted.side(), palette, svg.bytes())
+                .map(|drawing| wanted.shown(drawing))
+        })
+        .await
     }
 
     /// What `work` gives, once the account and kyubi have a place for it.
-    async fn in_turn(
+    async fn in_turn<T: Send + 'static>(
         &self,
-        work: impl FnOnce(&Decoder) -> Result<RgbaImage, NotDecoded> + Send + 'static,
-    ) -> Result<RgbaImage, NotDecoded> {
+        work: impl FnOnce(&Decoder) -> Result<T, NotDecoded> + Send + 'static,
+    ) -> Result<T, NotDecoded> {
         let own = Arc::clone(&self.own).acquire_owned().await;
         let (Ok(own), Ok(turn)) = (own, AT_ONCE.acquire().await) else {
             return Err(NotDecoded::Unavailable);

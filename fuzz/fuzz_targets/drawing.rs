@@ -15,7 +15,15 @@
 
 use std::panic::{catch_unwind, set_hook};
 
+use kyubi_decoder::Palette;
 use libfuzzer_sys::fuzz_target;
+
+/// A dark theme, so that both halves of what a file says are met: this one's
+/// for the names, and paper's for the rest.
+const PALETTE: Palette = Palette {
+    dark: true,
+    ..Palette::PAPER
+};
 
 /// Small, so that many files are drawn.
 const SIDE: u32 = 100;
@@ -24,10 +32,10 @@ fuzz_target!(
     // In place of the hook that ends the run at a panic.
     init: set_hook(Box::new(|_| {})),
     |data: &[u8]| {
-        let Ok(Some(image)) = catch_unwind(|| kyubi_decoder::draw(SIDE, data)) else {
+        let Ok(Some(drawn)) = catch_unwind(|| kyubi_decoder::draw(SIDE, &PALETTE, data)) else {
             return;
         };
-        let (width, height) = image.dimensions();
+        let (width, height) = drawn.image.dimensions();
         if width.max(height) != SIDE || width.min(height) == 0 {
             // libFuzzer passes on a line of a child only if it says so.
             eprintln!("ERROR: WRONG SIZE, {width} by {height}");

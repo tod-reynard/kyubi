@@ -47,6 +47,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let Ok(Head {
         size: Some((width, height)),
+        ..
     }) = Head::read(&mut written)
     else {
         return;

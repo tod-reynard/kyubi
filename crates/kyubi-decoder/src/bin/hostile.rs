@@ -18,6 +18,7 @@ use std::io::{self, Read as _, Write as _};
 use std::time::Duration;
 
 use kyubi_core::decoding::PROTOCOL;
+use kyubi_decoder::Says;
 use kyubi_decoder::wire::{Head, Hello, Question};
 
 fn main() {
@@ -45,7 +46,8 @@ fn act(side: u32, file: &str) {
     let pixel = [1, 2, 3, 255];
     let send = |size, pixels: &[u8]| {
         let mut out = io::stdout().lock();
-        let _closed = Head { size }.write(&mut out);
+        let says = Says::default();
+        let _closed = Head { size, says }.write(&mut out);
         let _closed = out.write_all(pixels);
         let _closed = out.flush();
     };

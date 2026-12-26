@@ -14,6 +14,7 @@ use std::io::{Cursor, Read as _};
 use std::sync::Arc;
 use std::time::Duration;
 
+use kyubi_decoder::Palette;
 use kyubi_matrix::account::actor::Busy;
 use kyubi_matrix::account::avatars::AuthenticatedMedia;
 use kyubi_matrix::account::downloads::{
@@ -155,7 +156,8 @@ impl Account {
     async fn view(&mut self, file: &SentFile) -> PreviewAnswer {
         let (done, answer) = oneshot::channel();
         let key = self.keys.file(file.clone());
-        self.downloads.view(key, self.keys.room(joined()), done);
+        self.downloads
+            .view(key, self.keys.room(joined()), Palette::PAPER, done);
         in_time(answer).await
     }
 
@@ -272,7 +274,8 @@ async fn the_viewer_draws_an_svg() {
     account.serves("fox", svg.into()).await;
     let answer = account.view(&sent(plain("fox"), "fox.svg")).await;
     assert!(
-        matches!(&answer, PreviewAnswer::Loaded(p) if (p.width, p.height) == (2560, 1280)),
+        matches!(&answer, PreviewAnswer::Drawn(p, shown)
+            if (p.width, p.height) == (2560, 1280) && shown.place.is_none()),
         "{answer:?}"
     );
     let mut large = svg.as_bytes().to_vec();
@@ -458,7 +461,7 @@ async fn a_fetch_ends_with_its_asker() {
     account.rests().await;
 
     let (done, answer) = oneshot::channel();
-    account.downloads.view(key, room, done);
+    account.downloads.view(key, room, Palette::PAPER, done);
     account.downloads.stop().await;
     assert!(answer.await.is_err(), "it was answered after the stop");
     assert_eq!(account.busy.get(), 0);

@@ -51,6 +51,7 @@ use matrix_sdk_ui::timeline::{
 use super::avatars::{AvatarKey, Face, seed};
 use super::devices::DeviceKey;
 use super::downloads::{FileKey, SentFile};
+use super::drawings::DrawnFor;
 use super::edits::{Replaces, Unsent};
 use super::latest::{Latest, latest};
 pub use super::mentions::SentAs;
@@ -637,6 +638,9 @@ pub struct RowImage {
     /// Whether it is a sticker (`m.sticker`), which is drawn smaller and
     /// whose body describes it.
     pub sticker: bool,
+    /// Whether it declares an SVG and is no sticker, so that the core's rule
+    /// for drawings says how large it is (D932).
+    pub drawing: bool,
 }
 
 /// A media message's file, by what the event declares of it. The sender sets
@@ -1760,6 +1764,15 @@ fn image(keys: &Keys, event: &EventTimelineItem) -> Option<RowImage> {
     let bytes = info.and_then(|info| info.size).map(u64::from);
     let thumbnail = info.and_then(|info| info.thumbnail_info.as_deref());
     let declared = info.and_then(|info| info.mimetype.as_deref());
+    let size = info.and_then(|info| side(info.width).zip(side(info.height)));
+    let drawing = declares_drawing(declared.unwrap_or_default()).then(|| {
+        if sticker {
+            DrawnFor::Sticker
+        } else {
+            let declared = size.map(|(width, height)| width.max(height));
+            DrawnFor::Message { declared }
+        }
+    });
     Some(RowImage {
         preview: keys.preview(PreviewFiles {
             pending: event.is_local_echo() && unsent(&source),
@@ -1767,13 +1780,14 @@ fn image(keys: &Keys, event: &EventTimelineItem) -> Option<RowImage> {
             bytes,
             thumbnail: info.and_then(|info| info.thumbnail_source.clone()),
             thumbnail_bytes: thumbnail.and_then(|info| info.size).map(u64::from),
-            drawing: declares_drawing(declared.unwrap_or_default()),
+            drawing,
             small: false,
         }),
-        size: info.and_then(|info| side(info.width).zip(side(info.height))),
+        size,
         bytes,
         captioned,
         sticker,
+        drawing: matches!(drawing, Some(DrawnFor::Message { .. })),
     })
 }
 

@@ -32,6 +32,7 @@ use kyubi_core::egress::{MediaKind, PreviewFetch, PreviewFile};
 use kyubi_core::received::{
     FileRefusal, FileUse, ReceivedImage, WholeFetch, image_fetch, image_kept,
 };
+use kyubi_decoder::{NotDecoded, Palette};
 use kyubi_platform::write_received;
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFetcher as _, MediaFormat, MediaRequestParameters};
@@ -44,10 +45,11 @@ pub use kyubi_platform::{InternetMark, Writes};
 
 use super::actor::{Busy, BusyGuard};
 use super::avatars::{AuthenticatedMedia, altered};
+use super::drawings::DrawnFor;
 use super::file_facts::Known;
 use super::media_rules::MediaGate;
-use super::pictures::Pictures;
-use super::previews::{PreviewAnswer, decoded, len, locked, uri};
+use super::pictures::{Pictures, Svg};
+use super::previews::{Made, PreviewAnswer, decoded, len, locked, uri};
 use super::received::{Body, keep, kept, waiting};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{FileKind, Keys, RoomKey};
@@ -64,9 +66,6 @@ pub(super) const TIMEOUT: Duration = Duration::from_mins(30);
 /// The longer side of the pixels the viewer gets, at most: a texture this
 /// large is drawn by every GPU GPUI runs on.
 const VIEW_SIDE: u32 = 4096;
-/// The longer side a drawing gets in the viewer (D931): sharp over the whole
-/// height of a 4K screen, and quick to draw.
-const DRAWN_SIDE: u32 = 2560;
 
 /// A message's file, as the UI names it: an interned key, never the
 /// `mxc://` URI.
@@ -368,16 +367,43 @@ impl Downloads {
 
     /// Fetches the image `file`, shown in `room`, for the media viewer, and
     /// answers `done`.
-    pub fn view(&mut self, file: FileKey, room: RoomKey, done: oneshot::Sender<PreviewAnswer>) {
+    pub fn view(
+        &mut self,
+        file: FileKey,
+        room: RoomKey,
+        palette: Palette,
+        done: oneshot::Sender<PreviewAnswer>,
+    ) {
         let loader = self.loader.clone();
         self.run(done, async move {
-            let answer = loader.for_viewing(file, room).await;
+            let answer = loader.for_viewing(file, room, palette).await;
             log_events::ended!(
                 !matches!(answer, PreviewAnswer::Failed), debug | warn,
                 name: log_events::ACCOUNT_FILE_VIEWED,
                 outcome = answer.name()
             );
             answer
+        });
+    }
+
+    /// Draws the code `text` large for the media viewer, and answers `done`
+    /// (D932). The user asked for it, and no server is.
+    pub fn view_drawing(
+        &mut self,
+        text: Arc<str>,
+        palette: Palette,
+        done: oneshot::Sender<PreviewAnswer>,
+    ) {
+        let pictures = self.loader.pictures.clone();
+        self.run(done, async move {
+            let drawn = pictures
+                .drawing(DrawnFor::Viewer, palette, Svg::Code(text))
+                .await;
+            match drawn {
+                Ok((image, shown)) => PreviewAnswer::Drawn(image.into(), shown),
+                Err(NotDecoded::Refused) => PreviewAnswer::Refused,
+                Err(NotDecoded::Unavailable) => PreviewAnswer::Failed,
+            }
         });
     }
 
@@ -449,7 +475,7 @@ impl Loader {
     }
 
     /// The image's pixels, or why there are none.
-    async fn for_viewing(&self, key: FileKey, room: RoomKey) -> PreviewAnswer {
+    async fn for_viewing(&self, key: FileKey, room: RoomKey, palette: Palette) -> PreviewAnswer {
         let Some(file) = self.keys.sent_file(key) else {
             return PreviewAnswer::Failed;
         };
@@ -481,9 +507,13 @@ impl Loader {
         }
         let bytes = Arc::new(bytes);
         let itself = PreviewFetch::Fetch(PreviewFile::Image);
-        let sides = (VIEW_SIDE, DRAWN_SIDE);
-        let answer = decoded(&self.pictures, itself, Arc::clone(&bytes), sides).await;
-        if fetched && matches!(answer, PreviewAnswer::Loaded(_)) {
+        let made = Made {
+            side: VIEW_SIDE,
+            drawing: DrawnFor::Viewer,
+            palette,
+        };
+        let answer = decoded(&self.pictures, itself, Arc::clone(&bytes), made).await;
+        if fetched && answer.has_pixels() {
             let body = Body::fetched(self.gate.acct(), &request, bytes);
             keep(&self.client, &body).await;
         }

@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use kyubi_decoder::{Decoder, Kind, NotDecoded, Program};
+use kyubi_decoder::{Decoder, Kind, NotDecoded, Palette, Program};
 
 /// A decoder whose process reports as `mode` says and does what each file
 /// says.
@@ -43,8 +43,8 @@ fn a_process_that_lies_or_ends_costs_only_its_own_file() {
 fn a_drawing_is_asked_for_once() {
     let decoder = hostile("honest");
     let draw = |file: &str| {
-        let image = decoder.drawing(64, file.as_bytes());
-        image.map(|image| image.dimensions())
+        let image = decoder.drawing(64, Palette::PAPER, file.as_bytes());
+        image.map(|drawn| drawn.image.dimensions())
     };
     assert_eq!(draw("drawn"), Ok((64, 1)));
     for file in [
@@ -61,7 +61,7 @@ fn a_drawing_is_asked_for_once() {
         "it was asked twice: {took:?}"
     );
     assert_eq!(
-        Decoder::default().drawing(64, b"drawn"),
+        Decoder::default().drawing(64, Palette::PAPER, b"drawn"),
         Err(NotDecoded::Unavailable)
     );
 }
@@ -73,11 +73,16 @@ fn a_drawing_has_two_seconds() {
     let program = Program::at(env!("CARGO_BIN_EXE_kyubi-decoder-hostile").into());
     let decoder = Decoder::new(program.with_arg("honest"));
     assert_eq!(
-        decoder.drawing(64, b"drawn").map(|image| image.width()),
+        decoder
+            .drawing(64, Palette::PAPER, b"drawn")
+            .map(|drawn| drawn.image.width()),
         Ok(64)
     );
     let from = Instant::now();
-    assert_eq!(decoder.drawing(64, b"hang"), Err(NotDecoded::Refused));
+    assert_eq!(
+        decoder.drawing(64, Palette::PAPER, b"hang"),
+        Err(NotDecoded::Refused)
+    );
     let took = from.elapsed();
     assert!(took >= Duration::from_secs(2), "{took:?}");
     assert!(took < Duration::from_secs(6), "{took:?}");
