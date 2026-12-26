@@ -461,6 +461,11 @@ mod tests {
             if path.ends_with("tests.rs") || path.contains("tests/") || path == "assets.rs" {
                 continue;
             }
+            // A file's own tests draw nothing.
+            let text = text
+                .split("#[cfg(test)]\nmod tests {")
+                .next()
+                .unwrap_or_default();
             for (at, _) in text.match_indices(needle.as_str()) {
                 let (before, call) = text.split_at(at);
                 let line = before.lines().last().unwrap_or_default();

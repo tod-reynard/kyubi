@@ -179,6 +179,12 @@ pub const APP_ID: &str = "Kyubi";
 /// The name the operating system shows for kyubi's notifications.
 pub const APP_NAME: &str = "Kyubi";
 
+/// The name of kyubi's desktop file, without its ending. The windows carry it
+/// as their application ID (`WM_CLASS` on X11), which is how a Linux desktop
+/// joins them to that file, and the badge names the file (D832). Windows and
+/// macOS do not read it.
+pub const DESKTOP_ID: &str = "kyubi";
+
 /// Whether the desktop's notifications are the freedesktop.org ones, which
 /// `gpui_platform` posts on these systems.
 const FREEDESKTOP: bool = cfg!(any(target_os = "linux", target_os = "freebsd"));
