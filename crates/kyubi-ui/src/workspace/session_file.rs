@@ -43,10 +43,12 @@
 //! read apart from it, so that an entry that is not of the form still gives
 //! the ones that are ([`Windows::layouts`]); and, read so too, what was
 //! dismissed on its privacy dashboard ([`Dismissals`], D593), and the commands
-//! on several people or rooms that had not ended ([`KeptTasks`], D682).
+//! on several people or rooms that had not ended ([`KeptTasks`], D682) and the
+//! networks marked as home there ([`Homes`], D982).
 
 use std::collections::HashMap;
 
+use kyubi_core::address_facts::HomeNetworks;
 use kyubi_core::layout::{
     Axis, ContextKey, LayoutDesc, LinkDesc, NodeDesc, NodeRef, PanelAccounts, PanelDesc,
     PanelFacts, PanelRef, PanelRole, Region, RegionDesc, Visibility, normalize_weights,
@@ -102,6 +104,9 @@ pub(crate) struct WindowFile {
     /// The background tasks that had not ended, or were cut off (D682).
     #[serde(default, skip_serializing_if = "KeptTasks::is_empty")]
     pub(crate) tasks: KeptTasks,
+    /// The networks the user marked as their home network there (D982).
+    #[serde(default, skip_serializing_if = "Homes::is_empty")]
+    pub(crate) homes: Homes,
 }
 
 /// One layout kept under a name (D480), in the form of a window's own. Its
@@ -160,6 +165,7 @@ impl LayoutFile {
             layouts: SavedLayouts::default(),
             dismissed: Dismissals::default(),
             tasks: KeptTasks::default(),
+            homes: Homes::default(),
         }
     }
 
@@ -275,6 +281,49 @@ impl Dismissals {
     }
 }
 
+/// The networks a profile's user marked as their home network (D982), by
+/// their numbers. They say who sells the user their connection, so the
+/// `Debug` form shows how many there are.
+#[derive(Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub(crate) struct Homes(Vec<u32>);
+
+impl std::fmt::Debug for Homes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Homes({})", self.0.len())
+    }
+}
+
+impl<'de> Deserialize<'de> for Homes {
+    /// What is no network's number is left out, and must not cost the window
+    /// its layout.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let read = serde_json::Value::deserialize(d)?;
+        let all = read.as_array().into_iter().flatten();
+        let numbers = all.filter_map(|number| u32::try_from(number.as_u64()?).ok());
+        Ok(Self(numbers.collect()))
+    }
+}
+
+impl Homes {
+    /// Whether there is nothing to write.
+    #[must_use]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The file form of `homes`.
+    pub(crate) fn of(homes: &HomeNetworks) -> Self {
+        Self(homes.numbers().to_vec())
+    }
+
+    /// The core's list, which takes each number once and no more than it may
+    /// hold.
+    pub(crate) fn networks(&self) -> HomeNetworks {
+        HomeNetworks::restored(&self.0)
+    }
+}
+
 /// One dismissed finding: [`Mark`] in the file.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct DismissedFile {
@@ -329,7 +378,7 @@ named_in_file! {
     /// Which finding was dismissed.
     KindFile, Kind {
         Address, Name, Server, SharedRooms, RoomsElsewhere, KeyPool, Device,
-        TimeZone, Bound, PlainChats, Pictures, Relaxed,
+        TimeZone, Bound, PlainChats, Pictures, HomeNetwork, Relaxed,
     }
 }
 
@@ -1268,6 +1317,16 @@ impl Windows {
             .unwrap_or_default()
     }
 
+    /// The networks that profile `profile` has marked as home (D982), read as
+    /// [`Self::layouts`] is.
+    pub(crate) fn homes(&self, profile: Option<&str>) -> HomeNetworks {
+        let own = self.windows.iter().find(|e| entry_names(e, profile));
+        own.and_then(|entry| entry.get("homes"))
+            .and_then(|homes| Homes::deserialize(homes).ok())
+            .unwrap_or_default()
+            .networks()
+    }
+
     /// The names of the profiles that have an entry, the default's as
     /// [`DEFAULT_PROFILE`].
     pub(crate) fn profiles(&self) -> Vec<String> {
@@ -1532,6 +1591,7 @@ pub(crate) fn to_file(
         layouts: SavedLayouts::default(),
         dismissed: Dismissals::default(),
         tasks: KeptTasks::default(),
+        homes: Homes::default(),
     })
 }
 

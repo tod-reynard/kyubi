@@ -333,6 +333,16 @@ impl Workspace {
         );
         needs(self.privacy_account().is_some(), &["privacy::Check"]);
         needs(
+            self.privacy_account()
+                .is_some_and(|index| self.privacy.has_address(index)),
+            &["privacy::ToggleAddress"],
+        );
+        needs(
+            self.privacy_account()
+                .is_some_and(|index| self.privacy.network(index).is_some()),
+            &["privacy::MarkHomeNetwork"],
+        );
+        needs(
             self.manager_selection(panel.raw()).is_some(),
             &[
                 "account_manager::RenameDevice",

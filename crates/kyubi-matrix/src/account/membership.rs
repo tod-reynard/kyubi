@@ -599,7 +599,7 @@ pub(super) async fn leave_listed(
 }
 
 /// The core's name for a room's join rule.
-const fn rule(rule: Option<&JoinRule>) -> Rule {
+pub(super) const fn rule(rule: Option<&JoinRule>) -> Rule {
     match rule {
         Some(JoinRule::Public) => Rule::Public,
         Some(JoinRule::Knock) => Rule::Knock,

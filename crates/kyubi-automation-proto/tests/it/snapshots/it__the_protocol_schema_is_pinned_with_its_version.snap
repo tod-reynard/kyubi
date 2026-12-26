@@ -4269,11 +4269,11 @@ expression: schema
             "type": "boolean"
           },
           "rooms": {
-            "description": "The rooms the account shares with them.",
+            "description": "The rooms the profile's accounts share with them.",
             "$ref": "#/$defs/InCommonSnapshot"
           },
           "spaces": {
-            "description": "The spaces the account shares with them.",
+            "description": "The spaces the profile's accounts share with them.",
             "$ref": "#/$defs/InCommonSnapshot"
           },
           "sending": {
@@ -4295,7 +4295,7 @@ expression: schema
         ]
       },
       "InCommonSnapshot": {
-        "description": "The rooms, or the spaces, the account shares with the sender of an\ninvitation, as far as the device knows.",
+        "description": "The rooms, or the spaces, the profile's accounts share with the sender of\nan invitation, as far as the device knows.",
         "type": "object",
         "properties": {
           "all": {
@@ -4305,7 +4305,28 @@ expression: schema
             "minimum": 0
           },
           "listed": {
-            "description": "`room:<k>`: those the page lists, in its order.",
+            "description": "Those the page lists, in its order.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/CommonRoomSnapshot"
+            }
+          }
+        },
+        "required": [
+          "all",
+          "listed"
+        ]
+      },
+      "CommonRoomSnapshot": {
+        "description": "One of them, by its number in the window.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`shared:<k>`, as a person view gives it.",
+            "type": "string"
+          },
+          "accounts": {
+            "description": "`acct:<n>`: the accounts in it.",
             "type": "array",
             "items": {
               "type": "string"
@@ -4313,8 +4334,8 @@ expression: schema
           }
         },
         "required": [
-          "all",
-          "listed"
+          "ref",
+          "accounts"
         ]
       },
       "SettingsTargetSnapshot": {

@@ -66618,3 +66618,285 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Trusted assumptions added**: none.
 
 - **Spec review**: as in the entry of the spec.
+
+### 2026-12-25, What an address says, verified
+
+- **Component and properties**:
+  [167. What an address says](verification.md#167-what-an-address-says),
+  a new component, AF-1 to AF-11, in a new module,
+  `kyubi-core::address_facts` (`plain`, `look_up`, `kind`, `sighting`
+  and `HomeNetworks` with `restored`, `numbers`, `mark` and `unmark`),
+  for [D980 to D982](architecture.md#decision-records); and
+  [126. The privacy audit](verification.md#126-the-privacy-audit), the
+  new properties PD-17 to PD-19, for the new finding `HomeNetwork`, with
+  `is_over` for the last. Specified and frozen with stub bodies in the
+  commit "Freeze the spec of what an address says (component 167)",
+  audited, and frozen again in "Amend the spec of what an address says
+  after its audit", which adds AF-11 and PD-19. AF-1 to AF-11 and PD-17
+  to PD-19 are proved since 2026-12-26, and PD-1 to PD-7 again, with the
+  new finding's row.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds this part of
+  the dashboard (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model. The amendment, the
+  same model, role and setting, a second subagent. The proof, the same
+  model as the verus-prover, a third subagent at the same setting. No
+  spec went back to the specifier.
+
+- **Size**: before the amendment, `address_facts.rs` 743 lines without
+  blank and comment lines: 28 specification functions, 15 lemmas with
+  empty bodies and ten exec functions, all stubs. In `privacy_audit.rs`
+  one specification function, two lemmas with empty bodies, a clause
+  each in `section` and `mark`, and the new finding's arm or run in ten
+  specification functions that were there. The amendment put `look_up`
+  in place of `is_public`, `place` and `find`, whose specification
+  functions stay, made `Table` and `Place` ghost types, and added to
+  `address_facts` two specification functions and a lemma with an empty
+  body, and to the audit the stub `is_over`, three specification
+  functions and two lemmas with empty bodies. The proof brought
+  `address_facts.rs` from 796 such lines to 1,812, with seven private
+  exec functions and 27 private lemmas, and added 306 lines to
+  `privacy_audit.rs` and 38 to its submodules `order`, `walk` and
+  `found`, blank and comment lines among them (`git diff --numstat`).
+
+- **Effort**: one session, with Verus in the session's own container and
+  not on CI. The whole crate with the frozen text, by the `verus` binary
+  on `lib.rs`: 9,124 verified and 31 errors. Of these, 20 are in
+  `address_facts`, one for each of the ten stubs and for ten of the 15
+  lemmas; the other five lemmas verify as they stand. Nine are in the
+  audit: `section`, `mark`, `same_kind`, the two new lemmas,
+  `lemma_audit_holds_what_is_found`, `lemma_audit_holds_what_is_given`,
+  `lemma_audit_in_order` and `add_profile`, all for want of the new
+  finding's code and proof. Two are loops that no change here touched,
+  in `announce::failed` (`newly_failed`) and `room_order::sorting`
+  (`merged`): they exceed their rlimit under that binary at the commit
+  before too, and verify under `cargo verus focus`, as the gate runs.
+  That run, over the two loops' modules, `address_facts` and
+  `privacy_audit` alone, has one error that the other has not:
+  `lemma_pa4_profiles_in_values` (PD-4 to PD-7) exceeds its rlimit with
+  the new run in `spec_profile`. Clippy refused the first stubs for
+  parameters they did not use. Clippy with warnings denied,
+  `cargo check -p kyubi-ui --tests`, `cargo doc` and
+  `scripts/verus-api-check.py` pass. The amendment took a second
+  session: `cargo verus focus` over `address_facts` and `privacy_audit`
+  with its submodules has 170 verified and 30 errors, as before it:
+  `look_up`, `is_over` and the three new lemmas fail as stubs in place
+  of `find`, `place` and `is_public`, and two lemmas that exceeded their
+  rlimit there before, `lemma_af7_what_a_mark_does` and
+  `lemma_pa4_profiles_in_values`, stayed within it. Under the `verus`
+  binary the first of them exceeds it with and without the amendment.
+  The proof took one session in the same container. `address_facts` was
+  proved outside the crate with the `verus` binary, 4 to 9 s a run, and
+  the audit with `cargo verus focus`, about 100 s a run. The runs that
+  failed, by cause:
+
+  - A resource limit. `lemma_public_4` and `lemma_public_6`, that the
+    two ways to write AF-2 agree, given all groups of the address at
+    once; each block turned into a statement about one quotient took 1.1
+    million units for IPv6. `lemma_af9_off_again` and its helper on a
+    filter over a list without duplicates, which passed at 3 to 7
+    million units, by the seed, and then ran out after an edit
+    elsewhere; two lemmas by index, on a number that stands at one place
+    and on one that stands nowhere, replaced it.
+    `lemma_pa4_profiles_in_values` once more, see *Mutants*.
+  - A missing hint: that a digit of 0 counts nothing, that a product in
+    exec code is the one in the specification, two empty rests of a
+    table, and witnesses for `spec_among`.
+  - An unsupported conversion: `u32::from` of a `bool` has no
+    specification.
+  - Clippy, once the proofs held: arms with equal bodies, a `match` that
+    is a `map`, and two casts.
+
+  Two runs were killed because three of them shared the memory.
+  `just verify`'s command on the final text,
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  9,207 verified and 0 errors. The modules verified with several seeds
+  of the solver: `address_facts` with seven and no function above 3.1
+  million rlimit units of 30, the audit with four and none above 9.1
+  (`mark`; 2.6 with a solver of its own). Clippy with warnings denied,
+  `cargo doc` and `scripts/verus-api-check.py` pass.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: AF-1: the clauses of `plain`,
+  `lemma_af1_wrapped_in_values`. AF-2: the clauses of `look_up` and
+  `kind` over `spec_public_by_parts`, `lemma_af2_ipv4_in_values`,
+  `lemma_af2_ipv6_in_values`. AF-3: the clauses of `look_up`,
+  `lemma_af3_places_in_values`. AF-4: `lemma_af4_ranges_in_order`,
+  `lemma_af4_read_back`, `lemma_af4_what_follows`,
+  `lemma_af4_broken_off`, `lemma_af4_faults_in_values`. AF-5: the
+  clauses of `look_up` over the ranges, `lemma_af5_a_table_in_values`.
+  AF-6: the clauses of `kind`, `lemma_af6_kinds_in_values`. AF-7: the
+  clauses of `sighting`, `lemma_af7_what_a_mark_does`. AF-8: the clauses
+  of `restored` and `numbers`, `lemma_af8_restored_in_values`. AF-9: the
+  clauses of `mark` and `unmark`, `lemma_af9_off_again`,
+  `lemma_af9_marks_in_values`. AF-10: the signatures. AF-11: the clauses
+  of `look_up`, `lemma_af11_the_right_table_in_values`. PD-17: the row
+  of `spec_is_found`, the clause of `section`,
+  `lemma_pd17_home_networks_in_values`. PD-18: the clauses of `mark`,
+  `lemma_pd18_another_network_comes_back`. PD-19: the clauses of
+  `is_over`, `lemma_pd19_what_keeps_a_dismissal`,
+  `lemma_pd19_seen_at_home_again`.
+
+- **Mutants**: run by the prover on 2026-12-26, since the session that
+  ordered the proof asked for it, so the independent mutation pass (D84)
+  is still to come. Each planned slip and each planned misreading was
+  made in the exec body alone, in a copy of the module or the crate: 18
+  slips and 22 misreadings of `address_facts`, one a run (two more
+  misreadings are the same change as a slip), and 15 mutants of the
+  audit, up to three a run in different functions. Verus rejected all
+  55, each in the function that was changed, and accepted the unchanged
+  text. What limits that: a changed body with a loop can also fail for
+  want of a hint; "the upper bits not cut off" (AF-1) is `bits as u32`,
+  which runs to the right answer and fails only because Verus does not
+  say what such a cast gives; for "an unexpected network is only
+  *Medium*" (PD-17) the whole run was made *Medium*; and that marking
+  the network later leaves the finding dismissed (PD-18) was made in
+  `covers`. The misreadings in body and specification together were not
+  run again. One run, with the two sightings exchanged, also failed
+  `lemma_pa4_profiles_in_values`, which the mutant does not touch: it
+  exceeded its rlimit there, at 1.4 million units in the plain run. It
+  and `lemma_pd17_home_networks_in_values` now go through lemmas on what
+  a walk over two and four places collects, and hold in that run too.
+  The plan, as the specifier wrote it: the specifier ran every
+  misreading below, made in the body and the specification function
+  together, in a scratch copy that holds bodies and proofs, and Verus
+  rejected each. The statement named is a frozen one that failed, or the
+  one that rests on the helper lemma that failed. The slips were not
+  run. Where one of before the amendment names a clause of `find` or
+  `place`, that clause now is one of `look_up`. *Misreadings*: AF-1,
+  `::/96` wraps an IPv4 address too: the clauses of `plain`,
+  `lemma_af1_wrapped_in_values`; AF-2, 100.64/10 is public, and
+  192.0.0.9 is not: `lemma_af2_ipv4_in_values`; every IPv6 address
+  outside the listed blocks is public: `lemma_af2_ipv6_in_values`; AF-3,
+  an IPv6 address is looked up by its last 64 bits: the clauses of
+  `place`, `lemma_af3_places_in_values`; AF-4, a record holds the count
+  itself, the addresses skipped count from the last address and not from
+  the one after it, or are the first address itself, the highest seven
+  bits come first, a value that is too large is cut, and a fault costs
+  one record: `lemma_af4_faults_in_values`, `lemma_af4_read_back` and
+  the clauses of `find`; AF-5, the last address is not of the range: the
+  clauses of `find`, `lemma_af5_a_table_in_values`; AF-6, the VPN's list
+  is asked before the user's marks, the hosting list before the VPN's,
+  and a marked network makes an address that is not public the home
+  network: the clauses of `kind`, `lemma_af6_kinds_in_values`; AF-7, the
+  home network is no finding over Tor, an unexpected network is one over
+  Tor, and an unknown one counts as unexpected: the clauses of
+  `sighting`, `lemma_af7_what_a_mark_does`; AF-8, a number that is saved
+  twice keeps its last place: the clauses of `restored`,
+  `lemma_af8_restored_in_values`; AF-9, a mark past the bound drops the
+  oldest, the bound is 15, and it is 32: the clauses of `mark`,
+  `lemma_af9_marks_in_values`; PD-17, an unexpected network is only
+  *Medium*, or no finding, and the two are exchanged:
+  `lemma_audit_holds_what_is_found`, which PD-1 rests on, and for the
+  last two `lemma_pd17_home_networks_in_values`; PD-18, the mark does
+  not hold the network, and marking the network later leaves the finding
+  dismissed: the clauses of `mark`,
+  `lemma_pd18_another_network_comes_back`; and, run with the amendment
+  in a scratch copy of its own: AF-3 again, the last 64 bits, against
+  `look_up`; AF-11, the table is chosen by how the address is written,
+  so that a wrapped one is asked of that of IPv6 addresses, and an
+  address that is not public is looked up like any other: the clauses of
+  `look_up`, `lemma_af11_the_right_table_in_values`; PD-19, a dismissal
+  is over whether or not its account was checked, and one of any kind
+  can be: the clauses of `is_over` and both lemmas; the finding listed
+  now has to be covered by the dismissal, so that marking the network
+  ends it, any network the account is seen from keeps it, and so does
+  the same network seen by another account: the clauses of `is_over`,
+  `lemma_pd19_what_keeps_a_dismissal`. *Slips* in the body: AF-1, the
+  upper bits not cut off; AF-2, `<` for `<=` at a block's end; AF-3, the
+  table of the other family; AF-4, an addition that wraps, `as u32` for
+  the value, and an eleventh byte of a number that shifts by 70; AF-5,
+  `<` for `<=` at a range's last address, and the search given up at the
+  first range that does not hold the address; AF-6, only the first entry
+  of a list compared, and `hosting` searched for a VPN; AF-7, `||` for
+  `&&` between the expected VPN and the route; AF-8, the first 16 taken
+  before the duplicates go; AF-9, no look for a duplicate before the
+  push, and a mark taken off by a swap with the last; PD-17, the run of
+  home networks put behind that of the less serious ones, and only the
+  first account's told of; PD-18, `count` left at 0; AF-11, the two
+  tables exchanged, and the address asked for without its wrapping taken
+  off; PD-19, only the first entry of `now` compared, and only the first
+  account looked for in `checked`.
+
+- **Second check**: none yet. The property tests are to be written by
+  neither Verus role (D77); `TODO.md` has the item "The tests of what an
+  address says". The rows in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  are missing until then.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a `match` on an `int` with literal
+  patterns is refused; the groups of an IPv6 address are named by `let`
+  instead.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked against D980 to D982, D590 to D593, IANA's
+  three registries as read on 2026-12-25, and the published tables of
+  that day: they hold no network for 192.0.0.0/24, Teredo or 6to4. Each
+  stub fails its contract, so an answer that is always the same, or a
+  list that never changes, does not pass. In the scratch copy, thrown
+  away and not to be read by the prover, plain bodies met every clause:
+  73 functions of `address_facts` and 162 of the audit's four modules, 0
+  errors. No clause of PD-1 to PD-16 changed but for the arm that the
+  new finding needs. The readings are listed in the two sections. The
+  component is not on the high-stakes list; the session that ordered the
+  specification may put it there. The owner has not read it. The
+  verus-auditor (`claude-fable-5-2`, D89) read the frozen text the same
+  day and found no wrong clause and two gaps. (1) *Weak*: which table an
+  address is looked up in was left to the shell, so a wrapped IPv4
+  address asked of the IPv6 table met every contract and gave no
+  finding. Answered with `look_up` (AF-11), now the only way to ask a
+  table. (2) *Doubt*: a dismissal of the home network's finding covered
+  the same network after a VPN had been seen in between, so a VPN that
+  drops later raised nothing. The session that ordered the specification
+  decided that a dismissal must not outlive its sighting: PD-19 and
+  `is_over`. In a scratch copy, thrown away as well, plain bodies and
+  proofs met every new clause and lemma, `look_up` over private helpers
+  with the contracts that `place`, `find` and `is_public` had, which
+  were not proved again there. The amendment itself was not audited.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 167 lists under *Not proved*.
+
+- **Notes** for the prover: `by (compute)` over `spec_numbers` on
+  literal bytes did not end; the lemmas in values about tables go
+  through the encoder and `lemma_af4_read_back`. `order.rs` needs the
+  new run's key (section 3, High, row 12), `walk.rs` the run itself
+  between pictures with a place and those without, and `found.rs` the
+  new disjunct. With those three the scratch proof went through, and
+  `lemma_pa4_profiles_in_values` as well under the `verus` binary; under
+  `cargo verus` it is at the edge of its rlimit. So is
+  `lemma_af7_what_a_mark_does`, under both. `look_up` is plainest over
+  private helpers that say what `is_public`, `place` and `find` said;
+  the first freeze has their contracts. A build from before this one
+  leaves out a dismissal of the new kind that it reads, as `Dismissals`
+  does with any it does not know.
+
+  Of the proof: `look_up` is a check, a choice of the table and a walk
+  (`find`) that reads three numbers a record (`number`) and ends at the
+  first range that lies behind the address, so the end of a range never
+  passes the largest address where the walk goes on. That it reads each
+  byte once and allocates nothing is seen in the code and not proved. In
+  a debug build it took 46 ms to the end of a table of 450,000 records
+  and 2.8 MB. Of 300 random addresses it gave 128 a value, each the one
+  that a naive reader gives, and all 300 the same when wrapped.
+  `lemma_af7_what_a_mark_does` hides both ways to write AF-2 behind one
+  lemma that they agree, and takes 0.7 million units. It took 5 to 7
+  while `find` converted a value with `u32::try_from`, which no lemma
+  mentions: the conversion brings its axioms into every proof of the
+  module. A comparison and a cast do not. `lemma_pa4_profiles_in_values`
+  and the lemma of PD-17 rest on `lemma_only_the_profiles`, that
+  accounts which have nothing in common and no rooms, devices or
+  settings leave the list to their profiles. A `z3` that a killed run
+  leaves behind goes on by itself, and some of them never end: kill them
+  too.

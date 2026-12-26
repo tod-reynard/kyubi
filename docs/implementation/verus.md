@@ -265,6 +265,7 @@ From
   pause, a cancel or a restart, what is asked about again, and what is
   written to the session file.
 - **`MX-`** is the prefix of what a file gives away (component 125).
+- **`AF-`** is the prefix of what an address says (component 167).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
   is among those that need two statements each.
