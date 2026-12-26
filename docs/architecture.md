@@ -14449,6 +14449,50 @@ safe is where it runs and for how long, not trust in it. Three of its
 faults are reported (upstream wait `resvg-hostile-files`). Their fixes
 will not loosen the limits, since resvg does not bound its own work.
 
+### D931. How a received SVG picture is found, fetched and drawn (accepted; the choices listed as proposed are proposed)
+
+[D930](#decision-records) says that kyubi draws the SVG pictures people
+send. This is how.
+
+- **The message says that it is one.** An image message or a sticker
+  whose declared type is `image/svg+xml` holds a *drawing*. Nothing else
+  is taken for one before its bytes are there, and an avatar, a custom
+  emoji or a pack's picture never is. An SVG sent as a file keeps its
+  file card, whose text can be read ([D570](#decision-records)).
+- **The drawing itself is fetched** (**proposed**). Homeservers make no
+  thumbnail of an SVG, so an unencrypted drawing is fetched whole, where
+  any other unencrypted picture's preview is the homeserver's thumbnail.
+  An encrypted drawing's preview is its sender's encrypted thumbnail
+  where there is one that loads without a click, like any other
+  picture's: the sender's program drew it with the fonts it has.
+  Otherwise the drawing is fetched. The media settings decide as they do
+  for every picture whether anything loads without a click.
+- **1 MiB holds before and after the fetch.** A drawing that is declared
+  larger is not fetched, and a click changes nothing. One whose body is
+  larger is refused before anything reads it.
+- **The bytes choose the decoder.** Where a message's picture turns out
+  to be text whose first character that is no white space is `<`, it is
+  drawn; everything else goes the way of pictures. Kyubi's own process
+  looks no further into it than that.
+- **A request of its own.** The core makes the request for a drawing, a
+  value apart from the one for a picture. It allows two seconds, and
+  nothing takes it to make a second one.
+- **resvg in the version GPUI has** (0.49, 2026-12-26). No package is
+  added ([D842](#decision-records)). It drew all of 1,258 everyday files
+  as 0.51 did, and the hostile ones end the same way.
+- **The longer side is what was asked for**, 640 pixels in a message and
+  2,560 in the viewer (**proposed**), also for a drawing that calls
+  itself smaller. A message still shows it no larger than its event
+  says. No file took longer than 0.2 s at 2,560 pixels.
+- **Text is in Source Sans 3 and Source Code Pro** (**proposed**), which
+  the decoding program holds. A character they lack is left out.
+
+Reason: the declared type is all that is known before the fetch, and
+only the drawing itself can be shown for most of them. Asking the core
+for a drawing apart from a picture keeps the rules of
+[D850](#decision-records) as they were proved, and makes a second try
+something the shell has no value to ask with.
+
 ### D960. A setting has previews become tabs only when that is asked for (accepted; the choices listed as proposed are proposed)
 
 Under [D99](#decision-records) writing in a preview makes it a tab. The
