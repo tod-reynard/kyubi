@@ -3551,10 +3551,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 }
                 PreviewCommand::Show { preview } => actor.room_previews.show(preview),
                 PreviewCommand::Ask { preview, act } => actor.room_previews.ask(preview, act),
-                PreviewCommand::Join { preview, done } => {
-                    let _busy = actor.busy.raise();
-                    let _answered = done.send(actor.room_previews.join(preview).await);
-                }
+                PreviewCommand::Join { preview, done } => actor.join_previewed(preview, done),
                 PreviewCommand::Close { preview } => actor.room_previews.close(preview),
             },
             Command::Search(command) => match command {
@@ -4240,6 +4237,30 @@ impl Actor {
         self.tasks.push(tokio::spawn(
             async move {
                 room_membership::run(&client, &keys, command).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`PreviewCommand::Join`], on a task of its own as the asks above are.
+    fn join_previewed(
+        &mut self,
+        preview: u64,
+        done: oneshot::Sender<room_preview::PreviewOutcome<RoomKey>>,
+    ) {
+        let join = match self.room_previews.join(preview) {
+            Ok(join) => join,
+            Err(why) => {
+                let _answered = done.send(Err(why));
+                return;
+            }
+        };
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                let _answered = done.send(join.await);
                 drop(busy);
             }
             .in_current_span(),

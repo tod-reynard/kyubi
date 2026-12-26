@@ -18,13 +18,14 @@ use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorHandle, Com
 use kyubi_matrix::account::devices::{DeviceList, DevicesCommand};
 use kyubi_matrix::account::manager::{Listed, Listing, Manager, RestoreInputs};
 use kyubi_matrix::account::restart::NoRestart;
+use kyubi_matrix::account::room_preview::{Found, PreviewCommand, PreviewOf};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::saved::{SavedCommand, SavedId};
 use kyubi_matrix::storage::{
     AccountBook, AcctId, DEFAULT_PROFILE, NetworkPolicy, SecretStore as _,
 };
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
-use matrix_sdk::test_utils::wiremock::matchers::{method, path};
+use matrix_sdk::test_utils::wiremock::matchers::{method, path, path_regex};
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -155,6 +156,21 @@ impl Rig {
         found.rooms[0].expect("the account is in the room")
     }
 
+    /// Opens preview 1.
+    async fn preview(&self, of: PreviewOf) -> Found {
+        let (done, found) = oneshot::channel();
+        let open = PreviewCommand::Open {
+            preview: 1,
+            of,
+            done,
+        };
+        self.handle
+            .command(Command::RoomPreview(open))
+            .expect("the actor runs");
+        let found = step("the preview opens", found).await;
+        found.expect("answered").expect("there is a preview")
+    }
+
     async fn devices(&self) -> DeviceList {
         let (done, list) = oneshot::channel();
         self.handle
@@ -163,6 +179,43 @@ impl Rig {
         let list = step("the devices are listed", list).await;
         list.expect("answered").expect("the server answers")
     }
+}
+
+/// D731: the account's next connection knows the room of a preview that the
+/// one before it read, and nothing is asked of it before the user does.
+#[test]
+fn a_preview_is_loaded_again_over_the_next_connection() {
+    run(async {
+        let mut rig = Rig::new("preview").await;
+        let summary = json!({
+            "room_id": "!open:hs.test", "num_joined_members": 3, "guest_can_join": false,
+            "world_readable": false, "join_rule": "public",
+        });
+        Mock::given(method("GET"))
+            .and(path_regex("/room_summary/|/summary$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(summary))
+            .expect(2)
+            .mount(rig.server.server())
+            .await;
+        let href = "https://matrix.to/#/!open:hs.test?via=hs.test".to_owned();
+        let found = rig.preview(PreviewOf::Link(href)).await;
+
+        for network in [NetworkPolicy::Tor, NetworkPolicy::Direct] {
+            let answer = rig.restart(Some(network), false).expect("allowed");
+            let listing = step("it starts again", answer).await.expect("answered");
+            rig.take(listing.expect("it starts")).await;
+        }
+        let _listed = rig.room().await;
+        let asked = rig.server.server().received_requests().await;
+        let summaries = asked.expect("they are kept");
+        let summaries = summaries
+            .iter()
+            .filter(|r| r.url.path().contains("summary"));
+        assert_eq!(summaries.count(), 1, "nothing is asked by itself");
+
+        assert_eq!(rig.preview(PreviewOf::Again).await, found);
+        stop("the actor stops", rig.handle.as_ref()).await;
+    });
 }
 
 /// D541: to Tor and back. The old connection is closed and the registry

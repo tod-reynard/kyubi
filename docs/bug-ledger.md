@@ -61,11 +61,11 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 170: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B541, B542, B544, B545, B560, B561, B563, B584, B587, B590, B591, B593, B594, B596, B598, B599, B610, B615, B650, B652, B654, B672, B780, B801, B820, B1010, B1016, B1018, B1019, B1020, B1021, B1116 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 52: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430, B502, B512, B1011, B1017 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
-| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 20: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B1112, B1117 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 173: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B391, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B541, B542, B544, B545, B560, B561, B563, B584, B587, B590, B591, B593, B594, B596, B598, B599, B610, B615, B650, B652, B654, B672, B742, B746, B748, B780, B801, B820, B1010, B1016, B1018, B1019, B1020, B1021, B1116 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 54: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B403, B404, B409, B430, B502, B512, B740, B747, B1011, B1017 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 22: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B741, B744, B1112, B1117 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 7: B1, B91, B251, B457, B1000, B1113, B1118 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 17: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B459, B490, B501, B510, B543, B595, B612 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 18: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B459, B490, B501, B510, B543, B595, B612, B745 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 13: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B1012 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 5: B11, B781, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 5: B810, B811, B812, B813, B814 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
@@ -85,7 +85,7 @@ found is answered under I or V, which would have come before it.
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 3: B95, B171, B172 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 6: B178, B340, B341, B342, B343, B348 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
-| J. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 2: B98, B651 | no; `TODO.md`, "A lint for settings read in too broad a place" |
+| J. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 3: B98, B651, B743 | no; `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
 
@@ -9933,6 +9933,122 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `no_preview_opens_without_a_summary` in
   `room_preview_tests.rs`, which has a server fail and counts.
 - **Fixed by**: the commit that brought the module in.
+
+### B742. 2026-12-26, a late answer opens a preview over what the user is doing
+
+- **Found by**: the `shell-reviewer` (D90), before the change landed.
+- **Where**: `kyubi-ui`'s `workspace/room_preview.rs`, unverified shell.
+- **What goes wrong**: the preview opened and took the focus when the
+  homeserver answered, wherever the user was by then: in another room,
+  in the composer, in the palette, or after they had closed the question
+  that offered it. In the preview `a` joins, so the next letter typed
+  could join a room (D11).
+- **Since**: never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with accounts that answer late,
+  judged by "the focus moves only on what the user does".
+- **Regression test**: `a_late_answer_opens_no_preview` in
+  `view_tests/room_preview.rs`.
+- **Fixed by**: this entry's commit: a preview opens only where the user
+  still waits for it.
+
+### B743. 2026-12-26, the media of a room only read ignores the user's settings for that room and for public rooms
+
+- **Found by**: the `shell-reviewer` (D90), before the change landed.
+- **Where**: `kyubi-matrix`'s `account/media_rules.rs`, unverified
+  shell.
+- **What goes wrong**: a room the client does not know was given the
+  account's own values, so `privacy.media.autoload` set to `never` under
+  `[public]`, for a space or for the room itself was passed over where
+  the account has `all`. Pictures in a preview then loaded by
+  themselves, and so did the avatars of rooms in a space's browser.
+- **Since**: never landed.
+- **Would have caught it first**: the lint for settings read in too
+  broad a place ([J](#checks-the-entries-call-for)).
+- **Regression test**: `a_room_only_read_goes_by_its_own_settings` in
+  `account/media_rules.rs`.
+- **Fixed by**: this entry's commit: they are looked up as of any room,
+  one whose join rule is not known.
+
+### B744. 2026-12-26, loading a preview again and failing loses what was read
+
+- **Found by**: the `shell-reviewer` (D90), before the change landed.
+- **Where**: `kyubi-ui`'s `workspace/room_preview.rs`, unverified shell.
+- **What goes wrong**: after the account had a new connection,
+  *Load again* forgot the room's name, facts and way in before anything
+  was known, so a failure left an empty head, and a preview that could
+  not be asked for said "Loading" for ever.
+- **Since**: never landed.
+- **Would have caught it first**: the faulty network
+  ([N](#checks-the-entries-call-for)), judged by D730's sentence that a
+  failed reload keeps the messages.
+- **Regression test**: `a_failed_second_load_keeps_what_was_read` in
+  `view_tests/room_preview.rs`.
+- **Fixed by**: this entry's commit.
+
+### B745. 2026-12-26, an earlier ask's end is taken for the last one's
+
+- **Found by**: the `shell-reviewer` (D90), before the change landed.
+- **Where**: `kyubi-ui`'s `workspace/room_preview.rs`, unverified shell.
+- **What goes wrong**: a preview that is asked for again ends the one
+  before it, whose waiting task then wrote "no answer" into the panel by
+  its number alone. Where it ran after the second answer, a loaded
+  preview said that the homeserver gave none.
+- **Since**: never landed.
+- **Would have caught it first**: interleavings
+  ([C](#checks-the-entries-call-for)) of the tasks that wait for one
+  panel's answers.
+- **Regression test**: `a_failed_second_load_keeps_what_was_read`, which
+  ends the first ask after the second is answered.
+- **Fixed by**: this entry's commit: each ask has a number.
+
+### B746. 2026-12-26, a preview takes a question it does not draw
+
+- **Found by**: the `shell-reviewer` (D90), before the change landed.
+- **Where**: `kyubi-ui`'s `workspace/membership.rs`, unverified shell.
+- **What goes wrong**: declining with a reason and leaving, from the
+  palette while a preview had the focus, opened their question for a
+  panel that shows none. The question kept the keys, unseen, until
+  `escape`.
+- **Since**: never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), judged by "what has the keys is
+  drawn".
+- **Regression test**: `a_preview_opens_no_question_it_does_not_draw` in
+  `view_tests/room_preview.rs`.
+- **Fixed by**: this entry's commit: both are refused there.
+
+### B747. 2026-12-26, a preview says that a poll can't be decrypted
+
+- **Found by**: the `shell-reviewer` (D90), before the change landed.
+- **Where**: `kyubi-matrix`'s `account/room_preview.rs`, unverified
+  shell.
+- **What goes wrong**: the quotation above a reply to a poll said "This
+  message can't be decrypted", as did every kind that is neither a
+  message nor a sticker.
+- **Since**: never landed.
+- **Would have caught it first**: the independent tests
+  ([I](#checks-the-entries-call-for)) of previews, over pages with every
+  kind of event. They are the open item of `TODO.md` that B740 names.
+- **Regression test**: `a_quote_says_what_kind_of_message_it_answers` in
+  `room_preview_tests.rs`.
+- **Fixed by**: this entry's commit: it says the poll's question.
+
+### B748. 2026-12-26, a preview of a room joined and left again cannot be loaded
+
+- **Found by**: the `shell-reviewer` (D90), before the change landed.
+- **Where**: `kyubi-ui`'s `workspace/room_preview.rs`, unverified shell.
+- **What goes wrong**: the actor's part of a preview ends once the
+  account is in the room. After the account left again, *Load again* was
+  sent to nobody and did nothing.
+- **Since**: never landed.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with memberships that change
+  between two steps, judged by "an action does something or says why
+  not".
+- **Regression test**: `a_room_left_again_can_be_loaded_again` in
+  `view_tests/room_preview.rs`.
+- **Fixed by**: this entry's commit: it is asked for as a whole again.
 
 ### B753. 2026-12-23, after a declined invitation the account can stop syncing
 

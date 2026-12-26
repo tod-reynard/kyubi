@@ -932,6 +932,35 @@ pub(crate) async fn read_inputs_beside(
     }
 }
 
+/// The inputs of a lookup for `room`, which the client does not know: the
+/// account reads it without being in it (D730). Its join rule is not known,
+/// which the `[public]` condition takes for public, and it stands in the
+/// joined spaces that list it. Nothing is sent.
+pub(crate) async fn stranger_inputs(client: &Client, room: &RoomId) -> RoomInputs {
+    let mut nodes = vec![Node {
+        id: room.to_string(),
+        joined_space: false,
+        children: Vec::new(),
+        child_level: i64::MAX,
+        parents: Vec::new(),
+    }];
+    let spaces = Spaces::read(client).await;
+    nodes.extend(spaces.0.into_iter().map(|(_, space)| space));
+    RoomInputs {
+        room_id: room.to_owned(),
+        facts: Facts {
+            direct: false,
+            encrypted: false,
+            join_rule: JoinRule::Other,
+            membership: Membership::Other,
+            low_priority: false,
+            favourite: false,
+            thread: false,
+        },
+        nodes,
+    }
+}
+
 /// Reads the inputs of every space the account has joined, from the client's
 /// local state: nothing is sent.
 pub(crate) async fn read_space_inputs(client: &Client) -> SpaceInputs {

@@ -670,3 +670,188 @@ fn a_preview_waits_for_the_user_after_a_new_connection(cx: &mut TestAppContext) 
     tell(&workspace, cx, shown);
     assert_eq!(focused(&workspace, cx).unwrap().0.way_in, Some("join"));
 }
+
+/// An answer that comes after the user went on opens nothing and moves
+/// nothing, wherever they went: to another room, away from the question that
+/// offered it, or into the palette (D11). The next key could be the one that
+/// joins.
+#[gpui::test]
+fn a_late_answer_opens_no_preview(cx: &mut TestAppContext) {
+    let (workspace, inbox, cx) = window(cx);
+    let nothing_opens = |cx: &mut VisualTestContext, (number, _, done): Opening| {
+        let before = workspace.update(cx, |ws, _| ws.layout.focused_panel());
+        take(&inbox);
+        done.send(Ok(Found {
+            room: FAR,
+            joined: false,
+        }))
+        .expect("somebody waits");
+        cx.run_until_parked();
+        assert_eq!(said(&inbox), [format!("close {number}")]);
+        assert!(focused(&workspace, cx).is_none());
+        let after = workspace.update(cx, |ws, _| ws.layout.focused_panel());
+        assert_eq!(before, after);
+    };
+
+    open_room(&workspace, cx, INVITED);
+    press(cx, "p");
+    let asked = opening(&inbox);
+    open_room(&workspace, cx, HOME);
+    nothing_opens(cx, asked);
+
+    let question = |cx: &mut VisualTestContext| {
+        workspace.update(cx, |ws, cx| {
+            let panel = ws.layout.focused_panel().raw();
+            let ask = LinkAsk::Join {
+                href: HREF.to_owned(),
+            };
+            ws.ask_link(panel, ask, cx);
+        });
+        press(cx, "p");
+        opening(&inbox)
+    };
+    let asked = question(cx);
+    press(cx, "escape");
+    nothing_opens(cx, asked);
+
+    let asked = question(cx);
+    cx.dispatch_action(crate::actions::palette::Open);
+    cx.run_until_parked();
+    nothing_opens(cx, asked);
+}
+
+/// Asking again that comes to nothing leaves what was read, with the way in
+/// off until the account's new connection knows the room, and what an
+/// earlier ask came to is not taken for the last one's.
+#[gpui::test]
+fn a_failed_second_load_keeps_what_was_read(cx: &mut TestAppContext) {
+    let (workspace, inbox, cx) = window(cx);
+    open_room(&workspace, cx, INVITED);
+    press(cx, "p");
+    let number = found(&workspace, cx, opening(&inbox), INVITED);
+    let cut = |cx: &mut VisualTestContext| {
+        workspace.update(cx, |ws, cx| {
+            ws.focused_again(0);
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    cut(cx);
+    take(&inbox);
+
+    press(cx, "r");
+    let (.., done) = opening(&inbox);
+    let (snap, _, rows) = focused(&workspace, cx).unwrap();
+    assert_eq!(
+        (snap.says, snap.asking, rows),
+        ("shown", Some("summary"), 2)
+    );
+    press(cx, "r");
+    assert_eq!(said(&inbox), Vec::<String>::new(), "one at a time");
+    done.send(Err(PreviewError::Failed)).expect("waited for");
+    cx.run_until_parked();
+    let (snap, name, rows) = focused(&workspace, cx).unwrap();
+    assert_eq!((snap.says, snap.asking, rows), ("shown", None, 2));
+    assert_eq!(name, "Harbour");
+    let why = status(&workspace, cx).expect("the status line says so");
+    assert!(why.starts_with("Not loaded again"), "{why}");
+
+    // Closed and opened again twice: the first ask ends when the actor
+    // starts the second.
+    let close_and_open = |cx: &mut VisualTestContext| {
+        workspace.update_in(cx, |ws, window, cx| {
+            let panel = ws.layout.focused_panel();
+            ws.edit(window, cx, |l| l.close(panel));
+        });
+        cx.dispatch_action(crate::actions::ReopenClosed);
+        cx.run_until_parked();
+        let asked = take(&inbox).into_iter().find_map(|asked| match asked {
+            Asked::Open(_, PreviewOf::Again, done) => Some(done),
+            _ => None,
+        });
+        asked.expect("asked for again")
+    };
+    let first = close_and_open(cx);
+    let second = close_and_open(cx);
+    second
+        .send(Ok(Found {
+            room: INVITED,
+            joined: false,
+        }))
+        .expect("waited for");
+    cx.run_until_parked();
+    tell(&workspace, cx, state(number, Says::Shown));
+    drop(first);
+    cx.run_until_parked();
+    assert_eq!(focused(&workspace, cx).unwrap().0.says, "shown");
+}
+
+/// A preview draws no question, so what asks one is refused there.
+#[gpui::test]
+fn a_preview_opens_no_question_it_does_not_draw(cx: &mut TestAppContext) {
+    let (workspace, inbox, cx) = window(cx);
+    open_room(&workspace, cx, INVITED);
+    press(cx, "p");
+    found(&workspace, cx, opening(&inbox), INVITED);
+    take(&inbox);
+    cx.dispatch_action(super::super::membership::actions::DeclineWithReason);
+    cx.dispatch_action(super::super::membership::actions::Leave);
+    cx.run_until_parked();
+    assert_eq!(said(&inbox), Vec::<String>::new());
+    workspace.update(cx, |ws, _| {
+        let panel = ws.layout.focused_panel().raw();
+        assert!(ws.membership.question(panel).is_none());
+    });
+    assert!(status(&workspace, cx).is_some_and(|why| why.starts_with("Refused")));
+}
+
+/// A room the account joined and left again while its preview is open is
+/// asked about anew, since the actor's part of that preview has ended.
+#[gpui::test]
+fn a_room_left_again_can_be_loaded_again(cx: &mut TestAppContext) {
+    let (workspace, inbox, cx) = window(cx);
+    open_room(&workspace, cx, INVITED);
+    press(cx, "p");
+    let number = found(&workspace, cx, opening(&inbox), INVITED);
+    tell(&workspace, cx, state(number, Says::Joined));
+    list(&workspace, cx, vec![entry(HOME, Membership::Joined)]);
+    take(&inbox);
+    press(cx, "r");
+    let (again, of, _) = opening(&inbox);
+    assert_eq!((again, of), (number, PreviewOf::Again));
+}
+
+/// A space has no timeline: joined from its preview, none opens.
+#[gpui::test]
+fn a_joined_space_opens_no_timeline(cx: &mut TestAppContext) {
+    let (workspace, inbox, cx) = window(cx);
+    workspace.update(cx, |ws, cx| {
+        let panel = ws.layout.focused_panel().raw();
+        let ask = LinkAsk::Join {
+            href: HREF.to_owned(),
+        };
+        ws.ask_link(panel, ask, cx);
+    });
+    press(cx, "p");
+    let number = found(&workspace, cx, opening(&inbox), FAR);
+    let mut space = state(number, Says::Empty);
+    space.about = Some(RoomAbout {
+        space: true,
+        ..about(JoinRule::Public)
+    });
+    tell(&workspace, cx, space);
+    take(&inbox);
+    press(cx, "a");
+    let Some(Asked::Join(_, done)) = take(&inbox).pop() else {
+        panic!("a join");
+    };
+    done.send(Ok(FAR)).expect("waited for");
+    cx.run_until_parked();
+    assert!(!said(&inbox).contains(&"timeline 7".to_owned()));
+    let kinds = kinds(&workspace, cx);
+    assert!(
+        kinds
+            .iter()
+            .all(|kind| !matches!(kind, PanelKind::Event(..) | PanelKind::Timeline(0, FAR)))
+    );
+}

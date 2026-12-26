@@ -129,6 +129,11 @@ impl QuoteText {
         Self::said(sticker.body.clone(), Self::Sticker)
     }
 
+    /// What a poll says, given as the JSON of its event: its question.
+    pub(super) fn of_poll(json: &str) -> Self {
+        serde_json::from_str(json).map_or(Self::Wordless, |event| Self::of_event(&event))
+    }
+
     /// What a loaded item says.
     fn of_item(content: &TimelineItemContent) -> Self {
         let TimelineItemContent::MsgLike(MsgLikeContent { kind, .. }) = content else {

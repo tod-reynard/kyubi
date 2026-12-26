@@ -397,20 +397,26 @@ impl RoomPreviews {
         }
     }
 
-    /// Joins the preview's room over the servers it was met with.
-    pub(super) async fn join(&self, preview: u64) -> PreviewOutcome<RoomKey> {
+    /// The join of an open preview's room, over the servers it was met
+    /// with, for a task of its own: the homeserver may take long over it.
+    pub(super) fn join(
+        &self,
+        preview: u64,
+    ) -> PreviewOutcome<impl Future<Output = PreviewOutcome<RoomKey>> + Send + use<>> {
         if !self.open.contains_key(&preview) {
             return Err(PreviewError::Closed);
         }
         let target = self.target(preview)?;
-        let joined = self
-            .client
-            .join_room_by_id_or_alias(&target.id, &target.via)
-            .await;
-        tracing::info!(name: log_events::ACCOUNT_ROOM_PREVIEW_JOINED, ok = joined.is_ok());
-        joined
-            .map(|room| self.keys.room(room.room_id()))
-            .map_err(|_refused| PreviewError::JoinFailed)
+        let (client, keys) = (self.client.clone(), self.keys.clone());
+        Ok(async move {
+            let joined = client
+                .join_room_by_id_or_alias(&target.id, &target.via)
+                .await;
+            tracing::info!(name: log_events::ACCOUNT_ROOM_PREVIEW_JOINED, ok = joined.is_ok());
+            joined
+                .map(|room| keys.room(room.room_id()))
+                .map_err(|_refused| PreviewError::JoinFailed)
+        })
     }
 
     /// Closes a preview: its task ends, and with it what it holds.
@@ -729,10 +735,13 @@ impl Held {
             return ReplyPreview::default();
         };
         let (sender_name, sender_id, face) = self.person(keys, sender);
-        let text = match text.says.said() {
-            Said::Message(message) => Some(QuoteText::of_message(message)),
-            Said::Sticker(sticker) => Some(QuoteText::of_sticker(sticker)),
-            Said::Nothing => None,
+        let text = match &text.says {
+            Content::Message(message) => Some(QuoteText::of_message(message)),
+            Content::Sticker(sticker) => Some(QuoteText::of_sticker(sticker)),
+            Content::Poll => Some(QuoteText::of_poll(&text.json)),
+            Content::Encrypted => None,
+            // No row is drawn of these.
+            Content::Deleted | Content::Nothing => Some(QuoteText::Wordless),
         };
         ReplyPreview {
             shown: if text.is_some() {

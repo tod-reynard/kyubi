@@ -411,7 +411,7 @@ async fn a_moved_alias_changes_neither_what_is_read_nor_what_is_joined() {
         .expect(1)
         .mount(rig.server.server())
         .await;
-    let joined = rig.previews.join(1).await;
+    let joined = rig.previews.join(1).unwrap().await;
     assert_eq!(joined, Ok(rig.keys.room(room_id!("!open:hs.test"))));
 }
 
@@ -425,7 +425,7 @@ async fn a_closed_preview_is_silent_and_its_room_is_remembered() {
     rig.settle().await;
     rig.previews.close(1);
     rig.previews.ask(1, Act::Reload);
-    assert_eq!(rig.previews.join(1).await, Err(PreviewError::Closed));
+    assert_eq!(rig.previews.join(1).err(), Some(PreviewError::Closed));
     assert_eq!(rig.asked().await.len(), 1);
     assert_eq!(rig.previews.target(1).unwrap().id.as_str(), ROOM);
     assert!(matches!(rig.previews.target(2), Err(PreviewError::Closed)));
@@ -436,7 +436,7 @@ async fn a_closed_preview_is_silent_and_its_room_is_remembered() {
     let next =
         RoomPreviews::new(client, rig.keys.clone(), events, rig.busy.clone()).with_rooms(met);
     assert_eq!(next.target(1).unwrap().id.as_str(), ROOM);
-    assert_eq!(next.join(1).await, Err(PreviewError::Closed));
+    assert_eq!(next.join(1).err(), Some(PreviewError::Closed));
 }
 
 /// The messages of somebody the account ignores are left out.
@@ -462,4 +462,54 @@ async fn ignored_people_are_not_shown() {
     rig.open(ROOM).await.unwrap();
     rig.settle().await;
     assert_eq!(rig.said(), ["Hana: yes"]);
+}
+
+/// What a reply answers is said by its kind: a poll by its question, and
+/// only an encrypted message as one that cannot be read.
+#[tokio::test]
+async fn a_quote_says_what_kind_of_message_it_answers() {
+    let reply = |id: &str, of: &str| {
+        event(
+            id,
+            HANA,
+            "m.room.message",
+            &json!({
+                "msgtype": "m.text", "body": "yes",
+                "m.relates_to": { "m.in_reply_to": { "event_id": of } },
+            }),
+        )
+    };
+    let poll = json!({
+        "m.text": "Tea?",
+        "org.matrix.msc3381.poll.start": {
+            "question": { "org.matrix.msc1767.text": "Tea?" },
+            "answers": [{ "id": "1", "org.matrix.msc1767.text": "Yes" }],
+        },
+    });
+    let sealed = json!({
+        "algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "", "session_id": "s",
+    });
+    let mut rig = Rig::new().await;
+    rig.summary(ok(summary_of(ROOM, true)), 1).await;
+    let page = page_of(
+        &[
+            reply("$4", "$2"),
+            reply("$3", "$1"),
+            event("$2", KEN, "m.room.encrypted", &sealed),
+            event("$1", KEN, "org.matrix.msc3381.poll.start", &poll),
+        ],
+        None,
+    );
+    rig.messages(ok(page), 1).await;
+    rig.open(ROOM).await.unwrap();
+    rig.settle().await;
+    let quotes: Vec<_> = rig
+        .rows
+        .iter()
+        .filter_map(|row| row.reply.as_ref())
+        .map(|quote| (quote.shown, quote.text.clone()))
+        .collect();
+    assert_eq!(quotes.len(), 2);
+    assert!(quotes[0] == (QuoteShown::Own, Some(QuoteText::Said("Tea?".to_owned()))));
+    assert!(quotes[1] == (QuoteShown::Undecryptable, None));
 }

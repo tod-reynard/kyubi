@@ -684,6 +684,11 @@ impl Workspace {
     /// space can be left.
     pub(super) fn membership_offers(&self) -> Offers {
         match self.membership_target() {
+            // A preview draws no question, and a leave always asks one.
+            Some((account, room, false)) if self.previewed().is_some() => Offers {
+                leave: false,
+                ..self.offers_for(account, room)
+            },
             Some((account, room, false)) => self.offers_for(account, room),
             Some((_, _, true)) => offers(Some(Membership::Joined)),
             None => offers(None),
@@ -715,6 +720,11 @@ impl Workspace {
             cx.notify();
             return;
         };
+        if ask == MembershipAsk::Leave && self.previewed().is_some() {
+            self.status = Some(StatusLine::refused("Refused: go to the room first"));
+            cx.notify();
+            return;
+        }
         // A leave is asked about by name first. Any other ask goes out at
         // once, so it has to be about the entry the user chose.
         let selected = matches!(
@@ -782,6 +792,12 @@ impl Workspace {
     /// declined, by the room's name.
     fn ask_why_decline(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         cx.notify();
+        if self.previewed().is_some() {
+            self.status = Some(StatusLine::refused(
+                "Refused: go to the invitation itself to give a reason",
+            ));
+            return;
+        }
         let invited = self
             .membership_target()
             .filter(|(account, room, space)| !space && self.offers_for(*account, *room).decline);

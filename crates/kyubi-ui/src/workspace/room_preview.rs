@@ -39,10 +39,11 @@ use kyubi_matrix::account::rows::{Membership, RoomKey};
 use kyubi_matrix::account::spaces::{self, JoinRule};
 use tokio::sync::oneshot;
 
+use super::create_join::Arriving;
 use super::focused::EVENT_VIEW;
 use super::identity::Element;
 use super::link_opener::LinkAsk;
-use super::saved_layouts::PanelAt;
+use super::saved_layouts::AskedAt;
 use super::space_rows::{dotted, members_text, standing};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
@@ -93,13 +94,17 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
 pub(super) struct PreviewPanel {
     /// How the preview stands, as the actor last said.
     state: Option<PreviewState>,
-    /// Why a preview that was brought back did not load.
+    /// Why a preview that was brought back did not load, while nothing is
+    /// known of its room.
     gone: Option<PreviewError>,
+    /// The number of the last time the whole preview was asked for again,
+    /// while that waits for its answer. What was read stays until then.
+    again: Option<u64>,
     /// Whether the account has another connection than the one that read
     /// what is shown, which stays until the user loads it again.
     cut: bool,
-    /// Whether a join is under way.
-    joining: bool,
+    /// The number of the join under way.
+    joining: Option<u64>,
 }
 
 impl PreviewPanel {
@@ -114,8 +119,12 @@ impl PreviewPanel {
             (Some(PreviewError::NoSuchRoom), _) => Says::NoSuchRoom,
             (Some(_), _) => Says::SummaryFailed,
             // What it waited for does not come any more.
-            (None, Some(state)) if self.cut && state.says == Says::Loading => Says::SummaryFailed,
-            (None, None) if self.cut => Says::SummaryFailed,
+            (None, Some(state))
+                if self.cut && self.again.is_none() && state.says == Says::Loading =>
+            {
+                Says::SummaryFailed
+            }
+            (None, None) if self.cut && self.again.is_none() => Says::SummaryFailed,
             (None, Some(state)) => state.says,
             (None, None) => Says::Loading,
         }
@@ -123,12 +132,29 @@ impl PreviewPanel {
 
     /// The request under way.
     fn asking(&self) -> Option<Request> {
+        if self.again.is_some() {
+            return Some(Request::Summary);
+        }
         self.state.as_ref()?.asking.filter(|_| !self.cut)
+    }
+
+    /// Whether the actor's task for it has ended, so that it has to be asked
+    /// for as a whole again: nothing could be learnt of the room, the
+    /// account has another connection, or it was in the room.
+    fn ended(&self) -> bool {
+        self.gone.is_some()
+            || self.cut
+            || self
+                .state
+                .as_ref()
+                .is_some_and(|state| state.says == Says::Joined)
     }
 
     /// Whether older messages may be asked for.
     fn older(&self) -> bool {
-        self.gone.is_none() && !self.cut && self.state.as_ref().is_some_and(|state| state.older)
+        !self.ended()
+            && self.again.is_none()
+            && self.state.as_ref().is_some_and(|state| state.older)
     }
 }
 
@@ -164,10 +190,12 @@ pub(super) struct Asked {
     account: usize,
     of: PreviewOf,
     from: From,
+    /// Where the user was.
+    at: AskedAt,
 }
 
 /// Where a preview was asked for.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 enum From {
     /// The question before a link's room is joined, in this panel.
     Link { panel: PanelId, href: String },
@@ -181,7 +209,7 @@ enum From {
 const fn says_text(says: Says) -> Option<&'static str> {
     match says {
         Says::Loading => Some("Loading the messages…"),
-        Says::Joined => Some("This account is in the room now."),
+        Says::Joined => Some("This account has joined the room."),
         Says::NoSuchRoom => {
             Some("The homeserver knows no such room, or does not show it to this account.")
         }
@@ -321,12 +349,12 @@ impl Workspace {
             account,
             of,
             from,
+            at: self.asked_at(self.layout.focused_panel()),
         });
-        let at = self.panel_at(self.layout.focused_panel());
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(PreviewError::Closed));
             let _updated = this.in_place(cx, |this, window, cx| {
-                this.preview_opened(number, at, outcome, window, cx);
+                this.preview_opened(number, outcome, window, cx);
                 this.data_revision += 1;
                 cx.notify();
             });
@@ -378,7 +406,6 @@ impl Workspace {
     fn preview_opened(
         &mut self,
         number: u64,
-        at: PanelAt,
         outcome: PreviewOutcome<Found>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -388,11 +415,12 @@ impl Workspace {
             return;
         };
         self.notice = None;
-        let Asked { account, from, .. } = asked;
+        let Asked { account, from, .. } = &asked;
+        let account = *account;
         let found = match outcome {
             Ok(found) => found,
             Err(why) => {
-                if let From::Dialog(id) = from {
+                if let From::Dialog(id) = *from {
                     self.preview_failed_in_dialog(id, &why.to_string());
                 } else {
                     self.status = Some(StatusLine::failed(format!("No preview: {why}")));
@@ -400,26 +428,29 @@ impl Workspace {
                 return;
             }
         };
-        // The user closed the dialog, or another layout is open: they did
-        // not wait for it.
-        if !self.still_shows(at, cx)
-            || matches!(from, From::Dialog(id) if !self.close_create_dialog(id, window, cx))
-        {
+        if let From::Dialog(id) = *from {
+            self.set_dialog_waiting(id, false);
+        }
+        let shown = self.still_shows(asked.at.at, cx);
+        if !shown || !self.preview_awaited(&asked, cx) {
             self.close_preview(account, number);
+            if shown {
+                self.notice =
+                    Some("No preview opened: you went on before the homeserver answered".into());
+            }
             return;
         }
-        if let From::Link { panel, href } = &from {
-            self.drop_join_question(*panel, href);
+        match from {
+            From::Dialog(id) => {
+                self.close_create_dialog(*id, window, cx);
+            }
+            From::Link { panel, href } => self.drop_join_question(*panel, href),
+            From::Panel => {}
         }
         if found.joined {
             self.status = None;
-            self.open_room(
-                account,
-                found.room,
-                kyubi_core::layout::OpenKind::Target,
-                window,
-                cx,
-            );
+            let space = self.listed_space(account, found.room);
+            self.go_to_joined(account, found.room, space, window, cx);
             return;
         }
         if let Some(open) = self.focused.preview_of(account, found.room) {
@@ -432,6 +463,55 @@ impl Workspace {
             // What the actor sent before the panel was there is lost on it.
             self.resend_preview(account, number);
         }
+    }
+
+    /// Whether the user still waits for the preview they `asked` for: they
+    /// are where they asked, nothing else has the keys, and what is chosen
+    /// there is the same room. Focus moves only on what the user does (D11),
+    /// and the next key may be the one that joins.
+    fn preview_awaited(&mut self, asked: &Asked, cx: &gpui::App) -> bool {
+        let same = self.preview_target(cx).is_ok_and(|(account, of, from)| {
+            account == asked.account && of == asked.of && from == asked.from
+        });
+        // The dialog that asked has the keys, and gives them up for this.
+        let dialog = self
+            .navigator
+            .create
+            .take_if(|_| matches!(asked.from, From::Dialog(_)));
+        let there = same && self.still_asking(asked.at);
+        if dialog.is_some() {
+            self.navigator.create = dialog;
+        }
+        there
+    }
+
+    /// Whether `account` lists `room` as a space.
+    fn listed_space(&self, account: usize, room: RoomKey) -> bool {
+        self.accounts
+            .get(account)
+            .and_then(|model| model.rooms.iter().find(|entry| entry.room == room))
+            .is_some_and(|entry| entry.space)
+    }
+
+    /// Goes to a room the account is in: to its timeline, or to the tab of a
+    /// space, which has none.
+    fn go_to_joined(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        space: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !space {
+            let how = kyubi_core::layout::OpenKind::Target;
+            return self.open_room(account, room, how, window, cx);
+        }
+        if self.nav.account != account {
+            self.browse_account(account, cx);
+        }
+        self.navigator.arriving = Some(Arriving::new(account, room, true));
+        self.settle_arrival(cx);
     }
 
     /// Goes to the panel of preview `number`, which opens where the layout
@@ -448,35 +528,34 @@ impl Workspace {
             .is_some_and(|account| self.open_focused_panel(from, account, number, window, cx))
     }
 
-    /// Asks for preview `number` again, whose panel came back or whose
-    /// first summary failed. The room is the one it was of.
+    /// Asks for preview `number` as a whole again: its panel came back, or
+    /// its task has ended ([`PreviewPanel::ended`]). The room is the one it
+    /// was of. What was read of it stays until the answer, and after one
+    /// that failed.
     pub(super) fn ask_preview_again(
         &mut self,
         account: usize,
         number: u64,
         cx: &mut Context<'_, Self>,
     ) {
-        if let Some(panel) = self.focused.preview_mut(number) {
-            *panel = PreviewPanel::default();
-        }
-        let Some(answer) = self.ask_preview(account, number, PreviewOf::Again) else {
+        let answer = self.ask_preview(account, number, PreviewOf::Again);
+        let ask = self.next_context;
+        self.next_context += 1;
+        let Some(panel) = self.focused.preview_mut(number) else {
             return;
         };
+        let Some(answer) = answer else {
+            if panel.state.is_none() {
+                panel.gone = Some(PreviewError::Closed);
+            }
+            return;
+        };
+        panel.gone = None;
+        panel.again = Some(ask);
         cx.spawn(async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(PreviewError::Closed));
             let _updated = this.update(cx, |this, cx| {
-                match outcome {
-                    Ok(Found { joined: false, .. }) => {
-                        this.resend_preview(account, number);
-                    }
-                    // The panel says so by the account's own membership.
-                    Ok(Found { joined: true, .. }) => {}
-                    Err(why) => {
-                        if let Some(panel) = this.focused.preview_mut(number) {
-                            panel.gone = Some(why);
-                        }
-                    }
-                }
+                this.preview_came_again((account, number), ask, outcome);
                 this.data_revision += 1;
                 cx.notify();
             });
@@ -484,12 +563,44 @@ impl Workspace {
         .detach();
     }
 
+    /// What came of asking for a preview again, the `ask`th thing asked. An
+    /// answer to an earlier time says nothing of the last one.
+    fn preview_came_again(
+        &mut self,
+        (account, number): (usize, u64),
+        ask: u64,
+        outcome: PreviewOutcome<Found>,
+    ) {
+        let Some(panel) = self.focused.preview_mut(number) else {
+            return;
+        };
+        if panel.again.take_if(|last| *last == ask).is_none() {
+            return;
+        }
+        match outcome {
+            Ok(found) => {
+                panel.cut = false;
+                // Its task has ended with that, and says nothing itself.
+                if found.joined
+                    && let Some(state) = &mut panel.state
+                {
+                    state.says = Says::Joined;
+                }
+                self.resend_preview(account, number);
+            }
+            Err(why) if panel.state.is_none() => panel.gone = Some(why),
+            Err(why) => {
+                self.status = Some(StatusLine::failed(format!("Not loaded again: {why}")));
+            }
+        }
+    }
+
     /// The account of preview `number` has another actor, which holds nothing
     /// of it. Nothing is asked for it before the user does (D731).
     pub(super) fn preview_cut(&mut self, number: u64) {
         if let Some(panel) = self.focused.preview_mut(number) {
             panel.cut = true;
-            panel.joining = false;
+            panel.joining = None;
         }
     }
 
@@ -564,8 +675,7 @@ impl Workspace {
             return;
         }
         self.status = None;
-        // Its task ended when nothing could be learnt of the room.
-        if panel.gone.is_some() || panel.cut {
+        if panel.ended() {
             self.ask_preview_again(account, focus, cx);
             return;
         }
@@ -641,15 +751,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let ask = self.next_context;
+        self.next_context += 1;
         let Some(panel) = self.focused.preview_mut(focus) else {
             return;
         };
-        if std::mem::replace(&mut panel.joining, true) {
+        if panel.joining.is_some() {
             self.status = Some(StatusLine::refused(
                 "Refused: the homeserver has not answered yet",
             ));
             return;
         }
+        panel.joining = Some(ask);
         let (done, answer) = oneshot::channel();
         self.status = None;
         if !self.send_preview(
@@ -660,7 +773,7 @@ impl Workspace {
             },
         ) {
             if let Some(panel) = self.focused.preview_mut(focus) {
-                panel.joining = false;
+                panel.joining = None;
             }
             self.status = Some(StatusLine::refused("Refused: the account has stopped"));
             return;
@@ -669,7 +782,7 @@ impl Workspace {
             let outcome = answer.await.unwrap_or(Err(PreviewError::Closed));
             let _updated = this.in_place(cx, |this, window, cx| {
                 if let Some(panel) = this.focused.preview_mut(focus) {
-                    panel.joining = false;
+                    panel.joining.take_if(|last| *last == ask);
                 }
                 match outcome {
                     Ok(room) => {
@@ -703,14 +816,15 @@ impl Workspace {
             return;
         }
         let preview = self.layout.focused_panel();
-        self.open_room(
-            account,
-            room,
-            kyubi_core::layout::OpenKind::Target,
-            window,
-            cx,
-        );
-        if self.layout.focused_panel() != preview {
+        let space = self
+            .focused
+            .preview(focus)
+            .and_then(PreviewPanel::about)
+            .map_or_else(|| self.listed_space(account, room), |about| about.space);
+        self.go_to_joined(account, room, space, window, cx);
+        if space {
+            self.edit(window, cx, |l| l.close(preview));
+        } else if self.layout.focused_panel() != preview {
             self.edit(window, cx, |l| l.close(preview));
         }
     }
@@ -829,7 +943,7 @@ impl Workspace {
         } else {
             preview.says()
         };
-        let text = if preview.cut && says != Says::Joined {
+        let text = if preview.cut && preview.again.is_none() && says != Says::Joined {
             Some("The account has a new connection. Load the messages again to go on.")
         } else {
             says_text(says)
@@ -874,7 +988,8 @@ impl Workspace {
         focus: u64,
         preview: &PreviewPanel,
     ) -> gpui::Div {
-        let waits = if preview.joining || self.membership.sent((account, room)).is_some() {
+        let waits = if preview.joining.is_some() || self.membership.sent((account, room)).is_some()
+        {
             Some("Joining…")
         } else {
             // While nothing is shown the line below says that it loads.
@@ -943,7 +1058,7 @@ impl Workspace {
                 .way_in(account, room, focus)
                 .words()
                 .map(|(_, name)| name),
-            joining: preview.joining,
+            joining: preview.joining.is_some(),
             members: about.map(|about| about.members),
             topic_chars: about
                 .and_then(|about| about.topic.as_deref())

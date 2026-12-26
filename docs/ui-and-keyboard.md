@@ -2750,7 +2750,10 @@ copying, links, spoilers and media work as they do there. Its head names
 the room, its topic, how many are in it, who may join and the account
 that reads, and says why there is nothing to read where there is nothing
 (D730). Older messages come only on the user's word, never by scrolling.
-A failed reload keeps the messages and is told in the status line.
+A failed reload keeps the messages and is told in the status line. An
+answer that comes after the user went on opens nothing, and a notice
+says so. A preview draws no question: leaving, and declining with a
+reason, are refused there, while a plain decline works.
 
 | Keys | Where | Action | Not in text |
 |---|---|---|---|
@@ -2764,12 +2767,12 @@ A failed reload keeps the messages and is told in the status line.
 
 `enter` alone does not join. *Join* is offered where the room is public
 or lets members of its spaces in. Once the account is in the room, its
-timeline takes the preview's place if the user is still there; otherwise
-the preview offers "Go to the room". A closed preview that is opened
-again asks anew, and none comes back after a restart (D268). A snapshot
-is the event panel's, `opened_from` `preview`, with `preview`: what the
-panel says, the request under way, the one that failed, and what *Join*
-would do.
+timeline, or the tab of a space, takes the preview's place if the user
+is still there; otherwise the preview offers "Go to the room". A closed
+preview that is opened again asks anew, and none comes back after a
+restart (D268). A snapshot is the event panel's, `opened_from`
+`preview`, with `preview`: what the panel says, the request under way,
+the one that failed, and what *Join* would do.
 
 #### SpaceBrowser
 

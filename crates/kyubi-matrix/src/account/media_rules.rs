@@ -14,13 +14,13 @@ use kyubi_core::settings::{
     Autoload, InviteAvatars, JoinRule, MediaPreviews, RawSetting, homeserver_invite_avatars,
     homeserver_previews,
 };
-use matrix_sdk::ruma::MxcUri;
 use matrix_sdk::ruma::events::{GlobalAccountDataEventType, RoomAccountDataEventType};
+use matrix_sdk::ruma::{MxcUri, RoomId};
 use matrix_sdk::{Client, Room};
 use serde_json::{Map, Value};
 
 use super::actor::membership;
-use super::room_settings::{self, RoomSettingsLookups};
+use super::room_settings::{self, RoomInputs, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use crate::storage::AcctId;
 
@@ -113,20 +113,42 @@ impl MediaGate {
         let id = self.keys.room_id(key)?;
         Some(match self.client.get_room(&id) {
             Some(room) => self.room_rules(&room).await,
-            None => self.stranger_rules().await,
+            None => self.stranger_rules(&id).await,
         })
     }
 
-    /// The rules of a room the account has no membership of: the account's
-    /// own, since nothing is kept for the room itself, and no join rule, so
-    /// that a homeserver's `private` holds its media back. Under `joined`
-    /// they wait for a click (EG-24).
-    async fn stranger_rules(&self) -> Rules {
+    /// The rules of a room the client does not know. The user's settings are
+    /// read as of any room: its own table, its spaces' and the conditions
+    /// that hold in it. The account has no media setting on the homeserver
+    /// for it, only the global one. Its join rule and a membership are not
+    /// known, so a homeserver's `private` holds its media back, and under
+    /// `joined` they wait for a click (EG-24).
+    async fn stranger_rules(&self, room: &RoomId) -> Rules {
+        let (autoload, other_servers) = match &self.settings {
+            None => (Read::Absent, Read::Absent),
+            Some(lookups) => {
+                let inputs = room_settings::stranger_inputs(&self.client, room).await;
+                self.read(lookups, &inputs).await
+            }
+        };
         Rules {
+            autoload,
+            other_servers,
+            previews: self.account_previews().await,
+            invite_avatars: InviteAvatars::On,
             join_rule: JoinRule::Other,
             membership: None,
-            ..self.own_rules().await
         }
+    }
+
+    /// The two settings in the room that `inputs` describe.
+    async fn read(
+        &self,
+        lookups: &RoomSettingsLookups,
+        inputs: &RoomInputs,
+    ) -> (Read<Autoload>, Read<bool>) {
+        let acct = self.acct.to_string();
+        reads(lookups.ask(&acct, inputs, &wanted()).await)
     }
 
     /// The rules of a room the client knows.
@@ -135,11 +157,7 @@ impl MediaGate {
             None => (Read::Absent, Read::Absent),
             Some(lookups) => {
                 let inputs = room_settings::read_inputs(&self.client, room).await;
-                reads(
-                    lookups
-                        .ask(&self.acct.to_string(), &inputs, &wanted())
-                        .await,
-                )
+                self.read(lookups, &inputs).await
             }
         };
         let [name, unstable] = PREVIEW_CONFIG;
@@ -177,20 +195,26 @@ impl MediaGate {
             None => (Read::Absent, Read::Absent),
             Some(lookups) => reads(lookups.ask_account(&self.acct.to_string(), &wanted()).await),
         };
-        let (global, global_unstable) = self.global_config().await;
         Rules {
             autoload,
             other_servers,
-            previews: homeserver_previews(
-                RawSetting::Unset,
-                RawSetting::Unset,
-                global.field("media_previews"),
-                global_unstable.field("media_previews"),
-            ),
+            previews: self.account_previews().await,
             invite_avatars: InviteAvatars::On,
             join_rule: JoinRule::Invite,
             membership: Some(Membership::Joined),
         }
+    }
+
+    /// What the homeserver's media setting says of previews where no room's
+    /// own is.
+    async fn account_previews(&self) -> MediaPreviews {
+        let (global, global_unstable) = self.global_config().await;
+        homeserver_previews(
+            RawSetting::Unset,
+            RawSetting::Unset,
+            global.field("media_previews"),
+            global_unstable.field("media_previews"),
+        )
     }
 
     /// What the account's own media setting on the homeserver holds, under
@@ -308,12 +332,17 @@ mod media_rules_apart;
 mod tests {
     use kyubi_core::notify::Read;
     use kyubi_core::settings::{
-        Autoload, InviteAvatars, MediaPreviews, homeserver_invite_avatars, homeserver_previews,
+        self, Autoload, InviteAvatars, MediaPreviews, homeserver_invite_avatars,
+        homeserver_previews,
     };
-    use matrix_sdk::ruma::{MxcUri, mxc_uri};
+    use matrix_sdk::ruma::{MxcUri, RoomId, mxc_uri, room_id};
+    use matrix_sdk::test_utils::mocks::MatrixMockServer;
     use serde_json::{Value, json};
 
-    use super::{PreviewConfig, item_server, reads};
+    use super::{JoinRule, MediaGate, MediaKind, PreviewConfig, item_server, reads};
+    use crate::account::room_settings::{RoomRequest, RoomSettingsLookups};
+    use crate::account::rows::Keys;
+    use crate::storage::AcctId;
 
     #[test]
     fn a_lookup_that_answers_nothing_reads_as_failed() {
@@ -399,5 +428,50 @@ mod tests {
             b"media.example.org"
         );
         assert_eq!(item_server(<&MxcUri>::from("https://example.org/abc")), b"");
+    }
+
+    /// The media of a room the account only reads (D730) goes by the
+    /// settings that hold in that room, as a public one, and by the
+    /// homeserver's setting for an account that has said nothing of the room.
+    #[tokio::test]
+    async fn a_room_only_read_goes_by_its_own_settings() {
+        let id: &RoomId = room_id!("!open:hs.test");
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let keys = Keys::default();
+        let room = keys.room(id);
+        let (route, mut asked) = RoomSettingsLookups::channel();
+        let (told, mut lookups) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(lookup) = asked.recv().await.and_then(RoomRequest::into_lookup) {
+                let _told = told.send((lookup.room_id, lookup.facts, lookup.graph.rooms.len()));
+                let _answered = lookup
+                    .reply
+                    .send(vec![Some(json!("all")), Some(json!(true))]);
+            }
+        });
+        let gate = MediaGate::new(client.clone(), AcctId::new_random(), keys, Some(route));
+        let there = mxc_uri!("mxc://hs.test/item");
+
+        let rules = gate.rules(Some(room)).await.expect("a room");
+        let (asked_of, facts, nodes) = lookups.recv().await.expect("the settings are asked");
+        assert!(asked_of.as_deref() == Some(id), "of the room itself");
+        assert_eq!(nodes, 1);
+        assert!(matches!(facts.join_rule, JoinRule::Other));
+        assert!(matches!(facts.membership, settings::Membership::Other));
+        assert!(gate.allows(MediaKind::Media, there, &rules, false));
+
+        server
+            .mock_sync()
+            .ok_and_run(&client, |sync| {
+                sync.add_custom_global_account_data(json!({
+                    "type": "m.media_preview_config",
+                    "content": { "media_previews": "private" },
+                }));
+            })
+            .await;
+        let rules = gate.rules(Some(room)).await.expect("a room");
+        assert!(!gate.allows(MediaKind::Media, there, &rules, false));
+        assert!(gate.allows(MediaKind::Media, there, &rules, true));
     }
 }

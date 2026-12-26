@@ -13236,9 +13236,14 @@ to one shows nothing, whatever a client does.
 - **Nothing of it stays.** The messages are in memory only, never in the
   account's store, the search index, the inbox, an unread count or a
   notification, and go with the panel. A panel does not come back after
-  a restart (D268).
+  a restart (D268). Pictures are the exception: one that loads is kept
+  as any received picture is, encrypted in the account's media store.
+- **It opens only where the user still waits for it.** Whoever went on
+  to another room, closed the question or typed something else keeps
+  their place, since the next key could be the one that joins.
 - **Joining replaces it.** Once the account is in the room, the preview
-  gives its place to the room's timeline.
+  gives its place to the room's timeline, or to the tab of a space,
+  which has none.
 
 What may be asked for, which messages are drawn with which text, and
 what the panel says are `kyubi_core::room_preview`'s (component 143 of
@@ -13283,7 +13288,9 @@ asks.
 - **Names and pictures** are those in the member events that come with
   the messages; no profile is asked for. Pictures follow the account's
   media settings as in a room whose people the user does not know: they
-  wait for a click unless `privacy.media.autoload` is `all`.
+  wait for a click unless `privacy.media.autoload` is `all`. The
+  settings are those that hold in that room, its own and its spaces'
+  among them, and it counts as public (`[public]`).
 - **A route is the account's own** (D6), as for every request it makes.
 
 What homeservers do, tried on 2026-12-23 with Synapse 1.167.1 (two
