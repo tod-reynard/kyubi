@@ -414,20 +414,21 @@ fn a_themes_value_takes_the_place_of_the_default() {
     settings.set_theme_values("default", values.into_iter().collect());
     let get = |settings: &Settings, profile: &str, key: &str| {
         let stack = settings.stack(&Context::Window { profile });
-        stack.expect("a stack").inspect(key).expect("a setting")
+        let stack = stack.expect("a stack");
+        (stack.inspect(key).expect("a setting"), stack.is_themed(key))
     };
-    let corners = get(&settings, "default", "appearance.shape.corners");
-    assert_eq!((corners.value, corners.themed), (json!(12), true));
-    let spacing = get(&settings, "default", "appearance.shape.spacing");
+    let (corners, themed) = get(&settings, "default", "appearance.shape.corners");
+    assert_eq!((corners.value, themed), (json!(12), true));
+    let (spacing, _) = get(&settings, "default", "appearance.shape.spacing");
     assert_eq!((spacing.value, spacing.default), (json!(90), json!(140)));
     // Out of bounds, and not a theme's to give.
-    let lines = get(&settings, "default", "appearance.shape.lines");
-    assert_eq!((lines.value, lines.themed), (json!(1), false));
-    let zoom = get(&settings, "default", "appearance.zoom");
-    assert_eq!((zoom.value, zoom.themed), (json!(100), false));
+    let (lines, themed) = get(&settings, "default", "appearance.shape.lines");
+    assert_eq!((lines.value, themed), (json!(1), false));
+    let (zoom, themed) = get(&settings, "default", "appearance.zoom");
+    assert_eq!((zoom.value, themed), (json!(100), false));
     // Another profile has another theme.
-    let other = get(&settings, "other", "appearance.shape.corners");
-    assert_eq!((other.value, other.themed), (json!(5), false));
+    let (other, themed) = get(&settings, "other", "appearance.shape.corners");
+    assert_eq!((other.value, themed), (json!(5), false));
 }
 
 /// An icon as editors write it is read, painted in the text's colour alone,

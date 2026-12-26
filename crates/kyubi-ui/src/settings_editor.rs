@@ -1048,6 +1048,8 @@ impl Theirs<'_> {
 /// the editor's scopes holds it and takes a change.
 struct Found {
     inspection: Inspection,
+    /// Whether the theme gives the default.
+    themed: bool,
     /// The name of each of the inspection's layers.
     names: Vec<String>,
     /// The place among the layers of the one that holds `here`.
@@ -1146,6 +1148,7 @@ impl Found {
             },
             also_set_in,
             overriding,
+            themed: stack.is_themed(meta.key),
             inspection,
         })
     }
@@ -1172,6 +1175,8 @@ impl Found {
         let held = setting.own.is_some();
         Self {
             inspection,
+            // No theme gives a room or a space a value.
+            themed: false,
             names,
             own: setting.layer.filter(|_| held),
             here: setting.own.clone(),
@@ -1225,7 +1230,7 @@ fn row(
             .locked
             .then(|| winner.clone().unwrap_or_else(|| "policy".to_owned())),
         origin: winner.unwrap_or_else(|| {
-            let own = if inspection.themed { THEME } else { "default" };
+            let own = if found.themed { THEME } else { "default" };
             own.to_owned()
         }),
         set_in: found.set_in,

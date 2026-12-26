@@ -876,7 +876,6 @@ fn reports(
     let value = layers.last().map_or("mentions", |(_, value)| value);
     let setting = RoomSetting {
         inspection: Inspection {
-            themed: false,
             value: json!(value),
             locked: false,
             default: json!("mentions"),
