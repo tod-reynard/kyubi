@@ -95,6 +95,12 @@ account.poll_return_waiting debug secs:number
 account.poll_backfill_unseeded warn failure:number
 account.notification_skipped warn reason:string
 account.missed_asked debug flagged:number,failed:boolean
+account.looked debug|warn found:number,requests:number,failed:boolean,further:boolean
+account.put_out info told:boolean
+account.put_out_unreadable warn reason:string
+account.put_out_unwritten warn 
+account.rooms_checked debug|warn answered:boolean,missing:number
+account.event_reached debug|warn found:boolean
 notifications.history_cleared info ok:boolean
 account.act_held_back info act:string,reason:string
 account.receipt_sent debug kind:string,thread:boolean,public:boolean
