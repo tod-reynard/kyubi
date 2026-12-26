@@ -5018,6 +5018,26 @@ What is left:
       key follows; a test that refuses a reading once and expects the
       next one (B453).
 
+- [ ] The test of an invite between two of the user's accounts, which
+      does not come from the specification
+      ([verification.md §25](docs/verification.md#25-verification-actions),
+      KV-23 to KV-25). The verus-specifier wrote the rule on 2026-12-23
+      and nothing checks it apart from them. *Intended outcome:* a test
+      in `kyubi-matrix`, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), written from
+      [D821](docs/architecture.md#decision-records) and the section's
+      words without reading the specification functions. Done when it
+      runs every account and other user of four IDs, two of them apart
+      in the case of one letter, against every list of up to three and a
+      list not read, for both steps, with no yes and with a yes to every
+      question over two accounts, the four IDs, both steps and both
+      states of the list, built through a `match` with no wildcard; when
+      it spends a permit as every account for every step; when an actor
+      test shows that an invite and a direct chat to an account of
+      another profile send nothing before the yes and one request after
+      it; and when it fails on the frozen spec's stubs and passes on the
+      proved bodies.
+
 - [ ] The test of from where a room's last messages are read again for a
       verification, which does not come from the specification
       ([verification.md §25](docs/verification.md#25-verification-actions),
