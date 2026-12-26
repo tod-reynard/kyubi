@@ -35,7 +35,7 @@ use super::actor::SendError;
 use super::mentions::{self, DraftText, ReadAs, SentAs};
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
-use crate::markdown::{self, Outgoing};
+use crate::markdown::{self, Named, Outgoing, SpoilerTooLong};
 use crate::storage::AcctId;
 
 /// The setting that asks for a confirmation before a send.
@@ -160,16 +160,24 @@ pub(crate) async fn read_as(
     draft: &DraftText,
 ) -> Result<Message, SendError> {
     let resolved = mentions::resolve(client, keys, draft).await;
-    let text = match &draft.read_as {
-        ReadAs::Hidden { reason } => markdown::hidden_with(&draft.text, &resolved.named, reason)?,
-        _ if markdown => markdown::render_with(&draft.text, &resolved.named)?,
-        _ => markdown::typed_with(&draft.text, &resolved.named),
-    };
     Ok(Message {
-        text,
+        text: text_as(markdown, draft, &resolved.named)?,
         mentions: resolved.mentions,
         sent_as: draft.sent_as,
     })
+}
+
+/// The text of `draft` as [`read_as`] sends it, with its mentions `named`.
+pub(super) fn text_as(
+    markdown: bool,
+    draft: &DraftText,
+    named: &[Named],
+) -> Result<Outgoing, SpoilerTooLong> {
+    match &draft.read_as {
+        ReadAs::Hidden { reason } => markdown::hidden_with(&draft.text, named, reason),
+        _ if markdown => markdown::render_with(&draft.text, named),
+        _ => Ok(markdown::typed_with(&draft.text, named)),
+    }
 }
 
 /// The actor's side of the send-as check: its own account, its settings
@@ -315,12 +323,26 @@ impl SendChecks {
         target: LookupFor,
         draft: &DraftText,
     ) -> Result<Message, SendError> {
-        let markdown = match &draft.read_as {
-            ReadAs::Setting => self.markdown(client, keys, room, target).await?,
-            ReadAs::Markdown => true,
-            ReadAs::Typed | ReadAs::Hidden { .. } => false,
-        };
+        let markdown = self
+            .reads_markdown(client, keys, room, target, draft)
+            .await?;
         read_as(markdown, client, keys, draft).await
+    }
+
+    /// Whether `draft` is read as Markdown.
+    pub(super) async fn reads_markdown(
+        &self,
+        client: &Client,
+        keys: &Keys,
+        room: RoomKey,
+        target: LookupFor,
+        draft: &DraftText,
+    ) -> Result<bool, SendError> {
+        match &draft.read_as {
+            ReadAs::Setting => self.markdown(client, keys, room, target).await,
+            ReadAs::Markdown => Ok(true),
+            ReadAs::Typed | ReadAs::Hidden { .. } => Ok(false),
+        }
     }
 
     /// The `composer.markdown` of the room, or of a thread of it. An actor started without a settings
