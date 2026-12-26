@@ -66628,3 +66628,64 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 
 - **Left unverified**: what section 179 lists under *Not proved*.
+
+### 2026-12-26, Smooth scrolling, verified
+
+- **Component and properties**:
+  [179. Smooth scrolling](verification.md#179-smooth-scrolling), GL-1 to
+  GL-10, all proved, in `kyubi-core::glide`, against the spec frozen in
+  the entry "Smooth scrolling, not verified" of the same day (commit
+  ef9660e). No clause was changed for the proof.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification as in the entry before. The
+  proof: `claude-opus-5-6` as the verus-prover (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. No escalation to
+  the specifier and no switch of model.
+
+- **Size**: 171 lines added to the frozen file and 8 of the stubs
+  removed, by `git diff --numstat`. About 100 of them are exec code, in
+  the four bodies and four private helpers (`held`, `short`, `joined`,
+  `left`), and about 55 are proof: the contracts of the helpers, two
+  private lemmas (`lemma_rest_falls`, `lemma_run_keeps`) and hints.
+
+- **Effort**: one session. With the bodies alone the module, run outside
+  the crate in 2 s, had 21 verified and 4 errors, none a wrong answer:
+  the product in `left` had no bound (nonlinear),
+  `lemma_gl3_nothing_is_lost` needed its induction,
+  `lemma_gl6_frames_do_not_matter` that the rest falls with time, and
+  `lemma_gl6_steps_in_values` the rest of a way of 0. With hints all 30
+  verified at the first run. Each hint was then taken out by itself;
+  three were not needed and are gone. The gate on the whole crate with
+  `--no-cheating` was stopped once by a time limit of 590 s set too
+  short, with no result, and then passed in 615 s: 9846 verified, 0
+  errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: those that section 179 names with each
+  property; all are proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  entry of the spec.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of smooth scrolling").
+
+- **Human help**: none.
+
+- **Unsupported features met**: `vstd` specifies `saturating_add` for
+  the unsigned integers only, so the sum of two `i64` is made in `i128`
+  and held by `held`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry of the spec.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 179 lists under *Not proved*.

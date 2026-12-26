@@ -13,6 +13,8 @@
 //! - [`Glide::moving`]: whether another frame is needed;
 //! - [`arrival`]: how much of the way to a message is shown.
 #[cfg(verus_only)]
+use vstd::arithmetic::div_mod::lemma_div_is_ordered;
+#[cfg(verus_only)]
 use vstd::math::{abs, min};
 use vstd::prelude::*;
 
@@ -370,6 +372,18 @@ fn left(whole: i64, owed: i64, since: u64) -> (left: i64)
     } else {
         i128::from(whole)
     };
+    proof {
+        assert(0 <= time * time <= lasts * lasts) by (nonlinear_arith)
+            requires
+                0 <= time <= lasts,
+        ;
+        assert(0 <= way * (time * time) <= 0x8000_0000_0000_0000 * 22_500_000_000)
+            by (nonlinear_arith)
+            requires
+                0 <= way <= 0x8000_0000_0000_0000,
+                0 <= time * time <= 22_500_000_000,
+        ;
+    }
     let rest = way * (time * time) / (lasts * lasts);
     if owed < 0 {
         held(
@@ -534,6 +548,39 @@ pub fn arrival(jump: Jump) -> (shown: i64)
     }
 }
 
+/// The longer it is, the less is left.
+proof fn lemma_rest_falls(whole: nat, first: nat, then: nat)
+    requires
+        first <= then,
+    ensures
+        spec_rest(whole, then) <= spec_rest(whole, first),
+{
+    if then < LASTS {
+        let long = (LASTS - first) * (LASTS - first);
+        let short = (LASTS - then) * (LASTS - then);
+        assert(whole * short <= whole * long) by (nonlinear_arith)
+            requires
+                0 <= whole,
+                short == (LASTS - then) * (LASTS - then),
+                long == (LASTS - first) * (LASTS - first),
+                0 < LASTS - then <= LASTS - first,
+        ;
+        lemma_div_is_ordered(whole * short, whole * long, LASTS * LASTS);
+    }
+}
+
+/// Frames change neither what a glide scrolls nor when it began.
+proof fn lemma_run_keeps(glide: Glide, times: Seq<u64>)
+    ensures
+        spec_run(glide, times).over == glide.over,
+        spec_run(glide, times).began == glide.began,
+    decreases times.len(),
+{
+    if times.len() > 0 {
+        lemma_run_keeps(glide, times.drop_last());
+    }
+}
+
 /// GL-3, GL-5. However many frames there are and whenever they come, what
 /// they scroll and what is left are together what was owed; and after one
 /// frame at the end of the time, all of it was scrolled and no more.
@@ -547,7 +594,12 @@ pub proof fn lemma_gl3_nothing_is_lost(glide: Glide, times: Seq<u64>)
             glide,
             times,
         ) == glide.spec_owed().down && spec_run_across(glide, times) == glide.spec_owed().across,
+    decreases times.len(),
 {
+    if times.len() > 0 {
+        lemma_gl3_nothing_is_lost(glide, times.drop_last());
+        lemma_run_keeps(glide, times.drop_last());
+    }
 }
 
 /// GL-6. A frame in between changes nothing about where the glide is at the
@@ -562,6 +614,10 @@ pub proof fn lemma_gl6_frames_do_not_matter(glide: Glide, first: u64, then: u64,
             over,
         ).glide,
 {
+    let since = spec_since(glide.began, first);
+    let later = spec_since(glide.began, then);
+    lemma_rest_falls(abs(glide.whole.across as int), since, later);
+    lemma_rest_falls(abs(glide.whole.down as int), since, later);
 }
 
 /// A way of `down` units up or down.
@@ -618,6 +674,8 @@ pub proof fn lemma_gl6_steps_in_values()
             &&& spec_step(glide, 1_030_000, 8).glide.spec_owed() == spec_none()
         }),
 {
+    assert(spec_rest(0, 0) == 0 && spec_rest(0, 30_000) == 0 && spec_rest(0, 75_000) == 0)
+        by (compute);
 }
 
 /// GL-7 in values: in a view of 600 pixels, 200 pixels are shown whole, both
