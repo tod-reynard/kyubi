@@ -15,6 +15,7 @@ accesskit.workspace = true
 anyhow.workspace = true
 emojis.workspace = true
 eyeball-im.workspace = true
+fend-core.workspace = true
 # The type GPUI's platform trait answers file prompts with
 # (`platform.rs`, D640).
 futures-channel.workspace = true
@@ -27,11 +28,13 @@ gpui-component.workspace = true
 image = { workspace = true, features = ["bmp"] }
 jiff.workspace = true
 kyubi-core.workspace = true
+kyubi-decoder.workspace = true
 kyubi-feature-api.workspace = true
 kyubi-matrix.workspace = true
 # Pictures resized to the device pixels they cover, and modules'
 # thumbnails decoded, through kyubi's own decoders (D143).
 kyubi-media.workspace = true
+kyubi-platform.workspace = true
 kyubi-settings.workspace = true
 schemars.workspace = true
 serde.workspace = true
@@ -78,9 +81,13 @@ wayland-protocols-wlr.workspace = true
 x11rb.workspace = true
 
 [dev-dependencies]
+# Pictures decoded in the test itself.
+kyubi-decoder = { workspace = true, features = ["in-process"] }
 # GPUI's test dispatcher for the feature-module tests (`features::tests`).
 gpui = { workspace = true, features = ["test-support"] }
 insta.workspace = true
+# The keymap file's schema (`keymap::schema::tests`).
+jsonschema.workspace = true
 # The custom-event T0 test (`features::tests`): a sync through
 # `MatrixMockServer` into a live timeline under kyubi's filter.
 matrix-sdk = { workspace = true, features = ["testing"] }

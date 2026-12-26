@@ -60,7 +60,6 @@ use gpui::{
 use kyubi_core::copied::copied_pieces;
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::ids::{MatrixUri, UriKind};
-use kyubi_core::layout::OpenKind;
 use kyubi_core::message_text::{looked_through, only_emoji};
 use kyubi_core::renderer::FallbackRow;
 use kyubi_core::rich_text::{HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
@@ -3083,7 +3082,7 @@ impl Workspace {
                     Ok(Ok(LinkTarget::Room { room, event })) => {
                         let message = chat.map(|chat| this.chat_opens(chat, window, cx));
                         this.status = None;
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.show_room(account, room, window, cx);
                         this.go_to_linked(account, room, event, window, cx);
                         if let Some(message) = message {
                             this.carry(account, room, message, cx);

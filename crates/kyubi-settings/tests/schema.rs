@@ -53,16 +53,16 @@ fn every_schema_compiles_with_only_local_refs() {
 fn a_setting_validates_flat_nested_and_mixed() {
     let s = schema(SchemaFile::Application);
     for instance in [
-        json!({ "privacy.receipts.public": true }),
-        json!({ "privacy": { "receipts": { "public": true } } }),
-        json!({ "privacy": { "receipts.public": true } }),
+        json!({ "privacy.typing.send": true }),
+        json!({ "privacy": { "typing": { "send": true } } }),
+        json!({ "privacy": { "typing.send": true } }),
         json!({ "$schema": "./schemas/application.schema.json", "log.filter": "debug" }),
     ] {
         assert!(valid(&s, &instance), "{instance}");
     }
     for instance in [
-        json!({ "privacy.receipts.public": "yes" }),
-        json!({ "privacy": { "receipts": { "unknown": 1 } } }),
+        json!({ "privacy.typing.send": "yes" }),
+        json!({ "privacy": { "typing": { "unknown": 1 } } }),
         json!({ "no.such.key": 1 }),
     ] {
         assert!(!valid(&s, &instance), "{instance}");
@@ -81,6 +81,50 @@ fn condition_blocks_hold_only_what_the_answer_permits() {
         &s,
         &json!({ "[DM]": { "composer.send_key": "enter" } })
     ));
+}
+
+/// A block of systems alone holds what the plain values may, and one that
+/// asks for anything else does not, wherever it names the system.
+#[test]
+fn a_block_of_a_system_alone_holds_what_the_plain_values_may() {
+    let application = schema(SchemaFile::Application);
+    let broad = json!({ "log.filter": "debug" });
+    for key in [
+        "[os=linux]",
+        "[os=macos]",
+        "[os=windows]",
+        "[os=linux][os=macos]",
+    ] {
+        assert!(valid(&application, &json!({ key: broad })), "{key}");
+        assert!(
+            !valid(&application, &json!({ key: { "log.filter": 3 } })),
+            "{key}"
+        );
+    }
+    for key in [
+        "[dm][os=linux]",
+        "[os=linux][dm]",
+        "[os=linux][dm][os=macos]",
+        "[os=macosx]",
+        "[os]",
+        "[os=]",
+        "[os==linux]",
+        "os=linux",
+    ] {
+        assert!(!valid(&application, &json!({ key: broad })), "{key}");
+    }
+    assert!(valid(
+        &application,
+        &json!({ "[dm][os=linux]": { "composer.send_key": "enter" } })
+    ));
+    let account = schema(SchemaFile::Account);
+    assert!(valid(
+        &account,
+        &json!({ "[os=macos]": { "accounts.marker_tag": "W" } })
+    ));
+    assert!(!valid(&account, &json!({ "[os=macos]": broad })));
+    let policy = schema(SchemaFile::Policy);
+    assert!(!valid(&policy, &json!({ "[os=macos]": broad })));
 }
 
 #[test]
@@ -156,7 +200,7 @@ fn properties_carry_descriptions_and_metadata() {
         Some(&json!("tighten-only"))
     );
     let receipts = s
-        .pointer("/properties/privacy.receipts.public")
+        .pointer("/properties/privacy.receipts.send")
         .expect("registered");
     assert_eq!(receipts.get("x-kyubi-tags"), Some(&json!(["privacy"])));
 }
@@ -212,17 +256,57 @@ fn the_generated_schemas_are_pinned() {
     ] {
         let mut s = schema(file);
         let marked = platform_neutral(&mut s, "");
-        let expected = if matches!(file, SchemaFile::Account) {
-            0
-        } else {
-            3
+        let expected = match file {
+            SchemaFile::Account => 0,
+            SchemaFile::Application | SchemaFile::Profile => 6,
+            SchemaFile::Policy => 3,
         };
         assert_eq!(
             marked, expected,
-            "{name}: the platform default should be marked flat, under its group and nested"
+            "{name}: the platform default should be marked flat, under its group and nested, \
+             in the plain values and in the block of a system"
         );
+        let shortened = shorten_system_blocks(&mut s);
+        let expected = match file {
+            SchemaFile::Application | SchemaFile::Profile => 1,
+            SchemaFile::Account => 3,
+            SchemaFile::Policy => 0,
+        };
+        assert_eq!(shortened, expected, "{name}: the blocks for a system");
         insta::assert_json_snapshot!(name, s);
     }
+}
+
+/// Replaces the settings of each block for a system, which are those of the
+/// section it is in, with the names of the few it leaves out. So a new
+/// setting is one entry of the snapshot, and two branches that each add one
+/// merge. Returns how many blocks it shortened.
+fn shorten_system_blocks(value: &mut Value) -> usize {
+    const SYSTEMS: &str = "^(\\[os=(linux|macos|windows)\\])+$";
+    let Value::Object(map) = value else {
+        return 0;
+    };
+    let above = map.get("properties").cloned().unwrap_or_default();
+    let block = map
+        .get_mut("patternProperties")
+        .and_then(|blocks| blocks.get_mut(SYSTEMS))
+        .and_then(|block| block.get_mut("properties"));
+    let mut shortened = 0;
+    if let Some(block) = block {
+        let settings = block.as_object().expect("the block's settings");
+        for (name, setting) in settings {
+            assert_eq!(above.get(name), Some(setting), "{name} in a system's block");
+        }
+        let above = above.as_object().expect("the section's settings");
+        let without: Vec<&String> = above
+            .keys()
+            .filter(|name| !settings.contains_key(*name))
+            .collect();
+        *block = json!({ "(as in the section)": { "without": without } });
+        shortened = 1;
+    }
+    let inner = map.values_mut().map(shorten_system_blocks);
+    shortened + inner.sum::<usize>()
 }
 
 /// The settings whose default depends on the platform kyubi was built for:

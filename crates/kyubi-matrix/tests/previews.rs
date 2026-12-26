@@ -15,11 +15,12 @@ use std::io::{Cursor, Read as _};
 use std::sync::Arc;
 use std::time::Duration;
 
-use kyubi_core::attachment::{Unstrippable, Upload, UploadDest, attachment_permit};
+use kyubi_core::attachment::{Naming, Unstrippable, Upload, UploadDest, attachment_permit};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::attachments::{self, RoomAttachments};
 use kyubi_matrix::account::avatars::AuthenticatedMedia;
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::previews::{
     PreviewAnswer, PreviewFiles, PreviewKey, PreviewWant, Previews,
 };
@@ -136,6 +137,7 @@ impl Account {
             keys.clone(),
             sender,
             Some(settings),
+            Pictures::new(kyubi_decoder::Decoder::in_process()),
         );
         Self {
             server,
@@ -571,8 +573,7 @@ async fn send_pixel(account: &Account, timeline: &Timeline) {
         item: item.item(),
         sniffed: item.sniffed(),
         caption: None,
-        keep_name: false,
-        original: "",
+        naming: Naming::Neutral,
     };
     let permit = attachment_permit(&wanted, item.inventory(), &[], Unstrippable::Refuse)
         .expect("a clean item gets the permit");
@@ -677,4 +678,20 @@ async fn what_is_no_image_is_refused() {
         account.load(&bare(plain("gone")), false).await,
         PreviewAnswer::Failed
     );
+}
+
+/// The list of every log event has the events of `kyubi-decoder` as that
+/// declares them (D850).
+#[test]
+fn the_decoders_events_are_declared_as_it_emits_them() {
+    let declared: Vec<_> = kyubi_matrix::log_events::EVENTS
+        .iter()
+        .filter(|e| e.name.starts_with("decoder."))
+        .map(|e| (e.name, e.level, e.fields))
+        .collect();
+    let emitted: Vec<_> = kyubi_decoder::log_events::EVENTS
+        .iter()
+        .map(|e| (e.name, e.level, e.fields))
+        .collect();
+    assert_eq!(declared, emitted);
 }

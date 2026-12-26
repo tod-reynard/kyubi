@@ -119,6 +119,9 @@ actions!(
         /// jump to an end of the messages chose another. Again, and the
         /// two change places.
         ReturnToRow,
+        /// Mark the focused room read up to now, its threads too, without
+        /// leaving the place it shows (D431, D521).
+        MarkRead,
         /// Go to the next message that mentions the user and has not been on
         /// screen: the first one below, or else the first of all.
         GoToNextMention,
@@ -177,6 +180,16 @@ pub struct React {
     pub key: String,
 }
 
+/// React to the selected row with the `nth` of your quick reactions, the
+/// setting `timeline.quick_reactions`, or take that reaction back. A row
+/// decrypted with another account's keys asks first.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = timeline)]
+pub struct QuickReact {
+    /// Its place in the list, from 1.
+    pub nth: usize,
+}
+
 /// Select the root of the thread the row replies in: the given row, or
 /// else the selected one. The root must be loaded.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
@@ -207,37 +220,8 @@ pub struct SelectRow {
 }
 
 fn thumbs_up() -> String {
-    QUICK_REACTIONS[0].reaction.to_owned()
+    "\u{1f44d}".to_owned()
 }
-
-/// A reaction with a key, and in the media viewer a button, of its own.
-pub(crate) struct QuickReaction {
-    /// Its key in the `kyubi` preset.
-    pub(crate) keys: &'static str,
-    /// What it sends.
-    pub(crate) reaction: &'static str,
-    /// Its name.
-    pub(crate) name: &'static str,
-}
-
-/// The quick reactions.
-pub(crate) const QUICK_REACTIONS: [QuickReaction; 3] = [
-    QuickReaction {
-        keys: "l",
-        reaction: "\u{1f44d}",
-        name: "Thumbs up",
-    },
-    QuickReaction {
-        keys: "h",
-        reaction: "\u{2764}\u{fe0f}",
-        name: "Heart",
-    },
-    QuickReaction {
-        keys: "d",
-        reaction: "\u{1f44e}",
-        name: "Thumbs down",
-    },
-];
 
 /// The confirmation before acting on a row the key pool decrypted (D46;
 /// accounts-and-crypto.md, Acting on a pooled message).
@@ -474,6 +458,10 @@ pub mod navigator {
             /// navigator, with a larger picture, or go back to one line for
             /// each room. The choice is a setting, `navigator.rows` (D175).
             ToggleRows,
+            /// Have the navigator show the open room by itself, whenever
+            /// another one is opened or focused, or stop that. The choice
+            /// is a setting, `navigator.follow_open_room` (D453).
+            ToggleFollow,
             /// Show the tab of direct messages, the second of the strip,
             /// whatever space holds them (D176).
             ShowDirect,
@@ -683,6 +671,9 @@ pub struct AccountModel {
     /// The other people typing in each room whose timeline is open (D186),
     /// while the account syncs.
     pub typing: HashMap<RoomKey, Vec<Person>>,
+    /// The reactions it sent most from this computer, the most used first
+    /// (D516).
+    pub most_used: Vec<Arc<str>>,
     /// What the account may redact in each room whose timeline is open
     /// (D250), as the actor last said it.
     pub redact_rights: HashMap<RoomKey, RedactRights>,
@@ -706,6 +697,18 @@ pub struct AccountModel {
     /// The account's own Matrix profile, once read: its display name, its
     /// user ID and its avatar.
     pub own_profile: Option<Profile>,
+    /// What the account has told of its spaces.
+    pub told: Told,
+}
+
+/// Whether an account has told what places its rooms in the navigator:
+/// until it has, nothing says which tab a room is in.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Told {
+    /// Its top-level spaces.
+    pub spaces: bool,
+    /// What its spaces hold.
+    pub children: bool,
 }
 
 /// How many rooms [`AccountModel::gone`] keeps.
@@ -803,11 +806,15 @@ impl AccountModel {
                 // browsed or not, so it is right when the account is
                 // browsed. The core says whether it shows the mirror.
                 match kyubi_core::room_list::strip_after(&kinds) {
-                    kyubi_core::room_list::StripStep::Show => self.strip = self.spaces.clone(),
+                    kyubi_core::room_list::StripStep::Show => {
+                        self.strip = self.spaces.clone();
+                        self.told.spaces = true;
+                    }
                     kyubi_core::room_list::StripStep::Hold => {}
                 }
             }
             AccountEvent::SpaceChildren(children) => {
+                self.told.children = true;
                 self.space_children = children
                     .into_iter()
                     .map(|(space, children)| SpaceChildren {
@@ -819,6 +826,7 @@ impl AccountModel {
             AccountEvent::Levels(levels) => self.levels = levels.into_iter().collect(),
             AccountEvent::AccountMuted(muted) => self.muted_by_level = muted,
             AccountEvent::Profile(profile) => self.own_profile = Some(profile),
+            AccountEvent::ReactionUses(uses) => self.most_used = uses,
             AccountEvent::TabRooms { tab, diffs } => {
                 // Every batch applies, so the mirror stays in step with the
                 // actor's list; which tab it belongs to is noted beside it.

@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use kyubi_core::attachment::{Unstrippable, Upload, UploadDest, attachment_permit};
+use kyubi_core::attachment::{Naming, Unstrippable, Upload, UploadDest, attachment_permit};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::actor::{Halt, Halts};
 use kyubi_matrix::account::attachments::{RoomAttachments, settings};
@@ -104,8 +104,7 @@ impl Account {
             item: item.item(),
             sniffed: item.sniffed(),
             caption: None,
-            keep_name: false,
-            original: "",
+            naming: Naming::Neutral,
         };
         let file = attachment_permit(&wanted, item.inventory(), &[], Unstrippable::Refuse)
             .expect("nothing was found");

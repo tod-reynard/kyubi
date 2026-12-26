@@ -644,6 +644,10 @@ pub enum ModelSnap {
         rooms_note: Option<String>,
         /// The selected room's or space's number.
         selected: Option<u64>,
+        /// The selected device's number.
+        device: Option<u64>,
+        /// The question about a device.
+        block: Option<BlockAskSnap>,
         /// The question before a new direct chat.
         chat: Option<ChatAskSnap>,
         /// The open report dialog.
@@ -725,6 +729,8 @@ pub enum ModelSnap {
     },
     /// The inbox (D430).
     Inbox(crate::workspace::InboxSnap),
+    /// The background tasks (D680).
+    Tasks(crate::workspace::TasksSnap),
     /// The privacy dashboard (D590).
     Privacy(crate::workspace::PrivacySnap),
     /// A source panel: which row of which room it shows and how the row
@@ -1339,7 +1345,8 @@ impl From<(&'static str, String)> for VimSnap {
 /// The composer's open completion menu (`completion.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompletionSnap {
-    /// `people`, `rooms`, `emoji`, `commands`, `flags` or `values`.
+    /// `people`, `rooms`, `emoji`, `commands`, `flags`, `values` or
+    /// `answers`.
     pub kind: &'static str,
     /// The entries' labels, which hold no user ID.
     pub entries: Vec<String>,
@@ -1386,12 +1393,46 @@ pub struct LongMessageSnap {
 /// A device of a person view. Its ID is not here (D92).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PersonDeviceSnap {
+    /// The window's number for it, which `person::BlockDevice` takes.
+    pub device: u64,
     /// The name its owner gave it.
     pub name: Option<String>,
     /// Whether it can read what the account sends, by the reason's name.
     pub reads: &'static str,
     /// Whether it is the device kyubi runs as.
     pub this: bool,
+    /// What its button does: `block` or `unblock`.
+    pub button: Option<&'static str>,
+    /// The positions of the accounts that block it.
+    pub blocked_by: Vec<usize>,
+    /// Those that are blocking it or lifting its block.
+    pub blocking: Vec<usize>,
+    /// Those that could not.
+    pub block_failed: Vec<BlockFailedSnap>,
+}
+
+/// An account that could not block a device, or not lift its block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockFailedSnap {
+    /// Its position.
+    pub account: usize,
+    /// Why, by the reason's name.
+    pub why: &'static str,
+}
+
+/// A person view's question about a device (D444).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockAskSnap {
+    /// The device's number.
+    pub device: u64,
+    /// `block` or `unblock`.
+    pub act: &'static str,
+    /// The positions of the accounts it could be done for.
+    pub all: Vec<usize>,
+    /// Of the others for which the reverse could be done.
+    pub others: Vec<usize>,
+    /// The question's text.
+    pub text: String,
 }
 
 /// A room or a space of a person view, which the person and accounts of the

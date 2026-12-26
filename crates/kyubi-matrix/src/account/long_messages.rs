@@ -15,7 +15,7 @@
 //! [`upload`](super::attachments::upload), as every attachment does, and
 //! that is where the file's own event is measured.
 
-use kyubi_core::attachment::Unstrippable;
+use kyubi_core::attachment::{NameMode, Unstrippable};
 use kyubi_core::long_message::{
     CAPTION_CHARS, Choice, Draft, Encryption, FileKind, Limits, LongMode, ModeRead, Step,
     caption_end, event_fits, extension_ok, file_kind, kind_of, step,
@@ -26,7 +26,7 @@ use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelat
 use matrix_sdk::{Client, EncryptionState, Room};
 
 use super::actor::SendError;
-use super::attachments::Reviewed;
+use super::attachments::{Reviewed, hash_of};
 use super::mentions::{self, DraftMention, DraftText, MentionTo, ReadAs, SentAs};
 use super::room_settings::{self, LookupFor};
 use super::rows::{Keys, RoomKey};
@@ -166,7 +166,13 @@ impl TextFile {
     ) -> Result<(kyubi_core::attachment::AttachmentPermit, Reviewed, Mentions), SendError> {
         let caption = self.caption.as_deref();
         let policy = Unstrippable::Refuse;
-        let permit = self.item.permit(acct, room, caption, true, &[], policy)?;
+        let permit = self.item.permit(
+            (acct, room),
+            caption,
+            (NameMode::Original, None),
+            &[],
+            policy,
+        )?;
         Ok((permit, self.item, self.mentions))
     }
 }
@@ -531,11 +537,9 @@ fn text_file(
             _ => caption(draft, hides),
         },
     };
+    let text = Prepared::text(draft.text.clone(), declared);
     TextFile {
-        item: Reviewed::new(
-            format!("{STEM}.{extension}"),
-            Prepared::text(draft.text.clone(), declared),
-        ),
+        item: Reviewed::new(&format!("{STEM}.{extension}"), hash_of(text.bytes()), text),
         caption,
         mentions,
     }

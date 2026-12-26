@@ -20,6 +20,7 @@ use kyubi_matrix::account::downloads::{Downloads, FileKey, SentFile};
 use kyubi_matrix::account::file_facts::{
     FileAnswer, FileFacts, FileLooks, FileWant, OlderPhotos, OlderPhotosAsk,
 };
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::storage::AcctId;
@@ -131,6 +132,7 @@ impl Account {
             keys.clone(),
             busy.clone(),
             Some(route.clone()),
+            Pictures::new(kyubi_decoder::Decoder::in_process()),
         );
         let looks = FileLooks::new(
             client.clone(),

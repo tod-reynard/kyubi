@@ -19,6 +19,7 @@ use kyubi_matrix::account::avatars::AuthenticatedMedia;
 use kyubi_matrix::account::downloads::{
     Downloads, InternetMark, NotFetched, NotSaved, ReceivedFile, SentFile, Writes,
 };
+use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::previews::PreviewAnswer;
 use kyubi_matrix::account::rows::{FileKind, Keys, RowFile, row};
 use kyubi_matrix::storage::AcctId;
@@ -92,6 +93,7 @@ impl Account {
             keys.clone(),
             busy.clone(),
             None,
+            Pictures::new(kyubi_decoder::Decoder::in_process()),
         );
         Self {
             server,
@@ -222,7 +224,7 @@ fn bytes_of(file: &ReceivedFile) -> Vec<u8> {
     let _gone = std::fs::remove_file(&target);
     assert!(matches!(
         mark,
-        Ok(InternetMark::Set | InternetMark::Unknown)
+        Ok(InternetMark::Set | InternetMark::NoRoom | InternetMark::Unknown)
     ));
     assert_eq!(again, Err(NotSaved::Exists));
     bytes.expect("it is read")
