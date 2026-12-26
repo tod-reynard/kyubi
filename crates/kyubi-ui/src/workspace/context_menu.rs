@@ -26,6 +26,7 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use gpui_base::ElementExt as _;
+use kyubi_core::inbox::removal::rejoins;
 use kyubi_core::layout::{NodeView, Region, Visibility};
 use kyubi_core::moderation::Act;
 use kyubi_core::room_sidebar::SidebarList;
@@ -530,10 +531,12 @@ impl Workspace {
     /// The inbox's selected row.
     fn selected_in_inbox(&self) -> Option<Subject> {
         Some(match self.inbox_line()? {
-            Line::Room { at, .. } => Subject::Inbox {
-                room: self.interned_context(at.0, at.1),
-                message: None,
-            },
+            Line::Room { at, .. } | Line::More { at, .. } | Line::Older { at, .. } => {
+                Subject::Inbox {
+                    room: self.interned_context(at.0, at.1),
+                    message: None,
+                }
+            }
             Line::Note { event, .. } => Subject::Inbox {
                 room: None,
                 message: Some(event),
@@ -614,7 +617,7 @@ impl Workspace {
             Subject::Inbox { room, message } => {
                 self.focus_view(ViewKind::Notifications, window, cx);
                 if self.status.is_none() {
-                    self.select_inbox_row(*room, *message, cx);
+                    self.select_inbox_row(*room, *message, None, cx);
                 }
             }
             Subject::Task { task, step } => {
@@ -1119,7 +1122,7 @@ impl Workspace {
     fn inbox_items(&self, items: &mut Items, room: Option<u64>, message: Option<u64>) {
         use crate::notify::actions::{MarkRead, SplitArg, SplitSelected, WriteSelected};
         let Some(line) = self
-            .inbox_place(room, message)
+            .inbox_place(room, message, None)
             .and_then(|at| self.inbox.lines.get(at).copied())
         else {
             return;
@@ -1132,9 +1135,15 @@ impl Workspace {
             items.line();
             items.on_chosen("mark_read", "Mark the room read", MarkRead::default());
         }
-        if !line.is_invitation() {
-            items.line();
-            let (account, room) = line.place();
+        items.line();
+        let (account, room) = line.place();
+        if line.is_invitation() {
+            self.membership_items(items, account, room);
+        } else if let Some(out) = self.put_out_of(account, room) {
+            if rejoins(&out.removal) {
+                items.on_chosen("join_again", "Join again", membership::JoinAgain);
+            }
+        } else {
             self.quiet_items(items, account, room);
         }
     }

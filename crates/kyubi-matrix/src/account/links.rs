@@ -67,13 +67,14 @@ use matrix_sdk::ruma::{
     OwnedUserId, RoomId, UserId,
 };
 use matrix_sdk::{Room, RoomState};
-use matrix_sdk_ui::timeline::Timeline;
+use matrix_sdk_ui::timeline::{Timeline, TimelineItem};
 use tokio::sync::oneshot;
 
 use super::moderation::{Failure, Sent, Stop, Tries, failure, once, patiently};
 use super::notify::ProfileIds;
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey, RowKey};
+use super::threads::ThreadKey;
 use crate::log_events;
 use crate::reason::Reason;
 
@@ -138,6 +139,67 @@ pub enum LinkCommand {
         /// Answered with the permalink, or why there is none.
         done: oneshot::Sender<PermalinkOutcome>,
     },
+}
+
+/// Go to an event the profile's interner has named where it stands
+/// ([D435](../../../docs/architecture.md#decision-records)): in its room's
+/// open live timeline, or in the open timeline of its thread. Older rows are
+/// loaded until the timeline holds it, for [`REACH_PAGES`] pages at most,
+/// and only while somebody waits for the answer.
+#[derive(Debug)]
+pub struct Reach {
+    /// The room, as this account's key.
+    pub room: RoomKey,
+    /// The thread whose timeline to look in; `None` for the room's own.
+    pub thread: Option<ThreadKey>,
+    /// The event.
+    pub event: SharedEvent,
+    /// Answered with where it is, or nothing where the account does not know
+    /// the event as one of that room.
+    pub done: oneshot::Sender<Option<LinkedEvent>>,
+}
+
+/// How many pages of older rows a [`Reach`] loads.
+pub const REACH_PAGES: usize = 10;
+
+/// The item that shows `event`, if the UI has it:
+/// matrix-sdk-ui 0.20.1 holds more items of a live timeline than it hands to
+/// those who subscribed, and `Timeline::items` has them all. Those come one
+/// page after another, as older ones from the homeserver do.
+async fn shown(timeline: &Timeline, event: &EventId) -> Option<Arc<TimelineItem>> {
+    let (items, _changes) = timeline.subscribe().await;
+    let item = items.iter().find(|item| {
+        item.as_event()
+            .and_then(|held| held.event_id())
+            .is_some_and(|held| held == event)
+    })?;
+    Some(Arc::clone(item))
+}
+
+/// The item that shows `event`, once the UI has it.
+pub(super) async fn reach<T>(
+    timeline: &Timeline,
+    event: &EventId,
+    page: u16,
+    done: &oneshot::Sender<T>,
+) -> Option<Arc<TimelineItem>> {
+    let mut pages = 0;
+    loop {
+        if let Some(item) = shown(timeline, event).await {
+            return Some(item);
+        }
+        if pages == REACH_PAGES || done.is_closed() {
+            return None;
+        }
+        pages += 1;
+        // At the start there is nothing older: what this page brought is
+        // looked at once more, and then no other is asked for.
+        match timeline.paginate_backwards(page).await {
+            Ok(true) => pages = REACH_PAGES,
+            Ok(false) => {}
+            Err(_) => return None,
+        }
+    }
 }
 
 /// Why a row has no permalink. The messages name no identifier.
@@ -563,20 +625,10 @@ pub(super) async fn locate(
     room: RoomKey,
     event: OwnedEventId,
 ) -> LinkedEvent {
-    if let Some((timeline, generation)) = live(room) {
-        let row = timeline
-            .items()
-            .await
-            .iter()
-            .find(|i| {
-                i.as_event()
-                    .and_then(|e| e.event_id())
-                    .is_some_and(|e| *e == *event)
-            })
-            .map(|i| keys.row(room, generation, i));
-        if let Some(row) = row {
-            return LinkedEvent::Row(row);
-        }
+    if let Some((timeline, generation)) = live(room)
+        && let Some(item) = shown(&timeline, &event).await
+    {
+        return LinkedEvent::Row(keys.row(room, generation, &item));
     }
     LinkedEvent::NotLoaded(links.number(room, event))
 }

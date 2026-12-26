@@ -104,6 +104,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("tasks::SelectLast", &[]),
     ("notifications::ConfirmMarkAll", &[]),
     ("notifications::CancelMarkAll", &[]),
+    ("notifications::NextTab", &["notifications::SetTab"]),
+    ("notifications::PrevTab", &["notifications::SetTab"]),
     ("notifications::NextFilter", &["notifications::SetFilter"]),
     ("notifications::PrevFilter", &["notifications::SetFilter"]),
     ("privacy::SelectNext", &[]),
@@ -235,6 +237,9 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("delete_message::Cancel", &[]),
     ("send_as::Confirm", &[]),
     ("send_as::Cancel", &[]),
+    ("long_message::SendAsFile", &[]),
+    ("long_message::SendAsMessage", &[]),
+    ("long_message::ToggleRemember", &[]),
     ("paste::Confirm", &[]),
     ("paste::Cancel", &[]),
     ("link::Confirm", &[]),
@@ -926,7 +931,12 @@ fn what_can_be_gone_to_is_offered_by_name(cx: &mut TestAppContext) {
     assert_eq!(named("Browse"), ["Browse the rooms of Account 2"]);
     assert_eq!(
         named("Show the"),
-        ["Show the space Garden", "Show the direct messages"]
+        [
+            "Show the inbox's notifications",
+            "Show the invitations in the inbox",
+            "Show the space Garden",
+            "Show the direct messages",
+        ]
     );
     assert_eq!(named("Go to group"), ["Go to group 1", "Go to group 2"]);
 }
