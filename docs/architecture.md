@@ -14157,10 +14157,11 @@ showed every address and went unseen.
   "Show all addresses", or `shift-v`.
 - All are hidden again when the window loses the focus, as D591 says.
 
-### D1020. Several rooms are changed only as a list of changes said (proposed)
+### D1020. Several rooms are changed only as a list of changes said (accepted)
 
-2026-12-26, extends D471 to several rooms and spaces of one account. The
-page and its reasons are in
+2026-12-26, accepted by the owner that day from the mockup; extends D471
+to several rooms and spaces of one account. The page and its reasons are
+in
 [plans/several-rooms-at-once.md](plans/several-rooms-at-once.md).
 
 - **A setting the user did not edit is never written**, whatever the

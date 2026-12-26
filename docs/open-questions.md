@@ -5863,13 +5863,16 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q1280. What ticking a space selects.** The space itself, with a
   separate "Select the rooms in this space", or its rooms with it?
   Recommended: the space itself, so that one tick never leaves or
-  changes rooms the user did not look at.
+  changes rooms the user did not look at. *Built as recommended* unless
+  the owner says otherwise: the mockup they accepted on 2026-12-26 does
+  so, but they did not speak of it.
   [plans/several-rooms-at-once.md](plans/several-rooms-at-once.md#selecting)
 
 - **Q1281. Whether changes to Kyubi's own settings of several rooms are
   reviewed first.** They are local and can be changed back, but the old
   values of many rooms are gone once overwritten. Recommended: review
-  them as Matrix state is reviewed.
+  them as Matrix state is reviewed. *Answered by the owner, 2026-12-26:*
+  as recommended, by accepting the mockup, which shows it (D1020).
   [plans/several-rooms-at-once.md](plans/several-rooms-at-once.md#the-list-of-changes)
 
 - **Q1282. Whether a run over several rooms can be put back.** Kyubi
