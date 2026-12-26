@@ -1192,6 +1192,28 @@ What M6 built is under Done. What is left of the rules in
       passes on the proved bodies, fails on the frozen spec's stubs and
       that row says so, and each surviving mutant is fixed or explained.
 
+- [ ] Links from outside Kyubi, component 141 (KL-13 to KL-25;
+      [verification.md §141](docs/verification.md#141-app-links),
+      [D711, D712](docs/architecture.md#decision-records)): what a link
+      that the system hands over may open, when the question about it is
+      answered, and what the system is told about Kyubi's link types.
+      Specified and frozen on 2026-12-23 (ledger entry "App links (links
+      from outside, and registering for them)"); KL-15 to KL-17 revised
+      and frozen again on 2026-12-25 (ledger entry "App links (the
+      second of a question begins again)") and, after the audit (D89),
+      once more with KL-21 to KL-24 added (ledger entry "App links (who
+      takes part, whose an entry is, and what is written)"), and after a
+      second audit a third time, with KL-25 (ledger entry "App links
+      (another program keeps its links, and an answer names its
+      account)"). Proved on 2026-12-26 but for one lemma, and whole the
+      same day, after a third audit and the changes to KL-18, KL-23 and
+      KL-25 that it led to (ledger entry "App links (who keeps the
+      links, tightened, and the last lemma)"). *Left:* the independent
+      test (D77), as the row "App links" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes it; the callers in the shell; and the mutation pass over
+      the planned mutants of the five entries. Done when each is.
+
 - [ ] The room's sidebar, component 128 (RB-1 to RB-7;
       [verification.md §128](docs/verification.md#128-the-rooms-sidebar),
       [D610, D611, D613](docs/architecture.md#decision-records)): the

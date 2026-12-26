@@ -8592,6 +8592,188 @@ impl fmt::Debug for crate::app_link::AppLink {
     }
 }
 
+// Links from outside (KL-13 to KL-17) name rooms and people, so a text is
+// printed as its length (D30, D711).
+impl fmt::Debug for crate::outside_link::Opens {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Matrix => f.write_str("Matrix"),
+            // The key in it is a stranger's words too.
+            Self::Kyubi { .. } => f.write_str("Kyubi"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::outside_link::OutsideLink {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OutsideLink")
+            .field("len", &self.text().len())
+            .field("opens", self.opens())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::outside_link::StartRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Arguments => "Arguments",
+            Self::Link => "Link",
+        })
+    }
+}
+
+impl fmt::Debug for crate::outside_link::StartAsk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Ordinary => f.write_str("Ordinary"),
+            Self::Open { link } => f.debug_struct("Open").field("link", link).finish(),
+            Self::Refused { reason } => f.debug_struct("Refused").field("reason", reason).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::outside_link::Arrival {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Asks => "Asks",
+            Self::Waits => "Waits",
+            Self::Unknown => "Unknown",
+            Self::Dropped => "Dropped",
+        })
+    }
+}
+
+impl fmt::Debug for crate::outside_link::Question<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Question")
+            .field("number", &self.number)
+            .field("link", self.link)
+            .field("accounts", &self.accounts.len())
+            .field("takes_keys", &self.takes_keys)
+            .finish()
+    }
+}
+
+// The number of an account says which one of the person's is meant.
+impl fmt::Debug for crate::outside_link::LinkAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::As { .. } => "As",
+            Self::Open => "Open",
+            Self::Dismiss => "Dismiss",
+        })
+    }
+}
+
+impl fmt::Debug for crate::outside_link::Answered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Dismissed => f.write_str("Dismissed"),
+            Self::Opens { link, account } => f
+                .debug_struct("Opens")
+                .field("link", link)
+                .field("as_account", &account.is_some())
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::outside_link::LinkQuestion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LinkQuestion")
+            .field("shown", &self.shown())
+            .finish_non_exhaustive()
+    }
+}
+
+// What the system is told about links (KL-18, KL-22 to KL-25): a command holds a path
+// with the user's name, and the user's list says which programs they have, so a text
+// is printed as its length.
+debug_variants!(crate::link_registration::EntryName {
+    KyubiLink,
+    Capabilities,
+    RegisteredApplication,
+    DesktopFile,
+    SchemeClass
+});
+debug_variants!(crate::link_registration::Entry {
+    Missing,
+    Right,
+    Differs,
+    Other
+});
+debug_variants!(crate::link_command::LinkSystem { Windows, Linux });
+debug_variants!(crate::link_list::LinkScheme { Matrix, Kyubi });
+debug_variants!(crate::link_list::LinkList { Added, Default });
+
+impl fmt::Debug for crate::link_registration::Held<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing => f.write_str("Missing"),
+            Self::Text { text } => f.debug_struct("Text").field("len", &text.len()).finish(),
+            Self::Unknown => f.write_str("Unknown"),
+            Self::Symlink => f.write_str("Symlink"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::link_registration::Registrar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Registrar")
+            .field("system", &self.system)
+            .field("source", &self.source)
+            .field("automation", &self.automation)
+            .field("changeable", &self.changeable)
+            .field("command", &self.command)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::link_list::ListEdit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Keep => f.write_str("Keep"),
+            Self::Replace { at, line } => f
+                .debug_struct("Replace")
+                .field("at", at)
+                .field("len", &line.len())
+                .finish(),
+            Self::Insert { at, line } => f
+                .debug_struct("Insert")
+                .field("at", at)
+                .field("len", &line.len())
+                .finish(),
+            Self::Append { header, line } => f
+                .debug_struct("Append")
+                .field("header_len", &header.len())
+                .field("len", &line.len())
+                .finish(),
+            Self::Remove { at } => f.debug_struct("Remove").field("at", at).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::link_registration::Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Keep => "Keep",
+            Self::Write => "Write",
+            Self::Remove => "Remove",
+        })
+    }
+}
+
+impl fmt::Debug for crate::link_registration::SchemeSteps {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SchemeSteps")
+            .field("choice", &self.choice)
+            .field("opener", &self.opener)
+            .field("other_opens", &self.other_opens)
+            .finish()
+    }
+}
+
 // Moderation (MO-1 to MO-23): interned keys, power levels and answers. A
 // level says nothing of who holds it. The names of permissions hold types of
 // events, which a room may choose, so lengths and counts are printed (D30).

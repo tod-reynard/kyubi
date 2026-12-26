@@ -120,7 +120,11 @@
 //! emoji ([`message_text`]); and where the Matrix links and names stand that
 //! somebody typed in it, and where each leads. For the links that open a place
 //! in Kyubi: what one names, how one is written, and where they stand in a text
-//! ([`app_link`]). For completing what is typed in
+//! ([`app_link`]); for a link that another program hands over, what a start's
+//! arguments ask for, when its question shows and which answers count, and what
+//! the system is told so that it hands them over, down to the command's text and the
+//! line in the user's list of programs ([`outside_link`], [`link_registration`],
+//! [`link_command`], [`link_list`]). For completing what is typed in
 //! the composer: what a menu offers and which bytes an entry replaces, the
 //! moves in the menu and in the emoji grid, and when a draft is shown, stored
 //! and mirrored ([`completion`]). For slash commands: what the text behind a
@@ -310,6 +314,12 @@ pub mod levels;
 
 pub mod log_badge;
 
+pub mod link_command;
+
+pub mod link_list;
+
+pub mod link_registration;
+
 pub mod log_filter;
 
 pub mod log_order;
@@ -343,6 +353,8 @@ pub mod network;
 pub mod notify;
 
 pub mod own_member;
+
+pub mod outside_link;
 
 pub mod palette;
 

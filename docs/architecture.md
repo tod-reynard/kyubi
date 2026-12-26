@@ -14319,6 +14319,180 @@ Reason: the owner's request. `vscode://settings/<key>` is
 for the same purpose. A web address, as Sable has, needs a site that
 answers it, which would learn of every click made outside Kyubi.
 
+### D711. A link from outside reaches the running Kyubi, and asks before it does anything (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 that Kyubi can be what opens Matrix links
+on the computer, and links to its settings (D710), without adding
+anything that could be exploited. What the system hands over was chosen
+by whoever wrote a web page, a mail or a document, and any program can
+hand over anything at any time.
+
+- **What is accepted.** `kyubi --open-link <link>`: this flag as the
+  first argument, one argument after it, and no other. With anything
+  else on the line the start is refused, so a link that breaks out of
+  its quotes cannot bring a flag with it. A `matrix:` URI that the
+  core's parser accepts (ID-9) and an app link (KL-1) are accepted, of
+  at most 4,096 bytes. A web address is not, `https://matrix.to/`
+  included: a browser opens those. A link holds visible ASCII alone,
+  since the parser of ID-9 passes over parts of a URI that could hold a
+  line break or a character that turns the text round, and the question
+  shows the whole of it. The refusal does not repeat the text.
+
+- **To the Kyubi that runs.** Where another Kyubi holds the data
+  directory (D790), the second start gives it the link and ends, at once
+  and without the wait of D790. It creates and opens nothing. Where none
+  runs, Kyubi starts as it always does and has the link as its first.
+  Only the platform's own data directory takes part: a link names no
+  other, and an automation session takes none this way.
+
+- **The way in** takes one link and nothing else: no command, setting,
+  file name or account. On Linux and macOS it is a socket in a folder
+  that only the user can enter, `$XDG_RUNTIME_DIR` or else the data
+  directory; on Windows a named pipe whose access list has the user
+  alone, that refuses other computers. Its name is a hash of the data
+  directory's path. A connection that sends more than one link, or takes
+  longer than two seconds, is dropped, and one is read at a time. The
+  second start checks that the other end belongs to the same user before
+  it writes, since another user's program could have taken the name.
+
+- **It asks first, always.** A link from outside opens nothing by
+  itself, not even a setting or a room that is joined. A question says
+  that something outside Kyubi wants to open a link, shows the link, and
+  for an app link names the setting by its title. A `matrix:` link has
+  one button for each account of the active profile, since the link does
+  not say who should open it, and the choice tells a homeserver that
+  this account looked. What the chosen account then does is what a click
+  on the link in one of its rooms does, so joining a room and starting a
+  chat ask again (LA-10). Nothing is contacted before the answer.
+
+- **An answer counts only for what was read.** A key or a click that
+  comes within a second of the question does nothing and starts the
+  second again (**proposed**, Q1000), as for a setting that a link
+  opened (D710): the question answers only after a second in which
+  nobody typed. A link that comes while one waits takes its place and
+  starts the second again (**proposed**: the newest is what the person
+  clicked last). One that this version does not know changes nothing of
+  the question, but starts its second again too, since something was
+  just drawn that a click may have been meant for. So does a change of
+  the accounts that have a button, with the profile or without, since a
+  button is then another account's (**proposed**). And so does the
+  moment the question's window becomes the active one (**proposed**): a
+  system may refuse to bring it to the front, as Wayland does without a
+  press in the window itself, and the person then finds the question
+  later. Every question is answered at most once.
+
+- **It does not take over.** Where Kyubi's window is not the active one,
+  the hand-over brings it to the front, as the person has just clicked a
+  link, and the question has the keys. Where it is active, the question
+  shows and the keys stay where they are, so that somebody who is
+  writing does not answer it.
+
+- **Locked, it waits.** While the passphrase window shows, nothing of a
+  link is drawn. The last one asks once Kyubi is unlocked. It is held in
+  memory alone: not in a file, a log line, a crash report or the
+  arguments of a process that Kyubi starts. A lock drops one that waits
+  for its answer.
+
+- **`link::OpenUri` stays** what a click on a link is, for the keymap
+  and `kyubi-ctl do`. `link::FromOutside` puts a link through the
+  question.
+
+What arrives is decided by the core (component 141, KL-13 onwards): what
+a start's arguments ask for, what text is a link from outside, when a
+question shows, and which answers count.
+
+What remains: a program that runs as the user can bring the question up
+again and again, and could do worse without Kyubi. A web page can do so
+as often as the browser lets it, and browsers ask before they start a
+program. The arguments of a process can be read by the user's other
+programs, and on many systems by other users, for the moment the second
+start lives, so the link is not a secret on the computer it was clicked
+on.
+
+Reason: Kyubi has several accounts, and which of them follows a link is
+what an attacker would want to choose (D11), so the person chooses it.
+The portal and D-Bus activation were weighed: they need a session bus,
+which a program of the user could use as well, and Windows has neither.
+
+### D712. Kyubi registers for links only where the user turns it on, and takes it back (accepted; the choices listed as proposed are proposed)
+
+- **Two settings of the application, both off**: `system_links.matrix`
+  and `system_links.kyubi`. Off by default (**proposed**), because a
+  registration can be seen: every program of the user can read it, and
+  web pages have found ways to test which schemes a computer opens
+  ([a study of 2021](https://fingerprint.com/blog/external-protocol-flooding/)
+  did so in Chrome, Firefox, Safari and Tor Browser; which of them still
+  allow it was not checked), which would tell a page that this visitor
+  uses Kyubi. `matrix:` says less, as other clients register it too.
+
+- **Kyubi writes the entries itself, packages write none**, so that the
+  settings are the whole truth. At the start, and when a setting
+  changes, what the system has is compared with the settings and only
+  what differs is written. An entry whose path is no longer this
+  program's is written anew. Only a Kyubi on the platform's own data
+  directory does so, and never an automation session.
+
+- **It never takes a scheme from another program.** An entry counts as
+  Kyubi's where it is `Classes\Kyubi.Link`, `Kyubi\Capabilities`, the
+  value `Kyubi` of `RegisteredApplications` or `kyubi-links.desktop`.
+  For `Classes\kyubi` and `Classes\matrix` the name says nothing, and
+  only the command counts: this program's, or the one that Kyubi's own
+  `Kyubi.Link` entry had before any step was taken, which is how a Kyubi
+  that was moved knows its own. In doubt it is somebody else's. The
+  command that `Kyubi.Link` had counts only where it reads as one of
+  Kyubi's: a path, `--open-link` and the link. Where another one opens
+  `matrix:` links on Windows, Kyubi only adds itself to the programs the
+  system lets the user choose from. On Linux it then adds itself to
+  nothing (**proposed**): the user's list goes before the programs that
+  say in their own files what they open, so Kyubi would become the one
+  that opens the links merely by standing in it. The settings say so in
+  both cases, and on Linux how to choose Kyubi
+  (`xdg-mime default kyubi-links.desktop x-scheme-handler/matrix`). Off
+  again, Kyubi removes what is its own and nothing else.
+
+- **On Windows** everything is under `HKEY_CURRENT_USER\Software`:
+  `Classes\Kyubi.Link` with the command, `Kyubi\Capabilities` with the
+  schemes, the value `Kyubi` in `RegisteredApplications`, and
+  `Classes\kyubi` and `Classes\matrix`, each only where nobody has it.
+  The uninstaller removes those whose command points into its folder.
+  Windows leaves the choice of a default to the user
+  ([Default Programs](https://learn.microsoft.com/en-us/windows/win32/shell/default-programs),
+  read 2026-12-23), and that page names `RegisteredApplications` under
+  the machine's key only; that the user's key works too is inferred from
+  programs that install for one user, and to be tested.
+
+- **On Linux** it is `kyubi-links.desktop` in the user's `applications`
+  folder, which no menu shows and which names no scheme, and the user's
+  `mimeapps.list`: Kyubi is added to each scheme's programs and made its
+  default, both only where no other program is named for the scheme, by
+  whatever file. Any other name counts, also of a program that is gone,
+  since in doubt it is somebody else's. That is the file the
+  [specification](https://specifications.freedesktop.org/mime-apps-spec/latest/)
+  names for a user's own choices, and a desktop's own file goes before
+  it. The rest of it stays byte for byte. One that is a link to another
+  file, as some systems make it, is left alone and the settings say that
+  the system decides. The same holds for a `kyubi-links.desktop` that is
+  a link. In an AppImage the command is the AppImage's own path. No
+  other program is run.
+
+- **macOS** reads the schemes from the application bundle, which does
+  not exist yet, so the settings say that it is not available there.
+
+- **The command** is the running program's path, `--open-link` and the
+  link as one argument, quoted as each system reads it. No shell reads
+  it. Windows puts the link into the command before the program cuts it
+  into arguments, so a link with a quote in it can come as several; the
+  start is then refused, as D711 says. Where the path holds what cannot
+  be quoted there, nothing is registered, an entry of Kyubi's own from
+  another path is removed, and the settings say so.
+
+The core decides who takes part, whose an entry is, what is written for
+a scheme, from the setting and what the system has, and the text of the
+command and of the user's list (component 141).
+
+Reason: the owner's request. GPUI's `register_url_scheme` is not
+implemented on Linux and Windows (gpui 0.3.0's platform crates).
+
 ### D713. A link to a message or a person says what it names, and asks the homeserver only where that tells it nothing new (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-25 that a link to a message find it, on the

@@ -5950,6 +5950,23 @@ document in brackets at the end of an entry is the one that raised it.
   temporary file, encrypted with a key that stays in memory?
   Recommended: "Save as" only at first. [plans/video-playback.md]
 
+- **Q1000. Does a key that comes too early at the question about a link
+  from outside start the second again?** (Raised 2026-12-23 while
+  [D711](architecture.md#decision-records) was specified.) The question
+  takes the keys where Kyubi's window was not the active one, so it can
+  come up under the hands of somebody who writes in another program. An
+  answer counts a second after the question came up. (a) As D711 says
+  and as specified: a key within that second does nothing at all, so the
+  first `enter` or `space` after it answers, though the person has typed
+  without a pause and seen nothing. Or: (b) a key or a click that comes
+  too early starts the second again, as for a setting that a link opened
+  (D710), so the question answers only after a second in which nobody
+  typed. That holds back somebody who presses `escape` twice in a hurry.
+  Recommended: (b). It is a small change to KL-16 of
+  [component 141](verification.md#141-app-links). [architecture.md,
+  D711] *Decided by recommendation, 2026-12-25, open to change*
+  ([D840](architecture.md#decision-records)): (b).
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

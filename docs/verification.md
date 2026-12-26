@@ -290,7 +290,7 @@ attempt, successful or not, is recorded in
 | 137 | Log files | `kyubi-core::log_file` | LE-1 to LE-10 | The frames read from a log file are numbered from 0 without a gap, nothing is read after one that did not open or after the last, a file counts as closed only with its last frame, one that was cut is read up to the cut, and anything else that does not fit is refused; a run writes only where the setting wants a file and the key is there, and begins nothing once it is ending, a file ends at 8 MiB, and the newest ten are kept; by its first bytes a file is plain text, a log of this version, or one kyubi does not know ([D635](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-23 |
 | 138 | Background tasks | `kyubi-core::tasks` | BT-1 to BT-18 | A task is one step for each person, room, setting or message that is deleted; a step whose end is known never changes again, and one that the task was told is on its way is never said not to have been sent; the task is over exactly when no step waits or is on its way, and says how; it offers to pause, go on, cancel and try again only where that does something, and says that it is paused only once nothing is on its way; no request begins while it is paused, after it was cancelled, once it is over, or before the pause the homeserver asked for has passed, up to an hour; one that was cut off, by a stop or by a restart, says so, and nothing of it goes on by itself; what is left to ask about leaves out what was done, what the rules refused and a message that may still go out by itself; only commands on more than one person or room are kept over a restart; a slow task is listed after five seconds and for two at least, others at once and until cleared, fifty at most beside those that were cut off ([D680, D681, D682](architecture.md#decision-records)); specified, audited, revised, frozen again and verified 2026-12-23; `kept` (BT-17) narrowed after a second audit the same day and proved again. A run of a broadcast (component 49) can be paused and go on: while it is held no target is asked for, going on asks for the next one of each account that is sending to none, and a run held with targets left has not ended ([D681](architecture.md#decision-records)): BR-16 to BR-18, with BR-9 to BR-11 amended, specified, audited and verified 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 141 | App links | `kyubi-core::app_link` | KL-1 to KL-12 | A text is an app link exactly when it is `kyubi://`, a kind, `/` and a rest of the characters D710 lists, at most 1,024 bytes; it opens a setting exactly when its kind is `settings` and its rest is a key, and that key, small ASCII letters, digits, `_` and single dots, is all that a link can say and is made by nothing but reading one; the link written of a key reads back as that key; and those typed in a text are found outside its web addresses, none missed, each accepted by itself ([D710](architecture.md#decision-records)); specified and proved 2026-12-23. While a guard stands on a setting that a link opened, a key that would change it acts only a second or more after one that did nothing, and a click only a second or more after the opening or the last that did nothing, so a held key never acts (KL-9 to KL-12, specified and proved 2026-12-23) |
+| 141 | App links | `kyubi-core::app_link`, `kyubi-core::outside_link`, `kyubi-core::link_registration`, `kyubi-core::link_command`, `kyubi-core::link_list` | KL-1 to KL-25 | A text is an app link exactly when it is `kyubi://`, a kind, `/` and a rest of the characters D710 lists, at most 1,024 bytes; it opens a setting exactly when its kind is `settings` and its rest is a key, and that key, small ASCII letters, digits, `_` and single dots, is all that a link can say and is made by nothing but reading one; the link written of a key reads back as that key; and those typed in a text are found outside its web addresses, none missed, each accepted by itself ([D710](architecture.md#decision-records)); specified and proved 2026-12-23. While a guard stands on a setting that a link opened, a key that would change it acts only a second or more after one that did nothing, and a click only a second or more after the opening or the last that did nothing, so a held key never acts (KL-9 to KL-12, specified and proved 2026-12-23). A link from outside Kyubi is at most 4,096 visible ASCII characters that the parser of its kind accepts; a start's arguments ask for one or are refused; its question shows only while Kyubi is unlocked, about the link that came last, and gives the link back for one answer, with an account that had a button all through a second in which no key and no click came and its window did not become the active one; what the system is told never writes over or removes what is another program's or may be, leaves the links to the program that opens them on Linux too, never writes twice what is right, and comes from a Kyubi on the platform's own directories alone; the command reads back, by each system's rules, as the path, the flag and the link's place; the user's list keeps every other program and line; only an absolute path has a command; and what cannot be read clearly in a file, or is read in two ways, names another program (KL-13 to KL-25, [D711 and D712](architecture.md#decision-records), specified 2026-12-23, revised 2026-12-25, proved and once more tightened 2026-12-26) |
 | 144 | Asking to join | `kyubi-core::knocking` | KN-1 to KN-14 | An account asks to join only where it is not in the room, invited, waiting or banned, only once the user agreed or named the room, and only with a permit that names the one room and holds the reason as typed but for the blanks at its ends, at most 500 characters, never cut; a window offers the question where the room takes requests, after a refused join where it also lets in members of other rooms; what a change of membership says of a request tells an answer from a withdrawal, and claims neither where it is not known who made it; a request is listed only for an account that moderation lets answer it, in a room that is not read-only, the newest 500 of a room first, and told of only where the account could also turn it down; the desktop is told at most once a room until the user looks, at most once for each person while no more than 2000 asked, never of what a start finds, and quiet neither tells nor uses that one up; a room's list is read at most once in ten seconds; what is drawn of a stranger's reason is one line of at most 500 characters without controls or characters that reorder text ([D740, D741 and D742](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
@@ -687,6 +687,7 @@ existing one:
 | Whether kyubi locks, for each thing that can lock it, and how long until a time without input does | [136. The lock](#136-the-lock) | [D636](architecture.md#decision-records) |
 | What a log file is by its first bytes; which frame of an encrypted one is read next, and when the file is over or refused; whether a run writes one, when it is full, and how many are kept | [137. Log files](#137-log-files) | [D635](architecture.md#decision-records) |
 | What an app link opens, how the one of a setting is written, and where they stand that somebody typed in a text | [141. App links](#141-app-links) | [D710](architecture.md#decision-records) |
+| What a start's arguments and another process may hand over as a link, when its question shows, which answers count and as whom, whether another program is named for the links, and what is written into the system so that it hands them over | [141. App links](#141-app-links) | [D711, D712](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -41087,6 +41088,31 @@ something else must not change it. They were specified later on
 2026-12-23 and proved by the verus-prover the same day (ledger entries
 "App links (the guard of an opened setting)").
 
+KL-13 to KL-25 are about a link that another program hands to Kyubi, and
+about what the system is told so that it does
+([D711 and D712](architecture.md#decision-records)). Whoever wrote a web
+page or a mail chose the link, and the danger is that it opens
+something, as an account the person did not choose, without the person
+having read what it is. They were specified on 2026-12-23, later the
+same day (ledger entry "App links (links from outside, and registering
+for them)"). KL-15 to KL-17 were revised on 2026-12-25, when
+[Q1000](open-questions.md#for-the-user) was decided and the change of
+the profile was added to D711 (ledger entry "App links (the second of a
+question begins again)"). After an audit of the frozen spec, KL-15 to
+KL-19 were revised once more the same day, and KL-21 to KL-24 added for
+what the shell had to decide until then (ledger entry "App links (who
+takes part, whose an entry is, and what is written)"). A second audit
+led to the third revision, of KL-15 to KL-24, with KL-25 added: the
+frozen rule took the links from another program on Linux (ledger entry
+"App links (another program keeps its links, and an answer names its
+account)"). The modules are `kyubi-core::outside_link`,
+`link_registration`, `link_command` and `link_list`. The verus-prover
+proved them on 2026-12-26 against the spec of that revision, but for one
+lemma in values of KL-23. After a third audit the verus-specifier
+tightened KL-18, KL-23 and KL-25 the same day and finished the proof:
+all of KL-13 to KL-25 is proved (ledger entry "App links (who keeps the
+links, tightened, and the last lemma)").
+
 *Sketch (as proved):*
 
 ```rust
@@ -41108,6 +41134,70 @@ pub struct GuardAnswer { pub acts: bool, pub guard: Option<LinkGuard> }
 impl LinkGuard { pub fn opened(now: u64) -> (guard: LinkGuard) ensures guard.since == now && !guard.warned; }
 pub fn guarded(guard: Option<LinkGuard>, input: LinkInput, now: u64) -> (answer: GuardAnswer)
     ensures answer == spec_guarded(guard, input, now), /* and the clauses below */;
+```
+
+*Sketch of KL-13 to KL-25 (as proved; each has the clauses below too):*
+
+```rust
+// outside_link
+pub const OPEN_LINK: &str = "--open-link";
+pub struct OutsideLink { text: String, opens: Opens }   // private fields, a type invariant, no Clone
+pub enum Opens { Matrix, Kyubi { link: AppLink } }
+impl OutsideLink { pub fn text(&self) -> (text: &str); pub fn opens(&self) -> (opens: &Opens); }
+pub fn from_outside(given: &[u8]) -> (link: Option<OutsideLink>);
+pub enum StartRefusal { Arguments, Link }
+pub enum StartAsk { Ordinary, Open { link: OutsideLink }, Refused { reason: StartRefusal } }
+pub fn start_asks(args: &[&[u8]]) -> (asks: StartAsk) ensures asks@ == spec_start(spec_args(args@));
+pub fn takes_part(source: RootSource, automation: bool) -> (takes: bool);
+
+pub enum Arrival { Asks, Waits, Unknown, Dropped }
+pub struct Question<'a> { pub number: u64, pub link: &'a OutsideLink, pub accounts: &'a [u64], pub takes_keys: bool }
+pub enum LinkAnswer { As { account: u64 }, Open, Dismiss }
+pub enum Answered { Nothing, Dismissed, Opens { link: OutsideLink, account: Option<u64> } }
+impl LinkQuestion {                                     // private fields, a type invariant
+    pub fn new() -> (question: LinkQuestion);
+    pub fn arrives(&mut self, link: OutsideLink, now: u64, active: bool) -> (arrival: Arrival);
+    pub fn unlocks(&mut self, now: u64, active: bool);
+    pub fn locks(&mut self);
+    pub fn answered(&mut self, number: u64, answer: LinkAnswer, now: u64) -> (done: Answered);
+    pub fn pressed(&mut self, now: u64);
+    pub fn accounts_are(&mut self, present: &[u64], now: u64);
+    pub fn window_active(&mut self, now: u64);
+    pub fn closed(&mut self, number: u64);
+    pub fn shown(&self) -> (question: Option<Question<'_>>);
+}   // each step: final(self)@ == spec_question_after(old(self)@, <its event>, now)
+
+// link_registration
+pub enum EntryName { KyubiLink, Capabilities, RegisteredApplication, DesktopFile, SchemeClass }
+pub enum Held<'a> { Missing, Text { text: &'a str }, Unknown, Symlink }
+pub enum Entry { Missing, Right, Differs, Other }
+pub fn whose(name: EntryName, held: Held<'_>, ours: Option<&str>, before: Option<&str>) -> (entry: Entry);
+pub struct Registrar { pub system: LinkSystem, pub source: RootSource, pub automation: bool,
+                       pub changeable: bool, pub command: bool }
+pub enum Step { Keep, Write, Remove }
+pub struct SchemeSteps { pub choice: Step, pub opener: Step, pub other_opens: bool }
+pub fn register_scheme(who: Registrar, wanted: bool, program: Entry, choice: Entry, opener: Entry, another: bool)
+    -> (steps: SchemeSteps);
+pub fn register_program(who: Registrar, matrix: bool, kyubi: bool, entry: Entry) -> (step: Step);
+
+// link_command
+pub enum LinkSystem { Windows, Linux }
+pub fn link_command(system: LinkSystem, path: &str) -> (command: Option<String>)
+    ensures command matches Some(text) ==> spec_reads(system, text@) == Some(spec_meant(path@)), /* and more */;
+pub fn is_link_command(text: &str) -> (is: bool) ensures is == spec_is_command(text@), /* and more */;
+pub fn link_desktop_file(path: &str) -> (file: Option<String>);
+
+// link_list
+pub enum LinkScheme { Matrix, Kyubi }
+pub enum LinkList { Added, Default }
+pub enum ListEdit { Keep, Replace { at: usize, line: String }, Insert { at: usize, line: String },
+                    Append { header: String, line: String }, Remove { at: usize } }
+pub fn listed(lines: &[&str], list: LinkList, scheme: LinkScheme) -> (entry: Entry);
+pub fn put_in(lines: &[&str], list: LinkList, scheme: LinkScheme) -> (edit: ListEdit);
+pub fn take_out(lines: &[&str], list: LinkList, scheme: LinkScheme) -> (edit: ListEdit);
+pub fn edited(lines: &[&str], edit: ListEdit) -> (after: Vec<String>);
+pub fn another_in_list(lines: &[&str], scheme: LinkScheme) -> (another: bool);
+pub fn another_in_desktop_file(lines: &[&str], scheme: LinkScheme) -> (another: bool);
 ```
 
 **What the shell supplies**, and what it does with the answer. The
@@ -41134,6 +41224,75 @@ callers are planned for the same feature:
   it by `opened` whenever a link opens a setting, and by the answer's
   guard after each input it asks about. An input that does not act is
   dropped, not kept for later.
+- `start_asks` takes every argument after the program's name, and
+  `from_outside` what a second start sent, each as bytes:
+  `OsStr::as_encoded_bytes` gives an argument's without a conversion.
+  Its bytes are the argument's own on Linux and macOS, and on Windows
+  too for text that is ASCII, which is all that is accepted. The caller
+  is `kyubi`'s `main`, before `parse_args`; an `Ordinary` start goes on
+  there. The second start sends the bytes of `text`, for a link that it
+  does not know too, since the Kyubi that runs may be another version.
+- The workspace holds one `LinkQuestion` for the process and tells it
+  what happens, with milliseconds of one monotonic clock: a link that
+  arrived (`arrives`, by value), that Kyubi is unlocked and its window
+  there (`unlocks`), that it locks or the window goes (`locks`), a key
+  or a click on a button (`answered`, with the number that was drawn and
+  what the button says), every other key that comes to the question
+  while it has the keys and every other click in it (`pressed`), which
+  accounts have a button (`accounts_are`, at the start and whenever the
+  accounts of the active profile may have changed; the same again
+  changes nothing), that the question's window was not the active one
+  and is now (`window_active`), and that the question can no longer be
+  shown (`closed`). A key goes to one of `answered` and `pressed`, never
+  to both. It draws what `shown` gives, its accounts for a `matrix:`
+  link in the order given, and keeps no copy of the link. It opens what
+  `answered` gives back, as the account that comes with it, and nothing
+  else. An account's number is the shell's: no other account has it or
+  gets it while Kyubi runs. `active` is what the window was before the
+  hand-over brought it to the front.
+- `takes_part` takes the root's source from `dirs::choose_root` (DR-1),
+  and whether `--automation` was given. The shell asks it before it
+  looks for the Kyubi that runs, and before it opens the way in.
+- `register_scheme` and `register_program` are asked at the start and
+  when one of the two settings changes. The shell reads what the system
+  has and does the steps: the program's entry is written before what
+  leads to it and removed after. It reads the command of
+  `Classes\Kyubi.Link` once, before any step, and gives it as `before`
+  to each `whose` of that round. `Held::Unknown` is what it could not
+  read, and a key without a command; `Held::Symlink` a file that is a
+  link to another file, asked of the file itself and not of what it
+  leads to. For a value that holds no command, `held` and `ours` are its
+  whole text, and for `kyubi-links.desktop` the file's and that of
+  `link_desktop_file`. `register_scheme` gets the answer of `whose` for
+  `kyubi-links.desktop`, or for `Classes\Kyubi.Link`, as `program`.
+  Where the user's `mimeapps.list` is such a link, cannot be read, or is
+  not UTF-8, `Registrar::changeable` is false.
+- `another` on Windows says whether a program other than Kyubi would
+  open such a link if it were clicked now: the shell goes through the
+  user's own choice, the user's classes and the machine's. On Linux it
+  says whether another program is named for the scheme by any file: the
+  shell reads each `mimeapps.list`, `defaults.list` and `mimeinfo.cache`
+  that the
+  [specification](https://specifications.freedesktop.org/mime-apps/latest/)
+  and GLib look at, those of a desktop and the user's own among them,
+  and every desktop file, asks `another_in_list` or
+  `another_in_desktop_file` of each, and one yes is a yes. The one file
+  it passes over is exactly the user's own `kyubi-links.desktop`, the
+  file that Kyubi would write; one of that name in another folder is
+  asked about. A file that is there and cannot be read is one too.
+- `link_command` and `link_desktop_file` take the running program's path
+  as text (`Path::to_str`), or the AppImage's own. A path that is not
+  UTF-8 has no such text, and so no command: the shell does not ask with
+  one in which something was replaced. Where there is no text, or the
+  answer is none, `Registrar::command` is false and `ours` nothing.
+- `listed`, `put_in`, `take_out` and `edited` take the file's text cut
+  at each `\n`, one empty line for a file that is not there. The shell
+  joins what `edited` gives with `\n`, so that all other lines are
+  written as they were read, and writes nothing for `ListEdit::Keep`. A
+  user's list that is not UTF-8 counts as one that cannot be changed and
+  is never written back: the shell gives `changeable` as false, and only
+  `another_in_list` reads it, with what is not UTF-8 replaced. `listed`
+  gives `choice` (from `Added`) and `opener` (from `Default`).
 
 **Properties.**
 
@@ -41241,6 +41400,269 @@ callers are planned for the same feature:
   precondition and never panic or overflow. Where the clock reads
   earlier than the guard's time, no time has passed. Second statements:
   three of the values, at both ends of the clock and in between.
+- KL-13. A link from outside. Bytes are one exactly when there are at
+  most 4,096 of them, each is a visible ASCII character (`0x21` to
+  `0x7E`), and they are a `matrix:` URI that `MatrixUri::parse` accepts
+  (ID-9) or an app link (KL-1). Its text is those bytes, unchanged. An
+  app link that this version does not know is one, and says so. Only
+  `from_outside` makes an `OutsideLink`, and nothing copies one. Second
+  statements: the clauses of `from_outside` that say it without the
+  rule, and those of `OutsideLink::text`, that the text reads as the
+  same link again; `lemma_kl13_what_every_link_is`, in literal terms: it
+  begins with `matrix:` or `kyubi://`, each letter small or not, and
+  every character of it is visible ASCII, so it is no address of the
+  web, no path and no flag, and stands on one line;
+  `lemma_kl13_every_app_link_comes_through`;
+  `lemma_kl13_no_links_in_values`, eight texts, `https://matrix.to/`
+  among them; and `lemma_kl13_what_no_link_holds`, the bytes that none
+  holds, those of `U+202E` and `U+FFFD` among them, and the length.
+- KL-14. What a start's arguments ask for. Nothing of a link exactly
+  when none of them is `--open-link`, as bytes. To open a link exactly
+  when there are two, the first is `--open-link`, and the second is a
+  link (KL-13). Every other start with that argument is refused, with
+  one reason for the place and the company and one for a second argument
+  that is no link. Second statements: the clauses of `start_asks` over
+  the arguments; `lemma_kl14_a_link_brings_nothing_with_it`, that a
+  start with the flag first and anything beside one argument after it is
+  refused, whatever it is; and `lemma_kl14_starts_in_values`, fourteen
+  starts.
+- KL-15. When a question shows. There is one question at most, about the
+  link that came last. A link that comes while Kyubi is unlocked shows
+  its question from then on, in the place of one that showed. One that
+  comes while it is locked waits, in the place of one that waited, and
+  shows its question from the unlocking on. A lock drops the question
+  that shows, with its link, and leaves a link that waits. A question
+  takes the keys exactly when the window was not the active one as it
+  came up. An app link that this version does not know leaves the link
+  that waits, with its number and its keys. Before anything has happened
+  Kyubi counts as locked and no account has a button. Second statements:
+  the clauses of `new`, `arrives`, `unlocks`, `locks` and `shown` that
+  say what each leaves, field by field; and
+  `lemma_kl15_the_question_in_values`, 67 values.
+- KL-16. Which answers count, and as whom. An answer counts exactly when
+  a question shows, it names that question's number, a second (1,000
+  milliseconds) or more has passed since that question's second began,
+  and the question has such a button: for a `matrix:` link one for each
+  account that the shell last named, for an app link one that needs no
+  account, and for both the one that opens nothing. It ends the
+  question, and gives its link back with that account, or none for an
+  app link; the button that opens nothing gets no link back. The second
+  begins when the question comes up. A key or a click that comes before
+  it is over does nothing else than begin it again, whether it is an
+  answer, whatever it says and whatever number it names, or none. After
+  it, one that does not count changes nothing. Three events begin the
+  second again, over or not: the accounts that have a button become
+  others or stand in another order, with a change of the profile or
+  without; the question's window becomes the active one; and an app link
+  comes that this version does not know. The question keeps its link,
+  its number and the keys each time. The same accounts told again change
+  nothing. While Kyubi is locked or no question shows, nothing of this
+  has an effect, but that the accounts are held for the next question.
+  Second statements: the clauses of `answered`, `pressed`,
+  `accounts_are`, `window_active`, `arrives` and `closed` that say what
+  each leaves, field by field, and of `answered` what is opened and as
+  whom, and each reason for which nothing is; the last clause of
+  `shown`, that after the second each button it lists counts; and the
+  same values, with 999 and 1,000 milliseconds, before and after the
+  second has begun again, a clock that goes back and both its ends.
+- KL-17. Over a run of events of any length, from the start of Kyubi.
+  Second statements of KL-15 and KL-16, which look back over the events
+  and do not say how the rule works. None but the third lemma asks
+  anything of the clock, which may go back. A question begins anew where
+  one of the three events of KL-16 comes:
+  - `lemma_kl17_what_an_answer_opens`: an answer that counts opens a
+    link that came at some place of the run, after which no other came;
+    whose question came up then, Kyubi being unlocked, or else with the
+    unlocking that ended the lock; and since that place there was no
+    lock and no answer that counted. A second or more before the answer
+    lies that place, or a key, a click or a beginning anew after it,
+    from which on it did not begin anew and no key or click came before
+    that second was over;
+  - `lemma_kl17_whom_an_answer_opens_it_as`: a `matrix:` link is opened
+    as the account that the button named, which was among the accounts
+    then; and those were the same, in the same order, for the whole of
+    that second. An app link is opened as nobody;
+  - `lemma_kl17_typing_without_a_pause_opens_nothing`: from a link, an
+    unlocking or a beginning anew on, no key and no click counts as long
+    as each comes less than a second after that or after an earlier key
+    or click, however many they are and whatever else happens. This one
+    alone asks that the clock does not go back;
+  - `lemma_kl17_at_most_once`: between two answers that count, a link
+    came;
+  - `lemma_kl17_nothing_shows_while_locked`: nothing shows and no answer
+    counts while the last event that locked or unlocked Kyubi locked it,
+    or none has unlocked it;
+  - `lemma_kl17_the_last_link_asks_after_unlocking`: the last link that
+    came while locked shows its question with the unlocking, whatever
+    else happened in between;
+  - `lemma_kl17_an_answer_in_time_opens`: the question is no lock. One
+    that shows stands, and an answer that it has a button for counts
+    where its second had begun a second or more before, and so had every
+    key, click and beginning anew since, unless a link, a lock, the
+    shell's `closed` or an answer that counted came before;
+  - `lemma_kl17_a_second_stays_over`: keys and clicks that come once the
+    second is over, and the same accounts told again at any time, take
+    nothing from an answer that follows, however soon;
+  - `lemma_kl17_the_number_counts_the_links` and
+    `lemma_kl17_a_stale_answer_opens_nothing`: a button that was drawn
+    before a newer link came opens nothing from then on, in a run of
+    fewer than `2^64` events.
+- KL-18. What the system is told. Where this Kyubi takes no part
+  (KL-21), or the entries are not the user's to change, nothing is done.
+  Nor is anything done for a scheme, with its setting on or off, where
+  the entry that describes the program is another's, as a
+  `kyubi-links.desktop` that is a link to another file is (KL-22): both
+  lists stay as they are. What belongs to another program is never
+  written over or removed. With a scheme's setting on, what opens the
+  links is written where nothing stands in its place and no other
+  program is in the way: on Windows none that would open such a link,
+  and on Linux none that is named for the scheme by any file, there or
+  gone. Kyubi's place among the programs to choose from is written on
+  Linux under the same condition, since a place in the user's list would
+  make it the one that opens the links; on Windows, where it takes
+  nothing, wherever it is missing. An entry of Kyubi's own that differs
+  is written anew, and one that is as it should be stays, also where
+  another program comes later. With the setting off, each of the two is
+  removed where it is Kyubi's, as it should be or not, also where
+  another program opens the links. A Kyubi whose command cannot be
+  written (KL-23) does what it does with its settings off: it writes
+  nothing and removes what is its own. The entry that describes the
+  program, which both schemes lead to, is written where one of the
+  settings is on and it is missing or differs, and removed where both
+  are off and it is Kyubi's; another program changes nothing about it,
+  since it names no scheme. The answer says that the links are another
+  program's exactly when the setting is on, Kyubi may register and can,
+  and another program holds the place, or is in the way: on Linux only
+  where Kyubi is not among the user's defaults. Second statements: the
+  clauses of `register_scheme` and `register_program`, by the answer and
+  the facts, where the rule goes by the setting; and
+  `lemma_kl18_registrations_in_values`, 40 values, among them another's
+  `kyubi-links.desktop` for either setting, wherever Kyubi is.
+- KL-19. What comes of doing it. These are second statements of KL-18:
+  - `lemma_kl19_the_second_time_does_nothing`: asked again, nothing is
+    left to do;
+  - `lemma_kl19_another_program_stays`, for Linux: whatever the files
+    name and whichever of the programs are there, the program that opens
+    the links before a step opens them after it, unless it is Kyubi. Who
+    opens them is read off the lists, every default before every
+    association, the user's list before the desktop files, and the first
+    that is there. It holds of one step from every state, so of any
+    number of them with changes by others in between. The other programs
+    stay in both lists, in their order, and where another program is
+    named and Kyubi is not, or `kyubi-links.desktop` is another's,
+    nothing is written at all;
+  - `lemma_kl19_another_entry_stays`: after any number of starts and
+    changes of the setting another program's entry is there still, and
+    Kyubi has none where another program opens the links by a key
+    elsewhere. On Windows that entry is what opens the links;
+  - `lemma_kl19_off_after_on_gives_back`: off after on leaves nothing of
+    Kyubi's, and what stood in the place that opens the links as it was;
+  - `lemma_kl19_nothing_leads_nowhere`, whosever the program's entry is:
+    nothing is written that leads to it unless it is there as this
+    program writes it. Where it is another's, all stays as it was. Else,
+    where Kyubi is among a scheme's programs or opens its links, the
+    entry is there; and where the setting is off or the command cannot
+    be written, nothing of Kyubi's is.
+- KL-20. Totality of KL-13 to KL-18 and KL-21 to KL-25. The functions
+  have no precondition and never panic or overflow, whatever the bytes,
+  the texts, the numbers and the times. Where the clock reads earlier
+  than the question's time, no time has passed, so no answer counts
+  early.
+- KL-21. Who takes part. A Kyubi hands a link to the one that runs,
+  takes one from another start, and registers with the system only where
+  its directories are the platform's own, neither from `--data-root` nor
+  from `KYUBI_DATA_ROOT`, and it is no automation session. Second
+  statements: the clauses of `takes_part` by the source; and the first
+  clause of `register_scheme` and `register_program`.
+- KL-22. Whose an entry is. Where nothing stands, it is nobody's. A file
+  that is a link to another file is another program's, whatever its
+  name. Under `Classes\Kyubi.Link`, `Kyubi\Capabilities`, the value
+  `Kyubi` of `RegisteredApplications` and `kyubi-links.desktop`
+  everything else is Kyubi's, and right exactly when it is what this
+  program would write. In the user's `Classes\kyubi` and
+  `Classes\matrix` it is right when its command is this program's,
+  Kyubi's when it is the one that `Classes\Kyubi.Link` had before any
+  step and that is a command as Kyubi writes one (KL-23), and else
+  another program's: also with no command, with an empty one, and with
+  one that could not be read. Second statements: the last three clauses
+  of `whose`, each an "exactly when"; `lemma_kl22_whose_in_values`, 22
+  values, in which a moved Kyubi's class is another program's once
+  `Classes\Kyubi.Link` was written anew, and so is a class with a
+  foreign command that `Classes\Kyubi.Link` had; and for what a command
+  of Kyubi's is, the clauses of `is_link_command` by the characters and
+  by how Windows reads it, and `lemma_kl22_commands_of_kyubi_in_values`,
+  eleven texts.
+- KL-23. The command. Read by the rules of the system that gets it, the
+  text gives three arguments: the path, `--open-link`, and the place of
+  the link, with nothing else in it. On Linux that is the link, whatever
+  it holds, since it is put in after the line was cut. On Windows it is
+  put in before, so a link that holds a `"` can come as several
+  arguments. The first two are the path and `--open-link` whatever it
+  holds, so KL-14 opens one link of it or refuses the start; and a text
+  with no `"`, no `\` and no control character is one argument, the
+  last. There is no text exactly where the path is not absolute or holds
+  a control character of ASCII; for Windows also `"` or `%`; for a
+  desktop file also `=`. Absolute is, on Linux, a path that begins with
+  `/`, and on Windows one that begins with a letter of ASCII, `:` and
+  `\`, or with two `\`. The same is asked of a command of Kyubi's
+  (KL-22). The text of `kyubi-links.desktop` is a fixed one around that
+  command, with `NoDisplay=true` and no `MimeType`, and there is none
+  exactly where there is no command. Second statements: `spec_reads`, a
+  reader of each system's rule that is written apart from `spec_command`
+  and gives back what was meant; the clause that says by the characters
+  when there is none; `lemma_kl23_what_stands_in_the_links_place`, for
+  every text that Windows can put there, over the same reader; of the
+  desktop file the clause that says each of its six lines, of which no
+  path can add one; `lemma_kl23_commands_in_values`, 21 values, nine of
+  them for a path that is absolute or not; and for the reader itself
+  `lemma_kl23_readings_in_values`, eleven texts that Kyubi does not
+  write, among them a path without quotes, which falls apart at its
+  space, and a placeholder in the wrong quotes, which is not read.
+- KL-24. The user's list. What a line names is read as GLib reads it:
+  the value after its leading blanks, without one `\r` at the line's
+  very end, cut at every `;` that no backslash takes the meaning of, and
+  nothing trimmed from a piece; a piece of blanks alone names nobody.
+  Put in, Kyubi is the last of the programs that the list
+  (`[Added Associations]` or `[Default Applications]`) has for the
+  scheme, and nothing is done where it is among them. Taken out, the
+  list has its others, in their order. What every other header has for
+  every other key stays, in both. An edit touches one line at most, or
+  adds lines at the end, so every other line stays byte for byte; the
+  line that names others keeps them byte for byte, with Kyubi's name
+  behind them and before a `\r`, or cut out. Doing an edit changes what
+  it names and nothing else. Second statements: the last part of
+  `spec_puts_in` and `spec_takes_out`, which says each edit to the
+  character, where the first says what a reader finds;
+  `lemma_kl24_out_after_in_gives_back`, that every list has the programs
+  it had, and that a second time changes nothing; the clauses of
+  `edited` line by line, where its rule is an operation on the whole;
+  `lemma_kl24_readings_in_values`, eleven lines; and
+  `lemma_kl24_lists_in_values`, a file of nine lines with what each list
+  has, and nine edits.
+- KL-25. Who else is named. A list file names another program for a
+  scheme exactly when a line that is no remark holds the scheme's type
+  (`x-scheme-handler/matrix`, not only as the beginning of a longer
+  one), stands under `[Default Applications]`, `[Added Associations]`,
+  `[MIME Cache]`, no header, or a doubtful one, and does not beyond
+  doubt name Kyubi alone, or nobody. A header is doubtful unless it
+  begins at the line's first column, holds no other bracket, and has
+  only spaces, tabs and one `\r` at the line's end behind it. A desktop
+  file names its program exactly when any line holds the type, a remark
+  too, and whatever it stands under. So what cannot be read clearly, or
+  what GLib and `xdg-mime` read in two ways, is another program's.
+  Second statements: that every program but Kyubi that GLib's reading of
+  KL-24 finds under one of the three headers makes it a yes, and every
+  type that it finds in the `MimeType` of a desktop file; that so does
+  every line which `xdg-mime` takes for the scheme's in
+  `[Default Applications]` (`spec_xdg_defaults`) and that does not name
+  Kyubi alone, and in a desktop file the type with a `;` behind it
+  anywhere; and that a yes has a line with the type; which are clauses
+  of `another_in_list` and `another_in_desktop_file`;
+  `lemma_kl25_kyubi_is_not_another`, that putting Kyubi in never makes
+  it a yes for the next start; and `lemma_kl25_others_in_values`, 30
+  values, among them a whole list in which Kyubi stands in two groups
+  and another program only under `[Removed Associations]`, which names
+  nobody else.
 
 *Determinacy.* The clauses of `guarded` fix both fields of its answer
 without the rule. A stub that never acts and keeps the guard fails them.
@@ -41251,7 +41673,15 @@ nine of 29 pieces, half of the longer ones with up to three random
 stretches taken, and of 2,800 short texts every list of places was tried
 and the rule's alone meets the clauses. The frozen spec's stubs, which
 named nothing, wrote nothing and found nothing, failed KL-1, KL-2, KL-4,
-KL-6 and KL-7.
+KL-6 and KL-7. Of KL-13 to KL-18 and KL-21 to KL-25 the clauses leave
+one answer without the rule too, but for the number of a newer link, of
+which they say only that it is another one, and for the command, of
+which they say how it reads; the rule says which. Of KL-25 they leave
+open what is said of a line that GLib would not read, which the rule
+settles too. Of an edit of the list the contract is the clauses, and
+there is no rule beside them. The frozen stubs, which accept nothing,
+change nothing, answer nothing and keep everything, fail the contract of
+every function but `opens`, which only lends a field.
 
 **Readings chosen**, where D710 is silent:
 
@@ -41294,6 +41724,216 @@ KL-6 and KL-7.
 - **`parse` says nothing of whether a setting exists.** Keys are looked
   up by the shell, in the registry of this version.
 
+Where D711 and D712 are silent (KL-13 to KL-25):
+
+- **A link from outside is visible ASCII alone.** This was a reading
+  when the property was written, and D711 says it since. ID-9 does not
+  read a URI's authority, its fragment and the query items it does not
+  know, so it accepts one with a line's end, a space or `U+202E` in
+  them, and the question would show a text that reads as something else
+  than it is. A URI holds none of these (RFC 3986): they are written as
+  percent signs and digits, as a browser does. So a `matrix:` text with
+  `ü` typed raw is no link from outside, though the parser reads it.
+- **The argument is `--open-link` exactly.** `--open-link=<link>` and
+  `--OPEN-LINK` are not it; the program's own reading of the arguments
+  refuses them. It counts wherever it stands, also as the value of
+  another flag, so a folder of that name cannot be given to
+  `--data-root`.
+- **A second argument that is no link is refused with a reason of its
+  own**, so that the message can tell the two apart.
+- **Dismissing is an answer.** D711 says that a key or a click within a
+  second does nothing, so `escape` and the button that opens nothing
+  wait for the second too. `closed` is for the shell alone.
+- **Every key and click that the question gets counts as typing**, not
+  only one on a button. D711 has the question answer only after a second
+  in which nobody typed, and the letters of somebody who goes on writing
+  hit no button: without them the first `space` a second after the
+  question would answer. So `pressed` was added with the rule.
+- **An early answer starts the second again whatever number it names.**
+  It is a key or a click within the second, also where it was meant for
+  the question whose place this one took.
+- **A key that goes elsewhere is none of the question's.** Where the
+  keys stay where they were, somebody who writes there does not hold the
+  question's second back, since those keys cannot answer it.
+- **After the second a key that is no answer changes nothing.** D711
+  asks for one second in which nobody typed, not for one right before
+  the answer.
+- **A change of the buttons starts the second again also where it was
+  over**, since a button is another account's then, and so does the
+  window that becomes the active one, since the person may only see the
+  question now. The number stays, as the question is the same one. A
+  button drawn before the change has that number too, so it is the
+  second that holds it back.
+- **Another order of the same accounts is a change of the buttons**,
+  since a button then stands where another account's stood. The buttons
+  of an app link's question belong to no account, and a change of the
+  accounts holds it back for a second all the same.
+- **An answer that the question has no button for does not count**, and
+  after the second changes nothing: an account that is not among those
+  with one, an account for an app link, none for a `matrix:` link. The
+  shell draws no such button, so it can only be one drawn before.
+- **The button that opens nothing gets no link back.** Until the second
+  audit every answer that counted did, and the shell had to drop it.
+- **A window that becomes the active one gives the question no keys.**
+  Whether it takes them is settled as it comes up. Where Kyubi's window
+  was not the active one it took them then, and has them when the person
+  gets there.
+- **A link that came while Kyubi was locked takes the keys by what
+  window is active at the unlocking**, not by what was active when it
+  came. Whoever has just typed the passphrase in Kyubi's window has that
+  window active, so the question shows and the keys stay where they are.
+- **A clock that goes back** counts as no time, as for the guard of a
+  setting: a key then begins the second at the earlier time, so that the
+  wait stays a second.
+- **An unlocking while unlocked changes nothing**, so a second message
+  of the window does not start the second again.
+- **A window that is not there counts as locked**, at the start and when
+  it goes. So a question is dropped with its window.
+- **A link that waits for the unlocking goes on waiting through another
+  lock.** What a lock drops is a question that showed.
+- **An app link that this version does not know leaves the link** that
+  waits, since nothing is asked about it, and starts the second of a
+  question that shows again, as D711 says, over or not. Whether the
+  question has the keys stays as it was. While Kyubi is locked it is
+  dropped and nothing is said of it, then or later.
+- **The keys "stay where they are" also in a question that is
+  replaced.** `takes_keys` says whether the new question takes them. If
+  the one before had them and the window is active by now, the new one
+  stands in its place and has them still, for a second without effect.
+- **The core holds the link and gives it back with the answer**, in
+  place of a number beside a text that the shell keeps. So the link that
+  is opened is the one that was shown, by the contract, and none is left
+  behind after a lock. The account comes back with it, and `shown` lists
+  the accounts to draw, so that the shell keeps no second list.
+- **The number begins again at 0** after `2^64` links, which no run
+  reaches.
+- **An entry under one of Kyubi's names is Kyubi's**, whoever wrote it,
+  but for a file that is a link to another one.
+- **What `Kyubi.Link` had counts only as Kyubi writes it**: the path in
+  quotes, the flag bare, `%1` in quotes, one space between them. A text
+  that Windows reads alike, without the quotes say, is somebody else's,
+  as every doubt is.
+- **A command is compared as a text**, letter by letter. One that names
+  the same program in other capitals, or without the quotes, is somebody
+  else's: D712 decides every doubt that way. So is a class left behind
+  by a Kyubi whose `Kyubi.Link` is gone.
+- **An empty command says nothing**, though `Kyubi.Link` had an empty
+  one too.
+- **What opens the links and whose the place is are two facts.** A
+  program chosen in Windows' settings opens the links while
+  `Classes\matrix` is still Kyubi's. So `another` stands beside the
+  entry: turned off, Kyubi's entry is removed then too, and the settings
+  say that another program opens them.
+- **On Windows a place in `RegisteredApplications` takes nothing from
+  another program.** Kyubi is offered there and the user chooses, so it
+  is written whoever opens the links. That is Windows' documentation and
+  not proved.
+- **On Linux the settings do not say that another program opens the
+  links while Kyubi is among the user's defaults**, though one is named.
+  Whoever has chosen Kyubi as the settings advise would else read that
+  the advice did nothing. Where somebody puts a program before Kyubi in
+  that very line, the settings do not say so; GLib writes one program
+  there and no list, and Kyubi is then gone from it.
+- **On Linux the desktop file is written though another program is
+  named**, as it names no scheme, and the user can only choose Kyubi
+  where it is there.
+- **The user's class that is another program's is left alone, though it
+  opens nothing.** D712 writes it "only where nobody has it". On Linux a
+  program that is gone holds Kyubi back too, wherever it is named.
+- **Another program that goes away leaves the links to Kyubi** at the
+  next start with the setting on, on Linux once no file names it. So
+  does a user who takes Kyubi's entry out by hand and leaves the setting
+  on.
+- **What cannot be changed is neither written nor removed.** Where the
+  user's `mimeapps.list` is a link to another file, cannot be read, or
+  is not UTF-8, this holds for all entries, the desktop file too. Where
+  `kyubi-links.desktop` is such a link, it holds for both lists: what
+  would lead there starts something that Kyubi does not know. The core
+  decides that since the third audit; before, the shell had to say it by
+  `changeable`. Kyubi's name that stands in a list then stays there,
+  also with the setting off, and the settings say that the system
+  decides (D712), so `other_opens` is no.
+- **On Windows the program's entry is never another's.** Its names are
+  Kyubi's (KL-22), and none is a file. The rule asks the same there all
+  the same, in place of a case for the system.
+- **A path that is not absolute has no command.** The system would look
+  for the program in folders of its own choice, and another one could be
+  found. On Windows a path with `/` behind the drive, or with one `\`
+  and no drive, is none either; the first would do and is refused as a
+  doubt. This holds for the command that `Classes\Kyubi.Link` had, too.
+- **A Kyubi whose path cannot be quoted does as if its settings were
+  off**, so also an entry that is as it should be goes. For an entry
+  that holds the command there is none then. But the user's list has
+  only Kyubi's name, and that would lead to a desktop file that was just
+  removed.
+- **`%` is refused for Windows.** The system puts the link in the place
+  of `%1` before it takes the line apart, and knows other placeholders
+  that start with `%`; no documented way to write a plain `%` in this
+  key was found. The value is a `REG_SZ`, so that no variable of the
+  environment is put in either.
+- **An `Exec` key is written with both of its rules**: the quoting's
+  backslash, and then the doubling of every backslash that all texts of
+  a desktop file have, as the
+  [specification](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html)
+  asks (read 2026-12-25). `%u` stands without quotes, since a
+  placeholder in quotes is undefined there. The path always has them.
+- **A path with a letter outside ASCII is written as it is.** The
+  specification keeps an `Exec` key to ASCII and says that the file is
+  UTF-8. A folder such as `Téléchargements` is common, and GLib reads
+  such a value. That KDE does was not checked.
+- **A path with `%` gets an entry that GLib passes over**: before it
+  undoes `%%`, it looks for the program under that name
+  (`gdesktopappinfo.c` of GLib's main branch, read 2026-12-25). Nothing
+  wrong is started, and Kyubi is not offered there.
+- **The last line that names a scheme in a list counts**, also where the
+  group's header is there twice, as in GLib (`gkeyfile.c`, read the same
+  day). Kyubi's name in an earlier one, which only somebody else can
+  have written, stays.
+- **Of a line's end only one `\r` is left behind Kyubi's name**, not all
+  blanks. GLib takes one `\r` off a line and trims no piece, so of
+  `a.desktop` and a space the last piece is the name with the space. A
+  name put before that space would make another piece of it, and the
+  promise is that every other one stays as it is read.
+- **A line that ends with a lone backslash is left alone**, and Kyubi is
+  not put in: the backslash would take the `;` after it. GLib reads no
+  program from such a line. It counts as another program's (KL-25), so
+  `put_in` is not asked about it.
+- **Two `;` can stay behind where Kyubi is taken out**: one before a
+  first piece that begins with a blank, which GLib would pass over, and
+  the one after the last piece, whose end would be the line's.
+- **A line with an escape that GLib does not know** names nobody to it.
+  Kyubi's name in one counts here all the same, so that it is taken out.
+- **A line that names no program without Kyubi goes**, so that nothing
+  tells later that Kyubi was there. One that was there and empty before
+  Kyubi came goes with it. The header of a group that Kyubi added stays.
+- **`[Removed Associations]` is not looked at.** Who takes Kyubi out
+  there with another program, and leaves the setting on, has it in both,
+  which the specification leaves to each desktop. A program that stands
+  there and nowhere else is not named (KL-25): the user took it out.
+- **Doubt counts where the scheme's type stands.** A line that cannot be
+  read and does not hold `x-scheme-handler/matrix` is nobody's, though
+  GLib passes over a whole file with such a line: else one broken
+  desktop file of any program would keep Kyubi from every link for ever.
+  The type counts in its own small letters alone, which are those that
+  GLib and `xdg-mime` look for.
+- **A desktop file counts by any line that holds the type**, in every
+  group and in a remark, and also where it is hidden. `xdg-mime`
+  searches the files of a folder for the type and a `;`
+  (`search_desktop_file` in `xdg-mime.in` of xdg-utils, read
+  2026-12-26), and `xdg-open` asks it. The type is meant whole:
+  `x-scheme-handler/matrix2` is another, for `xdg-mime` too.
+- **A list's header counts only where every reader takes it for one.**
+  `xdg-mime` looks for `[` at the line's first column alone, and takes
+  what begins with `[Default Applications]` for that header, whatever
+  follows. So after a header with a blank before it, or with a text
+  behind it, a line counts as if it stood under one that names programs,
+  as it does before the first header.
+- **A remark in a list names nobody.** GLib and `xdg-mime` pass over it
+  in a `mimeapps.list`. In a `defaults.list` or a `mimeinfo.cache`
+  `xdg-mime` would take the type and a `=` from a remark, or from any
+  group, too. Programs write no such lines there, and it was left at
+  that.
+
 **Cost.** No property. A text can have 64 KiB, and a stranger writes it,
 so `app_links` has to take one pass. A second scheme can begin inside
 the stretch of the first only at its last five characters, since no
@@ -41305,8 +41945,10 @@ character. Texts of 64 KiB made of one piece over and over (`kyubi://`,
 addresses, one stretch of letters) took under 0.4 ms each in a release
 build on the container that proved it (2026-12-23).
 
-**Not proved.** That the shell gives the text it draws and cuts target
-and text from one slice; that it asks `app_links` of the texts that
+**Not proved.** Nothing of KL-1 to KL-25 is left open in the core.
+
+Not proved is that the shell gives the text it draws and cuts target and
+text from one slice; that it asks `app_links` of the texts that
 `looked_through` names; that opening a link does nothing but show the
 setting, whose key it looks up; and that nothing of the sender's reaches
 it; and that the copied text is what `setting_link` wrote. Of the guard
@@ -41316,6 +41958,36 @@ or edits the setting, keeps the guard it answers and does nothing where
 the input does not act; that it names an input rightly, a key as a key;
 that it says why a key did nothing; and that its times are one monotonic
 clock's.
+
+Of links from outside it is not proved that the shell asks `start_asks`
+before it reads any argument; that everything that comes in from another
+process goes through `from_outside`; that it tells the question of every
+lock and unlocking when it happens, and of `active` as the window was;
+that `now` is when the question is really drawn, and in sight; that a
+button carries the number and the account it was drawn with, that every
+key and click on one goes to `answered`, every other one that the
+question gets to `pressed`, and none to `closed`; that it draws the
+accounts that `shown` lists and tells the question of others as soon as
+the profile has them, that a number stands for one account as long as
+Kyubi runs, and that the account which comes back is the one that opens
+the link; that it tells the question of its window as soon as that is
+the active one; that it asks `takes_part` before it hands a link over or
+takes one; and that it keeps no copy of a link, in a log or a crash
+report either. Of the registration it is not proved that the shell reads
+rightly what stands in a place, tells a file that is a link from others,
+names the place rightly and takes `before` before the first step, which
+is what KL-18 and KL-22 rest on; that it names the system it runs on;
+that on Linux it finds every file that may name a program, and asks of
+each but the user's own `kyubi-links.desktop`; that it takes a list that
+is not UTF-8 for one that cannot be changed and never writes it back,
+and has no command for a path that is not UTF-8; and on Windows finds
+rightly which program would open a link; that nothing changes between
+this look and the write; that it does the steps and no others, cuts and
+joins the lines at `\n`, and writes the text that `link_desktop_file`
+gives; and that the system reads a command and a list, and looks for the
+program that opens a link, as its documentation, and so `spec_reads`,
+`spec_programs` and `LinuxPrograms`, say. That last is for a test with
+each system's own reader.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -44914,7 +45586,7 @@ island lands.
 | The account's own name and picture in one room | `kyubi-matrix` | Built 2026-12-26 (`tests/own_member_properties.rs`, and `tests/own_member.rs` for what is sent), by the session that built the two commands, which holds neither Verus role ([D77](architecture.md#decision-records)). Of 10 wrong bodies of `own_member` each failed a test. It checks, from D469 and the prose of section 182. `step` over every membership and none, built through a `match` with no wildcard, times the field missing, empty, equal and other, times a text that is empty, blank, equal, other and equal but for case or a space at the end, and the account's own value missing, empty, blank, equal and other; `carries` over the fields that the Matrix specification has for `m.room.member` and some that it does not have; and against the mock homeserver the content that is sent: of an event with every field, for either command, and nothing sent for an account that is invited, left or banned |
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
-| App links | `kyubi-matrix`, and `kyubi-ui` for the keys | Built 2026-12-23 by the shell's implementer, neither Verus role ([D77](architecture.md#decision-records)), from D710 and the readings of section 141, without reading the specification functions. `tests/app_links.rs`: random texts put together from schemes in mixed case and in lookalike letters, kinds, keys, the characters D710 lists, others of ASCII, Japanese text, `U+202E`, web addresses and `matrix:` URIs, against a reference written with the standard library's text functions, for what a text opens and for where the links stand between the addresses that `addresses` finds, 4,000 cases each; the shell's list of typed links, which holds each and no two that overlap; `a` elements with such targets through the real parser, where a target is an `AppLink` exactly when the reference accepts it and no other link's is one; the link of a key; and the three lengths at their ends. All six fail on the frozen spec's stubs and pass on the proved bodies. `a_link_to_each_setting_can_be_copied` in `kyubi-ui` writes and reads back the link of every setting in the registry. KL-9 to KL-12, built the same day in the same way: `kyubi-ui`'s `tests/core/link_guard.rs`, runs of up to twelve choices, clicks and keys with gaps about the second, against a reference that keeps no guard and looks back over the whole run since the opening, 4,000 cases; and an editor that no link opened, and times at both ends, in values. The view tests of `view_tests/setting_links.rs` press the keys and the control in the drawn editor on a virtual clock and read the settings files |
+| App links | `kyubi-matrix`, and `kyubi-ui` for the keys | Built 2026-12-23 by the shell's implementer, neither Verus role ([D77](architecture.md#decision-records)), from D710 and the readings of section 141, without reading the specification functions. `tests/app_links.rs`: random texts put together from schemes in mixed case and in lookalike letters, kinds, keys, the characters D710 lists, others of ASCII, Japanese text, `U+202E`, web addresses and `matrix:` URIs, against a reference written with the standard library's text functions, for what a text opens and for where the links stand between the addresses that `addresses` finds, 4,000 cases each; the shell's list of typed links, which holds each and no two that overlap; `a` elements with such targets through the real parser, where a target is an `AppLink` exactly when the reference accepts it and no other link's is one; the link of a key; and the three lengths at their ends. All six fail on the frozen spec's stubs and pass on the proved bodies. `a_link_to_each_setting_can_be_copied` in `kyubi-ui` writes and reads back the link of every setting in the registry. KL-9 to KL-12, built the same day in the same way: `kyubi-ui`'s `tests/core/link_guard.rs`, runs of up to twelve choices, clicks and keys with gaps about the second, against a reference that keeps no guard and looks back over the whole run since the opening, 4,000 cases; and an editor that no link opened, and times at both ends, in values. The view tests of `view_tests/setting_links.rs` press the keys and the control in the drawn editor on a virtual clock and read the settings files. KL-13 to KL-25: missing. To be written from D711, D712 and the readings of section 141 by neither Verus role: random bytes and arguments against a reference; runs of events, with changing accounts and links of unknown kinds, against a reference that keeps no state and looks back over the run; every input of `takes_part`, `whose` (over a few texts) and the two registration functions against a table written from D712; commands for random paths read back by the system's own reader, `CommandLineToArgvW` on Windows, there also with random texts in the link's place, and GLib's or an equal one on Linux; the desktop file read by such a reader; random `mimeapps.list` files, in which every line but the edited one is compared byte for byte and the programs of every type are read by a parser written from GLib's source; and random list and desktop files for who else is named, against that parser and against `xdg-mime` itself or a port of its `awk` and `grep`, neither of which may find somebody that the core does not count; and whole Linux systems of a few such files, on which the program that opens a link is looked up before and after each start |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
 | Long messages | `kyubi-matrix`; `kyubi-ui` (the question and `/paste`) | Not built: owed by neither Verus role and by somebody who has not read `kyubi-core::long_message`'s specification functions ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md). From D670's words: `step` for every setting, a setting that cannot be read, every answer, `fits` and `loses`, each list built through a `match` with no wildcard, with counts one below, at and one above each limit and with limits of 0; `event_fits` at 65,536 bytes for a room that is encrypted, one that is not and one of which that is not known, and against the size of an event that matrix-sdk really encrypts, with the longest room ID and a reply in a thread; `keep_in` against the layer order of configuration.md, with the settings resolver: written there, the value is the one that holds, and where it names no place, written in none of the three would it hold; `kept`, `file_kind`, `kind_of` and `extension_ok` over every small input; captions of at most 100 characters of random lines with white space of several kinds against a reference of its own, and none where the text hides something, on its first line or a later one; that *Cancel* sends nothing though the setting has become `automatic` or `off`; and that a file whose own event is too large, by a long `--caption` or by many mentions, is refused with the text kept |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |

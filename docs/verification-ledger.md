@@ -73396,3 +73396,893 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Left unverified**: what the shell does with the answers, listed in
   the sections.
+
+### 2026-12-23, App links (links from outside, and registering for them), not verified
+
+- **Component and properties**:
+  [141. App links](verification.md#141-app-links), KL-13 to KL-20, in
+  two new modules of `kyubi-core`. `outside_link`: `OutsideLink`,
+  `Opens`, `from_outside`, `start_asks` and `LinkQuestion`.
+  `link_registration`: `register_scheme` and `register_program`.
+  Specified from D711 and D712 and frozen. Not proved: the bodies are
+  stubs, but for `OutsideLink::opens`, which lends a field. The proofs
+  of KL-1 to KL-12 are untouched. `app_link` gained
+  `lemma_kl2_what_a_link_says` and `ids::uri`
+  `lemma_id9_how_a_uri_starts`; both verify with empty bodies.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness), at a reasoning-effort setting of 8; the agent
+  definition names Opus 5.5 at `high`. No switch of model; no subagent
+  was started.
+
+- **Size**: `outside_link.rs` has 1,074 lines and `link_registration.rs`
+  383, comments included.
+
+- **Effort**: one session, in a cloud container, with Verus run there
+  and not on CI. The frozen text, the whole crate: well formed, 8,196
+  verified and 25 errors, which are the twelve stubs and thirteen of the
+  lemmas, all in the two modules. Before the freeze the whole was proved
+  on a copy outside the tree, 64 verified, 0 errors in the two modules,
+  at the second run that got as far as the solver; the first failed on
+  one private lemma. So no statement is false or beyond the prover. The
+  proofs were thrown away.
+
+  The first commit of the spec (`b12c79ee`) had the two modules inside
+  `app_link`. With them there `app_link::lemma_clauses`, proved before,
+  ran out of its rlimit in the crate, though nothing it uses had
+  changed: 0.77 million units before, over 30 million after. The
+  attribute `verifier::spinoff_prover` on it did the same without them.
+  As modules of their own beside `app_link` they leave it at 0.77
+  million, and the copy was proved again in that form.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  KL-13: the four last clauses of `from_outside`, those of `text`, and
+  its four lemmas. KL-14: the four last clauses of `start_asks`, and
+  `lemma_kl14_a_link_brings_nothing_with_it` and
+  `lemma_kl14_starts_in_values`. KL-15 and KL-16: the clauses after the
+  first of each step of `LinkQuestion`, and
+  `lemma_kl15_the_question_in_values`. KL-17: its seven lemmas, over
+  runs. KL-18: the clauses by the answer, and
+  `lemma_kl18_registrations_in_values`. KL-19: its four lemmas. KL-20:
+  the signatures, and the values with a clock that goes back and at its
+  ends.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier applied each to a harness of the proved copy, where Verus
+  rejected all of them; what is named failed there. "The clauses" are
+  those that do not name the rule. Misreadings, applied to the
+  specification function and the body together: (1) fewer than 4,096
+  bytes, not at most: the clauses of `from_outside` alone; (2) a space
+  let in: the clauses, what no link holds; (3) `https://matrix.to/` let
+  in: the clauses, what every link is; (4) an unknown app link taken for
+  no link: the clauses, every app link comes through; (5) more arguments
+  let in after the link: the clauses, both lemmas of KL-14; (6) the flag
+  looked for in the first place alone: the clauses, the starts; (7) a
+  flag before no link read as an ordinary start: the same and that a
+  link brings nothing; (8) a newer link turned away while a question
+  shows: the clauses, the count, the values; (9) a newer link going on
+  with the second of the one before: the clauses, the values; (10) a
+  lock that keeps the question's link: the clauses, what an answer
+  opens, the values; (11) a lock that drops a link that waits: the
+  clauses, the last link asks, the values; (12) an answer that comes too
+  early ending the question, and (13) starting its second again: the
+  clauses, an answer in time, the values; (14) more than a second asked
+  for: the same; (15) an answer for any number: the clauses, a stale
+  answer, the values; (16) a clock that goes back counted as a long
+  time: the clauses, an answer in time, the values (the solver did not
+  end on the whole module, so these were run one by one); (17) an
+  unlocking while unlocked starting the second again: the clauses, an
+  answer in time, the values; (18) the keys taken where the window is
+  active: the clauses, the values; (19) an unknown app link taking the
+  place of a known one: the clauses, the count, the values; (20)
+  `closed` under any number: the clauses, an answer in time, the values;
+  (21) no new number for a newer link: the clauses, the count, the
+  values; (22) another program written over: the clauses, the second
+  time, another program stays, off after on, the registrations; (23)
+  another program removed: the same without the second time; (24) a
+  moved path left as it is, and (25) taken for another program's: the
+  clauses, nothing leads nowhere, the registrations; (26) removing where
+  Kyubi may not register: the clauses, the registrations; (27) no place
+  among the programs where another opens the links: the clauses, off
+  after on, nothing leads nowhere, the registrations; (28) the program's
+  entry only while both settings are on: the clauses, nothing leads
+  nowhere, the registrations; (29) what is right written at each start:
+  the clauses, the second time, the registrations; (30) said that
+  another program opens the links with the setting off: the clauses, the
+  registrations. Slips, the bodies alone: (31) `0x7F` let in; (32) the
+  flag given twice not told from no link; (33) the number overflowing;
+  (34) `now - since` without asking which is later; (35) `takes_keys`
+  always false in `shown`; (36) a question made while locked; (37) a
+  link with another text than it was read from; (38) the last argument
+  not looked at; (39) a write where a removal is due; (40) an answer
+  that counts giving no link.
+
+- **Second check**: missing. The row "App links" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  says what the test is, by neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: a match arm with both an or-pattern and
+  a guard is refused ("Verus does not currently support a match arm
+  containing both an or-pattern (|) and a match guard").
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D711 and D712,
+  sentence by sentence, and against the task's cases. The readings are
+  in verification.md; one, visible ASCII alone, went beyond D711's words
+  then, and D711 has said it since the same day. `main.rs`'s
+  `parse_args`, `link_opener.rs` and `app_link` were read; the new
+  callers are not written yet. [Q1000](open-questions.md#for-the-user)
+  was the owner's; it was decided on 2026-12-25, and the entry of that
+  day revises KL-15 to KL-17 and mutants 12 and 13. Not audited yet
+  (D89). KL-13 to KL-17 are on the list of high stakes; the owner has
+  not read their statements yet.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: KL-13 to KL-20, until the prover has done its
+  part, and what section 141's *Not proved* says.
+
+- **Notes**: for the prover. `app_link::lemma_clauses` is fragile, as
+  *Effort* says: whoever adds to `app_link` next should look at its
+  units, and split it if they rise. `arrives` needs
+  `lemma_kl2_what_a_link_says` for the case of an app link. The run
+  lemmas went by induction over the number of events: one step
+  (`events.take(k + 1).drop_last() =~= events.take(k)`); that `unlocked`
+  is what the run says and that a question shows exactly when it is
+  unlocked and a link waits; and one lemma that returns the places where
+  the link that waits came and where its question came up, from which
+  KL-17's first two follow. A stale answer needs that the count of links
+  never falls and rises with each. `Option::take` on `held` is accepted
+  under the type invariant, since a question without a link keeps it.
+  `vstd::utf8::is_ascii_chars_encode_utf8` and `encode_utf8_decode_utf8`
+  give the text of the bytes and back; `ids::percent::ascii_string`
+  makes such a text, if `ids` re-exports it to the crate. Clippy asks
+  for `?` in `shown` and at the end of `from_outside`. On the stubs
+  clippy warns of unused arguments; on proved bodies it did not.
+
+### 2026-12-25, App links (the second of a question begins again), not verified
+
+- **Component and properties**:
+  [141. App links](verification.md#141-app-links), KL-15 to KL-17, and
+  KL-20 for the two new functions, in `kyubi-core::outside_link`. The
+  frozen spec of 2026-12-23 revised for two decisions in D711 (commit
+  `6cda4b0b`): a key or a click that comes within the second starts it
+  again ([Q1000](open-questions.md#for-the-user), option (b)), and so
+  does a change of the active profile. `LinkQuestion` gained `pressed`
+  and `profile_changes`; no signature of the others changed, and of
+  their contracts only that of `answered`. KL-13, KL-14, KL-18 and KL-19
+  are as they were. Not proved: the bodies are stubs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness), at a reasoning-effort setting of 8; the agent
+  definition names Opus 5.5 at `high`. No switch of model; no subagent
+  was started.
+
+- **Size**: `outside_link.rs` has 1,267 lines, comments included, 193
+  more than before.
+
+- **Effort**: one session, in a cloud container, with Verus run there
+  and not on CI, on this module alone. The first run stopped at a name:
+  what `matches` binds does not reach past an `&&` into the right side
+  of `==>`. The second, of the frozen text: well formed, 12 verified and
+  26 errors: the twelve stubs (`text`, `from_outside`, `start_asks`,
+  `new`, `arrives`, `unlocks`, `locks`, `answered`, `pressed`,
+  `profile_changes`, `closed` and `shown`), five lemmas of KL-13 and
+  KL-14, and the nine of KL-17. The values of KL-15 and KL-16 verify
+  with an empty body. `app_link::lemma_clauses`, run by itself, verifies
+  with 0.86 million units. The whole crate was not run.
+
+  No proof was tried on a copy this time. A script outside the tree
+  wrote the rule, the clauses, the lemmas over runs and the values anew,
+  and found no run against them in 150,000 random ones of up to eleven
+  events, three in ten with a clock that goes back. That is a test, not
+  a proof.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  KL-15 and KL-16: the clauses after the first of each step, those of
+  `answered`, `pressed` and `profile_changes` new or changed, and
+  `lemma_kl15_the_question_in_values`, 39 values for 26. KL-17: nine
+  lemmas for seven. `lemma_kl17_what_an_answer_opens` gives a third
+  place, where the second began that the answer waited for;
+  `lemma_kl17_an_answer_in_time_opens` asks that every key, click and
+  change of the profile came a second or more before the answer; new are
+  `lemma_kl17_typing_without_a_pause_opens_nothing` and
+  `lemma_kl17_a_second_stays_over`. KL-20: the signatures, and a value
+  with a clock that goes back.
+
+- **Mutants**: planned for the independent mutation pass (D84), in
+  addition to those of the entry of 2026-12-23, of which (13) is the
+  rule now and (12) is to be applied to the new one. Misreadings, for
+  the specification function and the body together, with the statements
+  that the script found broken. "The clauses" are those that do not name
+  the rule, and they and the values broke for every one: (41) an early
+  answer and an early key leave the second as it was, the rule before
+  this revision: what an answer opens, typing without a pause; (42) only
+  `pressed` changes nothing: the same; (43) only an answer with the
+  question's own number starts the second again: the same; (44) a key
+  that is no answer starts it again after the second too: a second stays
+  over; (45) an early answer ends the question: an answer in time; (46)
+  a key that is no answer ends the question once the second is over: an
+  answer in time, a second stays over; (47) a change of the profile
+  changes nothing, and (48) starts the second again only before it is
+  over: what an answer opens, typing without a pause; (49) it drops the
+  question: an answer in time; (50) it gives the question a new number:
+  the count, an answer in time; (51) it brings up the question of a link
+  that waits while Kyubi is locked: nothing shows while locked, the last
+  link asks, what an answer opens, an answer in time; (52) it drops a
+  link that waits: the last link asks; (53) a second begun again loses
+  that the question took the keys: the clauses and the values alone;
+  (54) with a clock that went back the second begins at the later of the
+  two times, or (55) is left as it was: the clauses and the values
+  alone. Slips, the bodies alone: (56) `now - since` without asking
+  which is later, in `pressed`; (57) `<= 1000` for `< 1000`, so that a
+  key at the very second starts it again; (58) `answered` starting the
+  second again after it took the link out, so that an early answer loses
+  it; (59) `profile_changes` making a question for a link that waits
+  where it writes `Some` over `shown` without looking; (60) `pressed`
+  setting `since` to 0.
+
+- **Second check**: missing. The row "App links" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  says what the test is, by neither Verus role (D77). Its runs of events
+  need the two new ones.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D711's bullet "An
+  answer counts only for what was read" and Q1000, sentence by sentence,
+  and against the guard of a setting (KL-9 to KL-12), which D711 names
+  as its model. The readings are in verification.md. `pressed` was asked
+  for by neither decision in words; "a second in which nobody typed"
+  cannot be told without it. Not audited yet (D89). KL-13 to KL-17 are
+  on the list of high stakes; the owner has not read their statements
+  yet.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: KL-13 to KL-20, until the prover has done its
+  part, and what section 141's *Not proved* says.
+
+- **Notes**: for the prover. The notes of the entry of 2026-12-23 hold.
+  The lemma that returns the places where the link that waits came and
+  where its question came up has to return a third: the event whose time
+  `since` is. For typing without a pause the induction over the run
+  carries that a question that shows has a `since` no earlier than any
+  key, click or starting place so far.
+
+### 2026-12-25, App links (who takes part, whose an entry is, and what is written), not verified
+
+- **Component and properties**:
+  [141. App links](verification.md#141-app-links), KL-15 to KL-19
+  revised and KL-21 to KL-24 added, for D711 and D712 as revised after
+  the audit (commit `52767b2e`). `outside_link`: `buttons_change` in the
+  place of `profile_changes`, `window_active` and `takes_part`.
+  `link_registration`: `whose` is new; `Entry` in the place of
+  `OwnEntry` and `Opener`; `Registrar`, the facts of who asks, in the
+  place of the bare `allowed`; and `another`, whether another program
+  would open such a link by whatever file. New modules: `link_command`,
+  the text of the command, and `link_list`, the edit of the user's
+  `mimeapps.list`. KL-13 and KL-14 are as they were. Not proved: the
+  bodies are stubs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness), at a reasoning-effort setting of 8; the agent
+  definition names Opus 5.5 at `high`. No switch of model; no subagent
+  was started.
+
+- **Size**: with comments, `outside_link.rs` has 1,341 lines,
+  `link_registration.rs` 624, `link_command.rs` 397 and `link_list.rs`
+  476.
+
+- **Effort**: one session, in a cloud container, with Verus run there
+  and not on CI. The frozen text, the whole crate: well formed, 8,988
+  verified and 40 errors, all in the four modules, in six minutes. The
+  40 are the 21 stubs (`text`, `from_outside`, `start_asks`,
+  `takes_part`, `new`, `arrives`, `unlocks`, `locks`, `answered`,
+  `pressed`, `buttons_change`, `window_active`, `closed`, `shown`;
+  `whose`, `register_scheme`, `register_program`; `link_command`;
+  `listed`, `put_in`, `take_out`) and 19 lemmas: five of KL-13 and
+  KL-14, nine of KL-17, `lemma_kl19_another_program_stays`, two of KL-23
+  and two of KL-24. `app_link::lemma_clauses` verifies in that run.
+
+  On a copy outside the tree, thrown away since, `link_registration` was
+  proved whole, bodies and lemmas, 18 verified and 0 errors, and
+  `lemma_kl23_commands_in_values`. The first run of that copy showed
+  that `spec_takes_part` was `closed`, so that no value of KL-18 could
+  be proved from the other module; it is `open` now. KL-23's reading
+  back and KL-24 were not proved. A script outside the tree wrote both
+  anew from the text of the spec. It found every path of up to four of
+  17 characters that is quotable, 95,610 commands for the two systems,
+  read back as meant, and no list against the clauses of KL-24 or its
+  round trip among 400,000 random files. That is a test, not a proof.
+  The changed lemmas of KL-17 were not tried again: the two events do
+  what the change of the profile did in the runs of the entry above.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  KL-15 and KL-16: the clauses of `buttons_change` and `window_active`
+  after the first, and `lemma_kl15_the_question_in_values`, 44 values.
+  KL-18: the clauses by the answer and the facts, and
+  `lemma_kl18_registrations_in_values`. KL-21: the clauses by the
+  source. KL-22: the three "exactly when" of `whose`, and
+  `lemma_kl22_whose_in_values`. KL-23: the reader `spec_reads` against
+  the writer `spec_command`, the clause of what is refused, and its two
+  lemmas in values. KL-24: what the lists hold against how the line is
+  written, both in the contract, and its two lemmas.
+
+- **Mutants**: planned for the independent mutation pass (D84), in
+  addition to those of the two entries before. Of these, (22) to (30),
+  (39), (47) to (52) and (59) are to be read with the new names, `Entry`
+  for `Opener` and `buttons_change` for `profile_changes`; (26) is now
+  one of the facts of `Registrar`. The statement expected to break is
+  named; none was run. Misreadings, for the specification function and
+  the body together: (61) the window becoming the active one changes
+  nothing, or (62) only before the second is over: the clauses of
+  `window_active`, the values, what an answer opens, typing without a
+  pause; (63) it gives the question the keys, or takes them: the
+  clauses, the values; (64) a root from `KYUBI_DATA_ROOT` takes part:
+  the clauses of `takes_part`, the registrations; (65) an automation
+  session on the platform's directories does: the same; (66) the user's
+  class counts by its name: the clauses of `whose`, whose in values;
+  (67) a moved Kyubi's class is compared with what `Kyubi.Link` holds
+  after it was written anew: whose in values; (68) an unreadable class
+  is Kyubi's, or (69) an empty command that `Kyubi.Link` had too: the
+  same; (70) `Capabilities` or `RegisteredApplications` counts by its
+  text: the same; (71) the default taken where the user's list has none,
+  though another program opens the links by a file elsewhere, the rule
+  before this revision: the clauses of `register_scheme`, another
+  program stays, the registrations; (72) Kyubi's entry left behind on
+  turning off where another program opens the links: the clauses,
+  nothing leads nowhere, the registrations; (73) a path that cannot be
+  quoted keeps Kyubi from removing too: the registrations; (74) an
+  `Exec` key without the second doubling of backslashes: the reading
+  back, the commands in values; (75) `%` not doubled, or (76) doubled
+  for Windows in place of refused: the same; (77) `=` let through for a
+  desktop file: the same; (78) `%u` in quotes, or (79) `%1` without: the
+  reading back; (80) Kyubi put first in a list: the last part of
+  `spec_puts_in`, the lists in values; (81) both groups read as one
+  list, or (82) a remark read as a line: the lists in values; (83) the
+  first of two lines counts, not the last: the same; (84) a line removed
+  that names other programs, or (85) one kept that names none: the
+  clauses, the lists in values. Slips, the bodies alone: (86) `;` left
+  out before Kyubi's name where the line has none at its end; (87) `at`
+  one too low in `Insert`; (88) a program that only begins with Kyubi's
+  name taken for it; (89) an earlier line for the same scheme coming to
+  count when the last one is removed; (90) `ours` compared where it is
+  nothing and the text is empty; (91) `0x7F` let through in a path.
+
+- **Second check**: missing. The row "App links" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  says what the test is, by neither Verus role (D77), with a system's
+  own reader for the command.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited on 2026-12-25 (D89) by the verus-auditor
+  (Claude Fable 5.2, by the trailer of commit `52767b2e`); its findings
+  reached the specifier as the session's summary, which says that no
+  rule was found wrong. The findings and the answers. (a) The second has
+  to start again too when the accounts with a button change without the
+  profile, and when the window becomes the active one: two events. (b)
+  The shell decided whose an entry is: `whose`, KL-22. (c) `allowed` was
+  a bare bool: `takes_part` and `Registrar`, KL-21. (d) The command's
+  text was nobody's: KL-23. (e) So was the edit of the user's list:
+  KL-24. (f) The default was taken where the list had none, not where no
+  program opens the links: `another`, KL-18. (g) By what window a link
+  that waited for the unlocking takes the keys was not said: a reading.
+  (h) The remark that the spec is stricter than D711 was out of date:
+  corrected in section 141 and in the entry of 2026-12-23.
+
+  The specifier found one more while doing (f): an entry of Kyubi's was
+  left behind on turning off where another program opened the links by a
+  file elsewhere, since one fact said both. They are two now. Checked
+  against D711 and D712 sentence by sentence, the Desktop Entry and MIME
+  Applications specifications, and GLib's reader (read 2026-12-25). The
+  callers are not written yet. KL-13 to KL-17 are on the list of high
+  stakes; the owner has not read their statements yet. What was added
+  has not been audited.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: KL-13 to KL-24, until the prover has done its
+  part, and what section 141's *Not proved* says.
+
+- **Notes**: for the prover. The notes of the two entries before hold.
+  `whose` compares with `*ours == *text` on `str`, under
+  `vstd::string::group_string_axioms`; `register_scheme` and
+  `register_program` go through one private function with the contract
+  of `spec_step`; `lemma_kl19_another_program_stays` is one step of
+  induction; the values of KL-18 and KL-22 have empty bodies.
+  `lemma_kl23_commands_in_values` needs `reveal_strlit` of each text,
+  `reveal_with_fuel(spec_exec_path, 24)`, and for each refusal the place
+  of the character. For the reading back the reader goes over a text
+  from the left, one character at a time, so an induction over the path
+  says where it is after the opening quotes and the path so far; the
+  escapes are undone from the right end, which wants a lemma that
+  undoing them goes over the joining of two texts where the first ends
+  outside an escape.
+
+### 2026-12-25, App links (another program keeps its links, and an answer names its account), not verified
+
+- **Component and properties**:
+  [141. App links](verification.md#141-app-links), KL-15 to KL-24
+  revised and KL-25 added, for D711 and D712 as revised after the second
+  audit (commit `fe0486283`). `outside_link`: `accounts_are` in the
+  place of `buttons_change`, and `answered` takes what the button says
+  and gives the account with the link; a link that this version does not
+  know begins the second again. `link_registration`: on Linux nothing
+  new is written while another program is named; a Kyubi that cannot
+  write its command does as if its settings were off; `Held::Symlink`;
+  and `before` counts only as a command of Kyubi's. `link_command`:
+  `LinkSystem` for `CommandFor`, `is_link_command`, `link_desktop_file`,
+  and what a link does in its place on Windows. `link_list`: lines are
+  read as GLib reads them, `edited` does an edit, and `another_in_list`
+  and `another_in_desktop_file` are KL-25. KL-13, KL-14 and KL-21 are as
+  they were. The exec bodies are stubs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the feature
+  (Claude Code harness), at a reasoning-effort setting of 8; the agent
+  definition names Opus 5.5 at `high`. No switch of model; no subagent
+  was started.
+
+- **Size**: with comments, `outside_link.rs` has 1,672 lines,
+  `link_registration.rs` 975, `link_command.rs` 662 and `link_list.rs`
+  886.
+
+- **Effort**: one session, in a cloud container, with Verus run there
+  and not on CI. The frozen text, the whole crate: well formed, 9,005
+  verified and 49 errors, all in the four modules, in eleven minutes on
+  two threads. The errors are the 26 stubs (`text`, `from_outside`,
+  `start_asks`, `takes_part`, `new`, `arrives`, `unlocks`, `locks`,
+  `answered`, `pressed`, `accounts_are`, `window_active`, `closed`,
+  `shown`; `whose`, `register_scheme`, `register_program`;
+  `link_command`, `is_link_command`, `link_desktop_file`; `listed`,
+  `put_in`, `take_out`, `edited`, `another_in_list`,
+  `another_in_desktop_file`) and 23 lemmas: five of KL-13 and KL-14, ten
+  of KL-17, two of KL-23, `lemma_kl22_commands_of_kyubi_in_values`,
+  three of KL-24 and two of KL-25.
+
+  Proved by the specifier and in the frozen text: all lemmas of
+  `link_registration`, with `lemma_kl19_another_program_stays` over the
+  model of a Linux system and its four helpers;
+  `lemma_kl23_what_stands_in_the_links_place` with three; and
+  `lemma_kl15_the_question_in_values`.
+
+  On a copy outside the tree, thrown away since, the bodies of
+  `link_registration` and the ten functions of the question were
+  written, and met their contracts: 23 verified and 0 errors of the one,
+  and of the other all but what stands above. Three scripts outside the
+  tree wrote the rest anew from the text of the spec, and none found an
+  exception: the lemmas of KL-17 over 150,000 random runs of up to
+  twelve events, half with a clock that goes back; KL-24 and KL-25 over
+  400,000 random files, with both edits, the round trip, and a reader
+  ported from GLib's `gkeyfile.c`, by which every other piece of a value
+  stays as it is, blanks included; and the values of KL-22 to KL-25.
+  That is a test, not a proof.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  KL-15 and KL-16: the clauses of `arrives`, `answered`, `accounts_are`
+  and `shown` after the first, and `lemma_kl15_the_question_in_values`,
+  67 values. KL-17: the runs, with
+  `lemma_kl17_whom_an_answer_opens_it_as` new. KL-18: the clauses by the
+  answer and the facts, and `lemma_kl18_registrations_in_values`. KL-19:
+  who opens the links by the Linux reading, before and after. KL-22: the
+  three "exactly when" of `whose`, the clauses of `is_link_command`, and
+  two lemmas in values. KL-23: `spec_reads` against `spec_command`, the
+  lines of the desktop file, and what stands in the link's place. KL-24:
+  what a reader finds against how the line is written, `edited` line by
+  line, and its three lemmas. KL-25: the reading of KL-24 against the
+  rule that looks for the type, and its two lemmas.
+
+- **Mutants**: planned for the independent mutation pass (D84), in
+  addition to those of the three entries before. Of these, (47) to (52)
+  are to be read with `accounts_are` for `profile_changes`, (19) with
+  the second begun again, and (27) for Windows alone. The specifier
+  applied (92) to (96) and (99) to (104) to the copy, rule and body
+  together, and Verus rejected each in the function's own clauses and in
+  what is named. Misreadings: (92) on Linux Kyubi joins the programs
+  though another is named, the rule before this revision: another
+  program stays, off after on, the registrations; (93) a path that
+  cannot be quoted leaves Kyubi's own entry: nothing leads nowhere, the
+  registrations; (94) any text that `Kyubi.Link` had counts: whose in
+  values; (95) a file that is a link counts by its name: the same; (96)
+  on Linux the settings say that another program opens the links while
+  Kyubi is a default: the registrations; (97) on Linux only a program
+  that is there counts as another, or (98) only one that would open the
+  links: another program stays, whose last part has one that is gone;
+  (99) any account opens a `matrix:` link, or (100) an account opens an
+  app link: the values; (101) an unknown link leaves the second: the
+  same; (102) the same accounts told again begin it, or (103) others do
+  not: the same; (104) the button that opens nothing counts within the
+  second: the same; (105) a piece of a value trimmed, or (106) every `;`
+  cutting, or (107) all blanks at a line's end taken for no part of it:
+  the readings and the lists in values; (108) `\\;` cutting nothing: the
+  readings; (109) Kyubi's name written behind a `\r`: the lists in
+  values; (110) `[MIME Cache]` or the user's own list not looked at: the
+  second clause of `another_in_list`, the others in values; (111) a line
+  before every header, or after a doubtful one, taken for nobody: the
+  others in values; (112) `x-scheme-handler/matrix2` taken for the
+  scheme: the same; (113) an entry of Kyubi's own taken for another
+  program's: Kyubi is not another; (114) a path that adds a line to the
+  desktop file, or (115) a `MimeType` in it: the clause of its six
+  lines. Slips, the bodies alone: (116) `answered` giving the link back
+  for the button that opens nothing; (117) `accounts_are` comparing the
+  numbers of accounts and not the accounts, or (118) keeping the old
+  ones while Kyubi is locked; (119) `edited` replacing at `at` where it
+  should insert; (120) a last line without `;` read without its last
+  piece; (121) a type at the very end of a line not found.
+
+- **Second check**: missing. The row "App links" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  says what the test is, by neither Verus role (D77), with a system's
+  own reader for the command and the lists.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a `let` variable in a trigger is refused
+  ("let variables in triggers not supported"); a function named `has`
+  cannot be negated, since `!has` is an operator; and verusfmt 0.7.4
+  does not parse a string that ends with an escaped backslash, for which
+  a raw string stands.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited a second time on 2026-12-25 (D89) by the
+  verus-auditor (`claude-fable-5-2`); its findings reached the specifier
+  as the session's list of changes, with the decisions taken. The
+  findings and the answers. (a) On Linux joining the user's list takes
+  the links from a program that is named by its own file alone, and the
+  lemma that another program stays ran over a constant: KL-18 by the
+  system, and KL-19 over who opens the links. (b) KL-24 read lines in
+  another way than GLib: its reading now, on which `listed` rests too.
+  (c) The shell did the edit, (d) decided who else is named, and (e)
+  wrote the text of the desktop file: `edited`, KL-25 and
+  `link_desktop_file`. (f) An entry of Kyubi's stayed where its command
+  cannot be written: removed. (g) A file that is a link, and a foreign
+  command in `Kyubi.Link`, counted as Kyubi's: another program's. (h)
+  "Whole and alone, whatever it holds" is wrong for Windows: KL-23 says
+  what holds, with a lemma. (i) An answer named no account: it does, and
+  the question holds them.
+
+  Two things differ from the list that the specifier was given. Behind
+  Kyubi's name only a last `\r` is kept, not all blanks at the line's
+  end, since those are part of the last piece by GLib's reading, and
+  that piece has to stay. And a Kyubi that cannot write its command
+  removes an entry that is right as well, since of the user's list,
+  which holds a name and no path, `listed` never says that it differs.
+  Two more were found on the way: a line that ends with a lone
+  backslash, which takes no name, and a first or last piece that would
+  be read in another way once Kyubi is cut out beside it. Checked
+  against D711 and D712 sentence by sentence and against GLib's
+  `gkeyfile.c` and `gdesktopappinfo.c` as the auditor had read them. The
+  callers are not written yet. KL-13 to KL-17 are on the list of high
+  stakes; the owner has not read their statements yet. What was changed
+  has not been audited.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: KL-13 to KL-25 but for the lemmas named above,
+  until the prover has done its part, and what section 141's
+  *Not proved* says.
+
+- **Notes**: for the prover. The notes of the three entries before hold.
+  `Seq::filter` is opaque and wants `reveal`; closures in two functions
+  are not one, so a filter goes through `spec_others`. The contract of
+  `accounts_are` wants `present@.take(k) =~= present@` after the loop.
+  For KL-24, that cutting goes over a joined text: `spec_pieces` of a
+  text, a `;` that is not escaped and a second text are the pieces of
+  the one and then of the other. For KL-25, that a key which trims to
+  the scheme's type holds it, followed by a blank or the `=`.
+
+### 2026-12-26, App links (links from outside, and registering for them), partly verified
+
+- **Component and properties**:
+  [141. App links](verification.md#141-app-links), KL-13 to KL-25, in
+  `kyubi-core::outside_link`, `link_registration`, `link_command` and
+  `link_list`, against the spec frozen in `32ca00a87` (the entry above).
+  Proved: the whole contracts of the 26 functions that were stubs, and
+  22 of the 23 lemmas that had no proof. Not proved:
+  `lemma_kl23_readings_in_values`, for three of its eleven values
+  (*Spec review*). It stands with its whole `ensures`, and fails.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the feature (Claude Code harness), at a
+    reasoning-effort setting of 8; the agent definition names Opus 5.5
+    at `high`. No switch of model; no subagent was started.
+  - Escalation: one, `spec_reads`, handed back with this entry. The
+    specifier has not answered yet.
+
+- **Size**: lines without blank and comment lines, and of them exec
+  (counted by a script that leaves out clauses, invariants, assertions
+  and proof blocks). `outside_link` grows from 1,195 to 1,870 lines, and
+  has 196 of exec; `link_registration` from 730 to 815, and 81;
+  `link_command` from 501 to 1,893, and 73; `link_list` from 656 to
+  5,053, and 384. Together 6,549 lines more, of which 659 are exec, so
+  about 9 of proof to 1 of exec. The lists and the readings in values
+  take 1,872 lines of `link_list`; without them it is about 6 to 1.
+
+- **Effort**: one session of about an hour and a half, in a cloud
+  container, with Verus run there and not on CI. The modules were proved
+  in a crate root of their own outside the tree, 5 to 45 s a run, about
+  sixty runs. By module, the failed runs and their causes:
+  - `link_registration`: none, 26 functions at the first run.
+  - `outside_link`: one wrong answer (the next field); the type
+    invariant not named in `accounts_are`; that the flag is no link, for
+    the start's refusals; a `hide` that was not the first statement; and
+    twice the resource limit, in the lemma that typing goes on, whose
+    chain of `exists` fed itself until an opaque name stood around it.
+  - `link_command`: the resource limit, where fuel ran the reader over a
+    whole text, until each stretch of a text had a lemma; invariants
+    that were missing; and the open lemma.
+  - `link_list`: small hints (the equality of two texts inside a list, a
+    bound that a slice needs) in five runs; the resource limit in
+    `lemma_with_kyubi`, split in two, in the lemma that Kyubi is not
+    another, split by the edit, and in others that came and went.
+
+  A first run of the whole crate gave 9,286 verified and 2 errors: the
+  open lemma, and `lemma_reading`, which takes 3 million rlimit units in
+  the crate root of its own and went past the limit in the crate. So
+  `link_list` was steadied, by hiding what a lemma only passes on, until
+  it was proved with six random seeds, `link_command` and `outside_link`
+  with four. The gate on the final text,
+  `cargo verus verify --locked -p kyubi-core --fwd-verus-args-to roots -- --no-cheating --num-threads 4`:
+  9,295 verified and 1 error, the open lemma, in 6 min 25 s with `vstd`.
+  `scripts/verus-api-check.py`: 0 findings. Clippy with warnings denied
+  and `cargo doc` passed. Hints were not taken out one by one
+  afterwards.
+
+- **Exec bugs a failed proof exposed**: one, never committed.
+  `outside_link::second_again`, which begins the second of a question
+  that shows once more, took the held link out before it asked whether
+  the question shows, and did not put back one that waits for the
+  unlocking. So a link that came while Kyubi was locked was lost when
+  the accounts changed, the window became the active one or a link came
+  that this version does not know. The postcondition
+  `final(self)@ == spec_second_again(old(self)@, now)` failed.
+
+- **Second statements**: as in the entry above; all proved but the three
+  values.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: missing, as in the entry above.
+
+- **Human help**: none. The specifier's notes named the lemma on cutting
+  a joined text, the reveal of `Seq::filter` and the key that holds the
+  type, and all three were used.
+
+- **Unsupported features met**: a trigger that holds an if-then-else is
+  dropped by Z3 with a warning that names no place; `compute_only` does
+  not work out the order of characters, their numbers, the view of a
+  string literal, a closure or `contains`. Both are in
+  [implementation/verus.md](implementation/verus.md),
+  *Findings of 2026-12-26*. For the second, the lists and readings in
+  values are worked out over functions written once more without these,
+  each proved equal to the specification's for every input it answers.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, which a script compared
+  with the frozen text item by item. No statement was found false, and
+  one cannot be proved as it is written. `spec_reads` binds
+  `let line = match system { .. }`, and under `match line`, through
+  `spec_words`, asks
+  `exists|k| .. spec_argument(system, words[k]) is None` with `words[k]`
+  as the trigger. In the solver's text the trigger holds the `match`, so
+  it is dropped ("'if' cannot be used in patterns"), and that such an
+  argument exists never follows, for any text. Three of the lemma's
+  values need it: on Windows `"C:\a" --open-link %1`, and on Linux
+  `"/a" --open-link "%u"` and `"/a%b" --open-link %u`, each read as
+  nothing. The other eight are proved, and so is, for the three, that
+  the words are what they are and which of them is no argument
+  (`spec_unread`). Tried: the witness named with the system fixed;
+  `compute`, which does not end on a text that is not spelled out and
+  does not work out the order of characters in one that is; and the
+  solver's own text, which showed the cause. Proposed: the part under
+  `Some(line)` as a function of its own,
+  `spec_reads_line(system, line)`, called from `spec_reads`. The meaning
+  is the same. On a copy outside the tree with that change alone every
+  function of the module was proved, this lemma with the body it has.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the three values, and what section 141's
+  *Not proved* says. The shell calls nothing of the four modules yet.
+
+- **Notes**: the plan of the proof. `outside_link`: the lemmas over a
+  run rest on `lemma_history`, what a run of events says of the state.
+  `link_command`: the reader is taken over a text stretch by stretch,
+  first the escapes of a value, then the quotes. `link_list`:
+  `spec_over` is the last line that begins like a header, and both ways
+  to ask what a line stands under are asked of it; `lemma_replaced`,
+  `lemma_inserted` and `lemma_appended` say what every header has for
+  every key after an edit; a value is its pieces joined, and pieces
+  joined are read as themselves (`lemma_pieces`, `lemma_join`). Its exec
+  functions go over a file once, or twice where Kyubi is taken out, and
+  over each line a fixed number of times.
+
+### 2026-12-26, App links (who keeps the links, tightened, and the last lemma), verified
+
+- **Component and properties**:
+  [141. App links](verification.md#141-app-links), KL-18, KL-19, KL-22,
+  KL-23 and KL-25 revised, and the last lemma of KL-23 proved, in
+  `kyubi-core::link_registration`, `link_command` and `link_list`.
+  `outside_link` and `app_link` are as they were. With this KL-1 to
+  KL-25 are proved. What changed in the contracts:
+  - KL-23, `spec_reads`: the part for a line stands in a function of its
+    own, `spec_reads_line`. The meaning is the same.
+  - KL-18, `register_scheme`: takes the program's entry, `program`, and
+    keeps both lists as they are where that is another's.
+    `lemma_kl19_nothing_leads_nowhere` holds for every such entry, and
+    the other lemmas of KL-19 and the values take it too.
+  - KL-23, `link_command`, and with it `link_desktop_file` and
+    `is_link_command` (KL-22): no command for a path that is not
+    absolute.
+  - KL-25, `another_in_desktop_file`: every line that holds the type
+    counts. `another_in_list`: a header is beyond doubt only from the
+    first column on, with nothing but spaces, tabs and one `\r` behind
+    it.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies and proofs,
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that builds the feature (Claude Code harness), at a reasoning-effort
+  setting of 8; the agent definition names Opus 5.5 at `high`. The
+  session asked for all three from one agent, since each change is
+  small; so here spec and code come from one mind, which D71 else keeps
+  apart. No switch of model; no subagent was started.
+
+- **Size**: lines without blank and comment lines. `link_command` grows
+  from 1,893 to 1,987, `link_list` from 5,053 to 5,422, and
+  `link_registration` from 815 to 859. The new code is some forty lines
+  of exec: `absolute`, `clear_header` read by places, and one condition
+  each in `register_scheme` and `another`.
+
+- **Effort**: one session, in a cloud container, with Verus run there
+  and not on CI. `link_registration` verified at the first run, 26
+  functions. `link_command` failed once, at the resource limit in
+  `percents_of_path`, which nothing had changed: split, with what it
+  only passes on hidden. `link_list` took four runs: a list of literals
+  in a trigger, which Verus refuses; and in `lemma_xdg_stands` that a
+  line which begins with `[` still does without its blanks. The three
+  modules, 284 functions, then verified with three random seeds, none of
+  them above 9 million units with the last two. The gate on the final
+  text,
+  `cargo verus verify --locked -p kyubi-core --fwd-verus-args-to roots -- --no-cheating --num-threads 4`:
+  9,305 verified and 0 errors, in 6 min 35 s with `vstd`. Clippy with
+  warnings denied passed, and `scripts/verus-api-check.py` had 0
+  findings.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: KL-18: the clause of `register_scheme` for
+  another's `program`, two values more, and
+  `lemma_kl19_nothing_leads_nowhere`, that nothing is written that leads
+  to an entry which is not right. KL-22 and KL-23: the "exactly where"
+  of `link_command` and the clause of `is_link_command` say what stands
+  at the first places of the path, and nine values and one text more.
+  KL-25: as `xdg-mime` reads it, one clause each of `another_in_list`
+  (over `spec_xdg_defaults`, a port of its `awk` program) and
+  `another_in_desktop_file` (its `grep` for the type and a `;`), beside
+  those by GLib's reading; and nine values more, of which one is a whole
+  list.
+
+- **Mutants**: planned for the independent mutation pass (D84), in
+  addition to those of the four entries before. The specifier applied
+  (122), (123), (125) and (126) to rule and body together, and Verus
+  rejected each. Misreadings: (122) another's `kyubi-links.desktop` not
+  asked about: the clause for `program`, nothing leads nowhere, another
+  program stays, the registrations; (123) any path that is not empty has
+  a command on Linux, or `C:kyubi.exe` on Windows: the "exactly where",
+  the commands in values; (124) a path with one `\` and no drive taken
+  for an absolute one: the same; (125) a remark in a desktop file passed
+  over: the clause by `grep`, the others in values; (126) a header with
+  a blank before it taken for a clear one: the clause by `awk`, the
+  others in values; (127) a header with a text behind it taken for a
+  clear one, or (128) only `[Desktop Entry]` looked at: the others in
+  values; (129) an own line under `[Removed Associations]` or after a
+  doubtful header taken for another's: the same. Slips, the bodies
+  alone: (130) `other_opens` said where `program` is another's; (131)
+  `clear_header` reading a `\r` in the midst of the blanks as one at the
+  end; (132) a header's name compared with its blanks. Of the older
+  ones, (111) is to be read for lists alone.
+
+- **Second check**: missing. The row "App links" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  says what the test is, now with `xdg-mime` beside GLib's reading.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a trigger that holds an array literal
+  (`seq![..]`) is refused; a specification function for the list cures
+  it.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited a third time (D89) by the verus-auditor
+  (`claude-fable-5-2`), against the spec frozen in `32ca00a87` as proved
+  in `2ef72c902`. It found nothing serious and four things to tighten,
+  which reached the specifier as the session's list. The answers: (a)
+  the open lemma: `spec_reads` split as the prover proposed. (b) A
+  `kyubi-links.desktop` that is another's was the shell's to notice:
+  `register_scheme` asks. `other_opens` is no then, as where nothing can
+  be changed, since the settings say that the system decides (D712). On
+  Windows the case cannot occur, and the rule has none for the system.
+  (c) A path that is not absolute: refused. (d) What `xdg-mime` reads
+  otherwise than GLib: counted, as above. Two readings were kept. "The
+  type" is the whole type, so that `x-scheme-handler/matrix2` is
+  another, for `xdg-mime`'s `grep` as well. And a remark in a list file
+  names nobody, though `xdg-mime` would find one in a `defaults.list` or
+  a `mimeinfo.cache`, where programs write none. Checked against
+  `xdg-mime.in` and GLib's `gkeyfile.c`. The mending has not been
+  audited, and the owner has not read the statements of KL-13 to KL-17
+  yet.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing in the core. In the shell, what section
+  141's *Not proved* says, and of it, new or said more clearly: that a
+  list file which is not UTF-8 counts as one that cannot be changed and
+  is never written back; that a path which is not UTF-8 has no command;
+  and that the file passed over when the shell asks who else is named is
+  exactly the user's own `kyubi-links.desktop`. The shell calls nothing
+  of the four modules yet.
+
+- **Notes**: `spec_over` gives the header's line as it stands, no longer
+  without its blanks, and `spec_under` asks of it what `spec_in_group`
+  does.
