@@ -293,6 +293,7 @@ impl Workspace {
                             .child(about),
                     ),
             )
+            .children(self.requests_button(p, format!("{base}.requests"), account, room))
             .child(self.icon_button(
                 format!("{base}.members"),
                 Icon::Members,

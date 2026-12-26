@@ -62,6 +62,7 @@ use matrix_sdk::Client;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::ruma::api::client::alias::get_alias;
 use matrix_sdk::ruma::api::client::membership::join_room_by_id_or_alias;
+use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::{
     EventId, OwnedEventId, OwnedRoomAliasId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName,
     OwnedUserId, RoomId, UserId,
@@ -274,6 +275,10 @@ pub enum LinkError {
     /// The homeserver did not let the account join the room.
     #[error("the room could not be joined")]
     JoinFailed,
+    /// The homeserver does not allow the account to join the room. It may be
+    /// one that takes requests to join (D740).
+    #[error("the room does not let this account join")]
+    JoinForbidden,
     /// The account is invited to the room, and a join that takes up an
     /// invitation cannot carry a reason (D463). Nothing was sent.
     #[error("you are invited to this room, and an invitation is accepted without a reason")]
@@ -298,6 +303,7 @@ impl LinkError {
             Self::NotMatrix => "not_matrix",
             Self::Identifier => "identifier",
             Self::JoinFailed => "join_failed",
+            Self::JoinForbidden => "join_forbidden",
             Self::ReasonForInvitation => "reason_for_invitation",
             Self::ReasonForJoined => "reason_for_joined",
             Self::ChatFailed => "chat_failed",
@@ -625,20 +631,10 @@ async fn replied_to(
     Some(reply.event_id)
 }
 
-/// Joins the room the link names, over its routing servers (inventory row
-/// 29), on the account's own client. With a `reason` this module sends the
-/// request itself, since the SDK's join has no place for one (D463).
-///
-/// # Errors
-///
-/// [`LinkError::Identifier`] where ruma refuses the link's identifier,
-/// [`LinkError::ReasonForInvitation`], [`LinkError::ReasonForJoined`], or
-/// [`LinkError::JoinFailed`].
-pub async fn join(
-    client: &Client,
+/// The room the link names, by its ID or alias, and the servers it gives.
+pub(super) fn address(
     uri: &MatrixUri,
-    reason: Option<&Reason>,
-) -> Result<OwnedRoomId, LinkError> {
+) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>), LinkError> {
     let id =
         OwnedRoomOrAliasId::try_from(id_text(uri)?).map_err(|_refused| LinkError::Identifier)?;
     let via = uri
@@ -651,6 +647,24 @@ pub async fn join(
                 .ok_or(LinkError::Identifier)
         })
         .collect::<Result<Vec<_>, _>>()?;
+    Ok((id, via))
+}
+
+/// Joins the room the link names, over its routing servers (inventory row
+/// 29), on the account's own client. With a `reason` this module sends the
+/// request itself, since the SDK's join has no place for one (D463).
+///
+/// # Errors
+///
+/// [`LinkError::Identifier`] where ruma refuses the link's identifier,
+/// [`LinkError::ReasonForInvitation`], [`LinkError::ReasonForJoined`],
+/// [`LinkError::JoinForbidden`], or [`LinkError::JoinFailed`].
+pub async fn join(
+    client: &Client,
+    uri: &MatrixUri,
+    reason: Option<&Reason>,
+) -> Result<OwnedRoomId, LinkError> {
+    let (id, via) = address(uri)?;
     if let Some(reason) = reason {
         return join_with_reason(client, id, via, reason).await;
     }
@@ -658,7 +672,15 @@ pub async fn join(
         .join_room_by_id_or_alias(&id, &via)
         .await
         .map(|room| room.room_id().to_owned())
-        .map_err(|_failed| LinkError::JoinFailed)
+        .map_err(|error| refused(error.client_api_error_kind()))
+}
+
+/// What a join that the homeserver answered with `kind` failed for.
+const fn refused(kind: Option<&ErrorKind>) -> LinkError {
+    match kind {
+        Some(ErrorKind::Forbidden) => LinkError::JoinForbidden,
+        _ => LinkError::JoinFailed,
+    }
 }
 
 /// How long a room that was joined with a reason may take to come with the
@@ -699,7 +721,7 @@ async fn join_with_reason(
     let joined = client
         .send(request)
         .await
-        .map_err(|_failed| LinkError::JoinFailed)?
+        .map_err(|error| refused(error.client_api_error_kind()))?
         .room_id;
     let came = async {
         let room = client.await_room_remote_echo(&joined).await;

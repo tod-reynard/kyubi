@@ -34,16 +34,17 @@ use kyubi_automation_proto::{
     DevicesSnapshot, Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode,
     FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot,
     HintSnapshot, InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot,
-    LeavingSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot,
-    ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot,
-    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
-    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
-    PrivacyAccountSnapshot, PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot,
-    QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
-    ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot, RoomsSnapshot, RowSnapshot,
-    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
-    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot,
-    ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
+    KnockSnapshot, LeavingSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot,
+    LongMessageSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot,
+    NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
+    PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
+    PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot, PrivacyFindingSnapshot,
+    ProfileSnapshot, PutOutSnapshot, QuietDialogSnapshot, RailSnapshot, RegionSnapshot,
+    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, RequestsSnapshot,
+    ResetSnapshot, Response, RichSnapshot, RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL,
+    SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
+    ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1361,6 +1362,22 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             nth: v.nth,
             count: v.count,
         }),
+        knock: snap.knock.as_ref().map(|q| KnockSnapshot {
+            panel: q.panel,
+            named: q.named,
+            sending: q.sending,
+            reason_chars: q.reason_chars,
+        }),
+        requests: snap
+            .requests
+            .iter()
+            .map(|list| RequestsSnapshot {
+                account: format!("acct:{}", list.account),
+                room: format!("room:{}", list.room),
+                people: list.people.iter().map(|k| format!("user:{k}")).collect(),
+                total: list.total,
+            })
+            .collect(),
         acting: snap.acting.as_ref().map(|q| ActingSnapshot {
             panel: q.panel,
             act: q.act.to_owned(),
@@ -1584,6 +1601,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     space: i.space,
                     inviter: i.inviter,
                     reason_chars: i.reason_chars,
+                    answered: i.answered.map(str::to_owned),
                     verified: i.verified.map(str::to_owned),
                     encrypted: i.encrypted,
                     rooms: common_snapshot(&i.rooms),

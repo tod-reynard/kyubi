@@ -75,7 +75,7 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, `taskbar`, `knocking`, plus `trusted`. The
+`account_edit`, `reactions`, `knocking`, `taskbar`, plus `trusted`. The
 names for components 8 to 18 are **proposed**. A new decision gets its
 own module, or a fold into an existing one as verification.md proposes,
 never a helper in the shell crate that needed it. Kept sends (component
@@ -246,7 +246,7 @@ From
   `RB-` (the room's sidebar), `LK-` (the lock), `LE-` (log files), `IP-`
   (image packs), `PA-` (the palette's order), `AE-` (editing an
   account), `RX-` (reactions of one meaning; `RG-` is the registry's),
-  `TB-` (the taskbar's icon), `KN-` (asking to join, in `knocking`). The
+  `KN-` (asking to join, in `knocking`), `TB-` (the taskbar's icon). The
   ranges are in the [summary table](../verification.md#summary). `LM-`
   is long messages.
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
@@ -1780,11 +1780,11 @@ that every other statement named. What that means in kyubi:
   (editing an account: AE-1 to AE-3, with which policy an account starts
   again, AE-4 to AE-6, which devices are signed out, and AE-8 to AE-12,
   when a request that cannot be undone is sent and what is said of its
-  end) and 130 (encrypted databases: DB-1 to DB-6), 136 (the lock: LK-1)
-  and 137 (log files: LE-1 to LE-6) and 144 (asking to join: KN-2 to
-  KN-4, when a request is sent and with which reason, and KN-6, who is
-  told of one). A new component that decides what leaves the machine,
-  what is shown in clear, or what is kept secret joins the list.
+  end), 130 (encrypted databases: DB-1 to DB-6), 144 (asking to join:
+  KN-2 to KN-4, when a request is sent and with which reason, and KN-6,
+  who is told of one) and 136 (the lock: LK-1) and 137 (log files: LE-1
+  to LE-6). A new component that decides what leaves the machine, what
+  is shown in clear, or what is kept secret joins the list.
 
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for

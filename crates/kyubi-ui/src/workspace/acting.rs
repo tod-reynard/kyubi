@@ -255,6 +255,9 @@ pub(super) struct Acting {
     sidebar: bool,
     pub(super) account: usize,
     pub(super) act: Act,
+    /// Whether it is about people who ask to join alone, so that it speaks
+    /// of their requests.
+    pub(super) asking: bool,
     /// Who was asked for, before the rooms of a space were taken in.
     asked_for: Vec<Target>,
     pub(super) listed: Vec<Listed>,
@@ -370,10 +373,13 @@ pub(super) fn counted(n: usize, one: &str, many: &str) -> String {
 }
 
 /// What the status bar says once `act` was done to everybody: `done` of
-/// them, of `people` people in `rooms` rooms.
-fn done_text(act: Act, people: usize, rooms: usize) -> String {
+/// them, of `people` people in `rooms` rooms. `asking` says that they had
+/// asked to join.
+fn done_text(act: Act, asking: bool, people: usize, rooms: usize) -> String {
     let who = counted(people, "person", "people");
     let done = match act {
+        Act::Invite if asking => format!("Let in {who}"),
+        Act::Remove if asking => format!("Turned down {who}"),
         Act::Invite => format!("Invited {who}"),
         Act::Remove => format!("Removed {who}"),
         Act::Ban => format!("Banned {who}"),
@@ -595,6 +601,7 @@ impl Workspace {
             sidebar: self.active_sidebar(panel).is_some(),
             account: wanted.account,
             act: wanted.act,
+            asking: self.all_ask(wanted.account, &wanted.targets),
             space_rooms: self.rooms_under(wanted.account, &wanted.targets),
             with_rooms: false,
             listed: listed(&wanted.targets),
@@ -626,6 +633,14 @@ impl Workspace {
             self.show_acting(window, cx);
             self.run_acting(true, window, cx);
         }
+    }
+
+    /// Whether each of `targets` asks to join their room, as far as the
+    /// window knows.
+    fn all_ask(&self, account: usize, targets: &[Target]) -> bool {
+        targets
+            .iter()
+            .all(|t| self.asks_to_join(account, t.room, t.user))
     }
 
     /// The rooms of the space the targets are in, those nested deeper
@@ -884,6 +899,18 @@ impl Workspace {
             .listed
             .iter()
             .any(|l| matches!(l.answer, Some(Answer::Asks(_))));
+        // The question speaks of what each person is now, as the core judged
+        // it, and not of what the list said: somebody who has joined
+        // meanwhile would be removed, not turned down.
+        let knocks = |l: &Listed| match l.answer {
+            Some(Answer::Asks(q)) => Some(q.membership == Some(Membership::Knocked)),
+            _ => None,
+        };
+        if question.listed.iter().any(|l| knocks(l) == Some(false)) {
+            question.asking = false;
+        } else if question.listed.iter().all(|l| knocks(l) == Some(true)) {
+            question.asking = true;
+        }
         question.stage = if dry || asks {
             Stage::Asked
         } else {
@@ -895,7 +922,7 @@ impl Workspace {
             if all.all(|l| done(&l)) {
                 let (people, rooms) =
                     totals(question.listed.iter().filter(done).map(|l| &l.target));
-                self.notice = Some(done_text(question.act, people, rooms).into());
+                self.notice = Some(done_text(question.act, question.asking, people, rooms).into());
                 self.close_acting(window, cx);
                 return;
             }
@@ -928,7 +955,7 @@ impl Workspace {
             .collect();
         let missed = targets.len() - done.len();
         let (people, rooms) = totals(done.into_iter());
-        let text = done_text(act, people, rooms);
+        let text = done_text(act, false, people, rooms);
         if missed == 0 {
             self.notice = Some(text.into());
         } else {
@@ -1255,8 +1282,13 @@ mod tests {
     fn a_list_is_counted_by_people_and_by_rooms() {
         let list = [target(1, 1), target(2, 1), target(1, 2)];
         assert_eq!(totals(list.iter()), (2, 2));
-        assert_eq!(done_text(Act::Ban, 2, 2), "Banned 2 people in 2 rooms");
-        assert_eq!(done_text(Act::Remove, 1, 1), "Removed 1 person");
+        assert_eq!(
+            done_text(Act::Ban, true, 2, 2),
+            "Banned 2 people in 2 rooms"
+        );
+        assert_eq!(done_text(Act::Remove, false, 1, 1), "Removed 1 person");
+        assert_eq!(done_text(Act::Remove, true, 1, 1), "Turned down 1 person");
+        assert_eq!(done_text(Act::Invite, true, 2, 1), "Let in 2 people");
     }
 
     /// A role is called by its name only where the level is that role's own;

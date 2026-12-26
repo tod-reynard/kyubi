@@ -2036,7 +2036,9 @@ it there and puts it away again.
   when. Looking at it marks the line read, and so does "Mark read";
   neither sends anything. "Join again" (`room::JoinAgain`, `space i j`)
   is on the bar, in the row's right-click menu and in the palette. After
-  a ban it is offered only once the ban was lifted. A panel that already
+  a ban it is offered only once the ban was lifted. A room that takes
+  requests to join and does not let the account in opens the question
+  for one ([Asking to join](#asking-to-join)). A panel that already
   shows the room gets the bar at once, and keeps the messages it has.
 - **When a row leaves**, because its room was read here or elsewhere,
   the selection goes to the row that takes its place, so `shift-r` again
@@ -2750,6 +2752,58 @@ other people wrote, it says only that there is one and how long it is.
 Of what the device knows it gives the verification, the encryption, how
 many rooms and spaces are shared, and for each one listed its number, as
 the profile's snapshot gives it, and the accounts in it.
+
+#### Asking to join
+
+**Built on 2026-12-23**
+([D740 to D742](architecture.md#decision-records); the core's rules are
+[verification.md §144](verification.md#144-asking-to-join)).
+
+Where a room's join rule is `knock`, "Ask to join" stands in place of
+"Join": in a space's [browser](#spacebrowser), on a link or an address,
+for `/knock`, and after "Join again" was refused. A room with the rule
+`knock_restricted` is joined first, and asked when the homeserver
+refuses that. While a request waits the browser's row has no button, and
+opening it shows the request.
+
+**The question** opens in the panel the user is in. It names the account
+that asks, says that the room's members will see its name, its picture
+and the reason, and has a field for that reason, which may stay empty.
+While it is open the panel's key context is `KnockQuestion`, and in the
+field `KnockReason`. A request that failed leaves the question open with
+its reason. An answer of the homeserver that comes after the user has
+typed or opened something else opens nothing and says so in the status
+line.
+
+**The page of a request** is the invitation's page above, with "Withdraw
+request". Once it ends the page says how: turned down, with the reason
+that came with it, or banned. "Ask again…" opens the question anew,
+except after a ban. The panel keeps the room's name, which the room list
+has lost by then. A room that lets the account in shows its invitation,
+headed "You asked to join, and were let in".
+
+**Those who can answer** see a button with the number who ask in the
+room's header and in the Manage view, and "Who asks to join" in the
+room's menu. Each opens the members view at *Asking to join*, where a
+row has the reason under the name, on one line, and the whole of it in
+its tooltip, and the buttons "Let in" and "Turn down" where the account
+may do that. While people are marked the acts are for them all, by key
+or from the menu. The other acts there are those on any member. The
+inbox's tab of requests is planned
+([TODO.md](../TODO.md)).
+
+| Keys | Where | Action | Not in text |
+|---|---|---|---|
+| `y`, `secondary-enter` | the question | send the request (`knock::Confirm`); in the field `secondary-enter` alone | yes |
+| `n`, `escape` | the question | send nothing (`knock::Cancel`) | yes |
+| `r`, `tab` | the question | go to the reason (`knock::FocusReason`) | yes |
+| `enter`, `escape`, `tab` | the reason's field | back to the buttons (`knock::LeaveReason`) | |
+| `a`, `secondary-enter` | the page of a request that was turned down | ask again (`room::AskToJoin`) | yes |
+| `space o shift-m` | a timeline, the navigator, the Manage view | who asks to join (`timeline::OpenRequests`) | yes |
+
+`enter` alone never sends a request. A snapshot gives the question as
+`knock` and the lists as `requests`; of a reason it says only how long
+it is, and of a room's name only whether there is one.
 
 #### SpaceBrowser
 
@@ -4541,6 +4595,7 @@ mouse must reach by itself, is in
 | The title bar's back and forward buttons, or the mouse's own (D205, D494) | `alt-left` and `alt-right`, on macOS `cmd-[` and `cmd-]`; `ctrl-o` and `ctrl-i` too with Vim keys |
 | Click a subspace (folds or unfolds it) | `z`, or `h` and `l`, in the navigator |
 | Click a timeline's members button | `m` |
+| Click the number who ask to join, in a room's header | `space o shift-m` |
 | Click a timeline's search or info button | `/` or `secondary-f`; `space o i`, or the palette |
 | Click a message a search found | `enter`, `o` or `l` on it |
 | Scroll the timeline | `j`/`k`, `ctrl-down`/`ctrl-up`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
@@ -4581,6 +4636,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A message | open image and save file, where it holds one; reply, reply in thread, react, who reacted, emoji in this message, quote, forward, edit; copy text (or the selected text), select text, copy link, view source; show sender's profile, or show it to the right; "Did this notify?"; send again or give up what was not sent; pin or unpin, report message, report sender; delete |
 | A message in a thread panel | open image and save file, where it holds one; forward, edit, copy text, send again or give up what was not sent, delete |
 | A room | open, open in a new tab, to the right, below; search messages, room info; notifications, mute or take the mute off, "Does this room notify?"; settings, reset settings; report room; leave |
+| A room where people ask to join, if the account may answer | who asks to join, besides |
 | An invitation or a request to join | open and its places; room info; accept and decline, or withdraw |
 | A subspace | fold or unfold; notifications; settings, reset settings; leave |
 | A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; notifications; space settings, reset space settings; leave space |

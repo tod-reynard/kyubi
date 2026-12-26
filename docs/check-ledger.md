@@ -6681,6 +6681,37 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, `inventory` and clippy of requests to join, slips
+
+- **Check**: `kyubi-e2e`'s
+  `inventory::every_lint_exception_is_a_sanctioned_site`, and clippy
+  with warnings denied, in the cloud container.
+- **Change under test**: asking to join a room (D740).
+- **What failed**: the calls of the SDK's `knock` were not on the test's
+  list of sanctioned sites, one enum had a variant much larger than the
+  others, and tests compared inside `assert!`.
+- **Cause**: rust.md had the site, the test's list did not.
+- **Bug**: none.
+- **Follow-up**: both sites are on the list, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, the end-to-end tests of requests to join under load, two causes
+
+- **Check**: `kyubi-e2e`'s `knocking` tests, four copies at a time
+  against one tuwunel 2.1.0, in the cloud container.
+- **Change under test**: what became of a request (D741).
+- **What failed**: a refusal was told as "ended", a later ban as
+  "withdrawn", and a list of requests came without the right to ban.
+- **Cause**: the homeserver held the refusal back until the sync request
+  ran out after 30 s, and kyubi asked twice within 10 s; a late word of
+  a declined invitation was taken for an answer to the next request; and
+  the last was the test's own, which did not wait for the new power.
+- **Bug**: none landed.
+- **Follow-up**: 45 s between the two looks, a leave of the account's
+  own from before the request is no answer, and the test waits. All four
+  passed 18 times since, three copies at a time.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, `cargo doc` on the search after a start, slip
 
 - **Check**: `just clippy` in the landing run, whose second half builds
@@ -7067,6 +7098,43 @@ Backfilled on 2026-12-19 (issue 2).
   the inner tuple has a name, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, the quick check of the knocking branch, format and a link
+
+- **Check**: `check.yml` on the branch after a merge of master, its
+  steps `fmt-check-changed` and `cargo doc`.
+- **Change under test**: asking to join a room (D740 to D742).
+- **What failed**: `verusfmt` wanted other line breaks in
+  `kyubi-core/src/knocking.rs`, and the public documentation of
+  `account/knocking.rs` linked to a private function.
+- **Cause**: `verusfmt` is not in the container the file was written in,
+  and `cargo doc` had not been run there.
+- **Bug**: none.
+- **Follow-up**: `verusfmt`'s difference applied from the job's log; the
+  link is plain code now.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `a_late_word_of_an_earlier_leave_is_no_answer` fails after a repair, wrong check
+
+- **Check**: `kyubi-matrix`'s unit tests of the changed modules.
+- **Change under test**: a request that a sync has told of counts as
+  told of, also where the task hears later that it went out (B759).
+- **What failed**: an earlier leave was told as the end of the request.
+- **Cause**: the test stood a sync that tells of the request in for the
+  SDK's own note of it, which is the case the repair tells apart.
+- **Bug**: none.
+- **Follow-up**: the test writes the note as the SDK does.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, clippy on the knocking branch, a named lifetime
+
+- **Check**: `cargo clippy` over the workspace with warnings denied.
+- **Change under test**: a test helper for the members who ask to join.
+- **What failed**: a lifetime that can be left out had a name.
+- **Cause**: written so, and clippy ran after the commit.
+- **Bug**: none.
+- **Follow-up**: left out.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `a_list_of_invitations_reads_one_after_another`, slip
 
 - **Check**: `kyubi-ui`'s unit tests in a cloud container.
@@ -7283,6 +7351,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test looks after the last second too. 1,200 rounds
   pass, where three tries before had failed within 200.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `an_answer_the_sync_does_not_tell_is_asked_for` ran out of time, bug in the change
+
+- **Check**: that end-to-end test in `kyubi-e2e`, against the test
+  homeserver in a cloud container, 5 of 13 runs of the four tests of
+  `knocking::` side by side. Alone it passed.
+- **Change under test**: asking to join (D740 to D742), before it
+  landed.
+- **What failed**: no answer within 90 s.
+- **Cause**: the homeserver is asked twice, 45 s apart. A look at all
+  requests, once the room list is complete, fell between the two and
+  counted the 45 s from there.
+- **Bug**: with B759, as one of its kind.
+- **Follow-up**: this entry's commit, with a test that needs no clock.
+- **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-25, two tests of `quotes::` on a slow Windows machine, wrong check
 
