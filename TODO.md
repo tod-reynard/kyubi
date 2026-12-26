@@ -2980,6 +2980,19 @@ What M6 built is under Done. What is left of the rules in
       *Property tests in the shell*, "Reactions of one meaning". Done
       when it stands in `kyubi-matrix` and passes on the proved bodies.
 
+- [ ] The property test of several rooms at once (component 175;
+      [verification.md](docs/verification.md#175-several-rooms-at-once)),
+      by neither Verus role and by an agent that has not read
+      `several_rooms`' specification functions (D77). *Problem:* what
+      the page says, the list of changes and the last check before a
+      request are specified and have no check that does not come from
+      the specification. What it covers is in verification.md,
+      *Property tests in the shell*, "Several rooms at once"; it also
+      holds that the way for several rooms never uses the calls of the
+      "Manage" view for one, which take moderation's permit alone. Done
+      when it stands in `kyubi-ui` and `kyubi-matrix` and passes on the
+      proved bodies.
+
 - [ ] The property test of adding an account
       ([verification.md](docs/verification.md#98-adding-an-account)), by
       neither Verus role and by an agent that has not read

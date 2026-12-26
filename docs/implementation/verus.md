@@ -108,7 +108,8 @@ rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
 
-Text files (component 124) are `text_file`'s.
+Text files (component 124) are `text_file`'s. The settings of several
+rooms (component 175) are `several_rooms`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
@@ -259,6 +260,8 @@ From
 - **`SQ-`** is the prefix of kept sends (component 99).
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **`AF-`** is the prefix of what an address says (component 167).
+- **`MR-`** is the prefix of the settings of several rooms (component
+  175; `SR-` is the settings resolver's).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
   is among those that need two statements each.
@@ -330,13 +333,16 @@ file's bytes), `Plan` (a message to several rooms, in `broadcast`),
 edit of a space's children), `LeavePermit` (leaving one room, one way),
 `ActPermit` (one act on one person in one room), `EditPermit` (one edit
 of a room's settings), `LevelsPermit` (one edit of its power levels),
-`AclPermit` (one server access list for one room), `RevealPermit`
-(something the automation endpoint shows in clear), `ReplacePermit` (the
-rename of an encrypted copy over its database) and `Authorized` (a SOCKS
-connection). Each has private fields, no public constructor other than
-its verified decision function and no `Clone`, and the shell's effect
-function takes it by value. The core cannot make the shell ask for a
-token, so a shell integration test checks each effect path
+`AclPermit` (one server access list for one room), `Clear` (a change of
+the list for several rooms whose value is still as it was shown),
+`EditWrite` and `LevelsWrite` (such a change with moderation's permit
+for it), `RevealPermit` (something the automation endpoint shows in
+clear), `ReplacePermit` (the rename of an encrypted copy over its
+database) and `Authorized` (a SOCKS connection). Each has private
+fields, no public constructor other than its verified decision function
+and no `Clone`, and the shell's effect function takes it by value. The
+core cannot make the shell ask for a token, so a shell integration test
+checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
@@ -1798,6 +1804,9 @@ component 123 (Vim keys): VI-17, what reaches the clipboard. Component
 135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
 text goes, and that a file which would show what a spoiler hides is
 never sent unasked; and of LM-12 that such a text gives no caption.
+
+Component 175 (several rooms at once) is on it too: MR-4, MR-5 and MR-8
+to MR-11, which rooms and settings a request may be made for.
 
 ### Checking a spec by mutating it
 

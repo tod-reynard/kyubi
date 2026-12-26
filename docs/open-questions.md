@@ -5878,6 +5878,16 @@ document in brackets at the end of an entry is the one that raised it.
   changes. Recommended: yes, as a later step.
   [plans/several-rooms-at-once.md](plans/several-rooms-at-once.md#order-of-work)
 
+- **Q1283. Whether a room's other changes still go when one of its
+  values changed meanwhile.** (Raised 2026-12-26 with component 175.)
+  D1020 says "the room is left alone", which can mean that change or
+  every change of the room. The user agreed to each line, and two
+  settings of a room are mostly independent; but a value that somebody
+  else just changed may be a sign that they are at work there.
+  Recommended, and specified so: only that change stays out, and the
+  others go.
+  [verification.md, 175](verification.md#175-several-rooms-at-once)
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
