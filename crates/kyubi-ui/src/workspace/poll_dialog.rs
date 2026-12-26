@@ -95,6 +95,10 @@ pub mod actions {
 
     /// Take an answer out of the poll.
     #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument is a plain number"
+    )]
     #[action(namespace = poll_dialog)]
     pub struct RemoveAnswer {
         /// The answer's place, from 1; none is the one the keys are in.
@@ -180,8 +184,7 @@ impl PollDraft {
 
     fn text(&self, at: PollField, cx: &App) -> String {
         self.field(at)
-            .map(|field| field.read(cx).value().to_string())
-            .unwrap_or_default()
+            .map_or_default(|field| field.read(cx).value().to_string())
     }
 
     /// The question and the answers, as they would be sent.
