@@ -3011,6 +3011,9 @@ selection on the newest row stays there as messages arrive
 | `j` / `down`, `k` / `up` | select next / previous event; with Vim keys a count repeats it (D563) | yes |
 | `ctrl-d` / `ctrl-u`, `pagedown` / `pageup` | move the selection half a page down / up, a page down / up (`timeline::HalfPageDown`, `HalfPageUp`, `PageDown`, `PageUp`) | yes |
 | `shift-g`, `end` | select the newest event and resume following the tail | yes |
+| `alt-end` (`ctrl-alt-end` on macOS) | go to the newest message and follow new ones (`timeline::SelectNewestRow`, [D521](architecture.md#decision-records)) | no |
+| `g @`, `alt-a` (`ctrl-alt-a` on macOS) | go to the next mention that has not been on screen (`timeline::GoToNextMention`, D521) | yes for `g @` |
+| `alt-left`; `cmd-[` on macOS; `ctrl-o` in the `vim-like` preset | go back to the message a jump was made from, and with none to the panel before (`workspace::JumpBack`, D521, D205) | yes |
 | `g g`, `home` | select the oldest loaded event and paginate backwards | yes |
 | `g u` | jump to the first unread message (`timeline::GoToUnread`) | yes |
 | `g b` | go back to the event selected before `escape` in the composer, `ctrl-up` there, `g g` or `shift-g` chose another; again, and the two change places (`timeline::ReturnToRow`, [D863](architecture.md#decision-records)); in a thread too | yes |
@@ -3057,6 +3060,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
 | `g l` | load the message the selected reply answers, after that failed (`timeline::LoadReplied`, D691; also *Try again* on the quote) | yes |
 | `g i` | load the message's image where it waits for a click or did not load (`timeline::ShowImage`, D190; also a click on the tile in its place) | yes |
+| `g o` | go to the message this one answers (`timeline::GoToReplied`, D521; also a click on the quote over it); one that is not loaded opens in an event panel (D68) | yes |
 | `g m` | show what the message's file gives away, such as where a picture was taken, or hide it again (`media::ShowDetails`, D580; [Metadata of files](#metadata-of-files)). This key and the next two hold in a thread panel and an event panel too | yes |
 | `g shift-m` | hide the warning about a file of the user's own until kyubi quits (`media::HideWarning`, D581) | yes |
 | `g w` | with the details open, write to the sender about them: a draft in the direct chat (`media::TellSender`, D581) | yes |
@@ -3118,7 +3122,7 @@ answer about an identity that changed once more meanwhile does nothing
 and says so. A message that is held back stays in the composer, with the
 reason in the status line. The snapshot has the timeline's and the
 thread's `identity`: `change`, `people` as a number and `holds`
-(automation protocol 72).
+(automation protocol 74).
 
 *Built (2026-12-13):* `shift-y` (`timeline::CopyPermalink`, in
 `Timeline && !Input`) copies the selected row's `matrix.to` permalink,
@@ -3146,7 +3150,8 @@ receipt itself moves on as soon as the newest message is on screen
 (`workspace/unread.rs`). Coming back to a room with nothing new keeps
 the place, so a look at another window does not lose it. A place the
 timeline has not loaded opens in an event panel (D68). Nothing is sent
-for it, and no line is drawn.
+for it. Since 2026-12-23 a line is drawn there, and the room opens at it
+([Opening at the first unread message](#opening-at-the-first-unread-message)).
 
 *Built (2026-12-07):* `g g`/`home` (`timeline::SelectOldestRow`) and
 `shift-g`/`end` (`timeline::SelectNewestRow`), and `j` and `k` move
@@ -4722,11 +4727,12 @@ selected in the navigator.
   focused panel's account. A typing notice is sent only while that
   panel's composer has focus and a non-empty draft. A read receipt is
   sent only when the focused panel's timeline is at its tail and the
-  window is active. Moving focus between panels of different accounts is
-  therefore a privacy-relevant act, and the focus frame makes it
-  visible. Whether a receipt or notice may be sent, and from which
-  account, is a `kyubi-core` decision (D15). `kyubi-ui` passes it the
-  focus, composer and tail state and sends only what it allows.
+  window is active, and not while the room still looks for its first
+  unread message (D520). Moving focus between panels of different
+  accounts is therefore a privacy-relevant act, and the focus frame
+  makes it visible. Whether a receipt or notice may be sent, and from
+  which account, is a `kyubi-core` decision (D15). `kyubi-ui` passes it
+  the focus, composer and tail state and sends only what it allows.
 - **Panels without one account.** A focused navigator in its
   all-accounts view, notifications view or any panel whose context spans
   accounts sends no receipts and no typing notices. Explicit commands on
@@ -5504,6 +5510,49 @@ room's media apart from its messages, and a strip of thumbnails.
 - The selected row shows what hover shows elsewhere: full timestamp,
   read receipts, reaction senders, the shield explanation and the action
   hints.
+
+### Opening at the first unread message
+
+[D520](architecture.md#decision-records) has a room open at the first
+message the user has not read, under a line that says "New messages",
+and [D521](architecture.md#decision-records) puts up to three buttons
+over the lower edge of the messages, in the middle:
+
+| Button | Shows while | Does |
+|---|---|---|
+| Back | the message a jump up was made from is below the view | `workspace::JumpBack` |
+| Next mention, with a number | mentions after the unread mark have not been on screen | `timeline::GoToNextMention` |
+| Newest, with a number where something new is below | the newest message is below the view | `timeline::SelectNewestRow` |
+
+- **IDs.** `kyubi.panel.timeline.<p>.go_back`, `.next_mention` and
+  `.newest`; the button at the top that leads to a first new message the
+  room did not open at is `.first_unread` (`timeline::GoToUnread`). Each
+  says its number in its label ("Newest message, 5 new"), and its
+  tooltip names its key. The line is a `Status` labelled "New messages".
+  The quote over a reply is a `Link` labelled "Go to the message this
+  replies to", `.row.<k>.quote`.
+- **The message gone to** is drawn as selected also while the composer
+  has the keys. Its buttons name their keys only while those act on it.
+- **They keep the focus where it is.** A click on one makes its panel
+  the focused one, as a click anywhere in a panel does, and leaves the
+  keys in the composer if they were there. They lie over the messages,
+  so nothing moves when one comes or goes.
+- **While the mark is looked for**, a line at the top of the messages
+  says "Looking for where you stopped reading". Scrolling, selecting,
+  sending or going to a message ends the search; what was loaded stays.
+- **The line** belongs to the message below it, which always has its
+  head ([D264](architecture.md#decision-records)): what is new does not
+  start in the middle of somebody's messages.
+- **On screen** is what the list drew in its latest layout
+  ([verification.md §36](verification.md#36-timeline-list), reading 38),
+  in an active window. A room that scrolls by in a window without the
+  focus of the system does not count as seen.
+
+*Built (2026-12-23):* `workspace/reading.rs`, over
+`kyubi_core::reading`; `kyubi-matrix`'s `account/unread.rs` says where
+the receipt stands and `account/heard.rs` waits for the first sync
+answers. Tried in the running app by mouse alone and by keys alone.
+Thread and event panels have neither the line nor the buttons.
 
 ### Successive messages of one person
 

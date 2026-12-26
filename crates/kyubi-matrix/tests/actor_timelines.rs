@@ -31,7 +31,7 @@ use kyubi_matrix::account::image_packs::ImagePack;
 use kyubi_matrix::account::levels::Levels;
 use kyubi_matrix::account::links::{LinkCommand, LinkError};
 use kyubi_matrix::account::mentions::{DraftText, ReadAs};
-use kyubi_matrix::account::notify::ThreadsActive;
+use kyubi_matrix::account::notify::{ProfileIds, ThreadsActive};
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
 use kyubi_matrix::account::room_settings::LookupFor;
@@ -47,7 +47,7 @@ use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
 use kyubi_media::Prepared;
 use matrix_sdk::authentication::matrix::MatrixSession;
-use matrix_sdk::ruma::{event_id, mxc_uri, owned_device_id, user_id};
+use matrix_sdk::ruma::{event_id, mxc_uri, owned_device_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
 use matrix_sdk::test_utils::wiremock::matchers::path_regex;
 use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
@@ -1281,6 +1281,37 @@ fn attachment_settings(refuses: &Arc<Mutex<Refuses>>) -> RoomSettingsLookups {
         }
     });
     route
+}
+
+/// Two accounts of one profile name the room they are both in alike, and as
+/// the profile names its events, whatever each calls it by itself (D830). A
+/// room an account does not know has no number, nor has any before its actor
+/// runs or without a profile.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_accounts_of_a_profile_number_a_room_alike() {
+    let ids = ProfileIds::default();
+    // So that the profile's numbers are not the accounts' own.
+    let _another = ids.room(room_id!("!another:hs.test"));
+    let options = || Options {
+        notify: Some(ids.clone()),
+        ..Options::default()
+    };
+    let (one, two, alone) = tokio::join!(
+        Account::start_with("numbers-one", 1, 1, options()),
+        Account::start_with("numbers-two", 1, 1, options()),
+        Account::start("numbers-alone", 1, 1),
+    );
+    let number = one.handle.shared_room(one.room);
+    let id = one.client.joined_rooms()[0].room_id().to_owned();
+    assert_eq!(number, Some(ids.room(&id)));
+    assert_eq!(two.handle.shared_room(two.room), number);
+    assert_eq!(one.handle.shared_room(RoomKey(u64::MAX)), None);
+    assert_eq!(alone.handle.shared_room(alone.room), None);
+    let (waiting, _pending, _events) = actor::prepare(AcctId::new_random());
+    assert_eq!(waiting.shared_room(one.room), None);
+    for account in [one, two, alone] {
+        account.stop().await;
+    }
 }
 
 /// A file reviewed once goes to a room and to a thread of it, each with an

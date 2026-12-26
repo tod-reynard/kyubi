@@ -215,7 +215,10 @@ fn asks(command: &Command) -> Asks<'_> {
         // thread and for rooms that are marked read. Where a message is,
         // is read from the account's own store.
         Command::Links(
-            LinkCommand::Open { .. } | LinkCommand::Permalink { .. } | LinkCommand::Locate { .. },
+            LinkCommand::Open { .. }
+            | LinkCommand::Permalink { .. }
+            | LinkCommand::Locate { .. }
+            | LinkCommand::Replied { .. },
         )
         | Command::Receipts(_)
         | Command::MarkRead(_)
