@@ -262,11 +262,11 @@ data.
 
 Key query parameters on `mockups/workspace.html`:
 
+- `?scene=bots` (`&bots=menu|buttons|form`) shows the commands and
+  buttons of bots.
 - `?frameless=1` hides the top mockup control bar for clean captures.
 - `?theme=dark|light|hc-dark|hc-light` selects a built-in colour mode.
 - `?style=flush|cards|iron98|irc` applies a declarative style recipe.
-- `?scene=bots` (`&bots=menu|buttons|form`) shows the commands and
-  buttons of bots.
 - `?menu=create-join` opens the space-rail `+` Create / Join popover.
 - `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|i18n|plugins|ai|translate`
   selects a scene (`&layout=nested`, `&rail=wide&multi=1`, `&locale=pl`,
