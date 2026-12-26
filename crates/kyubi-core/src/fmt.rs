@@ -7484,7 +7484,7 @@ impl fmt::Debug for crate::identity_reset::SaferWays {
     }
 }
 
-// Sending to several rooms (BR-1 to BR-15). The numbers are interned and name
+// Sending to several rooms (BR-1 to BR-20). The numbers are interned and name
 // nothing, but a list of targets ties accounts together: a selection, a plan, a
 // question and a run print how many they hold, never which.
 impl fmt::Debug for crate::broadcast::Target {
@@ -7528,7 +7528,17 @@ impl fmt::Debug for crate::broadcast::TargetFacts {
             .field("may_send_message", &self.may_send_message)
             .field("may_send_encrypted", &self.may_send_encrypted)
             .field("threads_active", &self.threads_active)
+            .field("kept_out", &self.kept_out)
             .field("online", &self.online)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast::Told {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Told")
+            .field("room", &self.room)
+            .field("read", &self.read)
             .finish()
     }
 }
@@ -7542,14 +7552,22 @@ impl fmt::Debug for crate::broadcast::Calls {
     }
 }
 
-debug_variants!(crate::broadcast::Barred {
-    NotJoined,
-    Space,
-    Upgraded,
-    CannotSend,
-    NoThreads,
-    Offline
-});
+impl fmt::Debug for crate::broadcast::Barred {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use crate::broadcast::Barred;
+        match self {
+            Barred::NotJoined => f.write_str("NotJoined"),
+            Barred::Space => f.write_str("Space"),
+            Barred::Upgraded => f.write_str("Upgraded"),
+            Barred::CannotSend => f.write_str("CannotSend"),
+            Barred::NoThreads => f.write_str("NoThreads"),
+            Barred::KeptOut(why) => f.debug_tuple("KeptOut").field(why).finish(),
+            Barred::Offline => f.write_str("Offline"),
+        }
+    }
+}
+
+debug_variants!(crate::broadcast::KeepsOut { Set, Unread });
 debug_variants!(crate::broadcast::Checks { None, Some, All });
 debug_variants!(crate::broadcast::ConfirmAccounts { Ask, Allow });
 debug_variants!(crate::broadcast::Refusal {

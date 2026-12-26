@@ -66416,3 +66416,226 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   settings leave the list to their profiles. A `z3` that a killed run
   leaves behind goes on by itself, and some of them never end: kill them
   too.
+
+### 2026-12-26, Sending to several rooms (rooms kept out), not verified
+
+- **Component and properties**: an addition to
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  for [D237](architecture.md#decision-records), in
+  `kyubi-core::broadcast`: BR-3 amended (`TargetFacts::kept_out`,
+  `Barred::KeptOut`), BR-19 (`keeps_out`) and BR-20 (`rooms_kept_out`).
+  Specified and frozen; not proved. No other property changes.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: two types, two specification functions, two public functions
+  with stub bodies and one lemma with an empty body in `broadcast.rs`;
+  one field, one variant and the clauses on them; the `Debug` impls in
+  `fmt.rs`. `barred` keeps its old body, which does not know the field.
+
+- **Effort**: one session, the wall-clock time not measured. Neither
+  Verus nor verusfmt has run on the frozen spec, since neither is
+  installed in the container; `cargo check` of `kyubi-core`, rustfmt and
+  the API scan pass. A model of the clauses in a script outside the tree
+  found `barred`'s two statements to agree on all 1,024 cases, and
+  BR-20's on every list of up to four entries over two rooms.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: BR-3, `barred`'s eight clauses and the clause
+  of `Listed::new` on a target that can receive; BR-19, the three
+  clauses of `keeps_out`; BR-20, the clause of `rooms_kept_out` in the
+  entries' own terms and `lemma_br20_rooms_kept_out_in_values`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  by Verus. Misreadings, each applied to the specification function and
+  the body together:
+  - (1) BR-3, only the main timeline is kept out: the test becomes
+    `facts.kept_out && target.thread is None`. `barred`'s clause on
+    `KeptOut`, and `Listed::new`'s.
+  - (2) BR-3, `KeptOut` is tested after `Offline`: the clauses on both.
+  - (3) BR-19, a setting that cannot be read is off: `Failed` gives
+    none. The clauses on `Unread` and on none.
+  - (4) BR-19, no settings are a failed read: `Absent` gives `Unread`.
+    The same clauses.
+  - (5) BR-20, the last entry for a room decides: an entry that says no
+    takes the room out of what was found before. The entries' clause,
+    and the values.
+  - (6) BR-20, the first entry for a room decides: a later one counts
+    only when no earlier entry names the room. The same two.
+
+  Slips, the body alone:
+  - (7) `barred` tests `kept_out` before the threads: the clauses on
+    `NoThreads` and `KeptOut`.
+  - (8) `keeps_out` gives `Set` for `Failed`: the clauses on `Set` and
+    `Unread`.
+  - (9) `rooms_kept_out` compares a room with the last one found alone:
+    the clause that no room stands twice.
+
+  The script's model of (1), (2), (5), (6), (7) and (9) breaks the
+  clauses named.
+
+- **Second check**: missing for the three. The row "Sending to several
+  rooms" of verification.md's *Property tests in the shell* says what
+  the test covers; its `TODO.md` item is owed by the session that writes
+  the shell, which holds that file.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D237, D132, D235 and
+  D350. By the clauses, each stub is wrong somewhere: `keeps_out`, which
+  answers `Unread`, for every read but a failed one; `rooms_kept_out`,
+  which answers with no room, wherever an entry keeps one out; and
+  `barred`'s old body wherever `kept_out` decides. The callers, `listed`
+  of `kyubi-ui`'s `workspace/broadcast.rs` and the actor's
+  `room_settings::privacy`, were read as they were before the change
+  that uses the functions. The verus-auditor's audit (D89) is due before
+  the proof. The component is on the high-stakes list; the owner has not
+  read the clauses, which the specifier's report quotes.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemma, the prover's; what
+  section 49 says the shell supplies.
+
+- **Notes**: none.
+
+### 2026-12-26, Sending to several rooms (rooms kept out, after the audit), not verified
+
+- **Component and properties**:
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  for [D237](architecture.md#decision-records), in
+  `kyubi-core::broadcast`: BR-3 (`TargetFacts::kept_out` and
+  `Barred::KeptOut` hold a `KeepsOut`) and BR-20 (`room_kept_out`, over
+  the accounts' own reads, in place of `rooms_kept_out`), specified and
+  frozen again. BR-19 (`keeps_out`) is as in the entry above. Not
+  proved. No other property changes.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, another subagent of the session that writes the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started. No proof role yet.
+
+- **Size**: against the first freeze, one specification function and one
+  public function with a stub body replace two, one lemma with an empty
+  body is replaced and one added, one field and one variant change their
+  type, and `barred` has one clause more. `Barred` has a `Debug` impl of
+  its own in `fmt.rs`. `barred` still keeps its old body.
+
+- **Effort**: one session, the wall-clock time not measured. Neither
+  Verus nor verusfmt has run on this freeze, since neither is installed
+  in the container; `cargo check` of `kyubi-core`, rustfmt and the API
+  scan pass. A model of the clauses in a script outside the tree found
+  `barred`'s two statements to agree on all 1,536 cases, BR-20's two and
+  its values to agree on every list of up to four entries over two rooms
+  and the four reads (4,681), and
+  `lemma_br20_one_read_bars_the_room_for_all` to hold on all of these.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: BR-3, `barred`'s nine clauses and the clause of
+  `Listed::new` on a target that can receive; BR-19, the three clauses
+  of `keeps_out`; BR-20, the three clauses of `room_kept_out` in the
+  entries' own reads, `lemma_br20_room_kept_out_in_values`, and
+  `lemma_br20_one_read_bars_the_room_for_all`.
+
+- **Mutants**: planned for the independent mutation pass (D84), in place
+  of the entry above's; none run by Verus. Misreadings, each applied to
+  the specification function and the body together:
+  - (1) BR-3, only the main timeline is kept out: `kept_out` counts only
+    when `target.thread is None`. `barred`'s clauses on both kinds of
+    `KeptOut` and on none, that of `Listed::new`, and the lemma on one
+    read.
+  - (2) BR-3, `KeptOut` is tested after `Offline`: the clauses on both.
+  - (3) BR-3, a room whose setting could not be read can receive:
+    `Some(KeepsOut::Unread)` is passed over. The clauses on it and on
+    none, that of `Listed::new`, and the lemma on one read.
+  - (4) BR-19, a setting that cannot be read is off: `Failed` gives
+    none. The clauses of `keeps_out` on `Unread` and on none, those of
+    `room_kept_out`, and the values.
+  - (5) BR-19, no settings are a failed read: `Absent` gives `Unread`.
+    The same clauses and the values.
+  - (6) BR-20, the last entry for a room decides, or (7) the first: the
+    clauses of `room_kept_out`, and the values.
+  - (8) BR-20, a failed read outweighs one that says `true`: the clauses
+    on `Set` and on `Unread`, and the values.
+  - (9) BR-20, the last reason found stands, so that a failed read after
+    a `true` gives `Unread`: the same.
+
+  Slips, the body alone:
+  - (10) `barred` tests `kept_out` before the threads: the clauses on
+    `NoThreads` and `KeptOut`.
+  - (11) `barred` gives `KeptOut(KeepsOut::Set)` whatever the reason:
+    the clauses on both kinds.
+  - (12) `keeps_out` gives `Set` for `Failed`: the clauses on `Set` and
+    `Unread`.
+  - (13) `room_kept_out` does not compare the room: its three clauses.
+  - (14) `room_kept_out` looks at the last entry of the list alone: the
+    same.
+
+  The script's model of each but (12) breaks clauses named, and that of
+  (4) to (9) the values too.
+
+- **Second check**: missing, as in the entry above. The row "Sending to
+  several rooms" of verification.md's *Property tests in the shell* says
+  what the test covers now; its `TODO.md` item is owed by the session
+  that writes the shell, which holds that file.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: this entry answers the audit (D89) of the freeze
+  `fa7caa7ee`, made the same day before any proof, by the verus-auditor.
+  The specifier had its points from the session that writes the shell
+  and not its report; the auditor's model is not known here. It found
+  nothing `WRONG`, and two points `WEAK`:
+  - A setting that is on and one that could not be read gave the same
+    reason in the picker, though D237 lets the second be tried again and
+    not the first. Accepted: the reason carries which it is (BR-3), and
+    `room_kept_out` says it (BR-20).
+  - The three functions met only through booleans that the shell
+    computed, so a shell that dropped a failed read, or passed the
+    target's own account's read alone, met every contract. Accepted in
+    part: the core takes the accounts' reads as they are, calls failed
+    ones failed itself, and joins them. What is left with the shell is
+    that every read is in the list, and that a target's `kept_out` is
+    the answer for its own room; section 49 states both under
+    *What the shell supplies*, and no contract holds the shell to them.
+
+  Checked by the specifier against D237, D134 and D240. By the clauses,
+  each stub is wrong somewhere: `keeps_out` as before; `room_kept_out`,
+  which answers `Unread`, wherever an entry for the room reads `true` or
+  none failed; one that always answers none, wherever a room is kept
+  out; and `barred`'s old body wherever `kept_out` decides. Of the
+  callers, `ReadOnly::note` and `lets_broadcast_in` of `kyubi-matrix`'s
+  `account/read_only.rs` were read as they stood unfinished in the tree:
+  `note` still handed on a boolean, which this shape no longer takes.
+  The caller in `kyubi-ui` was not written yet. This freeze is not
+  audited. The component is on the high-stakes list; the owner has not
+  read the clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the two lemmas, the prover's; what
+  section 49 says the shell supplies.
+
+- **Notes**: none.

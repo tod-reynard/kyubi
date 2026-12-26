@@ -223,7 +223,7 @@ attempt, successful or not, is recorded in
 | 46 | The log viewer's query | `kyubi-core::log_filter` | LV-1 to LV-16 | The log viewer's query parses from any text, each malformed term reported with its place and ignored; a record is kept when every key the query names has a term that holds, every bare word holds and no negated term holds, so an empty query keeps every record, `level:` keeps exactly the records at that level or above and a negated term never widens the result; the matcher reads only the record's shape, in which the `acct-id` is the one value; the quick keys' edits replace the query's `level:` or `acct:` terms and keep the rest in order ([D108](architecture.md#decision-records)); specified 2026-12-18, not proved yet |
 | 47 | Palette expansion | `kyubi-core::palette` | PX-1 to PX-8 | A theme's palette grows from its anchors, when the theme allows it and the user's switch is on, by colours of the sRGB grid of step 5 within the theme's bands around the anchors' lightness and chroma at their hue, with at least the anchors' least contrast on each surface, each the farthest from those before it and at least the theme's gap from every other, until no colour could join; the anchors come first and unchanged; OKLab in fixed point with integer roots ([D116](architecture.md#decision-records), [D117](architecture.md#decision-records)); specified and verified 2026-12-20 |
 | 48 | Identifier escapes | `kyubi-core::id_escape` | IE-1 to IE-7 | An identifier is drawn as pieces: each longest run of printable ASCII (`0x20` to `0x7E`) as it is, and each other character, a control, DEL or one above `0x7F`, as an escape of its own, `U+` and its code point in four to six uppercase hexadecimal digits, which reads back as that character; the pieces' originals joined are the identifier, a printable ASCII identifier is one plain piece, and two identifiers drawn as the same characters in the same styles are one, whatever the parts they are drawn in ([D123](architecture.md#decision-records), [D124](architecture.md#decision-records), [D130](architecture.md#decision-records), [Q397, Q398](open-questions.md#for-the-user)); specified 2026-12-20, verified 2026-12-21; restated for D130, frozen again and verified 2026-12-21 |
-| 49 | Sending to several rooms | `kyubi-core::broadcast` | BR-1 to BR-15 | One message goes to the targets the user chose and to no other: no room receives it through two accounts, and a target that cannot receive is never checked; a parent's checkbox says what its toggle does; more than one account, or a target whose `composer.confirm_send` asks, or a flag that leaves the composer's account, gives a question that names every account and no plan until it is confirmed over targets that can still receive; a target of an account outside the profile refuses the whole; one run of a profile at a time, one send under way for each account, none after a stop, and every target ends as sent, failed or not reached; what a message notifies in a target and the user was not shown there makes the target ask ([D132, D230, D236](architecture.md#decision-records)); specified 2026-12-22, revised after its audit the same day, proved the same day; BR-15 specified, audited and proved 2026-12-25 |
+| 49 | Sending to several rooms | `kyubi-core::broadcast` | BR-1 to BR-15, BR-19 and BR-20 | One message goes to the targets the user chose and to no other: no room receives it through two accounts, and a target that cannot receive is never checked; a parent's checkbox says what its toggle does; more than one account, or a target whose `composer.confirm_send` asks, or a flag that leaves the composer's account, gives a question that names every account and no plan until it is confirmed over targets that can still receive; a target of an account outside the profile refuses the whole; one run of a profile at a time, one send under way for each account, none after a stop, and every target ends as sent, failed or not reached; what a message notifies in a target and the user was not shown there makes the target ask; a room that any account of the profile keeps out, or whose setting cannot be read, receives nothing, nor do its threads ([D132, D230, D236, D237](architecture.md#decision-records)); specified 2026-12-22, revised after its audit the same day, proved the same day; BR-15 specified, audited and proved 2026-12-25; BR-19, BR-20 and BR-3 with rooms kept out specified, audited and revised 2026-12-26, not yet proved |
 | 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21; `Noto` and `Blobmoji` added to the settings and faces ([D212](architecture.md#decision-records)), specified, audited and verified 2026-12-22 |
 | 55 | Settings search | `kyubi-core::settings_search` | SE-1 to SE-8 | Under a query the settings editor lists, in its own order, exactly the settings every word of the query finds: a word that starts with `@` by a tag that begins with it, any other word by standing in the setting's text; a query without a word lists them all, and typing on never adds one; a setting the edited scope may not hold is set in the nearest broader scope that may, else the nearest narrower one ([D150](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified and proved 2026-12-21 |
@@ -610,7 +610,7 @@ existing one:
 | What the text behind a slash command's name gives it, or what is wrong with it; what the word at the caret is and which flags are offered; what a quoted value stands for; whether a draft is a command behind white space; whether two names are one slip apart; what an argument names: a user, a room, a pattern or nothing certain; whom a pattern of user IDs matches and whether it names everybody | [114. The command language](#114-the-command-language) | [D460, D461, D462](architecture.md#decision-records) |
 | Which profile launch activates; which profile is shown after another is shown or disconnected; when an account starts or stops within its profile and when each profile stops at a quit; whether two profiles share an address; a new profile's name; whether the window is hidden from capture during a switch | [92. Profiles](#92-profiles) | [D134, D240, D241](architecture.md#decision-records) |
 | Whether an identity reset starts, which call it makes next, what a cancel, a failed step and a retry do to it, how it ends, whether one is running, which safer ways the dialog names, whether the server took the new keys and how it wants the user to authenticate, what else may touch the account's recovery meanwhile, which of the user's moves a stage takes, and when the reset's button is shown | [106. Identity reset](#106-identity-reset) | [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity), [D390](architecture.md#decision-records) |
-| Which targets a relation of the window names, why a target cannot receive, what a checkbox of the picker does, through which account a room goes, whether a broadcast asks first, whether it notifies somebody the user was not shown, the order and pace of its sends and its flags | [49. Sending to several rooms](#49-sending-to-several-rooms) | [D132, D230, D236](architecture.md#decision-records), [plans/multi-room-send.md](plans/multi-room-send.md) |
+| Which targets a relation of the window names, why a target cannot receive, which rooms are kept out, what a checkbox of the picker does, through which account a room goes, whether a broadcast asks first, whether it notifies somebody the user was not shown, the order and pace of its sends and its flags | [49. Sending to several rooms](#49-sending-to-several-rooms) | [D132, D230, D236, D237](architecture.md#decision-records), [plans/multi-room-send.md](plans/multi-room-send.md) |
 | Whether a room's send queue takes a message of a broadcast, whether it is started for it or again after it, and what a send that failed or was not heard of comes to | [91. A broadcast's message in the send queue](#91-a-broadcasts-message-in-the-send-queue) | [D231](architecture.md#decision-records) |
 | Whether a stopped add may be dropped at once, what an add that is not kept undoes, and what it may leave on the server; whether two user IDs are one user, and which account is a user already; which login through the browser is taken, and whether OAuth is asked about first; whether the page of a login through the browser is opened, asked about, shown or refused; what is warned of about a proxy's address | [98. Adding an account](#98-adding-an-account) | [accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account), [privacy-and-security.md](privacy-and-security.md#dns), [D96, D310, D311](architecture.md#decision-records) |
 | Whether a timed mute or quiet hours hold, what they silence and leave out of the total, and why a message or a room does or does not notify | [101. Quiet and its reasons](#101-quiet-and-its-reasons) | [accounts-and-crypto.md](accounts-and-crypto.md#timed-mutes-quiet-hours-and-reasons), [D340, D341, D342](architecture.md#decision-records), [Q640](open-questions.md#for-the-user) |
@@ -25654,6 +25654,13 @@ audited and proved on 2026-12-25. It is on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule):
 it decides which accounts post the same text.
 
+BR-19, BR-20 and the words of BR-3 on a room that is kept out
+([D237](architecture.md#decision-records)) were specified and frozen on
+2026-12-26 (ledger entry "Sending to several rooms (rooms kept out), not
+verified"), audited, and revised and frozen again the same day (ledger
+entry "Sending to several rooms (rooms kept out, after the audit), not
+verified"). They are not proved yet.
+
 *Sketch (as frozen; each function also has the clauses below):*
 
 ```rust
@@ -25664,8 +25671,9 @@ pub fn relation_targets(panels: &[PanelAt], group: u64, wanted: Relations) -> Ve
 
 pub struct TargetFacts { pub joined: bool, pub space: bool, pub upgraded: bool,
                          pub encrypted: bool, pub may_send_message: bool,
-                         pub may_send_encrypted: bool, pub threads_active: bool, pub online: bool }
-pub enum Barred { NotJoined, Space, Upgraded, CannotSend, NoThreads, Offline }
+                         pub may_send_encrypted: bool, pub threads_active: bool,
+                         pub kept_out: Option<KeepsOut>, pub online: bool }
+pub enum Barred { NotJoined, Space, Upgraded, CannotSend, NoThreads, KeptOut(KeepsOut), Offline }
 pub fn barred(target: Target, facts: TargetFacts) -> Option<Barred>;
 pub struct Listed { /* private: a target and barred's answer for it */ }
 impl Listed { pub fn new(target: Target, facts: TargetFacts) -> Listed;
@@ -25700,6 +25708,11 @@ impl Plan { pub fn targets(&self) -> &[Target]; pub fn shares(&self) -> Vec<Shar
 
 pub struct Calls { pub people: bool, pub everyone: bool }
 pub fn calls_unseen(now: Calls, shown: Option<Calls>) -> bool;
+
+pub enum KeepsOut { Set, Unread }
+pub fn keeps_out(read: PrivacyRead) -> Option<KeepsOut>;
+pub struct Told { pub room: u64, pub read: PrivacyRead }
+pub fn room_kept_out(told: &[Told], room: u64) -> Option<KeepsOut>;
 
 pub enum Heard { Sent(Target), Failed(Target), Stop }
 pub enum Next { Send(Target), Wait, Done }
@@ -25766,6 +25779,24 @@ written in the same milestone. The core assumes, and does not prove:
   mentioned and not who, so a message that changed since has had nothing
   shown. A list that does not say whom the message notifies has shown
   nothing either.
+- `told` has an entry for each room of each account of the window's
+  profile that has told of its rooms, whichever of them the message
+  could go through. It is of that profile's accounts alone
+  ([D134, D240](architecture.md#decision-records)). An entry's `read` is
+  what the account's read of `broadcast.keep_out` gave, and a read that
+  failed is an entry too, `Failed`: the core cannot tell an entry that
+  was dropped from an account that has not told.
+- The setting is the room's, also where a thread is meant: `read` is of
+  the room, and what a `[thread]` block says is not asked.
+- The `kept_out` of a target's facts is `room_kept_out`'s answer for the
+  target's own room, so it is the same for every target of the room,
+  through every account. The shell asks it over the whole of `told`, or
+  over all of its entries for that room, which by BR-20 gives the same.
+- The account's actor asks `keeps_out` again before each message. It
+  reads its own account's setting alone. When another account of the
+  profile begins to keep the room out after the question was confirmed,
+  the actor of the account that sends does not see it, and the message
+  goes.
 - **The outcome of every send the run asked for is reported once**, also
   of one that could not be made. matrix-sdk's send queue, read at 0.20.1
   on 2026-12-22 (`src/send_queue/mod.rs`), says `SentEvent`, `SendError`
@@ -25799,14 +25830,17 @@ written in the same milestone. The core assumes, and does not prove:
   `lemma_br2_a_leaf_in_values` and `lemma_br2_a_parent_in_values`.
 - BR-3. Eligibility. A target can receive exactly when the account has
   joined the room, the room is no space and was not replaced, the
-  account may send there, threads are on for a thread, and the account
-  is connected; of several reasons the first in that order is given. No
-  target that cannot receive becomes checked, and `keep_offered` leaves
-  exactly the checked ones that still can. The account may send there
-  when it may send the event type the server will see:
-  `m.room.encrypted` in an encrypted room, `m.room.message` in another.
-  A list offers a target exactly when it names it and no entry of it
-  gives a reason against it. Second statements: `barred`'s seven
+  account may send there, threads are on for a thread, the room is not
+  kept out (BR-20), which holds for the room and for a thread of it
+  alike, and the account is connected; of several reasons the first in
+  that order is given, and a room that is kept out says whether the
+  setting is on or could not be read, since only the second can be tried
+  again. No target that cannot receive becomes checked, and
+  `keep_offered` leaves exactly the checked ones that still can. The
+  account may send there when it may send the event type the server will
+  see: `m.room.encrypted` in an encrypted room, `m.room.message` in
+  another. A list offers a target exactly when it names it and no entry
+  of it gives a reason against it. Second statements: `barred`'s nine
   clauses, one an answer, each exactly when, with the event type as two
   implications; the clause of `Listed::new` on a target that can
   receive; the clauses on what becomes checked, over the list's own
@@ -25919,6 +25953,24 @@ written in the same milestone. The core assumes, and does not prove:
   clause that nothing is unseen exactly when each of the two that is
   notified now was shown, and
   `lemma_br15_whom_a_message_notifies_in_values`, all 20 cases.
+- BR-19. What keeps a room out. By what reading `broadcast.keep_out`
+  gave, a room is kept out as `Set` exactly when the value is `true`, as
+  `Unread` exactly when the read failed, and not at all when the value
+  is `false` or there are no settings to read
+  ([D237](architecture.md#decision-records)). Second statement: the
+  three clauses of `keeps_out`, one an answer, each exactly when.
+- BR-20. Whom it holds for. By what the accounts of the window's profile
+  read for a room, `room_kept_out` answers `Set` exactly when some entry
+  for the room reads `true`; `Unread` exactly when none does and some
+  entry for it is a read that failed; and nothing otherwise, so when
+  every entry for it reads `false` or had no settings to read, and when
+  there is none. Whose entry it is, where it stands and what is read for
+  other rooms change nothing. Second statements: the three clauses of
+  `room_kept_out`, in the entries' own reads;
+  `lemma_br20_room_kept_out_in_values`; and
+  `lemma_br20_one_read_bars_the_room_for_all`, that one account's `true`
+  or failed read leaves no target of the room, through any account, able
+  to receive, which joins BR-3, BR-19 and BR-20.
 
 **Readings chosen**, where D132 and the plan are silent or were
 sharpened:
@@ -25971,6 +26023,21 @@ sharpened:
   too: a mention also reaches somebody whose push rules ignore `@room`.
 - A second try has had nothing shown (BR-15), also when the picker
   showed the same rooms before the first: D236 counts it with the flags.
+- A room kept out whose account is offline says that it is kept out,
+  since that does not pass. One where the account may not send, or a
+  thread where threads are off, says that instead (BR-3).
+- A room that one account keeps out and whose setting another could not
+  read is `Set` (BR-20): trying again would not let it in.
+- A room that no account has told of is not kept out (BR-20), and there
+  is no answer for a doubt: D237 has an account that has not told say
+  nothing. An account that told of the room and could not read the
+  setting keeps it out for all of them.
+- An account that sets a room free frees it for no other account
+  (BR-20): the narrower setting decides within one account, and between
+  accounts the one that keeps the room out does.
+- An actor without settings, whose read is `Absent`, keeps nothing out
+  (BR-19, BR-20), as `composer.read_only` has it (WA-3). Only an actor
+  that a test starts without them is one.
 - While a run is going an empty selection is refused as `Running`.
 - The shares count targets: a room and a thread of it are two.
 - Within an account the rooms go in the order they were checked, or
@@ -25992,7 +26059,11 @@ sharpened:
 the list since any entry of a target can bar it: for an account of two
 thousand rooms, all checked, some four to eight million comparisons of
 numbers a parent. The shell asks when the selection or the tree changes,
-not at each frame.
+not at each frame. `room_kept_out` goes through the list it is given
+once for each room it is asked about: over the whole of `told`, for five
+accounts of two thousand rooms each and none shared, that is a hundred
+million comparisons of numbers. Given a room's own entries alone, as
+many as accounts are in it, it costs next to nothing.
 
 **Not proved.** Everything under *What the shell supplies*. That the
 picker shows each row's account and reason, and the dialog the accounts
@@ -40217,7 +40288,7 @@ island lands.
 | The inbox | `kyubi-ui`, and `kyubi-matrix` for the look after a start and for being put out of a room | Not built: `kyubi-core::inbox` was specified and proved on 2026-12-22, and changed to D433 and D434, to D500 and to D437 on 2026-12-23, and to D438 on 2026-12-26. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D430, D431, D433, D434, D437, D438, D500, ui-and-keyboard.md and the prose of IB-1 to IB-29 without reading the specification functions: `listed` over every combination of flags, thread modes and subscriptions, built through a `match` with no wildcard, against `decide_notification` with both switches set; random rooms and messages of few accounts and room numbers, with invited, muted, direct, repeated and mentions-only rooms, some asked for whole and some not looked through, against a reference that filters each room's messages and sorts with the standard library, under every filter and with and without the read messages, the mentions at each heading and the message it opens included; the invitations of these rooms, muted and not, on a tab of their own, with the number on each tab and on the button; every turn from every view, both built through a `match` with no wildcard, against a table written from D437, and what is listed of each view; `next_unread` against a reference over the rooms alone, with rooms that have no group; `note_added` over random arrivals against a stable sort by time, past the 500 too, where the oldest read message goes first, and over one event that several accounts receive, in every order and with every choice of whom it mentions, where a mention must be shown as one of an account it mentions; `reselect` over every pair of short lists; `unread_events` over every short walk against a reference that goes through it once and remembers which receipts it met, `look_on` and `further_after` over every combination, and `to_look` and `trusted_count` over random rooms, encrypted, muted and counted or not, of every level and every mode of the homeserver, known or not, with something beyond the mentions that notifies and without, of accounts that the homeserver counts for and that it does not; `step` over every membership before and after, every hand, recent and not, built through a `match` with no wildcard, against a table written from D438, and over random runs of changes of few rooms, past the 100 too, against a list kept with the standard library; `notice` and `rejoins` over every membership and entry; and `to_ask` over random lists with repeated rooms, past the 50, and `check_due` around the minute |
 | Profiles | `kyubi-ui` | Built 2026-12-22 (`profiles_tests.rs`), by a subagent of the implementer that played neither Verus role (D77) and read no specification function: every launch of three profiles against the numbered list of configuration.md; random runs of the table's steps against a history of showings kept by the test, with the neighbours and the moves after each step; quits over many seeds; every pair of short lists of exits; names of labels against a model written by hand and what is taken; the four cases of capture |
 | Identity reset | `kyubi-matrix` | Not built: `kyubi-core::identity_reset` is specified and proved (2026-12-22). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The identity reset's property test"), for neither Verus role ([D77](architecture.md#decision-records)): every stage under every input, built through a `match` with no wildcard, against the table of [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity); every run of up to four inputs and random longer ones against a history the test keeps itself, for the order of the calls and of the deletion above all; the nine pairs of reads behind the safer ways; every end of a call with every pair of reads of the master key; the flows of a server; and the gate, the moves and the button over every stage and state. For IR-20 to IR-26, specified, frozen and proved 2026-12-22 and amended, frozen and proved again 2026-12-23, not built either, and as much for neither role: every state, input and fact against the sentences of [D393 and D396](architecture.md#decision-records); random runs on the test's own clock, with a history that counts the requests since the device last read as verified or the account last came back online, measures the wait before each, and holds each return against the request that follows it, over resets too; and an actor test in which the server is out of reach for both requests and the device heals once it is back. The end-to-end test of D396, a device that is added between the two answers, is in the item of [B457](bug-ledger.md#entries) in [TODO.md](../TODO.md). The actor test in which a reset begins while a request is out is built (2026-12-23, `e2ee::a_reset_ends_the_request_for_the_own_keys`): it fails when the request is not dropped |
-| Sending to several rooms | `kyubi-ui` | Built 2026-12-23 by neither Verus role, by an author who had not read the module, its specification or the views that call it ([D77](architecture.md#decision-records)), from D132, D230, D231, Q402 to Q410 and the plan. `src/broadcast_rules_tests.rs`: `barred` over all 256 combinations of facts, for a room and for a thread; the relations over random panels; random leaf and parent toggles, relation keys and changed lists over a small tree of three accounts whose rooms overlap, with threads and barred targets, against a naive picker over sets, after each of which no room is through two accounts, nothing barred is checked and each parent's state says what its toggle then does; lists that give a target two answers, on what holds whichever counts; the composer's and the rail's ties; `plan` over both settings, a failed read, targets that ask, a run going, a composer's account given or not, and accounts outside the rail; `confirm` with lists that lost or barred a target; runs that hear outcomes in random order, twice, of strangers and after a stop, against one queue for each account; a flag from its panels to its plan; and `read_flags` over random words and every line end against a reader that splits the text with the standard library (4,000 cases each). All 19 deliberate slips in its models, tried one at a time, made it fail, and all 11 tests fail on the frozen spec's stubs. It leaves open what the design does not settle: whether a tie inside a parent counts as a room left, which account gets a room that only accounts outside the rail offer, and whether the blanks before the text belong to it. BR-15 is newer than the test: missing for `calls_unseen`, which takes all 20 cases from D236, an open item of [TODO.md](../TODO.md) |
+| Sending to several rooms | `kyubi-ui` | Built 2026-12-23 by neither Verus role, by an author who had not read the module, its specification or the views that call it ([D77](architecture.md#decision-records)), from D132, D230, D231, Q402 to Q410 and the plan. `src/broadcast_rules_tests.rs`: `barred` over all 256 combinations of facts, for a room and for a thread; the relations over random panels; random leaf and parent toggles, relation keys and changed lists over a small tree of three accounts whose rooms overlap, with threads and barred targets, against a naive picker over sets, after each of which no room is through two accounts, nothing barred is checked and each parent's state says what its toggle then does; lists that give a target two answers, on what holds whichever counts; the composer's and the rail's ties; `plan` over both settings, a failed read, targets that ask, a run going, a composer's account given or not, and accounts outside the rail; `confirm` with lists that lost or barred a target; runs that hear outcomes in random order, twice, of strangers and after a stop, against one queue for each account; a flag from its panels to its plan; and `read_flags` over random words and every line end against a reader that splits the text with the standard library (4,000 cases each). All 19 deliberate slips in its models, tried one at a time, made it fail, and all 11 tests fail on the frozen spec's stubs. It leaves open what the design does not settle: whether a tie inside a parent counts as a room left, which account gets a room that only accounts outside the rail offer, and whether the blanks before the text belong to it. BR-15 is newer than the test: missing for `calls_unseen`, which takes all 20 cases from D236, an open item of [TODO.md](../TODO.md). So are the rooms kept out (BR-3's `kept_out`, BR-19 and BR-20): missing, from [D237](architecture.md#decision-records), are `barred` over all 768 combinations, for a room and for a thread, `keeps_out` over its four reads, and `room_kept_out` over random lists of several accounts' reads, for rooms with and without an entry, against a table written from D237 |
 | A broadcast's message in the send queue | `kyubi-matrix` | For `admit`, `hear`, `look`, `Unsent::settle` and `Removed::why` of `kyubi-core::broadcast_queue`, by neither Verus role and by an agent that had read neither the module nor its caller ([D77](architecture.md#decision-records)), from D231, D232 and the prose of section 91 (`tests/broadcast_queue.rs`, 2026-12-23): `admit` and `look` over every queue of up to four messages, each the broadcast's own or not and failed for good or not, running and stopped, asked again or not, and with and without reports waiting; `hear` over every report and the stop, the list built through a `match` with no wildcard; `settle` for every report and every look that takes the message out, under every answer, with the account running and stopping; and 20,000 random runs from a fixed seed, of up to four tries each, against a simulated queue that fails, stops, loses reports, holds some back, takes a message out while its request is on its way and refuses to give messages back, for an account that may stop at any moment, with the message sent again where the end says it failed or it was refused, judged by "the room keeps the message at most once, and has it when the user was told so" (but for one the user dropped in that moment), "no queue is started after the stop", "a send that ends by the stop leaves its message in the queue" and "a queue the message itself stopped runs again once it is out". The runs must reach each of 24 cases. Each of 24 wrong versions of the functions made a test fail, and all five tests fail on the frozen spec's stubs. The queue and its caller are the test's own: what the shell does is tested by `kyubi-matrix`'s `broadcast` tests |
 | Adding an account | `kyubi-matrix` | Not built: `kyubi-core::add_account` is specified and proved (2026-12-22). It is an open item of [TODO.md](../TODO.md) ("The property test of adding an account"). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D310, accounts-and-crypto.md and privacy-and-security.md without reading `add_account`'s specification functions: `may_drop`, `undo` and `left_behind` over every stage and flag, built through a `match` with no wildcard, and every status from 0 to 1,000 and none, against a table written by hand; `same_user` against the standard library's `eq_ignore_ascii_case` over random IDs with letters of both cases, the bytes beside them (`@`, `[`, the grave accent, `{`) and text outside ASCII; `held_as` against `Iterator::position` over lists with repeats and with user IDs that are not known; `login_page` over every policy, `require_tor`, another account's login through a browser or none, and the schemes `https`, `HTTPS`, `http`, `ftp`, `mailto`, `file`, `javascript` and none, against inventory row 5 and against `link_action`; `hop_warnings` over every policy, system, scheme and an address unchanged or not, against the sentences of privacy-and-security.md, *DNS*, with hosts split by the real URL library from `socks5h`, `http` and `https` URLs, their kind taken from the standard library's `Ipv4Addr` and `Ipv6Addr` and its `is_loopback`; `browser_method` over all eight inputs against a table written by hand from D311 |
 | The status bar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D420 and ui-and-keyboard.md without reading `status_bar`'s specification functions: `message_time` for each kind, kept and not, at every length up to 400 and at the largest, against the two sentences of the design; `bar_drawn` over its four inputs; `state_tone` over every state, the list built through a `match` with no wildcard, against the design's two lists of words; `routes_said` over every list of up to four policies; `drawn_accounts` over every list of up to nine accounts of one state a tone, and random longer ones of all states, against a stable sort by tone cut to six and put back in the list's order; `view_press` for no panel and for every `ViewPlace`, the lists of regions and visibilities built through a `match` with no wildcard, against D436's bullets and *What the shell supplies* of section 109 |
