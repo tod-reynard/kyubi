@@ -7044,3 +7044,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: fixed in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the random walk on the theme editor's frame, slip
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` in a
+  cloud container, on the branch merged with master.
+- **Change under test**: the theme editor (D889).
+- **What failed**: "border(s) painted over a fill that overhangs their
+  element", after a move of the pointer and `theme_editor::PointAt`.
+- **Cause**: the frame around what the pointer is on is an overlay, and
+  did not carry `paint::overlay_mark`, which tells the check so.
+- **Bug**: none.
+- **Follow-up**: the frame carries the mark.
+- **Model**: Claude Opus 5.6 in Claude Code.
