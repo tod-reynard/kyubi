@@ -260,14 +260,7 @@ async fn act(
                 .wait_for_text(&target.room_id, needs_text()?, timeout)
                 .await
                 .map_err(timed_out)?;
-            let sdk_room = peer
-                .client()
-                .get_room(&target.room_id)
-                .ok_or_else(|| Failure::new(1, "Failed", "the peer is not in the room"))?;
-            sdk_room
-                .pin_event(&event)
-                .await
-                .map_err(|e| Failure::new(1, "Failed", format!("the pin failed: {e}")))?;
+            peer.pin(&target.room_id, &event).await.map_err(failed)?;
             Ok(json!({ "peer": call.role, "room": room, "pinned": true }))
         }
         "thread" => {

@@ -367,6 +367,10 @@ async fn a_pin_sends_what_the_rule_and_the_sdk_send() {
 }
 
 /// The body of [`a_pin_sends_what_the_rule_and_the_sdk_send`].
+#[expect(
+    clippy::disallowed_methods,
+    reason = "what kyubi sends is held against the SDK's own"
+)]
 async fn pin_every_list() {
     let messages: Vec<Raw<AnySyncTimelineEvent>> = THREE
         .iter()
@@ -437,6 +441,10 @@ async fn an_unpin_sends_what_the_rule_and_the_sdk_send_in_the_end() {
 }
 
 /// The body of [`an_unpin_sends_what_the_rule_and_the_sdk_send_in_the_end`].
+#[expect(
+    clippy::disallowed_methods,
+    reason = "what kyubi sends is held against the SDK's own"
+)]
 async fn unpin_every_list() {
     let messages: Vec<Raw<AnySyncTimelineEvent>> = THREE
         .iter()

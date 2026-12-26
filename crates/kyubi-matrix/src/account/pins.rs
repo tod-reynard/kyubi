@@ -155,7 +155,7 @@ pub enum PinError {
     /// The homeserver refused, or the request failed.
     #[error("the homeserver refused the change")]
     Request(#[source] Box<matrix_sdk::Error>),
-    /// The room's pinned list is encrypted, and this account can't read it:
+    /// The room's pinned list, or whether it is encrypted, could not be read:
     /// nothing was sent.
     #[error("the room's pinned list can't be read")]
     Unreadable,
@@ -404,7 +404,7 @@ impl Pins {
         // session, or one sync has not brought up to date, would overwrite
         // a newer one. A room with no list (`404`) has an empty one; a
         // failed read changes nothing.
-        let pinned = self.held(&sdk_room).await?;
+        let (pinned, on) = self.held(&sdk_room).await?;
         let edit = if pin { PinEdit::Pin } else { PinEdit::Unpin };
         let Some(pinned) = edited_list(&pinned, &event, edit)? else {
             return Ok(PinChange::Unchanged);
@@ -413,10 +413,10 @@ impl Pins {
             .map_err(|e| PinError::Request(Box::new(e.into())))?;
         let kind = StateEventType::RoomPinnedEvents;
         send_state(
-            &self.keys,
             &sdk_room,
             (&kind, ""),
             content.cast_unchecked(),
+            Some(on),
             None,
         )
         .await
@@ -430,25 +430,27 @@ impl Pins {
         Ok(PinChange::Changed)
     }
 
-    /// The pinned list as the homeserver has it.
-    async fn held(&self, room: &Room) -> Result<Vec<OwnedEventId>, PinError> {
-        if encrypts_state(&self.keys, room).await != Some(true) {
-            let pinned = room.load_pinned_events().await;
-            return Ok(pinned
-                .map_err(|e| PinError::Request(Box::new(e)))?
-                .unwrap_or_default());
-        }
+    /// The pinned list as the homeserver has it, and whether the room's state
+    /// is encrypted.
+    async fn held(&self, room: &Room) -> Result<(Vec<OwnedEventId>, bool), PinError> {
         let (_never, mut stop) = stopper();
+        let on = encrypts_state(&self.keys, room, &mut stop).await;
+        let on = on.map_err(|_unread| PinError::Unreadable)?;
+        if !on {
+            let pinned = room.load_pinned_events().await;
+            let pinned = pinned.map_err(|e| PinError::Request(Box::new(e)))?;
+            return Ok((pinned.unwrap_or_default(), on));
+        }
         let kind = StateEventType::RoomPinnedEvents;
-        let held = newest(&self.keys, room, kind, "", &mut stop).await;
+        let held = newest(room, on, kind, "", &mut stop).await;
         let content = held.map_err(|_unread| PinError::Unreadable)?;
         // A deleted list has nothing in it.
         let Some(content) = content.filter(|content| !content.is_empty()) else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), on));
         };
         let read: Result<RoomPinnedEventsEventContent, _> =
             serde_json::from_value(Value::Object(content));
-        read.map(|content| content.pinned)
+        read.map(|content| (content.pinned, on))
             .map_err(|_unread| PinError::Unreadable)
     }
 

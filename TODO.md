@@ -3354,6 +3354,12 @@ What M6 built is under Done. What is left of the rules in
       from the design, the property-test table has a row that says so,
       and the test fails on the frozen stubs.
 
+- [ ] **A test that a change of the room which came encrypted, though
+      its type belongs in the clear, has no line of its own** (D1095,
+      `encrypted_state::counts`). Rows don't say what a change of the
+      room is yet, so nothing can tell. Done when a page of history with
+      an encrypted `m.room.member` is tested, once D1030 is on master.
+
 - [ ] **matrix-sdk-base from crates.io again** (D1095). Kyubi builds
       with a copy, `crates/matrix-sdk-base`, because the feature that
       encrypts room state also reads it, which Kyubi does itself. Each

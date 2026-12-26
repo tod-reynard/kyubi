@@ -49,7 +49,8 @@ enum Class {
     StateRead,
     /// The one place that has the SDK send a room's state (D1092).
     StateSend,
-    /// A scripted peer's own name in a test room, or its room in a space.
+    /// A state event that a scripted peer sends, or that a test has the SDK
+    /// send.
     DevState,
     /// The one upload of an attachment, under its `AttachmentPermit`
     /// (verification.md section 17, AT-7).
@@ -115,7 +116,7 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
     ),
     (
         "crates/kyubi-matrix/src/account/state_writes.rs",
-        "sealed",
+        "send_state",
         Class::StateSend,
     ),
     (
@@ -126,6 +127,17 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
     (
         "crates/kyubi-e2e-peer/src/lib.rs",
         "add_to_space",
+        Class::DevState,
+    ),
+    ("crates/kyubi-e2e-peer/src/lib.rs", "pin", Class::DevState),
+    (
+        "crates/kyubi-matrix/tests/pins.rs",
+        "pin_every_list",
+        Class::DevState,
+    ),
+    (
+        "crates/kyubi-matrix/tests/pins.rs",
+        "unpin_every_list",
         Class::DevState,
     ),
     (
@@ -259,6 +271,7 @@ const CONSTRUCTORS: &[(&str, &[&str])] = &[
         "send_state_event::v3",
         &["crates/kyubi-matrix/src/account/state_writes.rs"],
     ),
+    ("send_delayed_event", &[]),
     ("to_socket_addrs", &[]),
 ];
 

@@ -20,7 +20,7 @@ use kyubi_matrix::account::room_admin::{EditAnswer, RoomChange, RoomEdit};
 use kyubi_matrix::account::room_info::{RoomDetails, RoomInfoCommand};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::RoomId;
-use matrix_sdk::test_utils::wiremock::matchers::path_regex;
+use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
 use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate};
 use matrix_sdk_base::crypto::olm::ExportedRoomKey;
 use matrix_sdk_base::crypto::types::EventEncryptionAlgorithm;
@@ -641,7 +641,6 @@ async fn a_name_is_not_sent_in_the_clear_where_the_flag_is_gone() {
         vec![name(&mut session, "$name:hs.test", 10, "Garden")],
     );
     let mut account = start("sealed-downgrade", &server, &[&session]).await;
-    let own = account.client.user_id().expect("logged in").to_string();
     account
         .until(|account| listed(account) == Some("Garden"))
         .await;
@@ -653,6 +652,15 @@ async fn a_name_is_not_sent_in_the_clear_where_the_flag_is_gone() {
     account
         .until(|account| listed(account) == Some("Orchard"))
         .await;
+    let answer = rename(&account, "Beans").await;
+    assert_eq!(answer, EditAnswer::Failed(Failure::NotEncrypted));
+    assert_eq!(states_sent(&account).await, [""; 0]);
+    account.stop().await;
+}
+
+/// Gives the room a new name, as somebody who may.
+async fn rename(account: &Account, name: &str) -> EditAnswer {
+    let own = account.client.user_id().expect("logged in").to_string();
     let levels = json!({ "users": { own: 100 } });
     Mock::given(path_regex(r"/state/m\.room\.power_levels/$"))
         .respond_with(ResponseTemplate::new(200).set_body_json(levels))
@@ -663,7 +671,7 @@ async fn a_name_is_not_sent_in_the_clear_where_the_flag_is_gone() {
     let (_stopper, stop) = stopper();
     let change = RoomChange {
         room: account.room,
-        edit: RoomEdit::Name("Beans".into()),
+        edit: RoomEdit::Name(name.into()),
         agreed: None,
     };
     account.command(Command::Moderation(ModerationCommand::Edit {
@@ -672,11 +680,67 @@ async fn a_name_is_not_sent_in_the_clear_where_the_flag_is_gone() {
         stop,
         answers,
     }));
-    let (_, answer) = heard.recv().await.expect("an answer");
-    assert_eq!(answer, EditAnswer::Failed(Failure::NotEncrypted));
+    heard.recv().await.expect("an answer").1
+}
+
+/// The paths after `/state/` that something was sent to.
+async fn states_sent(account: &Account) -> Vec<String> {
     let requests = account.server.server().received_requests().await;
     let sent = requests.unwrap_or_default().into_iter();
-    let sent = sent.filter(|r| r.method.as_str() == "PUT" && r.url.path().contains("/state/"));
-    assert_eq!(sent.count(), 0);
+    let sent = sent.filter(|r| r.method.as_str() == "PUT");
+    sent.filter_map(|r| Some(r.url.path().split_once("/state/")?.1.to_owned()))
+        .collect()
+}
+
+/// matrix-sdk 0.20.1 reads the unstable name of the flag alone, and a room
+/// saved by a Kyubi before 2026-12-26 has none. Kyubi tells it, so that a new
+/// name can leave encrypted there too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_leaves_encrypted_under_the_proposals_own_flag() {
+    let mut session = Session::new();
+    let mut before = first(false);
+    let encryption = &mut before["rooms"][ROOM]["required_state"][1]["content"];
+    encryption["encrypt_state_events"] = json!(true);
+    let server = Server::new(
+        before,
+        vec![name(&mut session, "$name:hs.test", 10, "Garden")],
+    );
+    let mut account = start("sealed-stable-flag", &server, &[&session]).await;
+    account
+        .until(|account| listed(account) == Some("Garden"))
+        .await;
+    for (path, answer) in [
+        ("/keys/upload$", json!({ "one_time_key_counts": {} })),
+        ("/keys/device_signing/upload$", json!({})),
+        ("/keys/signatures/upload$", json!({ "failures": {} })),
+        ("/keys/query$", json!({ "device_keys": {} })),
+        ("/keys/claim$", json!({ "one_time_keys": {} })),
+        ("/sendToDevice/", json!({})),
+    ] {
+        Mock::given(path_regex(path))
+            .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+            .mount(account.server.server())
+            .await;
+    }
+    // Without an identity of its own the account encrypts nothing.
+    let encryption = account.client.encryption();
+    let made = encryption.bootstrap_cross_signing(None).await;
+    made.expect("cross-signing is set up");
+    account
+        .server
+        .mock_get_members()
+        .ok(Vec::new())
+        .mount()
+        .await;
+    Mock::given(path_regex(r"/state/m\.room\.encrypted/"))
+        .and(method("PUT"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "event_id": "$sent" })))
+        .mount(account.server.server())
+        .await;
+    assert_eq!(rename(&account, "Beans").await, EditAnswer::Done);
+    assert_eq!(
+        states_sent(&account).await,
+        ["m.room.encrypted/m.room.name:"]
+    );
     account.stop().await;
 }

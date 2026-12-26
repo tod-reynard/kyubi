@@ -51,7 +51,7 @@ use super::avatars::{AvatarKey, Face, seed};
 use super::devices::DeviceKey;
 use super::downloads::{FileKey, SentFile};
 use super::edits::{Replaces, Unsent};
-use super::encrypted_state::{SealedState, room_avatar, room_name, room_topic};
+use super::encrypted_state::{SealedState, counts, room_avatar, room_name, room_topic};
 use super::latest::{Latest, latest};
 pub use super::mentions::SentAs;
 use super::polls::PollRelations;
@@ -1994,6 +1994,7 @@ pub fn row(
         // The client's own refusal, or a row whose answer is not known:
         // it shows as the client holds it.
         (RowStanding::Own, _) if undecryptable => (RowContent::Undecryptable, None),
+        (RowStanding::Own, _) if !counts(event) => (RowContent::Other, None),
         (RowStanding::Own, _) => (own_content(event.content()), None),
         (
             RowStanding::Pooled,

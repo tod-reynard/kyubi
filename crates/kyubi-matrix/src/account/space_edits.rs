@@ -44,7 +44,6 @@ use matrix_sdk::{Client, Room, RoomState};
 use serde::Serialize;
 
 use super::facts::{SendType, room_facts, room_facts_under};
-use super::rows::Keys;
 use super::spaces::SpaceRef;
 use super::state_writes::send_state;
 use crate::log_events;
@@ -180,7 +179,6 @@ async fn may_send(room: Option<&Room>, event_type: &str) -> EditorLocal {
 /// [`SpaceEditError::Parent`] when only the child's then does.
 pub async fn edit(
     client: &Client,
-    keys: &Keys,
     space: &SpaceRef,
     child: &SpaceRef,
     edit: SpaceEdit,
@@ -189,8 +187,8 @@ pub async fn edit(
         return Err(SpaceEditError::Unknown);
     };
     let (add, result) = match edit {
-        SpaceEdit::Add(permit) => (true, add_child(client, keys, &space, child, permit).await),
-        SpaceEdit::Remove(permit) => (false, remove_child(keys, &space, child, permit).await),
+        SpaceEdit::Add(permit) => (true, add_child(client, &space, child, permit).await),
+        SpaceEdit::Remove(permit) => (false, remove_child(&space, child, permit).await),
     };
     log_events::ended!(
         result.is_ok(), info | warn,
@@ -254,7 +252,6 @@ async fn child_event(
 
 async fn add_child(
     client: &Client,
-    keys: &Keys,
     space: &Room,
     child: &SpaceRef,
     permit: SpaceAddPermit,
@@ -266,14 +263,14 @@ async fn add_child(
     let failed = |e| SpaceEditError::Edit(Box::new(e));
     let via = room.route().await.map_err(failed)?;
     let content = child_event(space, &room, via).await;
-    write(keys, space, SpaceChildEventContent::TYPE, &room, &content)
+    write(space, SpaceChildEventContent::TYPE, &room, &content)
         .await
         .map_err(failed)?;
     if permit.parent() {
         let failed = |e| SpaceEditError::Parent(Box::new(e));
         let mut parent = SpaceParentEventContent::new(space.route().await.map_err(failed)?);
         parent.canonical = true;
-        write(keys, &room, SpaceParentEventContent::TYPE, space, &parent)
+        write(&room, SpaceParentEventContent::TYPE, space, &parent)
             .await
             .map_err(failed)?;
     }
@@ -286,7 +283,6 @@ async fn add_child(
 /// refused: the account's sync may not have brought back an addition made a
 /// moment ago, or the room may be no child at all.
 async fn remove_child(
-    keys: &Keys,
     space: &Room,
     child: &SpaceRef,
     permit: SpaceEditPermit,
@@ -307,10 +303,10 @@ async fn remove_child(
     let content = Raw::from_json_string("{}".to_owned())
         .map_err(|e| SpaceEditError::Edit(Box::new(e.into())))?;
     send_state(
-        keys,
         space,
         (&kind, child.room_id().as_str()),
         content,
+        None,
         None,
     )
     .await
@@ -318,9 +314,8 @@ async fn remove_child(
 }
 
 /// Writes one of the two events of `room` that tie a room to a space, for
-/// `other`.
+/// `other`. Both leave in the clear in every room.
 async fn write(
-    keys: &Keys,
     room: &Room,
     kind: &str,
     other: &Room,
@@ -328,5 +323,5 @@ async fn write(
 ) -> matrix_sdk::Result<()> {
     let content = Raw::new(content)?.cast_unchecked();
     let kind = StateEventType::from(kind);
-    send_state(keys, room, (&kind, other.room_id().as_str()), content, None).await
+    send_state(room, (&kind, other.room_id().as_str()), content, None, None).await
 }

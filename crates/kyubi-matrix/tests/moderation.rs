@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use kyubi_core::moderation::{Act, ActQuestion, EditRefusal, LevelRefusal, Refusal};
 use kyubi_matrix::account::moderation::{Answer, Batch, Failure, Pair, run_batch, stopper};
@@ -912,5 +913,42 @@ async fn an_encrypted_name_needs_the_level_of_encrypted_events() {
     let f = fixture_with(|held| sealed(held, 60)).await;
     let edit = f.edit(RoomEdit::Name("The den".into()), None).await;
     assert_eq!(edit, EditAnswer::Refused(EditRefusal::Level(60)));
+    assert_eq!(f.held.sent(), []);
+}
+
+/// Nothing leaves for a change that was given up on while the SDK still made
+/// ready to encrypt it: it would undo a newer one.
+#[tokio::test]
+async fn an_encrypted_name_given_up_on_does_not_go_out_later() {
+    let f = fixture_with(|held| sealed(held, 50)).await;
+    f.server.mock_crypto_endpoints_preset().await;
+    let slow = ResponseTemplate::new(200)
+        .set_body_json(json!({ "chunk": f.held.members(ROOM) }))
+        .set_delay(Duration::from_millis(600));
+    Mock::given(path_regex("/members$"))
+        .respond_with(slow)
+        .with_priority(1)
+        .mount(f.server.server())
+        .await;
+    let edit = f.edit(RoomEdit::Name("The den".into()), None);
+    let given_up = tokio::time::timeout(Duration::from_millis(300), edit).await;
+    given_up.expect_err("the keys are not asked for yet");
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(f.held.sent(), []);
+
+    let edit = f.edit(RoomEdit::Name("The burrow".into()), None).await;
+    assert_eq!(edit, EditAnswer::Done);
+    assert_eq!(f.held.sent().len(), 1);
+}
+
+/// Whether a room's state is encrypted is asked of the homeserver too, whose
+/// syncs may be behind; what this account can't encrypt yet isn't sent.
+#[tokio::test]
+async fn a_name_is_not_sent_in_the_clear_before_a_sync_says_so() {
+    let megolm = json!({ "algorithm": "m.megolm.v1.aes-sha2" });
+    let f = fixture_with(|held| held.set("m.room.encryption", "", megolm)).await;
+    sealed(&f.held, 50);
+    let edit = f.edit(RoomEdit::Name("The den".into()), None).await;
+    assert_eq!(edit, EditAnswer::Failed(Failure::NotEncrypted));
     assert_eq!(f.held.sent(), []);
 }

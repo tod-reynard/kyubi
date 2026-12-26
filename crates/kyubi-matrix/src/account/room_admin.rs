@@ -1314,7 +1314,15 @@ impl Change<'_> {
     /// Judges a setting and makes the change (inventory row 56).
     async fn setting(&self, edit: &RoomEdit, core: Edit, tries: &mut Tries) -> Made {
         let mut now = now(self.room, false);
-        let sealed = encrypts_state(self.keys, self.room).await == Some(true);
+        // Asked only for what may have to leave encrypted.
+        let sealed = match core {
+            Edit::Name | Edit::Topic if self.standing.own().joined => {
+                encrypts_state(self.keys, self.room, &mut tries.stop)
+                    .await
+                    .map_err(EditAnswer::Failed)?
+            }
+            _ => false,
+        };
         // The content there is, to write the change on top of.
         let mut content = None;
         if let Edit::Listed(_) = core {
@@ -1323,7 +1331,7 @@ impl Change<'_> {
                 .map_err(EditAnswer::Failed)?;
         } else if self.standing.own().joined {
             let kind = edit.kind().event_type();
-            let held = newest(self.keys, self.room, kind, "", &mut tries.stop).await;
+            let held = newest(self.room, sealed, kind, "", &mut tries.stop).await;
             content = match (held, core) {
                 (Ok(held), _) => held,
                 // Nothing in an old name or topic has to be known to give a
@@ -1398,18 +1406,28 @@ impl Change<'_> {
                 }
             }
             Edit::Listed(listed) => made(list(self.client, self.room, listed, tries).await),
-            Edit::Name | Edit::Topic | Edit::Join(_) | Edit::History(_) => {
-                self.write(edit.kind(), &content, tries).await
+            Edit::Name | Edit::Topic => {
+                self.write(edit.kind(), &content, Some(sealed), tries).await
+            }
+            Edit::Join(_) | Edit::History(_) => {
+                self.write(edit.kind(), &content, None, tries).await
             }
         }
     }
 
-    /// Writes a judged state event, unless this is a dry run.
-    async fn write(&self, kind: EditKind, content: &Map<String, Value>, tries: &mut Tries) -> Made {
+    /// Writes a judged state event, unless this is a dry run. `on` is whether
+    /// the room's state is encrypted, for those that then leave so.
+    async fn write(
+        &self,
+        kind: EditKind,
+        content: &Map<String, Value>,
+        on: Option<bool>,
+        tries: &mut Tries,
+    ) -> Made {
         if self.dry {
             return Ok(Sent::Got(EditAnswer::Ready));
         }
-        made(write_state(self.keys, self.room, kind.event_type(), content, tries).await)
+        made(write_state(self.room, kind.event_type(), content, on, tries).await)
     }
 
     async fn make(&self, edit: &RoomEdit, tries: &mut Tries) -> Made {
@@ -1422,7 +1440,7 @@ impl Change<'_> {
             RoomEdit::Listed(listed) => Edit::Listed(*listed),
             RoomEdit::Levels(changes) => {
                 let content = judge_levels(self.key, self.standing, changes, self.agreed)?;
-                return self.write(edit.kind(), &content, tries).await;
+                return self.write(edit.kind(), &content, None, tries).await;
             }
             RoomEdit::Servers(change) => {
                 // An agreement comes just after the question that read the
@@ -1443,7 +1461,7 @@ impl Change<'_> {
                     &present,
                     self.agreed,
                 )?;
-                return self.write(edit.kind(), &content, tries).await;
+                return self.write(edit.kind(), &content, None, tries).await;
             }
         };
         self.setting(edit, core, tries).await

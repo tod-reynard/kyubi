@@ -14983,6 +14983,11 @@ and chose to build all of it, off by default. Plan:
 - **What it takes to change** a name there is the higher of two levels:
   the one the room asks for a name, and the one for `m.room.encrypted`,
   which is what the homeserver checks.
+- **Whether the room's state is encrypted** is asked of the homeserver
+  before a change, unless the account has seen it already, which counts
+  for good (ES-3). A sync may be behind. No answer, no change.
+- **A change that was given up on is over.** Nothing of it leaves later,
+  where it could undo a newer one.
 - **A change starts from the newest value**, as in other rooms (D471),
   read from the homeserver and decrypted. A pinned list that this
   account can't read is left alone; a new name or topic can still be
@@ -15049,9 +15054,14 @@ also reads the ones that come with a sync by itself. Kyubi reads them
 - **One place asks for it** (`state_writes`). Which form an event leaves
   in is the core's (ES-5). matrix-sdk encrypts where its own record of
   the room says so, and sends in the clear where not. So Kyubi asks it
-  only where the core and that record both say encrypted, and what the
-  core has leave in the clear goes past it. Between that look and
-  matrix-sdk's own there is no wait, but no lock either.
+  only where the core and that record both say encrypted, with no wait
+  between that look and matrix-sdk's own, and what the core has leave in
+  the clear goes past it. Where the room says so and matrix-sdk's record
+  doesn't, Kyubi corrects the record: it knows only the unstable name of
+  the flag, and what an older Kyubi saved of a room has none.
+- **What matrix-sdk still decrypts** is what it reads of a room's
+  history, for a timeline. No state is taken from there, and a row says
+  nothing of a type that belongs in the clear (`counts`).
 - **Known flaws.** cargo-deny doesn't look up a crate that comes from a
   folder, so `scripts/deny-copies.py`, a part of `just deny`, asks for
   the published version of each copy we keep (B1237).

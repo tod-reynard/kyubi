@@ -54,7 +54,7 @@ use super::members::{self, Member};
 use super::read_only::{HeldBack, ReadOnly};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
 use super::rows::{Keys, RoomKey, UserKey};
-use super::state_writes::{encrypts_state, not_sent, send_state};
+use super::state_writes::{not_sent, send_state};
 use crate::log_events;
 use crate::reason::Reason;
 use crate::room::invite_without_history;
@@ -785,22 +785,22 @@ pub(super) async fn state(
         .transpose()
 }
 
-/// As [`state`], but in a room whose state is encrypted what the encrypted
-/// event says, where one counts (D1092).
+/// As [`state`], but in a room whose state is encrypted (`on`) what the
+/// encrypted event says, where one counts (D1092).
 ///
 /// # Errors
 ///
 /// [`Failure::Unreadable`] also where this account can't decrypt it.
 pub(super) async fn newest(
-    keys: &Keys,
     room: &Room,
+    on: bool,
     event_type: StateEventType,
     key: &str,
     stop: &mut Stop,
 ) -> Result<Option<Map<String, Value>>, Failure> {
     let client = room.client();
     let kind = event_type.to_string();
-    if encrypted_state::is_sealed(&kind) && encrypts_state(keys, room).await == Some(true) {
+    if on && encrypted_state::is_sealed(&kind) {
         let packed = format!("{kind}:{key}");
         let sealed = StateEventType::from(encrypted_state::ENCRYPTED);
         let format = StateEventFormat::Event;
@@ -852,12 +852,12 @@ async fn fetched(
 }
 
 /// Writes one state event with an empty state key, in one try, encrypted
-/// where the room's state is (D1092).
+/// where the room's state is (`on`), as [`send_state`] has it.
 pub(super) async fn write_state(
-    keys: &Keys,
     room: &Room,
     event_type: StateEventType,
     content: &Map<String, Value>,
+    on: Option<bool>,
     tries: &mut Tries,
 ) -> Result<Sent<()>, Failure> {
     let raw: Raw<AnyStateEventContent> = Raw::new(content)
@@ -866,7 +866,7 @@ pub(super) async fn write_state(
     let mut unsealed = false;
     let sent = tries
         .send(async {
-            let sent = send_state(keys, room, (&event_type, ""), raw, Some(once())).await;
+            let sent = send_state(room, (&event_type, ""), raw, on, Some(once())).await;
             unsealed = sent.as_ref().is_err_and(not_sent);
             sent
         })
@@ -1203,10 +1203,10 @@ impl Run<'_> {
             }
         }
         let written = write_state(
-            self.keys,
             &room,
             StateEventType::RoomPowerLevels,
             &standing.content,
+            None,
             tries,
         )
         .await;

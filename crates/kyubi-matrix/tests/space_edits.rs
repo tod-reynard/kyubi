@@ -190,15 +190,9 @@ async fn an_account_with_the_level_adds_a_child_under_its_permit() {
     let permit = add_permit(&s, ParentAsk::ChildOnly)
         .await
         .expect("a permit");
-    space_edits::edit(
-        &s.client,
-        &Keys::default(),
-        &s.space,
-        &s.child,
-        SpaceEdit::Add(permit),
-    )
-    .await
-    .expect("the child is added");
+    space_edits::edit(&s.client, &s.space, &s.child, SpaceEdit::Add(permit))
+        .await
+        .expect("the child is added");
     assert_eq!(s.sent("/m.space.child/").await, 1);
     assert_eq!(s.sent("/m.space.parent/").await, 0, "not asked for");
 }
@@ -218,14 +212,7 @@ async fn a_home_space_is_written_only_when_asked_for() {
     let permit = add_permit(&s, ParentAsk::Canonical)
         .await
         .expect("a permit");
-    let refused = space_edits::edit(
-        &s.client,
-        &Keys::default(),
-        &s.space,
-        &s.child,
-        SpaceEdit::Add(permit),
-    )
-    .await;
+    let refused = space_edits::edit(&s.client, &s.space, &s.child, SpaceEdit::Add(permit)).await;
     assert!(
         matches!(refused, Err(SpaceEditError::Parent(_))),
         "{refused:?}"
@@ -241,15 +228,9 @@ async fn a_home_space_is_written_only_when_asked_for() {
     let permit = add_permit(&s, ParentAsk::Canonical)
         .await
         .expect("a permit");
-    space_edits::edit(
-        &s.client,
-        &Keys::default(),
-        &s.space,
-        &s.child,
-        SpaceEdit::Add(permit),
-    )
-    .await
-    .expect("the child is added, with its home space");
+    space_edits::edit(&s.client, &s.space, &s.child, SpaceEdit::Add(permit))
+        .await
+        .expect("the child is added, with its home space");
     assert_eq!(s.sent("/m.space.parent/").await, before + 1);
     let requests = s
         .server
@@ -293,14 +274,7 @@ async fn a_level_that_dropped_since_the_permit_sends_nothing() {
         .await
         .expect("a permit");
     level_becomes(&s, room_id!("!child:hs.test"), 10).await;
-    let refused = space_edits::edit(
-        &s.client,
-        &Keys::default(),
-        &s.space,
-        &s.child,
-        SpaceEdit::Add(permit),
-    )
-    .await;
+    let refused = space_edits::edit(&s.client, &s.space, &s.child, SpaceEdit::Add(permit)).await;
     assert!(
         matches!(refused, Err(SpaceEditError::ParentNotAllowed)),
         "{refused:?}"
@@ -314,8 +288,7 @@ async fn a_level_that_dropped_since_the_permit_sends_nothing() {
     let remove = space_edit_permit(7, &candidates, account).expect("a permit");
     level_becomes(&s, room_id!("!space:hs.test"), 10).await;
     for edit in [SpaceEdit::Add(add), SpaceEdit::Remove(remove)] {
-        let refused =
-            space_edits::edit(&s.client, &Keys::default(), &s.space, &s.child, edit).await;
+        let refused = space_edits::edit(&s.client, &s.space, &s.child, edit).await;
         assert!(
             matches!(refused, Err(SpaceEditError::NotAllowed)),
             "{refused:?}"
@@ -348,15 +321,9 @@ async fn a_room_added_again_keeps_its_place_in_the_space() {
     let permit = add_permit(&s, ParentAsk::ChildOnly)
         .await
         .expect("a permit");
-    space_edits::edit(
-        &s.client,
-        &Keys::default(),
-        &s.space,
-        &s.child,
-        SpaceEdit::Add(permit),
-    )
-    .await
-    .expect("the child is added");
+    space_edits::edit(&s.client, &s.space, &s.child, SpaceEdit::Add(permit))
+        .await
+        .expect("the child is added");
     let requests = s
         .server
         .server()
@@ -442,14 +409,7 @@ async fn a_removal_is_refused_until_the_child_event_is_in_the_accounts_state() {
         .await
         .facts(account)];
     let permit = space_edit_permit(7, &candidates, account).expect("a permit");
-    let refused = space_edits::edit(
-        &s.client,
-        &Keys::default(),
-        &s.space,
-        &s.child,
-        SpaceEdit::Remove(permit),
-    )
-    .await;
+    let refused = space_edits::edit(&s.client, &s.space, &s.child, SpaceEdit::Remove(permit)).await;
     assert!(
         matches!(refused, Err(SpaceEditError::NotAChild)),
         "{refused:?}"
@@ -483,15 +443,9 @@ async fn a_removal_is_refused_until_the_child_event_is_in_the_accounts_state() {
         )
         .await;
     let permit = space_edit_permit(7, &candidates, account).expect("a permit");
-    space_edits::edit(
-        &s.client,
-        &Keys::default(),
-        &s.space,
-        &s.child,
-        SpaceEdit::Remove(permit),
-    )
-    .await
-    .expect("the child is removed");
+    space_edits::edit(&s.client, &s.space, &s.child, SpaceEdit::Remove(permit))
+        .await
+        .expect("the child is removed");
     let requests = s
         .server
         .server()

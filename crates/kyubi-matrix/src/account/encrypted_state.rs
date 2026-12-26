@@ -26,7 +26,7 @@
 //! What a room is called is a stranger's text. Nothing of it, and no
 //! identifier, goes into a log.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -51,6 +51,7 @@ use matrix_sdk::ruma::{OwnedMxcUri, OwnedRoomId, RoomId};
 use matrix_sdk::sync::{JoinedRoomUpdate, RoomUpdates, State};
 use matrix_sdk::{Client, Room, StateChanges};
 use matrix_sdk_base::{RawStateEventWithKeys, RoomInfo, RoomInfoNotableUpdateReasons};
+use matrix_sdk_ui::timeline::{EventTimelineItem, TimelineItemContent};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tokio::sync::broadcast::{self, error::RecvError};
@@ -72,10 +73,8 @@ pub(super) const ENCRYPTED: &str = "m.room.encrypted";
 const ENCRYPTION: &str = "m.room.encryption";
 /// Its fields that say so: the proposal's own name, and the unstable one that
 /// every client wrote on 2026-12-26.
-const FLAGS: [&str; 2] = [
-    "encrypt_state_events",
-    "io.element.msc4362.encrypt_state_events",
-];
+const FLAGS: [&str; 2] = ["encrypt_state_events", UNSTABLE_FLAG];
+const UNSTABLE_FLAG: &str = "io.element.msc4362.encrypt_state_events";
 const NAME: &str = "m.room.name";
 const TOPIC: &str = "m.room.topic";
 const AVATAR: &str = "m.room.avatar";
@@ -109,6 +108,8 @@ pub struct StateMarks {
 #[derive(Clone, Default)]
 pub(super) struct SealedState {
     rooms: Arc<Mutex<HashMap<OwnedRoomId, Told>>>,
+    /// The rooms of [`Kept`]: what was once encrypted stays so (ES-3).
+    once_on: Arc<Mutex<HashSet<OwnedRoomId>>>,
 }
 
 /// What an encrypted state says, or that it says nothing.
@@ -133,6 +134,12 @@ impl SealedState {
     /// encrypted.
     pub(super) fn marks(&self, room: &RoomId) -> Option<StateMarks> {
         locked(&self.rooms).get(room).map(|told| told.marks)
+    }
+
+    /// Whether the account has ever seen that the state of `room` is
+    /// encrypted.
+    pub(super) fn once_on(&self, room: &RoomId) -> bool {
+        locked(&self.once_on).contains(room)
     }
 
     fn told<T>(&self, room: &RoomId, pick: impl FnOnce(&Told) -> T) -> Option<T> {
@@ -277,6 +284,7 @@ impl Reader {
     /// before it syncs.
     pub(super) async fn start(parts: Parts) -> Self {
         let kept = read_kept(&parts).await;
+        locked(&parts.keys.sealed_state().once_on).extend(kept.rooms.keys().cloned());
         let mut reader = Self {
             parts,
             kept,
@@ -329,13 +337,18 @@ impl Reader {
         let before = self.kept.rooms.contains_key(id);
         let kind = StateEventType::from(ENCRYPTION);
         let event = match room.get_state_event(kind, "").await {
-            Ok(Some(RawAnySyncOrStrippedState::Sync(raw))) => Head::of(&raw),
+            Ok(Some(RawAnySyncOrStrippedState::Sync(raw))) => Some(raw),
             _ => None,
         };
-        if !turned_on(before, event.is_some_and(|event| says_encrypted(&event))) {
+        let says = event.as_ref().is_some_and(says_encrypted);
+        if !turned_on(before, says) {
             return;
         }
+        if let Some(event) = event.filter(|_| says) {
+            tell_sdk(room, &event).await;
+        }
         if !before {
+            locked(&self.parts.keys.sealed_state().once_on).insert(id.to_owned());
             self.kept.rooms.insert(id.to_owned(), BTreeMap::new());
             self.keep().await;
         }
@@ -365,6 +378,10 @@ impl Reader {
                     self.look(&room).await;
                 }
                 continue;
+            }
+            let present = events.iter().rfind(|raw| is(raw, ENCRYPTION));
+            if let Some(event) = present.filter(|raw| says_encrypted(raw)) {
+                tell_sdk(&room, event).await;
             }
             if of(ENCRYPTED) {
                 // The SDK has the deleted ones without their content.
@@ -681,9 +698,43 @@ async fn came(client: &Client) -> BoxStream<'static, Option<Vec<OwnedRoomId>>> {
 }
 
 /// Whether an `m.room.encryption` says that the room's state is encrypted.
-fn says_encrypted(event: &Head) -> bool {
-    let said = |flag: &&str| event.content.get(*flag).and_then(Value::as_bool);
+fn says_encrypted(event: &Raw<AnySyncStateEvent>) -> bool {
+    Head::of(event).is_some_and(|event| event.content.as_object().is_some_and(says_so))
+}
+
+/// Whether this content of an `m.room.encryption` says so.
+pub(super) fn says_so(content: &Map<String, Value>) -> bool {
+    let said = |flag: &&str| content.get(*flag).and_then(Value::as_bool);
     FLAGS.iter().any(|flag| said(flag) == Some(true))
+}
+
+/// Has the SDK know what `event` says, the room's present
+/// `m.room.encryption`, where it doesn't: it reads the unstable name of the
+/// flag alone, and what a Kyubi before 2026-12-26 saved of a room has none.
+/// Else it would never encrypt what is sent there.
+async fn tell_sdk(room: &Room, event: &Raw<AnySyncStateEvent>) {
+    if room.encryption_state().is_state_encrypted() {
+        return;
+    }
+    let Ok(mut event) = serde_json::from_str::<Value>(event.json().get()) else {
+        return;
+    };
+    if let Some(content) = event.get_mut("content").and_then(Value::as_object_mut) {
+        content.insert(UNSTABLE_FLAG.to_owned(), true.into());
+    }
+    let Ok(event) = Raw::new(&event) else {
+        return;
+    };
+    let Some(mut event) = RawStateEventWithKeys::try_from_raw_state_event(event.cast_unchecked())
+    else {
+        return;
+    };
+    let _kept = room
+        .update_and_save_room_info(|mut info| {
+            info.handle_state_event(&mut event);
+            (info, RoomInfoNotableUpdateReasons::empty())
+        })
+        .await;
 }
 
 /// The state events in what a sync brought of a room, in their order.
@@ -810,6 +861,24 @@ fn nothing(
     event.insert("state_key".to_owned(), key.into());
     event.insert("content".to_owned(), content);
     Some(Raw::new(&event).ok()?.cast_unchecked())
+}
+
+/// Whether a row may show what `event` says: not a change of the room that
+/// came encrypted and belongs in the clear (ES-2). The SDK decrypts those that
+/// it reads from a room's history by itself.
+pub(super) fn counts(event: &EventTimelineItem) -> bool {
+    let kind = match event.content() {
+        TimelineItemContent::MembershipChange(_) | TimelineItemContent::ProfileChange(_) => {
+            StateEventType::RoomMember
+        }
+        TimelineItemContent::OtherState(state) => state.content().event_type(),
+        TimelineItemContent::FailedToParseState { event_type, .. } => event_type.clone(),
+        TimelineItemContent::MsgLike(_)
+        | TimelineItemContent::CallInvite
+        | TimelineItemContent::RtcNotification { .. }
+        | TimelineItemContent::FailedToParseMessageLike { .. } => return true,
+    };
+    event.encryption_info().is_none() || is_sealed(&kind.to_string())
 }
 
 /// What an encrypted state event that was fetched by itself says now.

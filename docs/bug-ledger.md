@@ -11577,3 +11577,44 @@ found is answered under I or V, which would have come before it.
   names both flaws; no test runs it.
 - **Fixed by**: this entry's commit: `just deny` asks for the published
   version of every copy.
+
+### B1238. 2026-12-26, an encrypted name that was reported as failed goes out later, over a newer one
+
+- **Found by**: the shell review (D90) of sending encrypted room state
+  (D1092), before it landed.
+- **Where**: `kyubi-matrix`'s `account/state_writes.rs`, unverified
+  shell.
+- **What goes wrong**: the sending went on in a task of its own when its
+  caller gave up after two minutes. Once the homeserver answered again,
+  the old name went out, unjudged, after whatever was set since.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: randomised edits against a homeserver
+  that answers late, holding every request against the edit that was
+  last answered. ([P](#checks-the-entries-call-for)); not built.
+- **Regression test**:
+  `an_encrypted_name_given_up_on_does_not_go_out_later`, which fails
+  with such a task.
+- **Fixed by**: this entry's commit: dropping the change ends it.
+
+### B1239. 2026-12-26, whether a room encrypts its state is taken from matrix-sdk's record alone
+
+- **Found by**: the shell review (D90) of sending encrypted room state
+  (D1092), before it landed.
+- **Where**: `kyubi-matrix`'s `account/state_writes.rs` and
+  `account/pins.rs`, unverified shell.
+- **What goes wrong**: that record has no flag for a room that an older
+  Kyubi synced, or whose flag has the proposal's own name, so every new
+  name there was refused. Until the reader had seen such a room, or
+  while a sync was behind, a name could leave in the clear. And where
+  nobody could say, a plain list of pins was read, and could then
+  replace the encrypted one.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: Library sequences: the same room under
+  each name of the flag, from each version's saved record, with a sync
+  before, between and after. ([R](#checks-the-entries-call-for)); not
+  built.
+- **Regression test**:
+  `a_name_leaves_encrypted_under_the_proposals_own_flag` and
+  `a_name_is_not_sent_in_the_clear_before_a_sync_says_so`.
+- **Fixed by**: this entry's commit: the homeserver is asked, and
+  matrix-sdk's record corrected.

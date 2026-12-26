@@ -20,44 +20,58 @@ use matrix_sdk::config::RequestConfig;
 use matrix_sdk::ruma::api::client::state::send_state_event;
 use matrix_sdk::ruma::events::{AnyStateEventContent, StateEventType};
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::{EncryptionState, Error, Room};
-use tracing::Instrument as _;
+use matrix_sdk::{Error, Room};
 
+use super::encrypted_state::says_so;
+use super::moderation::{Failure, Stop, state};
 use super::rows::Keys;
 
-/// Whether `room` encrypts its state; `None` while nobody can say. Once it
-/// has, it does for good (ES-3), whatever the SDK holds now.
-pub(super) async fn encrypts_state(keys: &Keys, room: &Room) -> Option<bool> {
-    if keys.sealed_state().marks(room.room_id()).is_some() {
-        return Some(true);
+/// Whether `room` encrypts its state: for good where the account has seen
+/// that it does (ES-3), and else by what the homeserver holds now, since a
+/// sync may not have brought it yet.
+///
+/// # Errors
+///
+/// The homeserver didn't say, or the user stopped.
+pub(super) async fn encrypts_state(
+    keys: &Keys,
+    room: &Room,
+    stop: &mut Stop,
+) -> Result<bool, Failure> {
+    if keys.sealed_state().once_on(room.room_id()) || room.encryption_state().is_state_encrypted() {
+        return Ok(true);
     }
-    match room.latest_encryption_state().await {
-        Ok(EncryptionState::StateEncrypted) => Some(true),
-        Ok(EncryptionState::Encrypted | EncryptionState::NotEncrypted) => Some(false),
-        Ok(EncryptionState::Unknown) | Err(_) => None,
-    }
+    let kind = StateEventType::RoomEncryption;
+    let held = state(&room.client(), room, kind, "", stop).await?;
+    Ok(held.is_some_and(|content| says_so(&content)))
 }
 
 /// Sends the state `(kind, key)` of `room`, encrypted where the room's state
-/// is.
+/// is: `on`, of [`encrypts_state`]. Without it only what leaves in the clear
+/// in every room is sent.
+///
+/// Dropping this ends it, so nothing leaves once the user was told that it
+/// failed. The keys for the members that were not sent by then go with the
+/// next event: the SDK keeps them.
 ///
 /// # Errors
 ///
 /// [`not_sent`] tells the errors that say that nothing was sent, because it
 /// would have to be encrypted and can't be.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the one place that sends state (D1092)"
+)]
 pub(super) async fn send_state(
-    keys: &Keys,
     room: &Room,
     (kind, key): (&StateEventType, &str),
     content: Raw<AnyStateEventContent>,
+    on: Option<bool>,
     config: Option<RequestConfig>,
 ) -> matrix_sdk::Result<()> {
     let name = kind.to_string();
-    // What leaves in the clear in every room needs no answer first.
-    let on = match sending(&name, None, false) {
-        Sending::Plain => Some(false),
-        Sending::Sealed | Sending::Refused => encrypts_state(keys, room).await,
-    };
+    // The SDK looks at the same as soon as it is first polled, below: nothing
+    // is waited for in between.
     let can_seal = room.encryption_state().is_state_encrypted();
     match sending(&name, on, can_seal) {
         Sending::Plain => {
@@ -66,36 +80,16 @@ pub(super) async fn send_state(
                 send_state_event::v3::Request::new_raw(id, kind.clone(), key.to_owned(), content);
             let client = room.client();
             client.send(request).with_request_config(config).await?;
-            Ok(())
         }
-        Sending::Sealed => sealed(room, name, key.to_owned(), content, config).await,
-        Sending::Refused => Err(Error::InsufficientData),
+        Sending::Sealed => {
+            let event = room.send_state_event_raw(&name, key, content);
+            match config {
+                Some(config) => event.with_request_config(config).await?,
+                None => event.await?,
+            };
+        }
+        Sending::Refused => return Err(Error::InsufficientData),
     }
-}
-
-/// Has the SDK encrypt an event and send it. Whoever waits may give up on it,
-/// but then it still goes on: the room's key can be on its way to the members.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the one place that sends state (D1092)"
-)]
-async fn sealed(
-    room: &Room,
-    kind: String,
-    key: String,
-    content: Raw<AnyStateEventContent>,
-    config: Option<RequestConfig>,
-) -> matrix_sdk::Result<()> {
-    let room = room.clone();
-    let send = async move {
-        let event = room.send_state_event_raw(&kind, &key, content);
-        match config {
-            Some(config) => event.with_request_config(config).await,
-            None => event.await,
-        }
-    };
-    let sent = tokio::spawn(send.in_current_span()).await;
-    sent.map_err(|_ended| Error::InsufficientData)??;
     Ok(())
 }
 

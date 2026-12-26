@@ -731,6 +731,10 @@ impl Peer {
     /// # Errors
     ///
     /// When the sync fails, the room is unknown or the request fails.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a scripted peer pins as another client would"
+    )]
     pub async fn pin(&self, room: &RoomId, event: &EventId) -> Result<(), PeerError> {
         self.sync_once().await?;
         self.room(room)?

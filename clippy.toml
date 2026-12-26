@@ -69,6 +69,15 @@ disallowed-methods = [
   { path = "matrix_sdk::Room::send_state_event", reason = "encrypts by the SDK's own rules; use kyubi_matrix::account::state_writes::send_state (D1092)" },
   { path = "matrix_sdk::Room::send_state_event_for_key", reason = "encrypts by the SDK's own rules; use kyubi_matrix::account::state_writes::send_state (D1092)" },
   { path = "matrix_sdk::Room::send_state_event_raw", reason = "encrypts by the SDK's own rules; use kyubi_matrix::account::state_writes::send_state (D1092)" },
+  # The SDK's own calls of those three.
+  { path = "matrix_sdk::Room::set_name", reason = "sends state by the SDK's own rules; use kyubi_matrix::account::state_writes::send_state (D1092)" },
+  { path = "matrix_sdk::Room::set_room_topic", reason = "sends state by the SDK's own rules; use kyubi_matrix::account::state_writes::send_state (D1092)" },
+  { path = "matrix_sdk::Room::set_avatar_url", reason = "sends state by the SDK's own rules; use kyubi_matrix::account::state_writes::send_state (D1092)" },
+  { path = "matrix_sdk::Room::remove_avatar", reason = "sends state by the SDK's own rules; use kyubi_matrix::account::state_writes::send_state (D1092)" },
+  { path = "matrix_sdk::Room::pin_event", reason = "sends state by the SDK's own rules; use kyubi_matrix::account::state_writes::send_state (D1092)" },
+  { path = "matrix_sdk::Room::unpin_event", reason = "sends state by the SDK's own rules; use kyubi_matrix::account::state_writes::send_state (D1092)" },
+  { path = "matrix_sdk::Room::start_live_location_share", reason = "sends state by the SDK's own rules; use kyubi_matrix::account::state_writes::send_state (D1092)" },
+  { path = "matrix_sdk::Room::stop_live_location_share", reason = "sends state by the SDK's own rules; use kyubi_matrix::account::state_writes::send_state (D1092)" },
   # Pooled decryption only under the core's KeyPoolPermit (D46).
   { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114), or an account's own fetched message (D690)" },
 
