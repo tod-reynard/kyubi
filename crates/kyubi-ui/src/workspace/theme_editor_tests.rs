@@ -258,6 +258,7 @@ fn a_click_selects_the_colour_drawn_there(cx: &mut TestAppContext) {
     let at = point(search.left() - px(30.), search.center().y);
     cx.simulate_mouse_move(at, None, Modifiers::default());
     cx.run_until_parked();
+    crate::paint::paint_order(cx).expect("the frame is an overlay");
     let focused = ws.read_with(cx, |ws, _| ws.layout.focused_panel());
     click(cx, at);
     let now = snap(&ws, cx);
