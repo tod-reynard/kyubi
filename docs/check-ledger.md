@@ -7518,3 +7518,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the model takes a change too.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, clippy on changes of the room, slip
+
+- **Check**: clippy over the workspace with all targets, before the
+  landing.
+- **Change under test**: changes of the room in the timeline (D1030).
+- **What failed**: nine findings in `kyubi-matrix` and `kyubi-ui`: an
+  argument taken by value, text formatted and then appended, a type to
+  name, two emptiness checks in tests, and the like.
+- **Cause**: clippy ran only once the tests had passed.
+- **Bug**: none.
+- **Follow-up**: all written as clippy asks; it passes.
+- **Model**: `claude-opus-5-6`, in Claude Code.
