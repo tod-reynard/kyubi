@@ -7484,7 +7484,7 @@ impl fmt::Debug for crate::identity_reset::SaferWays {
     }
 }
 
-// Sending to several rooms (BR-1 to BR-20). The numbers are interned and name
+// Sending to several rooms (BR-1 to BR-21). The numbers are interned and name
 // nothing, but a list of targets ties accounts together: a selection, a plan, a
 // question and a run print how many they hold, never which.
 impl fmt::Debug for crate::broadcast::Target {
@@ -7539,6 +7539,33 @@ impl fmt::Debug for crate::broadcast::Told {
         f.debug_struct("Told")
             .field("room", &self.room)
             .field("read", &self.read)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast_spaces::Listing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Listing")
+            .field("space", &self.space)
+            .field("child", &self.child)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast_spaces::SpaceSays {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SpaceSays")
+            .field("space", &self.space)
+            .field("keep_out", &self.keep_out)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::broadcast_spaces::WithSpaces {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WithSpaces")
+            .field("read", &self.read)
+            .field("by_space", &self.by_space)
             .finish()
     }
 }
