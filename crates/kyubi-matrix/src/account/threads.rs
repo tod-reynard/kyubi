@@ -34,7 +34,7 @@ use kyubi_core::notify::SharedEvent;
 use kyubi_core::send::{ReceiptGoes, SendPermit};
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::room::reply::{EnforceThread, Reply};
-use matrix_sdk::ruma::events::receipt::ReceiptThread;
+use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::relation::RelationType;
 use matrix_sdk::ruma::events::room::message::{
     AddMentions, ReplyWithinThread, RoomMessageEventContentWithoutRelation,
@@ -66,7 +66,7 @@ use super::mentions::DraftText;
 use super::own_reads;
 use super::polls::PollWatch;
 use super::readers::{MemberChanges, ReadBy, next_members};
-use super::receipts::Receiving;
+use super::receipts::{Receiving, of_thread};
 use super::room_settings::{LookupFor, RoomSettingsLookups};
 use super::rows::{self, Keys, Person, RoomKey, RootSummary, RowThread, TimelineRow, quoted};
 use super::send_as::{SendAs, Target};
@@ -777,7 +777,7 @@ impl Threads {
         let (_, root) = self.ids.root(thread)?;
         Some(Receiving {
             timeline,
-            thread: ReceiptThread::Thread(root),
+            thread: of_thread(root),
         })
     }
 
@@ -1140,7 +1140,8 @@ impl Threads {
         let settings = self.settings.as_ref();
         let of = timeline.room();
         let goes = own_reads::goes(&self.client, settings, of, LookupFor::Thread).await;
-        if let Some(receipt) = own_reads::sent_as(goes) {
+        let told: Option<ReceiptType> = own_reads::sent_as(goes);
+        if let Some(receipt) = told {
             let sent = timeline
                 .mark_as_read(receipt)
                 .await
@@ -1149,7 +1150,7 @@ impl Threads {
             tracing::info!(name: log_events::ACCOUNT_THREAD_READ, public, sent);
         } else if let Some(event) = timeline.latest_event_id().await {
             let (_, root) = self.room(room, thread)?;
-            let on = ReceiptThread::Thread(root);
+            let on = of_thread(root);
             // Whether threads are apart matters to a room's counts alone.
             let _news = own_reads::keep(of, true, &on, &event, self.news.as_ref())
                 .await

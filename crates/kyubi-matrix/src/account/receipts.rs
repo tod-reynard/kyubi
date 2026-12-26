@@ -43,6 +43,7 @@ use kyubi_core::send::{
     receipt_check, typing_end, typing_step,
 };
 use kyubi_core::wrong_account::{Act, ActAnswer};
+use matrix_sdk::ruma::OwnedEventId;
 use matrix_sdk::ruma::events::receipt::ReceiptThread;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::Timeline;
@@ -150,6 +151,11 @@ pub struct Receiving {
     /// What its receipts are for, as the SDK takes it from the timeline's
     /// focus.
     pub thread: ReceiptThread,
+}
+
+/// The receipts of the thread with root `root`.
+pub(super) const fn of_thread(root: OwnedEventId) -> ReceiptThread {
+    ReceiptThread::Thread(root)
 }
 
 /// The account's automatic receipts: the route its settings are read

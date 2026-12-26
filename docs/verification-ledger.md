@@ -62500,6 +62500,226 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Human help**: none.
 
+### 2026-12-23, Where a closed panel goes, not verified
+
+- **Component and properties**:
+  [148. Where a closed panel goes](verification.md#148-where-a-closed-panel-goes),
+  in `kyubi-core::layout`'s `homes` module, a new module and a new
+  component. Attempted: HM-1 to HM-6 (only what would close goes back,
+  the home, outside its home, the exceptions, the edit still runs,
+  totality). Specified and frozen; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, by the
+  session that writes the shell's side (Claude Code harness, in a cloud
+  container), at a reasoning-effort setting of 8, not by a separate
+  verus-specifier. The auditor and the prover are separate agents.
+- **Size**: one file, `homes.rs`: four types, one public function with a
+  stub body, three specification functions and three lemmas with empty
+  bodies.
+- **Effort**: one session, the wall-clock time not measured. The module
+  type-checked on its first run, in the container: 5 verified and 3
+  errors, the stub of `close_plan`, `lemma_hm3_the_log_in_values` and
+  `lemma_hm2_the_first_entry_counts`, all expected.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: HM-1 the clauses on the group's tabs and on a
+  single panel; HM-2 `lemma_hm2_the_first_entry_counts` and the clause
+  for no entries; HM-3 the literal clause on each panel that goes back
+  and `lemma_hm3_the_log_in_values`; HM-4 the same clause and
+  `lemma_hm4_a_second_panel_closes`; HM-5 the clause for a single panel;
+  HM-6 the signature.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Slips in the body: (1) nothing ever goes back; (2) `closes` is
+  always true; (3) the last entry for a view counts; (4) the active tab
+  is taken among a group's other tabs. Misreadings, each applied to the
+  specification function and the body together: (5) HM-3, only a panel
+  in the centre goes back: the lemma in values, for the side docks; (6)
+  HM-3, a panel in its home goes back to it, so it can never be closed:
+  the literal clause; (7) HM-4, a second panel goes back too: the
+  literal clause and the lemma; (8) HM-4, only another panel in the home
+  counts: the same; (9) HM-5, the edit never runs once a panel went
+  back, so a group's other tabs stay open: no second statement holds
+  this for a group, only the `closes` clause itself; (10) HM-1, the
+  other groups of every region are taken: the clause on the region.
+- **Second check**: none yet; an open item of [TODO.md](../TODO.md)
+  ("The property test of where a closed panel goes"), for neither Verus
+  role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor's audit (D89) is due before the
+  proof. Not reviewed by a person. The component is not on the
+  high-stakes list.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body and the lemmas, the prover's; and what
+  section 148 lists under "Not proved".
+
+### 2026-12-23, Where a closed panel goes, verified
+
+- **Component and properties**:
+  [148. Where a closed panel goes](verification.md#148-where-a-closed-panel-goes),
+  against the spec frozen in the commit before this one. Proved: HM-1 to
+  HM-6. Not proved: none. The entry of the specification is the one
+  above.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the proof, `claude-opus-5-6`, as the
+  verus-prover, at a reasoning-effort setting of 8; the audit,
+  `claude-fable-5-2`, as the verus-auditor. Claude Code harness, in a
+  cloud container.
+- **Size**: `homes.rs` went from 235 to 436 lines: the body of
+  `close_plan` and four helpers with their own `ensures` (`home_of`,
+  `Layout::takes`, `Layout::shown_twice`, `Layout::goes_back`).
+- **Effort**: nine focused runs of the module, 1 min 24 s to 2 min 7 s
+  each where measured: 12 verified and 3 errors, 13 and 2, 14 and 1,
+  then 15 and 0; the other five trimmed hints, each showing that the
+  hint taken out was needed. One more attempt did not start, for a
+  missing `PATH`. The whole crate with `--no-cheating` and
+  `--check-toolchain`: 8,126 verified, 0 errors, in 8 min 35 s. Clippy
+  with warnings denied, `verusfmt` and `scripts/verus-api-check.py` were
+  clean.
+- **Exec bugs a failed proof exposed**: none; every failure was a
+  missing hint or trigger.
+- **Hints kept**: `homes@.skip(0) =~= homes@`, `all@.contains(p)`,
+  `all@.take(i) =~= all@`, the instance for no homes, and `lemma_tab`
+  for the other groups. The lemmas of HM-2 and HM-3 unfold `spec_home`
+  three times; that of HM-4 has an empty body.
+- **Second statements**: as in the specification's entry; proved.
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specification's entry has it.
+- **Second check**: missing; the `TODO.md` item "The property test of
+  where a closed panel goes" stays open.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor's audit before the proof (D89)
+  found nothing wrong, one weakness and one doubt. The weakness: no
+  single edit of component 1 sends a panel home and leaves the focus,
+  the dock and the zoom alone, so the shell takes several, which leave
+  traces in the undo list and the focus history. Accepted: view tests
+  hold what the user sees, and `TODO.md` asks for one edit. The doubt:
+  two panels of one view closed by one edit both close (reading 3).
+  Kept: it takes a second log opened on purpose. No clause was changed.
+  Not reviewed by a person.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 148 lists under *Not proved*.
+- **Notes**: none.
+
+### 2026-12-23, Network decisions (dotted onion hosts, revocation under IPv4 only), not verified
+
+- **Component and properties**: a change to
+  [13. Network decisions](verification.md#13-network-decisions). New:
+  NP-10 (`policy_check`) and EG-28 (`redirect_hop`), for
+  [D822](architecture.md#decision-records), and EG-29 (`route`), for
+  [Q386](open-questions.md#for-the-user). They supersede parts of NP-1,
+  EG-9 and EG-15, and narrow the hops EG-25 keeps followed. Specified
+  and frozen; the three bodies are left as they were, which the change
+  makes wrong, with each new flag `false`, and the new private helper
+  `is_dotted_onion` is a stub that answers `false`. Not proved: the
+  contracts of these four functions. Every other property of the section
+  keeps its statement.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: 475 lines added to `network.rs`, `egress.rs` and
+  `egress/redirect.rs` and 80 removed, comments included: two
+  specification functions, one flag in each of three refusal types, the
+  clauses, and eight lemmas, of which two replace lemmas the change made
+  false.
+
+- **Effort**: one session. Verus ran on ten modules: `network`, `egress`
+  with its `redirect`, `slots`, `link`, `open`, `media` and `preview`,
+  `dirs` and `add_account`: 355 verified, 4 errors, the four functions
+  above. Every lemma is proved, the new ones with a few hints. With the
+  bodies written in a copy, not kept: 359 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none; both gaps were found by
+  reading, the dot on 2026-12-13 (`TODO.md`, "Network decisions not yet
+  made") and the fetch on 2026-12-19 (HS13-2 of the
+  [second look](audits/2026-12-19-fable-second-look/HS-13.md)).
+
+- **Second statements**: NP-10, `policy_check`'s clauses on the last
+  byte of an onion host,
+  `lemma_np10_a_trailing_dot_refuses_an_onion_homeserver`,
+  `lemma_np1_trailing_dot_changes_no_other_answer` and
+  `lemma_np10_dotted_onion_cases`. EG-28, `redirect_hop`'s clause for
+  the flag, `lemma_eg28_no_hop_touches_a_dotted_onion` and
+  `lemma_eg28_a_dot_moves_no_other_onion_rule`. EG-29, `route`'s clause
+  for the flag and the one for a revocation permit,
+  `lemma_eg29_ipv4_only_denies_the_revocation_fetch` and
+  `lemma_eg15_family_changes_no_other_answer`.
+
+- **Mutants**: planned for the independent mutation pass (D84), none
+  run. Misreadings, applied to the specification function and the body
+  together:
+  - NP-10 and EG-28: (1) exactly one trailing dot refused, two let
+    through: the clauses and the case `<name>.onion..`; (2) every host
+    with a trailing dot refused, `example.org.` too:
+    `lemma_np1_trailing_dot_changes_no_other_answer` and the case
+    `<name>.org.`; (3) refused under `tor-external` alone, choice (c) of
+    Q310, (4) for `http` alone, and (5) not when a harness entry names
+    it: each by `policy_check`'s clause for the flag and
+    `lemma_np10_a_trailing_dot_refuses_an_onion_homeserver`; (6)
+    `onion_host` reading the host with its dots, so that `name.onion.`
+    is an ordinary host again and allowed `direct`:
+    `lemma_np1_onion_host_ends_in_dot_onion` and the cases;
+  - EG-28: (7) the next host alone, (8) the Tor routes alone, (9) a hop
+    to `http` alone: `redirect_hop`'s clause and
+    `lemma_eg28_no_hop_touches_a_dotted_onion`;
+  - EG-29: (10) `proxy` or a Tor policy reading the setting:
+    `lemma_eg15_family_changes_no_other_answer` and the clause; (11) the
+    browser denied too: `lemma_eg9_browser_is_allowed_off_tor` and
+    `lemma_eg29_ipv4_only_denies_the_revocation_fetch`; (12) the setting
+    the wrong way round: the same lemma and the clause for a revocation
+    permit.
+
+  Slips, the body alone: (13) `homeserver_accepted` true for a dotted
+  onion host; (14) `may_start` or `follow` without the new flag; (15)
+  `is_dotted_onion` without its test for an onion host; (16) `route`
+  setting the flag and issuing the permit.
+
+- **Second check**: none yet: the `TODO.md` item "The tests of a dotted
+  onion host and of revocation under IPv4 only", for neither Verus role.
+  The existing tests use no such host and no setting `true` with a
+  revocation permit, so they check what they did.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D822, Q310, Q386,
+  HS13-2, privacy-and-security.md and the shell that asks (`account.rs`
+  and `advice.rs` of `kyubi-matrix`; `lib.rs` and `redirect.rs` of
+  `kyubi-net`). What each contract refused before it still refuses, and
+  it now refuses more. Clauses that said that a request *is* accepted or
+  followed are narrowed by the new cases and by nothing else. A stub
+  that never sets the new flags fails, as the run above shows. Not yet
+  audited by the verus-auditor (D89). Not read by the owner: the
+  component is on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the four bodies, the verus-prover's; what a Tor
+  or the operating system does with a name or a certificate, and what
+  section 13 lists under *Not proved*.
+
+- **Notes**: in the copy, `redirect_hop` needed `lemma_dotted_onion` for
+  each host, since the module does not see `dotted_onion`'s body. The
+  record that answers Q386 did not exist when this was written; the code
+  depends on it.
+
 ### 2026-12-23, Sending-account checks (a read receipt may go nowhere), not verified
 
 - **Component and properties**:
@@ -62916,226 +63136,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   gives the values of a `seq!` of up to six events at once, without a
   step for each event: both unfold along `drop_last` and read only
   `last()`, so no extensional equality is needed.
-
-### 2026-12-23, Where a closed panel goes, not verified
-
-- **Component and properties**:
-  [148. Where a closed panel goes](verification.md#148-where-a-closed-panel-goes),
-  in `kyubi-core::layout`'s `homes` module, a new module and a new
-  component. Attempted: HM-1 to HM-6 (only what would close goes back,
-  the home, outside its home, the exceptions, the edit still runs,
-  totality). Specified and frozen; not proved.
-- **Kind**: core (`kyubi-core`).
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-- **Model and effort**: the specification, `claude-opus-5-6`, by the
-  session that writes the shell's side (Claude Code harness, in a cloud
-  container), at a reasoning-effort setting of 8, not by a separate
-  verus-specifier. The auditor and the prover are separate agents.
-- **Size**: one file, `homes.rs`: four types, one public function with a
-  stub body, three specification functions and three lemmas with empty
-  bodies.
-- **Effort**: one session, the wall-clock time not measured. The module
-  type-checked on its first run, in the container: 5 verified and 3
-  errors, the stub of `close_plan`, `lemma_hm3_the_log_in_values` and
-  `lemma_hm2_the_first_entry_counts`, all expected.
-- **Exec bugs a failed proof exposed**: none. No body is written.
-- **Second statements**: HM-1 the clauses on the group's tabs and on a
-  single panel; HM-2 `lemma_hm2_the_first_entry_counts` and the clause
-  for no entries; HM-3 the literal clause on each panel that goes back
-  and `lemma_hm3_the_log_in_values`; HM-4 the same clause and
-  `lemma_hm4_a_second_panel_closes`; HM-5 the clause for a single panel;
-  HM-6 the signature.
-- **Mutants**: planned for the independent mutation pass (D84); none was
-  run. Slips in the body: (1) nothing ever goes back; (2) `closes` is
-  always true; (3) the last entry for a view counts; (4) the active tab
-  is taken among a group's other tabs. Misreadings, each applied to the
-  specification function and the body together: (5) HM-3, only a panel
-  in the centre goes back: the lemma in values, for the side docks; (6)
-  HM-3, a panel in its home goes back to it, so it can never be closed:
-  the literal clause; (7) HM-4, a second panel goes back too: the
-  literal clause and the lemma; (8) HM-4, only another panel in the home
-  counts: the same; (9) HM-5, the edit never runs once a panel went
-  back, so a group's other tabs stay open: no second statement holds
-  this for a group, only the `closes` clause itself; (10) HM-1, the
-  other groups of every region are taken: the clause on the region.
-- **Second check**: none yet; an open item of [TODO.md](../TODO.md)
-  ("The property test of where a closed panel goes"), for neither Verus
-  role (D77).
-- **Human help**: none.
-- **Unsupported features met**: none.
-- **Trusted assumptions added**: none.
-- **Spec review**: the verus-auditor's audit (D89) is due before the
-  proof. Not reviewed by a person. The component is not on the
-  high-stakes list.
-- **Upgrade breakage**: none yet.
-- **Left unverified**: the body and the lemmas, the prover's; and what
-  section 148 lists under "Not proved".
-
-### 2026-12-23, Where a closed panel goes, verified
-
-- **Component and properties**:
-  [148. Where a closed panel goes](verification.md#148-where-a-closed-panel-goes),
-  against the spec frozen in the commit before this one. Proved: HM-1 to
-  HM-6. Not proved: none. The entry of the specification is the one
-  above.
-- **Kind**: core (`kyubi-core`).
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-- **Model and effort**: the proof, `claude-opus-5-6`, as the
-  verus-prover, at a reasoning-effort setting of 8; the audit,
-  `claude-fable-5-2`, as the verus-auditor. Claude Code harness, in a
-  cloud container.
-- **Size**: `homes.rs` went from 235 to 436 lines: the body of
-  `close_plan` and four helpers with their own `ensures` (`home_of`,
-  `Layout::takes`, `Layout::shown_twice`, `Layout::goes_back`).
-- **Effort**: nine focused runs of the module, 1 min 24 s to 2 min 7 s
-  each where measured: 12 verified and 3 errors, 13 and 2, 14 and 1,
-  then 15 and 0; the other five trimmed hints, each showing that the
-  hint taken out was needed. One more attempt did not start, for a
-  missing `PATH`. The whole crate with `--no-cheating` and
-  `--check-toolchain`: 8,126 verified, 0 errors, in 8 min 35 s. Clippy
-  with warnings denied, `verusfmt` and `scripts/verus-api-check.py` were
-  clean.
-- **Exec bugs a failed proof exposed**: none; every failure was a
-  missing hint or trigger.
-- **Hints kept**: `homes@.skip(0) =~= homes@`, `all@.contains(p)`,
-  `all@.take(i) =~= all@`, the instance for no homes, and `lemma_tab`
-  for the other groups. The lemmas of HM-2 and HM-3 unfold `spec_home`
-  three times; that of HM-4 has an empty body.
-- **Second statements**: as in the specification's entry; proved.
-- **Mutants**: planned, not run by the prover (D84). The plan stands as
-  the specification's entry has it.
-- **Second check**: missing; the `TODO.md` item "The property test of
-  where a closed panel goes" stays open.
-- **Human help**: none.
-- **Unsupported features met**: none.
-- **Trusted assumptions added**: none.
-- **Spec review**: the verus-auditor's audit before the proof (D89)
-  found nothing wrong, one weakness and one doubt. The weakness: no
-  single edit of component 1 sends a panel home and leaves the focus,
-  the dock and the zoom alone, so the shell takes several, which leave
-  traces in the undo list and the focus history. Accepted: view tests
-  hold what the user sees, and `TODO.md` asks for one edit. The doubt:
-  two panels of one view closed by one edit both close (reading 3).
-  Kept: it takes a second log opened on purpose. No clause was changed.
-  Not reviewed by a person.
-- **Upgrade breakage**: none yet.
-- **Left unverified**: what section 148 lists under *Not proved*.
-- **Notes**: none.
-
-### 2026-12-23, Network decisions (dotted onion hosts, revocation under IPv4 only), not verified
-
-- **Component and properties**: a change to
-  [13. Network decisions](verification.md#13-network-decisions). New:
-  NP-10 (`policy_check`) and EG-28 (`redirect_hop`), for
-  [D822](architecture.md#decision-records), and EG-29 (`route`), for
-  [Q386](open-questions.md#for-the-user). They supersede parts of NP-1,
-  EG-9 and EG-15, and narrow the hops EG-25 keeps followed. Specified
-  and frozen; the three bodies are left as they were, which the change
-  makes wrong, with each new flag `false`, and the new private helper
-  `is_dotted_onion` is a stub that answers `false`. Not proved: the
-  contracts of these four functions. Every other property of the section
-  keeps its statement.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: specification only, `claude-opus-5-6`, as the
-  verus-specifier, a subagent (Claude Code harness, cloud container), at
-  a reasoning-effort setting of 8. No switch of model; no subagent was
-  started.
-
-- **Size**: 475 lines added to `network.rs`, `egress.rs` and
-  `egress/redirect.rs` and 80 removed, comments included: two
-  specification functions, one flag in each of three refusal types, the
-  clauses, and eight lemmas, of which two replace lemmas the change made
-  false.
-
-- **Effort**: one session. Verus ran on ten modules: `network`, `egress`
-  with its `redirect`, `slots`, `link`, `open`, `media` and `preview`,
-  `dirs` and `add_account`: 355 verified, 4 errors, the four functions
-  above. Every lemma is proved, the new ones with a few hints. With the
-  bodies written in a copy, not kept: 359 verified, 0 errors.
-
-- **Exec bugs a failed proof exposed**: none; both gaps were found by
-  reading, the dot on 2026-12-13 (`TODO.md`, "Network decisions not yet
-  made") and the fetch on 2026-12-19 (HS13-2 of the
-  [second look](audits/2026-12-19-fable-second-look/HS-13.md)).
-
-- **Second statements**: NP-10, `policy_check`'s clauses on the last
-  byte of an onion host,
-  `lemma_np10_a_trailing_dot_refuses_an_onion_homeserver`,
-  `lemma_np1_trailing_dot_changes_no_other_answer` and
-  `lemma_np10_dotted_onion_cases`. EG-28, `redirect_hop`'s clause for
-  the flag, `lemma_eg28_no_hop_touches_a_dotted_onion` and
-  `lemma_eg28_a_dot_moves_no_other_onion_rule`. EG-29, `route`'s clause
-  for the flag and the one for a revocation permit,
-  `lemma_eg29_ipv4_only_denies_the_revocation_fetch` and
-  `lemma_eg15_family_changes_no_other_answer`.
-
-- **Mutants**: planned for the independent mutation pass (D84), none
-  run. Misreadings, applied to the specification function and the body
-  together:
-  - NP-10 and EG-28: (1) exactly one trailing dot refused, two let
-    through: the clauses and the case `<name>.onion..`; (2) every host
-    with a trailing dot refused, `example.org.` too:
-    `lemma_np1_trailing_dot_changes_no_other_answer` and the case
-    `<name>.org.`; (3) refused under `tor-external` alone, choice (c) of
-    Q310, (4) for `http` alone, and (5) not when a harness entry names
-    it: each by `policy_check`'s clause for the flag and
-    `lemma_np10_a_trailing_dot_refuses_an_onion_homeserver`; (6)
-    `onion_host` reading the host with its dots, so that `name.onion.`
-    is an ordinary host again and allowed `direct`:
-    `lemma_np1_onion_host_ends_in_dot_onion` and the cases;
-  - EG-28: (7) the next host alone, (8) the Tor routes alone, (9) a hop
-    to `http` alone: `redirect_hop`'s clause and
-    `lemma_eg28_no_hop_touches_a_dotted_onion`;
-  - EG-29: (10) `proxy` or a Tor policy reading the setting:
-    `lemma_eg15_family_changes_no_other_answer` and the clause; (11) the
-    browser denied too: `lemma_eg9_browser_is_allowed_off_tor` and
-    `lemma_eg29_ipv4_only_denies_the_revocation_fetch`; (12) the setting
-    the wrong way round: the same lemma and the clause for a revocation
-    permit.
-
-  Slips, the body alone: (13) `homeserver_accepted` true for a dotted
-  onion host; (14) `may_start` or `follow` without the new flag; (15)
-  `is_dotted_onion` without its test for an onion host; (16) `route`
-  setting the flag and issuing the permit.
-
-- **Second check**: none yet: the `TODO.md` item "The tests of a dotted
-  onion host and of revocation under IPv4 only", for neither Verus role.
-  The existing tests use no such host and no setting `true` with a
-  revocation permit, so they check what they did.
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: checked by the specifier against D822, Q310, Q386,
-  HS13-2, privacy-and-security.md and the shell that asks (`account.rs`
-  and `advice.rs` of `kyubi-matrix`; `lib.rs` and `redirect.rs` of
-  `kyubi-net`). What each contract refused before it still refuses, and
-  it now refuses more. Clauses that said that a request *is* accepted or
-  followed are narrowed by the new cases and by nothing else. A stub
-  that never sets the new flags fails, as the run above shows. Not yet
-  audited by the verus-auditor (D89). Not read by the owner: the
-  component is on the high-stakes list.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the four bodies, the verus-prover's; what a Tor
-  or the operating system does with a name or a certificate, and what
-  section 13 lists under *Not proved*.
-
-- **Notes**: in the copy, `redirect_hop` needed `lemma_dotted_onion` for
-  each host, since the module does not see `dotted_onion`'s body. The
-  record that answers Q386 did not exist when this was written; the code
-  depends on it.
 
 ### 2026-12-23, Network decisions (dotted onion hosts, revocation under IPv4 only), verified
 
