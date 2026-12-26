@@ -1186,7 +1186,7 @@ pub enum DeletedMessages {
     /// Only your own messages that somebody else deleted.
     #[default]
     Own,
-    /// None.
+    /// No deleted message.
     None,
 }
 

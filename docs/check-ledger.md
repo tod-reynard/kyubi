@@ -7733,6 +7733,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: all written as clippy asks; it passes.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, two new view tests of deleted messages, wrong check
+
+- **Check**: `a_message_deleted_on_screen_keeps_its_place` and
+  `a_deleted_root_still_leads_to_its_thread` in `kyubi-ui`, on their
+  first run.
+- **Change under test**: the lines of deleted messages (D1033).
+- **What failed**: the first looked for the deleted message among the
+  last rows, where a message stood; the second found no button to the
+  thread, since the threads module was off in it, and then no thread,
+  since its account answers nothing.
+- **Cause**: the tests' own set-up.
+- **Bug**: none.
+- **Follow-up**: both set up what they need; both pass.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, `message_search_rules::a_place_is_wanted_by_every_word_about_it`, bug
 
 - **Check**: property test of the core's rules in `kyubi-matrix`, in a

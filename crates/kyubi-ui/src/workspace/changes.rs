@@ -588,9 +588,14 @@ impl Workspace {
         if open && !deleted {
             lines.push(self.render_difference((view, p), row, change));
         }
-        let folds = matches!(place, Place::Closed { .. } | Place::Opened { .. });
+        let mixed = match place {
+            Place::Closed { last, .. } | Place::Opened { last, .. } => {
+                !Self::all_deleted(rows, ix, last)
+            }
+            _ => false,
+        };
         let mark = icon(
-            if folds {
+            if mixed {
                 Icon::RowsCompact
             } else {
                 icon_of(change)

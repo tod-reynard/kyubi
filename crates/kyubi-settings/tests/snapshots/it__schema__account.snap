@@ -1211,12 +1211,12 @@ expression: s
       "enumDescriptions": [
         "Every deleted message, several in a row as one line.",
         "Only your own messages that somebody else deleted.",
-        "None."
+        "No deleted message."
       ],
       "markdownEnumDescriptions": [
         "Every deleted message, several in a row as one line.",
         "Only your own messages that somebody else deleted.",
-        "None."
+        "No deleted message."
       ],
       "title": "Deleted messages",
       "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
@@ -3074,12 +3074,12 @@ expression: s
           "enumDescriptions": [
             "Every deleted message, several in a row as one line.",
             "Only your own messages that somebody else deleted.",
-            "None."
+            "No deleted message."
           ],
           "markdownEnumDescriptions": [
             "Every deleted message, several in a row as one line.",
             "Only your own messages that somebody else deleted.",
-            "None."
+            "No deleted message."
           ],
           "title": "Deleted messages",
           "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
@@ -4007,12 +4007,12 @@ expression: s
           "enumDescriptions": [
             "Every deleted message, several in a row as one line.",
             "Only your own messages that somebody else deleted.",
-            "None."
+            "No deleted message."
           ],
           "markdownEnumDescriptions": [
             "Every deleted message, several in a row as one line.",
             "Only your own messages that somebody else deleted.",
-            "None."
+            "No deleted message."
           ],
           "title": "Deleted messages",
           "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
@@ -5388,12 +5388,12 @@ expression: s
               "enumDescriptions": [
                 "Every deleted message, several in a row as one line.",
                 "Only your own messages that somebody else deleted.",
-                "None."
+                "No deleted message."
               ],
               "markdownEnumDescriptions": [
                 "Every deleted message, several in a row as one line.",
                 "Only your own messages that somebody else deleted.",
-                "None."
+                "No deleted message."
               ],
               "title": "Deleted messages",
               "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
@@ -6302,12 +6302,12 @@ expression: s
           "enumDescriptions": [
             "Every deleted message, several in a row as one line.",
             "Only your own messages that somebody else deleted.",
-            "None."
+            "No deleted message."
           ],
           "markdownEnumDescriptions": [
             "Every deleted message, several in a row as one line.",
             "Only your own messages that somebody else deleted.",
-            "None."
+            "No deleted message."
           ],
           "title": "Deleted messages",
           "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
@@ -7682,12 +7682,12 @@ expression: s
               "enumDescriptions": [
                 "Every deleted message, several in a row as one line.",
                 "Only your own messages that somebody else deleted.",
-                "None."
+                "No deleted message."
               ],
               "markdownEnumDescriptions": [
                 "Every deleted message, several in a row as one line.",
                 "Only your own messages that somebody else deleted.",
-                "None."
+                "No deleted message."
               ],
               "title": "Deleted messages",
               "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
@@ -8597,12 +8597,12 @@ expression: s
               "enumDescriptions": [
                 "Every deleted message, several in a row as one line.",
                 "Only your own messages that somebody else deleted.",
-                "None."
+                "No deleted message."
               ],
               "markdownEnumDescriptions": [
                 "Every deleted message, several in a row as one line.",
                 "Only your own messages that somebody else deleted.",
-                "None."
+                "No deleted message."
               ],
               "title": "Deleted messages",
               "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
@@ -9977,12 +9977,12 @@ expression: s
                   "enumDescriptions": [
                     "Every deleted message, several in a row as one line.",
                     "Only your own messages that somebody else deleted.",
-                    "None."
+                    "No deleted message."
                   ],
                   "markdownEnumDescriptions": [
                     "Every deleted message, several in a row as one line.",
                     "Only your own messages that somebody else deleted.",
-                    "None."
+                    "No deleted message."
                   ],
                   "title": "Deleted messages",
                   "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
@@ -10916,12 +10916,12 @@ expression: s
           "enumDescriptions": [
             "Every deleted message, several in a row as one line.",
             "Only your own messages that somebody else deleted.",
-            "None."
+            "No deleted message."
           ],
           "markdownEnumDescriptions": [
             "Every deleted message, several in a row as one line.",
             "Only your own messages that somebody else deleted.",
-            "None."
+            "No deleted message."
           ],
           "title": "Deleted messages",
           "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
@@ -12327,12 +12327,12 @@ expression: s
               "enumDescriptions": [
                 "Every deleted message, several in a row as one line.",
                 "Only your own messages that somebody else deleted.",
-                "None."
+                "No deleted message."
               ],
               "markdownEnumDescriptions": [
                 "Every deleted message, several in a row as one line.",
                 "Only your own messages that somebody else deleted.",
-                "None."
+                "No deleted message."
               ],
               "title": "Deleted messages",
               "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
@@ -13242,12 +13242,12 @@ expression: s
               "enumDescriptions": [
                 "Every deleted message, several in a row as one line.",
                 "Only your own messages that somebody else deleted.",
-                "None."
+                "No deleted message."
               ],
               "markdownEnumDescriptions": [
                 "Every deleted message, several in a row as one line.",
                 "Only your own messages that somebody else deleted.",
-                "None."
+                "No deleted message."
               ],
               "title": "Deleted messages",
               "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",
@@ -14622,12 +14622,12 @@ expression: s
                   "enumDescriptions": [
                     "Every deleted message, several in a row as one line.",
                     "Only your own messages that somebody else deleted.",
-                    "None."
+                    "No deleted message."
                   ],
                   "markdownEnumDescriptions": [
                     "Every deleted message, several in a row as one line.",
                     "Only your own messages that somebody else deleted.",
-                    "None."
+                    "No deleted message."
                   ],
                   "title": "Deleted messages",
                   "markdownDescription": "Which deleted messages leave a line where they stood, which says who\ndeleted them and the reason, if there is one. What they said is\ngone. A message that began a thread always leaves one, so that you\ncan still open the thread.",

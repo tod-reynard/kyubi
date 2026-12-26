@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_feature_api::host::HostRequest;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountEvent, AccountState};
 use kyubi_matrix::account::changes::{DELETION, Deed, Deleter, Swap, Was, What};
@@ -660,8 +661,15 @@ fn a_deleted_root_still_leads_to_its_thread(cx: &mut TestAppContext) {
     });
     draw(cx);
     let row = format!(".{panel}.row.2.thread");
-    let at = super::super::context_menu_tests::drawn(cx, "kyubi.panel.timeline", &row);
-    cx.simulate_click(at, gpui::Modifiers::none());
+    // The line under it is there to press. A press is the module's action,
+    // which selects the row and asks for this.
+    let _at = super::super::context_menu_tests::drawn(cx, "kyubi.panel.timeline", &row);
+    keys(cx, "escape shift-g");
+    assert_eq!(selected(&workspace, panel, cx), Some(2));
+    let opened = workspace.update_in(cx, |ws, window, cx| {
+        ws.host_request(HostRequest::OpenThread, panel, window, cx)
+    });
+    assert!(opened.is_ok(), "not refused");
     cx.run_until_parked();
     let kind = cx.update(|_, cx| {
         let ws = workspace.read(cx);
