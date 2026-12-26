@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 76;
+pub const PROTOCOL_VERSION: u32 = 77;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1029,13 +1029,18 @@ pub enum PanelModel {
         /// How many reasons are shown why something was not saved.
         problems: usize,
     },
-    /// A search view (D360, protocol 43): the messages of one room, or of
-    /// every room of the account, that hold what is typed, newest first.
+    /// A search view (D360, protocol 43): the messages of one room, of
+    /// every room of the account or of every account (protocol 74) that hold
+    /// what is typed, newest first.
     Search {
         /// `acct:<n>`: the account the panel is bound to.
         account: String,
         /// That account's label, or a length marker.
         account_label: String,
+        /// How far it looks: `room`, `account` or `all`.
+        scope: String,
+        /// How many accounts are not searched, as they are paused or stopped.
+        left_out: usize,
         /// `room:<k>`: the room searched; none for every room.
         room: Option<String>,
         /// That room's name, or a length marker.
@@ -1046,7 +1051,10 @@ pub enum PanelModel {
         state: String,
         /// How many messages were found, shown or not.
         found: usize,
-        /// How many messages were looked through.
+        /// Whether there are exactly as many, or at most.
+        exact: bool,
+        /// How many messages were looked through; one that several accounts
+        /// have counts for each.
         looked: usize,
         /// How many could not be decrypted.
         unreadable: usize,
@@ -2436,6 +2444,10 @@ pub struct FoundSnapshot {
     /// `found:<n>`.
     #[serde(rename = "ref")]
     pub reference: String,
+    /// `acct:<n>` of each account that found it.
+    pub accounts: Vec<String>,
+    /// `acct:<n>`: the one it opens as.
+    pub opens_as: String,
     /// `room:<k>`.
     pub room: String,
     /// The sender's display name, or a length marker; none when they set

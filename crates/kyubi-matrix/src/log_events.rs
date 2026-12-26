@@ -287,6 +287,14 @@ pub const ACCOUNT_SEARCH_OLDER: &str = "account.search_older";
 /// A search could not go on; `stage` is `room` (the account knows no such
 /// room), `read` (the event cache's store) or `older`.
 pub const ACCOUNT_SEARCH_FAILED: &str = "account.search_failed";
+/// The message index was opened (D890); `outcome` is `kept`, `new` for the
+/// account's first, or `anew` where the one kept was of another version or
+/// could not be read and gave way to an empty one.
+pub const MESSAGE_INDEX_OPENED: &str = "message_index.opened";
+/// The message index could not be used; `stage` is `open`, `rooms` (which
+/// rooms it holds), `mark`, `unmark` or `miss` (noting that a room is written
+/// to), `write`, `stored` (the event cache's store) or `read`.
+pub const MESSAGE_INDEX_FAILED: &str = "message_index.failed";
 /// An event-focused timeline opened (D68); `context` is how many events
 /// of context were asked for around the event.
 pub const ACCOUNT_FOCUS_OPENED: &str = "account.focus_opened";
@@ -996,6 +1004,16 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_FOCUS_FAILED,
+        level: "warn",
+        fields: &[("stage", "string")],
+    },
+    EventDecl {
+        name: MESSAGE_INDEX_OPENED,
+        level: "info",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: MESSAGE_INDEX_FAILED,
         level: "warn",
         fields: &[("stage", "string")],
     },

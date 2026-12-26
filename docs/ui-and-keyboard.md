@@ -1670,7 +1670,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
 | Room info | `RoomInfo` | (account, room) | the account's own store, followed through its actor; built 2026-12-22 ([Room info](#room-info), D362) | `kyubi-ui` | yes; opens the members and the search |
 | Profile | `Person` | (account, room, person) | the account's own store, followed through its actor, and the homeserver when the user opens it; the profile's other accounts for the shared rooms and the devices' names; built 2026-12-22 ([Profile](#profile), D440 to D443) | `kyubi-ui` | yes; opens a shared room or space as any account in it, and the direct chat |
-| Search | `MessageSearch` | (account, room) or one account; all accounts at once is not built | the messages the account's event cache holds, read by its actor; built 2026-12-22 ([Search](#search), D360, D361) | `kyubi-ui` | yes; opens a message in its room |
+| Search | `MessageSearch` | (account, room), one account, or all accounts of the window | each account's own message index, looked up by its actor; built 2026-12-22, the index 2026-12-25, all accounts at once 2026-12-26 ([Search](#search), D360, D361, D890, D892) | `kyubi-ui` | yes; opens a message in its room |
 | Settings editor | `SettingsEditor` | The window, with a tab for all profiles, its profile and each of the profile's accounts (D660); or one room or space through an account | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
 | Verification | `Verification` | One account | the account actor's verification flows and its device, recovery and backup states; built 2026-12-07 ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) | `kyubi-ui` | |
 | Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` | |
@@ -3721,18 +3721,22 @@ is and what its question warns of. No server's name is in either.
 `kyubi-matrix`'s `account/search.rs`). `search::InRoom` opens it for the
 room in focus: the focused panel's, or the one selected in the
 navigator. `search::InAccount` opens it for every joined room of the
-account in focus. In an open search both only narrow or widen it.
+account in focus, and `search::InAllAccounts` for those of every account
+of the profile ([D892](architecture.md#decision-records), built
+2026-12-26). In an open search they only narrow or widen it.
 
 | Keys | Where | Action |
 |---|---|---|
 | `/` | a timeline, room info | search this room (`search::InRoom`) |
 | `space o /` | outside text | search every room of the account (`search::InAccount`) |
-| `secondary-f` / `secondary-shift-f` | the `kyubi` preset, text too | the two of them |
+| `space /` | outside text | search all accounts (`search::InAllAccounts`) |
+| `secondary-f` / `secondary-shift-f` / `alt-shift-f` | the `kyubi` preset, text too | the three of them |
 | `j` / `down`, `k` / `up` | the messages found | the next / previous one (`search::SelectNext`, `SelectPrev`) |
 | `g g` / `home`, `shift-g` / `end` | the messages found | the newest / the oldest shown (`search::SelectFirst`, `SelectLast`) |
 | `enter`, `o`, `l` | the messages found | go to the message (`search::Open`), as a click does |
 | `/` | the messages found | back to the field (`search::FocusField`) |
-| `a`; `alt-a` in the field | the search | every room, or the one room again (`search::ToggleScope`), as its button does |
+| `a`; `alt-a` in the field | the search | the next of this room, this account and all accounts (`search::ToggleScope`); the buttons over the field go to each (`search::SetScope`) |
+| `shift-a` | the messages found | have the selected one open as the next of the accounts that found it (`search::NextAccount`); a click on an account's badge opens it as that one at once |
 | `b` | the messages found | load older messages of the room and search them (`search::LoadOlder`), as its button does |
 | `enter`, `down` | the field | go to the messages found (`search::LeaveField`) |
 | `escape` | the field | clear the search and go to the list (`search::ClearField`) |
@@ -3741,11 +3745,19 @@ account in focus. In an open search both only narrow or widen it.
   first, with the words found marked, the sender, the time and, in a
   search of every room, the room. At most 200 are shown, with how many
   there are.
+- **It looks words up in the account's message index** (built
+  2026-12-25, [D890, D891](architecture.md#decision-records)), which
+  holds every message this computer has had since. Right after the
+  update that brought the index, the rooms are read into it once; a
+  search of every room shows what it finds as they are, and says that it
+  goes on. A search of one room has that room read first.
 - **A line under the field** says how many messages it looked through,
-  how far back they go, and how many could not be decrypted. A search
-  finds only what this computer holds, so a search of one room can load
-  older messages, and a search of every room that finds nothing says
-  where to do that.
+  how far back they go, and how many could not be decrypted. Where
+  several accounts answered it names how many accounts instead, since a
+  message that two of them have would count twice. A search finds only
+  what this computer holds, so a search of one room can load older
+  messages, and a search of every room that finds nothing says where to
+  do that.
 - **Every word has to be in the message**, anywhere in it and in any
   case. `from:hana` finds one person's messages, and `has:image` those
   with an image; `has:` also takes `video`, `audio`, `file`, `link`,
@@ -3755,16 +3767,34 @@ account in focus. In an open search both only narrow or widen it.
 - **Opening a message** selects it in its room's timeline, and opens it
   in an event panel (D68) where the timeline has not loaded it. The
   search stays open.
+- **In a search of all accounts** every account looks through its own
+  messages, and one list shows what they found. A message that several
+  have stands once, with the badge of each; the outlined one is the
+  account it opens as, the search's own where that one has it. Where two
+  accounts hold different text for one message, both are listed. The
+  count says "Up to" where accounts found more than they list and may
+  share some. An account that is paused or stopped is not searched, and
+  the line under the field says so, as it does where an account could
+  not read its messages. With one account the choice is not there.
+- **Where and when to look** can be typed: `in:garden` for the rooms
+  with that in their name or address, `account:work` for one's own
+  accounts by name, user ID or tag, `before:2025-03` and `after:2025`
+  for a time. The date is a year, a month or a day, which itself is left
+  out. These alone, without another word, list all there is. The line
+  under the field says so where a date cannot be read.
 - **Kept with the layout** are the panel and its room, never what was
-  typed.
+  typed. A search of all accounts comes back as one of its own account.
 
 Key contexts `Navigation MessageSearch` and, in the field,
 `SearchField > Input`. Accessibility IDs `kyubi.panel.search.<p>`, its
-`.field`, `.scope`, `.state` (a `Status`), `.list` (a `List`),
-`.result.<k>` (each a `ListItem`) and `.older`. The snapshot's `search`
-model (automation protocol 43) has the counts and, for each message
-found, a `found:<k>` reference and its room by number; the query and the
-messages are redacted unless values are asked for.
+`.field`, `.scope` (a `RadioGroup`, with `.scope.room`, `.scope.account`
+and `.scope.all`), `.state` (a `Status`), `.list` (a `List`),
+`.result.<k>` (each a `ListItem`), `.result.<k>.as.<n>` for account
+`n`'s badge, and `.older`. The snapshot's `search` model (automation
+protocol 43; the scope and the accounts, 74) has the counts and, for
+each message found, a `found:<k>` reference, its room by number and the
+accounts that found it; the query and the messages are redacted unless
+values are asked for.
 
 #### Room info
 
@@ -4074,7 +4104,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `P-m` | everywhere, text too | show or hide the focused timeline's member list (`timeline::ToggleMembers`) |
 | `alt-1` … `alt-9`; on macOS `cmd-1` … `cmd-9` | everywhere, text too | bring that tab of the focused group forward (`tab_group::ActivateTab {tab}`, [D860](architecture.md#decision-records)); from the navigator, of the group its rooms open in |
 | `alt-shift-1` … `alt-shift-9`; on macOS `ctrl-alt-1` … `ctrl-alt-9` | everywhere, text too | open that room of the shown space as the navigator's preview and focus it, counting the room rows the tree draws and not the subspace rows (`navigator::OpenNthRoom {room}`) |
-| `secondary-f` / `secondary-shift-f` | everywhere, text too | search the messages of the room in focus / of every room of its account (`search::InRoom`, `search::InAccount`; [Search](#search)) |
+| `secondary-f` / `secondary-shift-f` / `alt-shift-f` | everywhere, text too | search the messages of the room in focus / of every room of its account / of all accounts (`search::InRoom`, `search::InAccount`, `search::InAllAccounts`; [Search](#search)) |
 | `secondary-k` | everywhere, text too | go to a room of any account, a space, an open panel or a view by its name (`switcher::Open`, the [quick switcher](#quick-switcher), D370); until 2026-12-22 `navigator::FindRoom`, which the palette still has |
 | `secondary-p`, `secondary-shift-p`, `f1` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`) |
 | `secondary-,` | everywhere, text too | open settings |

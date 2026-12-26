@@ -280,7 +280,7 @@ attempt, successful or not, is recorded in
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
-| 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified 2026-12-25 (ledger) |
+| 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
@@ -30298,8 +30298,8 @@ rejected; the independent mutation pass
 ([D84](architecture.md#decision-records)) and the property test are open
 ([TODO.md](../TODO.md)). MS-12 to MS-14 came with the index of
 [component 157](#157-the-message-index) on 2026-12-25, in the submodule
-`message_search::lookups` (ledger entry "The message index, not
-verified"). MS-15 to MS-21 came with the search over all accounts
+`message_search::lookups` (ledger entry "The message index, verified").
+MS-15 to MS-21 came with the search over all accounts
 ([D892](architecture.md#decision-records)) on 2026-12-26, in
 `message_search::narrowing` and `message_search::joined` (ledger entry
 "Search in all accounts, verified").
@@ -40294,10 +40294,10 @@ over plain data, so under D15 the core makes them:
 `kyubi-core::message_index`. What the index is asked for a query is
 [component 103](#103-message-search)'s, MS-12 to MS-14.
 
-**Status.** Specified and frozen on 2026-12-25, not proved yet (ledger
-entry "The message index, not verified"), by the session that wrote D890
-and the shell. Its mutants have not run (D84). The shell calls it since
-the same day: `kyubi-matrix`'s `account/message_index.rs` and its
+**Status.** Specified and proved on 2026-12-25 with no assumption
+(ledger entry "The message index, verified"), by the session that wrote
+D890 and the shell. Its mutants have not run (D84). The shell calls it
+since the same day: `kyubi-matrix`'s `account/message_index.rs` and its
 modules.
 
 *Sketch:*

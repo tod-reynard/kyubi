@@ -860,11 +860,14 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
         PanelModel::Search {
             account,
             account_label: _,
+            scope,
+            left_out,
             room,
             room_name: _,
             query,
             state,
             found,
+            exact,
             looked,
             unreadable,
             older,
@@ -873,10 +876,13 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
+                .attr("scope", scope.clone())
+                .attr("left_out", left_out.to_string())
                 .attr_opt("room", room.clone())
                 .attr("query", query.clone())
                 .attr("state", state.clone())
                 .attr("found", found.to_string())
+                .flag("exact", *exact)
                 .attr("looked", looked.to_string())
                 .attr("unreadable", unreadable.to_string())
                 .attr("older", older.clone())
@@ -885,6 +891,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 let mut item = Node::new("listitem", result.reference.clone())
                     .with_ref(result.reference.clone())
                     .attr("room", result.room.clone())
+                    .attr("accounts", result.accounts.join(","))
+                    .attr("opens_as", result.opens_as.clone())
                     .attr_opt("sender", result.sender.clone())
                     .attr("time", result.time.to_string())
                     .attr_opt("has", result.has.clone())

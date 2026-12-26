@@ -7615,3 +7615,71 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `tests/file_facts.rs` syncs through one helper, which
   runs unconstrained, as `tests/pins.rs` does.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `message_search_rules::a_place_is_wanted_by_every_word_about_it`, bug
+
+- **Check**: property test of the core's rules in `kyubi-matrix`, in a
+  cloud container.
+- **Change under test**: the filters `account:` and `in:` (D892, MS-16),
+  proved, before landing.
+- **What failed**: for the query `in:` and a room without a name,
+  `place_wanted` said no and the test yes.
+- **Cause**: the specification of `place_wanted` took `in:` alone for a
+  name that has to begin one of the room's, where D892 and MS-15 say
+  that it narrows nothing. The body met the wrong specification, so the
+  proof passed, and neither the author nor the audit saw it. While
+  somebody typed `in:`, rooms without a name or an address would have
+  dropped out of the results.
+- **Bug**: none, since it had not landed.
+- **Follow-up**: the specification, the body and a literal clause for
+  such a word are mended and proved again before the freeze.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, clippy over the search of all accounts, the change
+
+- **Check**: `cargo clippy --workspace --all-targets --all-features`, in
+  a cloud container, before landing.
+- **Change under test**: the search over all accounts and its filters
+  (D892).
+- **What failed**: `kyubi-ctl` did not compile: its text view of a
+  search panel names every field of the snapshot, and the snapshot has
+  three more. In `kyubi-core` ten lints on proved code: ranges, leap
+  years and casts written as the specification writes them, and a
+  closing `proof` block.
+- **Cause**: until then only the crates being worked on were built.
+- **Bug**: none, since it had not landed.
+- **Follow-up**: the text view shows how far a search looks, how many
+  accounts are left out and which accounts found a message. The lints
+  are expected with their reasons, as in the core's other modules.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `every_action_is_offered_or_named_here`, the change
+
+- **Check**: `kyubi-ui`'s palette and drift tests
+  (`every_kyubi_action_is_documented_buildable_and_reachable` too), in a
+  cloud container, before landing.
+- **What failed**: `search::SetScope`, which the buttons over the search
+  field press, had no key, no palette entry and no reason why (D892).
+- **Cause**: only the search's own tests had run since it was added.
+- **Bug**: none, since it had not landed.
+- **Follow-up**: it is named with the action the keys have instead,
+  `search::ToggleScope`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, two inventory tests over the message index, the change
+
+- **Check**: `inventory::every_place_that_writes_a_file_is_listed` and
+  `inventory::received_bytes_are_written_under_a_permit`, on the message
+  index (D890) merged with the features landed since, before landing.
+- **What failed**: `message_index/table.rs` writes a file and was not
+  listed, and `account.rs` no longer opens its stores by the SDK's
+  `sqlite_store_with_config_and_cache_path`.
+- **Cause**: both tests came to master (D637, D841) after the index was
+  begun. The file is `messages.behind`, which holds one word at most.
+  The stores are opened one by one, the store of received files with the
+  account's key as before.
+- **Bug**: none.
+- **Follow-up**: the file is listed, and the test asks for the one place
+  that opens the store of received files, and that nothing uses the
+  SDK's shorter way.
+- **Model**: `claude-opus-5-6`, in Claude Code.
