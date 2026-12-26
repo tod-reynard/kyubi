@@ -1587,7 +1587,7 @@ when the choice would show one address to the servers of two profiles
 | `profile::Unload {name}` | `ctrl-d` in the switcher; the cross on the row, and "Disconnect" in the chip's right-click menu | disconnects the profile and closes its stores; asks first while something is still being sent |
 | `profile::Create` | the switcher's last row, "New profile" | asks for a name, then shows the new profile, empty |
 | `profile::Rename {name, label}` | `f2` in the switcher; the pencil on the row, and the chip's right-click menu | asks for a name and renames the profile, its folder included; one that is connected disconnects for it and connects again |
-| `profile::Delete {name}` | `ctrl-shift-d` in the switcher; the bin on the row, and "Delete" in the chip's right-click menu | asks what becomes of each account, then deletes the profile |
+| `profile::Delete {name}` | `ctrl-shift-d` in the switcher; the bin on the row, and "Delete profile" in the chip's right-click menu | asks what becomes of each account, then deletes the profile |
 | `profile::MoveAccount {account, to, new}` | `m` in the account manager; "Move to another profile" in the right-click menu of an account on the rail | asks for the profile, or makes a new one, and moves the account there |
 
 All of them are in the palette, which also offers each profile by what
@@ -1623,8 +1623,10 @@ would be lost says so on its row. "Delete profile" does nothing until
 every account has its row settled, and says how many are left; where
 keys would be lost it asks once more. A profile without accounts has the
 last row alone. `escape` goes back to the list, and nothing has
-happened. While it runs the rows say what is being done, and the list
-returns when the profile is gone.
+happened. While it runs the rows say what is being done. A deletion
+asked for in the list goes back to it when the profile is gone; one of
+the profile shown closes the switcher when that disconnects, and the
+status line says how it ended.
 
 A notification from a profile in the background names no profile, and
 choosing it switches to that profile first. The log viewer shows the
@@ -4422,7 +4424,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A space's tab | show its rooms, use the usual order (a space with an order of its own), browse space; notifications; space settings, reset space settings; leave space |
 | The button for the order of the rooms | the orders the list is not in, use the usual order (D450) |
 | An account of the rail | show its rooms, verification and recovery, settings, mute or take the mute off, manage accounts, move to another profile |
-| The profile's chip in the window bar | switch profile, rename profile, new profile, disconnect |
+| The profile's chip in the window bar | switch profile, rename profile, new profile, disconnect, delete profile (not for `default`) |
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); for a room, go to the first unread message, search messages, room info; close, close other tabs, close the group; move to a split right or below; zoom; collapse to a strip, or keep expanded, beside other groups; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |

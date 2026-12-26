@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 71,
+  "protocol_version": 72,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -5735,11 +5735,11 @@ expression: schema
         "type": "object",
         "properties": {
           "asking": {
-            "description": "What it asks for: `profile`, or the name of a new one (`new_label`)\nor of one there is (`label`), or where an account moves to\n(`move_to`, and `new_for` for the name of a new one).",
+            "description": "What it asks for: `profile`, or the name of a new one (`new_label`)\nor of one there is (`label`), or where an account moves to\n(`move_to`, and `new_for` for the name of a new one), or what becomes\nof the accounts of a profile to be deleted (`delete`) and of one of\nthem (`fate`).",
             "type": "string"
           },
           "selected": {
-            "description": "The number of the profile selected in it.",
+            "description": "The number of the profile selected in it, or for `delete` of the\naccount in the list, from 1.",
             "type": [
               "integer",
               "null"

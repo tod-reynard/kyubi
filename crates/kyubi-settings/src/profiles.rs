@@ -131,14 +131,14 @@ impl Settings {
     /// there before.
     pub fn copy_profile(&mut self, from: &str, to: &str) -> Result<(), WriteError> {
         let (old, new) = (self.profile_folder(from)?, self.profile_folder(to)?);
+        if fs::symlink_metadata(&new).is_ok() {
+            return Err(failed("profile copy")(io::ErrorKind::AlreadyExists.into()));
+        }
         let kind = match fs::symlink_metadata(&old) {
             Ok(found) => found.file_type(),
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(failed("profile copy")(e)),
         };
-        if fs::symlink_metadata(&new).is_ok() {
-            return Err(failed("profile copy")(io::ErrorKind::AlreadyExists.into()));
-        }
         // No profile can have this name, so a copy that a crash cut short is
         // never taken for one; the next try begins it again.
         let half = new.with_file_name(format!(".{to}.new"));

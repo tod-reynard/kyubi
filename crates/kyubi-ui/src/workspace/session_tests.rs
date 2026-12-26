@@ -51,7 +51,7 @@ use kyubi_matrix::account::person::{PersonCommand, PersonIn};
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
 use kyubi_matrix::account::threads::ThreadKey;
-use kyubi_matrix::storage::{AccountBook, AcctId, FileStore, SecretStore};
+use kyubi_matrix::storage::{AccountBook, AcctId, FileStore, SecretStore, registry};
 use proptest::prelude::*;
 
 use super::layouts::Preset;
@@ -2060,16 +2060,37 @@ fn a_waiting_panel_reopened_after_the_answer_is_asked_again(cx: &mut TestAppCont
 
 /// A temporary directory with an account manager over it, removed on
 /// drop.
-struct Temp(std::path::PathBuf);
+pub(super) struct Temp(std::path::PathBuf);
 
 impl Temp {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("kyubi-ui-layouts-{}", AcctId::new_random()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         Self(dir)
     }
 
-    fn manager(&self, runtime: &tokio::runtime::Runtime) -> Arc<Manager> {
+    /// Puts accounts in the registry, each in the profile named with it.
+    pub(super) fn register(&self, accounts: &[(AcctId, &str)]) {
+        let store = FileStore::new(&self.0.join("secrets")).expect("store");
+        let book = AccountBook::open(&store, &self.0.join("data")).expect("book");
+        for (acct, profile) in accounts {
+            let _added = book
+                .add(
+                    *acct,
+                    "https://hs.test",
+                    registry::NetworkPolicy::Tor,
+                    profile,
+                )
+                .expect("the entry");
+        }
+    }
+
+    /// The file the registry is kept in.
+    pub(super) fn registry(&self) -> std::path::PathBuf {
+        self.0.join("data").join("accounts.enc")
+    }
+
+    pub(super) fn manager(&self, runtime: &tokio::runtime::Runtime) -> Arc<Manager> {
         let data = self.0.join("data");
         let store = FileStore::new(&self.0.join("secrets")).expect("store");
         let book = AccountBook::open(&store, &data).expect("book");
@@ -2116,7 +2137,7 @@ fn read_back(runtime: &tokio::runtime::Runtime, manager: &Manager) -> Option<Win
 }
 
 /// Runs the window's tasks until `done`, for at most five seconds.
-fn wait_for(cx: &mut VisualTestContext, mut done: impl FnMut() -> bool) {
+pub(super) fn wait_for(cx: &mut VisualTestContext, mut done: impl FnMut() -> bool) {
     for _ in 0..500 {
         cx.run_until_parked();
         if done() {

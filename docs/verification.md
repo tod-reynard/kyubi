@@ -28562,22 +28562,29 @@ those stopping.
   matter. `name_changes` is whether the answer differs from the present
   name. The label is trimmed first, and an empty one is not asked about:
   the rule would call the profile `profile`. A label another profile
-  already has is refused by the shell, as when a profile is made.
+  already has is refused by the shell, as when a profile is made, and so
+  is one that `renamed_name` finds no free name for, both before
+  `begin_rename`.
 - **The steps of a rename.** `Disconnect` is `unload`, and is done once
   `stopped` was called; it is `Failed` only where nothing was
   disconnected. `Copy` makes the whole settings folder, or the link that
   stands for it, and the layout's entry under the new name, with the new
   label in it. `WriteRegistry` is one write for every account of the
   profile, made whole or not at all: `Failed` means that no account has
-  the new name. `References` changes the record of the profile last
-  shown, `application.start_profile` and the `extends` of other
-  profiles, and is `Failed` if any of them could not be changed.
-  `DropOld` deletes the old folder, or the link, and the old layout
-  entry. `TakeCopyAway` deletes what there is under the new name, also
-  where the copy was left in the middle. `Reconnect` is `show`, for the
-  new name if `renamed` and for the old one otherwise; without `shown`
-  it is followed by `show` for the profile shown at that moment, before
-  a frame of the other is drawn, since the user may have switched
+  the new name. A write that failed is read back; where that does not
+  say either, it is `Failed`, and `TakeCopyAway` then deletes nothing
+  and is `Failed` too, so whichever name the registry has keeps its
+  settings. `References` changes the record of the profile last shown,
+  `application.start_profile` and the `extends` of other profiles, and
+  is `Failed` if any of them could not be changed. `DropOld` deletes the
+  old folder, or the link, and the old layout entry, and is `Failed`
+  with nothing deleted while the settings of another profile are still
+  built on the old name. `TakeCopyAway` deletes what `Copy` made under
+  the new name, and nothing where `Copy` made nothing: a copy left in
+  the middle has no name yet. `Reconnect` is `show`, for the new name if
+  `renamed` and for the old one otherwise; without `shown` it is
+  followed by `show` for the profile shown at that moment, before a
+  frame of the other is drawn, since the user may have switched
   meanwhile. After `Renamed` the shell knows the profile by its new
   name, whatever was left behind. Until the run has ended the profile
   has the number it began with in the table.

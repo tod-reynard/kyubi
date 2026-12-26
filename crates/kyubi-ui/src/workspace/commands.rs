@@ -220,8 +220,8 @@ impl Workspace {
             }
         };
 
-        let connected = self
-            .listed_profiles(cx)
+        let profiles = self.listed_profiles(cx);
+        let connected = profiles
             .iter()
             .filter(|row| matches!(row.state, ProfileState::Shown | ProfileState::Background))
             .count();
@@ -233,6 +233,13 @@ impl Workspace {
                 "profile::Rename",
                 "profile::Unload",
             ],
+        );
+        // The default one, which every Kyubi has, is not deleted.
+        needs(
+            profiles
+                .iter()
+                .any(|row| row.state == ProfileState::Shown && row.number != 0),
+            &["profile::Delete"],
         );
         needs(connected > 1, &["profile::Next", "profile::Previous"]);
         needs(

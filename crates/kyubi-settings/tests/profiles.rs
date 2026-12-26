@@ -216,7 +216,7 @@ fn a_file_that_cannot_be_read_may_be_built_on_any_profile() {
     write(&dir, "profiles/odd/settings.jsonc", "{ \"extends\": 7 }");
     let settings = load(&dir);
     assert!(settings.is_base("work"));
-    assert!(settings.built_on("work").is_empty());
+    assert_eq!(settings.built_on("work"), Vec::<String>::new());
 }
 
 #[test]

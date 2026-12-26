@@ -611,6 +611,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", actions::palette::Close, PAL),
         all("ctrl-d", actions::profile::UnloadSelected, SWITCH),
         all("f2", actions::profile::RenameSelected, SWITCH),
+        all("ctrl-shift-d", actions::profile::DeleteSelected, SWITCH),
         all("secondary-s", actions::layouts::SaveNew, LAYOUTS),
         all(
             "secondary-enter",

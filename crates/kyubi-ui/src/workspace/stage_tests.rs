@@ -7,7 +7,7 @@
 //! switcher with keys and with the mouse. Every name is synthetic.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use eyeball_im::VectorDiff;
@@ -20,6 +20,7 @@ use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::drafts::DraftCommand;
 use kyubi_matrix::account::manager::{Listing, WindowsRead};
+use kyubi_matrix::account::removal::KeyLossFacts;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::{AcctId, StoreError};
 use kyubi_settings::accounts::{AccountVault as _, Held, MemoryVault};
@@ -164,20 +165,25 @@ pub(super) fn connect(
 /// An actor that counts the `Stop`s it was sent and ends when the test says
 /// so, or at once.
 #[derive(Default)]
-struct Actor {
+pub(super) struct Actor {
     acct: Option<AcctId>,
     stops: AtomicUsize,
     /// How many operations it has in flight.
-    sending: AtomicUsize,
+    pub(super) sending: AtomicUsize,
     /// Kept until the test ends it, when `slow`.
     waiting: Mutex<Vec<tokio::sync::oneshot::Sender<()>>>,
     slow: bool,
     /// The drafts it was given to store before a `Stop`.
     drafts: Mutex<Vec<String>>,
+    /// What it answers when it is asked whether its keys would be lost.
+    pub(super) keys: Mutex<KeyLossFacts>,
+    /// How often it was asked to sign out, and whether it can.
+    pub(super) sign_outs: AtomicUsize,
+    pub(super) offline: AtomicBool,
 }
 
 impl Actor {
-    fn new(slow: bool) -> Arc<Self> {
+    pub(super) fn new(slow: bool) -> Arc<Self> {
         Arc::new(Self {
             acct: Some(AcctId::new_random()),
             slow,
@@ -185,7 +191,7 @@ impl Actor {
         })
     }
 
-    fn stops(&self) -> usize {
+    pub(super) fn stops(&self) -> usize {
         self.stops.load(Ordering::Relaxed)
     }
 
@@ -197,7 +203,11 @@ impl Actor {
         self.drafts.lock().expect("one thread").push(draft);
     }
 
-    fn end(&self) {
+    fn key_facts(&self) -> KeyLossFacts {
+        *self.keys.lock().expect("one thread")
+    }
+
+    pub(super) fn end(&self) {
         for done in self.waiting.lock().expect("one thread").drain(..) {
             let _gone = done.send(());
         }
@@ -210,22 +220,31 @@ impl AccountHandle for Actor {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        if let Command::Stop { done } = command {
-            self.stops.fetch_add(1, Ordering::Relaxed);
-            if self.slow {
-                self.keep(done);
-            } else {
-                let _gone = done.send(());
+        match command {
+            Command::Stop { done } => {
+                self.stops.fetch_add(1, Ordering::Relaxed);
+                if self.slow {
+                    self.keep(done);
+                } else {
+                    let _gone = done.send(());
+                }
             }
-        } else if let Command::Drafts(DraftCommand::Store {
-            draft: Some(draft),
-            done,
-            ..
-        }) = command
-            && self.stops() == 0
-        {
-            self.take(draft.text.text);
-            let _gone = done.send(true);
+            Command::Drafts(DraftCommand::Store {
+                draft: Some(draft),
+                done,
+                ..
+            }) if self.stops() == 0 => {
+                self.take(draft.text.text);
+                let _gone = done.send(true);
+            }
+            Command::ReadKeyLoss { done } => {
+                let _gone = done.send(self.key_facts());
+            }
+            Command::SignOut { done } => {
+                self.sign_outs.fetch_add(1, Ordering::Relaxed);
+                let _gone = done.send(!self.offline.load(Ordering::Relaxed));
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -237,7 +256,7 @@ impl AccountHandle for Actor {
 
 /// Connects profile `name` as [`connect`] does, with an account of each
 /// actor.
-fn connected(
+pub(super) fn connected(
     stage: &Entity<Stage>,
     cx: &mut VisualTestContext,
     name: &str,
@@ -250,14 +269,14 @@ fn connected(
     connect(stage, cx, name, handles.collect())
 }
 
-fn dispatch(cx: &mut VisualTestContext, action: impl gpui::Action) {
+pub(super) fn dispatch(cx: &mut VisualTestContext, action: impl gpui::Action) {
     cx.dispatch_action(action);
     cx.run_until_parked();
 }
 
 /// Each profile in the switcher's order: its name, what it is called and
 /// what it does.
-fn profiles(
+pub(super) fn profiles(
     stage: &Entity<Stage>,
     cx: &mut VisualTestContext,
 ) -> Vec<(String, String, ProfileState)> {
@@ -267,31 +286,31 @@ fn profiles(
     })
 }
 
-fn state(stage: &Entity<Stage>, cx: &mut VisualTestContext, name: &str) -> ProfileState {
+pub(super) fn state(stage: &Entity<Stage>, cx: &mut VisualTestContext, name: &str) -> ProfileState {
     let mut all = profiles(stage, cx).into_iter();
     all.find(|(n, ..)| n == name).expect("a profile").2
 }
 
 /// The name of the profile in the window; none while none is connected.
-fn in_window(stage: &Entity<Stage>, cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn in_window(stage: &Entity<Stage>, cx: &mut VisualTestContext) -> Option<String> {
     let mut all = profiles(stage, cx).into_iter();
     all.find(|(_, _, state)| *state == ProfileState::Shown)
         .map(|(name, ..)| name)
 }
 
 /// What the switcher asks for; none while it is closed.
-fn asks(stage: &Entity<Stage>, cx: &mut VisualTestContext) -> Option<&'static str> {
+pub(super) fn asks(stage: &Entity<Stage>, cx: &mut VisualTestContext) -> Option<&'static str> {
     stage.read_with(cx, |stage, cx| stage.switcher(cx).map(|(asking, _)| asking))
 }
 
-fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
+pub(super) fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
     workspace.read_with(cx, |ws, _| {
         let status = ws.status.as_ref();
         status.map_or_else(String::new, |s| s.text().to_string())
     })
 }
 
-fn no_saves(workspaces: &[&Entity<Workspace>], cx: &mut VisualTestContext) {
+pub(super) fn no_saves(workspaces: &[&Entity<Workspace>], cx: &mut VisualTestContext) {
     for ws in workspaces {
         ws.update(cx, |ws, _| ws.session.saving = Saving::Off);
     }
@@ -552,41 +571,6 @@ fn a_new_profile_is_named_and_shown(cx: &mut TestAppContext) {
     assert!(name.is_ascii(), "{name}");
     let last = stage.read_with(cx, |stage, _| stage.workspace().clone());
     no_saves(&[&default, &made, &last], cx);
-}
-
-/// A rename changes what the profile is called and not where it lives; an
-/// empty name brings its own back.
-#[gpui::test]
-fn a_rename_moves_nothing(cx: &mut TestAppContext) {
-    let config = Config::new(&[("work", "{}")]);
-    let (stage, cx) = staged(cx, &config, None);
-    let (default, _) = connected(&stage, cx, "default", &[]);
-    let called = |cx: &mut VisualTestContext| {
-        let mut all = profiles(&stage, cx).into_iter();
-        all.find(|(name, ..)| name == "work")
-            .expect("it is there")
-            .1
-    };
-    for (label, now) in [("Day job", "Day job"), ("", "Work")] {
-        dispatch(
-            cx,
-            profile::Rename {
-                name: Some("work".to_owned()),
-                label: Some(label.to_owned()),
-            },
-        );
-        assert_eq!(called(cx), now);
-    }
-    // From the row, with the key and back in the list after.
-    cx.simulate_keystrokes("secondary-shift-s f2");
-    assert_eq!(asks(&stage, cx), Some("label"));
-    cx.simulate_keystrokes("secondary-a");
-    cx.simulate_input("Studio");
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    assert_eq!(called(cx), "Studio");
-    assert_eq!(asks(&stage, cx), Some("profile"));
-    no_saves(&[&default], cx);
 }
 
 /// What finishes in a profile behind the one shown leaves the window alone:

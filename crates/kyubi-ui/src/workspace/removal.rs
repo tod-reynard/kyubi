@@ -43,7 +43,7 @@ use gpui::{
 use kyubi_core::account_state::AccountState;
 use kyubi_core::layout::AcctRef;
 use kyubi_core::storage::{
-    RemovalFacts, RemovalKind, RemovalNext, RemovalRefusal, RemovalStep, RemovalTicket,
+    RemovalFacts, RemovalKind, RemovalNext, RemovalRefusal, RemovalStep, RemovalTicket, Removals,
 };
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::manager::Manager;
@@ -51,6 +51,7 @@ use kyubi_matrix::account::removal::{self, KeyLossFacts, step_name, ticket_acct}
 
 use super::questions::Answer;
 use kyubi_matrix::storage::AcctId;
+use tokio::sync::oneshot;
 
 use super::staged::InPlace as _;
 use super::status::StatusLine;
@@ -169,6 +170,27 @@ fn kind_name(kind: RemovalKind) -> &'static str {
         RemovalKind::Remove => "remove",
         RemovalKind::ForgetLocally => "forget_locally",
     }
+}
+
+/// What a removal that signs out begins with, for an account with `facts`.
+fn removal_of(facts: KeyLossFacts, key_loss_confirmed: bool) -> RemovalFacts {
+    RemovalFacts {
+        kind: RemovalKind::Remove,
+        last_device: facts.last_device,
+        recovery_set_up: facts.recovery_set_up,
+        key_loss_confirmed,
+        keep_settings: false,
+    }
+}
+
+/// Whether signing an account with `facts` out would lose its keys: the
+/// core's answer to a removal that nobody confirmed (ST-16), which is not
+/// begun here.
+pub(crate) fn keys_at_stake(facts: KeyLossFacts) -> bool {
+    let nobody = kyubi_core::key_pool::AcctId::new(0);
+    Removals::idle()
+        .begin(nobody, removal_of(facts, false))
+        .is_err()
 }
 
 /// The account manager `kyubi` installed, if this build has one.
@@ -392,7 +414,7 @@ impl Workspace {
                 self.status = None;
                 self.removal.pending += 1;
                 cx.spawn_in(window, async move |this, cx| {
-                    run(this, cx, manager, handle, panel, ticket).await;
+                    let _ended = run(this, cx, manager, handle, Some(panel), ticket).await;
                 })
                 .detach();
             }
@@ -404,6 +426,73 @@ impl Workspace {
         }
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Asks the actor of `acct` whether signing it out would lose its keys,
+    /// for the question a profile's deletion asks (D244); none when the
+    /// account is not here. An actor that does not answer counts as the
+    /// worse case.
+    pub(crate) fn read_key_loss(&self, acct: AcctId) -> Option<oneshot::Receiver<KeyLossFacts>> {
+        let model = self
+            .accounts
+            .iter()
+            .find(|a| !a.removed && a.acct == acct)?;
+        let (done, answer) = removal::key_loss_reply();
+        let _sent = model.handle.command(Command::ReadKeyLoss { done });
+        Some(answer)
+    }
+
+    /// Signs `acct` out and removes it as a step of its profile's deletion
+    /// (D244), which has no dialog here: the facts are read again, and keys
+    /// that have come to be at stake since stop it unless `loss_confirmed`.
+    /// Answers whether the account is gone; the answer is dropped where the
+    /// removal does not begin.
+    pub(crate) fn remove_with_profile(
+        &mut self,
+        acct: AcctId,
+        loss_confirmed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> oneshot::Receiver<bool> {
+        let (tx, ended) = oneshot::channel();
+        let index = self
+            .accounts
+            .iter()
+            .position(|a| !a.removed && a.acct == acct);
+        let Some((index, manager)) = index.zip(manager(cx)) else {
+            return ended;
+        };
+        if self.reroutes.runs(index) || self.deed_of(index) {
+            return ended;
+        }
+        let Some((handle, facts)) = self
+            .accounts
+            .get(index)
+            .map(|model| Arc::clone(&model.handle))
+            .zip(self.read_key_loss(acct))
+        else {
+            return ended;
+        };
+        self.removal.pending += 1;
+        self.data_revision += 1;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let facts = facts.await.unwrap_or_default();
+            let begun = manager.begin_removal(acct, removal_of(facts, loss_confirmed));
+            let gone = if let Ok(ticket) = begun {
+                run(this, cx, manager, handle, None, ticket).await
+            } else {
+                let _updated = this.update(cx, |this, cx| {
+                    this.removal.pending = this.removal.pending.saturating_sub(1);
+                    this.data_revision += 1;
+                    cx.notify();
+                });
+                false
+            };
+            let _heard = tx.send(gone);
+        })
+        .detach();
+        ended
     }
 
     /// `ClosePanels`: runs the workspace edit `close_account` for the
@@ -446,25 +535,33 @@ impl Workspace {
 
     /// The dialog of `panel`, if it is still that of the removal of `acct`
     /// that runs: a layout opened meanwhile closes it, and numbers its panels
-    /// afresh (LT-12).
-    fn run_dialog(&mut self, panel: u64, acct: AcctId) -> Option<&mut RemovalDialog> {
+    /// afresh (LT-12). None for a removal that a profile's deletion runs.
+    fn run_dialog(&mut self, panel: Option<u64>, acct: AcctId) -> Option<&mut RemovalDialog> {
         let accounts = &self.accounts;
         let runs = |d: &&mut RemovalDialog| {
             accounts.get(d.account).is_some_and(|a| a.acct == acct)
                 && matches!(d.stage, Stage::Running(_))
         };
-        self.removal.dialogs.get_mut(&panel).filter(runs)
+        self.removal.dialogs.get_mut(&panel?).filter(runs)
     }
 
     /// Closes the dialog of `panel`, if it is the run's.
-    fn close_run_dialog(&mut self, panel: u64, acct: AcctId) {
-        if self.run_dialog(panel, acct).is_some() {
+    fn close_run_dialog(&mut self, panel: Option<u64>, acct: AcctId) {
+        if self.run_dialog(panel, acct).is_some()
+            && let Some(panel) = panel
+        {
             self.removal.dialogs.remove(&panel);
         }
     }
 
     /// Marks where the run is, for the dialog of `panel`.
-    fn removal_at(&mut self, panel: u64, acct: AcctId, stage: Stage, cx: &mut Context<'_, Self>) {
+    fn removal_at(
+        &mut self,
+        panel: Option<u64>,
+        acct: AcctId,
+        stage: Stage,
+        cx: &mut Context<'_, Self>,
+    ) {
         if let Some(dialog) = self.run_dialog(panel, acct) {
             dialog.stage = stage;
         }
@@ -475,7 +572,7 @@ impl Workspace {
     /// The run ended: finished, failed, or not the core's run any more.
     fn removal_ended(
         &mut self,
-        panel: u64,
+        panel: Option<u64>,
         acct: AcctId,
         next: &RemovalNext,
         window: &mut Window,
@@ -504,10 +601,9 @@ impl Workspace {
                     {
                         self.layout_changed(cx);
                     }
-                    if self.layout.focused_panel() == focused {
-                        self.sync_focus_from(panel, window, cx);
-                    } else {
-                        self.sync_focus(window, cx);
+                    match panel.filter(|_| self.layout.focused_panel() == focused) {
+                        Some(panel) => self.sync_focus_from(panel, window, cx),
+                        None => self.sync_focus(window, cx),
                     }
                 }
                 self.notice = Some("Account removed".into());
@@ -534,7 +630,7 @@ impl Workspace {
 
     /// The run lost a ticket (a storage step's thread ended without an
     /// answer): the core's run stays busy until the process ends.
-    fn removal_lost(&mut self, panel: u64, acct: AcctId, cx: &mut Context<'_, Self>) {
+    fn removal_lost(&mut self, panel: Option<u64>, acct: AcctId, cx: &mut Context<'_, Self>) {
         self.removal.pending = self.removal.pending.saturating_sub(1);
         self.close_run_dialog(panel, acct);
         self.status = Some(StatusLine::failed(
@@ -738,15 +834,16 @@ impl Workspace {
 
 /// Carries out the run, one step at a time, each for its ticket's account
 /// alone, handing every ticket back with whether its step succeeded; what
-/// follows is the core's answer.
+/// follows is the core's answer. Answers whether the account is gone.
+/// `panel` has the dialog; a profile's deletion has none.
 async fn run(
     this: WeakEntity<Workspace>,
     cx: &mut AsyncWindowContext,
     manager: Arc<Manager>,
     handle: Arc<dyn AccountHandle>,
-    panel: u64,
+    panel: Option<u64>,
     mut ticket: RemovalTicket,
-) {
+) -> bool {
     let acct = ticket_acct(&ticket);
     loop {
         let (back, ok) = match ticket.step() {
@@ -786,7 +883,7 @@ async fn run(
                     answer
                 } else {
                     let _updated = this.update(cx, |this, cx| this.removal_lost(panel, acct, cx));
-                    return;
+                    return false;
                 }
             }
         };
@@ -802,7 +899,7 @@ async fn run(
                 let _updated = this.in_place(cx, |this, window, cx| {
                     this.removal_ended(panel, acct, &end, window, cx);
                 });
-                return;
+                return matches!(end, RemovalNext::Finished);
             }
         }
     }

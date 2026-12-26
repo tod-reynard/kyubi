@@ -17,6 +17,7 @@ use gpui::{
     WeakEntity, Window, div,
 };
 use kyubi_matrix::account::actor::AccountHandle;
+use kyubi_matrix::storage::AcctId;
 
 use super::session_file::Windows;
 use super::status::StatusLine;
@@ -78,7 +79,7 @@ impl InPlace for WeakEntity<Workspace> {
 impl Workspace {
     /// Runs `f`, and gives the focus back to what had it if this workspace
     /// may not take it.
-    pub(super) fn keeping_focus<R>(
+    pub(crate) fn keeping_focus<R>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -193,6 +194,15 @@ impl Workspace {
                 .get(index)
                 .map_or_else(String::new, |a| a.name(reader).to_owned())
         })
+    }
+
+    /// What the switcher calls account `acct`, while it is here.
+    pub(crate) fn title_of_account(&self, acct: AcctId) -> Option<crate::accounts::Text> {
+        let at = |a: &crate::accounts::AccountModel| !a.removed && a.acct == acct;
+        self.accounts
+            .iter()
+            .position(at)
+            .map(|index| self.account_title(index))
     }
 
     /// Lets go of account `index`, which moves to another profile (D242):

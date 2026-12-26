@@ -245,6 +245,13 @@ pub(crate) const ROWS: &[Row] = &[
     found_by(
         APP,
         ANYWHERE,
+        "profile::Delete",
+        "Delete this profile",
+        "remove erase",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
         "profile::MoveAccount",
         "Move the account to another profile",
         "separate identity transfer",

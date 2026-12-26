@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 71;
+pub const PROTOCOL_VERSION: u32 = 72;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -471,9 +471,12 @@ pub struct ProfileSnapshot {
 pub struct SwitcherSnapshot {
     /// What it asks for: `profile`, or the name of a new one (`new_label`)
     /// or of one there is (`label`), or where an account moves to
-    /// (`move_to`, and `new_for` for the name of a new one).
+    /// (`move_to`, and `new_for` for the name of a new one), or what becomes
+    /// of the accounts of a profile to be deleted (`delete`) and of one of
+    /// them (`fate`).
     pub asking: String,
-    /// The number of the profile selected in it.
+    /// The number of the profile selected in it, or for `delete` of the
+    /// account in the list, from 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected: Option<u32>,
 }

@@ -741,7 +741,7 @@ impl Workspace {
             }
             Subject::Profile { name } => {
                 use crate::actions::profile;
-                let (rename, unload) = (name.clone(), name.clone());
+                let (rename, unload, delete) = (name.clone(), name.clone(), name.clone());
                 items.named("switch", "Switch profile", profile::OpenSwitcher);
                 items.named(
                     "rename",
@@ -754,6 +754,9 @@ impl Workspace {
                 items.named("new", "New profile", profile::Create { label: None });
                 items.line();
                 items.named("disconnect", "Disconnect", profile::Unload { name: unload });
+                if self.profile_number != 0 {
+                    items.named("delete", "Delete profile", profile::Delete { name: delete });
+                }
                 "Profile"
             }
             Subject::StatusBar => {

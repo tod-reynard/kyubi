@@ -389,16 +389,15 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       thread from a new-tab panel and the start panel lists what the
       new-tab panel lists.
 
-- [ ] Deleting a profile ([D134](docs/architecture.md#decision-records),
-      [plan](docs/plans/profile-switcher.md)). *Problem:* a profile can
-      be made and renamed but not deleted, so one made by mistake stays
-      in the switcher. *Intended outcome:* `profile::Delete`, in the
-      chip's menu and the palette, deletes the settings directory and
-      the saved layout of a profile without accounts, after a question;
-      it refuses while an account belongs to it and offers to move them
-      (`profile::MoveAccount`), and never deletes `default`. *Done when*
-      a view test does each and a new profile of the same name starts
-      empty.
+- [ ] An independent test of how a profile is renamed and deleted
+      ([D243, D244](docs/architecture.md#decision-records), PF-17 to
+      PF-24). *Problem:* the rules are proved, but nobody apart from
+      their authors has tested whether the specification says what the
+      design does, and the 30 planned mutants were rejected on the
+      specifier's trial copy only. *Intended outcome:* the property
+      tests and the mutation pass that component 92's first rules had
+      (`profiles_tests.rs`). *Done when* both are in and the mutants are
+      listed in [docs/verification.md](docs/verification.md).
 
 - [ ] The first wait of a profile's accounts on Kyubi's own Tor
       ([D134, D312](docs/architecture.md#decision-records)). *Problem:*
@@ -6092,6 +6091,16 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Renaming a profile with its folder, and deleting one
+      ([D243, D244](docs/architecture.md#decision-records)). Done
+      2026-12-25: `profile::Rename` moves the settings folder, the saved
+      layout and the accounts to the new name, and `profile::Delete`
+      asks what becomes of each account first. The rules are verified
+      (PF-17 to PF-24). Evidence: `kyubi-ui`'s
+      `workspace::profile_work_tests`, with keys and with the mouse,
+      `kyubi-settings`'s `tests/profiles.rs`, and `kyubi-matrix`'s
+      `a_renamed_profiles_accounts_follow_and_a_deleted_ones_go_where_sent`.
 
 - [x] Connections prefer post-quantum key exchange (2026-12-23,
       [D720](docs/architecture.md#decision-records)).
