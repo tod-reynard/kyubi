@@ -4884,6 +4884,7 @@ dependencies = [
  "jiff 1.0.2",
  "kyubi-automation",
  "kyubi-core",
+ "kyubi-decoder",
  "kyubi-feature-api",
  "kyubi-feature-broadcast",
  "kyubi-feature-pins",
@@ -4964,6 +4965,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "kyubi-decoder"
+version = "0.0.0"
+dependencies = [
+ "image",
+ "kyubi-core",
+ "kyubi-media",
+ "kyubi-platform",
+ "moxcms",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "kyubi-e2e"
 version = "0.0.0"
 dependencies = [
@@ -4972,6 +4986,7 @@ dependencies = [
  "eyeball-im",
  "getrandom 0.4.3",
  "kyubi-core",
+ "kyubi-decoder",
  "kyubi-e2e-peer",
  "kyubi-feature-api",
  "kyubi-feature-polls",
@@ -5116,6 +5131,7 @@ dependencies = [
  "insta",
  "keyring-core",
  "kyubi-core",
+ "kyubi-decoder",
  "kyubi-media",
  "kyubi-net",
  "kyubi-platform",
@@ -5148,6 +5164,7 @@ dependencies = [
  "img-parts",
  "kamadak-exif",
  "kyubi-core",
+ "kyubi-platform",
  "lofty",
  "lopdf",
  "moxcms",
@@ -5166,6 +5183,7 @@ dependencies = [
  "aws-lc-rs",
  "getrandom 0.4.3",
  "kyubi-core",
+ "kyubi-platform",
  "reqwest",
  "rustls",
  "rustls-platform-verifier",
@@ -5257,6 +5275,7 @@ dependencies = [
  "insta",
  "jiff 1.0.2",
  "kyubi-core",
+ "kyubi-decoder",
  "kyubi-feature-api",
  "kyubi-matrix",
  "kyubi-media",

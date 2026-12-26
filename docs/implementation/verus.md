@@ -108,6 +108,8 @@ rustfmt like the shell crate it is; the island's own files are listed in
 the justfile's `islands` variable, and `just fmt` gives those to
 `verusfmt --verus-only`.
 
+The decoding process (component 153) is `kyubi-core`'s `decoding`.
+
 Text files (component 124) are `text_file`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
@@ -274,6 +276,7 @@ From
 - **`VI-`** is the prefix of Vim keys (component 123).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
+- **`DC-`** is the prefix of the decoding process (component 153).
 - **`TF-`** is the prefix of text files (component 124).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
@@ -332,11 +335,14 @@ edit of a space's children), `LeavePermit` (leaving one room, one way),
 of a room's settings), `LevelsPermit` (one edit of its power levels),
 `AclPermit` (one server access list for one room), `RevealPermit`
 (something the automation endpoint shows in clear), `ReplacePermit` (the
-rename of an encrypted copy over its database) and `Authorized` (a SOCKS
-connection). Each has private fields, no public constructor other than
-its verified decision function and no `Clone`, and the shell's effect
-function takes it by value. The core cannot make the shell ask for a
-token, so a shell integration test checks each effect path
+rename of an encrypted copy over its database), `DecodePermit` (one
+received file for one decoding process), `Request` (that file, as the
+process is asked for it), `Again` (the second request for a file) and
+`Authorized` (a SOCKS connection). Each has private fields, no public
+constructor other than its verified decision function and no `Clone`,
+and the shell's effect function takes it by value. The core cannot make
+the shell ask for a token, so a shell integration test checks each
+effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
@@ -1798,6 +1804,10 @@ component 123 (Vim keys): VI-17, what reaches the clipboard. Component
 135 (long messages) is on it too: LM-1 to LM-6, in which form the user's
 text goes, and that a file which would show what a spoiler hides is
 never sent unasked; and of LM-12 that such a text gives no caption.
+
+Component 153 (the decoding process) is on it too: DC-1, which process
+may be given a received file, DC-3, what may be asked of it, and DC-4
+and DC-5, which of its answers are believed.
 
 ### Checking a spec by mutating it
 

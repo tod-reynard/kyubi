@@ -107,6 +107,9 @@ account.room_marked_read debug public:boolean
 account.room_mark_failed warn reason:string
 ui.fonts_not_loaded warn count:number
 account.avatar debug outcome:string
+decoder.started debug took_ms:number
+decoder.start_failed error failures:number,reason:string
+decoder.ended warn again:boolean,reason:string
 account.preview debug outcome:string
 account.text_preview debug outcome:string
 account.image_packs debug packs:number

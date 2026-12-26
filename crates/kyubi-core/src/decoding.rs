@@ -327,6 +327,13 @@ pub enum Bound {
 /// and it cannot be copied. The shell sends it once, keeps it while the process
 /// has the file in hand, and gives it to [`after_unanswered`] when no whole
 /// answer came.
+///
+/// ```compile_fail,E0599
+/// use kyubi_core::decoding::Request;
+/// fn copy(request: &Request) -> Request {
+///     Request::clone(request)
+/// }
+/// ```
 pub struct Request {
     bound: Bound,
     bytes: u64,
@@ -450,6 +457,16 @@ impl Request {
             Bound::Longer(side) => (side, side),
         };
         if shorter >= 1 && shorter <= most_shorter && longer <= most_longer {
+            proof {
+                let (w, h) = (width as int, height as int);
+                assert(4 * w * h <= 268_435_456) by (nonlinear_arith)
+                    requires
+                        1 <= w,
+                        1 <= h,
+                        w <= 2_896 && h <= 23_168 || w <= 23_168 && h <= 2_896 || w <= 8_192 && h
+                            <= 8_192,
+                ;
+            }
             Some(4 * u64::from(width) * u64::from(height))
         } else {
             None
@@ -460,6 +477,13 @@ impl Request {
 /// The permission to ask for a file once more. Only [`after_unanswered`] makes
 /// one, for a first request, and it cannot be copied. [`request_again`] takes
 /// it.
+///
+/// ```compile_fail,E0599
+/// use kyubi_core::decoding::Again;
+/// fn copy(again: &Again) -> Again {
+///     Again::clone(again)
+/// }
+/// ```
 pub struct Again {
     bound: Bound,
     bytes: u64,
@@ -662,6 +686,9 @@ pub fn request(permit: DecodePermit, bound: Bound, bytes: u64) -> (r: Option<Req
             &&& !report.new_code
         }),
 {
+    proof {
+        use_type_invariant(&permit);
+    }
     let _ = permit;
     let fits = match bound {
         Bound::Shorter(side) => side <= MOST_SHORTER_SIDE,
@@ -702,6 +729,10 @@ pub fn request_again(permit: DecodePermit, again: Again) -> (r: Request)
             &&& !report.new_code
         }),
 {
+    proof {
+        use_type_invariant(&permit);
+        use_type_invariant(&again);
+    }
     let _ = permit;
     Request { bound: again.bound, bytes: again.bytes, again: true }
 }
@@ -732,6 +763,9 @@ pub fn after_unanswered(why: Unanswered, request: Request) -> (next: NextStep)
             == Unanswered::TookTooLong),
         next is GiveUp <==> request.spec_again() || why == Unanswered::Refused,
 {
+    proof {
+        use_type_invariant(&request);
+    }
     match why {
         Unanswered::Refused => NextStep::GiveUp,
         Unanswered::Ended | Unanswered::TookTooLong => if request.again {
@@ -766,6 +800,10 @@ pub fn wait_ms(starts: Starts, now_ms: u64) -> (wait: u64)
             - starts.spec_last_ms() >= 64_000),
         wait <= 64_000,
 {
+    proof {
+        lemma_dc7_the_waits_in_values();
+        lemma_dc7_the_waits_never_shrink(0, starts.failures as nat);
+    }
     let delay = match starts.failures {
         0 => 0,
         1 => FIRST_WAIT_MS,
@@ -937,6 +975,12 @@ pub proof fn lemma_dc4_a_smaller_answer_fits(
             lower,
         ) is Some,
 {
+    assert(4 * width * height == 4 * height * width) by (nonlinear_arith);
+    assert(4 * narrower * lower <= 4 * width * height) by (nonlinear_arith)
+        requires
+            1 <= narrower <= width,
+            1 <= lower <= height,
+    ;
 }
 
 /// DC-5. The most pixels never stand in the way of an honest answer to a
@@ -955,6 +999,21 @@ pub proof fn lemma_dc5_the_most_is_out_of_the_way(side: u32, width: int, height:
             height,
         ) is Some,
 {
+    if side <= 8_192 && spec_within(Bound::Longer(side), width, height) {
+        assert(4 * width * height <= 268_435_456) by (nonlinear_arith)
+            requires
+                1 <= width <= 8192,
+                1 <= height <= 8192,
+        ;
+    }
+    if side <= 2_896 && spec_within(Bound::Shorter(side), width, height) {
+        assert(4 * width * height <= 268_435_456) by (nonlinear_arith)
+            requires
+                1 <= width,
+                1 <= height,
+                (width <= 2896 && height <= 23168) || (width <= 23168 && height <= 2896),
+        ;
+    }
 }
 
 /// DC-6. However its requests end, there are at most two for one question, and
@@ -966,6 +1025,7 @@ pub proof fn lemma_dc6_a_file_is_asked_at_most_twice(ends: Seq<Unanswered>)
         spec_times_asked(ends, false) == 2 <==> ends.len() > 0 && ends[0] != Unanswered::Refused,
         spec_times_asked(ends, true) == 1,
 {
+    reveal_with_fuel(spec_times_asked, 2);
 }
 
 /// DC-7. The waits, in values.
@@ -988,6 +1048,7 @@ pub proof fn lemma_dc7_the_waits_in_values()
         spec_wait_ms(3, 10_000, 0) == 4_000,
         spec_wait_ms(0, 10_000, 10_000) == 0,
 {
+    reveal_with_fuel(spec_delay_ms, 7);
 }
 
 /// DC-7. From the seventh failure on the wait is 64 seconds, however many
@@ -998,7 +1059,14 @@ pub proof fn lemma_dc7_the_waits_never_shrink(fewer: nat, more: nat)
     ensures
         spec_delay_ms(fewer) <= spec_delay_ms(more) <= 64_000,
         more >= 7 ==> spec_delay_ms(more) == 64_000,
+    decreases more,
 {
+    lemma_dc7_the_waits_in_values();
+    if fewer < more {
+        lemma_dc7_the_waits_never_shrink(fewer, (more - 1) as nat);
+    } else if more > 0 {
+        lemma_dc7_the_waits_never_shrink((more - 1) as nat, (more - 1) as nat);
+    }
 }
 
 /// DC-7. Who waits as long as was said may start, and who waits less may not:
@@ -1028,7 +1096,11 @@ pub proof fn lemma_dc8_only_failures_in_a_row_count(permitted: Seq<bool>, failed
         failed < permitted.len() ==> permitted[permitted.len() - failed - 1],
     ensures
         spec_count_of_run(permitted) == failed,
+    decreases failed,
 {
+    if failed > 0 {
+        lemma_dc8_only_failures_in_a_row_count(permitted.drop_last(), (failed - 1) as nat);
+    }
 }
 
 } // verus!

@@ -3285,6 +3285,66 @@ What M6 built is under Done. What is left of the rules in
       when those of the functions fail on the frozen spec's stub bodies,
       and all pass on the proved ones.
 
+- [ ] The confinement of the decoding process on macOS (D841,
+      [D850](docs/architecture.md#decision-records)). Every received
+      picture is decoded in `kyubi-decoder`, and the test of what it can
+      still reach passed on Linux and Windows. It has never run on
+      macOS, where no runner was free on 2026-12-23. Done when
+      `kyubi-decoder`'s tests have passed there.
+
+- [ ] More of the decoding process's rules in the core (D15, component
+      153; the audit of 2026-12-25). `kyubi-decoder` still decides which
+      bound a kind of picture has and that an undefined bit of a report
+      counts as a reach, and the core lets a file of 512 MiB be asked
+      for, which no process of 768 MiB can hold (no caller sends one
+      over 64 MiB). Intended outcome: the core takes the kind and the
+      raw report, and its limit on a file is one that fits. Done with
+      the first new kind, a received SVG or a video, in one new freeze.
+
+- [ ] No crash dump of the decoding process on Windows (D850, Q38).
+      kyubi has Windows make no error report of a crashed
+      `kyubi-decoder` (D632), which shows no dialog and is ended by its
+      job. Where `LocalDumps` is set, Windows may still write its
+      memory, the picture in it, to the disk. Done when a crash on a
+      machine with `LocalDumps` leaves no file, or Q38 says that it
+      cannot be helped.
+
+- [ ] Read what a received file gives away in the decoding process
+      (D841, D580). `kyubi_matrix::account::file_facts::read` runs
+      `kyubi_media::traces` on received files in the main process: a
+      walk over the file's parts and the EXIF, XMP and video metadata
+      readers. They hold no `unsafe` of kyubi's, and what they find is
+      text, but the rule is that no received file is parsed there.
+      Intended outcome: a question to `kyubi-decoder` that is answered
+      with a bounded list of kinds and values, whose bounds are the
+      core's. Done when `clippy.toml`'s entry for
+      `kyubi_media::traces::traces` is expected in `kyubi-decoder`
+      alone.
+
+- [ ] A decoder that outlives an update (D850). `just app-install` and
+      the AppImage's `--install` replace the program files while kyubi
+      runs, and the old kyubi then starts the new `kyubi-decoder`. That
+      works while `kyubi_core::decoding::PROTOCOL` is the same; after a
+      change no received picture is shown until kyubi is started again,
+      and only the log says why (`decoder.start_failed`,
+      `other_protocol`). Intended outcome: the interface says that kyubi
+      was updated and should be started again. Done when a view test
+      sees that with a stand-in of another version.
+
+- [ ] The tests of the decoding process's decisions (DC-1 to DC-10,
+      component 153;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::decoding`'s specification functions (D77), in
+      `kyubi-media`, written from
+      [D841 and D850](docs/architecture.md#decision-records) and the
+      prose of [§153](docs/verification.md#153-the-decoding-process).
+      What they cover is in the row "The decoding process": each
+      decision over every input or at its edges, and that every size
+      `kyubi-media` makes for the sides kyubi asks for is a size the
+      core accepts. Done when they fail on bodies that refuse everything
+      and pass on the proved ones.
+
 - [ ] The tests of folders, moves of the keys, the lock and log files
       (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10, components 20,
       136 and 137;
@@ -5853,6 +5913,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       [background tasks view](docs/plans/background-tasks-view.md),
       older images through the media browser's list (Q352), playback
       with Q354. *Done when* each of the five is one or the other.
+
+- [ ] Play videos and sounds in Kyubi
+      ([D851](docs/architecture.md#decision-records);
+      [plan](docs/plans/video-playback.md); Q1140 to Q1142). *Problem:*
+      a video or sound can be saved but not played. *Intended outcome:*
+      it plays in the media viewer while it loads, through FFmpeg's
+      libraries in a confined process of its own, with sound, by mouse
+      and by key. *Done when* a sent video plays in the real app on
+      Windows and Linux, one with a changed byte stops with a warning,
+      and a search of the disk finds nothing of either.
 
 - [ ] Video posters ([plan](docs/plans/media.md),
       [Q354](docs/open-questions.md#for-the-user)). *Problem:* a video

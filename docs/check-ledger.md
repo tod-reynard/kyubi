@@ -7085,6 +7085,37 @@ Backfilled on 2026-12-19 (issue 2).
   up to ten seconds, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, the inventory test does not know the decoding process, wrong check
+
+- **Check**: `kyubi-e2e`'s `inventory` tests,
+  `every_lint_exception_is_a_sanctioned_site` and
+  `constructors_appear_only_at_sanctioned_sites`, in a cloud container
+  and in CI's `check`.
+- **Change under test**: `clippy.toml` refuses the decoders outside the
+  decoding process (D850).
+- **What failed**: fourteen new exceptions were not on the test's list,
+  nor the sockets that the confined process tries to open.
+- **Cause**: the list was not extended with the lint.
+- **Bug**: none.
+- **Follow-up**: the sites are listed, with two reasons of their own, in
+  this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, a large photo is refused in a build without optimisation, wrong check
+
+- **Check**: `kyubi-decoder`'s `large_photos_are_shown_in_the_viewer`,
+  on its first run.
+- **Change under test**: the resize that goes row by row, and the limit
+  on the processor time (B861, B862).
+- **What failed**: a photo of 20 megapixels was refused after twice 30
+  seconds, the new limit.
+- **Cause**: the decoders took minutes in a development build. There a
+  large photo would also have passed kyubi's own limit of 15 seconds.
+- **Bug**: none in what ships.
+- **Follow-up**: `Cargo.toml` optimises the picture decoders in
+  development builds too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, a module's fallback row after merging master, flake
 
 - **Check**: all of `kyubi-ui`'s unit tests on the merged tree of the
@@ -7100,6 +7131,22 @@ Backfilled on 2026-12-19 (issue 2).
   passed three times of three.
 - **Bug**: none.
 - **Follow-up**: none; run these tests one to a process.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-25, a sent picture's preview is not in the log, wrong check
+
+- **Check**: the gui tier's
+  `two_accounts_send_read_and_pool_keys_in_their_own_panels`, on the
+  first run of its new part, in CI on Linux.
+- **Change under test**: decoding received pictures in a process of
+  their own (D850).
+- **What failed**: "the picture is shown in its room": no
+  `account.preview` record within 30 seconds.
+- **Cause**: that event is logged as `debug`, which a session doesn't
+  keep unless its filter asks for it.
+- **Bug**: none.
+- **Follow-up**: the test reads what the message's row shows, from the
+  snapshot.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2026-12-23, the plain build of `kyubi-core`, slip
@@ -7182,6 +7229,41 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: none. GitHub's machines run each crate's tests on their
   own.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, two lists do not know the decoding process, wrong check
+
+- **Check**: `inventory::every_place_that_writes_a_file_is_listed`, on
+  the tree that holds both this and the permits for received files
+  (D638).
+- **Change under test**: decoding received pictures in a process of
+  their own (D850).
+- **What failed**: `kyubi-platform`'s `confined.rs` holds a call that
+  makes a file and was not listed.
+- **Cause**: that is the confined process's attempt, which must fail.
+  The list and the attempt came from two branches. Clippy found the same
+  of `media_on_disk.rs`, which reads a picture back with a call that is
+  only allowed where it is listed.
+- **Bug**: none.
+- **Follow-up**: both are listed with their reason.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `log_events::every_event_call_site_is_as_declared`, slip
+
+- **Check**: `kyubi-matrix`'s test that every event is emitted as it is
+  declared, in a cloud container, on this work merged with the change
+  that made the test (D770) and was landing beside it.
+- **What failed**: the three events of `kyubi-decoder`'s client were "a
+  tracing event without a declared name": the test knows the lists of
+  `kyubi-matrix` and `kyubi-net` alone.
+- **Cause**: two changes met. Neither fails without the other, and their
+  texts merge.
+- **Bug**: none.
+- **Follow-up**: `kyubi-matrix`'s list has the three events too, and a
+  test holds them to the crate's own. The end-to-end test of a sent
+  picture had counted on `decoder.started` not being in a session's log,
+  where that same change now puts it (seen on CI the same day). It looks
+  for the two events of a failure alone.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-25, `a_room_from_the_last_run_is_answered_for_as_it_is_now` after a merge, wrong check

@@ -27,7 +27,8 @@ to several rooms was written on **2026-12-21** and accepted the same day
 as D132, with its questions Q402 to Q410 answered. The AI agent and
 local machine translation plans were written on **2026-12-25**, with
 external crate versions, provider documentation and benchmarks checked
-on that date.
+on that date. So was the plan for playing videos, whose library the
+owner chose the same day (D851).
 
 ## Index
 
@@ -54,6 +55,7 @@ on that date.
 | [Settings per profile, account and room](settings-scopes.md) | Which scope each setting gets, "All profiles" beneath the profiles, one room's values in a sealed file per account, and presets as a later step; accepted in outline as D145 and D146, Q420 and Q421 answered 2026-12-21 | the safe end for an unreadable file; a preset layer source; safety order of `privacy.attachments.review` | Supersedes D32 for room and space tables; narrows D9; extends D54; relates to Q347 |
 | [Moving to matrix-sdk 0.21](matrix-sdk-0.21.md) | What the bump breaks, what a homeserver would see of it, and which workarounds can go; written 2026-12-23 from the sources, not compiled | None beyond how `Ok(false)` of an identity reset counts (IR-4) | Applies D23; moves the patched SQLite of D630 |
 | [AI agent](ai-agent.md) | Privacy-first in-app AI agent: local Qwen 4, attested TEE/Tinfoil, NanoGPT Private Mode and ZDR, ACP/CLI subscriptions, built-in Exa and stdio MCP, system prompt and skills, right-side dock/split/tab UI, `/ai`, data-minimised obfuscated tools, prompt-injection taint guards, inspectable sealed Monty scripts, fine-grained `Allow`/`Ask`/`Deny` and per-room controls | `kyubi-core::ai_policy`, `kyubi-core::ai_taint`, `kyubi-core::ai_handle`, `kyubi-core::ai_script` (`AI-1`..`AI-22`) | Separate `ai/` workspace (parallels D5); extends D16, D17, D20, D23, D25, D36, D46, D134, D146, D462 |
+| [Playing videos](video-playback.md) | Videos and sounds inside kyubi: FFmpeg's libraries in a confined `kyubi-player`, loading while playing, the hash, sound and the clock, the player's keys; Q1140 to Q1142 | which bytes may be answered, no use before the hash was compared, which picture is shown when | Library accepted as D851; builds on D841 and D850; keeps D23 |
 | [Local machine translation](machine-translation.md) | Offline-first live language detection (pure-Rust `fasttext-pure-rs` + GlotLID v4-small, zero Java) and local translation (`fxtranslate` Bergamot CPU + optional `Hy-MT3-1.8B/7B`), auto timeline mode with `Show original`, outgoing composer auto-translate + back-check, manual action/menu/`/translate`, viewport-deferred encrypted caching, per-space/room overrides, and explicit opt-in AI Agent LLM backend | `kyubi-core::translate` (`TR-1`..`TR-16`): pre-clean, known-language skip, spoiler isolation, remote/auto opt-in gates, URL-injection guard | Shares `ai/` workspace (`kyubi-ai-host`); enforces D16 item 9 (no sender-triggered cloud egress), D23 clean wire, D146 `rooms.enc`, D462, D630 |
 
 ## Reading order and connections

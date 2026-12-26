@@ -46,6 +46,7 @@ use super::actor::{Busy, BusyGuard};
 use super::avatars::{AuthenticatedMedia, altered};
 use super::file_facts::Known;
 use super::media_rules::MediaGate;
+use super::pictures::Pictures;
 use super::previews::{PreviewAnswer, decoded, len, locked, uri};
 use super::received::{Body, keep, kept, waiting};
 use super::room_settings::RoomSettingsLookups;
@@ -319,6 +320,7 @@ impl Downloads {
         keys: Keys,
         busy: Busy,
         settings: Option<RoomSettingsLookups>,
+        pictures: Pictures,
     ) -> Self {
         Self {
             loader: Loader {
@@ -329,6 +331,7 @@ impl Downloads {
                 slots: Arc::new(Semaphore::new(AT_A_TIME)),
                 measured: Arc::default(),
                 known: Known::default(),
+                pictures,
             },
             tasks: JoinSet::new(),
         }
@@ -405,6 +408,7 @@ struct Loader {
     /// What files were found to say: one saved while its details are open is
     /// read here, since the account does not keep it (D580).
     known: Known,
+    pictures: Pictures,
 }
 
 impl Loader {
@@ -473,7 +477,7 @@ impl Loader {
             return PreviewAnswer::TooLarge;
         }
         let bytes = Arc::new(bytes);
-        let answer = decoded(Arc::clone(&bytes), VIEW_SIDE).await;
+        let answer = decoded(&self.pictures, Arc::clone(&bytes), VIEW_SIDE).await;
         if fetched && matches!(answer, PreviewAnswer::Loaded(_)) {
             let body = Body::fetched(self.gate.acct(), &request, bytes);
             keep(&self.client, &body).await;

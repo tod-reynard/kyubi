@@ -3773,8 +3773,10 @@ document in brackets at the end of an entry is the one that raised it.
   example, so that nothing has to be installed beside it. It should also
   play rare codecs and damaged files. The video is streamed in memory,
   and no part of it is written to disk unencrypted. Seeking to any place
-  without the whole download is wanted if it can be had. The library is
-  not chosen yet; the record that chooses it follows with the work.
+  without the whole download is wanted if it can be had. On 2026-12-25
+  the user chose FFmpeg's libraries over libmpv
+  ([D851](architecture.md#decision-records);
+  [plan](plans/video-playback.md)).
 
 - **Q355. Preview limits.** The largest encrypted file kyubi downloads
   whole to make a preview without a click (when the sender gave no
@@ -5859,6 +5861,25 @@ document in brackets at the end of an entry is the one that raised it.
   out as always. Recommended: as specified. [verification.md, 146]
   *Answered 2026-12-23 as recommended (proposed), in
   [D596](architecture.md#decision-records).*
+
+- **Q1140. Asking a server for a part of a video.** A jump ahead without
+  the whole download needs a `Range` request. Tuwunel 2.1.0 answers it
+  with the whole file (tested 2026-12-25), and Synapse's media code
+  reads no such header (read 2026-12-23), though a content network in
+  front of a server may. The SDK never sends one, so a client that does
+  stands out ([D23](architecture.md#decision-records)), and the server
+  learns where the user jumps. Off, on, or on for the accounts that
+  allow it? Recommended: off in the first version, then a setting for
+  each account. [plans/video-playback.md]
+
+- **Q1141. Where a video plays.** In the media viewer, in its row, or
+  either? Recommended: in the viewer first, in the row later.
+  [plans/video-playback.md]
+
+- **Q1142. Videos over 512 MiB**, the most that is handed to a confined
+  process today. "Save as" only, or played with what has arrived in a
+  temporary file, encrypted with a key that stays in memory?
+  Recommended: "Save as" only at first. [plans/video-playback.md]
 
 ## Settled by a test or prototype
 
