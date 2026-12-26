@@ -13827,17 +13827,22 @@ always the same costs a few quads a frame.
   unavailable and the lines between rows. What is filled with a colour
   has 7:1 on every ground, and its text 7:1 on it. A theme's hues stay
   where they were.
-- **Rows can still be told apart** (**proposed**). Two grounds come
-  closer together by that mix, so the ground of a selected row is made
-  from the accent colour, that of a mention from the warning colour, and
-  those of a row under the pointer, of an unread badge and of a hidden
-  spoiler from the border's.
+- **Rows are marked anew** (**proposed**). Two grounds come closer
+  together by that mix. So what goes into it is not the theme's ground
+  of a selected row but the middle between its surface and its accent
+  colour, for a mention between surface and warning, and for a row under
+  the pointer, an unread badge and a hidden spoiler between surface and
+  border. In the bundled themes a selected row then has 1.15:1 to 1.6:1
+  to its surface, about what Kyubi's own high-contrast schemes have.
+  Taking the accent whole would mark rows more strongly, but would push
+  all text so far that text and muted text become one colour and red
+  turns pink.
 - **It always works**, whatever colours the theme has, which the core
   proves (component 172). So no theme can leave someone who needs
   contrast without it, and a theme's author has to write two schemes
   instead of four. A high-contrast scheme that a theme has only in part
   is its author's to check, as is a colour of the user's own; what falls
-  short is named, as in any scheme (BC-1).
+  short of 4.5:1 is named, as in any scheme (BC-1).
 
 Reason: until now a theme without such a scheme lost all of its look
 where the system asks for contrast. WCAG 2.2's 7:1 (SC 1.4.6) is what

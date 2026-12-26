@@ -39290,8 +39290,8 @@ ordinary scheme of the same brightness, and holds that everything in it
 can be read, whatever colours the theme has. It is
 `kyubi-core::strong_scheme`.
 
-**Status.** Specified and frozen 2026-12-26. Neither audited
-([D89](architecture.md#decision-records)) nor proved yet.
+**Status.** Specified, frozen and audited 2026-12-26
+([D89](architecture.md#decision-records)), not proved yet.
 
 *Sketch:*
 
@@ -39312,23 +39312,27 @@ The mix and the search for a readable colour are
 **The caller** is to be `kyubi-ui`'s theme loader (`theme/library.rs`),
 in the same milestone. It is not written yet. What it is to do:
 
-- It sorts the colours of the ordinary scheme by what they are for, asks
+- It takes the whole ordinary scheme, with Kyubi's ordinary values where
+  the themes set none, sorts the colours by what they are for, asks
   `strengthen` once when a look is made, and puts each answer back at
   its place.
 - Grounds: `background`, `surface`, `surface_raised`, `overlay`,
-  `selection`, `hover`, `mention_highlight`, `own_message`,
-  `code_background`, `unread_badge` and `spoiler`. Everything that
-  `text` or another of the texts is drawn on is one of them.
+  `own_message` and `code_background` as they are. For those of rows it
+  hands in another colour (D1003): the middle between `surface` and
+  `accent` for `selection`, between `surface` and `warning` for
+  `mention_highlight`, and between `surface` and `border` for `hover`,
+  `unread_badge` and `spoiler`. It is the ordinary accent that goes in,
+  and it is then mixed two thirds of the way as every ground is.
 - Texts: `text`, `text_muted`, `link`, `danger`, `warning`, `success`
-  and the identity colours. Lines: `border` and `focus_ring`.
-- Fills: `accent` and `highlight_badge` together, with `on_accent` as
-  their one ink, and `hint_label_background` with `hint_label_text`. An
-  ink that is written on two colours has to be given with both at once.
-- A colour that is both a text or a line and a fill, as the accent is,
-  is given as a fill. A text and a fill of one colour get one answer.
-- `divider` and `text_disabled` are of no kind here. Nothing is read on
-  or by the first, and WCAG exempts the second. D1003 leaves open what
-  colour they get.
+  and the identity colours. Lines: `border`, `focus_ring`, `divider` and
+  `text_disabled`.
+- Fills: `accent`, `highlight_badge` and `link` together, with
+  `on_accent` as their one ink, and `hint_label_background` with
+  `hint_label_text`. An ink that is written on several colours has to be
+  given with all of them at once.
+- A colour that is both a text or a line and a fill, as the accent and
+  the link are, is given as a fill. A text and a fill of one colour get
+  one answer.
 - The contrast holds between the colours of one answer. A value taken
   from anywhere else is not covered: see "Not proved".
 
@@ -39399,29 +39403,29 @@ made smaller for dark schemes.
 
 **Not proved.**
 
-- **That a look is made of one answer.** D1003 looks up each value by
-  itself, so a colour of the user's own, of a high-contrast scheme that
-  a theme has in part, or of Kyubi's own such scheme can stand among
-  strengthened ones, and nothing holds the two together. A theme that
-  sets no more than a middle grey `surface` in its light scheme gets
-  `#d5d5d5` there, on which Kyubi's own high-contrast `accent` has
-  5.56:1 and its `danger` 6.84:1 (the same model). It holds for the
-  whole look where the caller gives a whole scheme, with Kyubi's
-  ordinary values in the places the theme leaves out, and takes every
-  colour from the answer.
+- **That a look is made of one answer.** A colour of the user's own, or
+  of a high-contrast scheme that a theme has in part, can stand among
+  strengthened ones, and nothing holds the two together (D1003).
+- **That the caller sorts as D1003 says**, and that it asks only where a
+  theme sets the ordinary scheme. A test of the loader holds the kind of
+  every token.
 - That grounds can still be told from one another. What is left between
-  two is about a third. Kyubi's own `selection` has 1.17:1 to its
-  `surface` in the light scheme and 1.30:1 in the dark one, and 1.05:1
-  in both once made stronger; Kyubi's own high-contrast schemes have
-  1.24:1 and 1.43:1. So a chosen row needs a mark that is a line or a
-  text.
+  two is about a third, which is why the caller makes those of rows from
+  stronger colours. A theme whose accent is close to its surface has
+  selected rows that are close to it too.
+- That the contrast is WCAG's to the last digit. It is HS-7's table's,
+  whose steps leave up to a hundredth of a ratio: a moved colour stands
+  right at the bound, so by the formula in floating point it can have
+  6.99:1.
 - That every colour is given, and as the kind it is; that what is drawn
   faint elsewhere is drawn in full (D400); and that a grown identity
   palette keeps 7:1 on the rows' grounds: PX-4 holds what is grown to
   the anchors' contrast on the four surfaces alone.
 - That a colour can still be told by its hue. It keeps that but for
   rounding (D883), but on a dark scheme's lightest grounds a red has to
-  become almost white, `#fff6f6`.
+  become almost white, `#fff6f6`. Nor that two texts stay apart: all
+  that fall short end at one luminance, so text and muted text can come
+  close.
 
 **Effort.** 60 to 100 exec lines and 250 to 450 proof lines. The larger
 part is the worked examples and the loop over the fills; HC-5 itself

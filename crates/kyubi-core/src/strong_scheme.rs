@@ -43,8 +43,9 @@ pub struct SchemeColours {
     pub grounds: Vec<Rgb>,
     /// What is read on any of the grounds: text, links, names.
     pub texts: Vec<Rgb>,
-    /// What is seen on any of the grounds and is no text: the outlines of
-    /// controls.
+    /// What is seen on any of the grounds and need not be read as text is:
+    /// the outlines of controls, lines between rows, and the text of what
+    /// is unavailable.
     pub lines: Vec<Rgb>,
     /// What is filled with a colour, and the text on it.
     pub fills: Vec<Filled>,

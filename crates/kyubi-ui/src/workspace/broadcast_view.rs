@@ -400,7 +400,7 @@ impl Workspace {
             .role(Role::Button)
             .aria_label(label)
             .rounded(RADIUS_CONTROL)
-            .hover(|d| d.bg(t.divider))
+            .hover(|d| d.bg(t.selection))
             .pressable(
                 format!("kyubi.broadcast.row.{row}.fold"),
                 move |event, window, cx| {
