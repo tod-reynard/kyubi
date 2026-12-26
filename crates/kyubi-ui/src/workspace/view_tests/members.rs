@@ -17,7 +17,8 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::members::{
-    ChatError, ChatOutcome, Member, MembersCommand, MembersEvent, Membership, Power, Role,
+    ChatError, ChatOutcome, Member, MembersCommand, MembersError, MembersEvent, Membership, Power,
+    Rest, Role,
 };
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::storage::AcctId;
@@ -176,12 +177,73 @@ fn deliver(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, members_li
             MembersEvent::List {
                 room: RoomKey(1),
                 outcome: Ok(members_list),
+                rest: Rest::Nothing,
                 rights: None,
             },
             cx,
         );
     });
     cx.run_until_parked();
+}
+
+/// While the homeserver is asked for the rest, the members the account knows
+/// are listed and the view says that more are coming. They stay when the
+/// rest does not come, which the view says too, and a list without some of
+/// those who left says so where it shows who left.
+#[gpui::test]
+fn the_members_known_are_listed_while_the_rest_loads(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Following {
+        acct: AcctId::new_random(),
+        heard: Heard::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let send = |cx: &mut VisualTestContext, outcome, rest| {
+        workspace.update(cx, |ws, cx| {
+            let event = MembersEvent::List {
+                room: RoomKey(1),
+                outcome,
+                rest,
+                rights: None,
+            };
+            ws.members_event(0, event, cx);
+        });
+        cx.run_until_parked();
+    };
+    let state = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            match ws.panel_model(ws.layout.focused_panel(), cx) {
+                Some(ModelSnap::Members { state, members, .. }) => Some((state, members.len())),
+                _ => None,
+            }
+        })
+    };
+    let says = |cx: &mut VisualTestContext, text: &str| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, _| window.debug_a11y_tree_json())
+            .is_some_and(|tree| tree.contains(text))
+    };
+
+    open_with(&workspace, cx, Vec::new());
+    send(cx, Ok(Vec::new()), Rest::Coming);
+    assert_eq!(state(cx), Some(("partly", 0)));
+    assert!(says(cx, "Loading members"), "nobody is known yet");
+
+    send(cx, Ok(room_members()), Rest::Coming);
+    assert_eq!(state(cx), Some(("partly", 4)));
+    assert!(says(cx, "Loading the rest"));
+    assert!(says(cx, "joined members: 4 so far"));
+
+    send(cx, Err(MembersError::UnknownRoom), Rest::Unread);
+    assert_eq!(state(cx), Some(("failed", 4)), "who is known stays");
+    assert!(says(cx, "The members could not all be read"));
+
+    send(cx, Ok(room_members()), Rest::SomeWhoLeft);
+    assert_eq!(state(cx), Some(("shown", 4)));
+    assert!(!says(cx, "Not everybody who left is known"));
+    workspace.update(cx, |ws, cx| ws.show_membership(members::List::Left, cx));
+    cx.run_until_parked();
+    assert!(says(cx, "Not everybody who left is known"));
 }
 
 /// Types `text` into the focused members view's filter field.
@@ -709,6 +771,7 @@ fn a_large_list_is_put_in_order_beside_the_window(cx: &mut TestAppContext) {
             let event = MembersEvent::List {
                 room: RoomKey(1),
                 outcome: Ok(members),
+                rest: Rest::Nothing,
                 rights: None,
             };
             ws.members_event(0, event, cx);

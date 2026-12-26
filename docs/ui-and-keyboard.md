@@ -3573,19 +3573,23 @@ from its timeline, through the timeline's account, where the layout
 core's open rules place it. The actor follows the room's members until
 no members view shows the room: it sends the joined, invited, left and
 banned members when read and again whenever a member or power-levels
-event arrives for the room, read from the store then. Each member is
-named by the actor's interned key and shown by its display name and,
-since 2026-12-17 ([D92](architecture.md#decision-records)), its user ID
-under it, or by the user ID alone, with its role and power level as the
-actor read them from the room's power levels (a creator of a version 12
-room shows as "creator", with no number). The user ID is drawn and is in
-no label, accessibility ID or snapshot: a member without a name is
-labelled "A member without a display name"
-([Q207](open-questions.md#for-the-user)). The view shows one membership
-at a time, joined first; `]`/`[` (`members::NextMembership`,
-`PrevMembership`) show the next or previous of joined, invited, left and
-banned ([Q206](open-questions.md#for-the-user)). Which of them it lists
-and in which order is the core's `member_order`
+event arrives for the room, read from the store then. Since 2026-12-26
+([D972](architecture.md#decision-records)) the members the account knows
+are listed while its homeserver is asked for the rest, with "Loading the
+rest…" above them and "so far" behind their number, and they stay when
+the rest does not come. Each member is named by the actor's interned key
+and shown by its display name and, since 2026-12-17
+([D92](architecture.md#decision-records)), its user ID under it, or by
+the user ID alone, with its role and power level as the actor read them
+from the room's power levels (a creator of a version 12 room shows as
+"creator", with no number). The user ID is drawn and is in no label,
+accessibility ID or snapshot: a member without a name is labelled "A
+member without a display name" ([Q207](open-questions.md#for-the-user)).
+The view shows one membership at a time, joined first; `]`/`[`
+(`members::NextMembership`, `PrevMembership`) show the next or previous
+of joined, invited, left and banned
+([Q206](open-questions.md#for-the-user)). Which of them it lists and in
+which order is the core's `member_order`
 ([verification.md §38](verification.md#38-member-order-and-filter), for
 the owner to confirm, [Q178](open-questions.md#for-the-user)), over the
 names and the filter field's text, each case-folded; `/`

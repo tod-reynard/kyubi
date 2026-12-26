@@ -18,7 +18,7 @@ use kyubi_core::person::Cause;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::avatars::{AvatarKey, Face};
-use kyubi_matrix::account::members::MembersEvent;
+use kyubi_matrix::account::members::{MembersEvent, Rest};
 use kyubi_matrix::account::membership::{
     ChangeMembership, InCommon, Invitation, MembershipAsk, MembershipChange, MembershipError,
 };
@@ -1013,6 +1013,7 @@ fn the_members_are_read_whole_after_joining(cx: &mut TestAppContext) {
     let event = AccountEvent::Members(MembersEvent::List {
         room: INVITED,
         outcome: Ok(Vec::new()),
+        rest: Rest::Nothing,
         rights: None,
     });
     workspace.update(cx, |ws, cx| {

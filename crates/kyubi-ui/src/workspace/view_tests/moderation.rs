@@ -16,7 +16,7 @@ use kyubi_core::moderation::{self, Act, ActQuestion, History, Own, Refusal, Room
 use kyubi_core::room_tree::SpaceChildren;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::members::{
-    Member, MembersCommand, MembersEvent, Membership, Power, Role,
+    Member, MembersCommand, MembersEvent, Membership, Power, Rest, Role,
 };
 use kyubi_matrix::account::moderation::{
     Answer, Batch, Failure, ModerationCommand, ModerationEvent, Pair, Stop,
@@ -250,6 +250,7 @@ fn open_members(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
                 person(4, 0),
                 person(5, 0),
             ]),
+            rest: Rest::Nothing,
             rights: None,
         };
         ws.members_event(0, list, cx);
@@ -432,6 +433,7 @@ fn people(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, users: &[u6
         let list = MembersEvent::List {
             room: RoomKey(1),
             outcome: Ok(list),
+            rest: Rest::Nothing,
             rights: None,
         };
         ws.members_event(0, list, cx);
@@ -589,6 +591,7 @@ fn the_role_somebody_has_is_said_where_it_is_changed(cx: &mut TestAppContext) {
         let list = MembersEvent::List {
             room: RoomKey(1),
             outcome: Ok(vec![person(2, 50), person(3, 30)]),
+            rest: Rest::Nothing,
             rights,
         };
         workspace.update(cx, |ws, cx| ws.members_event(0, list, cx));

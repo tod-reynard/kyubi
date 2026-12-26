@@ -8,7 +8,8 @@
 //! request; a creator of a version 12 room has the creator's power; a room
 //! the account does not know is refused without a request; an open list
 //! is sent again from the store when the account's sync brings a member
-//! event; and a member's direct room is found among the client's direct
+//! event; the members the store knows are sent before the homeserver has
+//! answered; a very large room's members are asked for once, by the actor; and a member's direct room is found among the client's direct
 //! rooms, none is refused, and a key the actor never made is refused; once
 //! the user agreed, a member without one gets a new direct room.
 //! Every identifier is synthetic.
@@ -17,15 +18,18 @@ use std::time::Duration;
 
 use kyubi_matrix::account::actor::{AccountEvent, Busy};
 use kyubi_matrix::account::members::{
-    self, ChatError, Member, Members, MembersCommand, MembersError, MembersEvent, Membership,
-    Power, Role, chat_reply,
+    self, ChatError, Member, Members, MembersCommand, MembersError, MembersEvent, MembersOutcome,
+    Membership, Power, Rest, Role, chat_reply,
 };
 use kyubi_matrix::account::rows::{Keys, RoomKey, UserKey};
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::{RoomVersionId, UserId, event_id, int, room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex, query_param};
+use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
+use serde_json::json;
 use tokio::sync::mpsc;
 
 /// A member as the tests compare them: the user ID the key names, then
@@ -297,24 +301,195 @@ async fn an_unknown_room_is_refused_without_a_request() {
     assert!(matches!(refused, Err(MembersError::UnknownRoom)));
 }
 
-/// The next member list the actor sends for `room` within a few seconds.
-async fn next_list(
+/// What the actor next sends about the members of `room`, within a few
+/// seconds.
+async fn next_read(
     events: &mut mpsc::UnboundedReceiver<AccountEvent>,
     room: RoomKey,
-) -> Vec<Member> {
+) -> (MembersOutcome, Rest) {
     loop {
         let event = tokio::time::timeout(Duration::from_secs(10), events.recv())
             .await
             .expect("a member list within ten seconds")
             .expect("the events channel stays open");
         if let AccountEvent::Members(MembersEvent::List {
-            room: r, outcome, ..
+            room: r,
+            outcome,
+            rest,
+            ..
         }) = event
             && r == room
         {
+            return (outcome, rest);
+        }
+    }
+}
+
+/// The next member list of `room` that does not wait for more.
+async fn next_list(
+    events: &mut mpsc::UnboundedReceiver<AccountEvent>,
+    room: RoomKey,
+) -> Vec<Member> {
+    loop {
+        let (outcome, rest) = next_read(events, room).await;
+        if rest != Rest::Coming {
             return outcome.expect("the list is read");
         }
     }
+}
+
+/// The user IDs of `list` and their names and memberships, in order.
+fn who(list: &[Member]) -> Vec<(&str, Option<&str>, Membership)> {
+    let mut who: Vec<_> = list
+        .iter()
+        .map(|m| (m.user_id.as_str(), m.display_name.as_deref(), m.membership))
+        .collect();
+    who.sort_by_key(|(user, ..)| *user);
+    who
+}
+
+/// The members the store knows are sent before the homeserver has answered,
+/// and stay when it refuses: only the error follows. A change that comes
+/// later is sent as a list that still lacks members.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_members_known_come_first_and_stay_when_the_rest_does_not_come() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:hs.test");
+    let factory = EventFactory::new().room(room_id);
+    Mock::given(method("GET"))
+        .and(path_regex("/members$"))
+        .respond_with(
+            ResponseTemplate::new(403)
+                .set_body_json(json!({ "errcode": "M_FORBIDDEN", "error": "synthetic" }))
+                .set_delay(Duration::from_millis(300)),
+        )
+        .expect(1)
+        .mount(server.server())
+        .await;
+    let grace = user_id!("@grace:hs.test");
+    let heidi = user_id!("@heidi:hs.test");
+    let joins = |user: &UserId, id| factory.member(user).event_id(id);
+    let first =
+        JoinedRoomBuilder::new(room_id).add_timeline_event(joins(grace, event_id!("$m1:hs.test")));
+    let _room = server.sync_room(&client, first).await;
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    let (events, mut received) = mpsc::unbounded_channel();
+    let mut members = Members::new(client.clone(), keys.clone(), events, Busy::default());
+    members.command(MembersCommand::Open { room });
+
+    let (known, rest) = next_read(&mut received, room).await;
+    assert_eq!(rest, Rest::Coming);
+    assert_eq!(known.expect("from the store").len(), 1);
+    let (refused, rest) = next_read(&mut received, room).await;
+    assert_eq!(rest, Rest::Unread);
+    assert!(matches!(refused, Err(MembersError::Request(_))));
+
+    let second =
+        JoinedRoomBuilder::new(room_id).add_timeline_event(joins(heidi, event_id!("$m2:hs.test")));
+    let _room = server.sync_room(&client, second).await;
+    let (changed, rest) = next_read(&mut received, room).await;
+    assert_eq!(rest, Rest::Unread, "nobody asked again");
+    assert_eq!(changed.expect("from the store").len(), 2);
+}
+
+/// The members of a very large room are asked for by the actor, without
+/// those who left, and held beside the store: a member event and new power
+/// levels change the list without another request. Those the store knows to
+/// have left are in the list. A name that somebody else put into a member's
+/// ban is not theirs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_very_large_room_is_asked_for_once_and_followed() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:hs.test");
+    let factory = EventFactory::new().room(room_id);
+    let (grace, heidi) = (user_id!("@grace:hs.test"), user_id!("@heidi:hs.test"));
+    let (ivan, judy) = (user_id!("@ivan:hs.test"), user_id!("@judy:hs.test"));
+    let member = |sender: &UserId, user: &UserId, id: &str, membership: &str, name: &str| {
+        json!({
+            "type": "m.room.member",
+            "event_id": id,
+            "room_id": room_id,
+            "sender": sender,
+            "state_key": user,
+            "origin_server_ts": 1,
+            "content": { "membership": membership, "displayname": name },
+        })
+    };
+    Mock::given(method("GET"))
+        .and(path_regex("/members$"))
+        .and(query_param("not_membership", "leave"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "chunk": [
+            member(grace, grace, "$m1:hs.test", "join", "Grace"),
+            member(heidi, heidi, "$m2:hs.test", "join", "Heidi"),
+            member(grace, ivan, "$m3:hs.test", "ban", "A name Grace gave"),
+        ] })))
+        .expect(1)
+        .mount(server.server())
+        .await;
+    let large = JoinedRoomBuilder::new(room_id)
+        .set_room_summary(json!({ "m.joined_member_count": 20_000 }))
+        // Power levels are read only once the room's creator is known.
+        .add_state_event(
+            factory
+                .create(grace, RoomVersionId::V11)
+                .event_id(event_id!("$create:hs.test")),
+        )
+        .add_timeline_event(
+            factory
+                .member(judy)
+                .membership(MembershipState::Leave)
+                .event_id(event_id!("$m4:hs.test")),
+        );
+    let _room = server.sync_room(&client, large).await;
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    let (events, mut received) = mpsc::unbounded_channel();
+    let mut members = Members::new(client.clone(), keys.clone(), events, Busy::default());
+    members.command(MembersCommand::Open { room });
+
+    let (known, rest) = next_read(&mut received, room).await;
+    assert_eq!(rest, Rest::Coming);
+    assert_eq!(known.expect("from the store").len(), 1);
+    let (whole, rest) = next_read(&mut received, room).await;
+    assert_eq!(rest, Rest::SomeWhoLeft);
+    assert_eq!(
+        who(&whole.expect("the server answers")),
+        [
+            (grace.as_str(), Some("Grace"), Membership::Joined),
+            (heidi.as_str(), Some("Heidi"), Membership::Joined),
+            (ivan.as_str(), None, Membership::Banned),
+            (judy.as_str(), None, Membership::Left),
+        ]
+    );
+
+    let change = JoinedRoomBuilder::new(room_id)
+        .add_timeline_event(
+            factory
+                .member(heidi)
+                .membership(MembershipState::Leave)
+                .event_id(event_id!("$m5:hs.test")),
+        )
+        .add_timeline_event(
+            factory
+                .power_levels()
+                .sender(grace)
+                .set_users([(grace.to_owned(), int!(100))])
+                .event_id(event_id!("$p1:hs.test")),
+        );
+    let _room = server.sync_room(&client, change).await;
+    let (changed, rest) = next_read(&mut received, room).await;
+    assert_eq!(rest, Rest::SomeWhoLeft);
+    let changed = changed.expect("from what is held");
+    let of = |user: &UserId| changed.iter().find(|m| m.user_id == user.as_str());
+    assert_eq!(changed.len(), 4);
+    assert_eq!(of(heidi).map(|m| m.membership), Some(Membership::Left));
+    assert_eq!(
+        of(grace).map(|m| (m.power, m.role, m.listed)),
+        Some((Power::Level(100), Role::Administrator, true))
+    );
 }
 
 /// An open list is sent once from `/members`, and again from the store,

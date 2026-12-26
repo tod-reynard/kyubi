@@ -1416,6 +1416,16 @@ What M6 built is under Done. What is left of the rules in
       which a peer removes four members at once sees the list without
       them.
 
+- [ ] The members of a very large room are asked for anew each time
+      ([D972](docs/architecture.md#decision-records)). Of a room with
+      more than 10,000 members, the answer is held only while a view
+      shows the list, so opening it again, or acting on a member (D470),
+      downloads tens of megabytes again. Outcome: an answer is used
+      again for as long as the sync has brought every change since, or
+      the SDK's store holds it (upstream wait
+      `matrix-sdk-members-timeout`). Done when a test opens such a list
+      twice and sees one request.
+
 - [ ] A row's head in a very narrow timeline (B121,
       [bug-ledger.md](docs/bug-ledger.md)). At about 150 text units a
       sender's server name is drawn over the time. Outcome: the time

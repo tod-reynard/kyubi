@@ -2026,20 +2026,22 @@ reply to the message was on screen at about that time, which loading
 pages of messages does not say ([Q980](open-questions.md#for-the-user)),
 and sends no receipt. The members view asks the account's own homeserver
 for a room's members (`GET /rooms/{roomId}/members`, part of row 1,
-through `Room::members`) when the store does not hold them all, as with
-lazy-loaded members, only when the user opens the view; when they
-refresh it, or have acted on members of a room whose list is open
-(D470), it asks whatever the store holds. A Manage view (row 56) asks in
-the same way when it opens, and again before a server access list is
-saved. The composer's menu of people asks as the member list does when
-it opens (D410), and a slash command that names people by a pattern asks
-for the members of each room it acts in, whatever the store holds
-(D461). While the view is open, a member or power-levels event the
-account's sync brings for the room makes the list be read again from the
-store alone (`Room::members_no_sync`), which sends nothing. Opening a
-member's direct room reads the account's `m.direct` data the client
-holds and sends nothing; it creates no room. Reporting a member from it
-is row 43's user report.
+through `Room::members`, or for a room with more than 10,000 members by
+`kyubi_matrix::account::members` itself, without those who left, D972)
+when the store does not hold them all, as with lazy-loaded members, only
+when the user opens the view; when they refresh it, or have acted on
+members of a room whose list is open (D470), it asks whatever the store
+holds. A Manage view (row 56) asks in the same way when it opens, and
+again before a server access list is saved. The composer's menu of
+people asks as the member list does when it opens (D410), and a slash
+command that names people by a pattern asks for the members of each room
+it acts in, whatever the store holds (D461). While the view is open, a
+member or power-levels event the account's sync brings for the room
+makes the list be read again from the store alone
+(`Room::members_no_sync`), which sends nothing. Opening a member's
+direct room reads the account's `m.direct` data the client holds and
+sends nothing; it creates no room. Reporting a member from it is row
+43's user report.
 
 Row 46 also covers, since 2026-12-22, what the event declares about an
 attachment: its size and, of a picture, its width and height, measured

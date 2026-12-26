@@ -914,7 +914,7 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: ACCOUNT_MEMBERS_LISTED,
         level: "debug",
-        fields: &[("members", "number")],
+        fields: &[("members", "number"), ("rest", "string")],
     },
     EventDecl {
         name: ACCOUNT_MEMBERS_FAILED,

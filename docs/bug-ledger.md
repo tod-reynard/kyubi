@@ -10897,6 +10897,23 @@ found is answered under I or V, which would have come before it.
   same contract, beside the window's thread for more than 2,000 members;
   and changes are gathered before the list is read again.
 
+### B1031. 2026-12-26, an open member list stays old after a slow answer
+
+- **Found by**: reading the code while writing D972, the day it landed.
+- **Where**: `kyubi-matrix`'s `account/members.rs`, unverified shell.
+- **What goes wrong**: after a change, an open list waits four times as
+  long as its last read took before it is read again (B1030). The first
+  read counted the time the homeserver took to answer, so after a minute
+  of loading, a member who left was still listed four minutes later.
+- **Since**: the fix of B1030, 2026-12-25.
+- **Would have caught it first**: a faulty-network run
+  ([N](#checks-the-entries-call-for)) with a slow homeserver, judged by
+  "a change the sync has brought is on screen within seconds"; the
+  family's check is not built.
+- **Regression test**: none: the wait has no test of its own.
+- **Fixed by**: this entry's commit: only what a read of the store costs
+  counts.
+
 ### B1080. 2026-12-26, a shared room keeps its old name and picture
 
 - **Found by**: the `shell-reviewer`, on D283's change, before it

@@ -90,7 +90,7 @@ use kyubi_core::moderation::Act;
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::members::{
-    ChatError, Member, MembersCommand, MembersEvent, Membership, Power, Role as MemberRole,
+    ChatError, Member, MembersCommand, MembersEvent, Membership, Power, Rest, Role as MemberRole,
     chat_reply,
 };
 use kyubi_matrix::account::moderation::Rights;
@@ -382,8 +382,12 @@ const CHAT_ASK: &str = "This account has no direct chat with this member. Start 
 enum Listing {
     /// Asked for, nothing back yet.
     Asked,
+    /// The members the account knows are here, the rest is asked for.
+    Partly,
     /// Read.
     Shown,
+    /// Read, but for some of those who left the room.
+    ShownButLeft,
     /// The actor could not read it.
     Failed,
 }
@@ -392,7 +396,8 @@ impl Listing {
     fn name(self) -> &'static str {
         match self {
             Self::Asked => "loading",
-            Self::Shown => "shown",
+            Self::Partly => "partly",
+            Self::Shown | Self::ShownButLeft => "shown",
             Self::Failed => "failed",
         }
     }
@@ -893,6 +898,7 @@ impl Workspace {
         let MembersEvent::List {
             room,
             outcome,
+            rest,
             rights,
         } = event;
         self.keep_rights((account, room), rights);
@@ -907,7 +913,12 @@ impl Workspace {
                     .collect();
                 list.members = Arc::new(members);
                 list.rights = rights;
-                list.listing = Listing::Shown;
+                list.listing = match rest {
+                    Rest::Nothing => Listing::Shown,
+                    Rest::Coming => Listing::Partly,
+                    Rest::Unread => Listing::Failed,
+                    Rest::SomeWhoLeft => Listing::ShownButLeft,
+                };
             }
             Err(e) => {
                 list.listing = Listing::Failed;
@@ -2042,16 +2053,25 @@ impl Workspace {
         let count = state.map_or(0, |s| s.shown.len());
         let lines = state.map_or(0, |s| s.lines.len());
         let reading = count == 0
-            && (matches!(list.map(|l| l.listing), None | Some(Listing::Asked))
-                || state.is_some_and(|s| s.ordering.is_some()));
+            && (matches!(
+                list.map(|l| l.listing),
+                None | Some(Listing::Asked | Listing::Partly)
+            ) || state.is_some_and(|s| s.ordering.is_some()));
         let filtered = self
             .members
             .filters
             .get(&p)
             .is_some_and(|filter| !filter.input.read(cx).value().trim().is_empty());
+        let known = list.map_or(0, |l| l.members.len());
+        let partly = list.is_some_and(|l| l.listing == Listing::Partly);
         let status = match list.map(|l| l.listing) {
             _ if reading => Some("Loading members\u{2026}"),
+            Some(Listing::Partly) => Some("Loading the rest\u{2026}"),
+            Some(Listing::Failed) if known > 0 => Some("The members could not all be read"),
             Some(Listing::Failed) => Some("The members could not be read"),
+            Some(Listing::ShownButLeft) if membership == Membership::Left => {
+                Some("Not everybody who left is known")
+            }
             _ if count == 0 && filtered => Some("Nobody here has that name"),
             _ if count == 0 => Some("Nobody"),
             _ => None,
@@ -2064,6 +2084,8 @@ impl Workspace {
         // Nobody is counted before the list has come.
         let shown = if reading {
             format!("{} members", membership.name())
+        } else if partly {
+            format!("{} members: {count} so far", membership.name())
         } else {
             format!("{} members: {count}", membership.name())
         };
@@ -2131,7 +2153,11 @@ impl Workspace {
                                     div()
                                         .font_weight(FontWeight::NORMAL)
                                         .text_color(t.text_muted)
-                                        .child(count.to_string()),
+                                        .child(if partly {
+                                            format!("{count} so far")
+                                        } else {
+                                            count.to_string()
+                                        }),
                                 )
                             }),
                     )

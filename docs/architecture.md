@@ -14108,6 +14108,35 @@ Reason: the owner's choice for `ctrl-up`. For `escape`, a selection that
 jumps out of sight is what they called annoying, and one that scrolls
 away from what is being read would be as well.
 
+### D972. The members of a very large room are asked for by Kyubi, with ten minutes to come in (accepted)
+
+2026-12-26, asked for by the user, whose list of a room of 150,000
+members never came over Tor.
+
+- **What the SDK does.** `Room::members` of matrix-sdk 0.20.1 asks for
+  every member at once and gives the whole answer 60 seconds, then
+  starts from nothing, up to three more times (`Room::request_members`).
+  Neither limit can be changed from outside.
+- **What Kyubi does.** Of a room with more than 10,000 joined members
+  whose members the store does not all hold, `account::members` sends
+  the request itself, through the account's own client: the same
+  endpoint (row 1), with ten minutes for the answer and one more try. It
+  leaves out those who left (`not_membership=leave`), who can outnumber
+  the members; the view says on their tab that not everybody is known.
+- **The answer stays out of the SDK's store**, which has no way to take
+  it. It is held while a view shows the list, and the changes the sync
+  brings are made to it. The SDK goes on counting the members as
+  missing, so it still asks for them itself before it encrypts a message
+  for the room, as before. Marking them as read by hand would let a
+  message be encrypted for a list the crypto store never saw.
+- **What is known comes first.** In a room of any size, the members the
+  store knows are listed while the rest is asked for, and the view says
+  so. They stay when the rest does not come.
+- **Why not a limit on silence.** Ten minutes without any data would be
+  the better limit. reqwest 0.13 sets it for a client and not for a
+  request, and it runs while a request is being sent too, so it would
+  cut off slow uploads.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard

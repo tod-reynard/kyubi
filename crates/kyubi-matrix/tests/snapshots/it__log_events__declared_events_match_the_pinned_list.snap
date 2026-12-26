@@ -59,7 +59,7 @@ account.mutes_unreadable warn reason:string
 account.pin_changed info pin:boolean,changed:boolean
 account.pin_failed warn pin:boolean,reason:string
 account.pins_listed debug rows:number
-account.members_listed debug members:number
+account.members_listed debug members:number rest:string
 account.members_failed warn reason:string
 account.member_chat_found debug 
 account.member_chat_refused info reason:string

@@ -190,6 +190,15 @@ check = [
   { issue = "https://github.com/matrix-org/vodozemac/pull/120" },
 ]
 
+[matrix-sdk-members-timeout]
+for = "matrix-sdk letting a caller say how long a room's members may take, or not giving up while they still arrive"
+holds_up = "kyubi asks for the members of a room with more than 10,000 itself, and the SDK's store never holds them (D972)"
+then = "let the SDK ask again, drop the request and the answer held in account/members.rs, and supersede D972"
+report = "not sent"
+check = [
+  { crate = "matrix-sdk", after = "0.20.1", file = "src/room/mod.rs", within = '(?s)async fn request_members.*?\n    \}', lacks = 'Duration::from_secs\(60\)' },
+]
+
 [matrix-spec-next]
 for = "the Matrix specification after 1.20"
 holds_up = "polls and sliding sync use unstable names while no released specification has them (D49, Q63)"
