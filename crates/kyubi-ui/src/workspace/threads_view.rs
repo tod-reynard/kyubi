@@ -254,6 +254,19 @@ impl Workspace {
                     .chain(self.render_deletion(p))
                     .map(|asked| div().flex_none().px(scaled(14.)).child(asked)),
             )
+            // One taller than the panel scrolls, as in a timeline.
+            .children(self.render_review(p, model, cx).map(|review| {
+                scrolled(
+                    format!("asked-{p}-scroll"),
+                    div().min_h_0(),
+                    div()
+                        .id(SharedString::from(format!("asked-{p}")))
+                        .flex()
+                        .flex_col()
+                        .px(scaled(14.))
+                        .child(review),
+                )
+            }))
             .children(self.render_emoji_picker(p, false))
             .children(
                 // As wide as the composer they ask for.
@@ -272,6 +285,7 @@ impl Workspace {
             } else {
                 composer
             })
+            .map(|d| self.takes_files(d, panel, cx))
             .into_any_element()
     }
 

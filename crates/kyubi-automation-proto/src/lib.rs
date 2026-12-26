@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 78;
+pub const PROTOCOL_VERSION: u32 = 79;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1003,6 +1003,9 @@ pub enum PanelModel {
         /// of the room (D438, protocol 75).
         #[serde(default)]
         put_out: Option<PutOutSnapshot>,
+        /// The attachment review dialog, while it is open (protocol 77).
+        #[serde(default)]
+        attachment: Option<Box<AttachmentReviewSnapshot>>,
     },
     /// A members view of (account, room): the members of one membership,
     /// in the core's order under the filter.
@@ -2425,8 +2428,8 @@ pub struct FailedInviteSnapshot {
     pub sending: bool,
 }
 
-/// A timeline's open attachment review dialog, without the file's name
-/// or the caption.
+/// The open attachment review dialog of a timeline or a thread, without the
+/// file's name or the caption.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AttachmentReviewSnapshot {
     /// `preparing`, `ready` or `failed`.
@@ -2462,6 +2465,10 @@ pub struct AttachmentReviewSnapshot {
     pub pictured: bool,
     /// How many characters the caption holds.
     pub caption_chars: usize,
+    /// Whether it goes as the answer to the message the composer replies to
+    /// (protocol 77).
+    #[serde(default)]
+    pub replies: bool,
 }
 
 /// A timeline's or the navigator's open report dialog. The reason is the

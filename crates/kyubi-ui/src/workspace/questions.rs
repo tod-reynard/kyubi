@@ -12,6 +12,7 @@
 use std::collections::HashMap;
 
 use super::Workspace;
+use super::key_tip::ButtonLook as _;
 use super::navigator_view::id_wrap;
 use super::timeline_view::click_all;
 use crate::a11y::{Pressable as _, shortcut};
@@ -156,7 +157,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
 
 /// A press on a button beside a field leaves the keys in the field, so the
 /// user goes on typing after it.
-fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
+pub(super) fn keep_focus(_: &MouseDownEvent, window: &mut Window, _: &mut App) {
     window.prevent_default();
 }
 
@@ -389,18 +390,7 @@ impl Workspace {
             .px(scaled(12.))
             .py(scaled(5.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
-            .border_color(if answer.strong { t.accent } else { t.divider })
-            .bg(t.surface_raised)
-            .hover(move |d| {
-                if answer.strong {
-                    d.bg(t.hover)
-                } else {
-                    d.bg(t.hover).border_color(t.border)
-                }
-            })
-            .text_size(scaled(12.5))
-            .when(answer.strong, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+            .button_look(t, answer.strong)
             .child(id_wrap(&answer.text.drawn, ids, &name).min_w_0())
             .children(keys.map(|keys| self.key_cap(&keys)))
             .into_any_element()

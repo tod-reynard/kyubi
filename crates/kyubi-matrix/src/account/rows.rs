@@ -2117,7 +2117,7 @@ fn edited(content: &TimelineItemContent) -> bool {
 fn reply(keys: &Keys, room: RoomKey, content: &TimelineItemContent) -> Option<ReplyPreview> {
     let InReplyToDetails { event_id, event } = content.in_reply_to()?;
     Some(match event {
-        TimelineDetails::Ready(event) => keys.quotes.loaded(keys, &event_id, &event),
+        TimelineDetails::Ready(event) => keys.quotes.loaded(keys, room, &event_id, &event),
         _ => keys.quotes.preview(keys, room, &event_id),
     })
 }

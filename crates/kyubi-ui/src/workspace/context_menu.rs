@@ -757,13 +757,12 @@ impl Workspace {
                 items.on_chosen("emoji", "Insert an emoji", emoji);
                 let sticker = accounts::composer::PickSticker;
                 items.on_chosen("sticker", "Send a sticker", sticker);
-                // A thread's composer takes no file yet.
+                let attach = accounts::composer::Attach::default();
+                items.on_chosen("attach", "Attach a file", attach);
                 let timeline = self
                     .panel_numbered(*panel)
                     .is_some_and(|p| matches!(self.panel_kind(p), PanelKind::Timeline(..)));
                 if timeline {
-                    let attach = accounts::composer::Attach::default();
-                    items.on_chosen("attach", "Attach a file", attach);
                     items.module("poll", "Create a poll", POLL, window, cx);
                 }
                 items.module(

@@ -51,6 +51,8 @@ mod exposure_properties;
 mod facts;
 #[path = "../file_facts.rs"]
 mod file_facts;
+#[path = "../file_replies.rs"]
+mod file_replies;
 #[path = "../filter.rs"]
 mod filter;
 #[path = "../focused.rs"]

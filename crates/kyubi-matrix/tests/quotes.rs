@@ -38,6 +38,7 @@ use tokio::sync::oneshot;
 use tokio::sync::oneshot::error::TryRecvError;
 
 use crate::actor_timelines::{Account, ROOM, STEP, client_and_writer, create};
+use crate::file_replies;
 
 const ME: &str = "@alice:hs.test";
 const CAROL: &str = "@carol:hs.test";
@@ -371,6 +372,49 @@ fn shows(quote: &ReplyPreview, shown: QuoteShown, said: Option<&str>) {
     let sender = if named { CAROL } else { "" };
     assert_eq!(quote.sender_name, sender);
     assert_eq!(quote.sender.is_some(), named);
+}
+
+/// `user`'s membership, with their display name.
+fn member(id: &str, user: &str, name: &str) -> Value {
+    let content = json!({ "membership": "join", "displayname": name });
+    let mut member = event(id, user, 500, "m.room.member", &content);
+    member["state_key"] = json!(user);
+    member
+}
+
+/// B708: sliding sync leaves out most members, so the messages answered are
+/// first shown under user IDs. Once the room's member list or a sync names
+/// their senders, the quotes name them too: over a reply to a message that
+/// is loaded, and to one that is not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quote_names_its_sender_once_the_name_is_known() {
+    const ANSWERED: &str = "$answered:hs.test";
+    let newest = [
+        text(ANSWERED, CAROL, "hello"),
+        reply("$r:hs.test", ANSWERED),
+        reply("$far:hs.test", OLD),
+    ];
+    let mut run = Run::start("quotes-names", &newest).await;
+    run.answers(200, &text(OLD, CAROL, "long ago"));
+    assert!(run.turn("$far:hs.test").await);
+    for id in ["$r:hs.test", "$far:hs.test"] {
+        assert_eq!(run.quote(id).sender_name, CAROL);
+        assert!(run.quote(id).named_by_id);
+    }
+    for (event, name) in [("$one:hs.test", "Carol"), ("$two:hs.test", "Caroline")] {
+        run.syncs.push(json!({
+            "pos": "1",
+            "lists": { "all_rooms": { "count": 1 } },
+            "rooms": { ROOM: { "required_state": [member(event, CAROL, name)] } },
+        }));
+        run.account.settle().await;
+        for id in ["$r:hs.test", "$far:hs.test"] {
+            let quote = run.quote(id);
+            assert_eq!(quote.sender_name, name, "over {id}");
+            assert!(!quote.named_by_id);
+        }
+    }
+    run.stop().await;
 }
 
 /// A message that the device keeps from an earlier sync, before a gap, is
@@ -849,6 +893,37 @@ async fn a_reply_to_a_fetched_message_asks_for_it_no_more() {
     assert_eq!(relation["event_id"], "$root:hs.test");
     assert_eq!(sent["m.mentions"]["user_ids"], json!([CAROL]));
     assert_eq!(run.asked().await, 1);
+    run.stop().await;
+}
+
+/// A file answers such a message as a text does, with no second request for
+/// it, and one that was deleted not at all (B1060).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_answers_a_message_that_is_not_loaded() {
+    let mut run = Run::start("quotes-file", &[reply("$a:hs.test", OLD)]).await;
+    takes_messages(&run).await;
+    file_replies::takes_files(&run.account).await;
+    run.answers(200, &text(OLD, CAROL, "said"));
+    assert!(run.turn("$a:hs.test").await);
+    let stored = StoredReply::of(OLD).expect("an event ID");
+    let Some(FoundReply::Quote(quote)) = find(&mut run, stored).await else {
+        panic!("the timeline has not loaded the message");
+    };
+    let me = SendAs::new(run.account.handle.acct());
+    let row = Some(quote.row);
+    let file = file_replies::note(&mut run.account, None).await;
+    let queued = file_replies::send(&mut run.account, &file, None, row, me).await;
+    queued.expect("the file is queued");
+    let sent = sent(&run).await;
+    assert_eq!(sent["msgtype"], "m.file");
+    assert_eq!(sent["m.relates_to"]["m.in_reply_to"]["event_id"], OLD);
+    assert_eq!(sent["m.mentions"]["user_ids"], json!([CAROL]));
+    assert_eq!(run.asked().await, 1);
+
+    run.sync(&[deletion("$d:hs.test", OLD)]).await;
+    let file = file_replies::note(&mut run.account, None).await;
+    let refused = file_replies::send(&mut run.account, &file, None, row, me).await;
+    assert!(refused.is_err());
     run.stop().await;
 }
 

@@ -197,6 +197,7 @@ mod nav_tab;
 mod navigator;
 mod navigator_view;
 mod new_tab;
+mod nontext;
 mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
 #[cfg(test)]
@@ -1990,11 +1991,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let writing = self.composer_has_keys(panel, window, cx)
-            || self
-                .thread_composer(panel)
-                .is_some_and(|c| c.read(cx).focus_handle(cx).is_focused(window));
-        if writing {
+        if self.writes_in(panel, window, cx) {
             self.close_completion(cx);
             self.sync_focus(window, cx);
             self.select_from_composer(panel, Move::Newest.into(), cx);
@@ -2445,6 +2442,14 @@ impl Workspace {
         self.composers
             .get(&panel.raw())
             .is_some_and(|composer| composer.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    /// Whether the composer of `panel`, a room's or a thread's, has the keys.
+    fn writes_in(&self, panel: PanelId, window: &Window, cx: &gpui::App) -> bool {
+        self.composer_has_keys(panel, window, cx)
+            || self
+                .thread_composer(panel)
+                .is_some_and(|c| c.read(cx).focus_handle(cx).is_focused(window))
     }
 
     /// The focused panel, where GPUI's focus is on its own handle
@@ -3475,7 +3480,7 @@ impl Workspace {
                 }))
                 // Before the composer's own paste, which knows only text.
                 .capture_action(cx.listener(move |this, _: &Paste, w, cx| {
-                    if this.composer_has_keys(panel, w, cx) && this.paste_attachment(panel, w, cx) {
+                    if this.writes_in(panel, w, cx) && this.paste_attachment(panel, w, cx) {
                         cx.stop_propagation();
                     }
                 }))
@@ -5872,6 +5877,21 @@ impl Render for Workspace {
             .on_action(cx.listener(
                 |this, _: &attachment_review::actions::ConfirmFindings, w, cx| {
                     this.review_step(attachment_review::ReviewStep::ConfirmFindings, w, cx);
+                },
+            ))
+            .on_action(
+                cx.listener(|this, _: &attachment_review::actions::NextControl, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::Move(Step::Next), w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &attachment_review::actions::PrevControl, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::Move(Step::Prev), w, cx);
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &attachment_review::actions::PressControl, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::Press, w, cx);
                 },
             ))
             .on_action(cx.listener(|this, _: &broadcast::actions::Stop, _, cx| {

@@ -1074,16 +1074,13 @@ impl Threads {
             ThreadMessage::File(file, item, mentions) => {
                 let room = open.timeline.room();
                 let newest = newest_in(&open.timeline).await;
-                let reply = || threaded(newest.clone().unwrap_or_else(|| root.clone()));
-                // The SDK stores the file before it makes the relation, and
-                // leaves it there when that fails: what fails, fails here.
-                let empty = RoomMessageEventContentWithoutRelation::text_plain("");
-                Box::pin(room.make_reply_event(empty, reply()))
+                let reply = threaded(newest.unwrap_or_else(|| root.clone()));
+                let answer = super::attachments::FileRelation::to(room, reply)
                     .await
                     .map_err(|e| ThreadError::Queue(Box::new(e.into())))?;
                 Box::pin(upload(
                     room,
-                    Some(reply()),
+                    Some(answer),
                     permit,
                     file,
                     item.item(),

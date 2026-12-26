@@ -59,13 +59,13 @@ use kyubi_matrix::account::threads::{
 use super::composer_marks::new_composer;
 use super::focused_row::Shows;
 use super::long_message::{self, LongAsk};
+use super::nontext::NonText;
 use super::rich_rows::as_said;
 use super::row_actions::{Act, Pointed};
 use super::runs::{self, LastRuns, Run};
 use super::send_as::{PendingSend, SEND_WAITS, SendNumber, UNCONFIRMED};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::stickers::Sticker;
 use super::thread_reactions::{Asks, ThreadReaction};
 use super::timeline_list::{EARLIER_ROW_GONE, NO_EARLIER_ROW, RowMove};
 use super::timeline_view::RowFrame;
@@ -199,10 +199,10 @@ enum ThreadWaiting {
         /// `composer.confirm_send` asked for, which it carries again.
         send_confirmed: bool,
     },
-    /// A sticker the actor refused for the same reason.
-    PooledSticker {
-        /// The sticker.
-        sticker: Sticker,
+    /// A sticker or a file the actor refused for the same reason.
+    PooledNonText {
+        /// The sticker or the file.
+        send: NonText,
         /// Whether it already carried the user's confirmation that
         /// `composer.confirm_send` asked for, which it carries again.
         send_confirmed: bool,
@@ -258,6 +258,9 @@ struct PanelUi {
     /// The row that was selected before the keys came from the composer,
     /// for `timeline::ReturnToRow` (D863).
     earlier: Option<RowKey>,
+    /// The row a jump led to, drawn as selected while it is, also where the
+    /// composer has the keys (D521).
+    led: Option<RowKey>,
     /// Where the pointer is among a thread panel's rows.
     pointed: Pointed,
     /// A thread panel's open card about the selected row (`who_reacted.rs`,
@@ -282,6 +285,7 @@ impl Default for PanelUi {
         Self {
             row: None,
             earlier: None,
+            led: None,
             pointed: Pointed::default(),
             card: None,
             send_confirm: None,
@@ -343,7 +347,7 @@ impl ThreadState {
         if let Some(mut ui) = left.panels.remove(&old) {
             match &mut ui.send_confirm {
                 Some(ThreadWaiting::Send(pending)) => pending.move_to(now),
-                Some(ThreadWaiting::PooledSticker { sticker, .. }) => sticker.move_to(now),
+                Some(ThreadWaiting::PooledNonText { send, .. }) => send.move_to(now),
                 Some(ThreadWaiting::Reaction { reaction, .. }) => reaction.move_to(now),
                 Some(
                     ThreadWaiting::PooledSend(_)
@@ -485,6 +489,13 @@ impl ThreadsUi {
     /// The row selected in thread panel `panel`.
     pub(super) fn selected_row(&self, panel: u64) -> Option<RowKey> {
         self.panels.get(&panel)?.row
+    }
+
+    /// Whether the row now selected in thread panel `panel` is one that a
+    /// jump led to.
+    fn points_out(&self, panel: u64) -> bool {
+        let ui = self.panels.get(&panel);
+        ui.is_some_and(|ui| ui.led.is_some() && ui.led == ui.row)
     }
 
     /// Selects a row of thread panel `panel`, for the view tests.
@@ -706,21 +717,39 @@ impl ThreadsUi {
         hold_thread(slot, ThreadWaiting::Send(pending)).is_some()
     }
 
-    /// Has thread panel `panel` ask whether `sticker` may answer the
+    /// Has thread panel `panel` ask whether `send` may answer the
     /// thread's root, which another account's keys decrypted. Whether another
     /// send waits there, which stays (D70).
-    pub(super) fn hold_sticker(
-        &mut self,
-        panel: u64,
-        sticker: Sticker,
-        send_confirmed: bool,
-    ) -> bool {
+    pub(super) fn hold_nontext(&mut self, panel: u64, send: NonText, send_confirmed: bool) -> bool {
         let slot = &mut self.panels.entry(panel).or_default().send_confirm;
-        let arriving = ThreadWaiting::PooledSticker {
-            sticker,
+        let arriving = ThreadWaiting::PooledNonText {
+            send,
             send_confirmed,
         };
         hold_thread(slot, arriving).is_some()
+    }
+
+    /// `send_as::Cancel` in thread panel `panel`: drops its waiting send, and
+    /// gives back a sticker or a file. A reply's draft stays in the composer.
+    pub(super) fn drop_waiting(&mut self, panel: u64) -> Option<PendingSend> {
+        match self.panels.get_mut(&panel)?.send_confirm.take()? {
+            ThreadWaiting::Send(pending) => Some(pending),
+            ThreadWaiting::PooledNonText { send, .. } => Some(PendingSend::NonText(send)),
+            _ => None,
+        }
+    }
+
+    /// Whether what waits for the user in thread panel `panel` is file
+    /// `item` of its review dialog.
+    pub(super) fn file_waits(&self, panel: u64, item: u64) -> bool {
+        let waiting = self.panels.get(&panel).map(|ui| &ui.send_confirm);
+        matches!(
+            waiting,
+            Some(Some(
+                ThreadWaiting::Send(PendingSend::NonText(send))
+                    | ThreadWaiting::PooledNonText { send, .. }
+            )) if send.file() == Some(item)
+        )
     }
 
     /// Has thread panel `panel` ask what `reaction` waits for. Whether
@@ -1289,10 +1318,13 @@ impl Workspace {
         }
     }
 
-    /// Whether thread panel `panel`'s composer holds a draft.
+    /// Whether thread panel `panel` holds what the user has yet to send: a
+    /// draft in its composer, or a file under review.
     fn thread_draft_held(&self, panel: PanelId, cx: &App) -> bool {
-        self.thread_composer(panel)
-            .is_some_and(|composer| !composer.read(cx).value().is_empty())
+        self.review_dialogs.dialogs.contains_key(&panel.raw())
+            || self
+                .thread_composer(panel)
+                .is_some_and(|composer| !composer.read(cx).value().is_empty())
     }
 
     /// Makes thread panel `panel`'s list, at the length of its thread's
@@ -1487,6 +1519,16 @@ impl Workspace {
         self.status = None;
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Selects `row` in the focused thread panel and points it out, as a
+    /// jump there. Says whether the panel lists it.
+    pub(super) fn jump_in_thread(&mut self, row: RowKey, cx: &mut Context<'_, Self>) -> bool {
+        self.select_thread_row(row.0, cx);
+        let panel = self.layout.focused_panel().raw();
+        let ui = self.threads.panels.entry(panel).or_default();
+        ui.led = ui.row.filter(|now| *now == row);
+        ui.led.is_some()
     }
 
     /// The (account, room) whose thread list `panel` shows: a thread list's
@@ -2639,20 +2681,16 @@ impl Workspace {
             ThreadWaiting::Send(change @ PendingSend::Change { .. }) => {
                 Some((change.name(), super::send_as::confirm_text(label)))
             }
-            ThreadWaiting::Send(sticker @ PendingSend::Sticker(_)) => {
-                Some((sticker.name(), super::send_as::confirm_text(label)))
+            ThreadWaiting::Send(PendingSend::NonText(send)) => {
+                Some((send.name(), super::send_as::confirm_text(label)))
             }
-            ThreadWaiting::Send(
-                PendingSend::Text { .. }
-                | PendingSend::React { .. }
-                | PendingSend::Attachment { .. },
-            )
+            ThreadWaiting::Send(PendingSend::Text { .. } | PendingSend::React { .. })
             | ThreadWaiting::PooledSend(_) => {
                 Some(("thread_reply", super::send_as::confirm_text(label)))
             }
             // A question of its own (`long_message.rs`).
             ThreadWaiting::Long { .. } | ThreadWaiting::Send(PendingSend::Long { .. }) => None,
-            ThreadWaiting::PooledRoot { .. } | ThreadWaiting::PooledSticker { .. } => {
+            ThreadWaiting::PooledRoot { .. } | ThreadWaiting::PooledNonText { .. } => {
                 let by = self.root_decrypter(reader, account, room, thread);
                 Some((
                     POOLED_THREAD_REPLY,
@@ -2764,24 +2802,19 @@ impl Workspace {
             ThreadWaiting::Send(PendingSend::Change { at, row, change }) => {
                 self.send_change(at, row, change, true, window, cx);
             }
-            ThreadWaiting::Send(PendingSend::Sticker(sticker)) => {
-                self.send_sticker(sticker, true, window, cx);
+            ThreadWaiting::Send(PendingSend::NonText(send)) => {
+                self.send_nontext(send, true, window, cx);
             }
-            ThreadWaiting::PooledSticker {
-                sticker,
+            ThreadWaiting::PooledNonText {
+                send,
                 send_confirmed,
-            } => self.send_sticker(sticker.confirmed_root(), send_confirmed, window, cx),
+            } => self.send_nontext(send.confirmed_root(), send_confirmed, window, cx),
             ThreadWaiting::Reaction { reaction, asks } => {
                 self.send_thread_reaction(reaction.confirmed(asks), window, cx);
             }
-            // A thread panel holds its reactions as its own, it sends no
-            // attachment, and its long reply is answered by
-            // `Self::thread_long_answer`.
-            ThreadWaiting::Send(
-                PendingSend::React { .. }
-                | PendingSend::Attachment { .. }
-                | PendingSend::Long { .. },
-            )
+            // A thread panel holds its reactions as its own, and its long
+            // reply is answered by `Self::thread_long_answer`.
+            ThreadWaiting::Send(PendingSend::React { .. } | PendingSend::Long { .. })
             | ThreadWaiting::Long { .. } => {}
             ThreadWaiting::PooledRoot {
                 body,
@@ -2810,14 +2843,6 @@ impl Workspace {
         {
             body.goes = goes;
             self.send_thread_reply(panel, body, false, root_confirmed, window, cx);
-        }
-    }
-
-    /// `send_as::Cancel` in a thread panel: drops its waiting reply; the
-    /// draft stays in the composer.
-    pub(super) fn thread_send_confirm_cancel(&mut self, panel: PanelId) {
-        if let Some(ui) = self.threads.panels.get_mut(&panel.raw()) {
-            ui.send_confirm = None;
         }
     }
 
@@ -2929,7 +2954,7 @@ impl Workspace {
                 row: r,
                 at: Some((at, loaded)),
                 selected: is_selected,
-                shown: self.selection_shown(p),
+                shown: self.selection_shown(p) || self.threads.points_out(p),
                 label: drawn.label,
                 readers: Some(row_readers::at_row(rows, places, ix)),
                 run,
@@ -2982,7 +3007,7 @@ impl Workspace {
             row: r,
             at: Some((at, loaded)),
             selected: is_selected,
-            shown: self.selection_shown(p),
+            shown: self.selection_shown(p) || self.threads.points_out(p),
             label,
             readers: Some(row_readers::at_row(rows, places, ix)),
             run,
@@ -3114,6 +3139,7 @@ impl Workspace {
                     read_only: self.reads_only(panel),
                     paste: self.paste_question(Reader::Tree, panel),
                     put_out: self.put_out_snap(account, room),
+                    attachment: self.review_snap(panel.raw(), cx).map(Box::new),
                 })
             }
             PanelKind::ThreadList(account, room) => self.thread_list_model(panel, account, room),
