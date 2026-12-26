@@ -522,7 +522,7 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(crate::theme::shape::Corner::Small(4.))
+            .rounded(scaled(4.))
             .bg(back)
             .text_color(ink)
             .font_family(MONO)

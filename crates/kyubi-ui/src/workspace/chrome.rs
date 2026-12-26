@@ -325,7 +325,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .rounded(RADIUS_CONTROL)
-            .border(OUTLINE)
+            .border_1()
             .border_color(t.divider)
             .bg(t.surface)
             .text_size(scaled(12.))
@@ -478,7 +478,7 @@ impl Workspace {
             // it was.
             .mx(scaled(-4.))
             .px(scaled(4.))
-            .py(spaced(3.))
+            .py(scaled(3.))
             .rounded(RADIUS_CONTROL)
             .hover(|d| d.bg(t.hover))
             .when(named, |d| {
