@@ -87,6 +87,7 @@ mod avatars;
 mod badge_tests;
 mod badges;
 mod bot_commands;
+mod bot_marks;
 mod broadcast;
 mod broadcast_tree;
 mod broadcast_view;
@@ -6025,6 +6026,7 @@ impl Workspace {
         // The announcer hears what failed to send, read against the rows
         // held before the event, and a lost Tor connection (`announcer.rs`).
         let failed = this.failed_sends(index, &event);
+        this.note_bots(index, &event);
         let state = match &event {
             kyubi_matrix::account::actor::AccountEvent::State(state) => Some(*state),
             _ => None,

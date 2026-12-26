@@ -5713,19 +5713,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       [design mockup](docs/design/mockups/workspace.html); proposed
       2026-12-25). *Problem:* a bot's commands have to be known by heart
       and typed as text, its buttons are not shown, and nothing tells a
-      bot from a person. *Steps 1 and 2 are built*: the commands
-      ([D920](docs/architecture.md#decision-records)) and the buttons
-      with their form ([D921](docs/architecture.md#decision-records),
-      2026-12-26), tested against a fake bot and tried in the running
-      app with scripted ones, never with a bot of somebody else's. Steps
-      3 and 4 are open. *Intended outcome:* commands of bots in the
-      composer's `/` menu (MSC4391), buttons with a form for values
-      (MSC4604), a "Bot" tag from what Kyubi knows already, and a typing
-      line that says a bot prepares a reply, behind `features.bots`.
-      *Done when:* the four steps of the plan's order of work are built
-      and tested, each with its record; the last one waits for the owner
-      to read the drafts of a profile field for bots and of a mark for
-      AI-generated text.
+      bot from a person. *Steps 1 to 3 are built*: the commands
+      ([D920](docs/architecture.md#decision-records)), the buttons with
+      their form ([D921](docs/architecture.md#decision-records)) and the
+      tag with the typing line
+      ([D922](docs/architecture.md#decision-records), 2026-12-26),
+      tested against a fake bot and tried in the running app with
+      scripted ones, never with a bot of somebody else's. Step 4 is
+      open. *Intended outcome:* commands of bots in the composer's `/`
+      menu (MSC4391), buttons with a form for values (MSC4604), a "Bot"
+      tag from what Kyubi knows already, and a typing line that says a
+      bot prepares a reply, behind `features.bots`. *Done when:* the
+      four steps of the plan's order of work are built and tested, each
+      with its record; the last one waits for the owner to read the
+      drafts of a profile field for bots and of a mark for AI-generated
+      text.
 
 - [ ] Pictures on the buttons of bots
       ([D921](docs/architecture.md#decision-records),

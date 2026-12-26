@@ -1,8 +1,9 @@
 # Plan: bots' commands, buttons and marks
 
-Status: **steps 1 and 2 are built** (written 2026-12-25): the commands
-as D920 and the buttons as D921, 2026-12-26. The marks and the typing
-line are proposed. Mockup: the "Bots" scene of
+Status: **steps 1 to 3 are built** (written 2026-12-25): the commands as
+D920, the buttons as D921, the "Bot" tag and the typing line as D922,
+2026-12-26. The mark for AI-generated text and the profile field are
+proposed. Mockup: the "Bots" scene of
 [workspace.html](../design/mockups/workspace.html) (`?scene=bots`, with
 `&bots=menu`, `buttons` or `form`), rendered in
 [design/README.md](../design/README.md#rendered-frameless-pngs-1440--900).
@@ -101,7 +102,8 @@ and Kyubi's theme says how each looks.
 - **Bot:** a small tag beside the name. Profile fields are not copied
   into rooms, so knowing all of them would mean one request for each
   member. Kyubi shows the tag from what it has: commands published in
-  the room, or a profile that was opened.
+  the room, messages with buttons, and, with step 4, a profile that was
+  opened.
 - **AI-generated:** a short label behind the message's last word, where
   "edited" stands. No label means that nothing was stated, never that a
   person wrote it.

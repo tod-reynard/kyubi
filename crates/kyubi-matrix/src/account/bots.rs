@@ -1064,6 +1064,11 @@ impl RoomCommands {
         list
     }
 
+    /// The bots that offer something, one of several commands as often.
+    pub fn bots(&self) -> impl Iterator<Item = UserKey> {
+        self.offered.iter().map(|(_, command)| command.bot)
+    }
+
     /// What is offered, in the order it is listed, each with its place in the
     /// whole list.
     pub fn offered(&self) -> impl ExactSizeIterator<Item = (usize, &BotCommand)> {

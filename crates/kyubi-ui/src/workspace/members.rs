@@ -1729,6 +1729,7 @@ impl Workspace {
             |name| format!("{name} \u{b7} {}", member.user_id),
         );
         let named = name.is_some();
+        let bot = self.is_bot(account, room, member.user);
         let names = div()
             .flex_1()
             .min_w_0()
@@ -1764,6 +1765,7 @@ impl Workspace {
                 for more in power
                     .iter()
                     .map(String::as_str)
+                    .chain(bot.then_some("bot"))
                     .chain(marked.then_some("marked"))
                 {
                     said.push_str(", ");
@@ -1847,6 +1849,7 @@ impl Workspace {
                 .map(|d| super::timeline_view::opens_person(d, panel, Some(member.user))),
             )
             .child(names)
+            .children(bot.then(|| super::bot_marks::told(t, format!("members-{panel}-{key}-bot"))))
             .children(power.map(|power| {
                 div()
                     .flex_none()

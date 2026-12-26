@@ -861,6 +861,25 @@ on. Reading them and answering a press are `kyubi-matrix`'s
 buttons are drawn and where, what a press does, which addresses open and
 what a form sends.
 
+### Marks of bots
+
+Where `features.bots` is on, a bot has a "Bot" tag behind its name
+([D922](architecture.md#decision-records); built 2026-12-26,
+`kyubi-ui`'s `workspace/bot_marks.rs`).
+
+- **Who has it.** Whoever describes commands in the room, once Kyubi has
+  read them (when `/` is first typed there), and whoever wrote a message
+  with buttons that Kyubi loaded in the room or one of its threads. The
+  tooltip says so. Kyubi asks nothing for it and forgets it when it
+  quits.
+- **Where.** At the head of a message in a room or a thread, and in the
+  list of members. Screen readers hear "from a bot" with each message.
+- **While a bot types** the line above the composer says "Helper is
+  preparing a reply…". People are named first: "Ann is typing… · Helper
+  is preparing a reply…".
+- **Not built:** a mark that a bot sets itself in its profile, and one
+  for text that was generated, both step 4 of the [plan](plans/bots.md).
+
 ### Account lifecycle hooks
 
 ```rust

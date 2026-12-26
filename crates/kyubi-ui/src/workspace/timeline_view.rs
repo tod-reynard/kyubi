@@ -1636,7 +1636,7 @@ impl Workspace {
     /// width is the name's shaped width where that is under 40 pixels, so a
     /// short name is never padded out to 40 (bug B86); the line is built
     /// once layout knows that width.
-    fn sender_line(&self, p: u64, r: &TimelineRow) -> AnyElement {
+    fn sender_line(&self, p: u64, r: &TimelineRow, bot: bool) -> AnyElement {
         let t = &self.tokens;
         let key = r.key.0;
         let colour = self
@@ -1666,7 +1666,8 @@ impl Workspace {
         // a name.
         let line = move |least: Option<f32>| -> AnyElement {
             div()
-                .flex_1()
+                // The tag of a bot follows its name.
+                .map(|d| if bot { d.flex_initial() } else { d.flex_1() })
                 .min_w_0()
                 .flex()
                 .flex_row()
@@ -1771,12 +1772,13 @@ impl Workspace {
     }
 
     /// The head of a message's row: its sender's name and user ID (D123),
-    /// then the row's notes, and the time last, so that every row's time
-    /// ends at the head's right edge (D138).
+    /// the tag of a `bot`, then the row's notes, and the time last, so that
+    /// every row's time ends at the head's right edge (D138).
     fn row_head(
         &self,
         p: u64,
         r: &TimelineRow,
+        bot: bool,
         notes: Vec<AnyElement>,
         time: Option<String>,
         baseline: gpui::Rems,
@@ -1789,7 +1791,18 @@ impl Workspace {
             .gap_x(scaled(8.))
             .line_height(scaled(head_line::LINE))
             .debug_selector(|| format!("row-{p}-{key}-head"))
-            .child(self.sender_line(p, r))
+            .child(self.sender_line(p, r, bot))
+            .children(bot.then(|| {
+                let tag = super::bot_marks::told(&self.tokens, format!("row-{p}-{key}-bot"));
+                // On the line of the name, with the rest of the head's width
+                // behind it.
+                div()
+                    .flex_1()
+                    .h(scaled(head_line::LINE))
+                    .flex()
+                    .items_center()
+                    .child(tag)
+            }))
             .child(
                 div()
                     .flex_none()
@@ -1845,6 +1858,15 @@ impl Workspace {
             Some((_, words)) => format!("{label}, warning: {words}"),
             None => label,
         };
+        // The head of a run has the tag, and every row of it says so.
+        let bot = r
+            .sender
+            .is_some_and(|user| self.is_bot(account, room, user));
+        let label = if bot {
+            format!("{label}, from a bot")
+        } else {
+            label
+        };
         let edited = self.edits.editing(p) == Some(r.key);
         let label = if edited {
             format!("{label}, being edited")
@@ -1871,7 +1893,7 @@ impl Workspace {
         let group = SharedString::from(format!("{id}-{key}-pointed"));
         let (head, notes) = if run.head {
             (
-                Some(self.row_head(p, r, notes, time.clone(), baseline)),
+                Some(self.row_head(p, r, bot, notes, time.clone(), baseline)),
                 None,
             )
         } else {

@@ -36,7 +36,7 @@ use crate::accounts::{Reader, composer};
 use crate::snapshot::ModelSnap;
 
 const ROOM: RoomKey = RoomKey(1);
-const GATE: UserKey = UserKey(11);
+pub(super) const GATE: UserKey = UserKey(11);
 
 /// A command as the account got it.
 #[derive(Clone, Debug, PartialEq)]
@@ -166,7 +166,7 @@ fn literal(word: &str, label: &str) -> Kind {
 }
 
 /// Four bots, two of them with one localpart, and all but one with `/help`.
-fn commands() -> Vec<BotCommand> {
+pub(super) fn commands() -> Vec<BotCommand> {
     let gate = (GATE, "@gate:example.org", "Gatekeeper");
     let one = (UserKey(12), "@helper:one.example", "Helper");
     let two = (UserKey(13), "@helper:two.example", "@helper:two.example");
