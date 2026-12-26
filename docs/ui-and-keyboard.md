@@ -3662,7 +3662,7 @@ on with invitations that failed over the room's earlier messages without
 sharing them. `enter` alone agrees to nothing. While requests go out it
 counts them. Afterwards it closes if all were done and otherwise stays
 with why not, and "Try again" for those that failed. The snapshot's
-`acting` names nobody, and a member's `marked` says who is ticked
+`acting` names nobody, and a member's `marked` says who is marked
 (automation protocol 50).
 
 #### Manage view
@@ -4589,7 +4589,7 @@ names the subject by its per-process key and `at` a place in the window.
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
 | The status bar | hide or show the keys, the log button, the accounts; keep messages; hide the bar |
-| A member | show profile, show it to the right; open direct chat, verify; select or unselect; let in, change role, remove, ban, lift the ban, where the account may. On a ticked member the acts are about everyone ticked |
+| A member | show profile, show it to the right; open direct chat, verify |
 | The composer of a room or a thread | insert an emoji, attach a file and create a poll (in a room), send to several rooms |
 | The log, by a right click on a record or its "More" button (built 2026-12-23) | on a record: copy, copy redacted, show or hide its fields; by the button: follow the newest record or stop; both: select all; show errors only, warnings and errors, info, debug or every level; only the account used last; change what is logged, log as this run started |
 | A row of the account manager | what its account has on the rail |
