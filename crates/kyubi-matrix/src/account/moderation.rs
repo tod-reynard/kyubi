@@ -15,7 +15,7 @@
 //! nothing.
 //!
 //! Requests go one at a time to the account's own homeserver. When it wants
-//! a pause it gets one, and the user can stop the rest at any time.
+//! a pause it gets one. The user can stop the rest at any time.
 //!
 //! What a room is set to, and the edits of it, are in `super::room_admin`.
 
