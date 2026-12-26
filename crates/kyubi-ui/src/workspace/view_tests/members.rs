@@ -238,8 +238,14 @@ fn the_members_known_are_listed_while_the_rest_loads(cx: &mut TestAppContext) {
     assert_eq!(state(cx), Some(("failed", 4)), "who is known stays");
     assert!(says(cx, "The members could not all be read"));
 
+    // Asked again, the list still says that it lacks some.
+    cx.dispatch_action(members::Refresh);
+    cx.run_until_parked();
+    assert_eq!(state(cx), Some(("partly", 4)));
+    assert!(says(cx, "Loading the rest"));
+
     send(cx, Ok(room_members()), Rest::SomeWhoLeft);
-    assert_eq!(state(cx), Some(("shown", 4)));
+    assert_eq!(state(cx), Some(("shown_but_left", 4)));
     assert!(!says(cx, "Not everybody who left is known"));
     workspace.update(cx, |ws, cx| ws.show_membership(members::List::Left, cx));
     cx.run_until_parked();

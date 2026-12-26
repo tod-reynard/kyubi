@@ -35,6 +35,7 @@
 //! core's `member_order` (verification.md §38).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 use kyubi_core::egress::LinkOpens;
@@ -427,9 +428,14 @@ const SETTLE: Duration = Duration::from_millis(500);
 
 /// What makes a followed list be read again.
 enum Read {
-    /// A command: the server is asked when the store does not hold every
-    /// member.
-    Full,
+    /// A view opened the list: the server is asked when the store does not
+    /// hold every member.
+    Open,
+    /// The server is asked whatever the store holds.
+    Refresh {
+        /// Whether the store held every member until now.
+        held: bool,
+    },
     /// A member event about this user: from the store alone.
     Member(OwnedUserId),
     /// A power-levels event: from the store alone.
@@ -476,13 +482,17 @@ impl Members {
     /// Carries out a command.
     pub fn command(&mut self, command: MembersCommand) {
         match command {
-            MembersCommand::Open { room } => self.follow(room),
+            MembersCommand::Open { room } => self.follow(room, Read::Open),
             MembersCommand::Refresh { room } => {
-                let held = self.keys.room_id(room);
-                if let Some(held) = held.and_then(|id| self.client.get_room(&id)) {
-                    held.mark_members_missing();
-                }
-                self.follow(room);
+                let sdk_room = self.keys.room_id(room);
+                let held = sdk_room
+                    .and_then(|id| self.client.get_room(&id))
+                    .is_some_and(|room| {
+                        let held = room.are_members_synced();
+                        room.mark_members_missing();
+                        held
+                    });
+                self.follow(room, Read::Refresh { held });
             }
             MembersCommand::Close { room } => {
                 if let Some(followed) = self.open.remove(&room) {
@@ -572,17 +582,16 @@ impl Members {
         }
     }
 
-    /// Reads `room`'s list in full, following the room from now on if it
+    /// Reads `room`'s list in full, as `read` says, following the room from now on if it
     /// is not followed yet. A room the client does not hold is answered
     /// with [`MembersError::UnknownRoom`] and not followed.
-    fn follow(&mut self, room: RoomKey) {
-        if let Some(followed) = self.open.get(&room)
-            && followed
-                .reads
-                .send((Read::Full, Some(self.busy.raise())))
-                .is_ok()
-        {
-            return;
+    fn follow(&mut self, room: RoomKey, read: Read) {
+        let mut first = (read, Some(self.busy.raise()));
+        if let Some(followed) = self.open.get(&room) {
+            match followed.reads.send(first) {
+                Ok(()) => return,
+                Err(gone) => first = gone.0,
+            }
         }
         if let Some(stale) = self.open.remove(&room) {
             self.unfollow(stale);
@@ -602,7 +611,7 @@ impl Members {
             }));
             return;
         };
-        let (reads, mut wanted) = mpsc::unbounded_channel::<Wanted>();
+        let (reads, wanted) = mpsc::unbounded_channel::<Wanted>();
         let on_member = reads.clone();
         let on_power = reads.clone();
         let handlers = vec![
@@ -620,89 +629,17 @@ impl Members {
                 }
             }),
         ];
-        let _queued = reads.send((Read::Full, Some(self.busy.raise())));
-        let mut list = List {
+        let _queued = reads.send(first);
+        let list = List {
             client: self.client.clone(),
             keys: self.keys.clone(),
             room: sdk_room,
             answer: None,
-            asked: false,
+            behind: BTreeSet::new(),
         };
         let events = self.events.clone();
         let busy = self.busy.clone();
-        let task = tokio::spawn(
-            async move {
-                let mut took = Duration::ZERO;
-                let mut sent = false;
-                while let Some((first, guard)) = wanted.recv().await {
-                    // A burst of changes is read once; a full read wanted
-                    // anywhere in it makes the read full, and at once. The
-                    // commands' busy counts are held until the list is sent.
-                    let _busy = busy.raise();
-                    let mut held = vec![guard];
-                    let mut burst = Burst::default();
-                    burst.take(first);
-                    let settled = tokio::time::sleep(SETTLE.saturating_add(took * 4));
-                    tokio::pin!(settled);
-                    while !burst.full {
-                        tokio::select! {
-                            () = &mut settled => break,
-                            next = wanted.recv() => match next {
-                                Some((next, guard)) => {
-                                    burst.take(next);
-                                    held.push(guard);
-                                }
-                                None => break,
-                            },
-                        }
-                    }
-                    while let Ok((next, guard)) = wanted.try_recv() {
-                        burst.take(next);
-                        held.push(guard);
-                    }
-                    let (outcome, rest) = if burst.full {
-                        if !sent && let Some(known) = list.known().await {
-                            let known = Ok(known);
-                            log_read(&known, Rest::Coming);
-                            let rights = moderation::rights(&list.room).await;
-                            let known = MembersEvent::List {
-                                room,
-                                outcome: known,
-                                rest: Rest::Coming,
-                                rights,
-                            };
-                            if events.send(AccountEvent::Members(known)).is_err() {
-                                break;
-                            }
-                        }
-                        list.read(&burst.users).await
-                    } else {
-                        // What a read of the store costs, and not how long a
-                        // server took to answer.
-                        let begun = Instant::now();
-                        let read = list.changed(&burst.users).await;
-                        took = begun.elapsed();
-                        read
-                    };
-                    sent = true;
-                    log_read(&outcome, rest);
-                    let rights = moderation::rights(&list.room).await;
-                    if events
-                        .send(AccountEvent::Members(MembersEvent::List {
-                            room,
-                            outcome,
-                            rest,
-                            rights,
-                        }))
-                        .is_err()
-                    {
-                        break;
-                    }
-                    drop(held);
-                }
-            }
-            .in_current_span(),
-        );
+        let task = tokio::spawn(followed(room, list, wanted, events, busy).in_current_span());
         self.open.insert(
             room,
             Followed {
@@ -731,24 +668,186 @@ impl Members {
     }
 }
 
-/// The reads wanted of a followed list that are carried out as one.
-#[derive(Default)]
-struct Burst {
-    full: bool,
-    /// Whose membership changed.
-    users: BTreeSet<OwnedUserId>,
-}
-
-impl Burst {
-    fn take(&mut self, read: Read) {
-        match read {
-            Read::Full => self.full = true,
-            Read::Member(user) => {
-                self.users.insert(user);
+/// Sends the list of `room`, read anew, for every read wanted, until nobody
+/// wants any more. What the homeserver is asked for arrives beside the
+/// changes the sync brings: they are shown while it takes its time.
+async fn followed(
+    room: RoomKey,
+    mut list: List,
+    mut wanted: mpsc::UnboundedReceiver<Wanted>,
+    events: mpsc::UnboundedSender<AccountEvent>,
+    busy: Busy,
+) {
+    let mut changes = Changes::default();
+    let mut asking: Option<Asking> = None;
+    let mut sent = false;
+    loop {
+        let due = changes.due;
+        tokio::select! {
+            fetched = async {
+                match &mut asking {
+                    Some(asking) => asking.answer.as_mut().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                let Some(done) = asking.take() else { continue };
+                if fetched.is_ok() {
+                    // They are in the answer, or made to it now.
+                    changes.shown();
+                }
+                let outcome = list.take(fetched, &done.users).await;
+                if !tell(&events, room, &list, outcome, list.rest(false)).await {
+                    break;
+                }
+                asking = done.again.map(|held| Asking::new(&list, held, busy.raise()));
             }
-            Read::Levels => {}
+            next = wanted.recv() => {
+                let Some((read, guard)) = next else { break };
+                let held = match read {
+                    Read::Member(user) => {
+                        if let Some(asking) = &mut asking {
+                            asking.users.insert(user.clone());
+                        }
+                        changes.add(Some(user), &busy);
+                        continue;
+                    }
+                    Read::Levels => {
+                        changes.add(None, &busy);
+                        continue;
+                    }
+                    Read::Open => None,
+                    Read::Refresh { held } => Some(held),
+                };
+                if let Some(asking) = &mut asking {
+                    // What is being asked for may be from before what made
+                    // the list be refreshed.
+                    asking.again = held.or(asking.again);
+                    asking.guards.extend(guard);
+                    continue;
+                }
+                if !sent
+                    && let Some(known) = list.known().await
+                    && !tell(&events, room, &list, Ok(known), Rest::Coming).await
+                {
+                    break;
+                }
+                sent = true;
+                let mut next = Asking::new(&list, held.unwrap_or(false), busy.raise());
+                next.guards.extend(guard);
+                asking = Some(next);
+            }
+            () = async {
+                match due {
+                    Some(due) => tokio::time::sleep_until(due).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                let begun = Instant::now();
+                let outcome = list.changed(&changes.users).await;
+                let rest = list.rest(asking.is_some());
+                let told = tell(&events, room, &list, outcome, rest).await;
+                changes.shown();
+                changes.took = begun.elapsed();
+                if !told {
+                    break;
+                }
+            }
         }
     }
+}
+
+/// Sends a list to the views; whether anybody is there to take it.
+async fn tell(
+    events: &mpsc::UnboundedSender<AccountEvent>,
+    room: RoomKey,
+    list: &List,
+    outcome: MembersOutcome,
+    rest: Rest,
+) -> bool {
+    log_read(&outcome, rest);
+    let rights = moderation::rights(&list.room).await;
+    let event = MembersEvent::List {
+        room,
+        outcome,
+        rest,
+        rights,
+    };
+    events.send(AccountEvent::Members(event)).is_ok()
+}
+
+/// The changes of a followed room that are not shown yet. A burst of them is
+/// shown at once, a while after its first.
+#[derive(Default)]
+struct Changes {
+    /// Whose membership changed.
+    users: BTreeSet<OwnedUserId>,
+    /// When to show them; `None` while there are none.
+    due: Option<tokio::time::Instant>,
+    /// Held until they are shown, so the idle signal waits for them.
+    busy: Option<BusyGuard>,
+    /// How long it took to show the last ones.
+    took: Duration,
+}
+
+impl Changes {
+    /// A change came: of a user's membership, or of the power levels.
+    fn add(&mut self, user: Option<OwnedUserId>, busy: &Busy) {
+        self.users.extend(user);
+        if self.due.is_none() {
+            let wait = SETTLE.saturating_add(self.took * 4);
+            self.due = Some(tokio::time::Instant::now() + wait);
+            self.busy = Some(busy.raise());
+        }
+    }
+
+    /// They are on their way to the views.
+    fn shown(&mut self) {
+        self.users.clear();
+        self.due = None;
+        self.busy = None;
+    }
+}
+
+/// What the homeserver was asked for and has not answered yet.
+struct Asking {
+    answer: Pin<Box<dyn Future<Output = Fetched> + Send>>,
+    /// Whose membership changed since it was asked.
+    users: BTreeSet<OwnedUserId>,
+    /// Whether to ask again after the answer, and whether the store held
+    /// every member before that.
+    again: Option<bool>,
+    /// The busy counts of the commands that wait for the answer.
+    guards: Vec<BusyGuard>,
+}
+
+impl Asking {
+    fn new(list: &List, held: bool, guard: BusyGuard) -> Self {
+        let (client, keys, room) = (list.client.clone(), list.keys.clone(), list.room.clone());
+        let answer = async move {
+            if asks_itself(&room, held) {
+                answered(&client, &keys, &room).await.map(Whole::Answer)
+            } else {
+                read_members(&client, &keys, &room).await.map(Whole::Stored)
+            }
+        };
+        Self {
+            answer: Box::pin(answer),
+            users: BTreeSet::new(),
+            again: None,
+            guards: vec![guard],
+        }
+    }
+}
+
+/// Every member of a room, or why they could not be read.
+type Fetched = Result<Whole, MembersError>;
+
+/// Every member of a room.
+enum Whole {
+    /// From the SDK, whose store holds them.
+    Stored(Vec<Member>),
+    /// The homeserver's answer to this file, without those who left.
+    Answer(BTreeMap<OwnedUserId, Member>),
 }
 
 /// A followed room, and what is held of its members beside the SDK's store.
@@ -760,11 +859,26 @@ struct List {
     /// answered, with the changes that came since. The SDK's store does not
     /// take an answer that it did not ask for itself.
     answer: Option<BTreeMap<OwnedUserId, Member>>,
-    /// Whether the homeserver was asked and did not answer since.
-    asked: bool,
+    /// Whose change the store could not give, so that the answer lacks it.
+    /// It is read again with the next change.
+    behind: BTreeSet<OwnedUserId>,
 }
 
 impl List {
+    /// Which members the list may lack. `asking` says whether the homeserver
+    /// is being asked.
+    fn rest(&self, asking: bool) -> Rest {
+        if self.room.are_members_synced() || super::membership::yet_to_join(&self.room) {
+            Rest::Nothing
+        } else if self.answer.is_some() && self.behind.is_empty() {
+            Rest::SomeWhoLeft
+        } else if asking {
+            Rest::Coming
+        } else {
+            Rest::Unread
+        }
+    }
+
     /// The members the store knows, to show while the homeserver is asked
     /// for the rest; `None` when it is not going to be asked, or the store
     /// knows none.
@@ -786,44 +900,27 @@ impl List {
         Ok(members_of(&self.client, &self.keys, &self.room, &members).await)
     }
 
-    /// Every member, from the store when it holds them all and otherwise
-    /// from the homeserver. The membership of `users` changed meanwhile.
-    async fn read(&mut self, users: &BTreeSet<OwnedUserId>) -> (MembersOutcome, Rest) {
-        if !asks_itself(&self.room) {
-            self.answer = None;
-            let outcome = read_members(&self.client, &self.keys, &self.room).await;
-            self.asked = outcome.is_err();
-            let rest = if self.asked {
-                Rest::Unread
-            } else {
-                Rest::Nothing
-            };
-            return (outcome, rest);
-        }
-        match answered(&self.client, &self.keys, &self.room).await {
-            Ok(mut answer) => {
+    /// Takes what was asked for: the members to show. The membership of
+    /// `users` changed since it was asked.
+    async fn take(&mut self, fetched: Fetched, users: &BTreeSet<OwnedUserId>) -> MembersOutcome {
+        match fetched? {
+            Whole::Stored(members) => {
+                self.answer = None;
+                self.behind.clear();
+                Ok(members)
+            }
+            Whole::Answer(mut answer) => {
                 // Those who left are not in the answer.
-                if let Ok(stored) = self.stored().await {
-                    for member in stored {
-                        if member.membership == Membership::Left
-                            && let Ok(user) = MatrixUserId::parse(&member.user_id)
-                        {
-                            answer.entry(user).or_insert(member);
-                        }
+                for member in self.stored().await? {
+                    if member.membership == Membership::Left
+                        && let Ok(user) = MatrixUserId::parse(&member.user_id)
+                    {
+                        answer.entry(user).or_insert(member);
                     }
                 }
-                self.asked = false;
-                let members = answer.values().cloned().collect();
                 self.answer = Some(answer);
-                (Ok(members), Rest::SomeWhoLeft)
-            }
-            Err(e) => {
-                self.asked = true;
-                // The answer before stays, and has the changes made to it.
-                if self.answer.is_some() {
-                    let _shown_already = self.changed(users).await;
-                }
-                (Err(e), Rest::Unread)
+                self.behind.clear();
+                self.changed(users).await
             }
         }
     }
@@ -831,39 +928,51 @@ impl List {
     /// The members after a change of the membership of `users` or of the
     /// power levels, which the SDK has written to its store: from the store,
     /// or from the answer held with those changes made to it.
-    async fn changed(&mut self, users: &BTreeSet<OwnedUserId>) -> (MembersOutcome, Rest) {
+    async fn changed(&mut self, users: &BTreeSet<OwnedUserId>) -> MembersOutcome {
         if self.room.are_members_synced() {
             // The SDK asked for them itself meanwhile, to send a message in
             // an encrypted room.
             self.answer = None;
-            self.asked = false;
+            self.behind.clear();
         }
         let Some(answer) = &mut self.answer else {
-            let rest = if self.asked {
-                Rest::Unread
-            } else {
-                Rest::Nothing
-            };
-            return (self.stored().await, rest);
+            return self.stored().await;
         };
-        let mut changed = Vec::new();
-        for user in users {
-            if let Ok(Some(member)) = self.room.get_member_no_sync(user).await {
-                changed.push(member);
-            }
-        }
-        let changed = members_of(&self.client, &self.keys, &self.room, &changed).await;
-        for member in changed {
-            if let Ok(user) = MatrixUserId::parse(&member.user_id) {
-                answer.insert(user, member);
-            }
-        }
-        let levels = self.room.power_levels_or_default().await;
-        for (user, member) in answer.iter_mut() {
-            member.stands_at(&levels, user);
-        }
-        (Ok(answer.values().cloned().collect()), Rest::SomeWhoLeft)
+        let users = users.union(&self.behind).cloned().collect();
+        self.behind = change(&self.client, &self.keys, &self.room, answer, users).await;
+        Ok(answer.values().cloned().collect())
     }
+}
+
+/// Makes the changes to `answer` that the sync has brought since: of the
+/// membership of `users`, and of the power levels. Whose change the store
+/// could not give is answered.
+async fn change(
+    client: &Client,
+    keys: &Keys,
+    room: &matrix_sdk::Room,
+    answer: &mut BTreeMap<OwnedUserId, Member>,
+    users: BTreeSet<OwnedUserId>,
+) -> BTreeSet<OwnedUserId> {
+    let levels = room.power_levels_or_default().await;
+    let mut behind = BTreeSet::new();
+    for user in users {
+        match room.get_member_no_sync(&user).await {
+            Ok(Some(changed)) => {
+                if let Some(changed) = member_of(client, keys, &levels, &changed) {
+                    answer.insert(user, changed);
+                }
+            }
+            Ok(None) => {}
+            Err(_) => {
+                behind.insert(user);
+            }
+        }
+    }
+    for (user, member) in answer.iter_mut() {
+        member.stands_at(&levels, user);
+    }
+    behind
 }
 
 /// Logs a read's outcome by its count or its reason.
@@ -902,27 +1011,64 @@ pub async fn list(client: &Client, keys: &Keys, room: RoomKey) -> MembersOutcome
 }
 
 /// Everybody of `room` but those who left, read anew from the account's own
-/// homeserver.
+/// homeserver, with the changes the sync brought while it answered.
 pub async fn everybody(client: &Client, keys: &Keys, room: RoomKey) -> Option<Vec<Member>> {
     let sdk_room = client.get_room(&keys.room_id(room)?)?;
+    let held = sdk_room.are_members_synced();
     sdk_room.mark_members_missing();
-    let read = if asks_itself(&sdk_room) {
-        let answer = answered(client, keys, &sdk_room).await;
-        answer.map(|answer| answer.into_values().collect())
-    } else {
-        read_members(client, keys, &sdk_room).await
+    if !asks_itself(&sdk_room, held) {
+        let read = read_members(client, keys, &sdk_room).await;
+        log_read(&read, Rest::Nothing);
+        let mut members = read.ok()?;
+        members.retain(|member| member.membership != Membership::Left);
+        return Some(members);
+    }
+    let (changed, mut changes) = mpsc::unbounded_channel();
+    let handler = sdk_room.add_event_handler(move |event: SyncRoomMemberEvent| {
+        let changed = changed.clone();
+        async move {
+            let _gone = changed.send(event.state_key().clone());
+        }
+    });
+    let _until_the_end = client.event_handler_drop_guard(handler);
+    let mut answer = match answered(client, keys, &sdk_room).await {
+        Ok(answer) => answer,
+        Err(e) => {
+            log_read(&Err(e), Rest::Unread);
+            return None;
+        }
     };
-    log_read(&read, Rest::SomeWhoLeft);
-    let mut members = read.ok()?;
-    members.retain(|member| member.membership != Membership::Left);
-    Some(members)
+    let mut users = BTreeSet::new();
+    while let Ok(user) = changes.try_recv() {
+        users.insert(user);
+    }
+    let behind = change(client, keys, &sdk_room, &mut answer, users).await;
+    let members: Vec<Member> = answer
+        .into_values()
+        .filter(|member| member.membership != Membership::Left)
+        .collect();
+    let read = Ok(members);
+    // A pattern must not miss anybody.
+    let whole = behind.is_empty();
+    log_read(
+        &read,
+        if whole {
+            Rest::SomeWhoLeft
+        } else {
+            Rest::Unread
+        },
+    );
+    read.ok().filter(|_| whole)
 }
 
 /// Whether this file asks the homeserver for the members of `room`, rather
 /// than the SDK: of a room with more than [`MANY`] whose members the store
-/// does not all hold.
-fn asks_itself(room: &matrix_sdk::Room) -> bool {
-    !room.are_members_synced()
+/// does not all hold. Where it held them until a refresh (`held`), the SDK
+/// asks: its store has to hold them again before a message is encrypted for
+/// the room, and it could take in the answer before.
+fn asks_itself(room: &matrix_sdk::Room, held: bool) -> bool {
+    !held
+        && !room.are_members_synced()
         && !super::membership::yet_to_join(room)
         && room.joined_members_count() > MANY
 }
@@ -938,7 +1084,8 @@ async fn answered(
 ) -> Result<BTreeMap<OwnedUserId, Member>, MembersError> {
     let mut request = get_member_events::v3::Request::new(room.room_id().to_owned());
     request.not_membership = Some(MembershipState::Leave);
-    let config = RequestConfig::new().timeout(WHOLE).retry_limit(1);
+    // The SDK counts the first try too: this is one more.
+    let config = RequestConfig::new().timeout(WHOLE).retry_limit(2);
     let answer = client
         .send(request)
         .with_request_config(config)
@@ -1026,6 +1173,22 @@ impl Member {
     }
 }
 
+/// The view's member of the SDK's.
+fn member_of(
+    client: &Client,
+    keys: &Keys,
+    levels: &RoomPowerLevels,
+    m: &RoomMember,
+) -> Option<Member> {
+    let seen = Seen {
+        membership: m.membership(),
+        name: m.display_name(),
+        avatar: m.avatar_url(),
+        reason: m.event().reason(),
+    };
+    member(keys, levels, client.user_id(), m.user_id(), seen)
+}
+
 /// The view's members of the SDK's.
 async fn members_of(
     client: &Client,
@@ -1036,15 +1199,7 @@ async fn members_of(
     let levels = room.power_levels_or_default().await;
     members
         .iter()
-        .filter_map(|m| {
-            let seen = Seen {
-                membership: m.membership(),
-                name: m.display_name(),
-                avatar: m.avatar_url(),
-                reason: m.event().reason(),
-            };
-            member(keys, &levels, client.user_id(), m.user_id(), seen)
-        })
+        .filter_map(|m| member_of(client, keys, &levels, m))
         .collect()
 }
 

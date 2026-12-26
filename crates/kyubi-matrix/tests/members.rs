@@ -394,6 +394,127 @@ async fn the_members_known_come_first_and_stay_when_the_rest_does_not_come() {
     assert_eq!(changed.expect("from the store").len(), 2);
 }
 
+/// While a refresh takes its time, a change the sync brings is shown. When
+/// the refresh fails, the list from before stays, with the change. A server's
+/// passing failure is met with one more try.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_is_shown_while_a_very_large_room_is_asked_for() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:hs.test");
+    let factory = EventFactory::new().room(room_id);
+    let (grace, heidi) = (user_id!("@grace:hs.test"), user_id!("@heidi:hs.test"));
+    let joined = json!({
+        "type": "m.room.member",
+        "event_id": "$m1:hs.test",
+        "room_id": room_id,
+        "sender": grace,
+        "state_key": grace,
+        "origin_server_ts": 1,
+        "content": { "membership": "join" },
+    });
+    let answers = Mock::given(method("GET"))
+        .and(path_regex("/members$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "chunk": [joined] })))
+        .expect(1)
+        .mount_as_scoped(server.server())
+        .await;
+    let large = JoinedRoomBuilder::new(room_id)
+        .set_room_summary(json!({ "m.joined_member_count": 20_000 }));
+    let _room = server.sync_room(&client, large).await;
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    let (events, mut received) = mpsc::unbounded_channel();
+    let mut members = Members::new(client.clone(), keys.clone(), events, Busy::default());
+    members.command(MembersCommand::Open { room });
+    assert_eq!(next_list(&mut received, room).await.len(), 1);
+    drop(answers);
+
+    let _fails = Mock::given(method("GET"))
+        .and(path_regex("/members$"))
+        .respond_with(ResponseTemplate::new(502).set_delay(Duration::from_secs(2)))
+        .expect(2)
+        .mount_as_scoped(server.server())
+        .await;
+    members.command(MembersCommand::Refresh { room });
+    let joins = JoinedRoomBuilder::new(room_id)
+        .add_timeline_event(factory.member(heidi).event_id(event_id!("$m2:hs.test")));
+    let _room = server.sync_room(&client, joins).await;
+    let (changed, _) = next_read(&mut received, room).await;
+    assert_eq!(changed.expect("before the answer").len(), 2);
+    let (failed, _) = next_read(&mut received, room).await;
+    assert!(failed.is_err(), "both tries failed");
+
+    let leaves = JoinedRoomBuilder::new(room_id).add_timeline_event(
+        factory
+            .member(heidi)
+            .membership(MembershipState::Leave)
+            .event_id(event_id!("$m3:hs.test")),
+    );
+    let _room = server.sync_room(&client, leaves).await;
+    let (changed, rest) = next_read(&mut received, room).await;
+    assert_eq!(rest, Rest::SomeWhoLeft);
+    let changed = changed.expect("from what is held");
+    let memberships: Vec<Membership> = who(&changed).into_iter().map(|w| w.2).collect();
+    assert_eq!(memberships, [Membership::Joined, Membership::Left]);
+}
+
+/// Whom a pattern is held against in a very large room has whoever joined
+/// while the homeserver answered, and nobody who left meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn everybody_of_a_very_large_room_has_who_joined_meanwhile() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:hs.test");
+    let factory = EventFactory::new().room(room_id);
+    let (grace, heidi) = (user_id!("@grace:hs.test"), user_id!("@heidi:hs.test"));
+    let ivan = user_id!("@ivan:hs.test");
+    let joined = |user: &UserId, id: &str| {
+        json!({
+            "type": "m.room.member",
+            "event_id": id,
+            "room_id": room_id,
+            "sender": user,
+            "state_key": user,
+            "origin_server_ts": 1,
+            "content": { "membership": "join" },
+        })
+    };
+    let chunk = [joined(grace, "$m1:hs.test"), joined(heidi, "$m2:hs.test")];
+    Mock::given(method("GET"))
+        .and(path_regex("/members$"))
+        .and(query_param("not_membership", "leave"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "chunk": chunk }))
+                .set_delay(Duration::from_secs(2)),
+        )
+        .expect(1)
+        .mount(server.server())
+        .await;
+    let large = JoinedRoomBuilder::new(room_id)
+        .set_room_summary(json!({ "m.joined_member_count": 20_000 }));
+    let _room = server.sync_room(&client, large).await;
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    let meanwhile = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let changes = JoinedRoomBuilder::new(room_id)
+            .add_timeline_event(factory.member(ivan).event_id(event_id!("$m3:hs.test")))
+            .add_timeline_event(
+                factory
+                    .member(heidi)
+                    .membership(MembershipState::Leave)
+                    .event_id(event_id!("$m4:hs.test")),
+            );
+        server.sync_room(&client, changes).await
+    };
+    let (known, _room) = tokio::join!(members::everybody(&client, &keys, room), meanwhile);
+    let known = known.expect("the server answers");
+    let users: Vec<&str> = who(&known).into_iter().map(|w| w.0).collect();
+    assert_eq!(users, [grace.as_str(), ivan.as_str()]);
+}
+
 /// The members of a very large room are asked for by the actor, without
 /// those who left, and held beside the store: a member event and new power
 /// levels change the list without another request. Those the store knows to

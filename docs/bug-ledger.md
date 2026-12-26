@@ -10914,6 +10914,77 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: only what a read of the store costs
   counts.
 
+### B1032. 2026-12-26, whoever joins during a large answer is missed by a pattern
+
+- **Found by**: the shell review (D90) of asking for a very large room's
+  members (D972), before it landed.
+- **Where**: `kyubi-matrix`'s `account/members.rs`, unverified shell.
+- **What goes wrong**: `everybody` took the homeserver's answer alone.
+  Whoever joined a very large room in the minutes it took to arrive was
+  in the store and not among those a slash command's pattern was held
+  against, and nothing said so.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: randomised peers
+  ([P](#checks-the-entries-call-for)) that join while a slow homeserver
+  answers, judged by "a pattern finds everybody the store knows to be
+  there"; the family's check does not cover it.
+- **Regression test**:
+  `everybody_of_a_very_large_room_has_who_joined_meanwhile`.
+- **Fixed by**: this entry's commit: the changes the sync brings
+  meanwhile are made to the answer.
+
+### B1033. 2026-12-26, a refresh makes a partial member list look whole
+
+- **Found by**: the shell review (D90) of asking for a very large room's
+  members (D972), before it landed.
+- **Where**: `kyubi-ui`'s `workspace/members.rs`, unverified shell.
+- **What goes wrong**: a refresh of a list that lacked members took away
+  the words that said so, for up to ten minutes.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: a random walk of the workspace that
+  judges "a list that lacks members says so in every state"; no such
+  check exists.
+- **Regression test**:
+  `the_members_known_are_listed_while_the_rest_loads`.
+- **Fixed by**: this entry's commit: what a list lacks is kept apart
+  from whether it is being read.
+
+### B1034. 2026-12-26, a member list ignores the sync while it is being read
+
+- **Found by**: the shell review (D90) of asking for a very large room's
+  members (D972), before it landed.
+- **Where**: `kyubi-matrix`'s `account/members.rs`, unverified shell.
+- **What goes wrong**: one loop waited for the homeserver's answer and
+  only then for the sync's changes, so somebody removed stayed listed
+  until the answer came. A change that came just before a refresh that
+  failed was not shown at all.
+- **Since**: the members view, 2026-12-07.
+- **Would have caught it first**: a faulty-network run
+  ([N](#checks-the-entries-call-for)) with a slow homeserver, judged by
+  "a change the sync has brought is on screen within seconds"; the
+  family's check is not built.
+- **Regression test**:
+  `a_change_is_shown_while_a_very_large_room_is_asked_for`.
+- **Fixed by**: this entry's commit: the answer is waited for beside the
+  changes.
+
+### B1035. 2026-12-26, no second try after a passing failure
+
+- **Found by**: the shell review (D90) of asking for a very large room's
+  members (D972), before it landed.
+- **Where**: `kyubi-matrix`'s `account/members.rs`, unverified shell.
+- **What goes wrong**: matrix-sdk's `retry_limit` counts the first try
+  too, so `retry_limit(1)` gave up at the first dropped connection,
+  where one more try was meant.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: a faulty-network run
+  ([N](#checks-the-entries-call-for)) that drops one connection of each
+  request; the family's check is not built.
+- **Regression test**:
+  `a_change_is_shown_while_a_very_large_room_is_asked_for` counts the
+  tries.
+- **Fixed by**: this entry's commit: `retry_limit(2)`.
+
 ### B1080. 2026-12-26, a shared room keeps its old name and picture
 
 - **Found by**: the `shell-reviewer`, on D283's change, before it
