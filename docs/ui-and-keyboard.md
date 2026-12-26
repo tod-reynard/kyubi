@@ -1966,14 +1966,21 @@ again, since the keys move while no account runs.
 ### The inbox
 
 The view `Notifications`, titled "Inbox"
-([D430, D431](architecture.md#decision-records)). It answers "what did I
-miss" over every account of the window's profile. `space o n`,
-`secondary-shift-m` and the palette open it as a tab of the bottom dock,
-and the button in the [status bar](#the-status-bar) shows it there and
-puts it away again.
+([D430 to D437](architecture.md#decision-records)). It answers "what did
+I miss" over every account of the window's profile: it lists the
+messages that would have notified, and each opens where it stands.
+`space o n`, `secondary-shift-m` and the palette open it as a tab of the
+bottom dock, and the button in the [status bar](#the-status-bar) shows
+it there and puts it away again.
 
-- **The head** holds the filters (All, Mentions, Direct, Threads,
-  Invites), "Show read" and "Mark all read".
+- **The tabs** are Notifications and Invites (D437), each with the
+  number that waits on it where any does. Each comes back as it was
+  left, with its filter and its selected row. Requests, for people who
+  ask to join, comes with knocking.
+- **The head** of Notifications also holds the filters (All, Mentions,
+  Direct, Threads), "Show read" and "Mark all read", on a line of their
+  own where the panel is narrow. "All" is every message that would have
+  notified, by what its room is set to notify of.
 - **A group** is one (account, room). Its line shows the account's
   marker, the room's avatar and name, `@` with the number of unread
   mentions, the number of unread messages, and a button that marks it
@@ -1985,30 +1992,71 @@ puts it away again.
   has the mention's colour at its edge. A message with a spoiler shows
   no text, as in a notification, and one whose key had not come says
   that it is encrypted.
-- **An invitation** is a line of its own that opens its page (D280).
-- **Order.** Invitations, then rooms with an unread mention, then the
-  other unread rooms, then those listed only for read messages; the
-  latest first in each.
-- **A click** opens the room, at the message when a message was clicked,
-  and leaves it ready to type in, as a click in the navigator does. A
-  right click opens a menu with open, open in a split, mark read, mute
-  and "Does this room notify?".
+- **"Show 12 more"** stands under the fifth message of a room that has
+  more, and shows them all. Used again, it shows five. `e` does the same
+  for the selected row's room.
+- **"There may be older unread messages"** stands last under a room that
+  was not looked through back to where the user stopped reading (D434),
+  and looks further back when used; `o` does so for the selected row's
+  room. It goes once the room was read past that point. It also stands
+  under a room whose mute has just ended, if messages may have waited
+  there since before kyubi started.
+- **An invitation** is a line on the Invites tab, the latest first. It
+  opens its page (D280), and has buttons to accept and to decline; `a`
+  and `d` do so for the selected one, and `shift-d` declines it with a
+  reason (D463). Its second line says who sent it, by name and user ID,
+  what this device knows of them in short (D282), and the start of the
+  reason they gave. The app reads that from the account's own store
+  while the tab is on screen, one invitation after another in each
+  account. Where several accounts are live, the row says in bold which
+  one is invited. If the list has moved under the selection since it was
+  drawn, the answer is refused. Invitations of a muted account, and to a
+  muted room, are listed and not counted.
+- **Being removed from a room, or banned from it** (D438) is a line
+  under the room's heading, drawn as a mention and counted as one: who
+  did it, the reason in quotes or that none was given, and when. It
+  stays after the room has left the navigator and after a restart. Where
+  the homeserver does not say who or why, the line says that. In a muted
+  room it is listed and raises no desktop notification.
+- **Order.** Rooms with an unread mention, then the other rooms with
+  unread messages, then those listed only for read messages; the latest
+  first in each, by the newest message listed, and in a room the newest
+  message first.
+- **A click** on a message opens it: in its room's timeline, or in its
+  thread for a reply that stands there alone, selected and in view, and
+  ready to type in, as a click in the navigator does (D435). A click on
+  a heading opens the newest mention under it, or else its newest
+  message. A right click opens a menu with open, open in a split, mark
+  read, mute and "Does this room notify?".
 - **Muting** (`space q m`) and "Why?" (`space q w`) are about the
-  selected row's room. An invitation's room cannot be muted: it is not
-  joined yet, and the status line says so.
+  selected row's room. The room of an invitation cannot be muted: it is
+  not joined yet, and the status line says so.
+- **A room one is out of** opens from its line with a bar in place of
+  the message field, which says the same with the reason in full, and
+  when. Looking at it marks the line read, and so does "Mark read";
+  neither sends anything. "Join again" (`room::JoinAgain`, `space i j`)
+  is on the bar, in the row's right-click menu and in the palette. After
+  a ban it is offered only once the ban was lifted. A panel that already
+  shows the room gets the bar at once, and keeps the messages it has.
 - **When a row leaves**, because its room was read here or elsewhere,
   the selection goes to the row that takes its place, so `shift-r` again
   and again goes through the list.
-- **Nothing unread** says "You're all caught up".
+- **Nothing unread** says "You're all caught up", or "No unread
+  messages" where an invitation waits. While an account is still looking
+  for what waited before the start (D434), it says "Looking for older
+  unread messages" in its place (**proposed**).
+- **The button in the status line** has the sum of the tabs' numbers.
 
-*Built (2026-12-22)* in `workspace/inbox.rs` and
-`workspace/inbox_view.rs`; what each account reports is in
+*Built (2026-12-22, by single messages 2026-12-23)* in
+`workspace/inbox.rs` and `workspace/inbox_view.rs`, with being put out
+of a room (2026-12-26) in `workspace/put_out.rs`; what each account
+reports is in
 [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts).
-A message is selected in its room's timeline once the timeline's rows
-are there; a reply that stands in its thread alone opens the thread, and
-one older than what the timeline holds an event panel (D68), but neither
-from a preview. What is left is in [TODO.md](../TODO.md) ("The inbox:
-what is left").
+The way to a message is `workspace/landing.rs`, for the inbox and for a
+desktop notification: the timeline is loaded back to it, at most 10
+pages, then an event panel opens on it (D68). A preview opens nothing
+beside the room, and says so where the message is too far back. What is
+left is in [TODO.md](../TODO.md) ("The inbox: what is left").
 
 ### The privacy dashboard
 
@@ -2655,14 +2703,15 @@ when a space is left goes to each room left with it.
 
 | Keys | Where | Action | Not in text |
 |---|---|---|---|
-| `a`, `secondary-enter` | the invitation's page | accept (`room::AcceptInvitation`) | yes |
-| `d`, `secondary-backspace` | the invitation's page | decline (`room::DeclineInvitation`) | yes |
-| `shift-d`, `secondary-shift-backspace` | the invitation's page | decline with a reason (`room::DeclineWithReason`) | yes |
+| `a`, `secondary-enter` | the invitation's page, the inbox | accept (`room::AcceptInvitation`) | yes |
+| `d`, `secondary-backspace` | the invitation's page, the inbox | decline (`room::DeclineInvitation`) | yes |
+| `shift-d`, `secondary-shift-backspace` | the invitation's page, the inbox | decline with a reason (`room::DeclineWithReason`) | yes |
 | `space i shift-d` | the page, the navigator | the same | yes |
 | `u`, `shift-u` | the invitation's page | show the sender's [profile](#profile) as a tab / in a split of its own | yes |
 | `j`, `k`, `g g`, `shift-g`; `down`, `up`, `home`, `end` | the invitation's page | scroll it | yes |
 | `space i a` / `space i d` / `space i c` | the page, the navigator | accept / decline / withdraw a request to join (`room::WithdrawRequest`) | yes |
 | `space i l` | a timeline, the navigator | ask to leave the room (`room::Leave`) | yes |
+| `space i j` | a timeline, the inbox | join a room again that one was removed from (`room::JoinAgain`, D438) | yes |
 | `space i s` | the navigator | ask to leave the space it shows (`room::LeaveSpace`) | yes |
 | `y`, `secondary-enter` | the question | leave (`leave_room::Confirm`) | yes |
 | `n`, `escape` | the question | stay (`leave_room::Cancel`) | yes |
@@ -2954,8 +3003,13 @@ The inbox ([The inbox](#the-inbox), D430), beside the keys of
 | `v` / `s` | open it in a split to the right or below (`notifications::SplitSelected {direction}`) |
 | `shift-r` | mark the row's room read, through its own account (`notifications::MarkRead`, D431) |
 | `shift-a` | mark every unread room the filter shows as read, after a question (`notifications::MarkAllRead`, D431) |
-| `]` / `[` | the next or previous filter (`notifications::NextFilter`, `PrevFilter`; `notifications::SetFilter {filter}`) |
-| `r` | show or hide the messages already read (`notifications::ToggleRead`) |
+| `e` | list all messages of the row's room, or the newest five again (`notifications::ShowMore`) |
+| `o` | look further back for older unread messages of the row's room (`notifications::LookFurther`, D434) |
+| `]` / `[` | the next or previous tab, and round (`notifications::NextTab`, `PrevTab`; `notifications::SetTab {tab}`, which also opens the inbox; D437) |
+| `}` / `{` | on the Notifications tab, the next or previous filter, and round (`notifications::NextFilter`, `PrevFilter`; `notifications::SetFilter {filter}`, which also shows that tab) |
+| `a`, `secondary-enter` / `d`, `secondary-backspace` | on the Invites tab, accept or decline the selected invitation (`room::AcceptInvitation`, `DeclineInvitation`, D280) |
+| `shift-d`, `secondary-shift-backspace` | on the Invites tab, decline the selected invitation with a reason, after a question under the tabs (`room::DeclineWithReason`, D463) |
+| `r` | on the Notifications tab, show or hide the messages already read (`notifications::ToggleRead`) |
 
 #### PrivacyDashboard
 
@@ -6151,6 +6205,59 @@ encrypted room says that the picture is not encrypted.
 composer's menu) opens the picker at the stickers. Which pictures show
 at all follows the media settings, as
 [below](#custom-emoji-and-stickers).
+
+### Long messages
+
+**Decided** ([D670](architecture.md#decision-records)), built on
+2026-12-23 (`kyubi-ui` `workspace/long_message.rs`; the rules are
+[verification.md §135](verification.md#135-long-messages)).
+
+A message past the limits of `composer.long_messages`, or too long for
+one Matrix event, can go as a file. Whether it does by itself, after a
+question or not at all is
+[a setting](configuration.md#initial-registry-outline), and what the
+file is called and holds is in D670.
+
+**The question** stands in the panel, in the place of the question that
+`composer.confirm_send` asks, so one send waits a panel. It says how
+long the message is, not what it says. The text stays in the composer
+until it is sent.
+
+| Key, in `(Timeline \|\| ThreadPanel) && long_asking` | Button | Action |
+|---|---|---|
+| `enter` | *Send as a file* | `long_message::SendAsFile` |
+| `alt-m` | *Send as a message*, not where it is too long for one | `long_message::SendAsMessage` |
+| `alt-r` | the box *Remember my choice for this profile*, *account* or *room* | `long_message::ToggleRemember` |
+| `escape` | *Cancel* | `send_as::Cancel` |
+
+The box is empty at first. With it ticked, *Send as a file* sets
+`composer.long_messages.send_as_file` to `automatic`, and
+*Send as a message* sets it to `off`, for the profile, account or room
+it names; the status line says so, or why it could not be saved.
+*Cancel* changes nothing, whatever the box says. There is no box where
+its answer would not hold: where something stronger than the room
+decides ([Q960](open-questions.md#for-the-user)), in a thread while any
+settings file has a value for threads, and for a message that a file
+would change, since that one asks under `automatic` too. A note then
+says what is lost: the text it hides, or that it is an emote or a
+notice.
+
+**`/paste`** sends a file without asking: `/paste --as rs <text>`, or
+`/paste` alone, which first puts the clipboard's text behind the command
+to be looked at, through the [check of every paste](#the-composer). Run
+by its action (`composer::RunCommand`) while the composer holds a draft
+or an edit, it is refused and writes over neither. Text that begins on a
+line of its own keeps its indentation, and text that begins with a dash
+gets the `--` that says it is no flag.
+
+**An edit** too long for one event is not sent, and one message for
+[several rooms](#sending-to-several-rooms) that is too long for any of
+them goes to none; both say why, and the text stays.
+
+**For automation**, a timeline's and a thread's snapshot has
+`long_message` (protocol 64): the question, its note, whether the
+message can go as one, and whose settings would remember the answer. The
+question is the `AlertDialog` `kyubi.panel.<view>.<p>.send_confirm`.
 
 ### Sending to several rooms
 

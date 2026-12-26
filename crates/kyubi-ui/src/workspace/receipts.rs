@@ -49,7 +49,7 @@ use kyubi_core::layout::AcctRef;
 use kyubi_core::send::{FocusFacts, PanelContext, ReceiptPermit, ReceiptWatch, TypingStop};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::receipts::ReceiptCommand;
-use kyubi_matrix::account::rows::RowKey;
+use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::{PanelKind, Workspace};
 
@@ -64,6 +64,9 @@ pub(super) struct ReceiptsUi {
     watch: ReceiptWatch,
     /// The panel whose draft changed since the last evaluation.
     typed: Option<u64>,
+    /// The (account, room)s that send no automatic receipt now, once for
+    /// each reason: the user is on the way to a message further back (D435).
+    held: Vec<(usize, RoomKey)>,
 }
 
 impl ReceiptsUi {
@@ -83,6 +86,7 @@ impl Default for ReceiptsUi {
             activation: None,
             watch: ReceiptWatch::idle(),
             typed: None,
+            held: Vec::new(),
         }
     }
 }
@@ -127,6 +131,20 @@ fn account_of(permit: &ReceiptPermit) -> Option<usize> {
 }
 
 impl Workspace {
+    /// Sends no automatic read receipt in (`account`, `room`) until each
+    /// hold is released.
+    pub(super) fn hold_receipt(&mut self, account: usize, room: RoomKey) {
+        self.receipts.held.push((account, room));
+    }
+
+    /// Releases one hold. The next frame asks the core again.
+    pub(super) fn release_receipt(&mut self, account: usize, room: RoomKey) {
+        let mut held = self.receipts.held.iter();
+        if let Some(at) = held.position(|held| *held == (account, room)) {
+            self.receipts.held.swap_remove(at);
+        }
+    }
+
     /// The focused panel's context, if it shows one room through one
     /// account: a timeline (the main timeline) or a thread panel.
     pub(super) fn focused_context(&self) -> Option<Focused> {
@@ -167,7 +185,9 @@ impl Workspace {
             context,
             composer,
             newest,
-            at_tail,
+            // The newest row is no news while the user is on the way to
+            // another.
+            at_tail: at_tail && !self.receipts.held.contains(&(account, room)),
         })
     }
 
@@ -179,7 +199,10 @@ impl Workspace {
         self.watch_composers(window, cx);
         // Before the receipt goes out, which moves on.
         self.follow_readers(window.is_window_active(), cx);
-        let focused = self.focused_context();
+        // A room the account is out of takes neither (D438).
+        let focused = self
+            .focused_context()
+            .filter(|_| !self.is_out_of(self.layout.focused_panel()));
         let (composer_focused, draft_nonempty) = focused
             .as_ref()
             .and_then(|f| f.composer.as_ref())
