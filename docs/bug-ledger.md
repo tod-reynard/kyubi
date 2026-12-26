@@ -61,14 +61,14 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 186: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B247, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B385, B391, B394, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B530, B541, B542, B544, B545, B560, B561, B563, B584, B587, B590, B591, B593, B594, B596, B598, B599, B610, B615, B616, B650, B652, B654, B672, B698, B699, B757, B780, B801, B820, B821, B920, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1040, B1071, B1073, B1116 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 191: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B247, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B385, B391, B394, B401, B402, B406, B408, B420, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B480, B481, B491, B493, B513, B530, B541, B542, B544, B545, B560, B561, B563, B584, B587, B590, B591, B593, B594, B596, B598, B599, B610, B615, B616, B650, B652, B654, B672, B698, B699, B757, B780, B801, B820, B821, B920, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1040, B1071, B1073, B1116, B961, B962, B963, B964, B965 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 53: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B388, B403, B404, B409, B430, B502, B512, B1011, B1017 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 21: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B694, B1112, B1117 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 8: B1, B91, B251, B457, B759, B1000, B1113, B1118 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 24: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B692, B863, B901, B903, B1023, B1072 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 14: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B1012, B1080 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 5: B11, B781, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
-| Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 5: B810, B811, B812, B813, B814 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
+| Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 6: B810, B811, B812, B813, B814, B966 | yes for the packages, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 12: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B865, B1015 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 21: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 5: B16, B93, B126, B269, B350 | nightly only on macOS |
@@ -11962,3 +11962,132 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `a_field_that_does_not_fit_hides_nothing`.
 - **Fixed by**: this entry's commit: a field of the wrong kind counts as
   missing.
+
+### B960. 2026-12-26, a fuzz target that cannot fail for what it looks for
+
+- **Found by**: the shell review (D90) of received SVG pictures (D931),
+  before it landed.
+- **Where**: `scripts/fuzz.sh` and `fuzz/fuzz_targets/drawing.rs`, no
+  part of the app.
+- **What goes wrong**: libFuzzer's fork mode passes on only those lines
+  of a child that hold `ERROR:`, so a drawing of the wrong size went
+  unseen; and it ends with the last child's exit status, so a hang it
+  was told to ignore could fail the target.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: a planted fault in each new check,
+  which must make it fail. The rules' tests are run on the frozen spec's
+  stubs for that reason; a fuzz target had no such rule.
+- **Regression test**: none. Two planted faults, a wrong size for every
+  file and for some, make the target fail since.
+- **Fixed by**: the target's line says `ERROR:`, the seeds run alone
+  first, and the script goes by libFuzzer's last line.
+
+### B961. 2026-12-26, a gap under a wide image in a narrow window
+
+- **Found by**: the author of drawings in messages (D932), looking at
+  one in the running app in a window of 520 pixels.
+- **Where**: `kyubi-ui`'s `workspace/previews.rs`, unverified shell, and
+  the same lines in the new `workspace/drawings.rs`.
+- **What goes wrong**: an image wider than its message is shrunk, but
+  its row stays as high as the unshrunk image needs, so an empty gap
+  stands under it. A `div` with a width, `max_w_full()` and an aspect
+  ratio takes its height from the width in gpui 0.3.0's layout, before
+  the limit.
+- **Since**: image previews were built (D190).
+- **Would have caught it first**: a view test that resizes the window at
+  random and judges that no two neighbours in a row are further apart
+  than their gap, which the walk of the workspace could take in
+  ([family W](#checks-the-entries-call-for)); its rules look at no
+  distances today.
+- **Regression test**: `a_drawing_shrinks_with_its_message`, at three
+  widths, for a code block and an image message.
+- **Fixed by**: the commit that adds this entry.
+
+### B962. 2026-12-26, a drawing stays in the colours of the last theme
+
+- **Found by**: the shell review (D90) of drawings in code blocks
+  (D932), before they landed.
+- **Where**: `kyubi-ui`'s `workspace/previews.rs` and `kyubi-matrix`'s
+  `account/previews.rs`, unverified shell.
+- **What goes wrong**: the theme changes while a drawing is on its way.
+  The account drops the second question, since the first is being
+  answered, and the shell takes that answer for the second's: black
+  lines on a dark ground until the next change. The SVG of an image
+  message that was loaded by hand was never drawn again, because the
+  question was held back like a new one. A redraw that failed left the
+  old colours too.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: the workspace walk
+  ([family W](#checks-the-entries-call-for)) with theme changes between
+  any two steps, over an account that drops questions as the real one
+  does, judged by: every drawing at rest that follows the theme is in
+  its colours. The walk has no drawings.
+- **Regression test**:
+  `a_drawing_in_the_old_colours_is_asked_for_again`,
+  `a_drawing_follows_the_theme`, and in `kyubi-matrix`
+  `new_colours_come_from_the_file_that_was_kept`.
+- **Fixed by**: the commit that adds this entry. The answer names its
+  colours.
+
+### B963. 2026-12-26, a drawing outlives the message another account's key opened
+
+- **Found by**: the same review.
+- **Where**: `kyubi-ui`'s `workspace/previews.rs` and
+  `workspace/media_viewer.rs`, unverified shell.
+- **What goes wrong**: pooling ends while a drawing is on its way. What
+  was asked is forgotten with the message, and the answer is then kept
+  with nothing left to drop it (D46). The open viewer kept one too.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: the workspace walk
+  ([family W](#checks-the-entries-call-for)) with the pool turned off
+  between a question and its answer, judged by: nothing is kept of a
+  pooled message that is gone.
+- **Regression test**: `a_pooled_drawing_goes_with_its_message`, which
+  has both orders now, and `the_viewer_goes_with_a_pooled_message`.
+- **Fixed by**: the commit that adds this entry.
+
+### B964. 2026-12-26, "Show code" moves to another message
+
+- **Found by**: the same review.
+- **Where**: `kyubi-ui`'s `workspace/timeline_list.rs` and
+  `workspace/focused_row.rs`, unverified shell.
+- **What goes wrong**: what a panel keeps by row key has to move or go
+  when a timeline is built anew. The new set of drawings shown as code
+  did neither, so a drawing went back, or another message's stood as
+  code.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: the workspace walk
+  ([family W](#checks-the-entries-call-for)), whose rule that every
+  state tied to a row names that row should take in each set of
+  `TimelineUi`.
+- **Regression test**: `kyubi-ui`'s `view_tests/rebuild.rs` has the set.
+- **Fixed by**: the commit that adds this entry.
+
+### B965. 2026-12-26, a file that failed is run again by `o`
+
+- **Found by**: the same review.
+- **Where**: `kyubi-ui`'s `workspace/media_viewer.rs`, unverified shell.
+- **What goes wrong**: in a message with a drawing that failed and one
+  that did not, `o` opened the first, and so ran a file again that had
+  held up its process (D930 has it run once).
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: the workspace walk
+  ([family W](#checks-the-entries-call-for)), judged by: no refused file
+  is asked for but by a press on its own button.
+- **Regression test**: `a_failed_drawing_is_not_opened_by_itself`.
+- **Fixed by**: the commit that adds this entry.
+
+### B966. 2026-12-26, a tile for ever where no decoding process starts
+
+- **Found by**: the same review.
+- **Where**: `kyubi-matrix`'s `account/previews.rs`, unverified shell,
+  as [section 161](verification.md#161-received-drawings) asked.
+- **What goes wrong**: where the decoding process is missing or cannot
+  be confined, a code block tagged `svg` was an empty tile for good,
+  though its code could have been read.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: clean machines
+  ([family Q](#checks-the-entries-call-for)) without the helper program,
+  judged by: nothing says "loading" for ever.
+- **Regression test**: `code_waits_for_a_process`.
+- **Fixed by**: the commit that adds this entry.

@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use kyubi_decoder::{Decoder, Kind, NotDecoded, Program};
+use kyubi_decoder::{Decoder, Kind, NotDecoded, Palette, Program};
 
 /// A decoder whose process reports as `mode` says and does what each file
 /// says.
@@ -35,6 +35,57 @@ fn a_process_that_lies_or_ends_costs_only_its_own_file() {
         assert_eq!(ask(&decoder, file), Err(NotDecoded::Refused), "{file}");
         assert_eq!(ask(&decoder, "fine"), Ok((1, 1)), "after {file}");
     }
+}
+
+/// A drawing has exactly the size that was asked for (DS-2), and one that
+/// ends or holds up its process is not tried again (DS-4).
+#[test]
+fn a_drawing_is_asked_for_once() {
+    let decoder = hostile("honest");
+    let draw = |file: &str| {
+        let image = decoder.drawing(64, Palette::PAPER, file.as_bytes());
+        image.map(|drawn| drawn.image.dimensions())
+    };
+    assert_eq!(draw("drawn"), Ok((64, 1)));
+    for file in [
+        "narrow", "wide", "fine", "nothing", "short", "end", "refuse",
+    ] {
+        assert_eq!(draw(file), Err(NotDecoded::Refused), "{file}");
+    }
+    let from = Instant::now();
+    assert_eq!(draw("hang"), Err(NotDecoded::Refused));
+    let took = from.elapsed();
+    assert!(took >= Duration::from_secs(3), "{took:?}");
+    assert!(
+        took < Duration::from_secs(6),
+        "it was asked twice: {took:?}"
+    );
+    assert_eq!(
+        Decoder::default().drawing(64, Palette::PAPER, b"drawn"),
+        Err(NotDecoded::Unavailable)
+    );
+}
+
+/// Without a test's own limit a drawing has the core's two seconds (DS-3),
+/// less than any picture.
+#[test]
+fn a_drawing_has_two_seconds() {
+    let program = Program::at(env!("CARGO_BIN_EXE_kyubi-decoder-hostile").into());
+    let decoder = Decoder::new(program.with_arg("honest"));
+    assert_eq!(
+        decoder
+            .drawing(64, Palette::PAPER, b"drawn")
+            .map(|drawn| drawn.image.width()),
+        Ok(64)
+    );
+    let from = Instant::now();
+    assert_eq!(
+        decoder.drawing(64, Palette::PAPER, b"hang"),
+        Err(NotDecoded::Refused)
+    );
+    let took = from.elapsed();
+    assert!(took >= Duration::from_secs(2), "{took:?}");
+    assert!(took < Duration::from_secs(6), "{took:?}");
 }
 
 /// Three files are worked on at once, over all accounts, and no more: each

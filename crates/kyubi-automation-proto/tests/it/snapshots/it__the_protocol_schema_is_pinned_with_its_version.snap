@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 79,
+  "protocol_version": 80,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -3568,6 +3568,14 @@ expression: schema
           },
           "details": {
             "description": "`open` or `closed` for each of the body's `details` blocks, in\ndocument order (`timeline::ToggleDetails`, D139); its summary line\nis `kyubi.panel.timeline.<p>.row.<k>.details.<n>`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "drawings": {
+            "description": "How each drawing in the body's text is shown, in document order (D932,\nprotocol 80): `loading`, `shown`, `code` where the reader asked for\nit, `held` until `timeline::ToggleDrawing` asks for it, `failed`, or\n`masked` in a masked spoiler. One in a closed `details` is left out.\nIt is `kyubi.panel.<view>.<p>.row.<k>.drawing.<n>`, and the control\nunder it `….drawing.<n>.code`.",
             "type": "array",
             "items": {
               "type": "string"

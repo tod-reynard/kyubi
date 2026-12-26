@@ -324,6 +324,7 @@ fn the_keys_move_the_page(cx: &mut TestAppContext) {
     shown.run(super::super::media::actions::Open {
         panel: None,
         row: Some(3),
+        drawing: None,
     });
     shown.whole(Ok(&lines(1000)));
     let mut moved = |keys: &str| {
@@ -357,6 +358,7 @@ fn the_whole_file_is_copied(cx: &mut TestAppContext) {
     shown.run(super::super::media::actions::Open {
         panel: None,
         row: Some(3),
+        drawing: None,
     });
     shown.whole(Ok(&text));
     shown.run(gpui_base::input::Copy);
@@ -375,6 +377,7 @@ fn another_width_keeps_the_place(cx: &mut TestAppContext) {
     shown.run(super::super::media::actions::Open {
         panel: None,
         row: Some(3),
+        drawing: None,
     });
     let line = format!("{}\n", "word ".repeat(60));
     shown.whole(Ok(&line.repeat(100)));
@@ -587,6 +590,7 @@ fn hostile_files_are_drawn(cx: &mut TestAppContext) {
             shown.run(super::super::media::actions::Open {
                 panel: None,
                 row: Some(row),
+                drawing: None,
             });
             shown.whole(Ok(text));
             assert_eq!(shown.viewing().map(|(_, state, _)| state), Some("shown"));

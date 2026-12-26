@@ -951,6 +951,11 @@ impl Workspace {
                 .drain()
                 .map(|key| carried.get(&key.0).map_or(key, |to| RowKey(*to)))
                 .collect();
+            ui.codes = ui
+                .codes
+                .drain()
+                .map(|(key, nth)| (carried.get(&key.0).map_or(key, |to| RowKey(*to)), nth))
+                .collect();
             ui.details = ui
                 .details
                 .drain()

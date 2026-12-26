@@ -15280,6 +15280,184 @@ safe is where it runs and for how long, not trust in it. Three of its
 faults are reported (upstream wait `resvg-hostile-files`). Their fixes
 will not loosen the limits, since resvg does not bound its own work.
 
+### D931. How a received SVG picture is found, fetched and drawn (accepted; the choices listed as proposed are proposed)
+
+[D930](#decision-records) says that kyubi draws the SVG pictures people
+send. This is how.
+
+- **The message says that it is one.** An image message or a sticker
+  whose declared type is `image/svg+xml`, in any letter case and with or
+  without parameters, holds a *drawing*. Nothing else is taken for one
+  before its bytes are there. An SVG sent as a file keeps its file card,
+  whose text can be read ([D570](#decision-records)).
+- **The drawing itself is fetched** (**proposed**), encrypted or not and
+  whatever thumbnail there is. Most homeservers make none of an SVG, and
+  a sender's is a small picture that can't be drawn anew at another
+  size. So there is one rule for every drawing. The media settings
+  decide as they do for every picture whether anything loads without a
+  click.
+- **1 MiB holds before and after the fetch.** A drawing that is declared
+  larger is not fetched, and a click changes nothing. One whose body is
+  larger is refused before anything reads it. The viewer is the
+  exception: it fetches what the user opens by the rule for every image,
+  so that it can be saved, and then does not draw it.
+- **The first bytes choose the decoder.** A message's picture is drawn
+  where its first byte is `<`, after a UTF-8 byte order mark and XML's
+  white space (space, tab, line feed, carriage return) if there are any.
+  No picture format begins so. Everything else goes the way of pictures.
+  Kyubi's own process looks no further into it than that. What a
+  homeserver sends as its thumbnail is never drawn, so no avatar, custom
+  emoji or pack's picture is either. The viewer fetches the file itself,
+  so a person's picture that is an SVG is drawn there when the user
+  opens it. The core decides this, and which declared type is a
+  drawing's.
+- **A request of its own.** The core makes the request for a drawing, a
+  value apart from the one for a picture. It allows two seconds, and
+  nothing takes it to make a second one.
+- **resvg in the version GPUI has** (0.49, 2026-12-26). No package is
+  added ([D842](#decision-records)). It drew all of 1,258 everyday files
+  as 0.51 did, and the hostile ones end the same way.
+- **The longer side is what was asked for**, 640 pixels in a message and
+  2,560 in the viewer (**proposed**), also for a drawing that calls
+  itself smaller, and an answer of another size is not believed. A
+  message still shows it no larger than its event says. No file took
+  longer than 0.2 s at 2,560 pixels.
+- **Text is in Source Sans 3 and Source Code Pro** (**proposed**), which
+  the decoding program holds. A character they lack is an empty box.
+- **On macOS nothing limits a drawing's memory but its two seconds.**
+  The system enforces no limit ([D850](#decision-records)), and unlike
+  the decoders of pictures resvg has none of its own: many nested
+  groups, or an embedded picture that unpacks to gigabytes, take what
+  they ask for. That is accepted until kyubi itself watches the process
+  ([TODO.md](../TODO.md)).
+
+The new question raises the version of the messages between the two
+programs ([D850](#decision-records)).
+
+Reason: the declared type is all that is known before the fetch, and the
+drawing itself is the one file every such message has. Asking the core
+for a drawing apart from a picture keeps the rules of
+[D850](#decision-records) as they were proved, and makes a second try
+something the shell has no value to ask with.
+
+### D932. A code block tagged `svg` is drawn in the message, with its code a press away (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 how to write an SVG in a message, and
+wants it as a code block tagged `svg`: the fence in `body` and an
+ordinary code block with its language in `formatted_body`, so that every
+other client shows the code. The use in mind is a bot that shows a
+diagram inline, such as Mermaid that it has turned into SVG
+([D930](#decision-records) keeps Mermaid itself as code), with something
+readable, such as the Mermaid source, in `body`.
+
+- **Nothing new is sent.** The composer already writes a fence tagged
+  `svg` as `<pre><code class="language-svg">` and keeps the fence in
+  `body`. An SVG never goes into `formatted_body` as markup, which other
+  clients drop, and the event gets no field of kyubi's.
+- **What is drawn.** A code block of the formatted body whose language
+  is `svg`, in any ASCII case, whose text begins with `<` as a file has
+  to ([D931](#decision-records)). A language is never guessed from the
+  text. The text that is drawn is just the text that is shown as code,
+  after the sanitizer. `body` is not looked at, so it may say something
+  else.
+- **At most eight blocks of a message** (**proposed**). An event has
+  room for a thousand tiny ones that never finish. The others stay code.
+- **By the rules of every SVG**: the decoding process, two seconds,
+  once, kyubi's own fonts and no links ([D930](#decision-records),
+  [D931](#decision-records)). It shares the account's places there with
+  its pictures.
+- **The media settings decide** (**proposed**). Nothing is fetched, but
+  what appears is a picture that somebody else chose. So where a room's
+  media waits for a click, the block is code with a button that draws
+  it. Whether other servers' media loads does not matter, since no
+  server is asked.
+- **A quiet tile stands while it is drawn**, with "Show code" under it,
+  since the code of a diagram can be a hundred lines. Where there is no
+  drawing, because it waits for a click, was refused or was too slow,
+  the code stands, with a button to draw it. So it does after some
+  seconds in which no decoding process starts. A block in a masked
+  spoiler is neither drawn nor asked for, and says nothing of it.
+- **The code is a press away.** Under a drawing stands "Show code", and
+  under code that has a drawing "Show drawing".
+  `timeline::ToggleDrawing` does the same from the keyboard (`g k`), the
+  palette and `kyubi-ctl`. A press on the drawing, or `o`, opens it
+  large in the viewer.
+- **At most 600 by 400 pixels in the timeline** (the limit is the
+  owner's wish of 2026-12-26, the numbers are **proposed**), never wider
+  than the message, and never larger than it says it is, so that an icon
+  stays an icon. A drawing that is up to half as tall again is shrunk to
+  fit. A taller one, as a long flowchart is, would have text too small
+  to read: its upper part is shown at two thirds of its size, with an
+  edge that shows it goes on, and a press opens all of it in the viewer.
+- **The process draws 2,560 pixels**, as for the viewer, and kyubi cuts
+  and shrinks its answer to twice what is shown. The process also says
+  what size the file gives itself. That is a hint for the layout, like
+  the size an event declares, and counts up to 3,840 pixels.
+- **The SVG of an image message is as large**, by the same rule, from
+  the size its event declares until it is drawn. That supersedes for it
+  the 640 pixels of [D931](#decision-records).
+- **Missing text is said.** resvg passes over `foreignObject`, which
+  holds HTML, and Mermaid by default writes its labels so. A drawing
+  whose code has one gets the words "Some text may be missing" beside
+  it. This goes for the SVG of an image message too.
+- **As plain text** a message is its `body`: in a notification, the
+  navigator, the inbox, a list of pins and for a screen reader. There a
+  fence tagged `svg` reads "Drawing" and not as markup, as it does in
+  the quote over a reply and in a thread's summary. What is copied or
+  sent on keeps all of it, and a message without a formatted body shows
+  all of its text.
+- **A drawing goes with its message.** One from a message that another
+  account's key opened ([D46](#decision-records)) is dropped as soon as
+  that message is.
+- **A block in closed `details`** is not drawn before they are opened.
+- **Markdown files keep the code** (**proposed**): a file opened in the
+  viewer ([D571](#decision-records)) may have any number of blocks.
+
+Reason: a code block is the one form that every client already shows,
+and that a person can write by hand. Drawing is only another way to show
+text that was received already, so taking it back is a press.
+
+### D933. Drawings follow the reader's theme through the colour names CSS has (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 whether an SVG can adapt to the reader's
+theme, as Mermaid can. It can where its colours are names that the
+reader's program fills in. resvg 0.49 knows one of these,
+`currentColor`, and draws every other as solid black (tested that day),
+among them `light-dark()`, which draw.io offers for its diagrams.
+
+- **Standard names, none of kyubi's** (**proposed**). `currentColor` is
+  the theme's text. Of CSS's system colours, `Canvas`, `CanvasText`,
+  `GrayText`, `LinkText`, `AccentColor`, `AccentColorText`,
+  `ButtonFace`, `ButtonBorder` and `Mark` are the theme's own, and the
+  rest the nearest of these. `light-dark(a, b)` is `a` on a light theme
+  and `b` on a dark one, and a `prefers-color-scheme` block of a style
+  sheet counts where it fits the theme. `var(--name, other)` is `other`:
+  no variable is set. A browser reads all of them the same way.
+- **The decoding process fills them in**, since that means reading the
+  file: in the attributes and style sheets that hold colours, never in
+  text. Kyubi hands over the theme's colours with the file.
+- **`currentColor` counts only where the file sets no `color`** of its
+  own above it, since it is the file's own colour there. The ground a
+  file gives its root (`background`, `background-color`) is drawn, which
+  resvg leaves out.
+- **A drawing that uses none of them stands on white in a dark theme**
+  (**proposed**), since most are made for white paper and draw black
+  lines on nothing. The process says whether it met one. On a light
+  theme there is no ground.
+- **A change of theme draws again** what was drawn, and the old drawing
+  stands until the new one is there, in the viewer too. One that failed
+  is not tried again for it ([D930](#decision-records)).
+- **The SVG of an image message** follows the theme in the same way. A
+  person's picture in the viewer does too.
+
+The question to the process and its answer both grow, so their version
+goes up by one ([D850](#decision-records)).
+
+Reason: a name that browsers and drawing programs already use costs an
+author nothing to learn and works in other places. The colours never
+leave the computer: they go to a process that can reach nothing, and
+come back as pixels.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard

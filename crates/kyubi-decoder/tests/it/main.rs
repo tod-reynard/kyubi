@@ -5,5 +5,7 @@
 
 mod client;
 mod confinement;
+mod drawings;
 mod log_events;
 mod pictures;
+mod theme;

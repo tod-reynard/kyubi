@@ -41,6 +41,7 @@ const LENGTHS: [u64; 9] = [
 ];
 
 const WHOLE: PreviewFetch = PreviewFetch::Fetch(PreviewFile::Image);
+const DRAWN: PreviewFetch = PreviewFetch::Fetch(PreviewFile::Drawing);
 const SENT: PreviewFetch = PreviewFetch::Fetch(PreviewFile::SenderThumbnail);
 const SERVED: PreviewFetch = PreviewFetch::Fetch(PreviewFile::ServerThumbnail);
 
@@ -74,8 +75,8 @@ fn thumbnails() -> Vec<SenderThumbnail> {
         .collect()
 }
 
-/// Every image: pending or not, encrypted or not, with each thumbnail and
-/// each size, clicked or not.
+/// Every image that is no drawing, which `drawing_rules` tests: pending or
+/// not, encrypted or not, with each thumbnail and each size, clicked or not.
 fn images() -> Vec<PreviewImage> {
     let mut images = Vec::new();
     for pending in [false, true] {
@@ -88,6 +89,7 @@ fn images() -> Vec<PreviewImage> {
                             encrypted,
                             thumbnail,
                             size,
+                            drawing: false,
                             clicked,
                         });
                     }
@@ -104,7 +106,8 @@ fn next_answer(answer: PreviewFetch) -> Option<PreviewFetch> {
     match answer {
         PreviewFetch::Fetch(PreviewFile::ServerThumbnail) => Some(SENT),
         PreviewFetch::Fetch(PreviewFile::SenderThumbnail) => Some(WHOLE),
-        PreviewFetch::Fetch(PreviewFile::Image) => Some(PreviewFetch::Stored),
+        PreviewFetch::Fetch(PreviewFile::Image) => Some(DRAWN),
+        PreviewFetch::Fetch(PreviewFile::Drawing) => Some(PreviewFetch::Stored),
         PreviewFetch::Stored => Some(PreviewFetch::NeedsClick),
         PreviewFetch::NeedsClick => Some(PreviewFetch::TooLarge),
         PreviewFetch::TooLarge => None,
@@ -183,7 +186,9 @@ fn pi1_to_pi4_and_pi8_every_image_is_answered_by_its_sentence() {
             seen.push(answer);
         }
     }
-    assert_eq!(seen.len(), answers().len(), "every answer is given");
+    for answer in answers() {
+        assert_eq!(seen.contains(&answer), answer != DRAWN, "{answer:?}");
+    }
 }
 
 /// The plan's rule as a list of what is tried in turn: "for an unencrypted
@@ -243,6 +248,7 @@ fn pi1_to_pi4_and_pi8_the_designs_cases() {
         encrypted: true,
         thumbnail: SenderThumbnail::Absent,
         size: Some(3_000_000),
+        drawing: false,
         clicked: false,
     };
     // "for an encrypted image, the sender's `thumbnail_file` when there is
@@ -337,6 +343,8 @@ fn pi6_each_answer_has_its_limit() {
         let limits = match answer {
             PreviewFetch::Fetch(PreviewFile::ServerThumbnail) => (AUTO, AUTO),
             PreviewFetch::Fetch(PreviewFile::SenderThumbnail | PreviewFile::Image) => (AUTO, CLICK),
+            // 1 MiB (D931).
+            PreviewFetch::Fetch(PreviewFile::Drawing) => (1_048_576, 1_048_576),
             PreviewFetch::Stored => (CLICK, CLICK),
             PreviewFetch::NeedsClick | PreviewFetch::TooLarge => (0, 0),
         };

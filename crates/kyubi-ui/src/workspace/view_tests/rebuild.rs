@@ -168,6 +168,7 @@ fn a_rebuilt_timeline_s_rows_keep_what_the_panels_held(cx: &mut TestAppContext) 
             target,
         });
         ui.spoilers.insert(RowKey(1));
+        ui.codes.insert((RowKey(2), 1));
     });
     reset(&workspace, cx, messages(11..=15), &moved_by(1..=5, 10));
     workspace.update(cx, |ws, _| {
@@ -197,6 +198,11 @@ fn a_rebuilt_timeline_s_rows_keep_what_the_panels_held(cx: &mut TestAppContext) 
             ui.spoilers.iter().copied().collect::<Vec<_>>(),
             [RowKey(11)],
             "the revealed spoilers"
+        );
+        assert_eq!(
+            ui.codes.iter().copied().collect::<Vec<_>>(),
+            [(RowKey(12), 1)],
+            "the drawing shown as code"
         );
     });
     let (kind, model) = cx.update(|_, cx| {

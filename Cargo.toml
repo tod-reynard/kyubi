@@ -159,6 +159,8 @@ lofty = "0.25.5"
 lopdf = { version = "0.47.0", default-features = false }
 moxcms = "0.8.1"
 nom-exif = "3.8.0"
+# The version gpui has, so the lockfile gains no crate (D931).
+resvg = { version = "0.49.0", default-features = false, features = ["raster-images", "text"] }
 zip = { version = "9.9.0", default-features = false }
 
 # Keys, secrets and the keyring (D14).
@@ -368,6 +370,8 @@ image-webp = { opt-level = 3 }
 kyubi-media = { opt-level = 3 }
 moxcms = { opt-level = 3 }
 png = { opt-level = 3 }
+tiny-skia = { opt-level = 3 }
+usvg = { opt-level = 3 }
 zune-core = { opt-level = 3 }
 zune-jpeg = { opt-level = 3 }
 # The view tests spend most of their time in these three (D222).
