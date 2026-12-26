@@ -282,7 +282,7 @@ attempt, successful or not, is recorded in
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-10 | A request to decode a received file is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
-| 161 | Received drawings | `kyubi-core::decoding::drawing`, `decoding::code_block` | DS-1 to DS-13 | A message declares a drawing exactly when its type is `image/svg+xml`, in any ASCII case and without its parameters; a file is drawn exactly when it is no homeserver's thumbnail and its first byte after a byte order mark and white space is `<`; a request to draw one is made only under a permit of component 153, for a file of at most 1 MiB and for at most 8192 pixels a side; an answer is believed only when its longer side is just what was asked for; the process has two seconds; and nothing follows a request but its answer: there is no second one ([D930, D931](architecture.md#decision-records)); specified, audited, changed and proved 2026-12-26. A message's code block is drawn exactly when its language is `svg`, its text is one that would be drawn as a file, and fewer than eight before it are; the drawing, or a tile until it is here, stands in its place exactly when it neither waits for a press nor failed, no spoiler masks it and the code was not asked for, and nothing of a masked one is asked for; a press shows the other of the two, or asks for what is held or failed; a drawing that names no colour of the theme stands on white in a dark one; `body` reads as itself with the word `Drawing` for each fence tagged `svg`; and a drawing is in the timeline as large as it says, within 640 by 400 pixels, whole where it is at most 600 high at that width, and else its upper part at two thirds ([D932, D933](architecture.md#decision-records), DS-8 to DS-13); specified and revised 2026-12-26, not proved |
+| 161 | Received drawings | `kyubi-core::decoding::drawing`, `decoding::code_block` | DS-1 to DS-13 | A message declares a drawing exactly when its type is `image/svg+xml`, in any ASCII case and without its parameters; a file is drawn exactly when it is no homeserver's thumbnail and its first byte after a byte order mark and white space is `<`; a request to draw one is made only under a permit of component 153, for a file of at most 1 MiB and for at most 8192 pixels a side; an answer is believed only when its longer side is just what was asked for; the process has two seconds; and nothing follows a request but its answer: there is no second one ([D930, D931](architecture.md#decision-records)); specified, audited, changed and proved 2026-12-26. A message's code block is drawn exactly when its language is `svg`, its text is one that would be drawn as a file, and fewer than eight before it are; the drawing, or a tile until it is here, stands in its place exactly when it neither waits for a press nor failed, no spoiler masks it and the code was not asked for, and nothing of a masked one is asked for; each is asked for once, and once more for other colours of the theme; a press shows the other of the two, or asks for what is held or failed; a drawing that names no colour of the theme stands on white in a dark one; `body` reads as itself with the word `Drawing` for each fence tagged `svg`; and a drawing is in the timeline as large as it says, within 600 by 400 pixels, whole where it is at most 600 high at that width, and else its upper part at two thirds ([D932, D933](architecture.md#decision-records), DS-8 to DS-13); specified, audited and revised 2026-12-26, not proved |
 | 165 | Quick reactions | `kyubi-core::quick_reactions` | QR-1 to QR-10 | First the user's list is offered, each reaction once and under its place in the list, and behind it as many of the most used as the setting says, at most six; hiding one brings no other in; a key sends the entry at its place and nothing else; the counts are at most 64, in the order of use, with the last used first among equals, and are all halved when one reaches 64; nothing is counted where the setting is 0, and at 0 for the account the counts are deleted; and a message's menu opens on its first entry, and holding `down` there never selects a reaction ([D515, D516](architecture.md#decision-records)); proved 2026-12-25 |
 | 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
 
@@ -40221,6 +40221,7 @@ pub struct DrawingPlace { pub width: u32, pub height: u32, pub rows: u32 }
 pub fn draws_block(language: &str, text: &[u8], before: u32) -> (r: bool);
 pub fn block_shown(facts: BlockFacts) -> (r: BlockShown);
 pub fn asks_by_itself(facts: BlockFacts) -> (r: bool);
+pub fn asks_for_colours(facts: BlockFacts, asked_in_these: bool) -> (r: bool);
 pub fn pressed(facts: BlockFacts) -> (r: Pressed);
 pub fn key_press(blocks: &[BlockFacts]) -> (r: KeyPress);
 pub fn pressed_by_key(facts: BlockFacts, press: KeyPress) -> (r: Pressed);
@@ -40266,16 +40267,28 @@ shell is to do:
   text the sanitizer kept, and counts the yeses for `before`. A masked
   block is asked about and counted like any other, so that unmasking one
   changes nothing for those behind it.
-- **It asks the account where `asks_by_itself` says so**, and marks what
-  it asked for, so that the same block is asked for once. The account
-  answers `Held` where the room's media waits for a click. A question
-  that a press asks (`Pressed::draws`) says so, and is not held.
+- **It asks the account where `asks_by_itself` says so**, and sets the
+  block `Asked` in the same step, so that it is asked for once. `state`
+  is kept by account, room, event and the block's text, as a picture's
+  is, and not by row or panel: a row that is built anew, or a second
+  panel of the room, asks nothing again. An edit gives new text and so a
+  new block.
+- **The account answers `Held` by `media_loads`** of component 13, with
+  the room's settings as for any picture there, `kind` as `Media`,
+  `own_server` as true, since no server is asked, and `clicked` as
+  `Pressed::draws`. It asks that before it takes a process, so the
+  answer is there at once. Leaving the question out because nothing is
+  fetched would draw in a room whose media waits.
+- **Kyubi's own lack**, of a process or of memory, leaves the block
+  `Asked`, and the account goes on with it as section 153 says of every
+  request. It is never `Failed` for that.
 - **A change of the theme leaves `state` as it is.** A `Ready` block
   keeps its old drawing and stays `Ready` until the answer in the new
-  colours is there. The shell asks for that one as for one that waits:
-  where `asks_by_itself` says so of the block with `Waiting` for its
-  state, also in a room where it was drawn after a press. One that
-  `Failed` stays so: it is not tried again by itself.
+  colours is there. The shell notes for which colours it asked last, and
+  asks where `asks_for_colours` says so: when the theme changes, when a
+  spoiler is unmasked, and when an answer has come. That question says
+  that it is one for a drawing that was shown, and is not held. One that
+  `Failed` stays so.
 - **A tile stands for the drawing while the block waits**, where
   `block_shown` says `Drawing`. How large the tile of a code block is,
   is the shell's, since nothing says its size before it is drawn.
@@ -40288,11 +40301,13 @@ shell is to do:
   with the pixels of the answer and the longer side that the answer says
   the file gives itself. For an image message it asks before that too,
   with the width and height its event declares as `pixels` and the
-  larger of the two as `own`; one that declares none gets a tile of the
-  shell's. It cuts the answer to the `rows` from the top, shrinks them
-  to twice the place, and shows an edge where they are not all. Where
-  the message is narrower than the place, it shrinks width and height
-  alike, and shows the same rows.
+  larger of the two as `own`; after it, `own` is the smaller of that and
+  of what the answer says, since a message shows it no larger than its
+  event says (D931). One that declares none gets a tile of the shell's,
+  and then what the answer says. It cuts the answer to the `rows` from
+  the top, shrinks them to twice the place, and shows an edge where they
+  are not all. Where the message is narrower than the place, it shrinks
+  width and height alike, and shows the same rows.
 - **The words "Some text may be missing"** stand beside a drawing whose
   answer says so. The decoding process reads the file, and the shell
   shows what it says.
@@ -40375,13 +40390,16 @@ DS-6 lets a homeserver have its own drawing read.
   code is offered. With the code is offered: to show a drawing that is
   here or waited for, to draw one that waits for a press, to try again
   one that failed. Of a masked block alone nothing is offered. The
-  account is asked by itself exactly for a block that waits and is not
-  masked, whether or not the code was asked for. Second statements: the
+  account is asked by itself exactly for a block that it was not asked
+  for yet and that is not masked, whether or not the code was asked for;
+  and for one that is here once more exactly when it was not asked for
+  in the colours of the theme and is not masked. Second statements: the
   clauses of `block_shown` with the condition of the drawing and of each
-  offer, those of `asks_by_itself`, and
-  `lemma_ds9_what_is_not_there_yet`, two relations: two masked blocks
-  are shown alike, whatever else is known, and a block that is asked for
-  is shown as it will be when its drawing is here.
+  offer, those of `asks_by_itself` and `asks_for_colours`, and
+  `lemma_ds9_what_is_not_there_yet`, three relations: two masked blocks
+  are shown alike, whatever else is known, a block that is asked for is
+  not asked for again, and it is shown as it will be when its drawing is
+  here.
 - DS-10. What a press does. Taking an offer: "show code" asks for the
   code; "show drawing" no longer does; to draw and to try again ask the
   account as the reader's own wish, and no longer ask for the code; with
@@ -40436,9 +40454,9 @@ DS-6 lets a homeserver have its own drawing read.
   Stated by the steps above (`spec_drawing_place`). Second statements:
   the clauses of `drawing_place` on the bounds, and `spec_well_placed`
   in it, which says by products alone when a drawing is cut, how large
-  it is and that it keeps its shape, and which
-  `lemma_ds13_every_drawing` shows to hold of the steps;
-  `lemma_ds13_drawings_in_values`, 18 drawings;
+  it is, that a cut one has two thirds of its size and no less, and that
+  it keeps its shape, and which `lemma_ds13_every_drawing` shows to hold
+  of the steps; `lemma_ds13_drawings_in_values`, 18 drawings;
   `lemma_ds13_no_square_is_cut`, for all that is no higher than wide;
   and `lemma_ds13_the_shape_alone`, a relation: drawings of one shape
   and one size of their own get one place, however many pixels they
@@ -40501,6 +40519,15 @@ leave room:
   not stay in colours that may not be read on the new ground.
 - **The key leaves failed blocks alone while it has anything else to
   do**, so going to and fro never runs a file again that did not finish.
+  Beside a drawing the button "try again" is reached from the keyboard
+  as every button is, by `tab` or a hint.
+- **In a message narrower than the place the same part is shown**,
+  smaller. A drawing that would fit whole at that width is still cut
+  where it is cut in a wide one, so that a panel's width changes nothing
+  of what a message shows.
+- **An unclosed fence hides what follows it from a label**, also words
+  that its author meant to stand behind it. The message itself shows
+  them.
 - **A tag is a fence's first word.** `svg` with more behind it is drawn
   in a message of a client that names the language so, as the Markdown
   libraries do. Kyubi's own composer takes only a lone word for a

@@ -67757,3 +67757,44 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   since the solver does not divide by a number that stands behind an
   `if`; a misreading there ends the whole run before the other lemmas
   are looked at.
+
+### 2026-12-26, Drawings in code blocks after the audit, not verified
+
+- **Component and properties**:
+  [161. Received drawings](verification.md#161-received-drawings), DS-9,
+  DS-10 and DS-13, in `kyubi-core::decoding::code_block`. This answers
+  the verus-auditor's findings on the entries above, before the proof,
+  in the commit "Freeze the spec of drawings in code blocks, audited".
+  Not proved. All ten exec functions have stub bodies.
+
+- **What the audit found** (`claude-fable-5-2`, D89): three weak places,
+  one wrong number in the table of components and six doubts. Weak: a
+  block that was asked for could be asked for again, and only a note to
+  the shell stood against it; nothing named the call that holds a block
+  back; and `spec_well_placed` let a cut drawing be smaller than two
+  thirds. Changed: `Waiting` is now `Unasked` and `Asked`;
+  `asks_for_colours` is new and takes the place of a state that the
+  shell was to make up; three clauses pin the two thirds; and the notes
+  for the callers name the call of `media_loads`, keep the size an event
+  declares as a bound (D931) and say that kyubi's own lack is no
+  failure. Kept, as readings: the key and failed blocks, a message
+  narrower than the place, and a fence that nothing closes.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the revision by `claude-opus-5-6` at a
+  reasoning-effort setting of 8, in the session that builds the shell.
+
+- **Effort**:
+  `cargo verus focus -p kyubi-core -- --verify-only-module decoding::code_block`:
+  96 verified and 10 errors, which are the stubs.
+
+- **Second statements**: as in the entries above, and the clauses of
+  `asks_for_colours`.
+
+- **Mutants**: beside those above, for the mutation pass (D84): `Asked`
+  asked for again; colours asked for while masked, or when the drawing
+  failed; a cut drawing at half its size.

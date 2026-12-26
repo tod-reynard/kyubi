@@ -15,7 +15,8 @@
 //!   once. A block that gets no is code like any other, and nothing else here
 //!   is asked about it.
 //! - [`asks_by_itself`] whether the account is asked for a drawing that nobody
-//!   pressed for.
+//!   pressed for, and [`asks_for_colours`] whether it is asked once more for one
+//!   that is here, since the theme has other colours.
 //! - [`block_shown`] what stands in the block's place, and what is offered.
 //! - [`pressed`] what follows when the reader takes the offer, and [`key_press`]
 //!   and [`pressed_by_key`] what follows the key, which is for all blocks of a
@@ -65,16 +66,20 @@ pub const MOST_OWN_SIDE: u32 = 3_840;
 /// How far the drawing of a block is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BlockState {
-    /// It has no answer yet: it is still to be asked for, or was asked for. A
-    /// tile stands in the drawing's place meanwhile.
-    Waiting,
+    /// The account was not asked for it yet. A tile stands in the drawing's
+    /// place.
+    Unasked,
+    /// The account was asked, by itself or by a press, and has not answered. The
+    /// tile stands there still.
+    Asked,
     /// It is here. After a change of the theme it stays so in the old colours,
-    /// until it is here in the new ones.
+    /// until it is here in the new ones ([`asks_for_colours`]).
     Ready,
     /// The media settings have it wait for a press.
     Held,
-    /// It was asked for, and there is none: the file was refused, it took too
-    /// long, or there was no process for it.
+    /// It was asked for, and there is none: the file was refused, or it took too
+    /// long. That kyubi had no process or no memory for it is no such end: the
+    /// block is [`BlockState::Asked`] until there is one.
     Failed,
 }
 
@@ -130,8 +135,8 @@ pub struct Pressed {
     /// The block's [`BlockFacts::code_asked`] from now on.
     pub code_asked: bool,
     /// Whether the account is asked for the drawing, as the reader's own wish,
-    /// for which no setting has it wait. The block is
-    /// [`BlockState::Waiting`] then.
+    /// for which no setting has it wait. The block is [`BlockState::Asked`]
+    /// then.
     pub draws: bool,
 }
 
@@ -178,7 +183,7 @@ pub closed spec fn spec_block_shown(facts: BlockFacts) -> BlockShown {
         match facts.state {
             BlockState::Held => BlockShown { stands: Stands::Code, offer: Offer::Draw },
             BlockState::Failed => BlockShown { stands: Stands::Code, offer: Offer::DrawAgain },
-            BlockState::Waiting | BlockState::Ready => if facts.code_asked {
+            BlockState::Unasked | BlockState::Asked | BlockState::Ready => if facts.code_asked {
                 BlockShown { stands: Stands::Code, offer: Offer::ShowDrawing }
             } else {
                 BlockShown { stands: Stands::Drawing, offer: Offer::ShowCode }
@@ -189,7 +194,13 @@ pub closed spec fn spec_block_shown(facts: BlockFacts) -> BlockShown {
 
 /// DS-9. Whether a drawing is asked for without a press.
 pub closed spec fn spec_asks_by_itself(facts: BlockFacts) -> bool {
-    !facts.masked && facts.state == BlockState::Waiting
+    !facts.masked && facts.state == BlockState::Unasked
+}
+
+/// DS-9. Whether a drawing that is here is asked for once more, in the colours
+/// that the theme has now.
+pub closed spec fn spec_asks_for_colours(facts: BlockFacts, asked_in_these: bool) -> bool {
+    !facts.masked && facts.state == BlockState::Ready && !asked_in_these
 }
 
 /// DS-10. What taking the offer of a block leaves.
@@ -248,7 +259,7 @@ pub closed spec fn spec_after(facts: BlockFacts, pressed: Pressed) -> BlockFacts
     BlockFacts {
         masked: facts.masked,
         state: if pressed.draws {
-            BlockState::Waiting
+            BlockState::Asked
         } else {
             facts.state
         },
@@ -364,7 +375,16 @@ pub closed spec fn spec_well_placed(pixels: (u32, u32), own: u32, r: DrawingPlac
     // what they ask for, and less than two under what one row more would.
     &&& cut ==> {
         &&& r.height == 400
-        &&& 3 * r.width <= 2 * longer && 3 * r.width <= 1200
+        &&& 3 * r.width <= 2 * longer && 3 * r.width
+            <= 1200
+        // And no smaller than two thirds, and no more rows than 600 of its
+        // height, by whether it is wider than 600 by what it says.
+        &&& longer * w >= 601 * h ==> r.width == 400
+        &&& longer * w < 601 * h ==> {
+            &&& (3 * r.width + 5) * h > 2 * longer * w
+            &&& r.rows > 1 ==> r.rows * longer <= 600 * h
+            &&& 600 * h < (r.rows + 1) * longer
+        }
         &&& r.rows > 1 ==> (r.width - 1) * r.rows < 400 * w
         &&& 400 * w < (r.width + 2) * (r.rows + 1)
     }
@@ -591,10 +611,10 @@ pub fn block_shown(facts: BlockFacts) -> (r: BlockShown)
         r == spec_block_shown(facts),
         // DS-9. The drawing, and each offer, exactly when.
         r.stands == Stands::Drawing <==> !facts.masked && !facts.code_asked && (facts.state
-            == BlockState::Ready || facts.state == BlockState::Waiting),
+            != BlockState::Held && facts.state != BlockState::Failed),
         r.offer == Offer::ShowCode <==> r.stands == Stands::Drawing,
         r.offer == Offer::ShowDrawing <==> !facts.masked && facts.code_asked && (facts.state
-            == BlockState::Ready || facts.state == BlockState::Waiting),
+            != BlockState::Held && facts.state != BlockState::Failed),
         r.offer == Offer::Draw <==> !facts.masked && facts.state == BlockState::Held,
         r.offer == Offer::DrawAgain <==> !facts.masked && facts.state == BlockState::Failed,
         r.offer == Offer::Nothing <==> facts.masked,
@@ -604,25 +624,47 @@ pub fn block_shown(facts: BlockFacts) -> (r: BlockShown)
 }
 
 /// Decides whether the account is asked for a block's drawing without a press.
-/// What the media settings hold back is [`BlockState::Held`], and the shell asks
-/// at most once for what waits.
 ///
-/// - DS-9: exactly when it waits and no part of the block is masked. So nothing
-///   in a masked spoiler is drawn, and nothing that is held or failed is drawn
-///   unasked. Having asked for the code does not count: to show the drawing is
-///   offered then, and it would never come.
+/// - DS-9: exactly when it was not asked yet and no part of the block is masked.
+///   So nothing in a masked spoiler is drawn, nothing that is held or failed is
+///   drawn unasked, and what was asked for once is not asked for again. Having
+///   asked for the code does not count: to show the drawing is offered then, and
+///   it would never come.
 /// - DS-5: no precondition, never panics.
 pub fn asks_by_itself(facts: BlockFacts) -> (r: bool)
     ensures
         r == spec_asks_by_itself(facts),
         // DS-9. Each answer in literal terms.
         facts.masked ==> !r,
-        facts.state == BlockState::Held || facts.state == BlockState::Failed || facts.state
-            == BlockState::Ready ==> !r,
-        !facts.masked && facts.state == BlockState::Waiting ==> r,
+        facts.state == BlockState::Asked || facts.state == BlockState::Ready ==> !r,
+        facts.state == BlockState::Held || facts.state == BlockState::Failed ==> !r,
+        !facts.masked && facts.state == BlockState::Unasked ==> r,
 {
     let _ = facts;
     false
+}
+
+/// Decides whether the account is asked once more for a drawing that is here,
+/// because the theme has other colours now. `asked_in_these` is whether it was
+/// asked for this drawing in the colours the theme has now, whatever came of it.
+/// Such a question is not held: the drawing was shown before.
+///
+/// - DS-9: exactly for one that is here, was not asked for in these colours, and
+///   has no part in a masked spoiler. So one that is masked while the theme
+///   changes is asked for when it is unmasked, and one that comes in the old
+///   colours when it has come. What failed is not tried again for a new theme.
+/// - DS-5: no precondition, never panics.
+pub fn asks_for_colours(facts: BlockFacts, asked_in_these: bool) -> (r: bool)
+    ensures
+        r == spec_asks_for_colours(facts, asked_in_these),
+        // DS-9. Each answer in literal terms.
+        facts.masked || asked_in_these ==> !r,
+        facts.state == BlockState::Unasked || facts.state == BlockState::Asked ==> !r,
+        facts.state == BlockState::Held || facts.state == BlockState::Failed ==> !r,
+        !facts.masked && !asked_in_these && facts.state == BlockState::Ready ==> r,
+{
+    let _ = facts;
+    asked_in_these
 }
 
 /// Decides what follows when the reader takes the offer of one block, by a press
@@ -641,8 +683,8 @@ pub fn pressed(facts: BlockFacts) -> (r: Pressed)
         r.code_asked <==> if facts.masked {
             facts.code_asked
         } else {
-            !facts.code_asked && (facts.state == BlockState::Ready || facts.state
-                == BlockState::Waiting)
+            !facts.code_asked && (facts.state != BlockState::Held && facts.state
+                != BlockState::Failed)
         },
 {
     Pressed { code_asked: facts.code_asked, draws: false }
@@ -667,7 +709,7 @@ pub fn key_press(blocks: &[BlockFacts]) -> (r: KeyPress)
                 let facts = #[trigger] blocks@[i];
                 &&& !facts.masked
                 &&& facts.state == BlockState::Held || facts.code_asked && (facts.state
-                    == BlockState::Ready || facts.state == BlockState::Waiting)
+                    != BlockState::Held && facts.state != BlockState::Failed)
             },
         // Nothing: all are masked.
         r == KeyPress::Nothing <==> forall|i: int|
@@ -700,8 +742,8 @@ pub fn pressed_by_key(facts: BlockFacts, press: KeyPress) -> (r: Pressed)
             ||| press == KeyPress::Drawings && facts.state != BlockState::Failed
             ||| press == KeyPress::Again && facts.state == BlockState::Failed
         } else {
-            press == KeyPress::Code && (facts.state == BlockState::Ready || facts.state
-                == BlockState::Waiting)
+            press == KeyPress::Code && (facts.state != BlockState::Held && facts.state
+                != BlockState::Failed)
         },
 {
     let _ = press;
@@ -832,9 +874,13 @@ pub proof fn lemma_ds9_what_is_not_there_yet(a: BlockFacts, b: BlockFacts)
     ensures
         a.masked && b.masked ==> spec_block_shown(a) == spec_block_shown(b),
         a.masked ==> !spec_asks_by_itself(a) && !spec_pressed(a).draws,
+        forall|asked: bool| a.masked ==> !#[trigger] spec_asks_for_colours(a, asked),
         spec_asks_by_itself(a) ==> {
+            let asked = BlockFacts { state: BlockState::Asked, ..a };
             let come = BlockFacts { state: BlockState::Ready, ..a };
             let failed = BlockFacts { state: BlockState::Failed, ..a };
+            &&& !spec_asks_by_itself(asked) && !spec_asks_by_itself(come)
+            &&& spec_block_shown(a) == spec_block_shown(asked)
             &&& spec_block_shown(a) == spec_block_shown(come)
             &&& spec_block_shown(failed) == (BlockShown {
                 stands: Stands::Code,
@@ -854,14 +900,15 @@ pub proof fn lemma_ds10_a_press_and_what_follows(facts: BlockFacts)
             let after = spec_after(facts, spec_pressed(facts));
             let again = spec_after(after, spec_pressed(after));
             let come = BlockFacts { state: BlockState::Ready, ..after };
-            &&& !facts.masked && (facts.state == BlockState::Ready || facts.state
-                == BlockState::Waiting) ==> {
+            &&& !facts.masked && (facts.state != BlockState::Held && facts.state
+                != BlockState::Failed) ==> {
                 &&& spec_block_shown(after).stands != spec_block_shown(facts).stands
                 &&& after.state == facts.state
                 &&& again == facts
             }
             &&& spec_pressed(facts).draws ==> {
-                &&& spec_asks_by_itself(after)
+                &&& after.state == BlockState::Asked
+                &&& !spec_asks_by_itself(after)
                 &&& spec_block_shown(after).stands == Stands::Drawing
                 &&& spec_block_shown(come).stands == Stands::Drawing
             }
@@ -902,8 +949,8 @@ pub proof fn lemma_ds10_the_key_in_values()
             let code = block(BlockState::Ready, true);
             let held = block(BlockState::Held, false);
             let failed = block(BlockState::Failed, false);
-            let waiting = block(BlockState::Waiting, false);
-            let awaited = block(BlockState::Waiting, true);
+            let waiting = block(BlockState::Unasked, false);
+            let awaited = block(BlockState::Asked, true);
             let masked = BlockFacts { masked: true, ..code };
             &&& key(seq![]) == KeyPress::Nothing
             &&& key(seq![drawing]) == KeyPress::Code
@@ -943,8 +990,8 @@ pub proof fn lemma_ds10_the_key_in_values()
     let code = block(BlockState::Ready, true);
     let held = block(BlockState::Held, false);
     let failed = block(BlockState::Failed, false);
-    let waiting = block(BlockState::Waiting, false);
-    let awaited = block(BlockState::Waiting, true);
+    let waiting = block(BlockState::Unasked, false);
+    let awaited = block(BlockState::Asked, true);
     let masked = BlockFacts { masked: true, ..code };
     lemma_the_key_of(drawing, seq![]);
     lemma_the_key_of(code, seq![]);
@@ -1224,6 +1271,18 @@ pub proof fn lemma_ds13_every_drawing(pixels: (u32, u32), own: u32)
         ;
     } else if height > 600 {
         lemma_cut(w, h, width, height);
+        lemma_side(longer, w, h);
+        if longer * w < 601 * h {
+            lemma_side(h, 600, height);
+            let shown = spec_at_least_one(2 * width / 3);
+            assert(width == spec_at_least_one(longer * w / h) && height == longer);
+            assert((3 * shown + 5) * h > 2 * longer * w) by (nonlinear_arith)
+                requires
+                    3 * shown >= 2 * width - 2,
+                    longer * w < (width + 1) * h,
+                    h >= 1,
+            ;
+        }
     }
 }
 
