@@ -45,6 +45,7 @@ use tokio::sync::{broadcast, oneshot};
 
 use super::actor::{Halts, SendError};
 use super::attachments::{self, ReviewedFile};
+use super::encrypted_state::room_name;
 use super::facts::{SendType, room_facts_under};
 use super::mentions::DraftText;
 use super::room_settings::LookupFor;
@@ -259,9 +260,7 @@ pub async fn rooms(client: &Client, keys: &Keys) -> Vec<BroadcastRoom> {
         found.push(BroadcastRoom {
             handle,
             room: key,
-            name: room
-                .cached_display_name()
-                .map_or_else(String::new, |name| name.to_string()),
+            name: room_name(keys, &room).unwrap_or_default(),
             direct: room.direct_targets_length() != 0,
             space: room.is_space(),
             upgraded: room.is_tombstoned(),

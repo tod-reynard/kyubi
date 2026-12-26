@@ -646,7 +646,13 @@ impl Workspace {
                     )
                     .child(Input::new(&state.name))
                 };
-                (String::new(), vec![field.into_any_element()])
+                let marks = admin.sealed;
+                let shown = marks.map(|marks| if topic { marks.topic } else { marks.name });
+                let what = if topic { "topic" } else { "name" };
+                let note = shown.and_then(|shown| super::room_info::state_note(what, shown));
+                let mut parts = vec![field.into_any_element()];
+                parts.extend(note.map(words));
+                (String::new(), parts)
             }
             Line::Encrypt => toggle(
                 "On",

@@ -114,6 +114,9 @@ account.avatar debug outcome:string
 account.preview debug outcome:string
 account.older_pictures_checked info left:number,stopped:boolean
 account.text_preview debug outcome:string
+account.encrypted_state debug taken:number,waiting:number,refused:number
+account.encrypted_state_asked debug rooms:number,ok:boolean
+account.encrypted_state_refused warn reason:string
 account.image_packs debug packs:number
 account.image_packs_asked debug rooms:number,ok:boolean
 account.file debug outcome:string

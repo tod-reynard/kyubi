@@ -81,6 +81,7 @@ use super::devices::{self, DevicesCommand};
 use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
 use super::drafts::{Answers, Draft, DraftCommand, DraftStore, FoundReply};
 use super::edits::{self, Change, ChangeMessage, RedactRights, RightsWatch};
+use super::encrypted_state;
 use super::exposure::{self, ExposureCommand};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::file_facts::{FileAnswer, FileLooks, FileWant, OlderPhotos, OlderPhotosAsk};
@@ -2287,6 +2288,20 @@ pub async fn start_prepared(
         events: events.clone(),
     });
     handlers.extend(watched);
+
+    // Names and topics that are encrypted are read before any list shows a
+    // room, and from the first sync on (D1090).
+    let updates = client.subscribe_to_all_room_updates();
+    let sealed_state = encrypted_state::Reader::start(encrypted_state::Parts {
+        client: client.clone(),
+        keys: keys.clone(),
+        key: Arc::clone(&thread_key),
+        busy: busy.clone(),
+    })
+    .await;
+    tasks.push(tokio::spawn(
+        sealed_state.run(updates).instrument(span.clone()),
+    ));
 
     // Before sync starts, so that no answer is missed.
     let list_states = sync.room_list_service().state();

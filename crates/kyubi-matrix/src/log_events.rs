@@ -423,6 +423,16 @@ pub const ACCOUNT_TEXT_PREVIEW: &str = "account.text_preview";
 /// A room's image packs were read from the account's store; `packs` counts
 /// them.
 pub const ACCOUNT_IMAGE_PACKS: &str = "account.image_packs";
+/// A room's encrypted state was read, and something of it was new: `taken`
+/// counts the events that could be read, `waiting` those whose key is missing
+/// and `refused` those that were deleted or don't count.
+pub const ACCOUNT_ENCRYPTED_STATE: &str = "account.encrypted_state";
+/// The homeserver was asked for the encrypted state of `rooms` rooms; `ok`
+/// says whether it answered.
+pub const ACCOUNT_ENCRYPTED_STATE_ASKED: &str = "account.encrypted_state_asked";
+/// An encrypted state event was decrypted and not taken; `reason` is
+/// `other_sender`, `not_state`, `other_state` or `stays_plain`.
+pub const ACCOUNT_ENCRYPTED_STATE_REFUSED: &str = "account.encrypted_state_refused";
 /// The homeserver was asked for the older-named image packs; `rooms` counts
 /// the rooms asked about and `ok` says whether it answered.
 pub const ACCOUNT_IMAGE_PACKS_ASKED: &str = "account.image_packs_asked";
@@ -1248,6 +1258,25 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_TEXT_PREVIEW,
         level: "debug",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_ENCRYPTED_STATE,
+        level: "debug",
+        fields: &[
+            ("taken", "number"),
+            ("waiting", "number"),
+            ("refused", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_ENCRYPTED_STATE_ASKED,
+        level: "debug",
+        fields: &[("rooms", "number"), ("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_ENCRYPTED_STATE_REFUSED,
+        level: "warn",
+        fields: &[("reason", "string")],
     },
     EventDecl {
         name: ACCOUNT_IMAGE_PACKS,

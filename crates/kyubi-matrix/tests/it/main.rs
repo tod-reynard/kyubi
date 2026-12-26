@@ -41,6 +41,8 @@ mod device_rename;
 mod downloads;
 #[path = "../edit_account.rs"]
 mod edit_account;
+#[path = "../encrypted_state.rs"]
+mod encrypted_state;
 #[path = "../event_panel.rs"]
 mod event_panel;
 #[path = "../exposure.rs"]

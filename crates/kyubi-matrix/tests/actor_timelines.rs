@@ -34,6 +34,7 @@ use kyubi_matrix::account::mentions::{DraftText, ReadAs};
 use kyubi_matrix::account::notify::{ProfileIds, ThreadsActive};
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
+use kyubi_matrix::account::room_info::{RoomDetails, RoomInfoEvent};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey, RowContent, SpaceTab, TimelineRow};
@@ -285,6 +286,8 @@ pub(crate) struct Account {
     pub(crate) other_packs: Vec<(RoomKey, Vec<ImagePack>)>,
     /// The spaces the actor lists.
     pub(crate) spaces: Vector<SpaceTab>,
+    /// What the followed room is, as the actor said it last.
+    pub(crate) details: Option<Box<RoomDetails>>,
     /// For each batch that replaced the list, the messages it held.
     resets: Vec<BTreeSet<u64>>,
 }
@@ -367,6 +370,7 @@ impl Account {
             packs: Vec::new(),
             other_packs: Vec::new(),
             spaces: Vector::new(),
+            details: None,
             resets: Vec::new(),
         }
     }
@@ -401,6 +405,10 @@ impl Account {
                 for diff in diffs {
                     diff.apply(&mut self.spaces);
                 }
+                return;
+            }
+            AccountEvent::RoomInfo(RoomInfoEvent::Read { details, .. }) => {
+                self.details = details;
                 return;
             }
             AccountEvent::ImagePacks { room, packs } => {
@@ -504,7 +512,7 @@ impl Account {
     }
 
     /// The sliding-sync requests the server received, in order, as JSON.
-    async fn sync_requests(&self) -> Vec<Value> {
+    pub(crate) async fn sync_requests(&self) -> Vec<Value> {
         self.server
             .server()
             .received_requests()

@@ -44,6 +44,7 @@ use tokio::time::Instant;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy};
+use super::encrypted_state::room_name;
 use super::previews::{PreviewKey, locked};
 use super::rows::{self, Keys, RoomKey};
 use crate::log_events;
@@ -461,7 +462,7 @@ impl Reader {
         // A room without a name or other people has none to give.
         let name = match room.cached_display_name() {
             None | Some(RoomDisplayName::Empty | RoomDisplayName::EmptyWas(_)) => None,
-            Some(name) => label(&name.to_string(), NAME),
+            Some(_) => room_name(&self.keys, room).and_then(|name| label(&name, NAME)),
         };
         let events = room.get_state_events(StateEventType::from(ROOM_PACK)).await;
         let mut packs: Vec<(bool, String, Content)> = Vec::new();

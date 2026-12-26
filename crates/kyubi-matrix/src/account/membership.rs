@@ -43,6 +43,7 @@ use matrix_sdk_base::RoomInfoNotableUpdateReasons;
 use tokio::sync::oneshot;
 
 use super::avatars::Face;
+use super::encrypted_state::room_name;
 use super::person::{self, CutText, Verified};
 use super::rows::{self, Keys, Person, RoomKey};
 use crate::log_events;
@@ -378,12 +379,7 @@ async fn in_common(client: &Client, keys: &Keys, user: &UserId) -> (InCommon, In
     let mut joined: Vec<(String, Room)> = client
         .joined_rooms()
         .into_iter()
-        .map(|room| {
-            let name = room
-                .cached_display_name()
-                .map_or_else(String::new, |name| name.to_string());
-            (name, room)
-        })
+        .map(|room| (room_name(keys, &room).unwrap_or_default(), room))
         .collect();
     joined.sort_by_cached_key(|(name, room)| (name.to_lowercase(), room.room_id().to_owned()));
     let (spaces, rooms): (Vec<_>, Vec<_>) =

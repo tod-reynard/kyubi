@@ -678,6 +678,7 @@ fn room(own: i64) -> RoomAdmin {
         space: false,
         name: Some("Garden".to_owned()),
         topic: Some("Plants".to_owned()),
+        sealed: None,
         now: RoomNow {
             encrypted: false,
             join: JoinRule::Invite,

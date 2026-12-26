@@ -64,6 +64,7 @@ use tokio::task::{AbortHandle, JoinSet};
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
+use super::encrypted_state::room_name;
 use super::links::LinkedEvent;
 use super::message_index::content::{fold, folded};
 use super::message_index::table::{FoundRow, Looked, Query};
@@ -614,11 +615,9 @@ fn marks_of<'a>(
 
 /// The words `in:` finds `room` by: those of its name, as the navigator has
 /// it, and its main address.
-fn room_marks(room: &Room) -> Vec<Vec<u32>> {
-    let name = room
-        .cached_display_name()
-        .filter(|name| !matches!(name, RoomDisplayName::Empty))
-        .map(|name| name.to_string());
+fn room_marks(keys: &Keys, room: &Room) -> Vec<Vec<u32>> {
+    let empty = matches!(room.cached_display_name(), Some(RoomDisplayName::Empty));
+    let name = room_name(keys, room).filter(|_| !empty);
     let address = room.canonical_alias();
     marks_of(
         "in",
@@ -941,9 +940,9 @@ impl Task {
             return;
         }
         rooms.retain(|room| {
-            self.client
-                .get_room(room)
-                .is_some_and(|room| place_wanted(&self.query, Place::Room, &room_marks(&room)))
+            self.client.get_room(room).is_some_and(|room| {
+                place_wanted(&self.query, Place::Room, &room_marks(&self.keys, &room))
+            })
         });
     }
 

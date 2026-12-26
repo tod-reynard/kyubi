@@ -30,6 +30,7 @@ pub mod devices;
 pub mod downloads;
 pub mod drafts;
 pub mod edits;
+pub mod encrypted_state;
 pub mod exposure;
 pub mod facts;
 pub mod file_facts;

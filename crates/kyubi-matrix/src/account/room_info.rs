@@ -25,6 +25,7 @@ use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy};
 use super::avatars::Face;
+use super::encrypted_state::{StateMarks, room_name};
 use super::members::{self, Power, Role};
 use super::rows::{self, Keys, RoomKey};
 use super::spaces::JoinRule;
@@ -102,6 +103,8 @@ pub struct RoomDetails {
     pub own: Option<(Role, Power)>,
     /// Its room version.
     pub version: Option<String>,
+    /// How it has its name, topic and picture, if its state is encrypted.
+    pub sealed: Option<StateMarks>,
 }
 
 impl std::fmt::Debug for RoomDetails {
@@ -248,9 +251,7 @@ async fn read(keys: &Keys, room: &Room) -> RoomDetails {
         .or_else(|| rows::others_avatar(direct, info.heroes()));
     let encryption = room.encryption_state();
     RoomDetails {
-        name: room
-            .cached_display_name()
-            .map_or_else(String::new, |name| name.to_string()),
+        name: room_name(keys, room).unwrap_or_default(),
         topic: room.topic().filter(|topic| !topic.trim().is_empty()),
         face: keys.room_face(room.room_id(), avatar.as_deref()),
         address: room.canonical_alias().map(|alias| alias.to_string()),
@@ -263,6 +264,7 @@ async fn read(keys: &Keys, room: &Room) -> RoomDetails {
         history: history(&room.history_visibility_or_default()),
         own,
         version: room.version().map(|version| version.to_string()),
+        sealed: keys.sealed_state().marks(room.room_id()),
     }
 }
 

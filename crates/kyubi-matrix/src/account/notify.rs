@@ -84,6 +84,7 @@ use serde_json::Value;
 use tokio::sync::{broadcast, mpsc};
 
 use super::actor::AccountEvent;
+use super::encrypted_state::set_name;
 use super::late_keys::{LateKeys, id_of, in_clear, is_encrypted};
 use super::levels::{self, Levels};
 use super::look::{LookAsk, Looks, is_read, read_by_sending};
@@ -1204,7 +1205,7 @@ pub(super) async fn facts(
         thread,
         sender_name,
         sender_named,
-        room_name: room.name().unwrap_or_default(),
+        room_name: set_name(&watch.keys, room).unwrap_or_default(),
         body: read.body,
         html: read.html,
         settings,

@@ -14,10 +14,12 @@ use std::sync::{Arc, Mutex};
 use gpui::{Entity, TestAppContext, VisualTestContext, px};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::egress::NetworkPolicy;
+use kyubi_core::encrypted_state;
 use kyubi_core::layout::OpenKind;
 use kyubi_core::message_search::Stretch;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::{AvatarKey, Face};
+use kyubi_matrix::account::encrypted_state::StateMarks;
 use kyubi_matrix::account::links::LinkedEvent;
 use kyubi_matrix::account::members::{Power, Role};
 use kyubi_matrix::account::room_info::{History, RoomDetails, RoomInfoCommand, RoomInfoEvent};
@@ -831,6 +833,7 @@ fn details() -> RoomDetails {
         history: History::Shared,
         own: Some((Role::Moderator, Power::Level(50))),
         version: Some("12".to_owned()),
+        sealed: None,
     }
 }
 
@@ -883,6 +886,44 @@ fn the_room_info_follows_its_room_and_names_it_nowhere(cx: &mut TestAppContext) 
         PanelKind::Search(0, Some(RoomKey(1)))
     );
     assert_eq!(said(&heard), ["search room 1"]);
+}
+
+/// The room info says what isn't simply encrypted in a room with encrypted
+/// state, and nothing of the kind in another room.
+#[gpui::test]
+fn the_room_info_says_what_is_not_encrypted(cx: &mut TestAppContext) {
+    let (handle, _heard) = fake();
+    let (workspace, cx) = workspace(cx, handle);
+    in_room(&workspace, cx);
+    cx.simulate_keystrokes("space o i");
+    cx.run_until_parked();
+    let mut read = |sealed: Option<StateMarks>| {
+        workspace.update(cx, |ws, cx| {
+            let details = RoomDetails {
+                sealed,
+                ..details()
+            };
+            let event = RoomInfoEvent::Read {
+                room: RoomKey(1),
+                details: Some(Box::new(details)),
+            };
+            ws.room_info_event(0, event, cx);
+        });
+        cx.run_until_parked();
+        let tree = cx.update(|window, _| window.debug_a11y_tree_json());
+        tree.expect("a tree")
+    };
+    assert!(!read(None).contains("Name, topic and picture"));
+    let marks = StateMarks {
+        name: encrypted_state::Shown::Sealed,
+        topic: encrypted_state::Shown::PlainMarked,
+        avatar: encrypted_state::Shown::Locked,
+    };
+    let tree = read(Some(marks));
+    assert!(tree.contains("Name, topic and picture"), "{tree}");
+    assert!(tree.contains("The topic is not encrypted. The homeserver can read it."));
+    assert!(tree.contains("The picture is encrypted, and nobody has sent you its key."));
+    assert!(!tree.contains("The name is"));
 }
 
 /// The room info's button opens the Manage view of the same room.

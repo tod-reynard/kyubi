@@ -14938,12 +14938,16 @@ and chose to build all of it, off by default. Plan:
   and the core decides what is taken from inside an event (ES-2).
 - **The one request** is a sliding sync of its own, like that for image
   packs (D511): it names the rooms whose `m.room.encryption` has the
-  flag, asks for `m.room.encrypted` state alone and carries no
-  extension. It goes out when the account starts, when a room gets the
-  flag and when a sync left something out, at most once a minute for a
-  room (ES-8).
-- **What comes is kept encrypted** in the account's store. What is read
-  from it stays in memory.
+  flag, asks for `m.room.encrypted` state and the plain name, topic and
+  picture, and carries no extension. It goes out when the account
+  starts, when a room gets the flag and when a sync left something out,
+  at most once a minute for a room (ES-8).
+- **What comes is kept** in the account's database, which is encrypted
+  (D630). So is what is read from it, in the place of the plain event of
+  the same state: every part of Kyubi that reads a room's state then
+  finds the encrypted value, pins and image packs too. A sealed record
+  says which events were put there, so that a plain one is told from
+  them, and comes back if the encrypted one is deleted.
 - **Only from its sender, only for the state it names.** An event whose
   inside names another state, or one of the eight types that are never
   encrypted, is not taken.

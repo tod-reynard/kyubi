@@ -57,6 +57,7 @@ use serde_json::Value;
 use tokio::sync::{Mutex, broadcast, mpsc};
 
 use super::actor::{self, AccountEvent};
+use super::encrypted_state::set_name;
 use super::levels::Levels;
 use super::membership::{shown, shown_name};
 use super::notify::{NotifyFacts, ProfileIds, not_after_now, now_ms, settings_of};
@@ -801,7 +802,7 @@ impl PutOut {
                 .clone()
                 .or_else(|| who.by.as_ref().map(ToString::to_string))
                 .unwrap_or_default(),
-            room_name: room.name().unwrap_or_default(),
+            room_name: set_name(&parts.keys, room).unwrap_or_default(),
             body: String::new(),
             html: None,
             settings: read.as_read.settings,

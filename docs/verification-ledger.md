@@ -68293,3 +68293,37 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   lists.
 
 - **Notes**: none.
+
+### 2026-12-26, Encrypted room state, verified
+
+- **Component and properties**:
+  [185. Encrypted room state](verification.md#185-encrypted-room-state),
+  ES-1 to ES-9 as frozen in the entry above. Proved: all. Not proved:
+  none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6` at a reasoning-effort setting
+  of 8, in the session that wrote the specification. No verus-prover
+  took part, so one author wrote design, specification, bodies and
+  proof.
+- **Size**: eight bodies and no proof block: every postcondition follows
+  from the body's own branches.
+- **Effort**: verified at the first run, before and after the audit. The
+  module in the crate: 20 verified, 0 errors. The whole crate with
+  `--no-cheating` and `--check-toolchain`: 10,139 verified, 0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as section 185 names them.
+- **Mutants**: the 23 of the entry above, all rejected, on these bodies.
+- **Second check**: missing, as in the entry above. The actor tests of
+  `crates/kyubi-matrix/tests/encrypted_state.rs` run `reading`, `shown`,
+  `turned_on` and `wait_to_ask` through the shell, with events that a
+  test encrypts itself, forged ones among them.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the audit in the entry above; nothing changed since.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the shell that decrypts, stores and asks; and
+  what section 185's *Not proved* lists.
+- **Notes**: none.

@@ -18,6 +18,7 @@
 //! - [`sending`]: in which form a state event leaves, or that it doesn't;
 //! - [`resending`]: whether a value is sent again for new members;
 //! - [`after_invite`]: whether the one who invited somebody does that now.
+use crate::registry::same_text;
 use vstd::prelude::*;
 
 verus! {
@@ -293,7 +294,12 @@ pub fn stays_plain(kind: &str) -> (plain: bool)
             || kind@ == "m.room.policy"@ || kind@ == "m.room.canonical_alias"@ || kind@
             == "m.room.tombstone"@ ==> !plain,
 {
-    false
+    same_text(kind, "m.room.create") || same_text(kind, "m.room.member") || same_text(
+        kind,
+        "m.room.join_rules",
+    ) || same_text(kind, "m.room.power_levels") || same_text(kind, "m.room.third_party_invite")
+        || same_text(kind, "m.room.history_visibility") || same_text(kind, "m.room.guest_access")
+        || same_text(kind, "m.room.encryption")
 }
 
 /// Decides whether a decrypted event is taken for the state its packed key
@@ -323,7 +329,23 @@ pub fn reading(by_sender: bool, named: Option<(&str, &str)>, inner: Option<(&str
         r is StaysPlain ==> (inner matches Some((kind, _)) && spec_stays_plain(kind@)),
         named is None ==> !(r is Taken || r is StaysPlain),
 {
-    Reading::OtherSender
+    if !by_sender {
+        return Reading::OtherSender;
+    }
+    let Some((kind, key)) = inner else {
+        return Reading::NotState;
+    };
+    let same = match named {
+        Some((outer, at)) => same_text(outer, kind) && same_text(at, key),
+        None => false,
+    };
+    if !same {
+        Reading::OtherState
+    } else if stays_plain(kind) {
+        Reading::StaysPlain
+    } else {
+        Reading::Taken
+    }
 }
 
 /// Decides whether a room's state is encrypted from now on, from whether it
@@ -335,7 +357,7 @@ pub fn turned_on(before: bool, says: bool) -> (on: bool)
     ensures
         on <==> before || says,
 {
-    false
+    before || says
 }
 
 /// Decides which value of a state a room shows, and with what mark, from
@@ -362,7 +384,15 @@ pub fn shown(on: bool, sealed: Sealed, plain: Plain) -> (shown: Shown)
         shown is Locked ==> plain is Absent,
         shown is PlainWhileLocked ==> !(plain is Absent),
 {
-    Shown::Nothing
+    match (on, sealed, plain) {
+        (true, Sealed::Open, Plain::Newer) => Shown::SealedDespitePlain,
+        (true, Sealed::Open, _) => Shown::Sealed,
+        (true, Sealed::Locked, Plain::Absent) => Shown::Locked,
+        (true, Sealed::Locked, _) => Shown::PlainWhileLocked,
+        (_, _, Plain::Absent) => Shown::Nothing,
+        (false, _, _) => Shown::Plain,
+        (true, Sealed::Absent | Sealed::Void, _) => Shown::PlainMarked,
+    }
 }
 
 /// Decides how many milliseconds to wait before the homeserver is asked for a
@@ -380,7 +410,26 @@ pub fn wait_to_ask(asked: Option<u64>, now: u64) -> (wait: u64)
         (asked matches Some(at) && at <= now) ==> now + wait >= asked->0 + 60_000 && (wait > 0
             ==> now + wait == asked->0 + 60_000),
 {
-    0
+    match asked {
+        None => 0,
+        Some(at) => if now < at {
+            ASK_EVERY_MS
+        } else {
+            ASK_EVERY_MS.saturating_sub(now - at)
+        },
+    }
+}
+
+/// ES-5. Whether an event of type `kind` leaves plain in every room.
+fn sent_plain(kind: &str) -> (plain: bool)
+    ensures
+        plain == spec_sent_plain(kind@),
+{
+    stays_plain(kind) || same_text(kind, "m.space.child") || same_text(kind, "m.space.parent")
+        || same_text(kind, "m.room.server_acl") || same_text(kind, "m.room.policy") || same_text(
+        kind,
+        "m.room.canonical_alias",
+    ) || same_text(kind, "m.room.tombstone")
 }
 
 /// Decides in which form a state event of type `kind` leaves for a room, from
@@ -405,7 +454,13 @@ pub fn sending(kind: &str, on: Option<bool>, can_seal: bool) -> (sending: Sendin
         sending is Sealed ==> on == Some(true) && can_seal,
         sending is Refused ==> on is None || !can_seal,
 {
-    Sending::Refused
+    if matches!(on, Some(false)) || sent_plain(kind) {
+        Sending::Plain
+    } else if matches!(on, Some(true)) && can_seal {
+        Sending::Sealed
+    } else {
+        Sending::Refused
+    }
 }
 
 /// Decides whether the value a room has of a state is sent again, encrypted,
@@ -438,7 +493,16 @@ pub fn resending(kind: &str, on: bool, sealed: Sealed, plain: Plain, may_change:
         r is Picture ==> kind@ == "m.room.avatar"@ && sealed is Absent,
         r is NotAllowed ==> !may_change,
 {
-    Resending::Nothing
+    if !on || sent_plain(kind) {
+        return Resending::NotEncrypted;
+    }
+    match (sealed, plain) {
+        (Sealed::Void, _) | (Sealed::Absent, Plain::Absent) => Resending::Nothing,
+        (Sealed::Absent, _) if same_text(kind, "m.room.avatar") => Resending::Picture,
+        _ if !may_change => Resending::NotAllowed,
+        (Sealed::Locked, _) => Resending::Locked,
+        (Sealed::Open | Sealed::Absent, _) => Resending::Again,
+    }
 }
 
 /// Decides whether the one who invited somebody sends the room's encrypted
@@ -454,6 +518,7 @@ pub fn resending(kind: &str, on: bool, sealed: Sealed, plain: Plain, may_change:
 /// join is once they joined; but only while the user acts, unless `at_once`:
 /// what is sent by itself tells everybody that the user is online. ES-9: no
 /// precondition and no panic.
+#[expect(clippy::fn_params_excessive_bools, reason = "independent facts, named where it is called")]
 pub fn after_invite(
     on: bool,
     keys_sent: bool,
@@ -475,7 +540,13 @@ pub fn after_invite(
         on && (!keys_sent || !(history is Shared)) ==> !(r is Never),
         !on ==> r is Never,
 {
-    AfterInvite::Never
+    if !on || (keys_sent && matches!(history, History::Shared)) {
+        AfterInvite::Never
+    } else if (joined || !matches!(history, History::Joined)) && (acts || at_once) {
+        AfterInvite::Now
+    } else {
+        AfterInvite::Later
+    }
 }
 
 /// ES-2. Events in values: a room's name; a widget with colons in its state

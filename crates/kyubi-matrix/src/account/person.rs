@@ -69,6 +69,7 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::avatars::Face;
 use super::downloads::{FileKey, SentFile};
+use super::encrypted_state::room_name;
 use super::members::{self, Membership, Power, Role};
 use super::previews::{PreviewFiles, PreviewKey};
 use super::rows::{self, Keys, RoomKey, UserKey};
@@ -1292,9 +1293,7 @@ async fn seen_rooms(
         listed.push(SeenRoom {
             handle: SpaceRef::to(room.room_id()),
             room: keys.room(room.room_id()),
-            name: room
-                .cached_display_name()
-                .map_or_else(String::new, |name| name.to_string()),
+            name: room_name(keys, room).unwrap_or_default(),
             face: keys.room_face(room.room_id(), avatar.as_deref()),
             space: room.is_space(),
             rule: super::membership::rule(room.join_rule().as_ref()),

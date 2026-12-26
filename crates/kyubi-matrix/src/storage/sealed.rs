@@ -42,6 +42,9 @@ pub enum Purpose {
     /// The timed mutes of the account and its rooms (D340), a custom value
     /// in the account's SDK state store, under the account's store key.
     Mutes,
+    /// The rooms whose state is encrypted, and which events were read there
+    /// (D1090).
+    EncryptedState,
     /// The rooms the account was put out of (D438), another such custom
     /// value.
     PutOut,
@@ -62,6 +65,7 @@ impl Purpose {
             Self::ThreadMemory => b"kyubi thread memory v1",
             Self::Drafts => b"kyubi drafts v1",
             Self::Mutes => b"kyubi mutes v1",
+            Self::EncryptedState => b"kyubi encrypted state v1",
             Self::PutOut => b"kyubi put out v1",
             Self::RoomSettings => b"kyubi rooms.enc v1",
             Self::AccountSettings(acct) => {

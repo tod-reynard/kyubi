@@ -51,6 +51,7 @@ use super::avatars::{AvatarKey, Face, seed};
 use super::devices::DeviceKey;
 use super::downloads::{FileKey, SentFile};
 use super::edits::{Replaces, Unsent};
+use super::encrypted_state::{SealedState, room_name};
 use super::latest::{Latest, latest};
 pub use super::mentions::SentAs;
 use super::polls::PollRelations;
@@ -1081,6 +1082,8 @@ pub struct Keys {
     /// The messages that replies answer and their timelines have not
     /// loaded.
     quotes: Quotes,
+    /// The rooms with encrypted state.
+    sealed_state: SealedState,
 }
 
 #[derive(Default)]
@@ -1133,6 +1136,11 @@ impl Keys {
     /// The account's replied-to messages that no timeline has loaded.
     pub(super) fn quotes(&self) -> &Quotes {
         &self.quotes
+    }
+
+    /// What is known of the account's rooms with encrypted state.
+    pub(super) fn sealed_state(&self) -> &SealedState {
+        &self.sealed_state
     }
 
     /// A key for a message that no timeline has loaded, which no row of one
@@ -1472,9 +1480,7 @@ fn entry(keys: &Keys, item: &RoomListItem, latest: Option<Latest>) -> RoomEntry 
     let facts = room_facts(room.0, membership, item.is_space(), direct);
     RoomEntry {
         room,
-        name: item
-            .cached_display_name()
-            .map_or_else(String::new, |name| name.to_string()),
+        name: room_name(keys, item).unwrap_or_default(),
         direct,
         highlights: item.num_unread_mentions(),
         messages: item.num_unread_messages(),

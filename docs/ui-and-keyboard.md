@@ -3906,6 +3906,12 @@ the room's avatar.
 | `j` / `k`, `down` / `up` | scroll by a line, with the source panel's actions (`source::ScrollDown`, `source::ScrollUp`) |
 | `g g` / `shift-g`, `home` / `end` | scroll to the start or the end (`source::ScrollToTop`, `source::ScrollToBottom`) |
 
+In a room with encrypted state (D1090) a line says so, and a note stands
+under the topic for a name, topic or picture that is not simply the
+encrypted one: it isn't encrypted, its key is missing, or somebody set
+an unencrypted one later, which isn't shown. The Manage view has the
+same notes under the name and the topic.
+
 Key context `Navigation RoomInfo`. The address and the room ID are drawn
 and copied, and are in no label, accessibility ID or snapshot (D92).
 

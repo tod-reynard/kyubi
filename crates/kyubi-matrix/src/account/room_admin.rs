@@ -52,6 +52,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
+use super::encrypted_state::{StateMarks, set_name};
 use super::moderation::{
     Failure, ModerationEvent, ROOM_CHANGE, Sent, Standing, Stop, Tries, failure, once, patiently,
     room_of, state, stopper, write_state,
@@ -443,6 +444,8 @@ pub struct RoomAdmin {
     pub name: Option<String>,
     /// Its topic, where one is set.
     pub topic: Option<String>,
+    /// How it has them, if its state is encrypted.
+    pub sealed: Option<StateMarks>,
     /// What the core's edits compare with.
     pub now: RoomNow,
     /// Whether it is in the homeserver's public list; `None` where the
@@ -886,8 +889,9 @@ async fn read(client: &Client, keys: &Keys, room: &Room) -> Result<Box<RoomAdmin
     }
     Ok(Box::new(RoomAdmin {
         space: room.is_space(),
-        name: room.name().filter(|name| !name.is_empty()),
+        name: set_name(keys, room).filter(|name| !name.is_empty()),
         topic: room.topic().filter(|topic| !topic.is_empty()),
+        sealed: keys.sealed_state().marks(room.room_id()),
         now: now(room, public.unwrap_or(false)),
         listed: public,
         joins: joins_of(room),

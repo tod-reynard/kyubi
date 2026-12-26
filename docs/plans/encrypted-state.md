@@ -41,6 +41,8 @@ People with a client that lacks it see a room named after its members.
 
 ## What is built, in this order
 
+Built so far: reading (2026-12-26).
+
 1. **Reading**, always on (D1090, D1091). Kyubi asks its homeserver for
    the encrypted state of the rooms that say they have it, since the
    SDK's room list doesn't, and keeps it in the account's encrypted

@@ -27,10 +27,12 @@ use gpui::{
     ParentElement as _, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div,
 };
+use kyubi_core::encrypted_state::Shown;
 use kyubi_core::layout::{
     AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
 };
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::encrypted_state::StateMarks;
 use kyubi_matrix::account::members::{Power, Role as MemberRole};
 use kyubi_matrix::account::room_info::{History, RoomDetails, RoomInfoCommand, RoomInfoEvent};
 use kyubi_matrix::account::rows::RoomKey;
@@ -152,6 +154,28 @@ pub(super) fn role_text(role: MemberRole, power: Power) -> String {
 }
 
 /// How many are in the room.
+/// What there is to say of the `what` of a room whose state is encrypted, if
+/// it isn't simply the encrypted one.
+pub(super) fn state_note(what: &str, shown: Shown) -> Option<String> {
+    match shown {
+        Shown::Nothing | Shown::Plain | Shown::Sealed => None,
+        Shown::PlainMarked => Some(format!(
+            "The {what} is not encrypted. The homeserver can read it."
+        )),
+        Shown::SealedDespitePlain => Some(format!(
+            "Somebody set a {what} later that is not encrypted. It is not shown."
+        )),
+        Shown::Locked => Some(format!(
+            "The {what} is encrypted, and nobody has sent you its key. \
+             Ask a moderator to send it again."
+        )),
+        Shown::PlainWhileLocked => Some(format!(
+            "The {what} is encrypted now, and nobody has sent you its key. \
+             This one is from before, and the homeserver can read it."
+        )),
+    }
+}
+
 fn members_text(details: &RoomDetails) -> String {
     if details.invited == 0 {
         details.joined.to_string()
@@ -455,6 +479,13 @@ impl Workspace {
             ("members", "Members", Some(members_text(details))),
             ("messages", "Messages", Some(encrypted.to_owned())),
             (
+                "state",
+                "Name, topic and picture",
+                details
+                    .sealed
+                    .map(|_| "Encrypted too, where nothing else is said".to_owned()),
+            ),
+            (
                 "join",
                 "Who can join",
                 Some(join_text(details.join_rule).to_owned()),
@@ -491,6 +522,7 @@ impl Workspace {
                             .line_height(scaled(19.))
                             .child(crate::emoji::text(topic.clone()))
                     }))
+                    .children(self.state_notes(&format!("room-info-{p}"), &id, details.sealed))
                     .child(ways)
                     .child(
                         div()
@@ -531,6 +563,36 @@ impl Workspace {
             None => body,
         }
         .into_any_element()
+    }
+
+    /// What there is to say of how a room with encrypted state has its name,
+    /// topic and picture, in the view `id`.
+    fn state_notes(&self, view: &str, id: &str, marks: Option<StateMarks>) -> Vec<AnyElement> {
+        let Some(marks) = marks else {
+            return Vec::new();
+        };
+        [
+            ("name", marks.name),
+            ("topic", marks.topic),
+            ("picture", marks.avatar),
+        ]
+        .into_iter()
+        .filter_map(|(what, shown)| {
+            let text = state_note(what, shown)?;
+            Some(
+                div()
+                    .id(SharedString::from(format!("{view}-{what}-note")))
+                    .role(Role::Note)
+                    .aria_label(text.clone())
+                    .accessibility_id(format!("{id}.{what}_note"))
+                    .text_size(scaled(12.))
+                    .line_height(scaled(17.))
+                    .text_color(self.tokens.text_muted)
+                    .child(text)
+                    .into_any_element(),
+            )
+        })
+        .collect()
     }
 
     /// A way on from panel `p`, a `view`, as a button with its words.
