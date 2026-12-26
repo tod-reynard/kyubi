@@ -1,8 +1,11 @@
 # Playing videos
 
 A plan for videos and sounds that play inside Kyubi, written on
-2026-12-25. It is **proposed**, but for what the owner has decided:
-videos play in Kyubi on every system through a bundled library, rare and
+2026-12-25 and **built on 2026-12-26** but for its last step and what
+Q1140 and Q1141 leave open. What the player does is described in
+[ui-and-keyboard.md](../ui-and-keyboard.md#videos-in-the-viewer); what
+is left is in [TODO.md](../../TODO.md). The owner had decided: videos
+play in Kyubi on every system through a bundled library, rare and
 damaged files included, streamed in memory with nothing unencrypted on
 disk ([Q354](../open-questions.md#for-the-user)), and decoded in a
 locked-down process ([D841](../architecture.md#decision-records)).
