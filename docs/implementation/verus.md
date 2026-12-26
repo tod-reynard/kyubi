@@ -268,6 +268,11 @@ From
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).
+- **The move of the data folder** (component 149) is the module
+  `data_move`, and its properties are `DM-`. A wrong answer deletes
+  every account's encryption keys, so it is on the list of
+  [high-stakes components](#specifications-that-catch-a-wrong-rule):
+  DM-1 to DM-7 and DM-9.
 - **`KB-`** is the prefix of key badges (component 154).
 - **`VI-`** is the prefix of Vim keys (component 123).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
