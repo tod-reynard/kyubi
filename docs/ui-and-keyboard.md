@@ -4164,11 +4164,11 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-shift-a` | everywhere, text too | open the account manager (`workspace::OpenAccountManager`) |
 | `secondary-shift-k` | everywhere, text too | lock Kyubi (`app::Lock`, [Locking](#locking)) |
 | `secondary-shift-m` | everywhere, text too | open the inbox (`notifications::OpenInbox`, D430) |
-| `secondary-shift-b` | everywhere, text too | open the background tasks (`tasks::Open`, D680) |
 | `secondary-shift-y` | everywhere, text too | open the privacy dashboard (`privacy::OpenDashboard`, D598); in the `standard` preset too |
 | `secondary-shift-o` | everywhere, text too | list the layouts (`workspace::OpenLayout`) |
 | `secondary-shift-h` | everywhere, text too | show the rooms outside any space, the strip's first tab (`navigator::ShowOutside`) |
 | `secondary-shift-d` | everywhere, text too | show the direct messages, the strip's second tab (`navigator::ShowDirect`, D176) |
+| `secondary-shift-b` | everywhere, text too | open the background tasks (`tasks::Open`, D680) |
 | `secondary-n` | everywhere, text too | create or join a room or a space, or start a chat (`navigator::OpenCreateJoin`, D177) |
 | `ctrl-1` … `ctrl-8` | everywhere, text too | show the first to eighth space of the strip, the tab of rooms outside spaces not counted (`navigator::ShowNthSpace {space}`) |
 | `ctrl-9` | everywhere, text too | show the strip's last space (`navigator::ShowLastSpace`) |
@@ -6750,21 +6750,24 @@ documents is the message in it, the text an action leaves.
   muted. Offline, sync error, locked, unsupported server, sign in again,
   signed out and stopped are in the warning colour. Nobody needs a
   colour to tell: a syncing account has no word but its route.
-- **The inbox's, the log's and the background tasks' buttons** show a
-  view and put it away again ([D436](architecture.md#decision-records)).
-  Where the bottom dock is hidden or shows something else, a press
-  brings the view to the front and gives it the keyboard. Where the view
-  is on screen in a dock, the button has a ground of its own, and a
-  press hides that dock; one that hides itself is left instead. In the
-  centre a press only goes to the view.
-- **A right click** on the bar offers to hide the keys, the log's or the
-  background tasks' button, the accounts or the bar, and to keep
-  messages until they are dismissed. The same are palette entries
-  (`status_bar::Toggle`) and settings
-  (`appearance.status_bar.{shown,keys,log,tasks,accounts,keep_messages}`).
+- **The inbox's and the log's buttons** show a view and put it away
+  again ([D436](architecture.md#decision-records)). Where the bottom
+  dock is hidden or shows something else, a press brings the view to the
+  front and gives it the keyboard. Where the view is on screen in a
+  dock, the button has a ground of its own, and a press hides that dock;
+  one that hides itself is left instead. In the centre a press only goes
+  to the view.
+- **A right click** on the bar offers to hide the keys, the log's
+  button, the accounts or the bar, and to keep messages until they are
+  dismissed. The same are palette entries (`status_bar::Toggle`) and
+  settings
+  (`appearance.status_bar.{shown,keys,log,accounts,keep_messages}`).
 - **In a narrow window** the keys go first, whole ones at a time, then
   the user ID is cut, then the room's name. The view, "Do not disturb",
   the log, the background tasks, the inbox and the accounts stay.
+- **The background tasks' button** shows and hides its view as those of
+  the inbox and the log do. A right click on the bar offers to hide it
+  too (`appearance.status_bar.tasks`).
 
 ## Themes and appearance
 
