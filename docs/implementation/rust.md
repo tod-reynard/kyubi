@@ -701,6 +701,11 @@ Each sanctioned function carries
   calls `open_url` or `kyubi_platform::FoundBrowser::open` only when
   `kyubi-core`'s `link_browser::may_open` says so
   ([D900 to D902](../architecture.md#decision-records)).
+- **Icons of installed browsers** (2026-12-26): `link_browsers.rs` of
+  `kyubi-ui` decodes them in the interface's own process. They come from
+  the programs on this computer, never from a message, so D841's rule
+  for received media does not reach them. Its two functions carry the
+  exception inside, as `#![allow]`.
 - **Leaving a room** (D281, 2026-12-22): `Room::leave`, which follows
   the `predecessor` a room's creator wrote and leaves those rooms too,
   only in `kyubi_matrix::account::membership::leave`, under the core's

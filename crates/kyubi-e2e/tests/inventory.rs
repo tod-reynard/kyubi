@@ -53,6 +53,8 @@ enum Class {
     /// The one hand-over of a link to the operating system's browser, on
     /// the core's `Confirm` (inventory row 9).
     LinkOpener,
+    /// Decodes the icon of a browser installed on this computer (D841).
+    InstalledIcon,
     /// The one reader of the OS time zone: the display formatter of a
     /// timeline row's accessible label, which never leaves the machine.
     OsTimeZone,
@@ -171,6 +173,12 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "crates/kyubi-ui/src/workspace/link_opener.rs",
         "hand_over",
         Class::LinkOpener,
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/link_browsers.rs",
+        // Attributes inside `pixels` and `tiff`.
+        "crate",
+        Class::InstalledIcon,
     ),
     (
         "crates/kyubi-ui/src/workspace/labels.rs",

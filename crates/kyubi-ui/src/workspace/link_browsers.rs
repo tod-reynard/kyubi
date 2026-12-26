@@ -400,6 +400,10 @@ fn found(by_path: &[String], svg: &SvgRenderer) -> Look {
 
 /// The pixels of `icon`, or none where it cannot be read.
 fn pixels(icon: BrowserIcon, svg: &SvgRenderer) -> Option<RgbaImage> {
+    #![allow(
+        clippy::disallowed_methods,
+        reason = "the icon of a program installed on this computer, nothing received (D841)"
+    )]
     match icon {
         BrowserIcon::Encoded { format, bytes } => match format {
             IconFormat::Png => kyubi_media::sized::picture(&bytes, ICON_SIDE).ok(),
@@ -417,6 +421,10 @@ fn pixels(icon: BrowserIcon, svg: &SvgRenderer) -> Option<RgbaImage> {
 /// What the system of macOS draws of an application.
 #[cfg(target_os = "macos")]
 fn tiff(bytes: &[u8]) -> Option<RgbaImage> {
+    #![allow(
+        clippy::disallowed_methods,
+        reason = "the icon of a program installed on this computer, nothing received (D841)"
+    )]
     let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Tiff).ok()?;
     let image = image.into_rgba8();
     let (width, height) = image.dimensions();
