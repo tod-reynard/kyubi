@@ -698,6 +698,11 @@ constant before its outline is trusted.
   that is a path into that crate's `log_events` module. A string
   literal, a `format!` or a missing `name:` fails, and so does a field
   set at the call site that the declaration does not list.
+  *Built 2026-12-23* for levels and fields too
+  ([D770](architecture.md#decision-records)), over the source's text
+  rather than with `syn`: `every_event_call_site_is_as_declared` in
+  `crates/kyubi-matrix/tests/log_events.rs`. A declared event that
+  nothing emits fails as well.
 - **Declared fields match emitted fields.** The integration tests run
   with a capturing layer (`tracing::subscriber::with_default` on a
   current-thread runtime, as the rust skill's
@@ -3915,26 +3920,28 @@ frozen spec aside.
    of its branch that still waits keeps that one's place in the line.
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist, with a commit on top for each other
-   request that waits and merges, the oldest first, six features at most
-   ([D220](architecture.md#decision-records)). The branch is the lock:
-   while a run without this feature holds it, the script waits, then
-   starts again at 1 from the new master. Meanwhile it already merges
-   what would follow that run, since a dozen requests take minutes to
-   merge. When a run holds this feature, whoever started it, the script
-   waits for that run. A lock left behind is taken over by moving the
-   branch to the new landing's commit: at once when the lock's commit is
-   on master already or CI failed on it, and otherwise when its CI runs
-   have been over for 30 minutes, since its threads then died. A run
-   that passed is not thrown away: if its last request still stands and
-   nobody has pushed it to master for five minutes, a script that waits
-   does so, and then takes its own turn. The script that takes it over
-   also ends the CI run of the commit it replaced, with GitHub's
-   force-cancel: the push cancels that run, but the new one starts only
-   when it is over, and a job that ignored the cancellation, or `gate`
-   waiting for a runner, kept it open for 5 to 10 minutes (runs
-   51166855107 and 51162763926, 2026-12-22). A landing whose script was
-   cut off goes on when the same command is run again, as long as HEAD
-   and the message are the same.
+   request that waits and merges, the oldest first, twelve at most
+   ([D335](architecture.md#decision-records)). A repair of a test, check
+   or proof on master that fails the runs of others goes before the
+   rest, if its message ends with a trailer `Unblocks-Landings:` and
+   what it repairs (D336). The branch is the lock: while a run without
+   this feature holds it, the script waits, then starts again at 1 from
+   the new master. Meanwhile it already merges what would follow that
+   run, since a dozen requests take minutes to merge. When a run holds
+   this feature, whoever started it, the script waits for that run. A
+   lock left behind is taken over by moving the branch to the new
+   landing's commit: at once when the lock's commit is on master already
+   or CI failed on it, and otherwise when its CI runs have been over for
+   30 minutes, since its threads then died. A run that passed is not
+   thrown away: if its last request still stands and nobody has pushed
+   it to master for five minutes, a script that waits does so, and then
+   takes its own turn. The script that takes it over also ends the CI
+   run of the commit it replaced, with GitHub's force-cancel: the push
+   cancels that run, but the new one starts only when it is over, and a
+   job that ignored the cancellation, or `gate` waiting for a runner,
+   kept it open for 5 to 10 minutes (runs 51166855107 and 51162763926,
+   2026-12-22). A landing whose script was cut off goes on when the same
+   command is run again, as long as HEAD and the message are the same.
 3. It waits for `gate`, and for `a11y-linux` and `fuzz` where the change
    started them. The first failure ends the run, with the command that
    prints the failed job's log. If the feature was alone in it, the

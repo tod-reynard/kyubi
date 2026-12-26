@@ -7,8 +7,9 @@
 //! with the time and the part it stands by (IB-8).
 #[cfg(verus_only)]
 use super::cases::{
-    lemma_group_in_words, lemma_made_with, lemma_made_without, spec_alike, spec_keyed, spec_made,
-    spec_ordered, spec_ordered_by,
+    lemma_first_mention_push, lemma_made_with, lemma_made_without, lemma_sorted_is_the_inbox,
+    lemma_wanted_places, spec_alike, spec_keyed, spec_made, spec_ordered, spec_ordered_by,
+    spec_right,
 };
 use super::sorting::{Key, sorted};
 #[cfg(verus_only)]
@@ -16,8 +17,9 @@ use super::sorting::{spec_ascending, spec_key_before};
 use super::{Filter, GROUP_NOTES, Group, InboxRoom, Note};
 #[cfg(verus_only)]
 use super::{
-    spec_grouped, spec_latest, spec_newer, spec_notes, spec_notes_upto, spec_of_room,
-    spec_place_of, spec_room_mention, spec_room_unread, spec_unread,
+    spec_all_wanted, spec_first_mention, spec_further, spec_grouped, spec_inbox, spec_latest,
+    spec_mentions, spec_more, spec_notes, spec_notifies, spec_of_room, spec_opens, spec_place_of,
+    spec_room_mention, spec_room_unread, spec_unread, spec_unread_time, spec_wanted_upto,
 };
 use crate::layout::AcctRef;
 use vstd::prelude::*;
@@ -108,30 +110,12 @@ pub(super) fn place_of(rooms: &[InboxRoom], account: AcctRef, room: u64) -> (pla
     at
 }
 
-/// How many of the first `n` messages are of a room and no thread replies.
-fn newer(notes: &[Note], account: AcctRef, room: u64, n: usize) -> (count: usize)
-    requires
-        n <= notes@.len(),
+/// Whether a message is one that its room is set to notify of.
+fn notifies(room: InboxRoom, note: Note) -> (answer: bool)
     ensures
-        count == spec_newer(notes@, account, room, n as nat),
-        count <= n,
+        answer == spec_notifies(room, note),
 {
-    let mut count: usize = 0;
-    let mut at: usize = 0;
-    while at < n
-        invariant
-            at <= n <= notes@.len(),
-            count <= at,
-            count == spec_newer(notes@, account, room, at as nat),
-        decreases n - at,
-    {
-        let note = notes[at];
-        if note.room == room && note.thread.is_none() && note.account.same(account) {
-            count += 1;
-        }
-        at += 1;
-    }
-    count
+    !room.silenced && (note.loud || !room.mentions_only)
 }
 
 /// Whether the message at place `at`, whose room counts at place `home`, is
@@ -163,11 +147,7 @@ pub(super) fn is_unread(rooms: &[InboxRoom], notes: &[Note], at: usize, home: us
             }
         }
     }
-    if note.done || home >= rooms.len() {
-        return false;
-    }
-    note.thread.is_some() || (newer(notes, note.account, note.room, at) as u64)
-        < rooms[home].notifying
+    !note.done && home < rooms.len() && notifies(rooms[home], note)
 }
 
 /// Where each message's room is, and whether the message is unread.
@@ -319,130 +299,6 @@ pub(super) fn first_places(rooms: &[InboxRoom]) -> (firsts: Vec<bool>)
     firsts
 }
 
-/// Whether the filter and "Show read" let the message at place `i` be listed
-/// under its room, once that room has messages.
-fn wanted(note: Note, unread: bool, filter: Filter, show_read: bool) -> (answer: bool)
-    ensures
-        answer == {
-            &&& show_read || unread
-            &&& filter is Mentions ==> note.mention
-            &&& filter is Threads ==> note.thread is Some
-        },
-{
-    (show_read || unread) && match filter {
-        Filter::Mentions => note.mention,
-        Filter::Threads => note.thread.is_some(),
-        Filter::All | Filter::Direct | Filter::Invites => true,
-    }
-}
-
-/// The group the room at place `r` would have, with its marks and messages.
-pub(super) fn group_of(
-    rooms: &[InboxRoom],
-    notes: &[Note],
-    found: &[Found],
-    filter: Filter,
-    show_read: bool,
-    r: usize,
-) -> (group: Group)
-    requires
-        r < rooms@.len(),
-        spec_place_of(rooms@, rooms@[r as int].account, rooms@[r as int].room, r as int),
-        found@.len() == notes@.len(),
-        spec_found(rooms@, notes@, found@),
-    ensures
-        group.room == r,
-        group.unread == spec_room_unread(rooms@, notes@, r as int),
-        group.mention == spec_room_mention(rooms@, notes@, r as int),
-        group.notes@ == spec_notes(rooms@, notes@, filter, show_read, r as int),
-{
-    let room = rooms[r];
-    let mut list: Vec<usize> = Vec::new();
-    let mut unread = room.unread > 0 || room.notifying > 0 || room.mentions > 0;
-    let mut mention = room.mentions > 0;
-    let mut at: usize = 0;
-    while at < notes.len()
-        invariant
-            at <= notes@.len(),
-            r < rooms@.len(),
-            room == rooms@[r as int],
-            spec_place_of(rooms@, room.account, room.room, r as int),
-            found@.len() == notes@.len(),
-            spec_found(rooms@, notes@, found@),
-            list@ == spec_notes_upto(rooms@, notes@, filter, show_read, r as int, at as nat),
-            !room.invited ==> (unread <==> room.unread > 0 || room.notifying > 0 || room.mentions
-                > 0 || exists|i: int|
-                0 <= i < at && #[trigger] spec_of_room(rooms@, notes@, r as int, i) && spec_unread(
-                    rooms@,
-                    notes@,
-                    i,
-                )),
-            !room.invited ==> (mention <==> room.mentions > 0 || exists|i: int|
-                0 <= i < at && #[trigger] spec_of_room(rooms@, notes@, r as int, i) && spec_unread(
-                    rooms@,
-                    notes@,
-                    i,
-                ) && notes@[i].mention),
-        decreases notes@.len() - at,
-    {
-        proof {
-            lemma_home(rooms@, notes@, found@, r as int, at as int);
-        }
-        if !room.invited && found[at].home == r {
-            let note = notes[at];
-            let new = found[at].unread;
-            assert(spec_of_room(rooms@, notes@, r as int, at as int));
-            if new {
-                unread = true;
-                mention = mention || note.mention;
-            }
-            if list.len() < GROUP_NOTES && wanted(note, new, filter, show_read) {
-                list.push(at);
-            }
-        }
-        at += 1;
-    }
-    Group {
-        room: r,
-        unread: !room.invited && unread,
-        mention: !room.invited && mention,
-        notes: list,
-    }
-}
-
-/// Whether a room has the group that [`group_of`] made for it.
-pub(super) fn is_grouped(
-    rooms: &[InboxRoom],
-    group: &Group,
-    filter: Filter,
-    Ghost(notes): Ghost<Seq<Note>>,
-    Ghost(show_read): Ghost<bool>,
-) -> (answer: bool)
-    requires
-        group.room < rooms@.len(),
-        spec_place_of(
-            rooms@,
-            rooms@[group.room as int].account,
-            rooms@[group.room as int].room,
-            group.room as int,
-        ),
-        group.unread == spec_room_unread(rooms@, notes, group.room as int),
-        group.mention == spec_room_mention(rooms@, notes, group.room as int),
-        group.notes@ == spec_notes(rooms@, notes, filter, show_read, group.room as int),
-    ensures
-        answer == spec_grouped(rooms@, notes, filter, show_read, group.room as int),
-{
-    let room = rooms[group.room];
-    let some = !group.notes.is_empty();
-    !room.muted && !room.silenced && match filter {
-        Filter::All => room.invited || group.unread || some,
-        Filter::Mentions => !room.invited && (group.mention || some),
-        Filter::Direct => !room.invited && room.direct && (group.unread || some),
-        Filter::Threads => !room.invited && some,
-        Filter::Invites => room.invited,
-    }
-}
-
 /// The later of a time and those of the messages listed.
 pub(super) fn latest(notes: &[Note], list: &[usize], at: u64) -> (time: u64)
     requires
@@ -475,37 +331,191 @@ pub(super) fn latest(notes: &[Note], list: &[usize], at: u64) -> (time: u64)
 }
 
 /// The part of the inbox a group stands in, as a number.
-pub(super) fn part(invited: bool, group: &Group) -> (part: u64)
+pub(super) fn part(group: &Group) -> (part: u64)
     ensures
-        part == if invited {
+        part == if group.mention {
             0int
-        } else if group.mention {
-            1
         } else if group.unread {
-            2
+            1
         } else {
-            3
+            2
         },
 {
-    if invited {
+    if group.mention {
         0
-    } else if group.mention {
-        1
     } else if group.unread {
-        2
+        1
     } else {
-        3
+        2
+    }
+}
+
+/// Whether the filter and "Show read" let a message be listed under its room,
+/// where that notifies of it.
+fn wanted(note: Note, unread: bool, filter: Filter, show_read: bool) -> (answer: bool)
+    ensures
+        answer == {
+            &&& show_read || unread
+            &&& filter is Mentions ==> note.mention
+            &&& filter is Threads ==> note.thread is Some
+        },
+{
+    (show_read || unread) && match filter {
+        Filter::Mentions => note.mention,
+        Filter::Threads => note.thread.is_some(),
+        Filter::All | Filter::Direct | Filter::Invites => true,
+    }
+}
+
+/// The group the room at place `r` would have, with its marks and messages.
+pub(super) fn group_of(
+    rooms: &[InboxRoom],
+    notes: &[Note],
+    found: &[Found],
+    filter: Filter,
+    show_read: bool,
+    r: usize,
+) -> (group: Group)
+    requires
+        r < rooms@.len(),
+        notes@.len() <= usize::MAX,
+        spec_place_of(rooms@, rooms@[r as int].account, rooms@[r as int].room, r as int),
+        found@.len() == notes@.len(),
+        spec_found(rooms@, notes@, found@),
+    ensures
+        group.room == r,
+        group.unread == spec_room_unread(rooms@, notes@, r as int),
+        group.mention == spec_room_mention(rooms@, notes@, r as int),
+        group.mentions == spec_mentions(rooms@, notes@, filter, r as int, notes@.len()),
+        group.notes@ == spec_notes(rooms@, notes@, filter, show_read, r as int),
+        group.more == spec_more(rooms@, notes@, filter, show_read, r as int),
+        group.further == spec_further(rooms@, r as int),
+        group.opens == spec_opens(rooms@, notes@, filter, show_read, r as int),
+{
+    let room = rooms[r];
+    let mut list: Vec<usize> = Vec::new();
+    let mut called: Option<usize> = None;
+    let mut unread = false;
+    let mut mention = false;
+    let mut mentions: usize = 0;
+    let mut at: usize = 0;
+    while at < notes.len()
+        invariant
+            at <= notes@.len() <= usize::MAX,
+            r < rooms@.len(),
+            room == rooms@[r as int],
+            spec_place_of(rooms@, room.account, room.room, r as int),
+            found@.len() == notes@.len(),
+            spec_found(rooms@, notes@, found@),
+            list@ == spec_wanted_upto(rooms@, notes@, filter, show_read, r as int, at as nat),
+            called == spec_first_mention(rooms@, notes@, list@, 0),
+            mentions <= at,
+            mentions == spec_mentions(rooms@, notes@, filter, r as int, at as nat),
+            unread <==> exists|i: int|
+                0 <= i < at && #[trigger] spec_of_room(rooms@, notes@, r as int, i) && spec_unread(
+                    rooms@,
+                    notes@,
+                    i,
+                ),
+            mention <==> exists|i: int|
+                0 <= i < at && #[trigger] spec_of_room(rooms@, notes@, r as int, i) && spec_unread(
+                    rooms@,
+                    notes@,
+                    i,
+                ) && notes@[i].mention,
+        decreases notes@.len() - at,
+    {
+        proof {
+            lemma_home(rooms@, notes@, found@, r as int, at as int);
+        }
+        if !room.invited && found[at].home == r {
+            let note = notes[at];
+            let new = found[at].unread;
+            assert(spec_of_room(rooms@, notes@, r as int, at as int));
+            if new {
+                unread = true;
+                if note.mention {
+                    mention = true;
+                    if !matches!(filter, Filter::Threads) || note.thread.is_some() {
+                        mentions += 1;
+                    }
+                }
+            }
+            if notifies(room, note) && wanted(note, new, filter, show_read) {
+                proof {
+                    lemma_first_mention_push(rooms@, notes@, list@, at, 0);
+                }
+                if called.is_none() && new && note.mention {
+                    called = Some(at);
+                }
+                list.push(at);
+            }
+        }
+        at += 1;
+    }
+    let further = !room.invited && room.further;
+    let opens = if called.is_some() {
+        called
+    } else if list.is_empty() {
+        None
+    } else {
+        Some(list[0])
+    };
+    let mut more: usize = 0;
+    if !room.whole && list.len() > GROUP_NOTES {
+        more = list.len() - GROUP_NOTES;
+        list.truncate(GROUP_NOTES);
+    }
+    Group {
+        room: r,
+        unread: further || unread,
+        mention: further && room.mentions > 0 || mention,
+        mentions,
+        notes: list,
+        more,
+        further,
+        opens,
+    }
+}
+
+/// Whether a room has the group that [`group_of`] made for it.
+pub(super) fn is_grouped(
+    rooms: &[InboxRoom],
+    group: &Group,
+    filter: Filter,
+    Ghost(notes): Ghost<Seq<Note>>,
+    Ghost(show_read): Ghost<bool>,
+) -> (answer: bool)
+    requires
+        group.room < rooms@.len(),
+        spec_place_of(
+            rooms@,
+            rooms@[group.room as int].account,
+            rooms@[group.room as int].room,
+            group.room as int,
+        ),
+        group.further == spec_further(rooms@, group.room as int),
+        group.notes@ == spec_notes(rooms@, notes, filter, show_read, group.room as int),
+    ensures
+        answer == spec_grouped(rooms@, notes, filter, show_read, group.room as int),
+{
+    let room = rooms[group.room];
+    let some = !group.notes.is_empty();
+    let heard = !room.muted && !room.silenced;
+    match filter {
+        Filter::All | Filter::Mentions => heard && (some || group.further),
+        Filter::Direct => heard && room.direct && (some || group.further),
+        Filter::Threads => heard && some,
+        Filter::Invites => room.invited,
     }
 }
 
 /// The groups of the rooms that have one, in the order of the rooms, and the
 /// keys they are sorted by.
-pub(super) fn made_groups(
-    rooms: &[InboxRoom],
-    notes: &[Note],
-    filter: Filter,
-    show_read: bool,
-) -> (answer: (Vec<Group>, Vec<Key>))
+fn made_groups(rooms: &[InboxRoom], notes: &[Note], filter: Filter, show_read: bool) -> (answer: (
+    Vec<Group>,
+    Vec<Key>,
+))
     ensures
         notes@.len() <= usize::MAX,
         spec_made(rooms@, notes@, filter, show_read, answer.0@, rooms@.len() as int),
@@ -545,14 +555,15 @@ pub(super) fn made_groups(
             let group = group_of(rooms, notes, found.as_slice(), filter, show_read, r);
             if is_grouped(rooms, &group, filter, Ghost(notes@), Ghost(show_read)) {
                 proof {
-                    lemma_group_in_words(rooms@, notes@, filter, show_read, group);
+                    lemma_wanted_places(rooms@, notes@, filter, show_read, r as int, notes@.len());
+                    assert(spec_right(rooms@, notes@, filter, show_read, group));
                 }
-                let time = latest(notes, group.notes.as_slice(), room.at);
-                let key = Key {
-                    high: part(room.invited, &group),
-                    low: u64::MAX - time,
-                    place: made.len(),
+                let time = if group.notes.is_empty() {
+                    room.at
+                } else {
+                    latest(notes, group.notes.as_slice(), 0)
                 };
+                let key = Key { high: part(&group), low: u64::MAX - time, place: made.len() };
                 proof {
                     lemma_made_with(rooms@, notes@, filter, show_read, made@, keys@, group, key);
                 }
@@ -563,6 +574,77 @@ pub(super) fn made_groups(
         r += 1;
     }
     (made, keys)
+}
+
+/// What is held of a room that is unread, for the next room (IB-10).
+pub(super) struct Held {
+    /// Whether a message is.
+    pub some: bool,
+    /// Whether a mention is.
+    pub mention: bool,
+    /// The later of the room's own time and those of these messages.
+    pub time: u64,
+}
+
+/// What is held of the room at place `r` that is unread.
+pub(super) fn held_of(rooms: &[InboxRoom], notes: &[Note], found: &[Found], r: usize) -> (held:
+    Held)
+    requires
+        r < rooms@.len(),
+        spec_place_of(rooms@, rooms@[r as int].account, rooms@[r as int].room, r as int),
+        found@.len() == notes@.len(),
+        spec_found(rooms@, notes@, found@),
+    ensures
+        held.some <==> exists|i: int| #[trigger]
+            spec_of_room(rooms@, notes@, r as int, i) && spec_unread(rooms@, notes@, i),
+        held.mention <==> exists|i: int| #[trigger]
+            spec_of_room(rooms@, notes@, r as int, i) && spec_unread(rooms@, notes@, i)
+                && notes@[i].mention,
+        held.time == spec_unread_time(rooms@, notes@, r as int, notes@.len()),
+{
+    let room = rooms[r];
+    let mut some = false;
+    let mut mention = false;
+    let mut time = room.at;
+    let mut at: usize = 0;
+    while at < notes.len()
+        invariant
+            at <= notes@.len(),
+            r < rooms@.len(),
+            room == rooms@[r as int],
+            spec_place_of(rooms@, room.account, room.room, r as int),
+            found@.len() == notes@.len(),
+            spec_found(rooms@, notes@, found@),
+            some <==> exists|i: int|
+                0 <= i < at && #[trigger] spec_of_room(rooms@, notes@, r as int, i) && spec_unread(
+                    rooms@,
+                    notes@,
+                    i,
+                ),
+            mention <==> exists|i: int|
+                0 <= i < at && #[trigger] spec_of_room(rooms@, notes@, r as int, i) && spec_unread(
+                    rooms@,
+                    notes@,
+                    i,
+                ) && notes@[i].mention,
+            time == spec_unread_time(rooms@, notes@, r as int, at as nat),
+        decreases notes@.len() - at,
+    {
+        proof {
+            lemma_home(rooms@, notes@, found@, r as int, at as int);
+        }
+        if !room.invited && found[at].home == r && found[at].unread {
+            let note = notes[at];
+            assert(spec_of_room(rooms@, notes@, r as int, at as int));
+            some = true;
+            mention = mention || note.mention;
+            if note.at > time {
+                time = note.at;
+            }
+        }
+        at += 1;
+    }
+    Held { some, mention, time }
 }
 
 /// The same group again.
@@ -582,11 +664,20 @@ fn copy_of(group: &Group) -> (copy: Group)
     proof {
         assert(notes@ =~= group.notes@);
     }
-    Group { room: group.room, unread: group.unread, mention: group.mention, notes }
+    Group {
+        room: group.room,
+        unread: group.unread,
+        mention: group.mention,
+        mentions: group.mentions,
+        notes,
+        more: group.more,
+        further: group.further,
+        opens: group.opens,
+    }
 }
 
 /// The groups in the order of their keys.
-pub(super) fn in_order(made: &[Group], keys: &[Key]) -> (groups: Vec<Group>)
+fn in_order(made: &[Group], keys: &[Key]) -> (groups: Vec<Group>)
     requires
         keys@.len() == made@.len(),
         forall|k: int| 0 <= k < keys@.len() ==> (#[trigger] keys@[k]).place == k,
@@ -616,6 +707,25 @@ pub(super) fn in_order(made: &[Group], keys: &[Key]) -> (groups: Vec<Group>)
     }
     proof {
         assert(spec_ordered_by(made@, keys@, order@, groups@));
+    }
+    groups
+}
+
+/// The inbox's groups, in their order.
+pub(super) fn sorted_groups(
+    rooms: &[InboxRoom],
+    notes: &[Note],
+    filter: Filter,
+    show_read: bool,
+) -> (groups: Vec<Group>)
+    ensures
+        notes@.len() <= usize::MAX,
+        spec_inbox(rooms@, notes@, filter, show_read, groups@),
+{
+    let (made, keys) = made_groups(rooms, notes, filter, show_read);
+    let groups = in_order(made.as_slice(), keys.as_slice());
+    proof {
+        lemma_sorted_is_the_inbox(rooms@, notes@, filter, show_read, made@, keys@, groups@);
     }
     groups
 }
