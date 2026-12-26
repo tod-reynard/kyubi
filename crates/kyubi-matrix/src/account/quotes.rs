@@ -63,6 +63,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::time::Sleep;
 
 use super::actor::{AccountEvent, StateCell, next_change};
+use super::history_share::{ImportedKeys, keys_received};
 use super::readers::person_in;
 use super::rows::{
     self, Keys, Person, PoolEntry, PoolMark, ReplyPreview, RoomKey, RowKey, SPOILER_TEXT,
@@ -747,6 +748,7 @@ impl Quotes {
         state: StateCell,
         seat: Option<Seat>,
         events: mpsc::UnboundedSender<AccountEvent>,
+        imported: Option<ImportedKeys>,
     ) -> Option<Runner> {
         let notes = self
             .unheard
@@ -761,6 +763,7 @@ impl Quotes {
             state,
             seat,
             events,
+            imported,
             notes,
             request: None,
             touched: HashSet::new(),
@@ -910,6 +913,8 @@ pub(super) struct Runner {
     state: StateCell,
     seat: Option<Seat>,
     events: mpsc::UnboundedSender<AccountEvent>,
+    /// The keys of approved bundles, which the SDK's stream doesn't have.
+    imported: Option<ImportedKeys>,
     notes: mpsc::UnboundedReceiver<Note>,
     request: Option<Request>,
     /// The rooms whose messages on this device changed since they were
@@ -925,24 +930,13 @@ pub(super) struct Runner {
 
 /// The keys that came: the rooms' sessions they are for, or `None` when some
 /// were missed.
-type KeysCame = Option<Vec<(OwnedRoomId, String)>>;
+type KeysCame = super::history_share::KeysReceived;
 
 impl Runner {
     pub(super) async fn run(mut self) {
         let cache = self.client.event_cache();
         let mut updates = cache.map(EventCache::subscribe_to_room_generic_updates);
-        let encryption = self.client.encryption();
-        let mut keys = encryption
-            .room_keys_received_stream()
-            .await
-            .map(|stream| {
-                stream.map(|batch| -> KeysCame {
-                    let infos = batch.ok()?;
-                    let sessions = infos.into_iter();
-                    Some(sessions.map(|key| (key.room_id, key.session_id)).collect())
-                })
-            })
-            .map(Box::pin);
+        let mut keys = keys_received(&self.client, self.imported.as_ref()).await;
         let mut ignored = Some(self.client.subscribe_to_ignore_user_list_changes());
         self.ignore(
             ignored

@@ -108,7 +108,8 @@ disallowed-methods = [
   { path = "matrix_sdk::Media::upload", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)" },
   { path = "matrix_sdk::Media::upload_preallocated", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)" },
   { path = "matrix_sdk::Account::upload_avatar", reason = "an avatar is an upload: only under an AttachmentPermit (AT-7)" },
-  { path = "matrix_sdk::Client::upload_encrypted_file", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7)" },
+  { path = "matrix_sdk::Client::upload_encrypted_file", reason = "only kyubi_matrix::account::attachments::upload, under an AttachmentPermit (AT-7), and kyubi_matrix::account::history_share, a bundle of room keys under a SharePermit (D1100)" },
+  { path = "matrix_sdk::encryption::Encryption::encrypt_and_send_raw_to_device", reason = "only kyubi_matrix::account::history_share, a bundle of room keys under a SharePermit (D1100)" },
 
   # GPUI: no fetching, no unchecked hand-off to the system browser.
   { path = "gpui::Application::with_http_client", reason = "GPUI's HTTP client stays NullHttpClient" },

@@ -2616,16 +2616,17 @@ thing, through the panel's account:
    (`kyubi_core::history_share`, component 186), and answers with a
    refusal that says why, or with what the question has to mention. It
    is judged again when the user says yes.
-2. **The question** is one line, with the person, the room, and how far
-   back they will be able to read: the oldest message on this computer
-   whose key goes along. There can be older ones, and the question says
-   so. It names the user ID beside the display name. It adds a sentence
-   when some of the person's devices get nothing, because their owner
-   has not cross-signed them, when another member has the same name, and
-   when the person's identity is another one than Kyubi first saw.
-   `--yes` skips the question, but not in the last two cases. A yes
-   counts for what the question said: if something else has come up when
-   it is judged again, the question is asked again.
+2. **The question** is one line, with the person and the room: they will
+   be able to read what was said there while it was open to new members,
+   as far as this computer has the keys. Which messages a key opens is
+   not written on it, so the question can't say how far back that goes.
+   It names the user ID beside the display name. It adds a sentence when
+   some of the person's devices get nothing, because their owner has not
+   cross-signed them, when another member has the same name, and when
+   the person's identity is another one than Kyubi first saw. `--yes`
+   skips the question, but not in the last two cases. A yes counts for
+   what the question said: if something else has come up when it is
+   judged again, the question is asked again.
 3. **The share** downloads the account's backed-up keys of the room if
    that has not been done, collects the sessions marked
    `shared_history`, uploads them as an encrypted file, asks for the

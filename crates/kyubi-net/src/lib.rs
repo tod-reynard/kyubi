@@ -44,6 +44,7 @@
     reason = "kyubi-net is the one crate that builds and names reqwest::Client (architecture boundary 3)"
 )]
 
+mod downloads;
 mod gate;
 #[cfg(feature = "leak-harness")]
 pub mod leak_harness;
@@ -60,6 +61,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use kyubi_core::egress::{AddressFamily, Destination, EgressPermit, OsFetch, Route, Slot};
 use kyubi_core::network::{EnvFindings, Environment};
 
+pub use downloads::{DownloadError, Downloads};
 pub use gate::{ConnectGate, GateClosed};
 pub use loopback::LoopbackListener;
 pub use redirect::HopRefused;
@@ -165,6 +167,15 @@ impl HttpClient {
     /// The certificate verifier the client was built with.
     pub fn verifier(&self) -> Verifier {
         self.verifier
+    }
+
+    /// The same client for reading a file in pieces: same route, same
+    /// connections, same redirect policy. matrix-sdk gives a file only as a
+    /// whole, however long it is.
+    pub fn downloads(&self) -> Downloads {
+        Downloads {
+            inner: self.inner.clone(),
+        }
     }
 
     /// The reqwest client, for `matrix_sdk::ClientBuilder::http_client`.

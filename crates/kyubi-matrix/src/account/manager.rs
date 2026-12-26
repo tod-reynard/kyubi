@@ -1574,7 +1574,7 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         };
         tor = Some(lease);
     }
-    let (client, index) = loop {
+    let (client, beside) = loop {
         if let Some(tor) = &tor
             && tor.lease().access().is_none()
         {
@@ -1630,7 +1630,8 @@ async fn launch_here(shared: Shared, settings: ClientSettings, start: Launch) {
         threading: settings.threading,
         halt,
         tor,
-        index: Some(index),
+        index: Some(beside.index),
+        history: Some(beside.history),
         decoder: shared.decoder.clone(),
     };
     if actor::start_prepared(pending, state.clone(), client, writer, options)

@@ -48,6 +48,9 @@ pub enum Purpose {
     /// The rooms the account was put out of (D438), another such custom
     /// value.
     PutOut,
+    /// The offers of older messages an account remembers (D1101), in its
+    /// SDK state store.
+    HistoryOffers,
     /// `<data>/accounts/<acct-id>/rooms.enc`, under the account's store key.
     RoomSettings,
     /// `<data>/accounts/<acct-id>/settings.enc` of this account, under the
@@ -67,6 +70,7 @@ impl Purpose {
             Self::ReactionUses => b"kyubi reaction uses v1",
             Self::Mutes => b"kyubi mutes v1",
             Self::PutOut => b"kyubi put out v1",
+            Self::HistoryOffers => b"kyubi history offers v1",
             Self::RoomSettings => b"kyubi rooms.enc v1",
             Self::AccountSettings(acct) => {
                 return format!("kyubi settings.enc v1 {acct}").into_bytes().into();

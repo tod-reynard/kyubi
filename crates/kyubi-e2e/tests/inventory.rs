@@ -52,6 +52,10 @@ enum Class {
     AttachmentUpload,
     /// A dev-only probe of the transport that uploads bytes it made itself.
     DevUpload,
+    /// The one upload and to-device message of a bundle of room keys, under a
+    /// `SharePermit` that names the room and the person (D1100, inventory row
+    /// 87).
+    HistoryShare,
     /// The one hand-over of a link to the operating system's browser, on
     /// the core's `Confirm` (inventory row 9).
     LinkOpener,
@@ -119,6 +123,16 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "crates/kyubi-matrix/src/account/attachments.rs",
         "upload",
         Class::AttachmentUpload,
+    ),
+    (
+        "crates/kyubi-matrix/src/account/history_share.rs",
+        "send",
+        Class::HistoryShare,
+    ),
+    (
+        "crates/kyubi-matrix/src/account/history_share_tests.rs",
+        "reads",
+        Class::DevRead,
     ),
     (
         "crates/kyubi-e2e/src/bin/kyubi-leak-probe.rs",

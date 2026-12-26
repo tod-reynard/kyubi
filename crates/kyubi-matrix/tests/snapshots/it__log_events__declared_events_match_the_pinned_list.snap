@@ -139,6 +139,9 @@ account.room_created info|warn outcome:string,space:boolean
 account.membership_changed info|warn ask:string,outcome:string
 account.way_in_read debug|warn outcome:string
 account.knocked info|warn outcome:string
+account.history_shared info|warn outcome:string
+account.history_offered debug known:boolean,before:number,after:number
+account.history_taken info|warn outcome:string
 account.requests_read debug|warn ok:boolean,total:number,listed:number
 account.request_answered info outcome:string
 account.person_moderated info|warn act:string,outcome:string

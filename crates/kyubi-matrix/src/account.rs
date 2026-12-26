@@ -38,6 +38,7 @@ pub mod filter;
 pub mod focused;
 mod heard;
 pub mod held;
+pub mod history_share;
 pub mod identity_reset;
 pub mod image_packs;
 pub mod knocking;
@@ -123,6 +124,7 @@ use matrix_sdk_base::cross_process_lock::CrossProcessLockConfig;
 use matrix_sdk_base::crypto::{CollectStrategy, DecryptionSettings, TrustRequirement};
 
 use self::avatars::AuthenticatedMedia;
+use self::history_share::HistoryParts;
 use self::message_index::MessageIndex;
 use crate::storage::{AcctId, NetworkPolicy, StoreKey, StoredSession};
 
@@ -675,7 +677,7 @@ pub type TellHost<'a> = &'a (dyn Fn(&str) + Send + Sync);
 async fn build_client_telling(
     spec: &ClientSpec<'_>,
     tell: TellHost<'_>,
-) -> Result<(Client, MessageIndex), BuildError> {
+) -> Result<(Client, Beside), BuildError> {
     let discover = spec.stage == Stage::Onboarding;
     let first = if discover {
         first_contact(spec.homeserver)?
@@ -711,9 +713,10 @@ async fn build_client_telling(
         },
     )
     .map_err(BuildError::Http)?;
+    let downloads = http.downloads();
     // Held by the client, whose stores can open no database without it.
     let databases = databases::open(spec.dirs, spec.store_key).await?;
-    let (stores, index) = open_stores(spec, databases.clone()).await?;
+    let (stores, index, crypto) = open_stores(spec, databases.clone()).await?;
     // `None` asks nothing of the network in `build()`; the version is set
     // below, before anything syncs. Discovery takes it after the core has
     // judged the discovered host.
@@ -798,7 +801,20 @@ async fn build_client_telling(
             .map_err(|_none| BuildError::Unsupported)?;
         client.set_sliding_sync_version(version);
     }
-    Ok((client, index))
+    let beside = Beside {
+        index,
+        history: HistoryParts::new(crypto, downloads),
+    };
+    Ok((client, beside))
+}
+
+/// What the account's actor holds beside the client it was made with.
+#[derive(Clone, Debug)]
+pub struct Beside {
+    /// The message index that follows the client's event cache (D890).
+    pub index: MessageIndex,
+    /// What sharing history needs (D1103).
+    pub history: HistoryParts,
 }
 
 /// How the stores tell this process from another one with the same account:
@@ -815,7 +831,7 @@ fn store_locks() -> CrossProcessLockConfig {
 async fn open_stores(
     spec: &ClientSpec<'_>,
     databases: databases::Held,
-) -> Result<(StoreConfig, MessageIndex), BuildError> {
+) -> Result<(StoreConfig, MessageIndex, Arc<SqliteCryptoStore>), BuildError> {
     let kept = SqliteStoreConfig::with_low_memory_config(&spec.dirs.sdk)
         .key(Some(spec.store_key.as_bytes()));
     let cached = kept.clone().path(&spec.dirs.cache);
@@ -827,12 +843,13 @@ async fn open_stores(
     )
     .map_err(|e| BuildError::Build(e.into()))?;
     let index = MessageIndex::open_held(&spec.dirs.cache, Some(databases)).await;
+    let crypto = Arc::new(crypto);
     let stores = StoreConfig::new(store_locks())
         .state_store(state)
-        .crypto_store(crypto)
+        .crypto_store(Arc::clone(&crypto))
         .event_cache_store(index.watch(events))
         .media_store(media);
-    Ok((stores, index))
+    Ok((stores, index, crypto))
 }
 
 /// Logging in failed.
@@ -965,7 +982,7 @@ async fn sign_out(client: &Client) -> bool {
 }
 
 /// Builds the account's client on the account stage and restores a stored
-/// session into it, once. The message index is for the account's actor.
+/// session into it, once. What comes beside it is for the account's actor.
 ///
 /// # Errors
 ///
@@ -973,15 +990,15 @@ async fn sign_out(client: &Client) -> bool {
 pub async fn restore(
     spec: &ClientSpec<'_>,
     session: impl Into<AuthSession>,
-) -> Result<(Client, MessageIndex), LoginError> {
-    let (client, index) = build_client_telling(spec, &|_host| {})
+) -> Result<(Client, Beside), LoginError> {
+    let (client, beside) = build_client_telling(spec, &|_host| {})
         .await
         .map_err(LoginError::Build)?;
     client
         .restore_session(session)
         .await
         .map_err(|e| LoginError::Restore(Box::new(e)))?;
-    Ok((client, index))
+    Ok((client, beside))
 }
 
 impl fmt::Debug for ClientSpec<'_> {

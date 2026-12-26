@@ -15400,13 +15400,14 @@ share the history with them. The design is
   is settled.
 - **Never to another account Kyubi holds** (D46, D821): within a profile
   the key pool reads for it, and across profiles nothing is shared.
-- **One question of one line** (**proposed**) names the person, the room
-  and how far back they will be able to read, as far as this computer
-  knows. It says more only when something is unusual. `--yes` skips it,
-  but not where another member has the same name or the person's
-  identity is another one than Kyubi first saw. A yes is for what the
-  question said: if something unusual has come up since, Kyubi asks
-  again.
+- **One question of one line** (**proposed**) names the person and the
+  room, and says that they will be able to read what was said there
+  while it was open to new members, as far as this computer has the
+  keys. A key carries no date, so Kyubi can't say how far back that is.
+  It says more only when something is unusual. `--yes` skips it, but not
+  where another member has the same name or the person's identity is
+  another one than Kyubi first saw. A yes is for what the question said:
+  if something unusual has come up since, Kyubi asks again.
 - **The actions** are `/sharehistory`, an entry in a person's menu and
   on the line that says they joined, and a palette entry (**proposed**).
 

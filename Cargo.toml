@@ -97,7 +97,7 @@ jiff = "1.0.2"
 unicode_names2 = "4.0.0"
 
 # The Matrix stack (D4).
-matrix-sdk = { version = "0.20.1", features = ["bundled-sqlite", "qrcode", "sso-login"] }
+matrix-sdk = { version = "0.20.1", features = ["bundled-sqlite", "experimental-send-custom-to-device", "qrcode", "sso-login"] }
 # matrix-sdk-base writes its store traits with it, and the message index
 # (D890) stands in for one of them.
 async-trait = "0.1.92"

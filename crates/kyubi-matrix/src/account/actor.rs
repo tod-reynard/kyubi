@@ -90,6 +90,8 @@ use super::filter::{self, TimelineClaims};
 use super::focused::{FocusCommand, FocusEvent, FocusTarget, Focused};
 use super::heard::Heard;
 use super::held::{self, Held, HeldSends};
+use super::history_share::offers::OfferedHistory;
+use super::history_share::{self, History, HistoryCommand, HistoryParts};
 use super::identity_reset::{self, RecoveryAct, ResetMove, ResetReport};
 use super::image_packs::{ImagePack, PackImage, Packs};
 use super::knocking::{self, KnockCommand};
@@ -881,6 +883,9 @@ pub enum Command {
     /// Read how the account gets into a room, or ask to join one
     /// (`super::knocking`, D740).
     Knock(KnockCommand),
+    /// Give a room's older messages to somebody in it, or take those that
+    /// somebody offers (D1100, D1101).
+    History(HistoryCommand),
     /// Mark rooms read without opening them (D431).
     MarkRead(MarkRead),
     /// Look further back for unread messages of a room, for the inbox
@@ -997,6 +1002,9 @@ pub struct Options {
     /// search says that it could not look. The account manager gives every
     /// account one.
     pub index: Option<MessageIndex>,
+    /// What sharing history needs (D1103); none, and the account shares and
+    /// takes none. The account manager gives every account one.
+    pub history: Option<HistoryParts>,
     /// What decodes the pictures the account receives (D850); the default
     /// one decodes none. The account manager gives every account the
     /// application's.
@@ -1104,6 +1112,14 @@ pub enum AccountEvent {
     /// first, each with its plain key (D516): at the start where there are
     /// any, and whenever the counts changed.
     ReactionUses(Vec<Arc<str>>),
+    /// The older messages people offer in a room whose timeline is open
+    /// changed (D1101): all that the room shows now.
+    OfferedHistory {
+        /// The room.
+        room: RoomKey,
+        /// The offers.
+        offers: Vec<OfferedHistory>,
+    },
     /// The account's top-level joined spaces changed: the navigator's
     /// space tabs, in the SDK's order.
     Spaces(Vec<VectorDiff<SpaceTab>>),
@@ -2203,6 +2219,7 @@ pub async fn start_prepared(
     tasks.push(tokio::spawn(
         own_keys::watch(client.clone(), incoming.clone()).instrument(span.clone()),
     ));
+    let imported = options.history.as_ref().map(HistoryParts::imported);
     let requests = Arc::new(late::Requests::default());
     tasks.push(tokio::spawn(
         late::watch(client.clone(), Arc::clone(&sync), Arc::clone(&requests))
@@ -2358,7 +2375,7 @@ pub async fn start_prepared(
     // subscribes the account's room-key stream first.
     let seat = match &options.pool {
         Some(pool) if !halts.given() => {
-            key_pool::take_seat(pool, acct, options.receive_from, &client).await
+            key_pool::take_seat(pool, acct, options.receive_from, &client, imported.as_ref()).await
         }
         _ => None,
     };
@@ -2380,6 +2397,7 @@ pub async fn start_prepared(
         state.clone(),
         seat.clone(),
         events.clone(),
+        imported.clone(),
     );
     if let Some(quotes) = quotes {
         tasks.push(tokio::spawn(quotes.run().instrument(span.clone())));
@@ -2414,6 +2432,22 @@ pub async fn start_prepared(
         busy.clone(),
         options.send_to,
     );
+    let reader = options.history.clone().map(|parts| history_share::Reader {
+        client: client.clone(),
+        keys: keys.clone(),
+        parts,
+        send_to: options.send_to,
+        own_users: options.own_users.clone(),
+    });
+    let (history, offers) = History::new(
+        reader,
+        events.clone(),
+        Arc::clone(&thread_key),
+        busy.clone(),
+    );
+    if let Some(offers) = offers {
+        tasks.push(tokio::spawn(offers.run().instrument(span.clone())));
+    }
     let index = options.index.clone().unwrap_or_else(MessageIndex::none);
     index.attend(client.clone());
     let searches = Searches::new(
@@ -2579,6 +2613,7 @@ pub async fn start_prepared(
             finds: super::saved::Finds::default(),
             drafts,
             reaction_uses,
+            history,
             list_loaded,
             bridge: bridge::Bridge::new(options.tor),
         })
@@ -2752,6 +2787,7 @@ struct Actor {
     drafts: DraftStore,
     /// How often the account sent each reaction from here (D516).
     reaction_uses: ReactionUses,
+    history: History,
     /// Told once, when the room list is complete for this run.
     list_loaded: mpsc::UnboundedReceiver<()>,
     /// The account's connect gate, for a `tor` account.
@@ -3789,6 +3825,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::ChangeMembership(command) => actor.change_membership(command),
             Command::Knock(command) => actor.knock(command).await,
+            Command::History(command) => actor.history(command),
             Command::MarkRead(command) => actor.mark_read(command),
             Command::ReadInvitation { room, done } => actor.read_invitation(room, done),
             Command::ReadKeyLoss { done } => {
@@ -4422,6 +4459,14 @@ impl Actor {
         ));
     }
 
+    /// [`Command::History`], a share on a task of its own: it asks the
+    /// homeserver several times and uploads a file.
+    fn history(&mut self, command: HistoryCommand) {
+        if let Some(share) = self.history.command(command) {
+            self.start(share);
+        }
+    }
+
     /// [`Command::Rejoin`], on a task of its own as the asks above are.
     fn rejoin(&mut self, room: RoomKey, done: oneshot::Sender<room_membership::MembershipOutcome>) {
         let client = self.client.clone();
@@ -5006,6 +5051,7 @@ impl Actor {
                 typists,
             },
         );
+        self.history.opened(room);
         // A rebuilt timeline's room is subscribed already.
         if !rebuilt {
             self.subscribe_rooms().await;
@@ -5022,6 +5068,7 @@ impl Actor {
         };
         open.forward.abort();
         open.typists.end();
+        self.history.closed(room);
         let generation = open.generation + 1;
         self.closed.insert(room, generation);
         tracing::debug!(name: log_events::ACCOUNT_TIMELINE_CLOSED, generation);

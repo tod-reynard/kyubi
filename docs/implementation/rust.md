@@ -691,6 +691,12 @@ Each sanctioned function carries
   dev-only exceptions upload eight bytes they made to test the
   transport: the leak probe's `account` and `wire.rs`'s header
   comparison.
+- **Sharing a room's keys** (since 2026-12-26): beside the attachment
+  upload, `Client::upload_encrypted_file` and
+  `Encryption::encrypt_and_send_raw_to_device` only in
+  `kyubi-matrix/src/account/history_share.rs` (`send`), for a bundle of
+  room keys under the core's `SharePermit`, which names the room and the
+  person ([D1100](../architecture.md#decision-records)).
 - **Decoding a file** (since 2026-12-25, D841, D850): the functions of
   `kyubi-media` that decode or parse one, `image`'s own and GPUI's. A
   received picture goes through `kyubi_decoder::Decoder`. The sites

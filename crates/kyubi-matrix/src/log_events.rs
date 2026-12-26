@@ -509,6 +509,16 @@ pub const ACCOUNT_WAY_IN_READ: &str = "account.way_in_read";
 /// The account asked to join a room (D740); `outcome` is `asked`, or why
 /// nothing was asked.
 pub const ACCOUNT_KNOCKED: &str = "account.knocked";
+/// A room's older messages were to be given to somebody in it (D1100);
+/// `outcome` is `sent`, `asks` (a question first) or why nothing went.
+pub const ACCOUNT_HISTORY_SHARED: &str = "account.history_shared";
+/// Somebody's bundle of room keys was found (D1101): whether the account has
+/// reason to hear from them, and how many offers it remembered before and
+/// after.
+pub const ACCOUNT_HISTORY_OFFERED: &str = "account.history_offered";
+/// The user took an offer (D1101); `outcome` is `taken`, `show_again` or why
+/// it was not taken.
+pub const ACCOUNT_HISTORY_TAKEN: &str = "account.history_taken";
 /// The people who ask to join a room were read (D742); `total` counts those
 /// the account may answer and `listed` those the window gets.
 pub const ACCOUNT_REQUESTS_READ: &str = "account.requests_read";
@@ -1388,6 +1398,25 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_KNOCKED,
+        level: "info|warn",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_HISTORY_SHARED,
+        level: "info|warn",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_HISTORY_OFFERED,
+        level: "debug",
+        fields: &[
+            ("known", "boolean"),
+            ("before", "number"),
+            ("after", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_HISTORY_TAKEN,
         level: "info|warn",
         fields: &[("outcome", "string")],
     },

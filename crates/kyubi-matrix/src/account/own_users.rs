@@ -123,4 +123,12 @@ impl ProfileUsers {
             .map(|e| e.user.clone())
             .collect()
     }
+
+    /// The user IDs of the accounts of every profile recorded now, for what
+    /// goes to none of them (D821), in no particular order.
+    #[must_use]
+    pub fn everyone(&self) -> Vec<OwnedUserId> {
+        let entries = self.users.lock();
+        entries.iter().map(|e| e.user.clone()).collect()
+    }
 }

@@ -28,6 +28,7 @@ use super::broadcast::{BroadcastCommand, BroadcastError, BroadcastRoom, Broadcas
 use super::crypto::CryptoError;
 use super::drafts::DraftCommand;
 use super::edits::{Change, ChangeMessage};
+use super::history_share::{HistoryCommand, ShareError};
 use super::knocking::{KnockCommand, KnockError};
 use super::links::LinkCommand;
 use super::members::{ChatError, MembersCommand};
@@ -159,6 +160,10 @@ fn asks(command: &Command) -> Asks<'_> {
         Command::RetryInvite { invite, .. } | Command::InviteWithoutHistory { invite, .. } => {
             Asks::Invite(invite.0)
         }
+        // It gives a person of the room something, as an invitation does.
+        Command::History(HistoryCommand::Share { room, .. }) => {
+            Asks::Room(Act::Invite, *room, LookupFor::Room)
+        }
         Command::EditSpaceChild { space, child, .. } => Asks::Both(Act::SpaceEdit, space, child),
         Command::CreateRoom(_) | Command::Members(MembersCommand::StartChat { .. }) => {
             Asks::Account(Act::NewRoom)
@@ -254,6 +259,8 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::SpaceParentEditor { .. }
         | Command::ReadInvitation { .. }
         | Command::Knock(KnockCommand::Look { .. })
+        // Taking an offer brings keys and sends nothing to the room.
+        | Command::History(HistoryCommand::Take { .. } | HistoryCommand::NotNow { .. })
         | Command::Polls(PollCommand::Room { .. })
         | Command::Threads(
             ThreadCommand::Find { .. }
@@ -597,6 +604,9 @@ fn refuse(command: Command, why: HeldBack) {
             done.send(Err(SpaceEditError::HeldBack(why))).is_ok()
         }
         Command::CreateRoom(command) => command.done.send(Err(CreateError::HeldBack(why))).is_ok(),
+        Command::History(HistoryCommand::Share { done, .. }) => {
+            done.send(Err(ShareError::HeldBack(why))).is_ok()
+        }
         Command::Knock(KnockCommand::Ask { done, .. }) => {
             done.send(Err(KnockError::HeldBack(why))).is_ok()
         }

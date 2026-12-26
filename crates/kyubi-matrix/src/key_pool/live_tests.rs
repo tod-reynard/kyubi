@@ -169,7 +169,7 @@ impl Scene {
                 keys: None,
             }
         };
-        let (seat, a_tasks) = take_seat(&pool, a, ReceiveFrom::CrossSignedOrLegacy, &client)
+        let (seat, a_tasks) = take_seat(&pool, a, ReceiveFrom::CrossSignedOrLegacy, &client, None)
             .await
             .expect("A's seat");
         let keys = Keys::default();
