@@ -66226,6 +66226,112 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Spec review**: as in the entry of the spec.
 
+### 2026-12-26, The inbox, bans from rooms one was never in, verified
+
+- **Component and properties**:
+  [110. The inbox](verification.md#110-the-inbox), IB-30 and IB-31, new,
+  in `kyubi-core::inbox::other_bans` (`hear` and `bans_listed`), for
+  [D439](architecture.md#decision-records); and IB-12, with the row
+  `Row::Bans` in `kyubi-core::inbox`, an arm of `same_row` and
+  `lemma_ib12_the_line_of_bans`. Frozen with bodies and proofs, not with
+  stubs. In `inbox::removal` nothing says anything else than before: 13
+  specification functions are `open(super)` that were closed, and three
+  private functions and a lemma can be called in the whole of `inbox`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, with its bodies and proofs,
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that builds D439 (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model. So spec, code and
+  proof are of one mind here, which the second check and the audit have
+  to make up for.
+
+- **Size**: `other_bans.rs` has 860 lines, by `wc`, documentation
+  included, some 170 of them proofs that are no statement of a property.
+
+- **Effort**: one session, with Verus in its container and not on CI.
+  The first run did not compile: Verus reads `!has(..)` after `&&` as
+  its operator `!has`. In the second both bodies verified, and four
+  lemmas with empty bodies failed, three of IB-30 and
+  `lemma_ib31_one_answer`. The third, with their proofs, verified all
+  20. A trim then took out 31 hints. `inbox`, `inbox::removal` and
+  `inbox::other_bans` together: 189 verified, 0 errors. The whole
+  crate with `--no-cheating`: 9,837 verified, 0 errors, in 8 min 37
+  s; after it an `expect` of a clippy lint was added at the head of
+  the file, and the three modules verified again. `cargo check` and
+  clippy of `kyubi-core` and the API scan: no findings. Clippy's
+  first run asked for the `expect`. `kyubi-ui` and `kyubi-matrix`
+  were not compiled.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: IB-30, the literal clauses of `hear`,
+  `lemma_ib30_from_a_ban_to_an_invitation`,
+  `lemma_ib30_a_ban_is_listed_once`,
+  `lemma_ib30_seeing_keeps_them_apart` and `lemma_ib30_in_values`;
+  IB-31, the literal clauses of `bans_listed`, `lemma_ib31_one_answer`
+  and `lemma_ib31_in_values`; IB-12, `lemma_ib12_the_line_of_bans`. All
+  proved.
+
+- **Mutants**: 32, run by the specifier over the module and `removal` in
+  a small crate; Verus refused each.
+
+  Misreadings, in the body and its specification function together:
+  - (1) IB-30, a ban after any leaving is quiet; (2) one after a lifted
+    quiet one is told; (3) one of somebody invited, or asking to join,
+    is quiet; (4) one by nobody named is not; (5) one by another account
+    of the profile is; (6) one that the told list has is;
+  - (7) a quiet ban leaves the told entry of the room; (8) and notifies
+    where it is recent; (14) and is told as well;
+  - (9) joining leaves the quiet entry, (10) so does an invitation, (11)
+    so does asking to join, (12) so does a told ban; (13) the end of a
+    ban takes it out; (21) only a ban marked as lifted is quiet again;
+  - (15) IB-31, "Show read" has no say; (16) the seen ones are always
+    covered; (17) so are those of a muted account; (18) the line stands
+    under any filter; (19) and on the Invites tab; (20) the oldest goes
+    first.
+
+  Each fails at a literal clause of its function, and all but (3) and
+  (5) at a lemma in values too. (3) fails at the clauses alone, (5) at
+  these and `lemma_ib30_a_ban_is_listed_once`.
+
+  Slips, the body alone, each refused in its function: (22) the told
+  list loses nothing; (23) the quiet list stays as it is; (24) `step`
+  gets the ban as it was heard; (25) the told list loses the room at
+  every change; (26) every recent change notifies; (27) the lists change
+  places; (28) the places are not sorted; (29) the oldest goes first;
+  (30) the first is left out; (31) `hear` does nothing; (32)
+  `bans_listed` answers nothing.
+
+- **Second check**: the row "The inbox" of
+  *Property tests in the shell*, now with IB-30 and IB-31: not built.
+  Its `TODO.md` item is the last point of "The inbox: what is left".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D439 and D438, the
+  rules the session gave with the task, and the shell as it is for D438
+  (`put_out.rs`, `workspace/inbox.rs`), whose calls `hear` takes over.
+  Not read by the owner, and not audited yet (D89). The component is not
+  on the high-stakes list; neither function decides a request.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell hands over (section 110,
+  *Not proved*).
+
+- **Notes**: the planned callers are the shell change for D439. `hear`
+  calls `step` for both lists, so its clauses on the new entry and on
+  what a full list loses are those of `step`, read off its contract.
+
 ### 2026-12-25, What an address says, verified
 
 - **Component and properties**:

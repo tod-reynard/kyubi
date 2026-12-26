@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The inbox: the messages that would have notified, by room, on one tab, and
 //! the invitations on another, over every account of a window's profile (D430,
-//! D431, D433, D437), with the rooms an account was put out of (D438).
+//! D431, D433, D437), with the rooms an account was put out of (D438) and those
+//! it was banned from without ever having been in them (D439).
 //!
 //! Component 110 of [verification.md](../../../docs/verification.md),
-//! properties IB-1 to IB-29. The shell keeps the messages in memory and hands
+//! properties IB-1 to IB-31. The shell keeps the messages in memory and hands
 //! them over with the rooms of the accounts' room lists; the core decides:
 //!
 //! - whether a message is listed at all ([`listed`]) and what the list holds
@@ -26,7 +27,9 @@
 //!   messages may wait ([`look`], D434);
 //! - which change of an account's own membership is told as a removal or a ban,
 //!   what the list of these holds, what a panel of the room says of it, and
-//!   what the homeserver is asked after connecting ([`removal`], D438).
+//!   what the homeserver is asked after connecting ([`removal`], D438);
+//! - which bans are listed quietly instead, and which of these the folded line
+//!   at the end of the Notifications tab covers ([`other_bans`], D439).
 //!
 //! Accounts, rooms and events are interned keys, as [`crate::notify`] has
 //! them: an event is one number for the whole profile, and a room is one only
@@ -66,6 +69,8 @@ mod arrivals;
 mod cases;
 
 pub mod look;
+
+pub mod other_bans;
 
 pub mod removal;
 
@@ -1024,7 +1029,8 @@ pub struct Waiting {
 /// A row of the inbox, as the selection follows it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Row {
-    /// A group's heading, or an invitation.
+    /// A group's heading, or an invitation; or, below the open line of
+    /// [`Row::Bans`], a room that the account was banned from.
     Room {
         /// The account.
         account: AcctRef,
@@ -1050,6 +1056,9 @@ pub enum Row {
         /// The room as that account's interned key.
         room: u64,
     },
+    /// The folded line of the bans from rooms the accounts were never in
+    /// ([`other_bans`]), open or not. There is one at most, for all accounts.
+    Bans,
 }
 
 /// Decides whether the inbox lists an event one account received. `settings`
@@ -2177,6 +2186,7 @@ fn same_row(a: Row, b: Row) -> (same: bool)
         | (Row::More { account, room }, Row::More { account: other, room: of })
         | (Row::Older { account, room }, Row::Older { account: other, room: of }) => room == of
             && account.same(other),
+        (Row::Bans, Row::Bans) => true,
         _ => false,
     }
 }
@@ -4217,6 +4227,34 @@ pub proof fn lemma_ib12_the_rows_of_a_room(ana: AcctRef)
     assert(seq![room, note, older][2] == older);
     assert(seq![room, note][1] == note);
     assert(seq![room, note, more][2] == more);
+}
+
+/// IB-12 in values, the folded line of the bans, which is one row, also where
+/// its count has changed, and no room's. Below a room stands the line, open, with
+/// two rooms under it. When it is folded while the selection is on either, or
+/// the first of them leaves with the second, the selection goes to the line;
+/// when only the first leaves, to the second; and when the line leaves with
+/// both, to the room before it.
+pub proof fn lemma_ib12_the_line_of_bans(ana: AcctRef)
+    ensures
+        ({
+            let of = |room: u64| Row::Room { account: ana, room };
+            let before = seq![of(1), Row::Bans, of(2), of(3)];
+            &&& spec_reselected(before, 1, seq![of(4), of(1), Row::Bans, of(3)], Some(2))
+            &&& spec_reselected(before, 2, seq![of(1), Row::Bans], Some(1))
+            &&& spec_reselected(before, 3, seq![of(1), Row::Bans], Some(1))
+            &&& spec_reselected(before, 2, seq![of(1), Row::Bans, of(3)], Some(2))
+            &&& spec_reselected(before, 1, seq![of(1)], Some(0))
+        }),
+{
+    let of = |room: u64| Row::Room { account: ana, room };
+    let before = seq![of(1), Row::Bans, of(2), of(3)];
+    reveal_with_fuel(spec_kept_from, 4);
+    reveal_with_fuel(spec_kept_before, 4);
+    assert(seq![of(4), of(1), Row::Bans, of(3)][2] == before[1]);
+    assert(seq![of(1), Row::Bans][1] == before[1]);
+    assert(seq![of(1), Row::Bans, of(3)][2] == before[3]);
+    assert(seq![of(1)][0] == before[0]);
 }
 
 /// IB-20 in values: a room with one message, one with five messages listed and
