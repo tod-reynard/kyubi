@@ -215,6 +215,7 @@ impl Global for DefaultFailures {}
 /// each row that did not load in [`DefaultFailures`].
 pub fn bind_preset(cx: &mut App, keys: impl Into<Keymap>) {
     let keys = keys.into();
+    cx.set_global(crate::features::InForce(keys));
     cx.set_global(crate::workspace::VimModes(keys.modes()));
     cx.set_global(crate::workspace::VimEverywhere(keys.vim_everywhere()));
     let mut bindings = Vec::new();
@@ -436,8 +437,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The panels that show messages, whose rich text acts in each (D136).
     const MESSAGES: &str = "(Timeline || ThreadPanel || EventPanel) && !Input";
     const CONFIRM: &str = "Timeline && confirming && !Input";
-    const SEND_AS: &str = "Timeline && send_confirming && !Input";
-    const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !Input";
+    const SEND_AS: &str = "Timeline && send_confirming && !long_asking && !Input";
+    const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !long_asking && !Input";
+    // It is asked in the place of the send-as confirmation.
+    const LONG: &str = "(Timeline || ThreadPanel) && long_asking && !Input";
     const PASTE: &str = "(Timeline || ThreadPanel) && paste_asking && !Input";
     const SOURCE: &str = "EventSource && !Input";
     let mut rows = Vec::new();
@@ -825,6 +828,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", accounts::send_as::Cancel, SEND_AS),
         all("enter", accounts::send_as::Confirm, SEND_AS_THREAD),
         all("escape", accounts::send_as::Cancel, SEND_AS_THREAD),
+        all("enter", accounts::long_message::SendAsFile, LONG),
+        all("alt-m", accounts::long_message::SendAsMessage, LONG),
+        all("alt-r", accounts::long_message::ToggleRemember, LONG),
+        all("escape", accounts::send_as::Cancel, LONG),
         all("enter", accounts::paste::Confirm, PASTE),
         all("escape", accounts::paste::Cancel, PASTE),
     ]);
@@ -1023,6 +1030,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         rows.extend([
             bare("/", search::InRoom, TL),
             vim("space o /", search::InAccount, WS),
+            vim("space /", search::InAllAccounts, WS),
             vim("space o i", info::Open, WS),
             bare("j", search::SelectNext, FOUND),
             all("down", search::SelectNext, FOUND),
@@ -1037,6 +1045,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("l", search::Open::default(), FOUND),
             bare("/", search::FocusField, FOUND),
             bare("a", search::ToggleScope, FOUND),
+            bare("shift-a", search::NextAccount, FOUND),
             all("alt-a", search::ToggleScope, FIELD),
             bare("b", search::LoadOlder, FOUND),
             all("enter", search::LeaveField, FIELD),
@@ -1280,7 +1289,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::room_commands_actions as rooms;
         const ASKING: &str = "LeavingRoom && !Input";
         const ROOMS: &str = "RoomsQuestion && !Input";
-        rows.extend([NAV, PAGE].into_iter().flat_map(|at| {
+        // The inbox's tab of invitations (D437).
+        const INVITES: &str = "Invites && !Input";
+        rows.extend([
+            bare("a", room::AcceptInvitation, INVITES),
+            all("secondary-enter", room::AcceptInvitation, INVITES),
+            bare("d", room::DeclineInvitation, INVITES),
+            all("secondary-backspace", room::DeclineInvitation, INVITES),
+            bare("shift-d", room::DeclineWithReason, INVITES),
+            all(
+                "secondary-shift-backspace",
+                room::DeclineWithReason,
+                INVITES,
+            ),
+        ]);
+        rows.extend([NAV, PAGE, INVITES].into_iter().flat_map(|at| {
             [
                 vim("space i a", room::AcceptInvitation, at),
                 vim("space i d", room::DeclineInvitation, at),
@@ -1305,6 +1328,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("end", source::ScrollToBottom, PAGE),
             vim("space i l", room::Leave, NAV),
             vim("space i l", room::Leave, TL),
+            vim("space i j", room::JoinAgain, TL),
+            vim("space i j", room::JoinAgain, "Notifications && !Input"),
             vim("space i s", room::LeaveSpace, NAV),
             bare("y", room::leave_question::Confirm, ASKING),
             all("secondary-enter", room::leave_question::Confirm, ASKING),
@@ -1371,6 +1396,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-u", members::Unban, MEMBERS),
             bare("shift-r", members::SetRole, MEMBERS),
             vim("space o m", members::OpenMembers, NAV),
+            vim("space o shift-m", members::OpenRequests, NAV),
+            vim("space o shift-m", members::OpenRequests, TL),
+            vim("space o shift-m", members::OpenRequests, "Manage && !Input"),
             bare("y", moderate::Confirm, ASKING),
             all("secondary-enter", moderate::Confirm, ASKING),
             all("secondary-enter", moderate::Confirm, FIELD),
@@ -1390,6 +1418,28 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, FIELD),
+        ]);
+    }
+    // Asking to join a room (`knocking.rs`, D740). `enter` alone never
+    // sends.
+    {
+        use crate::workspace::knocking_actions::{self as room, question as knock};
+        const ENDED: &str = "Invitation && request_ended";
+        const ASKING: &str = "KnockQuestion && !Input";
+        const FIELD: &str = "KnockReason > Input";
+        rows.extend([
+            bare("a", room::AskToJoin, ENDED),
+            all("secondary-enter", room::AskToJoin, ENDED),
+            bare("y", knock::Confirm, ASKING),
+            all("secondary-enter", knock::Confirm, ASKING),
+            all("secondary-enter", knock::Confirm, FIELD),
+            bare("n", knock::Cancel, ASKING),
+            all("escape", knock::Cancel, ASKING),
+            bare("r", knock::FocusReason, ASKING),
+            all("tab", knock::FocusReason, ASKING),
+            all("enter", knock::LeaveReason, FIELD),
+            all("escape", knock::LeaveReason, FIELD),
+            all("tab", knock::LeaveReason, FIELD),
         ]);
     }
     // What a room or a space is set to (`manage.rs`, D471). In a field
@@ -1734,6 +1784,17 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 crate::workspace::file_facts_actions::ShowExposed::default(),
                 WS,
             ),
+            // Their older photos (D584).
+            vim(
+                "space n p",
+                crate::workspace::file_facts_actions::CheckOlderPhotos::default(),
+                WS,
+            ),
+            vim(
+                "space n shift-p",
+                crate::workspace::file_facts_actions::StopCheckingPhotos::default(),
+                WS,
+            ),
             bare("j", inbox::SelectNext, IN),
             all("down", inbox::SelectNext, IN),
             bare("k", inbox::SelectPrev, IN),
@@ -1761,9 +1822,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             ),
             bare("shift-r", inbox::MarkRead::default(), IN),
             bare("shift-a", inbox::MarkAllRead, IN),
-            bare("]", inbox::NextFilter, IN),
-            bare("[", inbox::PrevFilter, IN),
+            bare("]", inbox::NextTab, IN),
+            bare("[", inbox::PrevTab, IN),
+            bare("}", inbox::NextFilter, IN),
+            bare("{", inbox::PrevFilter, IN),
             bare("r", inbox::ToggleRead, IN),
+            bare("e", inbox::ShowMore::default(), IN),
+            bare("o", inbox::LookFurther::default(), IN),
             all("enter", inbox::ConfirmMarkAll, ASKING),
             all("escape", inbox::CancelMarkAll, ASKING),
         ]);
@@ -1794,7 +1859,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("delete", privacy::Dismiss::default(), IN),
             bare("c", privacy::Check::default(), IN),
             bare("shift-c", privacy::CheckAll, IN),
-            bare("v", privacy::ToggleAddresses, IN),
+            bare("v", privacy::ToggleAddress::default(), IN),
+            bare("shift-v", privacy::ToggleAddresses, IN),
+            bare("h", privacy::MarkHomeNetwork::default(), IN),
             bare("d", privacy::ToggleDismissed, IN),
             bare("]", privacy::NextFilter, IN),
             bare("[", privacy::PrevFilter, IN),
@@ -2188,6 +2255,11 @@ fn app_rows() -> Vec<Row> {
         kyubi(
             "secondary-shift-f",
             crate::workspace::search_actions::InAccount,
+            WS,
+        ),
+        kyubi(
+            "alt-shift-f",
+            crate::workspace::search_actions::InAllAccounts,
             WS,
         ),
         kyubi("secondary-,", actions::OpenSettings, WS),

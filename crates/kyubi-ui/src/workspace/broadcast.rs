@@ -31,7 +31,7 @@
 //! steps from the third on are the same.
 //!
 //! Everything decided over plain data is the core's
-//! (`kyubi_core::broadcast`, BR-1 to BR-14). Nothing of a run is written to
+//! (`kyubi_core::broadcast`, BR-1 to BR-15). Nothing of a run is written to
 //! disk or logged but counts: which rooms one message reached links the
 //! accounts it went through.
 
@@ -48,8 +48,8 @@ use gpui::{
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::broadcast::{
-    self as rules, Barred, Checks, ConfirmAccounts, Heard, Listed, Next, PanelAt, Plan, Planned,
-    Question, Refusal, Relations, Run, Selection, Target, TargetFacts,
+    self as rules, Barred, Calls, Checks, ConfirmAccounts, Heard, Listed, Next, PanelAt, Plan,
+    Planned, Question, Refusal, Relations, Run, Selection, Target, TargetFacts,
 };
 use kyubi_core::layout::{AcctRef, Drawn, NodeId, NodeView, PanelId, Region};
 use kyubi_core::navigator::Step;
@@ -60,6 +60,7 @@ use kyubi_matrix::account::attachments::ReviewedFile;
 use kyubi_matrix::account::broadcast::{
     BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend, reply,
 };
+use kyubi_matrix::account::long_messages::fits_every;
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::RoomKey;
@@ -76,7 +77,7 @@ use super::broadcast_tree::{
 use super::focused_row::PanelRow;
 use super::staged::InPlace as _;
 use super::status::{Serial, StatusLine};
-use super::{PanelKind, Workspace, move_in, nav_style, slash};
+use super::{PanelKind, Workspace, draft_text, move_in, nav_style, slash};
 use crate::accounts::{Reader, Text};
 use crate::palette::fold;
 use crate::picture::Picture;
@@ -196,6 +197,7 @@ struct Known {
     space: bool,
     upgraded: bool,
     encrypted: bool,
+    clear: bool,
     may_send_message: bool,
     may_send_encrypted: bool,
     may_notify: bool,
@@ -293,7 +295,17 @@ pub(super) struct Flow {
     origin: Origin,
     composer: AcctRef,
     panel: PanelId,
+    /// What is sent. It never holds a key of the composer's account, which
+    /// would name somebody else to another one.
     text: DraftText,
+    /// The message as the composer's account wrote it, until that account
+    /// has said whom it mentions in a way all of them can send (D236).
+    uncarried: Option<DraftText>,
+    /// The account the message was written in, whose links it holds.
+    author: AcctRef,
+    /// Whom it notifies in each target, as the picker or the question last
+    /// said. A target neither showed is not in it (BR-15).
+    said: HashMap<TargetKey, Calls>,
     /// The file it sends, whose caption is the text.
     file: Option<SeveralFile>,
     /// What the composer held, to clear when the run starts.
@@ -474,10 +486,19 @@ impl Flow {
         })
     }
 
-    /// Whether the message holds `@room`, which notifies a whole room where
-    /// the account may.
+    /// Whether the message notifies whole rooms (`@room`), where the account
+    /// may. A file's caption mentions nobody.
     fn calls_room(&self) -> bool {
-        self.text.text.contains("@room")
+        self.file.is_none() && self.text.calls_room()
+    }
+
+    /// How many people the message mentions.
+    pub(super) fn people(&self) -> usize {
+        if self.file.is_some() {
+            0
+        } else {
+            self.text.people()
+        }
     }
 
     /// Whether `@room` stands in the message and will notify nobody in
@@ -495,6 +516,36 @@ impl Flow {
                 .filter(|t| self.known(**t).is_some_and(|k| k.may_notify))
                 .count()
         })
+    }
+
+    /// Whom the message notifies in `target`. A room whose level is not
+    /// known counts as one `@room` notifies, so that a doubt asks.
+    fn calls_in(&self, target: Target) -> Calls {
+        Calls {
+            people: self.people() > 0,
+            everyone: self.calls_room() && self.known(target).is_none_or(|k| k.may_notify),
+        }
+    }
+
+    /// The user sees whom the message notifies in the ticked rooms.
+    fn say_calls(&mut self) {
+        self.said = self
+            .targets()
+            .iter()
+            .map(|t| (key(*t), self.calls_in(*t)))
+            .collect();
+    }
+
+    /// Whether the message notifies somebody in `target` whom the user was
+    /// not shown there.
+    fn calls_unseen(&self, target: Target) -> bool {
+        let said = self.said.get(&key(target)).copied();
+        rules::calls_unseen(self.calls_in(target), said)
+    }
+
+    /// The same of any ticked room.
+    fn any_unseen(&self) -> bool {
+        self.targets().iter().any(|t| self.calls_unseen(*t))
     }
 
     /// Whether the list a message is forwarded from draws its rooms.
@@ -554,6 +605,7 @@ struct Running {
     profile: String,
     run: Run,
     text: DraftText,
+    author: AcctRef,
     file: Option<SeveralFile>,
     composer: Option<AcctRef>,
     again: bool,
@@ -577,6 +629,8 @@ pub(super) struct Unsent {
     profile: String,
     composer: Option<AcctRef>,
     text: DraftText,
+    /// The account the message was written in, whose links it holds.
+    author: AcctRef,
     file: Option<SeveralFile>,
     pub(super) missed: Vec<Missed>,
     /// What the status bar said when the run ended. A failure stays there
@@ -798,6 +852,13 @@ fn barred_name(why: Barred) -> &'static str {
     }
 }
 
+/// Why a text that does not fit into one message goes to no room.
+const TOO_LONG: &str = "the text is too long for one message. Attach it as a file, which can \
+                        go to several rooms too";
+
+/// The same of what is written beside a file.
+const CAPTION_TOO_LONG: &str = "the text beside the file is too long for one message";
+
 fn refusal_text(why: Refusal) -> &'static str {
     match why {
         Refusal::Running => "another message is still being sent to several rooms",
@@ -925,20 +986,19 @@ impl Workspace {
         // what the composer holds alone.
         let own_command = slash::split(&held).is_err_and(|typed| typed.name == "broadcast");
         let (text, draft) = match asked.text {
-            Some(text) => {
-                // A command's message is the end of its draft.
-                let from_it = own_command && held.text.ends_with(&text);
-                (text, from_it.then_some(held))
-            }
+            // A command's message is the end of its draft, with whom it
+            // mentions.
+            Some(text) => match draft_text::ending(&held, &text).filter(|_| own_command) {
+                Some(message) => (message, Some(held)),
+                None => (text.into(), None),
+            },
             None => match slash::split(&held) {
-                // A mention goes out as its name and calls nobody: whom it
-                // names is one of this account's room (D410).
                 Ok(message) => {
                     if let Some(why) = self.slipped(&held, account, room, cx) {
                         self.broadcast_says(why, cx);
                         return Ok(());
                     }
-                    (message.text, Some(held))
+                    (message, Some(held))
                 }
                 Err(_) if own_command => {
                     let _ran = self.compose(account, room, &held, window, cx);
@@ -950,7 +1010,7 @@ impl Workspace {
                 }
             },
         };
-        if text.trim().is_empty() {
+        if text.text.trim().is_empty() {
             self.broadcast_says("Refused: write the message first", cx);
             return Ok(());
         }
@@ -1040,13 +1100,17 @@ impl Workspace {
             }
         });
         self.broadcasts.next += 1;
+        let text: DraftText = text.into();
         Flow {
             id: self.broadcasts.next,
             profile: self.window_profile().to_owned(),
             origin,
             composer,
             panel,
-            text: text.into(),
+            uncarried: text.has_keys().then(|| text.clone()),
+            text: text.for_any_account(),
+            author: composer,
+            said: HashMap::new(),
             file: None,
             draft: None,
             was_reply: false,
@@ -1158,6 +1222,22 @@ impl Workspace {
                 .detach();
             }
         }
+        if let Some(draft) = flow.uncarried.clone()
+            && let Some(model) = index(flow.composer).and_then(|at| self.accounts.get(at))
+        {
+            let (done, answer) = reply();
+            let asked = Command::Broadcast(BroadcastCommand::Carry { draft, done });
+            if !model.removed && model.handle.command(asked).is_ok() {
+                flow.pending += 1;
+                cx.spawn_in(window, async move |this, cx| {
+                    let carried = answer.await.ok();
+                    let _gone = this.in_place(cx, |this, window, cx| {
+                        this.message_carried(id, round, carried, window, cx);
+                    });
+                })
+                .detach();
+            }
+        }
         self.data_revision += 1;
         cx.notify();
         if flow.pending == 0 {
@@ -1210,6 +1290,7 @@ impl Workspace {
                     space: r.space,
                     upgraded: r.upgraded,
                     encrypted: r.encrypted,
+                    clear: r.clear,
                     may_send_message: r.may_send_message,
                     may_send_encrypted: r.may_send_encrypted,
                     may_notify: r.may_notify,
@@ -1221,6 +1302,25 @@ impl Workspace {
             .collect();
         if let Some(flow) = self.flow_in(id, round) {
             flow.rooms.insert(account, rooms);
+        }
+        self.one_told(id, round, window, cx);
+    }
+
+    /// The composer's account said whom the message mentions, or stopped
+    /// before it did.
+    fn message_carried(
+        &mut self,
+        id: u64,
+        round: u64,
+        carried: Option<DraftText>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(flow) = self.flow_in(id, round).filter(|f| f.pending > 0)
+            && let Some(carried) = carried
+        {
+            flow.text = carried.for_any_account();
+            flow.uncarried = None;
         }
         self.one_told(id, round, window, cx);
     }
@@ -1578,6 +1678,15 @@ impl Workspace {
             self.review_stays(&flow, cx);
             return;
         }
+        if flow.uncarried.is_some() {
+            // Sent now, the mentions would be names and notify nobody.
+            self.close_broadcast(*flow, window, cx);
+            self.broadcast_says(
+                "Refused: this account did not say whom the message mentions. Try again",
+                cx,
+            );
+            return;
+        }
         if flow.lists() {
             flow.stage = Stage::Picking;
             self.tick_early(&mut flow);
@@ -1648,6 +1757,18 @@ impl Workspace {
             }
             // The user went back, or was never asked.
             Stage::Asking(question) => flow.stage = Stage::Asking(question),
+            // It notifies somebody the question did not name: it is asked
+            // anew.
+            Stage::Confirming(_) if flow.any_unseen() => {
+                let dropped = keep_offered(&mut flow, &offered);
+                if picker && dropped > 0 {
+                    flow.note = Some(dropped_text(dropped));
+                } else {
+                    flow.left_out += dropped;
+                    self.plan_broadcast(flow, &rail, window, cx);
+                    return;
+                }
+            }
             Stage::Confirming(question) => {
                 let running = is_running(&flow.profile, cx);
                 match question.confirm(running, &offered) {
@@ -1733,6 +1854,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        // Before the first room, so that none gets what another cannot
+        // (D670).
+        let clear = |target: &Target| flow.known(*target).is_some_and(|room| room.clear);
+        let file = flow.file.as_ref().map(|file| file.name.as_str());
+        if !fits_every(&flow.text, file, flow.targets().iter().all(clear)) {
+            let why = file.map_or(TOO_LONG, |_| CAPTION_TOO_LONG);
+            return self.refuse_plan(flow, why, window, cx);
+        }
         // An unread setting asks.
         let confirm = self
             .broadcast_settings(cx)
@@ -1745,10 +1874,13 @@ impl Workspace {
             Origin::Flag(_) => Some(flow.composer),
             Origin::Again { composer, .. } => *composer,
         };
+        // A target where the message notifies somebody the user was not
+        // shown asks, whatever its settings say (BR-15).
         let quiet: Vec<Target> = flow
             .targets()
             .iter()
             .copied()
+            .filter(|t| !flow.calls_unseen(*t))
             .filter(|t| {
                 index(t.account)
                     .zip(flow.known(*t))
@@ -1763,25 +1895,37 @@ impl Workspace {
             Planned::Ready(plan) => self.start_broadcast(*flow, plan, window, cx),
             Planned::Ask(question) => {
                 flow.stage = Stage::Asking(question);
-                flow.note = None;
+                flow.note = (!flow.said.is_empty() && flow.any_unseen())
+                    .then(|| "@room notifies more rooms than was said before.".to_owned());
+                flow.say_calls();
                 self.broadcasts.flow = Some(flow);
                 self.focus_broadcast(window, cx);
                 self.data_revision += 1;
                 cx.notify();
             }
-            Planned::Refused(why) if matches!(flow.origin, Origin::Picker) => {
-                flow.stage = Stage::Picking;
-                flow.note = Some(format!("Not sent: {}", refusal_text(why)));
-                self.broadcasts.flow = Some(flow);
-                self.focus_broadcast(window, cx);
-                self.data_revision += 1;
-                cx.notify();
-            }
-            Planned::Refused(why) => {
-                self.close_broadcast(*flow, window, cx);
-                self.broadcast_says(format!("Refused: {}", refusal_text(why)), cx);
-            }
+            Planned::Refused(why) => self.refuse_plan(flow, refusal_text(why), window, cx),
         }
+    }
+
+    /// Says why the ticked rooms are not sent to: in the picker, which stays
+    /// open, or in the status line.
+    fn refuse_plan(
+        &mut self,
+        mut flow: Box<Flow>,
+        why: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !matches!(flow.origin, Origin::Picker) {
+            self.close_broadcast(*flow, window, cx);
+            return self.broadcast_says(format!("Refused: {why}"), cx);
+        }
+        flow.stage = Stage::Picking;
+        flow.note = Some(format!("Not sent: {why}"));
+        self.broadcasts.flow = Some(flow);
+        self.focus_broadcast(window, cx);
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// The file of `flow` did not go: its review, if it is still open, can be
@@ -2007,6 +2151,7 @@ impl Workspace {
                     flow.round += 1;
                     flow.pending = 0;
                     flow.stage = Stage::Picking;
+                    flow.note = None;
                     self.focus_broadcast(window, cx);
                 } else if let Some(flow) = self.broadcasts.flow.take() {
                     let again = flow.forwarded();
@@ -2030,6 +2175,7 @@ impl Workspace {
                     if flow.targets().is_empty() {
                         flow.note = Some("Tick at least one room.".to_owned());
                     } else {
+                        flow.say_calls();
                         flow.stage = Stage::Checking;
                         self.check_broadcast(window, cx);
                         return;
@@ -2161,6 +2307,7 @@ impl Workspace {
             profile: flow.profile.clone(),
             run,
             text: flow.text.clone(),
+            author: flow.author,
             file: flow.file.clone(),
             composer: match &flow.origin {
                 Origin::Picker | Origin::List { .. } | Origin::Forward { .. } => None,
@@ -2324,11 +2471,12 @@ impl Workspace {
         let ended = (cx.entity_id(), running.id);
         cx.default_global::<Sending>().end(&running.profile, ended);
         let tally = running.run.tally();
-        tracing::info!(
+        log_events::ended!(
+            tally.failed == 0, info | warn,
             name: log_events::BROADCAST_DONE,
             sent = tally.sent,
             failed = tally.failed,
-            not_reached = tally.waiting,
+            not_reached = tally.waiting
         );
         let said = if tally.waiting > 0 {
             format!("Stopped: sent to {} of {}", tally.sent, running.total)
@@ -2371,10 +2519,18 @@ impl Workspace {
             })
             .collect();
         if !missed.is_empty() {
+            let gone = index(running.author)
+                .and_then(|at| self.accounts.get(at))
+                .is_none_or(|model| model.removed);
             self.broadcasts.unsent = Some(Unsent {
                 profile: running.profile,
                 composer: running.composer,
-                text: running.text,
+                text: if gone {
+                    running.text.names_only()
+                } else {
+                    running.text
+                },
+                author: running.author,
                 file: running.file,
                 missed,
                 said: self.status.as_ref().map(StatusLine::serial),
@@ -2412,6 +2568,7 @@ impl Workspace {
             composer: unsent.composer,
         };
         let (text, file) = (unsent.text.clone(), unsent.file.clone());
+        let author = unsent.author;
         let Some(composer) = unsent.composer.or(first) else {
             return;
         };
@@ -2419,6 +2576,7 @@ impl Workspace {
         self.status = None;
         let mut flow = self.new_flow(origin, composer, panel, text, window, cx);
         flow.file = file;
+        flow.author = author;
         self.begin_flow(flow, window, cx);
     }
 
@@ -2433,10 +2591,23 @@ impl Workspace {
         }
     }
 
-    /// The account at `account` was removed: nothing of its rooms is kept.
-    /// A run goes on, and its sends through the account fail.
+    /// The account at `account` was removed: nothing of its rooms is kept,
+    /// and a message written in it that has not gone out keeps the names it
+    /// mentions, without the links (D236). A run goes on, and its sends
+    /// through the account fail.
     pub(super) fn forget_broadcast_account(&mut self, account: usize) {
         let of = |m: &Missed| index(m.target.account) != Some(account);
+        let flow = self.broadcasts.flow.as_deref_mut();
+        let unsent = self.broadcasts.unsent.as_mut();
+        let texts = [
+            flow.map(|f| (f.author, &mut f.text)),
+            unsent.map(|u| (u.author, &mut u.text)),
+        ];
+        for (author, text) in texts.into_iter().flatten() {
+            if index(author) == Some(account) {
+                *text = std::mem::take(text).names_only();
+            }
+        }
         if let Some(unsent) = self.broadcasts.unsent.as_mut() {
             unsent.missed.retain(of);
             if unsent.missed.is_empty() {
@@ -2689,8 +2860,9 @@ fn is_running(profile: &str, cx: &gpui::App) -> bool {
 /// Logs the end of one send. It names neither the room nor the account: two
 /// accounts named by one broadcast's lines would be linked.
 fn step_logged(sent: bool) {
-    tracing::info!(
+    log_events::ended!(
+        sent, debug | warn,
         name: log_events::BROADCAST_STEP,
-        outcome = if sent { "sent" } else { "failed" },
+        outcome = if sent { "sent" } else { "failed" }
     );
 }

@@ -1297,7 +1297,9 @@ impl World {
     }
 
     /// Brings the room with the messages to the front, and gives its panel's
-    /// number. The walk may have left the window so that it does not open.
+    /// number. The walk may have left the window so that it does not open,
+    /// and an account that is still loading has no space yet: the first room
+    /// of what the navigator shows then is another one, so it stays closed.
     fn open_room(&mut self) -> Option<u64> {
         let keys = "escape escape".to_owned();
         let _judged = self.ask(0, &Request::Keys { keys });
@@ -1309,13 +1311,29 @@ impl World {
                 ("navigator::ShowNthSpace", json!({ "space": 1 })),
                 ("navigator::OpenNthRoom", json!({ "room": 1 })),
             ] {
-                let _judged = self.step(action, args, None);
+                let answer = self.step(action, args, None);
+                if action == "navigator::ShowNthSpace" && answer["result"] == "error" {
+                    return None;
+                }
             }
         }
         let room = self.panel("timeline")?;
         let panel = json!({ "panel": room });
         let _judged = self.step("tab_group::ActivatePanel", panel, None);
         Some(room)
+    }
+
+    /// Opens the room, trying for at most ten seconds: each account loads in
+    /// its own time, and what the other one shows says nothing of this one.
+    fn open_room_in_time(&mut self) -> Option<u64> {
+        let begun = Instant::now();
+        loop {
+            let room = self.open_room();
+            if room.is_some() || begun.elapsed() >= Duration::from_secs(10) {
+                return room;
+            }
+            std::thread::park_timeout(Duration::from_millis(20));
+        }
     }
 
     /// Takes `action` in the room's panel, with its latest message
@@ -1340,7 +1358,7 @@ impl World {
         ] {
             self.until(marker, random);
         }
-        let room = self.open_room();
+        let room = self.open_room_in_time();
         for marker in [
             ROOM_NAME,
             BODY,
@@ -1377,6 +1395,7 @@ impl World {
             "room::OpenSettings",
             "search::InRoom",
             "search::InAccount",
+            "search::InAllAccounts",
             "planted_tests::Threads",
             "timeline::ShowRowNotes",
             "timeline::ShowReactions",

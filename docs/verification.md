@@ -142,14 +142,18 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [130. Encrypted databases](#130-encrypted-databases)
   - [132. Reactions of one meaning](#132-reactions-of-one-meaning)
   - [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off)
+  - [135. Long messages](#135-long-messages)
   - [136. The lock](#136-the-lock)
   - [137. Log files](#137-log-files)
   - [139. The message a reply answers](#139-the-message-a-reply-answers)
+  - [144. Asking to join](#144-asking-to-join)
   - [148. Where a closed panel goes](#148-where-a-closed-panel-goes)
   - [146. When an account is connected](#146-when-an-account-is-connected)
   - [152. The taskbar's icon](#152-the-taskbars-icon)
   - [154. Key badges](#154-key-badges)
+  - [157. The message index](#157-the-message-index)
   - [163. Which form of a room's topic is shown](#163-which-form-of-a-rooms-topic-is-shown)
+  - [167. What an address says](#167-what-an-address-says)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -222,7 +226,7 @@ attempt, successful or not, is recorded in
 | 46 | The log viewer's query | `kyubi-core::log_filter` | LV-1 to LV-16 | The log viewer's query parses from any text, each malformed term reported with its place and ignored; a record is kept when every key the query names has a term that holds, every bare word holds and no negated term holds, so an empty query keeps every record, `level:` keeps exactly the records at that level or above and a negated term never widens the result; the matcher reads only the record's shape, in which the `acct-id` is the one value; the quick keys' edits replace the query's `level:` or `acct:` terms and keep the rest in order ([D108](architecture.md#decision-records)); specified 2026-12-18, not proved yet |
 | 47 | Palette expansion | `kyubi-core::palette` | PX-1 to PX-8 | A theme's palette grows from its anchors, when the theme allows it and the user's switch is on, by colours of the sRGB grid of step 5 within the theme's bands around the anchors' lightness and chroma at their hue, with at least the anchors' least contrast on each surface, each the farthest from those before it and at least the theme's gap from every other, until no colour could join; the anchors come first and unchanged; OKLab in fixed point with integer roots ([D116](architecture.md#decision-records), [D117](architecture.md#decision-records)); specified and verified 2026-12-20 |
 | 48 | Identifier escapes | `kyubi-core::id_escape` | IE-1 to IE-7 | An identifier is drawn as pieces: each longest run of printable ASCII (`0x20` to `0x7E`) as it is, and each other character, a control, DEL or one above `0x7F`, as an escape of its own, `U+` and its code point in four to six uppercase hexadecimal digits, which reads back as that character; the pieces' originals joined are the identifier, a printable ASCII identifier is one plain piece, and two identifiers drawn as the same characters in the same styles are one, whatever the parts they are drawn in ([D123](architecture.md#decision-records), [D124](architecture.md#decision-records), [D130](architecture.md#decision-records), [Q397, Q398](open-questions.md#for-the-user)); specified 2026-12-20, verified 2026-12-21; restated for D130, frozen again and verified 2026-12-21 |
-| 49 | Sending to several rooms | `kyubi-core::broadcast` | BR-1 to BR-14 | One message goes to the targets the user chose and to no other: no room receives it through two accounts, and a target that cannot receive is never checked; a parent's checkbox says what its toggle does; more than one account, or a target whose `composer.confirm_send` asks, or a flag that leaves the composer's account, gives a question that names every account and no plan until it is confirmed over targets that can still receive; a target of an account outside the profile refuses the whole; one run of a profile at a time, one send under way for each account, none after a stop, and every target ends as sent, failed or not reached ([D132, D230](architecture.md#decision-records)); specified 2026-12-22, revised after its audit the same day, proved the same day |
+| 49 | Sending to several rooms | `kyubi-core::broadcast` | BR-1 to BR-15 | One message goes to the targets the user chose and to no other: no room receives it through two accounts, and a target that cannot receive is never checked; a parent's checkbox says what its toggle does; more than one account, or a target whose `composer.confirm_send` asks, or a flag that leaves the composer's account, gives a question that names every account and no plan until it is confirmed over targets that can still receive; a target of an account outside the profile refuses the whole; one run of a profile at a time, one send under way for each account, none after a stop, and every target ends as sent, failed or not reached; what a message notifies in a target and the user was not shown there makes the target ask ([D132, D230, D236](architecture.md#decision-records)); specified 2026-12-22, revised after its audit the same day, proved the same day; BR-15 specified, audited and proved 2026-12-25 |
 | 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21; `Noto` and `Blobmoji` added to the settings and faces ([D212](architecture.md#decision-records)), specified, audited and verified 2026-12-22 |
 | 55 | Settings search | `kyubi-core::settings_search` | SE-1 to SE-8 | Under a query the settings editor lists, in its own order, exactly the settings every word of the query finds: a word that starts with `@` by a tag that begins with it, any other word by standing in the setting's text; a query without a word lists them all, and typing on never adds one; a setting the edited scope may not hold is set in the nearest broader scope that may, else the nearest narrower one ([D150](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified and proved 2026-12-21 |
@@ -242,13 +246,13 @@ attempt, successful or not, is recorded in
 | 98 | Adding an account | `kyubi-core::add_account` | AA-1 to AA-11 | A stop drops an add at once only while no login has been sent; an add that stopped or failed signs the new device out exactly when the server accepted the login, removes the registry entry exactly when it was written and deletes the stores exactly when they were made, and undoes nothing once an identity or a backup may be published; what is left of it is no device, possibly a device, a device or the account itself, by the stage and the server's answer; two user IDs are one user exactly when they are equal up to the case of ASCII letters; a login page goes to the system browser at once only under `direct` and after a warning only under `proxy`, never under a Tor policy or `network.require_tor`, and only where a click on a link to it could; which account is a user already is a place, none, or not known; a proxy's name and a clear hop to it are warned of, by a host the core classifies; a login through the browser is single sign-on wherever the server offers it, and OAuth only where that is the only one offered and the user agreed to it, who is asked first ([D310, D311](architecture.md#decision-records)); proved 2026-12-22 |
 | 101 | Quiet and its reasons | `kyubi-core::quiet` | QT-1 to QT-12 | While an account's timed mute, a room's or quiet hours hold, nothing the notification decision would show is shown, and what it silences keeps its reason; quiet shows nothing of its own and changes nothing that is shown; a mute holds until its end and not at it; a span of quiet hours belongs to the day it begins on; the reason named is one that holds, the account's mute before the room's before quiet hours; a room or an account under a timed mute is left out of the total; and "Does this notify?" answers for a message with what was decided, of two decisions the one that showed it, else the first, and for a room as the decision would for a message in it; what a push rule and a room's push mode mean is told from plain facts, alike by both ([D340, D341 and D342](architecture.md#decision-records)); specified, audited and proved 2026-12-22 |
 | 102 | Wrong-account guards | `kyubi-core::wrong_account` | WA-1 to WA-8 | Where `composer.read_only` is on, or cannot be read, an account's messages, reactions, polls, pins, invitations, space edits and new rooms are refused, its read receipts go out private and its typing notices are withheld, while joining, leaving, reporting and verifying stay allowed; where it is off nothing is held back. A paste asks first exactly when the clipboard still holds text copied as another account, that account has not been allowed this copy, and `composer.paste_check` asks: always under `other-account` or when it cannot be read, between two profiles under `other-profile`, never under `never` ([D350, D351](architecture.md#decision-records)); specified and proved 2026-12-22 |
-| 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-11 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); specified and proved 2026-12-22 (ledger) |
+| 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-21 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); what an index is asked for is held by every message the query finds, so none is passed over, and senders' names are read only for a query that asks for one ([D890](architecture.md#decision-records)); words about where and when to look are taken out of the query and leave in exactly the accounts, rooms and days they name; and the lists of several accounts become one that has each message once, the newest first ([D892](architecture.md#decision-records)); specified and proved 2026-12-22, later parts 2026-12-25 and 2026-12-26 (ledger) |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, they stand by the steps of KT-27 over their name and their words, loose matches only where nothing fits better, and ties stand as with nothing typed ([D370, D551](architecture.md#decision-records)); specified and proved 2026-12-22, QS-2, QS-5 and QS-6 amended for D551 and proved again 2026-12-23 |
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
 | 106 | Identity reset | `kyubi-core::identity_reset` | IR-1 to IR-26 | Over any run of inputs an identity reset deletes the old key backup only after the server took the new keys in the same reset, and does nothing before a confirmation that was not refused; every end before the keys are taken leaves the account unchanged; after it nothing can be cancelled, a step that failed is tried again where it stopped, and the only end is the finished one, after all three steps in order; one request is out at a time and no answer is lost; no stage is a dead end; a backup in the way of the new one is deleted through the core before another try; the dialog leaves out a way that loses nothing only when that way is known not to exist; the keys count as taken only when the crypto store holds a new master key with its private keys, whatever the call said; nothing else touches the account's recovery while a reset runs; and a move is offered and the reset's button shown exactly where they count. IR-1 to IR-19 specified and frozen 2026-12-22, amended after the audit and proved the same day. An account whose own device reads as unverified while it holds its self-signing key asks for its own keys again after 5 s and after another 30, never more than twice until the device has read as verified or the account has come back online, and never while a reset runs ([D393](architecture.md#decision-records); IR-20 to IR-24, specified, frozen and proved the same day). Since 2026-12-23 every account also asks for them once, 5 s after each return of its connection, whatever its device reads as, and the core says with each request whether the account may sign after it ([D396](architecture.md#decision-records); IR-20 to IR-24 amended and IR-25 and IR-26 new, specified, frozen, audited and proved that day) |
 | 108 | Completion, the emoji grid and stored drafts | `kyubi-core::completion` | CM-1 to CM-13 | A menu opens only by a sign that starts its word, so an address, `:)` and `10:30` open nothing; what an entry replaces holds no white space and no mention and ends at the caret; a command is completed only where the draft would be run as one; the arrows reach every cell of the emoji grid and never land on none; what was typed is never replaced by a stored draft, and an emptied draft takes the stored one away at once ([D410, D411, D412](architecture.md#decision-records)); specified and proved 2026-12-22 |
-| 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-11 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22. A press on a view's button puts away the dock in which the view is on screen, by hiding it or, where it hides itself then, by moving focus to the centre, and otherwise opens the view ([D436](architecture.md#decision-records), BA-10 and BA-11); specified 2026-12-23, not proved |
-| 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-14 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions; an (account, room) has at most one group, a muted one none, with the newest five messages the filter wants; invitations stand first, then rooms with an unread mention, the other unread rooms and the rest, the latest first in each; the next unread room is the first of these that is not focused; when rows leave, the selection goes to the next row still there ([D430, D431](architecture.md#decision-records)); specified and verified on 2026-12-22, IB-2 changed and verified again the same day |
+| 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-11 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22. A press on a view's button puts away the dock in which the view is on screen, by hiding it or, where it hides itself then, by moving focus to the centre, and otherwise opens the view ([D436](architecture.md#decision-records), BA-10 and BA-11); specified and proved 2026-12-23 |
+| 110 | The inbox | `kyubi-core::inbox` | IB-1 to IB-29 | The inbox lists what the notification decision would show with notifications on and do-not-disturb off, one event once, under the account that received it first, or the first that it mentions, newest first by the messages' own times; a message is read by a receipt that covers it, and by nothing that is only counted; of a full list the oldest read message goes first; an (account, room) has at most one group, for messages the filter wants or older messages not looked for, and lists five messages, or all on demand; its heading opens the newest unread mention, or else the first message; invitations are listed by themselves, on a tab of their own, the latest first; one step decides the tab, the filter and "Show read" after a key or a click, so that a filter by name brings its tab with it and a step through the filters does nothing on another tab; rooms with an unread mention stand first, then the other unread rooms and the rest; each tab says how many wait on it, a muted invitation not counted, and the status bar's button has the sum; when rows leave, the selection goes to the next row still there; and after a start, which rooms are looked through for what waits, what is unread there by the account's receipts, and when the look ends; which removals and bans from a room are told, once each, what the list of them keeps, what a panel of the room says, and what the homeserver is asked after connecting ([D430, D431, D433, D434, D437, D438, D500](architecture.md#decision-records)); specified and verified on 2026-12-22 for D430; changed, audited, frozen and verified on 2026-12-23 for D433 and D434; IB-15 and IB-18 changed again, audited, frozen and verified the same day for D500; IB-7, IB-8, IB-11 and IB-20 changed and IB-23 to IB-25 added the same day for D437, audited, frozen again and verified; IB-26 to IB-29 added and frozen on 2026-12-26 for D438, not verified yet |
 | 94 | Message heads | `kyubi-core::message_heads` | MH-1 to MH-6 | A message drawn without its sender's name and avatar stands under a head that names its own sender, drawn alike, with nothing drawn between the two but messages of that sender; it has none exactly when it shows no quote and is no thread's reply among the room's messages, and the nearest drawn row above it is a message of the same sender, drawn alike and at most five minutes apart in either order, that is neither such a thread's reply nor a thread's root with its line about the thread; the first drawn row has a head; and a row that is not drawn changes nothing for the others ([D264](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-22 |
 | 111 | Person panel | `kyubi-core::person` | PV-1 to PV-29 | A panel that came back with a saved window asks the homeserver nothing; the profile is asked only when the user opened the panel or asked again, the mutual rooms only with it, where the server offers it and never of oneself, and a key query only on its own button and for a person whose device list matrix-sdk does not follow; a server's word adds no mutual room the account is not joined to; whether a device reads what the account sends, and if not why, is what matrix-sdk-crypto 0.20.1 does under each value of `encryption.send_to`, a block that it passes over included, and of the account's own user's other devices that one held as verified gets any key it asks for; a long text is cut to the longest beginning within its limits of characters and lines, a biography at 4,000 and 60, any other field at 256 and one ([D440, D441](architecture.md#decision-records)); specified, audited and amended 2026-12-22, proved 2026-12-22. PV-18 to PV-29, specified, audited and amended 2026-12-23, proved 2026-12-23: the rooms and spaces that an account of the profile shares with the person are listed, each once with every account joined to it, none of them gone or the person, and it opens as the account the user chose, else as the panel's where that one is in it; the devices' names come through one account on the person's homeserver, and only where one has none; another account asks only for something the user did, only while it is online, only what would be listed, and never about itself ([D442](architecture.md#decision-records)) |
 | 112 | Message text | `kyubi-core::message_text` | MT-1 to MT-16 | An address found in a message's text starts with `http://` or `https://` where no letter or digit stands before it, holds no character that ends one and no closing bracket that closes none of its own, and leaves out none that belongs to it: what follows it up to such a character is only the punctuation and the quotation marks that its end gives back to the sentence; no address is missed, and none starts inside another; the texts of a formatted body that are looked through are exactly those outside every `a`, `code` and `pre`; and a text is only emoji exactly when it holds one to ten emoji clusters and nothing else but white space ([D266](architecture.md#decision-records)); specified and frozen 2026-12-22, and proved the same day, one clause (that a link leaves out no character that belongs to it) after it was frozen in another form that says the same; and the `matrix:` URIs, user IDs and room aliases that somebody typed as plain text are found outside those addresses, none missed, none holding a character that its grammar does not allow, and each is linked only where the core's parsers accept it, to a target that reads back as exactly the user or alias in the text ([D269](architecture.md#decision-records), MT-9 to MT-16); specified, audited, frozen again and proved 2026-12-23 |
@@ -262,22 +266,26 @@ attempt, successful or not, is recorded in
 | 119 | Reading a room | `kyubi-core::reading` | RR-1 to RR-13 | A room opens at the first message of somebody else after the account's receipt, under a line that stays there; a receipt that is not loaded is looked for through at most ten pages, one at a time, until the reader acts, and meanwhile nothing counts as seen and the panel does not count as showing its newest message; a receipt read again starts the reader over where something new is after it and it stands on another event, or draws a line for a reader who has none, so a button that went away stays away; one ahead of the loaded messages changes nothing until it arrives; where the mark's row has gone, all that is loaded counts as new; a mention counts until it was on screen, however it came there, and the next one is the first below the view, else the first of all; a jump up, and no other, is gone back to the message it was made from, up to 32 of them; a message sent leaves the view where it is exactly while something new below it was not on screen ([D520, D521](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-23, and amended after its independent test (B527), audited and proved again that day |
 | 121 | Editing an account | `kyubi-core::account_edit` | AE-1 to AE-13 | An account is restarted only for a change of its connection or, under a Tor policy, for new circuits, and starts again only with the policy the registry was read to hold, if that hides the address or was asked for and written: one that asked for Tor never starts under `direct` or `proxy`; the device it runs on is never signed out with others, also where the list names it twice, and nothing is where that device is not known; nothing is sent to the server before the user agreed, for a deactivation by typing its word; one request is out at a time, a cancel counts only while none is, and a deed ends as done only on the server's word, as unknown where no clear answer came; an account with an OAuth session has no such deed ([D540 to D544](architecture.md#decision-records)); specified 2026-12-23, amended after the audit and proved the same day |
 | 122 | The palette's order | `kyubi-core::command_search` | PA-1 to PA-7 | The command palette lists exactly the commands that every typed term fits by a word, each once: a term starts the word, is its plural or, in a title only, stands inside it; they stand by the sum of each term's best grade, a title's word before a hidden one, then the titles that begin with the terms as a phrase, then those that have it further on, then by index; only when no command fits, or no term is typed, does the list hold what `rank` answers for the whole text (KT-9 to KT-11), so scattered letters never stand beside a word that fits ([D550](architecture.md#decision-records)); specified and verified 2026-12-23 |
-| 126 | The privacy audit | `kyubi-core::privacy_audit` | PD-1 to PD-16 | The privacy dashboard lists everything D590's table calls a finding, nothing else and nothing twice, by section and the more serious first; what accounts of one profile have in common is Info, and more only where another profile has it; what is not known is never a finding, and what the shell left out counts as the worse case; restoring a default leaves the setting at the default or safer unless the command line, a policy, a session toggle or, for a setting no profile may hold, the application's file holds it, which the answer says, and changes no file of another profile; a dismissal covers a finding until another account, one of another profile included, another address, name or homeserver, a greater number, a higher severity or a new reason joins it, and the window bar counts the High findings that no dismissal covers; specified, audited and proved 2026-12-23; PD-15 and PD-16, how the homeserver's list of an account's devices follows the account's own store, specified, audited and proved 2026-12-23 |
+| 126 | The privacy audit | `kyubi-core::privacy_audit` | PD-1 to PD-19 | The privacy dashboard lists everything D590's table calls a finding, nothing else and nothing twice, by section and the more serious first; what accounts of one profile have in common is Info, and more only where another profile has it; what is not known is never a finding, and what the shell left out counts as the worse case; restoring a default leaves the setting at the default or safer unless the command line, a policy, a session toggle or, for a setting no profile may hold, the application's file holds it, which the answer says, and changes no file of another profile; a dismissal covers a finding until another account, one of another profile included, another address, name or homeserver, a greater number, a higher severity or a new reason joins it, and the window bar counts the High findings that no dismissal covers; specified, audited and proved 2026-12-23; PD-15 and PD-16, how the homeserver's list of an account's devices follows the account's own store, specified, audited and proved 2026-12-23; PD-17 to PD-19, that a homeserver saw an account from the home network and when the dismissal of that is over, specified 2026-12-25 and proved 2026-12-26 |
 | 128 | The room's sidebar | `kyubi-core::room_sidebar` | RB-1 to RB-7 | A timeline panel's one sidebar, its room's members or threads, is drawn beside the messages where both fit and over them only while it has the panel's keys; a list's button is on exactly while its list is drawn, and a press on it hides a list that is drawn and shows one that is not, with the keys only where both do not fit; the keys' own action shows its list with them; giving or taking the keys changes no list; a thread's new split leaves the sidebar beside the messages where the thread still gets its least width ([D610, D611, D613](architecture.md#decision-records)) |
 | 123 | Vim keys | `kyubi-core::vim` | VI-1 to VI-22 | Each key of the design's table means what it says after every pending key, and outside Insert and Replace no key reaches the text field; two presses of `escape` lead to Normal from anywhere; each motion, object and operator changes, yanks and leaves the caret by its rule, with a caret, a selection and a mode that are valid for the text after it; a text that is read alone is never changed; what is yanked is what was removed or named, and what was removed goes to the clipboard only where a deletion or a change names `+` or `*`; a put adds at most 65,536 characters, and 100 steps can be taken back ([D560 to D563](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 125 | What a file gives away | `kyubi-core::exposure` | MX-1 to MX-11 | Of somebody else's file only the camera, the lens and the exposure are shown as values, each a closed list of EXIF tags and of a video's entries, and what is in no list is other data; it is looked at only when the user asks for it or where a moderator's marks are on, and never downloaded for this; the account's own picture is downloaded for it only under `privacy.media.check_own` `fetch`, where media loads without a click, and up to a declared 8 MiB, one at a time, after half a minute to five minutes, and never twice by one actor once a download was started; the user is warned of whatever an own file holds, and a message is marked only for a kind whose value is held back ([D580, D581, D582](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 125 | What a file gives away | `kyubi-core::exposure` | MX-1 to MX-15 | Of somebody else's file only the camera, the lens and the exposure are shown as values, each a closed list of EXIF tags and of a video's entries, and what is in no list is other data; it is looked at only when the user asks for it or where a moderator's marks are on, and never downloaded for this; the account's own picture is downloaded for it only under `privacy.media.check_own` `fetch`, where media loads without a click, and up to a declared 8 MiB, one at a time, after half a minute to five minutes, and once for as long as the account's actor lives, unless that failed and the user starts a check of older pictures after it; the user is warned of whatever an own file holds, and a message is marked only for a kind whose value is held back ([D580, D581, D582](architecture.md#decision-records)); specified and proved 2026-12-23. While a check of older pictures that the user started covers a picture, `downloaded` counts as `fetch` for it, and media that waits for a click loads for it, in the check's own list alone; nothing else changes. Each download of that check waits two to ten seconds. For a drawn message and a check alike, a download starts only while no other runs, none starts for a check that was stopped, a picture whose download failed is tried again only by a check started after that download, and one that arrived or was too large never ([D584](architecture.md#decision-records), MX-12 to MX-15); specified and proved 2026-12-23 |
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 132 | Reactions of one meaning | `kyubi-core::reactions` | RX-1 to RX-7 | Keys that mean one emoji are shown as one reaction, where the first of them stands; whoever sent any of them is counted once; it is marked as the account's own exactly if the account sent one of its keys, and a press then takes back each that the account sent, and else sends the emoji ([D513](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); verified 2026-12-23 |
+| 135 | Long messages | `kyubi-core::long_message` | LM-1 to LM-13 | A message goes as a message exactly when it fits into an event and the user said so, or said nothing and it is within the comfort limit or the setting is `off`; it goes as a file unasked only under `automatic` and only where the file loses nothing; everything else is asked about, a setting that cannot be read included, and no question offers a message that cannot be sent; an event fits with a content of up to 61,440 bytes, or 44,800 where it is encrypted; a room whose encryption is not known counts as encrypted; a remembered file writes `automatic` and a remembered message `off`, in the profile, the account or the room by where the value in force comes from, and nowhere where the room's plain value would not win; the file is Markdown only where the text was read so, or for `/paste --as md`; an extension has 1 to 8 of `a` to `z` and `0` to `9`; and a caption is empty where the text hides something, and else the whole first line or ends with a word in the second half of what is allowed, where one ends there ([D670](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 136 | The lock | `kyubi-core::lock` | LK-1 to LK-6 | Kyubi locks only where a passphrase opens its keys: always when the user asks, and by itself exactly as each setting says, after so many minutes without input, with the system's own lock, or when the machine goes to sleep; without a passphrase the user is told so, and the wait until the next look ends exactly when the lock is due ([D636](architecture.md#decision-records)); specified, frozen, audited and proved 2026-12-23 |
 | 137 | Log files | `kyubi-core::log_file` | LE-1 to LE-10 | The frames read from a log file are numbered from 0 without a gap, nothing is read after one that did not open or after the last, a file counts as closed only with its last frame, one that was cut is read up to the cut, and anything else that does not fit is refused; a run writes only where the setting wants a file and the key is there, and begins nothing once it is ending, a file ends at 8 MiB, and the newest ten are kept; by its first bytes a file is plain text, a log of this version, or one kyubi does not know ([D635](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-23 |
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
+| 144 | Asking to join | `kyubi-core::knocking` | KN-1 to KN-14 | An account asks to join only where it is not in the room, invited, waiting or banned, only once the user agreed or named the room, and only with a permit that names the one room and holds the reason as typed but for the blanks at its ends, at most 500 characters, never cut; a window offers the question where the room takes requests, after a refused join where it also lets in members of other rooms; what a change of membership says of a request tells an answer from a withdrawal, and claims neither where it is not known who made it; a request is listed only for an account that moderation lets answer it, in a room that is not read-only, the newest 500 of a room first, and told of only where the account could also turn it down; the desktop is told at most once a room until the user looks, at most once for each person while no more than 2000 asked, never of what a start finds, and quiet neither tells nor uses that one up; a room's list is read at most once in ten seconds; what is drawn of a stranger's reason is one line of at most 500 characters without controls or characters that reorder text ([D740, D741 and D742](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 152 | The taskbar's icon | `kyubi-core::taskbar` | TB-1 to TB-7 | A profile's unread messages that notify are summed over its rooms, each room once by the account in which most count, and none under a timed mute; the total is over the active profiles or the shown one; the badge is gone exactly at 0 or when it is off, and Windows' picture is a digit up to 9 and then "9+"; a flash starts exactly for a new notification while no window is active and stops exactly when a window becomes active or the total falls to 0, and what is remembered is what the desktop was told ([D830, D831](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
+| 157 | The message index | `kyubi-core::message_index` | MI-1 to MI-8 | Whatever order an event's sights come in, and however often each does, the index ends up with the same: deleted if one said so, else read if one could be, else noted as unreadable; an edit changes only a message of its own sender and kind, and an encrypted one only if it is encrypted itself; a room is marked on disk as long as a write of it began that the index does not hold, and is read again at the next start if it was marked or never read whole; and an index of another version is made anew ([D890](architecture.md#decision-records)); specified and proved 2026-12-25 (ledger) |
 | 163 | Which form of a room's topic is shown | `kyubi-core::topic` | TP-1 to TP-4 | A room whose `topic` is blank has no topic, whatever `m.topic` holds, and no other room has none; otherwise the first form of the list that is plain text or HTML with text in it is shown, and `topic` where there is no such form ([D950](architecture.md#decision-records)); specified and proved 2026-12-25 |
+| 167 | What an address says | `kyubi-core::address_facts` | AF-1 to AF-11 | An address is looked up in the bundled tables only when IANA's registries call it reachable from everywhere, an IPv4 address written as IPv6 is the same address, and the answer is the value of the range that holds it, whatever follows a broken record; a network the user marked is *home* before it is anything else, then *VPN*, then *hosting*; a network that no list has is never called private or safe; only the home network, or a network that is no known VPN on an account that expects one and is not over Tor, is a sighting for the dashboard; at most sixteen home networks, none twice ([D980 to D982](architecture.md#decision-records)); specified and audited 2026-12-25, proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -593,7 +601,7 @@ existing one:
 | In which order the log viewer's table draws its rows under a sort, and the sort a press on a header, a reversal or a step to the next column gives | [58. The log table's order](#58-the-log-tables-order) | [D155](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
 | Which rows of the log viewer's table are chosen after a click, a key or a new listing, and from where a range is drawn | [59. The log table's selection](#59-the-log-tables-selection) | [D157](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#logviewer) |
 | Which parts of a selected stretch of a message's text are copied as text, and which as "(spoiler)" | [86. Copied text](#86-copied-text) | [D207](architecture.md#decision-records) |
-| Which messages the inbox lists and which count as read; its groups under a filter and their order; which rooms "Mark all read" covers; which unread room is next; where the selection goes when a row leaves | [110. The inbox](#110-the-inbox) | [D430, D431](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-inbox) |
+| Which messages the inbox lists and which count as read; its groups under a filter, their order and what a heading opens; which tab, which filter and "Show read" stand after a key or a click, and what is listed then; how many messages and invitations wait, on each tab and in all; which rooms "Mark all read" covers; which unread room is next; where the selection goes when a row leaves; which rooms are looked through after a start, what is unread there and when the look ends | [110. The inbox](#110-the-inbox) | [D430, D431, D433, D434, D437](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-inbox) |
 | How long a message stays in the status bar, whether the bar is drawn, how an account's state counts in it, whether the accounts' routes are said, which accounts are drawn, and what a press on a button that shows a view does | [109. The status bar](#109-the-status-bar) | [D420, D436](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-status-bar) |
 | Whether a log value holds a credential, so that the ring keeps no clear form of it | [6. Log redactor](#6-log-redactor), LR-13 | [D155](architecture.md#decision-records) |
 | Whether an edit meant for the centre's tab groups may run on a tab group, or which dock the group is in | [61. Docks and the centre's edits](#61-docks-and-the-centres-edits) | [D160](architecture.md#decision-records) |
@@ -609,7 +617,7 @@ existing one:
 | What the text behind a slash command's name gives it, or what is wrong with it; what the word at the caret is and which flags are offered; what a quoted value stands for; whether a draft is a command behind white space; whether two names are one slip apart; what an argument names: a user, a room, a pattern or nothing certain; whom a pattern of user IDs matches and whether it names everybody | [114. The command language](#114-the-command-language) | [D460, D461, D462](architecture.md#decision-records) |
 | Which profile launch activates; which profile is shown after another is shown or disconnected; when an account starts or stops within its profile and when each profile stops at a quit; whether two profiles share an address; a new profile's name; whether the window is hidden from capture during a switch | [92. Profiles](#92-profiles) | [D134, D240, D241](architecture.md#decision-records) |
 | Whether an identity reset starts, which call it makes next, what a cancel, a failed step and a retry do to it, how it ends, whether one is running, which safer ways the dialog names, whether the server took the new keys and how it wants the user to authenticate, what else may touch the account's recovery meanwhile, which of the user's moves a stage takes, and when the reset's button is shown | [106. Identity reset](#106-identity-reset) | [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity), [D390](architecture.md#decision-records) |
-| Which targets a relation of the window names, why a target cannot receive, what a checkbox of the picker does, through which account a room goes, whether a broadcast asks first, the order and pace of its sends and its flags | [49. Sending to several rooms](#49-sending-to-several-rooms) | [D132, D230](architecture.md#decision-records), [plans/multi-room-send.md](plans/multi-room-send.md) |
+| Which targets a relation of the window names, why a target cannot receive, what a checkbox of the picker does, through which account a room goes, whether a broadcast asks first, whether it notifies somebody the user was not shown, the order and pace of its sends and its flags | [49. Sending to several rooms](#49-sending-to-several-rooms) | [D132, D230, D236](architecture.md#decision-records), [plans/multi-room-send.md](plans/multi-room-send.md) |
 | Whether a room's send queue takes a message of a broadcast, whether it is started for it or again after it, and what a send that failed or was not heard of comes to | [91. A broadcast's message in the send queue](#91-a-broadcasts-message-in-the-send-queue) | [D231](architecture.md#decision-records) |
 | Whether a stopped add may be dropped at once, what an add that is not kept undoes, and what it may leave on the server; whether two user IDs are one user, and which account is a user already; which login through the browser is taken, and whether OAuth is asked about first; whether the page of a login through the browser is opened, asked about, shown or refused; what is warned of about a proxy's address | [98. Adding an account](#98-adding-an-account) | [accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account), [privacy-and-security.md](privacy-and-security.md#dns), [D96, D310, D311](architecture.md#decision-records) |
 | Whether a timed mute or quiet hours hold, what they silence and leave out of the total, and why a message or a room does or does not notify | [101. Quiet and its reasons](#101-quiet-and-its-reasons) | [accounts-and-crypto.md](accounts-and-crypto.md#timed-mutes-quiet-hours-and-reasons), [D340, D341, D342](architecture.md#decision-records), [Q640](open-questions.md#for-the-user) |
@@ -634,7 +642,7 @@ existing one:
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
 | Whether a feature module's switch lets it run, and that a module without one runs; whether what it shows in a room is offered there; and how `timeline.unsupported_events` counts for an event whose module is not active | [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off) | [D650](architecture.md#decision-records) |
 | Which notification level applies in a room, which messages it lets through, which marks a room and a space show, and what "Does this notify?" names as the reason | [117. Notification levels](#117-notification-levels) | [D500 to D502](architecture.md#decision-records) |
-| Whether a message's file is looked at for metadata, or downloaded for it, in which order and after which wait; which kind an EXIF tag is; which values found reach the window; whether a line warns the user, a note marks the message for a moderator, and a draft to the sender is offered; the count for the privacy dashboard | [125. What a file gives away](#125-what-a-file-gives-away) | [D580, D581, D582](architecture.md#decision-records), [Q870](open-questions.md#for-the-user) |
+| Whether a message's file is looked at for metadata, or downloaded for it, in which order and after which wait; which kind an EXIF tag is; which values found reach the window; whether a line warns the user, a note marks the message for a moderator, and a draft to the sender is offered; the count for the privacy dashboard; what the setting counts as while a check of older pictures runs, how long each of its downloads waits, and how many are left; whether a download for a look alone may start now, and what is kept of one that has ended | [125. What a file gives away](#125-what-a-file-gives-away) | [D580, D581, D582, D584](architecture.md#decision-records), [Q870](open-questions.md#for-the-user) |
 | What a Vim key means in a mode after the keys before it; what a command does to a text, its caret, its selection and the steps to undo; which registers and whether the clipboard take a yanked or removed text, and where a put reads; what `.` repeats; how often a count repeats a key in a list | [123. Vim keys](#123-vim-keys) | [D560 to D563](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#vim-keys) |
 | Which message a room opens at and where its line "New messages" stands; how long the first unread message is looked for; what the buttons over the messages show, count and lead to; whether sending leaves the view where it is; whether a panel opens or stays when it comes before the reader, and whether it counts as showing its newest message | [119. Reading a room](#119-reading-a-room) | [D520, D521](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#opening-at-the-first-unread-message) |
 | Which of an account's settings files counts, and when the old plain one is moved or deleted; what becomes of a save, of a change made in the app, and of the file, while sealed settings are edited as text | [129. Sealed settings](#129-sealed-settings) | [D620, D622](architecture.md#decision-records) |
@@ -642,6 +650,7 @@ existing one:
 | What the privacy dashboard lists as exposed, how serious each finding is and in which order they stand; what a device's public name gives away; what restoring a setting's default changes; whether a finding is dismissed, and how many the window bar counts | [126. The privacy audit](#126-the-privacy-audit) | [D590 to D593](architecture.md#decision-records) |
 | How many unread messages the taskbar's icon counts, what it shows of them, and when it starts and stops asking for attention | [152. The taskbar's icon](#152-the-taskbars-icon) | [D830, D831](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
+| Whether a long message goes as a message or a file or is asked about; whether its content fits into an event; what "Remember my choice" writes and where; the kind, extension and caption of the file | [135. Long messages](#135-long-messages) | [D670](architecture.md#decision-records) |
 | How an account starts with its profile, what connects one that rests and when one pauses by itself; which profiles have to end before another is connected, and how long that one waits | [146. When an account is connected](#146-when-an-account-is-connected) | [D594 to D596](architecture.md#decision-records) |
 | What a start does with a folder that others can reach; which storage an installation with accounts goes by; whether its keys may move between the keyring and a passphrase, and which are then deleted from the keyring; what becomes of the key file that a move to the keyring leaves; how long the next try of a passphrase waits | [20. Storage decisions](#20-storage-decisions), ST-23 to ST-30 | [D633, D634](architecture.md#decision-records) |
 | Whether kyubi locks, for each thing that can lock it, and how long until a time without input does | [136. The lock](#136-the-lock) | [D636](architecture.md#decision-records) |
@@ -23359,15 +23368,17 @@ rules, which is ruma's reading in the actor and not this component's;
 that a power level fits an `i64`, as the canonical JSON range does; that
 the names and the filter are folded by one and the same folding (EX-3),
 on which "matches" rests; that the view draws the places in the order
-answered and asks again when the members or the filter change. The
-frozen body places each member with a pass over the list so far, which
-is quadratic; MB-5 fixes the answer, so the prover may sort otherwise.
-The proof of 2026-12-07 kept the frozen body. For MB-8: that the view
-asks, which it does not yet, and at the moments "When the view asks"
-gives; that the keys it passes are those of the members it draws, in the
-order drawn, and that one user of a room has one key and two users never
-share one, which is the actor's interning; that it draws the selection
-at the place answered and steps from it with `move_selection`.
+answered and asks again when the members or the filter change; how long
+`member_order` takes. The frozen body placed each member with a pass
+over the list so far, which is quadratic and froze the window for a room
+of 150,000 members (bug B1030). Since 2026-12-25 it is a merge sort,
+proved against the same contract, which MB-5 allows since it fixes the
+answer; that it is fast enough is tested. For MB-8: that the view asks,
+which it does not yet, and at the moments "When the view asks" gives;
+that the keys it passes are those of the members it draws, in the order
+drawn, and that one user of a room has one key and two users never share
+one, which is the actor's interning; that it draws the selection at the
+place answered and steps from it with `move_selection`.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -25646,7 +25657,9 @@ and in which order the sends go are choices over plain data, so under
 D15 the core makes them: `kyubi-core::broadcast`, specified and frozen
 on 2026-12-22 by the verus-specifier (ledger entry "Sending to several
 rooms"), audited, and revised and frozen again the same day; proved on
-2026-12-22 against that second freeze. It is on the
+2026-12-22 against that second freeze. BR-15
+([D236](architecture.md#decision-records)) was specified, frozen,
+audited and proved on 2026-12-25. It is on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule):
 it decides which accounts post the same text.
 
@@ -25693,6 +25706,9 @@ impl Question { pub fn targets(&self) -> &[Target];
                 pub fn shares(&self) -> Vec<Share>;
                 pub fn confirm(self, running: bool, listed: &[Listed]) -> Result<Plan, Refusal>; }
 impl Plan { pub fn targets(&self) -> &[Target]; pub fn shares(&self) -> Vec<Share>; }
+
+pub struct Calls { pub people: bool, pub everyone: bool }
+pub fn calls_unseen(now: Calls, shown: Option<Calls>) -> bool;
 
 pub enum Heard { Sent(Target), Failed(Target), Stop }
 pub enum Next { Send(Target), Wait, Done }
@@ -25748,6 +25764,17 @@ written in the same milestone. The core assumes, and does not prove:
   ask again whether a target can receive.
 - `running` covers every window of the profile. A plan that is ready is
   started before anything else can run.
+- `quiet` leaves out every target for which `calls_unseen` is true, and
+  `Question::confirm` is called only when it is false for each of the
+  question's targets as they are now; otherwise the shell asks `plan`
+  again. `everyone` is whether the message holds `@room` and the account
+  may notify the room, as its store has it now; where that is not known
+  it is true, so that a doubt asks.
+- `shown` is what the list or the question said of the target when it
+  was last drawn, of this same message. `Calls` says that people are
+  mentioned and not who, so a message that changed since has had nothing
+  shown. A list that does not say whom the message notifies has shown
+  nothing either.
 - **The outcome of every send the run asked for is reported once**, also
   of one that could not be made. matrix-sdk's send queue, read at 0.20.1
   on 2026-12-22 (`src/send_queue/mod.rs`), says `SentEvent`, `SendError`
@@ -25822,7 +25849,9 @@ written in the same milestone. The core assumes, and does not prove:
   through another account than the composer's
   ([D230](architecture.md#decision-records)); or a target is not known
   to go without a confirmation of its own, which `allow` does not
-  silence. The question names every account, each once, with the number
+  silence. A target asks for itself because of its
+  `composer.confirm_send` or because of BR-15; the shell puts neither in
+  `quiet`. The question names every account, each once, with the number
   of its targets, in the rail's order. Second statements: the clauses on
   `Ready` and `Ask` in the selection's own terms, of which the last says
   that a question no target asks for itself has an account that is not
@@ -25889,6 +25918,16 @@ written in the same milestone. The core assumes, and does not prove:
   (rail, composer, `confirm_accounts` and quiet targets), which `plan`
   says are the ones it was given; and the clause of `confirm` on
   `Changed`, in the list's own terms.
+- BR-15. Whom a message notifies. `calls_unseen` is true exactly when
+  the message notifies people in a target, or everyone there, and that
+  was not what the user was last shown for the target; where no list or
+  question was shown for it, exactly when the message notifies anybody
+  there. Such a target asks for itself (BR-6), and a question confirmed
+  while it is true of a target is asked again
+  ([D236](architecture.md#decision-records)). Second statements: the
+  clause that nothing is unseen exactly when each of the two that is
+  notified now was shown, and
+  `lemma_br15_whom_a_message_notifies_in_values`, all 20 cases.
 
 **Readings chosen**, where D132 and the plan are silent or were
 sharpened:
@@ -25935,7 +25974,12 @@ sharpened:
   asks for itself unless the shell says it does not, so one it forgets
   asks. `allow` silences both of the setting's questions, the one on
   several accounts and the one on another than the composer's, and never
-  a target's own `composer.confirm_send`.
+  a target's own `composer.confirm_send` or BR-15's question.
+- People and everyone are two things (BR-15). A person mentioned where
+  only `@room` was shown is unseen, though `@room` would notify them
+  too: a mention also reaches somebody whose push rules ignore `@room`.
+- A second try has had nothing shown (BR-15), also when the picker
+  showed the same rooms before the first: D236 counts it with the flags.
 - While a run is going an empty selection is refused as `Running`.
 - The shares count targets: a room and a thread of it are two.
 - Within an account the rooms go in the order they were checked, or
@@ -25962,13 +26006,15 @@ not at each frame.
 **Not proved.** Everything under *What the shell supplies*. That the
 picker shows each row's account and reason, and the dialog the accounts
 of `Question::shares` and the warning, before `confirm` is called; that
+the shell asks `calls_unseen` of every target, before `plan` and again
+before `confirm`, and that what it gives as `shown` was on screen; that
 the shell tells `plan` of the composer's account whenever no picker
 showed the accounts; that only a target `start` or `step` named is sent
 to, through its own account and under the send-as check
 ([9. Sending-account checks](#9-sending-account-checks)); that nothing
 of a run is logged or stored.
 
-**Effort.** Measured, not estimated: the ledger entry gives it.
+**Effort.** Measured, not estimated: the ledger entries give it.
 
 ### 50. Emoji presentation
 
@@ -29348,14 +29394,15 @@ matrix-sdk-base, read in their source at 0.20.1 on 2026-12-22:
   writes `m.direct` without it (`Room::forget`). In 0.20.1 that
   `/forget` is followed by a fault in the event cache (B753), so for an
   invitation the actor sends the same requests itself, for that one
-  room, and sets the room's state to left: `WithTheSdk` is allowed only
-  where the SDK would leave no other room either. A request the actor
-  sends itself (`ThisRoomOnly`) does none of these: the room stays as it
-  is until the next sync, is not forgotten, and stays in `m.direct`.
-- That the next sync brings the new membership after the actor's own
-  request is an assumption, not read in a source. `kyubi-e2e`'s
-  `a_named_predecessor_is_never_left` tests it end to end against the
-  test homeserver.
+  room: `WithTheSdk` is allowed only where the SDK would leave no other
+  room either. A request the actor sends for `ThisRoomOnly`, or with a
+  reason (D463), is no `/forget`, and the room stays in `m.direct`.
+- After a request of its own the actor sets the room's state to left in
+  the client's store, as the SDK does (`note_state`). Where that fails,
+  the room stays as it is until the next sync, and that the sync brings
+  the new membership is an assumption: tuwunel does not do so on every
+  connection (B752). `kyubi-e2e`'s `a_named_predecessor_is_never_left`
+  tests the whole against the test homeserver.
 - `rule` is `Room::join_rule()`, variant by variant, and `Other` when it
   is `None` or a rule ruma does not know.
 - `members` is read from the room's whole list (`Room::members`, which
@@ -29442,7 +29489,11 @@ matrix-sdk-base, read in their source at 0.20.1 on 2026-12-22:
   where they are no more. Second statements: the literal clauses, one of
   which says that a room left out would have come after every listed
   one, `lemma_jl9_which_rooms_are_guarded` and
-  `lemma_jl9_the_list_by_example`.
+  `lemma_jl9_the_list_by_example`. Since 2026-12-26 the page gives it
+  the rooms that `person::shared_rooms` put together for the accounts of
+  the profile ([PV-18 and on](#111-person-panel),
+  [D283](architecture.md#decision-records)), all of which the sender is
+  in.
 - JL-10. How many. `all` counts every room the sender is in, listed or
   not, and is 0 exactly where they are in none. Second statement: the
   literal clause.
@@ -30119,7 +30170,13 @@ with its meaning kept: its trigger stood nowhere in what it said, so
 Verus could not prove it even from itself. The planned mutants are all
 rejected; the independent mutation pass
 ([D84](architecture.md#decision-records)) and the property test are open
-([TODO.md](../TODO.md)).
+([TODO.md](../TODO.md)). MS-12 to MS-14 came with the index of
+[component 157](#157-the-message-index) on 2026-12-25, in the submodule
+`message_search::lookups` (ledger entry "The message index, verified").
+MS-15 to MS-21 came with the search over all accounts
+([D892](architecture.md#decision-records)) on 2026-12-26, in
+`message_search::narrowing` and `message_search::joined` (ledger entry
+"Search in all accounts, verified").
 
 *Sketch (as frozen):*
 
@@ -30140,10 +30197,46 @@ pub fn standing_edit(edits: &[EditSeen]) -> (standing: Option<usize>)
             standing is None ==> spec_standing(edits@) is None, /* and below */;
 pub fn loads_on(brought: bool, reached_start: bool, failed: bool, left: u32) -> (asks: bool)
     ensures asks == spec_loads_on(brought, reached_start, failed, left), /* and below */;
+// message_search::lookups, 2026-12-25
+pub fn lookups(query: &[u32], most: usize) -> (places: Vec<usize>)
+    ensures /* the clauses of MS-12 and MS-13 */;
+pub fn reads_senders(query: &[u32]) -> (reads: bool)
+    ensures reads == spec_reads_senders(query@), /* and below */;
+// message_search::narrowing, 2026-12-26
+pub struct Day { pub year: u16, pub month: u8, pub day: u8 }
+pub struct Period { pub first: Day, pub next: Day }
+pub struct Narrowing {
+    pub rest: Vec<u32>,
+    pub narrows: bool,
+    pub first: Option<Day>,
+    pub end: Option<Day>,
+    pub unread: bool,
+}
+pub enum Place { Account, Room }
+pub struct Stretch { pub from: Option<u64>, pub until: Option<u64> }
+pub fn narrowing(query: &[u32]) -> (narrowing: Narrowing)
+    ensures narrowing.rest@ == spec_rest(query@), /* and the clauses of MS-15 and MS-17 */;
+pub fn place_wanted(query: &[u32], place: Place, marks: &[Vec<u32>]) -> (wanted: bool)
+    ensures wanted == spec_place_wanted(query@, place, spec_marks(marks@)), /* and below */;
+pub fn message_wanted(rest: &[u32], narrows: bool, text: &[u32], marks: &[Vec<u32>],
+                      time: u64, stretch: Stretch) -> (wanted: bool)
+    ensures wanted <==> spec_within(time, stretch)
+        && (spec_found(rest@, text@, spec_marks(marks@)) || narrows && spec_no_word(rest@));
+// message_search::joined, 2026-12-26
+pub struct Tally { pub found: usize, pub listed: usize }
+pub struct Total { pub most: usize, pub exact: bool }
+pub struct Joined { pub hits: Vec<Hit>, pub different: usize }
+pub fn joined(lists: &[Vec<Hit>], most: usize) -> (joined: Joined)
+    ensures /* the clauses of MS-19 */;
+pub fn found_by(lists: &[Vec<Hit>], message: u64) -> (places: Vec<usize>)
+    ensures /* the clauses of MS-20 */;
+pub fn found_together(tallies: &[Tally], different: usize) -> (total: Total)
+    ensures /* the clauses of MS-21 */;
 ```
 
-**What the shell supplies** (`kyubi-matrix`'s `account/search.rs`, being
-written at the same time as this specification):
+**What the shell supplies** (`kyubi-matrix`'s `account/search.rs`, and
+since D890 `account/message_index/`, which keeps what it reads of the
+messages):
 
 - `query`: the search field's text; `text`: what D361 says is searched
   of one message; `marks`: what its filters read, each with the filter's
@@ -30159,13 +30252,11 @@ written at the same time as this specification):
   decision. `hits` is the shell's list, empty at first and changed by
   `hit_put` alone; `Hit::message` is a number the shell gives a message;
 - `edits`: the edits of one message sorted by event ID, each valid when
-  matrix-sdk's `check_validity_of_replacement_events` (matrix-sdk-common
-  0.20.1) accepts it against its original and its `m.new_content` parses
-  as a message. `RoomEventCache::find_event_with_relations` gives them
-  in the timeline's order, those without a known place in it first
-  (matrix-sdk 0.20.1, `event_cache/persistence.rs`), so the shell sorts
-  them; it gives the edits of edits too, whose validity against the
-  message is asked like any other's;
+  [`edit_may_change`](#157-the-message-index) accepts it against the
+  message. That is what matrix-sdk's
+  `check_validity_of_replacement_events` (matrix-sdk-common 0.20.1)
+  asks, and a test compares the two. An edit of an edit names no
+  message, so it changes nothing;
 - `brought`: whether a page asked for since the user's request held a
   searchable message the search did not hold before; `reached_start`:
   whether the room's start was reached (matrix-sdk 0.20.1 says so with
@@ -30173,6 +30264,33 @@ written at the same time as this specification):
   the last page could not be loaded; `left`: how many pages the request
   may still ask for. A new request starts with nothing brought and
   nothing failed.
+- since D892: `narrowing` and `place_wanted` get the whole query, and
+  every other function `rest` in its place, `text_spans`, `lookups` and
+  `reads_senders` too. A message is a result only where its account, its
+  room and the message itself are wanted; an account or a room that is
+  not wanted is not looked through, nor counted. `lookups` that names
+  nothing rules nothing out, also for a query of filters alone. The
+  marks of a place are `account:` with each word of the names the window
+  calls the account by, the whole name without its spaces, and the user
+  ID with and without its `@`; and `in:` the same of the room's name and
+  its main address with and without its `#`. They are folded as the
+  query is;
+- `stretch`: the moments at which the days `first` and `end` begin in
+  the computer's time zone, in the unit of `time`, which is when the
+  message was sent and not when it was edited; where a clock change
+  skips midnight, the first moment after it. A day before 1970 begins at
+  0. A first day that no clock reaches, as after the year 9999, begins
+  at the greatest number, so that nothing is found and not
+  everything;
+- `lists`: what each account answered, the newest first, at most as many
+  as `most`, and in the order of the rail, so that a message `joined`
+  answers stands in the list of every account that found it. A message
+  has one number in two lists exactly when room, event, sender, time and
+  the text shown are the same (D892), so never two times; the numbers an
+  account gives its results by itself will not do. `tallies` holds a
+  count for each list and `different` is `joined`'s;
+- as whom a result opens is component 111's answer (`opens_as`, PV-29)
+  over `found_by`'s.
 
 A *word* is a longest run of the query's code points that holds neither
 a space (`U+0020`) nor a tab (`U+0009`).
@@ -30250,9 +30368,72 @@ a space (`U+0020`) nor a tab (`U+0009`).
   statement: the five literal clauses, one for each of the four that
   ends the loading alone and one that nothing else does, which between
   them decide every input.
-- MS-11. Totality. None of the six functions has a precondition, none
-  panics, and each answer depends on its arguments alone. The signatures
-  say so; the lemmas and clauses above leave nothing of an answer open.
+- MS-12. Lookups. Each place that `lookups` answers begins three code
+  points of one word that is no filter. The places rise, there are at
+  most `most`, and when there are fewer, none is left out. Every message
+  the query finds holds the three code points of each place as one
+  unbroken run in its text, so a message that lacks one of them need not
+  be looked at. Second statement: the literal clause on what a found
+  message holds, which speaks of `message_found`'s own rule and not of
+  words; that none of the three stands between words; and, for a query
+  of one word, how many places there are.
+- MS-13. Nothing to look up. A query whose words are all filters or
+  shorter than three code points gives no place, and the index can then
+  rule out no message. Second statement: the literal clause for a query
+  in which no three code points in a row are free of spaces and tabs,
+  and that for a query of one word.
+- MS-14. Senders. `reads_senders` says yes exactly when a word of the
+  query begins with `from:`. When it says no, two messages of one text
+  whose marks differ only in those that begin with `from:` are found
+  alike. Second statement: the literal clause on the query's code
+  points, `from:` at the start or after a space or a tab.
+- MS-15. Where and when to look. A word that begins with `account:`,
+  `in:`, `before:` or `after:` narrows the search. `rest` is the query
+  with every code point of such a word written over with a space, so
+  every other word stands where it stood. `narrows` says that one of
+  them asks for something: `account:` or `in:` with something after it,
+  `before:` or `after:` with a date. Second statement: the literal
+  clause that a query without a colon is answered unchanged and narrows
+  nothing, and `lemma_ms17_words_in_values`.
+- MS-16. Accounts and rooms. `place_wanted` leaves an account in exactly
+  when every `account:` word of the query that goes on after its colon
+  begins one of its marks, and a room when every such `in:` word does.
+  Second statement: the literal clauses for a query without a colon, for
+  `account:` or `in:` alone, and for one of a single word that goes on.
+- MS-17. Days. A date is `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, the month
+  and the day also with one digit, that the Gregorian calendar has.
+  `before:` leaves the days before the first day it names, `after:`
+  those after the last. `first` is the latest of the days right after
+  the `after:` dates and `end` the earliest first day of the `before:`
+  dates, each none without such a date. `unread` says that a `before:`
+  or an `after:` has no date; it leaves every day. Second statement: a
+  day is wanted by every word of the query exactly when it is not before
+  `first` and is before `end`; both are days of the calendar;
+  `lemma_ms17_dates_in_values` and `lemma_ms17_words_in_values`.
+- MS-18. Results. A message is a result exactly when it was sent in the
+  stretch, and what is left of the query finds it (MS-1) or nothing is
+  left of a query that narrows. The clause is the whole statement.
+- MS-19. One list. The whole list has every message of the lists once
+  and nothing else, each with the time it has where it stands first in
+  the lists, taken in their order; the newest first, and of messages of
+  one time the one that stands first in the lists. `joined` answers its
+  first `most` hits and its length. Second statement: the hits differ in
+  their messages and none is older than the next; a message that is left
+  out is no newer than any that is not, and none is left out while there
+  is room; one list that is in order is answered as it is, up to `most`;
+  and `lemma_ms19_two_lists_in_values`.
+- MS-20. Whose. `found_by` answers, rising, exactly the places of the
+  lists that have the message.
+- MS-21. How many. `most` is the number of different messages listed and
+  every one found and not listed; `exact` says that each account listed
+  all it found, or that no two accounts found any. A sum over
+  `usize::MAX` is `usize::MAX`. Second statement: the literal clauses
+  for each account having listed all, for one account, and for two that
+  found some where one listed less than it found, which is not exact.
+- MS-11. Totality. None of the fourteen functions has a precondition,
+  none panics, and each answer depends on its arguments alone. The
+  signatures say so; the lemmas and clauses above leave nothing of an
+  answer open.
 
 *Determinacy.* The literal clauses of MS-1, MS-3 and MS-4 say what a
 query of one word and of none finds, and MS-1's lemma takes any longer
@@ -30319,6 +30500,29 @@ model's.
   search held already) does not end the loading. One new searchable
   message does, also when the query does not find it. A page that fails
   ends the request; the user may ask again.
+- `before:` and `after:` leave out all of the date they name, so
+  `after:2025` begins with 2026 (D892).
+- Several `in:` words must each begin a name of the same room, so
+  `in:rust in:verus` finds the room "Rust & Verus" and no two rooms. The
+  same holds for `account:`.
+- A date nobody can read leaves every day in, and a query of nothing but
+  such a word finds nothing, as one without a word does.
+- `joined` compares numbers alone. Were one number to come with two
+  times, the first list's would count; the shell gives such messages two
+  numbers, and both are listed.
+- `account:` and `in:` with nothing after them narrow nothing, as a date
+  half typed does, so on the way to `in:garden` the results stay as they
+  were.
+- A month or a day of one digit counts at once: on the way to
+  `before:2025-12` stands `before:2025-1`, which is January.
+- `after:2025 before:2025` leaves no day. The year alone is
+  `after:2024 before:2026`.
+- `account:x`, `in:x`, `before:x` and `after:x` cannot be looked for as
+  text, as `from:x` cannot. A full-width colon or digit is not read.
+- `in:` holds in a search of one room too: naming another finds nothing.
+  A room without a name and an address is not found by `in:`.
+- The time is the one the sender's server states, so a message with a
+  forged one is found under the forged day.
 
 **Cost.** `message_found` looks for each word in the text or the marks:
 at most the query's length times the length of both. `text_spans` the
@@ -30334,8 +30538,11 @@ before `message_found`, with the edits sorted by event ID, and searches
 that edit's text alone, and leaves out a deleted message; that the same
 limit is passed each time and the number found is counted; that
 `brought` and `failed` are told truly and `left` falls with every page
-asked of the homeserver; and that the query is in no log line and no
-request.
+asked of the homeserver; that the query is in no log line and no
+request; what the list above asks of the shell for D892; and that the
+newest `most` of several lists, each cut to its own newest `most`, are
+the newest of all that was found (each message left out of a list has
+`most` newer ones there).
 
 Three of the shell's obligations the proof takes for granted, and the
 property test below checks them:
@@ -31769,21 +31976,57 @@ shell carries a `ViewPress` out as said above.
 
 ### 110. The inbox
 
-**Purpose.** The inbox lists the unread rooms and the messages that
-notified, over every account of a window's profile
-([D430, D431](architecture.md#decision-records),
-[ui-and-keyboard.md](ui-and-keyboard.md#the-inbox)). What is listed,
-which messages count as read, the groups and their order, where the
-selection goes and which room is next are decisions over plain data, so
-under [D15](architecture.md#decision-records) they are the core's, in
-`kyubi-core::inbox`. Specified and frozen on 2026-12-22 by the
-verus-specifier, and amended the same day on its doubts by the session
-that wrote D430. Audited the same day by the verus-auditor
-([D89](architecture.md#decision-records)), which found no clause to
-change, and then proved: every property is verified (ledger entries "The
-inbox"). After that, still on 2026-12-22, IB-2 was changed, because a
-run of the app showed its rule to be wrong (ledger entry "The inbox, a
-mention takes the message over"), and proved again.
+**Purpose.** The inbox lists the messages that would have notified, by
+room, on one tab, and the invitations on another, over every account of
+a window's profile
+([D430, D431, D433, D437](architecture.md#decision-records),
+[ui-and-keyboard.md](ui-and-keyboard.md#the-inbox)). After a start each
+account looks for the ones that wait
+([D434](architecture.md#decision-records)). What is listed, which
+messages count as read, the groups and their order, what a heading
+opens, how many wait on each tab, where the selection goes, which room
+is next, which rooms are looked through and how far, and which removals
+and bans are told are decisions over plain data, so under
+[D15](architecture.md#decision-records) they are the core's, in
+`kyubi-core::inbox` and its submodules `look` and `removal`.
+
+Specified, audited and proved on 2026-12-22 for D430 and D431 (ledger
+entries "The inbox"). **Changed on 2026-12-23** to D433 and D434 by the
+verus-specifier, amended by the session that wrote D433, so that no
+count reads a message, audited, amended for the audit and frozen again,
+all on that day, and proved on 2026-12-23 (ledger entries "The inbox by
+messages, not verified" and "The inbox by messages, verified"). IB-2,
+IB-4 to IB-8, IB-10 and IB-12 are changed, IB-15 to IB-22 are new, and
+`note_done` and `room_done`, which nobody called, are gone. IB-1, IB-3,
+IB-9, IB-11 and IB-14 are as they were proved.
+
+**Changed again the same day** to the notification levels
+([D500](architecture.md#decision-records),
+[component 117](#117-notification-levels)) by the verus-specifier:
+IB-15, and IB-18 where it compares what was found with a count. Until
+then the homeserver's count of what notifies by its push rules stood for
+what notifies here. Audited the same day and frozen again: a room says
+whether something beyond its mentions notifies there. Proved the same
+day (ledger entry "The inbox's look under notification levels,
+verified"). The rest of the component is as it was proved.
+
+**Changed once more on 2026-12-23** to the tabs
+([D437](architecture.md#decision-records)) by the verus-specifier: IB-7,
+IB-8, IB-11 and IB-20 are changed, IB-23 and IB-24 are new, and IB-9 and
+IB-10 are said again for the tabs with the same rules. Audited the same
+day, and frozen again: IB-11 and IB-23 are now said of one step over the
+tab, the filter and "Show read", and IB-25 is new, since the rules that
+tie the three together stood in the shell. Proved the same day (ledger
+entries "The inbox's tabs, not verified", "The inbox's tabs after the
+audit, not verified" and "The inbox's tabs, verified"). The rest of the
+component is as it was proved.
+
+**Added on 2026-12-26** by the verus-specifier: IB-26 to IB-29, being
+removed or banned from a room is told
+([D438](architecture.md#decision-records)), in the submodule `removal`.
+Specified, audited, frozen and verified the same day (ledger entries
+"The inbox, removed and banned, not verified" and "The inbox, removed
+and banned, verified"). Nothing else of the component is changed.
 
 *Sketch (as frozen):*
 
@@ -31792,8 +32035,6 @@ pub fn listed(ev: &EventFacts<'_>, settings: NotifySettings, own: &[u64]) -> (li
     ensures list == spec_lists(ev@, settings, own@), ...;
 pub fn note_added(notes: Vec<Note>, new: Note) -> (list: Vec<Note>)
     ensures list@ == spec_added(notes@, new), ...;
-pub fn note_done(notes: Vec<Note>, event: u64) -> (list: Vec<Note>);
-pub fn room_done(notes: Vec<Note>, account: AcctRef, room: u64) -> (list: Vec<Note>);
 pub fn receipt_seen(notes: Vec<Note>, account: AcctRef, room: u64, receipt: Receipt, at: u64)
     -> (list: Vec<Note>);
 pub fn note_removed(notes: Vec<Note>, event: u64) -> (list: Vec<Note>);
@@ -31803,50 +32044,270 @@ pub fn note_read(rooms: &[InboxRoom], notes: &[Note], at: usize) -> (read: bool)
 pub fn inbox_groups(rooms: &[InboxRoom], notes: &[Note], filter: Filter, show_read: bool)
     -> (groups: Vec<Group>)
     ensures spec_inbox(rooms@, notes@, filter, show_read, groups@), ...;
+pub fn waiting(groups: &[Group]) -> (answer: Waiting);
+pub fn invites_waiting(rooms: &[InboxRoom], groups: &[Group]) -> (answer: Waiting)
+    ensures answer.count == spec_invites_waiting(rooms@, groups@, groups@.len()), !answer.mention, ...;
+pub fn waiting_in_all(tabs: &[Waiting]) -> (answer: Waiting);
 pub fn to_mark(rooms: &[InboxRoom], groups: &[Group]) -> (places: Vec<usize>)
     ensures places@ == spec_to_mark(rooms@, groups@, groups@.len()), ...;
 pub fn next_unread(rooms: &[InboxRoom], notes: &[Note], focused: Option<(AcctRef, u64)>)
     -> (next: Option<usize>)
     ensures spec_next_unread(rooms@, notes@, focused, next), ...;
-pub fn next_filter(filter: Filter, back: bool) -> (next: Filter);
+pub enum Tab { Notifications, Invites }
+pub struct View { pub tab: Tab, pub filter: Filter, pub show_read: bool }
+pub enum Turn { Tab(Tab), NextTab, PrevTab, Filter(Filter), NextFilter, PrevFilter, ShowRead }
+pub fn turned(view: View, turn: Turn) -> (next: View)
+    ensures next == spec_turned(view, turn), ...;
+pub fn listed_by(view: View) -> (by: (Filter, bool))
+    ensures by == spec_listed_by(view), ...;
 pub fn reselect(before: &[Row], at: usize, after: &[Row]) -> (to: Option<usize>)
     ensures spec_reselected(before@, at as int, after@, to), ...;
+
+// look
+pub struct LookRoom { pub muted: bool, pub level: Option<Level>, pub homeserver: Option<RoomMode>,
+    pub beyond_mentions: bool, pub encrypted: bool, pub newest: Option<Walked>,
+    pub counted: u64, pub mentions: u64 }
+pub enum RoomCount { Notifying(u64), Mentions(u64) }
+pub fn trusted_count(rooms: &[LookRoom], at: usize) -> (count: Option<RoomCount>)
+    ensures count == spec_counted(rooms@, at as int), ...;
+pub fn to_look(rooms: &[LookRoom]) -> (answer: ToLook)
+    ensures answer.now@ == spec_look_now(rooms@), answer.left@ == spec_look_left(rooms@), ...;
+pub fn unread_events(walked: &[Walked]) -> (answer: Unread)
+    ensures answer.events@ == spec_unread_upto(walked@, walked@.len()), ...;
+pub fn look_on(look: Look) -> (next: LookNext)
+    ensures next == spec_look_on(look), ...;
+pub fn further_after(further: bool, from: u64, receipt: Receipt, at: u64) -> (stays: bool)
+    ensures stays == spec_further_after(further, from, receipt, at), ...;
+
+// removal
+pub enum Hand { Own, Profile, Other, Unknown }
+pub enum How { Removed, Banned, Ended }
+pub struct Heard { pub room: u64, pub event: u64, pub at: u64, pub before: Option<Membership>,
+    pub now: Membership, pub by: Hand, pub recent: bool }
+pub struct Removal { pub room: u64, pub event: u64, pub at: u64, pub how: How, pub seen: bool,
+    pub lifted: bool }
+pub struct Stepped { pub list: Vec<Removal>, pub told: bool, pub notifies: bool }
+pub fn step(list: Vec<Removal>, heard: Heard) -> (answer: Stepped)
+    ensures answer.list@ == spec_stepped(list@, heard), answer.told == spec_told(list@, heard), ...;
+pub fn seen(list: Vec<Removal>, room: u64) -> (after: Vec<Removal>)
+    ensures after@ == spec_seen(list@, room), ...;
+pub fn notice(list: &[Removal], room: u64, membership: Option<Membership>)
+    -> (place: Option<usize>)
+    ensures place == spec_notice(list@, room, membership), ...;
+pub fn rejoins(removal: &Removal) -> (offers: bool)
+    ensures offers == spec_rejoins(*removal), ...;
+pub fn to_ask(held: &[u64], named: &[u64]) -> (places: Vec<usize>)
+    ensures places@ == spec_to_ask(held@, named@), ...;
+pub fn check_due(last: Option<u64>, now: u64) -> (due: bool)
+    ensures due == spec_check_due(last, now), ...;
 ```
 
-**What the shell supplies** (`kyubi-ui`'s `Notifications` view and
-notifier and `kyubi-matrix`'s room lists, written in the same change;
-not read, since they were not there on 2026-12-22):
+**What the shell supplies** (`kyubi-ui`'s `workspace/inbox.rs`, read
+after the properties were written; `kyubi-matrix`'s look after a start
+is written in the same change and was not there to read):
 
-- `notes`: the list the core's own functions made, newest arrival first.
-  An event is one number for the profile, a room one number of its
-  account, as for [component 10](#10-notification-decision).
-- `rooms`: the entries of each account's room list. `notifying` is the
-  SDK's `num_unread_notifications`, and `unread` and `mentions` are its
-  `num_unread_messages` and `num_unread_mentions` with the same counts
-  of the room's threads added ([component 27](#27-thread-rules), TH-6),
-  so that a room unread only in a thread is listed after a restart too.
-  *As built (2026-12-22):* `kyubi-ui` passes the room's own counts
-  without its threads', because matrix-sdk 0.20.1 lists a room's threads
-  only after a request, and the inbox makes none (D430). An open item of
-  [TODO.md](../TODO.md) ("The inbox: what is left"). `muted` is the
-  account's timed mute and `silenced` the room's own, by its push rules.
-  As matrix-sdk 0.20.1 computes them
-  (`event_cache/caches/read_receipts.rs`, read on 2026-12-22), the
-  counts start at the account's latest receipt, or its own latest
-  message. The first counts messages, stickers, polls and events not
-  decrypted, and no edits, reactions or deleted messages; the other two
-  count every event the push rules flag, so `notifying` can exceed
-  `unread`. A room's own counts leave thread replies out
-  **only for an account whose client has threading support on**. For an
-  account without it (`Threading::Off`) they hold the thread replies, so
-  its messages must be given with `thread` `None`.
+- `notes`: the list the core's own functions made, the newest first by
+  the messages' own times. The shell passes a time ahead of its own
+  clock as the time now, for messages and receipts alike. An event is
+  one number for the window, a room one number of its account, as for
+  [component 10](#10-notification-decision). `loud` says whether the
+  message notifies in a room set to mentions alone too, whatever its
+  room is set to now: for a mention, for a message that a push rule of
+  the user's own lets through, and for a thread reply that
+  `threads.notify` lets through. It is what `lets_through` answers for
+  the level `Mentions` (NL-3), asked when the message is heard. An event
+  that is heard again, now with its text, and that `listed` does not
+  list any more, is taken out by the shell with `note_removed`.
+- `rooms`: the entries of each account's room list. `unread` and
+  `mentions` are the SDK's `num_unread_messages` and
+  `num_unread_mentions`, and `notifying` is what `notifying` (NL-6)
+  makes of the two at the room's level, or the SDK's
+  `num_unread_notifications` while the level is not known. They are the
+  room's own without its threads', because matrix-sdk 0.20.1 lists a
+  room's threads only after a request (an open item of
+  [TODO.md](../TODO.md), "The inbox: what is left"). `muted` is the
+  account's timed mute and `silenced` the room's own, by its level,
+  which an account's own reaches (D500, D504), and `mentions_only` says
+  that its level is `Mentions` or `Quiet`. Both mutes count one for a
+  while (D340). `whole` is set by the row "N more", and `further` where
+  a look through the room ended early or was not made (IB-15, IB-18),
+  until `further_after` takes it back.
+- As matrix-sdk 0.20.1 computes these counts
+  (`event_cache/caches/read_receipts.rs`, read on 2026-12-22 and
+  2026-12-23), they start at the account's latest receipt or its own
+  latest message, and go over the events
+  **that the event cache has in memory**. The first counts messages,
+  stickers, polls and events not decrypted, and no edits, reactions or
+  deleted messages; the other two count every event the push rules flag.
+  They are made again after a sync that brings the room something. A
+  room's own counts leave thread replies out
+  **only for an account whose client has threading support on**; for one
+  without it, its messages must be given with `thread` `None`.
 - The account's own read receipts, from this device or another, for
   `receipt_seen`: the time is that of the message the receipt names, not
-  the receipt's own. They are the only thing that says a thread reply is
-  read, and a reply can arrive after the receipt that covers it, so the
-  shell keeps the latest receipt of each part of a room and hands it
-  over again after an arrival there.
+  the receipt's own. The shell hands each over **once, when it comes**,
+  after the messages that the same sync brought, and never again after
+  an arrival. The senders' servers give the times, and their clocks
+  differ, so a receipt kept and handed over again would read a new
+  message whose server is slow. What a look or a gap finds is filtered
+  by `unread_events` alone. Each receipt goes to `further_after` too,
+  with the time of the oldest event the look went over, or, for a room
+  that was not looked through, of its newest event at the start.
+- What the account sent itself, on any device, goes to `receipt_seen` as
+  a receipt for the main timeline or for its thread, once, at its time.
+  Only a message-like event counts: a message, a sticker, a poll, a
+  reaction, which stands in the thread of what it is a reaction to. A
+  state event does not: a change of the account's own profile is a
+  member event in every room it is in, and reads none of them. The one
+  exception is the account's own join, for a look: what was said before
+  it does not wait.
+- `counted` in a `Look` is the homeserver's count for as long as the
+  account's receipts outside threads name what they named when the room
+  was chosen, and `None` from then on: the count is of messages that
+  have been read since (B378).
+- The groups that are counted: `waiting` gets those under `All` without
+  the read messages, whatever filter the Notifications tab stands at,
+  `invites_waiting` those under `Invites`, and `waiting_in_all` one
+  answer for each tab that is drawn. The groups under `Invites` are also
+  what the Invites tab draws. The shell change that lands with this
+  specification calls all three.
+- `view`, for `turned` and `listed_by`: one for each window, kept for as
+  long as the window is open, and changed by `turned` alone. A new
+  window starts at the Notifications tab, `All`, without the read
+  messages. Every key, click and palette entry of the inbox's head is a
+  `Turn`, and `inbox_groups` is asked for the list on screen with what
+  `listed_by` answers. The shell that calls them was not there to read.
+- `muted` or `silenced` of an invitation, where its account is muted.
+  For a timed mute `muted` says so. A lasting one is the level `mute` of
+  the account as a whole (D504), and levels are reported for joined
+  rooms alone (`ManyInputs::read` in `kyubi-matrix`, read on
+  2026-12-23), so for an invitation it reaches neither field as the
+  shell stands. The change that builds D437 has to hand it over, or such
+  an invitation is counted.
+- The time `at` of an invitation: matrix-sdk 0.20.1 takes the member
+  event's own timestamp where the homeserver sends one, and otherwise
+  the time at which this device first heard of the invitation, which it
+  keeps (`Builder::new_remote_for_invite` in
+  `src/latest_events/latest_event/builder.rs`, read on 2026-12-23). An
+  invited room's events are stripped and most homeservers give them no
+  time, so the latest first is mostly by when they arrived here, and
+  after a new login all of these have nearly one time.
 - `settings` and `own`, for `listed`: what `decide_notification` takes.
+- The rooms for `to_look` and `trusted_count`: **all** joined rooms of
+  the account, the muted and the read ones too, since what a count of 0
+  is worth is judged by all. `counted` and `mentions` are the
+  homeserver's own counts as they came, the SDK's
+  `unread_notification_counts`. They hold a room's threads too, since
+  MSC4186 as the SDK asks for it does not keep them apart, so
+  `Look::found` counts replies as well. A count that the homeserver
+  leaves out reads as 0 there (`matrix-sdk-base` 0.20.1, `sync.rs`), and
+  Synapse always sends 0 for both under simplified sliding sync ("just
+  dummy values",
+  [`handlers/sliding_sync/__init__.py`](https://github.com/element-hq/synapse/blob/develop/synapse/handlers/sliding_sync/__init__.py),
+  read on 2026-12-23). The core tells such a 0 from a real one (IB-15).
+  `newest` is the room's newest event as a walk would have it, of any
+  type.
+- `level` is `room_level`'s answer for the room (NL-1), and `None` where
+  the settings could not be read. `muted` is the account's mute and a
+  timed one of the room or the account; a room whose level is `Mute`
+  counts as muted whatever `muted` says.
+- `homeserver` is what the homeserver's push rules let through in the
+  room, since that is what it counts: what the room's own rule says
+  while it is on, as for component 117's `rule`, and else what the
+  account's default rules for ordinary messages say: the first of
+  `.m.rule.room_one_to_one` and `.m.rule.message` that is on and
+  matches, the former only in a room with exactly two **joined**
+  members. `Every` where that one notifies, and `Mentions` where it does
+  not or neither matches. matrix-sdk 0.20.1's
+  `get_default_room_notification_mode` is not that (read on 2026-12-23):
+  it reads one of the two rules and never goes on to the other, and
+  `Room::notification_mode` picks it by `active_members_count`, which
+  has the invited members in it. It is `None`:
+  - where the rules cannot be read;
+  - where the room's own rule is an override that notifies: it is asked
+    before the rules for mentions, so the homeserver then counts no
+    mention as one;
+  - where the room's own rule is one of the room kind that does not
+    notify, and the account has a sender or an underride rule of its own
+    that is on and notifies: the homeserver asks the room's rule first,
+    and never counts what the other names, which kyubi, asking without
+    the room's rule, reports. (Where the room's rule notifies, such a
+    message is counted, without a highlight: that is `beyond_mentions`.)
+  - where `threads.notify` is `all` in the room and the homeserver does
+    not count an ordinary reply in a thread: its mode would be
+    `Mentions`, or the account's rules hold MSC4306's for a thread that
+    is not subscribed to, turned on.
+- `beyond_mentions` is whether something can notify in the room at
+  `Mentions` that the homeserver counts and does not highlight. It is so
+  where a rule that is on, that kyubi asks in this room (component 117:
+  not one for a single room alone, nor one whose conditions name another
+  room) and of which `matched` makes a loud message (NL-2) notifies
+  without a highlight, the default rule for invitations apart. Most are
+  the user's own; but Element Web also takes the highlight off the
+  default rules for mentions, where they are set to "On"
+  ([source](https://github.com/element-hq/element-web/blob/develop/apps/web/src/notifications/VectorPushRulesDefinitions.ts),
+  read on 2026-12-23). A sender or underride rule after a room's rule
+  that notifies counts whether it highlights or not, since the
+  homeserver never comes to it. And it is so where `threads.notify` lets
+  a reply through that mentions nobody: at `all`, and at `subscribed`
+  where the account's rules hold the two of MSC4306. Said too often it
+  costs a longer look and what the limit on threads below says; said too
+  seldom, messages are passed over.
+- `Look::counted` is `trusted_count` of the room
+  **when the rooms were chosen**, and `found` counts from the newest
+  event of that time on: a message that comes later is in neither,
+  however long the walk waits its turn. `Look::threads_apart` is whether
+  the client has threading support on. The level is the one of that time
+  too: a level that changes during the walk changes no count.
+- `walked`: the room's events from the newest back without a gap, every
+  type of event, since a receipt may name any. An open timeline loads
+  into the same event cache, so the shell reads what the cache holds
+  after each request, not the request's answer alone, and starts again
+  from the newest event where a cut sync has left some out in between.
+  `Look::found` counts the events of `unread_events` that `listed` lets
+  through, and `Look::mentions` those among them that the push rules
+  highlight, `Note::mention`. For an account whose client does not keep
+  threads apart every `thread` is `None`.
+- For `removal`, whose shell is written at the same time and was not
+  there to read:
+  - One list an account, changed by `step` and `seen` alone, kept over a
+    restart and handed over as it was read.
+  - Each change of the account's own membership goes to `step` once,
+    oldest first, whether a sync or an answer of the homeserver's
+    brought it. `room` and `event` are interned keys of the account.
+    **No two changes of one room have the same `event`**: where the
+    homeserver gives none, the shell makes a number up that the room did
+    not have, or the second time would count as heard (IB-27).
+  - `before` is what the client's store had **before** the response that
+    brings the change. matrix-sdk-base 0.20.1 enters a room that it does
+    not know as joined and only then reads the membership from the
+    response's state (`membership` in
+    `response_processors/room/msc4186/mod.rs`, read on 2026-12-26), so
+    the room asked after that is never unknown.
+  - `by` is `Own` where the sender of the event is the account, and
+    `Profile` where it is another account of its profile.
+  - `recent` is `false` for all that the first sync of a session brings,
+    and what the first question after it finds, whatever its time, and
+    for what was sent before the session started; so what happened while
+    kyubi was closed raises no notification on any homeserver (NT-16).
+    It is `true` for the rest, what a later question finds too.
+  - `by` is `Unknown` where the answer names no sender, and where the
+    event says that the account was banned before: whoever lifts a ban
+    did not remove the account.
+  - Where the homeserver refuses to say, `now` is `Left`, `by` is
+    `Unknown` and the shell notes the room as left in the client's
+    store, or the next question would tell it again. A request that got
+    no answer, or one that says nothing of the room, is no change and
+    goes to nobody.
+  - `seen` is asked where a panel says the entry (`notice`), and not
+    while the account is invited to the room.
+  - An entry is handed to the inbox as an unread mention, `Note::done`
+    as `seen`, under a room that is neither muted nor set to mentions
+    alone.
+  - `held` are the rooms that the client's store has as joined, and
+    `named` those of the answer to `GET /joined_rooms`. `check_due` is
+    asked once a connection's first sync is through, and `last` is kept
+    from one connection to the next.
 
 **Properties**, for any arguments unless one says otherwise.
 
@@ -31854,212 +32315,570 @@ not read, since they were not there on 2026-12-22):
   decision would show it as a new notification, were
   `notifications.enabled` on and do-not-disturb off, with nothing shown
   before. So `enabled` and `do_not_disturb` change no answer.
-- IB-2. Arrivals. An event the list does not hold goes first, the rest
-  keep their order, and the oldest past 500 go. One the list holds
-  without a mention, and that is a mention for the account it comes from
-  now, takes the message over. If the held message is of another
-  account, the mention goes first too, with its account, its room and
-  all else as they are given, and the held one goes out, also where it
-  was done. If it is of the same account, the mention stands in its
-  place, done if it was. Any other arrival of a held event changes
-  nothing. So a message is under the first account that it mentions, and
-  without a mention under the first that received it; and no event is
-  held twice.
-- IB-3. Done. `note_done` sets `done` of the event's messages and
-  `room_done` of every message of that room of that account, thread
-  replies too. `receipt_seen` sets it of the messages of the room no
+- IB-2. Arrivals. An event the list does not hold goes in by its own
+  time: before the first message that is not later, so that of one time
+  the later arrival stands first. The rest keep their order. If the list
+  is then longer than 500, the oldest message that is done goes, and the
+  oldest of all only where none is done; either can be the new one. One
+  the list holds without a mention, and that is a mention for the
+  account it comes from now, takes the message over: the held one goes
+  out and the mention goes in by its time. If the held one is of another
+  account, the mention stands as it is given, also where the held one
+  was done; if it is of the same account, it is done if the held one
+  was. Any other arrival of a held event changes nothing. So a message
+  is under the first account that it mentions, and without a mention
+  under the first that received it; no event is held twice; and a list
+  that stands by time does so after every change.
+- IB-3. Done. `receipt_seen` sets `done` of the messages of the room no
   later than the message the receipt names: all of them for a receipt
   without a thread, those outside threads for one of the main timeline,
   and the replies of its thread for a thread's. Nothing else changes: no
   other field, no other message, not the order.
 - IB-4. Read. A message is unread exactly when it is not done, its room
-  is in `rooms`, and it is a thread reply or has fewer newer messages of
-  its room, thread replies left out and done ones counted, than the room
-  has unread ones that notify (`notifying`).
-- IB-5. A group's messages are those of its (account, room) in the
-  list's order: the unread ones, or all under "Show read"; under
-  `Mentions` only mentions, and under `Threads` only thread replies; the
-  first five of these. An invited room has none.
-- IB-6. A group's marks. It is unread when its account counts an unread
-  message, notifying or not, or a mention in the room, or any message of
-  the room is unread, whatever the filter; it has a mention when its
-  account counts one, or any unread message of the room is one. An
-  invited room has neither.
-- IB-7. Which rooms have a group: under `All` the invited, the unread
-  and those with a message listed; under `Mentions` those with an unread
-  mention or a message listed; under `Direct` the direct ones that are
-  unread or have a message listed; under `Threads` those with a message
-  listed; and under `Invites` the invited, which stand under no other
-  filter but `All`. A room that is muted, or whose account is, has none,
-  and an (account, room) at most one, that of its first place in
-  `rooms`.
-- IB-8. Order. Invitations; then the groups with a mention; then the
-  other unread ones; then the rest. In each the later first, by the
-  later of the room's own time and its listed messages' times; and of
-  one time in the order of `rooms`.
+  is in `rooms` and notifies of it. A room that is muted itself notifies
+  of nothing, one that is set to mentions alone of what is `loud`, and
+  any other of every message. Neither another message nor what the
+  account counts in the room has a say.
+- IB-5. A group's messages are those of its (account, room) that the
+  room notifies of, in the list's order: the unread ones, or all under
+  "Show read"; under `Mentions` only mentions, and under `Threads` only
+  thread replies. These are its *wanted* messages. It lists the first
+  five, or all where the user asked for the whole, and says how many
+  more there are. An invited room has none.
+- IB-6. A group's marks. `further`: the shell says that the room was not
+  looked through, and it is no invitation. The group is unread when a
+  message of the room is, listed or not, or it is `further`; it has a
+  mention when an unread message of the room is one, or it is `further`
+  and its account counts a mention. The filter has no say. What is only
+  counted marks nothing.
+- IB-7. Which rooms have a group. Under `Invites` the invited ones, and
+  no other, also where the account or the room itself is muted. Under
+  the other filters no invited room, and none that is muted or whose
+  account is: under `All` and `Mentions` those with a wanted message and
+  the `further` ones, under `Direct` the direct ones of these, and under
+  `Threads` those with a wanted message. So no list holds both messages
+  and invitations. An (account, room) has at most one group, that of its
+  first place in `rooms`.
+- IB-8. Order. The groups with a mention; then the other unread ones;
+  then the rest. In each the later first, by the time of the latest
+  message listed, or, for a group that lists none, by the room's own
+  time; and of one time in the order of `rooms`. Invitations have no
+  marks and list nothing, so they stand by their own times, the latest
+  first.
 - IB-9. "Mark all read" covers the room of each group that is unread and
-  no invitation, in the groups' order.
-- IB-10. The next unread room is that of the first group, under `All`
-  without the read messages, that is unread, no invitation and not the
-  focused (account, room); and none where there is none.
-- IB-11. The filters go round: `All`, `Mentions`, `Direct`, `Threads`,
-  `Invites`, one step on or back.
+  no invitation, in the groups' order. So it covers nothing on the
+  Invites tab.
+- IB-10. The next unread room. A room can be next where it is the first
+  place of its (account, room), not muted, no invitation and not the
+  focused one, and its account counts something unread in it, notifying
+  or not, or a message of it is unread; it need not have a group. That
+  it is `further` does not make it one. Next is one where a mention
+  waits, by the account's count or an unread message, before one
+  without; then the latest, by the later of the room's own time and its
+  unread messages' times; then the first given. None where no room can
+  be.
+- IB-11. The filter and "Show read" after a turn (`turned`). They are
+  the Notifications tab's. On it the filters go round, `All`,
+  `Mentions`, `Direct`, `Threads`, one step on or back, also from the
+  last to the first and from the first to the last, and "Show read" is
+  turned over. On another tab the steps and "Show read" change nothing
+  at all. A filter by name shows the Notifications tab with it, from
+  whichever tab, and leaves "Show read"; `Invites` by name, which is no
+  filter of that tab, shows the Invites tab and leaves the filter. No
+  turn makes the filter `Invites` where it was not.
 - IB-12. The selection stays at its row where that is still there; else
   it goes to the first row after it that is, else to the last before it
   that is, else to the first row. It is nowhere exactly where there is
-  no row.
+  no row. The rows "N more" and "Look for older" of a room are rows like
+  its heading and each message, and none of them is another.
 - IB-13. Totality and one answer. No public function has a precondition,
   none panics, and each contract allows one answer.
 - IB-14. What leaves. `note_removed` takes the messages of one event out
   and `account_removed` those listed under one account; the others stay
   as they are, in their order.
+- IB-15. Which rooms are looked through after a start. What the
+  homeserver counts in a room is trusted (`trusted_count`) where the
+  room is not encrypted, the homeserver counts an event or a mention in
+  at least one room of the account, whether that one notifies here or
+  not, and its rules fit the room's level. At `All` that is where it
+  lets every message through too, and the count is that of what
+  notifies. At `Mentions` and `Quiet` it is where it lets every message
+  or mentions alone through, and the count is that of the mentions; but
+  no count is trusted where it counts more events than mentions and one
+  of these may notify here, since it lets mentions alone through and yet
+  counted it, or since `beyond_mentions` says that something else
+  notifies in the room. Nor is any at `Mute`, where the homeserver lets
+  less through than the level, and where either is not known. A message
+  may wait in a room where a trusted count is above 0; and where there
+  is none, unless the newest event is known, is read by the rules of
+  IB-16, and everything outside threads behind it is too by those of
+  IB-17. A room is muted where the shell says so or its level is `Mute`.
+  Of the rooms where a message may wait, those that are not muted come
+  first, those where the homeserver counts a mention before the others,
+  each in the order given. The first 50 of them are looked through now.
+  The others are answered as `left`, in the same order, and after them
+  the muted ones, sorted alike.
+- IB-16. What is unread in a walk from a room's newest event back. The
+  receipt for the whole room reads the event it names and every older
+  one. The receipt for the main timeline, wherever it stands, and a
+  message of the account's own outside threads read what is outside
+  threads from there back. The receipt for a thread and the account's
+  own reply in it read what is in that thread from there back. Nothing
+  else reads an event. A longer walk changes no earlier answer.
+- IB-17. What lies further back than the walk. Everything is read where
+  the walk met the receipt for the whole room (`whole_read`), and
+  everything outside threads where it met that, the receipt for the main
+  timeline or a message of the account's own outside threads
+  (`main_read`).
+- IB-18. Whether to ask on. A look is done where the room's start was
+  reached, or `whole_read`; or as many messages were found as the
+  homeserver counts, all that `listed` lists against a count of what
+  notifies and the mentions among them against a count of the mentions;
+  or `main_read`, and the homeserver cannot say or the client does not
+  keep threads apart. Otherwise it asks again while no request failed
+  and it has some left, 3 after a start and 10 each time the user asks,
+  and else leaves the rest to the user.
+- IB-19. What a heading opens: the first wanted message that is an
+  unread mention, listed or not; else the first wanted one; nothing
+  where there is none.
+- IB-20. The number on the Notifications tab: over the groups given,
+  each its wanted messages, listed or not. A group that is there only
+  because older messages may wait counts nothing. A sum past the largest
+  number is that number. The tab has a mention where a group holds an
+  unread one (IB-21), so not for one that is only counted.
+- IB-21. The number of mentions at a heading: the unread mentions held
+  of the room, listed or not; under `Threads` those in threads.
+- IB-22. When `further` goes. A receipt of the account's own for the
+  whole room or for the main timeline takes it back where the message it
+  names is no older than the event the look would go on from. A receipt
+  for a thread, or for an older message, does not, and none brings it
+  up.
+- IB-23. The tab after a turn (`turned`). The tabs go round,
+  `Notifications`, `Invites`, one step on or back, also at the ends, so
+  while there are two both steps lead to the other one. Every tab is in
+  the round, and there once. A tab by name is shown. Neither a step nor
+  a tab by name changes the filter or "Show read", so the Notifications
+  tab stands as it was left.
+- IB-24. The number on the Invites tab, and the button's. An invitation
+  counts one where neither its account nor the room itself is muted; a
+  muted one is listed and counts nothing, and so does any other group.
+  It is no mention. The button in the status bar has the sum of the
+  numbers of the tabs, or the largest number where the sum is past it,
+  and a mention where one of the tabs has one. No group counts on two
+  tabs.
+- IB-25. What a view lists (`listed_by`). The Invites tab lists what
+  `inbox_groups` answers under `Invites`, without the read messages, and
+  the Notifications tab what it answers under the view's own filter and
+  "Show read".
+- IB-26. What a change of the own membership is (`step`). What the
+  account itself or another account of its profile did is never told. Of
+  the rest, a ban is told, whether the account was in the room, invited,
+  had asked to join or had left; not where it was banned before, and not
+  in a room that the client does not know: a bot that bans one from many
+  rooms at once names people who were never there. A change to "left" is
+  told where the account was in the room, as `Removed` where somebody
+  else did it and as `Ended` where nobody says who. From banned to
+  anything else, whoever did it, the ban is lifted, which is not told.
+  Joining makes the room's entry seen. Where the account itself, or
+  another of its profile, takes the account out of the room or bans it,
+  the room's entry goes: what was told before is no longer why the
+  account is not there. Nothing else is anything: an invitation that is
+  taken back, a request that is turned down, a room not known or left
+  already, an invitation, a request. A notification is asked for exactly
+  where a change is told and recent.
+- IB-27. The list (`step`, `seen`). What is told goes first, not seen
+  and not lifted, in place of what the list had of the room. If the list
+  is then longer than 100, the last entry that is seen goes, or the last
+  one where none is, never the new one. A change whose event the list
+  has for the room is not told again and changes nothing. A ban that is
+  lifted sets `lifted` of the room's entry where that is a ban; joining
+  and `seen` set `seen` of it. The user's own doing (IB-26) takes the
+  room's entry out, whether the account was in the room, invited or had
+  asked to join. Every other entry stays as it is, and all keep their
+  order. This holds of any list, also one read from a damaged file. A
+  list with at most one entry a room, and at most 100, stays one.
+- IB-28. What a panel of the room says (`notice`, `rejoins`). The room's
+  first entry where the client does not know the room, or has the
+  account as having left it or as banned; nothing while the account is
+  in the room, invited or has asked to join, and nothing without an
+  entry. The entry offers to join again unless it is a ban that was not
+  lifted.
+- IB-29. What is asked after connecting (`check_due`, `to_ask`). Which
+  rooms the account is in is asked where it never was, where a minute
+  has passed since the last time, and where that time lies ahead, the
+  clock having been set back. The own membership is then asked of the
+  rooms held as joined that the homeserver does not name, in the order
+  given, each once, and of the first 50 at most.
 
 **Second statements** ([D77](architecture.md#decision-records)).
 
 - IB-1: the literal clause of `listed`, which names the push rules, the
-  own accounts and the thread rules and no function of component 10.
-- IB-2: the literal clauses of `note_added`, with the number 500: what a
-  new event does, what alone can change where the event is held, and
-  that the list holds a mention of the event after one arrived;
-  `lemma_ib2_an_event_is_held_once`, over time; and
-  `lemma_ib2_in_values`.
-- IB-3: the literal clauses of `note_done`, `room_done` and
-  `receipt_seen`: when `done` is set, and that the message is the old
-  one but for it; and `lemma_ib3_in_values`.
-- IB-4: the clauses of `note_read` that need no count;
-  `lemma_ib4_the_newest_are_the_unread_ones`, a relation; and
-  `lemma_ib4_in_values`, `lemma_ib4_what_is_counted` and
-  `lemma_ib4_an_ordinary_message_brings_nothing_back`.
-- IB-5: the literal clauses of `inbox_groups`;
-  `lemma_ib5_only_older_ones_are_left_out`, a relation; and
-  `lemma_ib5_in_values`.
-- IB-6: the literal clauses, where unread is said by the counts and by
-  thread replies that are not done, without IB-4's count.
-- IB-7: the literal clauses, filter by filter, that no (account, room)
-  stands twice, and that no room its account says is unread is left out;
-  and `lemma_ib7_in_values`.
-- IB-8: the literal clause on every two groups;
-  `lemma_ib8_the_latest_time`; and `lemma_ib8_in_values` and
-  `lemma_ib8_ties_stand_as_given`.
-- IB-9: the literal clauses of `to_mark`, and `lemma_ib9_in_values` for
-  the order.
-- IB-10: `lemma_ib10_next_is_the_first_group` and
-  `lemma_ib10_none_is_next`, which read the answer off the groups, where
-  `spec_next_unread` looks for a least room; and the literal clause.
-- IB-11: the ten literal clauses of `next_filter`.
-- IB-12: the literal clauses of `reselect`, one a case, and
-  `lemma_ib12_in_values`.
+  account's mute, the own accounts and the thread rules and no function
+  of component 10.
+- IB-2: the literal clauses of `note_added`, with the number 500: where
+  a new event goes, by what stands before it and at its place; which one
+  leaves a full list, by what stands after it; that no unread message
+  leaves while a read one is held; what alone can change where the event
+  is held; that a list by time stays one; and that no mention is lost.
+  `lemma_ib2_the_order_of_arrival_has_no_say`, a relation;
+  `lemma_ib2_an_event_is_held_once`, over time;
+  `lemma_ib2_a_mention_takes_the_place`; `lemma_ib2_the_order_is_kept`,
+  for IB-3 and IB-14; and `lemma_ib2_in_values`.
+- IB-3: the literal clauses of `receipt_seen`: when `done` is set, and
+  that the message is the old one but for it; and `lemma_ib3_in_values`.
+- IB-4: the clauses of `note_read`, case by case;
+  `lemma_ib4_no_other_message_has_a_say` and
+  `lemma_ib4_the_counts_have_no_say`, relations; and
+  `lemma_ib4_in_values` and `lemma_ib4_mentions_alone`.
+- IB-5: the literal clauses of `inbox_groups`, which say of each message
+  listed that it is wanted and of each wanted one that it is listed or
+  among the further ones; `lemma_ib5_only_older_ones_are_left_out`,
+  `lemma_ib5_the_rest_is_counted` and
+  `lemma_ib5_the_whole_changes_the_listing_alone`, relations; and
+  `lemma_ib5_in_values` and `lemma_ib5_seven_in_values`.
+- IB-6: the literal clauses, which name the messages;
+  `lemma_ib4_the_counts_have_no_say`; and `lemma_ib6_in_values`.
+- IB-7: the literal clauses, filter by filter, that a group is an
+  invitation exactly under `Invites`, that no (account, room) stands
+  twice, and that no invited room, none that is `further` and none with
+  a wanted message is left out; `lemma_ib7_in_values`; and
+  `lemma_ib7_invitations_in_values`, with an account and a room that are
+  muted.
+- IB-8: the literal clauses on every two groups, one of which says of
+  invitations that the later stands first, and the last of which
+  compares the first messages; `lemma_ib8_the_latest_time` and
+  `lemma_ib8_the_time_of_a_group`; and `lemma_ib8_in_values`,
+  `lemma_ib8_the_message_and_not_the_room`,
+  `lemma_ib8_ties_stand_as_given` and `lemma_ib7_invitations_in_values`.
+- IB-9: the literal clauses of `to_mark`; `lemma_ib9_in_values` for the
+  order; and `lemma_ib9_no_invitation_is_marked`, a relation to the
+  groups under `Invites`.
+- IB-10: the literal clauses of `next_unread`;
+  `lemma_ib10_what_is_listed_is_not_passed_over`, which holds it against
+  the groups, and says that one that lists nothing and is not counted is
+  never next; `lemma_ib10_the_latest_time`; and `lemma_ib10_in_values`
+  and `lemma_ib10_the_order_in_values`.
+- IB-11: the literal clauses of `turned`: a filter by name, each step
+  from each filter, that nothing changes on another tab, by which turns
+  alone the filter and "Show read" change, and that the filter does not
+  become `Invites`; and `lemma_ib23_a_step_back_undoes_one_on`, a
+  relation, for the filters and "Show read" too.
+- IB-12: the literal clauses of `reselect`, one a case,
+  `lemma_ib12_in_values` and `lemma_ib12_the_rows_of_a_room`.
 - IB-13: the signatures and `lemma_ib13_the_answer_is_the_only_one`; the
   other contracts are equalities, or fix the place (`spec_next_unread`,
   `spec_reselected`).
 - IB-14: the literal clauses of both: none of those is left, each other
   one is, and a list without one is unchanged.
+- IB-15: the literal clauses of `trusted_count` and of `to_look`, which
+  say by cases where the counts are of no use (`spec_count_is_silent`),
+  where the rule says where they are of use, and what of the newest
+  event settles a room (`spec_nothing_waits`), where the rule itself
+  (`spec_behind`) asks the walk's;
+  `lemma_ib15_the_count_is_of_what_notifies`, which counts a room's
+  ordinary messages, its mentions, the others that notify beside them
+  and those that kyubi reports nowhere, by the homeserver's mode and by
+  the level, and says that the trusted count is the second number, with
+  nothing left out, and that a room passed over by a count holds nothing
+  that notifies; `lemma_ib15_the_levels_in_values`;
+  `lemma_ib15_as_a_look_would_say`, that such a room is passed over
+  exactly where a look would end at its newest event with nothing found;
+  `lemma_ib15_only_replies_are_passed_over`; and `lemma_ib15_in_values`.
+- IB-16: the literal clauses of `unread_events`, one case a line, both
+  ways; `lemma_ib16_a_longer_walk_changes_nothing` and
+  `lemma_ib16_what_is_read_is_read_further_back`, relations; and
+  `lemma_ib16_in_values`.
+- IB-17: `lemma_ib17_what_is_further_back_is_read` and
+  `lemma_ib17_and_no_sooner`, which say it by what IB-16 answers for an
+  event further back.
+- IB-18: the literal clauses of `look_on`, each answer by itself;
+  `lemma_ib18_requests_only_end_it` and
+  `lemma_ib18_each_count_by_its_kind`, relations; and
+  `lemma_ib18_in_values`.
+- IB-19: the literal clauses of `inbox_groups` on `opens`;
+  `lemma_ib5_seven_in_values`, where the mention is the seventh; and
+  `lemma_ib5_the_whole_changes_the_listing_alone`.
+- IB-20: the literal clauses of `waiting`;
+  `lemma_ib20_the_number_is_a_sum`, a relation; and
+  `lemma_ib20_in_values`.
+- IB-21: the literal clauses of `inbox_groups` on `mentions`, which hold
+  it against what the heading opens and, under `Mentions`, against the
+  number of messages; `lemma_ib21_the_mentions_are_counted`; and
+  `lemma_ib21_in_values` and `lemma_ib5_seven_in_values`.
+- IB-22: the literal clauses of `further_after`;
+  `lemma_ib22_what_lies_further_back_is_covered`, which holds it against
+  IB-3; and `lemma_ib22_in_values`.
+- IB-23: the literal clauses of `turned`: a tab by name, the four steps,
+  and what they leave alone; `lemma_ib23_a_step_back_undoes_one_on`, a
+  relation; and `lemma_ib23_each_tab_stands_once`, by which a tab that
+  is added has a place in the round.
+- IB-24: the literal clauses of `invites_waiting` and `waiting_in_all`;
+  `lemma_ib24_each_invitation_counts_once`, which counts the places of
+  `rooms` and no group; `lemma_ib24_nothing_counts_twice` and
+  `lemma_ib24_the_button_is_a_sum`, relations; and
+  `lemma_ib7_invitations_in_values` and
+  `lemma_ib24_the_button_in_values`.
+- IB-25: the literal clauses of `listed_by`, one a tab;
+  `lemma_ib25_a_tab_lists_its_own`, which holds it against the groups:
+  each is an invitation on the Invites tab, and none is on the other;
+  and `lemma_ib25_the_filter_named_is_listed`, a relation to `turned`.
+- IB-26: the literal clause of `step` that says in one sentence what is
+  told, and those on `notifies` and on how; the clauses on what is not
+  told, for the user's own doing, the end of a ban and the way back in;
+  and `lemma_ib26_in_values`, D438's cases one by one.
+- IB-27: the literal clauses of `step`, with the number 100: what stands
+  first, that the others are entries of other rooms in their order,
+  which one may be missing and that a list with one entry a room stays
+  one; those of `seen`, field by field;
+  `lemma_ib27_a_change_is_told_once`, a relation; and
+  `lemma_ib27_in_values`.
+- IB-28: the literal clauses of `notice` and `rejoins`, case by case;
+  `lemma_ib28_what_was_told_is_said`, which holds both against `step`
+  from a ban to its end; and `lemma_ib28_in_values`.
+- IB-29: the literal clauses of `to_ask`, with the number 50, and that
+  of `check_due`, with the minute; and `lemma_ib29_in_values`.
 
-The values of IB-4, IB-5, IB-7 and IB-8 are one example, seven rooms of
-two accounts and six messages (`spec_example_rooms`,
-`spec_example_notes`).
+The values of IB-4 to IB-8 and IB-10 are one example, nine rooms of two
+accounts and seven messages (`spec_example_rooms`,
+`spec_example_notes`). Those of the Invites tab are another, five
+invitations and a room with a message (`spec_example_invites`).
 
-*Determinacy.* Each stub fails its contract: `listed` for an event that
-notifies, `note_added`, `note_done` and `room_done` for a list they
-should change, `note_read` for a thread reply that is not done, the
-groups, `to_mark`, `next_unread` and `reselect` for any with an answer,
-and `next_filter` always.
+*Determinacy.* Each stub of this freeze fails its contract: `note_added`
+for a list it should change, `note_read` for a thread reply that is not
+done, the groups, `next_unread`, `to_look`, `trusted_count` and
+`unread_events` for any with an answer, `waiting` for one invitation,
+`look_on`, which always leaves the rest to the user, wherever it is done
+or should ask, and `further_after`, which changes nothing, for any
+receipt that takes `further` back. Of the freeze for D500 the stubs are
+`trusted_count`, which trusts no count, `look_on` as above, and
+`places`, by which `to_look` answers no room: each fails. Of the freeze
+for D437 they are `turned`, which changes nothing, `listed_by`, which
+answers `All` without the read messages for every view, `waiting`,
+`invites_waiting` and `waiting_in_all`, which count nothing, and by the
+private `is_grouped` and `part` a list without a group and in one part:
+each fails. Of the freeze for D438 they are `step` and `seen`, which
+change nothing, `notice` and `to_ask`, which answer nothing, `rejoins`,
+which never offers, and `check_due`, which always asks: each fails.
 
-**Readings chosen**, where D430, D431 and ui-and-keyboard.md are silent:
+**Readings chosen**, where D430 to D434, D437 and ui-and-keyboard.md are
+silent:
 
 - **A place that is no message's counts as read** (`note_read`), and a
   group whose room is no place of `rooms` is marked by nobody
   (`to_mark`).
-- **An invited room that is muted has no group.** The mute goes first.
+- **An invitation counts nothing where `muted` or `silenced` is set**,
+  and is listed all the same, as D437 has it for a muted account and for
+  a room that is muted itself. A lasting mute of the account is a level,
+  and a level comes as `silenced` (D504), so the two fields are treated
+  alike.
+- **An invitation is no mention**, so it never gives the button the
+  mark, and the Invites tab has none.
+- **The Notifications tab's number does not depend on the filter it
+  stands at**: it is that of `All`, as the button's was.
+- **From a held `Invites` both steps of the filters lead to `All`** on
+  the Notifications tab. No turn puts a view there (IB-11), so this
+  answers a call that should not come.
+- **`Invites` by name shows the Invites tab**, and leaves the filter and
+  "Show read" as they are. D437 says that the filter is gone and that it
+  is the tab; a key that a user has bound to it still names it.
+- **A filter by name leaves "Show read"** as it is, also where it comes
+  from another tab.
+- **"Show read" has no say under `Invites`.** The invitations are the
+  same.
+- **`invites_waiting` counts invitations alone**, whichever groups it is
+  given: one of another filter, or whose room is no place of `rooms`,
+  counts nothing.
 - **Of two places of one (account, room) the first decides everything**,
   its mute, its invitation and its counts too.
-- **The marks do not depend on the filter or on the five.** A room whose
-  only unread mention is a sixth message has a mention.
+- **`loud` is what was decided when the message was heard.** If
+  `threads.notify` or the push rules change after that, the message
+  keeps it. So does a message heard again without a change to its
+  mention: the list stays as it is (IB-2).
+- **A message of a room that is muted itself counts as read**, and is
+  unread again when the mute ends, unless a receipt came. It is in no
+  group either way (IB-7).
+- **The marks do not depend on the filter or on the five**, nor does
+  what a heading opens depend on the five. Under a filter it depends on
+  what the filter wants: under `Threads` a mention outside threads is
+  not opened.
 - **The time does depend on them**: a group stands by the messages it
   lists, so by an older time where the filter hides its latest message.
-- **`next_unread` answers a place in `rooms`**, as `Group::room` does,
-  not in the groups, which its caller does not have.
-- **A list longer than 500 is cut when an event is added**, and keeps
-  its length when the event is held already. The core never makes one.
+  What else happens in the room, such as messages that do not notify,
+  does not move it.
+- **The number of mentions depends on the filter**, unlike the mark
+  `mention`, which also stands for one that is only counted.
+- **`further` does not depend on the filter** either: "Look for older"
+  stands under `Threads` too, but a room is not there for it alone.
+- **A room that is `further` is listed under `Mentions`** also where no
+  mention is counted, since the homeserver cannot see one in an
+  encrypted room.
+- **A room is asked about its newest event by the walk's own rules.** So
+  one whose newest event is a reply that bears the main timeline's
+  receipt is looked at unless that reply is read in its thread. The
+  audit's answer had proposed to look at it in any case, which would end
+  at once with nothing found.
+- **`further_after` asks how far the receipt goes.** A receipt that
+  another device sends while the user reads forward through a long room
+  leaves messages unread that the look did not reach, so it does not
+  take the line away.
+- **`next_unread` answers a place in `rooms`**, as `Group::room` does.
+  It goes to a room that is unread only by what does not notify, too,
+  and after the mentions such a room goes first where it is the latest.
+- **A list longer than 500 is cut to 500 when an event is added**, one
+  message after another by the same rule, and keeps its length when the
+  event is held already. The core never makes one.
 - **A second account's arrival takes the message over where it is that
   account's mention and not the first's**, and changes nothing
-  otherwise. It goes first in the list, since IB-4 counts an account's
-  messages in the order that account received them, and it is unread
-  again where the first account had read it: the reading of an account
-  that is not mentioned does not read the mention. Where both are
-  mentioned the first keeps it, done or not. An account's own later
-  arrival of the event, as a mention where it was none (it had no key
-  for it before), stays in its place, for the same reason.
-  *Changed on 2026-12-22:* such an arrival changed nothing before, so a
-  mention that another account heard of first was never shown as one,
-  and went away when that account read the room.
+  otherwise. It is unread again where the first account had read it: the
+  reading of an account that is not mentioned does not read the mention.
+  Where both are mentioned the first keeps it, done or not.
 - **In a list that holds an event twice its first place decides**, and
-  no other message goes out. The core never makes one.
+  no other message goes out. In one that does not stand by time a
+  message goes before the first that is not later. The core makes
+  neither.
 - **A row that stands twice in `after`** is followed to its first place.
 - **`reselect` prefers a row after to one before**, however far, so a
   room that leaves with its messages gives way to the room after it, and
   marking one after another walks down the list.
+- **A room at `All` with a mention and a count of nothing that notifies
+  is not looked through.** The homeserver's count of what notifies holds
+  its mentions, so the two do not meet.
+- **A room whose level is not known** is asked about by its newest
+  event, as one that the homeserver cannot say anything of.
+- **Where more is counted than are mentions and some of it may notify at
+  `Mentions`**, by any rule without a highlight or as a reply in a
+  thread, the newest event decides, since the look would otherwise have
+  no number to end at. Where the homeserver counts mentions alone the
+  counts show it by themselves; where it counts every message,
+  `beyond_mentions` has to say that there is such a rule. An account
+  with a keyword of that kind has its busy unread rooms looked through
+  for it, 50 rooms and 3 requests each at most, one without has not.
+- **A count that is not trusted is not used at all**, but for the order
+  of the rooms: a room where a mention is counted still goes first. So
+  where the counts say nothing, a mention in a thread that lies behind
+  the receipt for the main timeline can be passed over although the
+  homeserver counted it, the room not being looked through or the look
+  ending at that receipt, and nothing says so.
+- **A room that is muted by its level is left like one with a timed
+  mute**: once it has another level it says that older messages may
+  wait. Its counts are not trusted, since nobody knows which of them
+  will be of use then, so it is remembered by its newest event alone.
+  Taking many rooms off `mute` at once, a space's for one, can therefore
+  list many as ones of which older messages may wait, though nothing in
+  them notifies at the new level; a press or a receipt takes each away.
+- **`thread_read` of an event outside threads says nothing**, and a
+  receipt for a thread that names the thread's first message, which is
+  outside it, reads nothing.
+- **An encrypted room is done at the receipt for the main timeline**, as
+  D434 has it ("at the account's receipt"), so an older unread reply in
+  a thread of it is not looked for, and nothing says so. The same limit
+  holds for the rooms passed over (IB-15), and for every room that is
+  not encrypted and whose counts say nothing. Where a count is trusted,
+  the look goes on past that receipt until all it counts is found.
+- **What a count of the mentions leaves out is not looked for**, whether
+  one is counted or not: with none the room is passed over, and with
+  some the look ends at the last mention counted. Nothing that notifies
+  is left out so, as long as `homeserver` and `beyond_mentions` are what
+  is said above; where the shell says `false` and such a message waits,
+  it is found only on the way to a mention, and nothing says so.
+- **A ban is told where nobody says who did it** (IB-26), as D438 tells
+  every ban but those of the profile's own accounts.
+- **A ban of a room that the account had left is told**, and takes the
+  place of the removal before it: whoever is removed and then banned is
+  told twice.
+- **An entry that is there twice for one room**, which the core never
+  makes, is marked at each of its places, and its first one is what a
+  panel says. A list that is too long is cut when something is told, and
+  otherwise keeps its length.
+- **Nothing is asked again within the minute, also after a request that
+  failed**, unless the shell keeps `last` as it was. The rule asks when,
+  and not what came of it.
+- **The rooms past the 50 are not remembered.** The next question finds
+  them, as long as the shell notes what it was answered, so that a room
+  is no longer held as joined.
 
-**Answered since the first freeze.** The specifier doubted two rules,
-and the text above has the answers. A message was compared with the
-count of all unread messages, so that an ordinary message brought back a
-mention already read; `notifying` took that count's place. And nothing
-said when a thread reply is read, or took a deleted message out:
-`receipt_seen`, `note_removed` and `account_removed` were added, with
-IB-14.
+**Left as it is.**
 
-**As called (2026-12-22).** The shell passes a time ahead of its own
-clock as the time now, for messages and receipts alike. After marking a
-room read it calls `receipt_seen` with what each receipt covered and not
-`room_done`, which would also take out a message that arrived meanwhile;
-so `room_done` has no caller at present.
-
-**Left as it is.** A receipt is compared by the times the senders'
-servers gave the messages, not by the order in which they arrived. A
-message that arrives after the one a receipt names, with an earlier or
-the same time, counts as read by it. A message two accounts received is
-listed under one of them (IB-2), and only that account's reading,
-leaving or signing out counts for it. The other account's `notifying`
-counts it too, though the list does not hold it there, so an older
-message of that room and account may stay unread by one. Where a message
-mentions two accounts, it is a mention of the one that received it
-first, and is read when that one reads it: the user has then seen it.
-The other account's group may still be marked as having a mention, from
-its counts, and show none. Where the second account heard of the event
-plain, after the first, and hears of it again as a mention, the mention
-goes first though the account has received others since; IB-4 may then
-count one older message as read too early. That takes a homeserver that
-sends one event twice.
+- A receipt is compared by the times the senders' servers gave the
+  messages, not by their order in the room. A message that is held when
+  the receipt comes, and that stands after the one it names with an
+  earlier or the same time, counts as read by it. One that arrives later
+  does not, whatever its time. For `further_after` a time that is off
+  can leave the line where nothing waits, until the user looks, or take
+  it away too early.
+- **A count can be more than is ever found**, where the homeserver
+  counts what `listed` does not list, such as a reply in a thread that
+  the user does not follow. The look then uses its requests up and ends
+  in `Further`, unless the start or the whole room's receipt comes
+  first. Accepted: nothing is missed, and the user is offered a look
+  that may find nothing.
+- **A level that is raised after the start** does not look again: of a
+  room that was passed over or looked through at `Mentions`, the
+  ordinary messages that waited are not offered at `All`.
+- A message two accounts received is listed under one of them (IB-2),
+  and only that account's reading, leaving or signing out counts for it.
+  Where a message mentions two accounts, it is a mention of the one that
+  received it first, and is read when that one reads it: the user has
+  then seen it.
+- **Only a receipt reads a message.** Reading in another client that
+  sends no receipt leaves the messages in the inbox. The user's own
+  message there is one, though, as the shell hands it over.
+- **A reply in a thread that was never looked for** is not offered any
+  more once a receipt for the main timeline took `further` back (IB-22),
+  as D434 accepts it for the look itself.
+- D433 takes "Mark all read" with it: a room that is unread only by what
+  does not notify is not in the inbox, so it is not marked read there.
+- **What happens between two answers of the homeserver is not seen**
+  (IB-26). A ban that was made and lifted while kyubi was closed is a
+  change from joined to left. The shell says `Unknown` of the hand where
+  the event says that it followed a ban, so that whoever lifted the ban
+  is not named as who removed the account.
 
 **Cost.** A note for the prover, no property. The functions run when the
 data change, not at each frame, with up to 5,000 rooms and 500 messages.
 `inbox_groups` and `next_unread` should take no more than rooms times
-messages steps: find each message's room and count its newer ones once,
-before the groups, and not for each group again; look for an earlier
-place of the same room without comparing every two rooms, which 5,000
-rooms make 12.5 million; and sort in O(n log n), as
-[component 58](#58-the-log-tables-order) does. IB-13 leaves the way
-free.
+messages steps: find each message's room once, before the groups, and
+not for each group again; look for an earlier place of the same room
+without comparing every two rooms, which 5,000 rooms make 12.5 million;
+and sort in O(n log n), as [component 58](#58-the-log-tables-order)
+does. `unread_events` is asked again after each request, over 390 events
+at most in the first two looks, so one pass that keeps what was met so
+far is enough, or a pass for each event. `trusted_count` is asked once a
+walk, and `to_look` should ask once whether the homeserver counts at
+all, not for each room. IB-13 leaves the way free. As built for D430
+(2026-12-22), `inbox_groups` and `next_unread` took 5 to 7 ms in a
+release build with 5,000 rooms and 500 messages. As built for D433
+(2026-12-23), 3 ms and 2 ms, on another machine, and `unread_events` 17
+µs for 390 events in as many threads: one pass that remembers which
+threads are read.
 
-*As built.* `inbox_groups` finds each message's room and counts its
-newer ones once, in messages times rooms and messages steps; sorts the
-rooms by account, room and place, so that a room given twice stands
-beside itself, and sorts the groups, both with one merge sort in O(n log
-n); and reads the messages once for each room that can have a group. So
-it takes about rooms times messages steps twice over, and compares no
-two rooms outside the sort. `next_unread` makes the groups under `All`
-and reads its answer off them. In a release build on the prover's
-container (2026-12-22) both took 5 to 7 ms with 5,000 rooms and 500
-messages. The other functions pass over the messages once, but for
-`reselect`, which looks each row of `before` up in `after` until one is
-found: one pass over `after` where the row is still there, and rows
-times rows where none is left.
-
-**Not proved.** That the shell passes the rooms of the profile's
-accounts and no other's (D134), with the counts as read above; that it
-hands over its own receipts, deletions and accounts that leave; that
+**Not proved.** That an entry of `removal` counts as an unread mention,
+in the tab's number, in the status bar and for "next unread", that a
+muted room gets the entry and no notification, and that the entries of a
+muted account wait: the shell makes each a `Note` as said above, and
+IB-4 to IB-10 say the rest. That the shell passes the rooms of the
+profile's accounts and no other's (D134), with the counts as read above;
+that it hands over its own receipts, once and in time, deletions and
+accounts that leave; that `loud` and `own` are as described; that the
+rooms for `to_look` are all of the account's, the latest first, which is
+an order the core keeps and does not make; that `homeserver` is what the
+homeserver counts by, and `None` where that leaves out something that
+notifies here; that `beyond_mentions` is `true` wherever something but a
+highlighted message may notify at `Mentions`; that it gives `waiting`
+the groups under `All` without the read messages and `invites_waiting`
+those under `Invites`, and `waiting_in_all` each drawn tab's answer
+once; that it keeps a window's view, changes it by `turned` alone and
+draws the list that `listed_by` names; that an invitation of a muted
+account says so; that a walk has no gap; that a room answered as `left`,
+or whose look ended in `Further`, is handed over with `further`; that
 opening a room sends no receipt but the timeline's; that "Mark all read"
-asks first and keeps the accounts apart in time (component 11).
+asks first and keeps the accounts apart in time (component 11). That
+each change of the own membership reaches `step`, in order and with the
+facts named above; that the removals of an account are kept, sealed and
+in no log; and that the homeserver is asked only where `check_due` and
+`to_ask` say so. And D435, how a message is opened where it stands, has
+no property here: it is the shell's and is held by view tests, which is
+accepted for now.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -36095,6 +36914,13 @@ day against the third freeze, all of MX-1 to MX-11 (ledger entry "What a
 file gives away, verified"). The missing numbers below 125 belong to
 other branches.
 
+MX-12 to MX-15 were added on 2026-12-23 for the check of older pictures
+that the user starts ([D584](architecture.md#decision-records)): MX-12
+and MX-13 first, and MX-14 and MX-15 with the second freeze, after an
+audit; a second audit changed MX-14 once more, in the third. They were
+proved the same day against the third (ledger entry "What a file gives
+away (a check the user starts), verified").
+
 *Sketch (as frozen):*
 
 ```rust
@@ -36114,7 +36940,11 @@ impl Checks {
     pub fn want(&mut self, id: u64);
     pub fn next(&mut self) -> (r: Option<u64>);
     pub fn ended(&mut self, id: u64, asked_server: bool);
+    pub fn left(&self) -> (n: usize);
 }
+pub enum Tried { No, Running, Done, Failed { check: u64 } }
+pub enum Asker { Drawn { newest: u64 }, Older { check: u64, runs: bool } }
+pub enum End { Arrived, TooLarge, Failed }
 pub fn check_wait_ms(random: u64) -> (r: u64);
 pub fn exif_kind(group: TagGroup, tag: u16) -> (r: Option<TraceKind>);
 pub fn track_kind(tag: TrackTag) -> (r: Option<TraceKind>);
@@ -36124,6 +36954,10 @@ pub fn warns(own: bool, check_own: Option<CheckOwn>, hidden: bool, kinds: &[Trac
 pub fn marks(own: bool, mark: Option<bool>, may_delete: bool, kinds: &[TraceKind]) -> (r: bool);
 pub fn may_tell(own: bool, asked: bool, sender_known: bool, kinds: &[TraceKind]) -> (r: bool);
 pub fn tally(files: &[Vec<TraceKind>]) -> (r: Tally);
+pub fn check_own_counted(check_own: Option<CheckOwn>, covered: bool) -> (r: Option<CheckOwn>);
+pub fn older_wait_ms(random: u64) -> (r: u64);
+pub fn may_fetch(how: Look, tried: Tried, asker: Asker, busy: bool) -> (r: bool);
+pub fn kept_after(asker: Asker, end: End) -> (r: Tried);
 ```
 
 No text and no value reaches the core, only which kinds a file holds.
@@ -36133,10 +36967,11 @@ asks `look` for a message that is drawn, `value_shown` for each thing
 found before it goes to the window, and `tally` for the dashboard; the
 code that reads files asks `exif_kind` for each EXIF tag and
 `track_kind` for each entry of a video's track metadata. The actor holds
-one `Checks` for its account. It gives a file to `want` when `look` says
-`Fetch`, the file is not here and its metadata is not known yet, takes
-one with `next`, waits `check_wait_ms`, asks `look` with `media_loads`
-read anew, downloads the file if the answer is still `Fetch`, and calls
+one `Checks` for the pictures of messages that are drawn. It gives a
+file to `want` when `look` says `Fetch`, the file is not here and its
+metadata is not known yet, takes one with `next`, waits `check_wait_ms`,
+asks `look` with `media_loads` read anew and then `may_fetch`, downloads
+the file if that allows it, keeps what `kept_after` says, and calls
 `ended` with the number `next` gave. The window draws what `warns`,
 `marks` and `may_tell` say. What they supply, assumed and not proved:
 
@@ -36185,10 +37020,11 @@ read anew, downloads the file if the answer is still `Fetch`, and calls
   not read is `Other`.
 - `files` of `tally` are those of one account that were looked at, each
   once. A file of a type kyubi does not cover is not among them.
-- There is one `Checks` for each account, for as long as the account's
-  actor lives, and a new one starts empty. An `id` names one file, the
-  same one for that time, and no other file. `random` comes from the
-  operating system.
+- Each account has one `Checks` for the messages that are drawn, for as
+  long as its actor lives, and one more for each check the user starts,
+  until that ends. A new one starts empty. An `id` names one file, the
+  same one for as long as the actor lives, and no other file. `random`
+  comes from the operating system.
 - `asked_server` of `ended` says that a download was started for the
   file, whatever came of it, also when no server was reached. It is
   false only when none was started, because the rules had changed or the
@@ -36199,6 +37035,89 @@ read anew, downloads the file if the answer is still `Fetch`, and calls
   marks that `is_bidi` leaves: U+061C, U+200E and U+200F.
 - Files are parsed off the UI thread, isolated as pictures are for
   decoding.
+
+**What the shell must do before each download for a look**, for a drawn
+message and for a check alike, assumed and not proved:
+
+- The actor keeps one `Tried` for each file, `No` until a download is
+  started, for as long as it lives and for both kinds of list. Only a
+  download changes it: `Running` when it starts, and what `kept_after`
+  says when it has ended. Neither the press that starts a check nor its
+  end changes any of it.
+- `kept_after` is told the `asker` that `may_fetch` was told when the
+  download was started, unchanged, and how it ended: `TooLarge` for a
+  body larger than `OWN_FETCH_BYTES`, `Failed` for everything else that
+  did not arrive whole.
+- `asker` is `Drawn` for the list of drawn messages, also for a picture
+  that a check covers, and `Older` for a check's list. Checks are
+  numbered from 1 as the actor starts them, each one higher than the
+  last. `newest` is the number of the last one started, whether it still
+  runs or not, and 0 before the first. `runs` is false from the moment
+  the user stops the check.
+- The list of drawn messages always asks with `covered: false` and
+  `clicked: false`, also for a picture that a running check covers. So
+  no check lets a drawn message download what it would not without one.
+- After the wait, the setting, the room and the message are read anew
+  and `look` is asked with them; an answer from before the wait counts
+  for nothing. Then the actor looks whether the file is here by now; if
+  so, nothing is downloaded, and it is read as `look` allows. Otherwise,
+  under one lock, it looks once more whether the file's metadata is
+  known, and reads what is kept of the file, whether a download runs
+  (`busy`), the newest check's number and whether the check runs, asks
+  `may_fetch`, and keeps `Running` in the same step. Nothing is awaited
+  between these.
+- Where the answer is no because of `busy`, the picture keeps its turn:
+  the actor waits until that download has ended and starts over with
+  reading the setting. It serves the two lists independently, so that a
+  picture of one that waits its minutes does not hold up the other.
+- Where the answer is no for any other reason, `ended` is told whether a
+  download was ever started for the file, by either list: `true` unless
+  what is kept is `No`.
+
+**What the shell must do for a check the user starts** (D584), in the
+same feature, assumed and not proved. Each check has a `Checks` of its
+own, which the actor uses as the first: `want` for each picture, newest
+first in each room, then `next`, the wait, here `older_wait_ms`, the
+questions above, and `ended`.
+
+- What a check covers is fixed when it is started: exactly the account's
+  own pictures that it found in the messages kyubi has stored for the
+  account's rooms and gave to `want` then. A picture that is sent or
+  drawn later is not covered, also while the check runs.
+- A picture that is here is read at once where `look` does not say `No`,
+  and goes into no list. Neither does one whose metadata is known
+  already. Of the others `want` is given those for which `look`, asked
+  with `covered: true` and `clicked: true`, says `Fetch` and
+  `may_fetch`, asked for this check and with `busy: false`, says yes. So
+  a picture whose download for a drawn message is under way at the press
+  is not covered, and this check does not try it again if that fails.
+- `covered: true`, whose answer goes into `LookFacts::check_own`, and
+  `clicked: true`, for `loads`, are given only in a question of the
+  check's own list, whose `asker` is `Older`, for a picture it covers,
+  and only while the check runs. The count before a press, below, asks
+  as if one ran.
+- A picture that is covered is not put into the list of drawn messages
+  while the check runs, also when its message is drawn meanwhile. One
+  that waited there already is in both, and `may_fetch` lets it be
+  downloaded once.
+- The number the dashboard shows before a press is counted with the same
+  questions as if the press had come: `covered: true`, `clicked: true`,
+  and `may_fetch` as for the next check, with `runs: true` and
+  `busy: false`; and like `want` it takes no picture that is here or
+  whose metadata is known. So it counts exactly what a press would
+  download, as the rules are then. The dashboard says that number as
+  what a check would download, and never that the rest are clean. While
+  the check runs, what is left is `Checks::left`.
+- A stop starts nothing more, whatever a room's own setting says, by
+  `runs`. A picture that still waits is not downloaded, a download under
+  way ends as always and is kept as `kept_after` says, and then the list
+  is dropped.
+- A press while a check runs, or while its last download winds down
+  after a stop, does nothing.
+- Nothing of a check outlives the actor: neither its list, nor its
+  number, nor what is kept of the files.
+- `random` comes from the operating system. Where it gives none, 8,000
+  is the number with the longest wait.
 
 **Properties.**
 
@@ -36294,6 +37213,53 @@ read anew, downloads the file if the answer is still `Fetch`, and calls
   milliseconds, both included, and every one of them is some number's.
   Second statements: the literal clauses of `check_wait_ms`, and
   `lemma_mx11_every_wait_is_reached`.
+- MX-12. What `check_own` counts as while a check that the user started
+  runs. For a picture it covers, `downloaded` counts as `fetch`. Nothing
+  else changes: `never`, `fetch` and a setting that cannot be read stay
+  what they are, and so does every setting for any other picture. Second
+  statements: the two literal clauses of `check_own_counted`, when the
+  answer is not the setting and what it then is; and
+  `lemma_mx12_what_a_started_check_changes`, the relation to MX-3 and
+  MX-4, with the click that the press is as well: the check changes a
+  look only from `Here` to `Fetch`, exactly for an own picture it
+  covers, that has been sent, of a known size of at most 8,388,608
+  bytes, where media loads on a click, and either under `downloaded` or
+  under `fetch` where media does not load without that click; somebody
+  else's file, and any under `never` or a setting that cannot be read,
+  is not downloaded; and the user is warned as without it.
+- MX-13. The wait before each download of such a check. From 2,000 to
+  10,000 milliseconds, both included, and every one of them is some
+  number's. Second statements: the literal clauses of `older_wait_ms`,
+  and `lemma_mx13_every_wait_is_reached`, which also says that each is
+  shorter than any wait of MX-11.
+- MX-14. Whether a download for a look alone may start, for a drawn
+  message and for a check alike. Only where `look` says `Fetch`, only
+  while no other such download runs for the account, and none for a
+  check that was stopped. A file for which none was started may be
+  downloaded for either. One whose download failed may be only for a
+  check with a higher number than the one the failure is kept under,
+  never for a drawn message. That number is the check's the download was
+  for, and for a drawn message the newest check's when it was started.
+  One that is under way, arrived or was too large never is again. The
+  specification function of `may_fetch` goes by who asks, and that of
+  `kept_after` by how the download ended. Second statements: the three
+  literal clauses of `may_fetch`, which go by what is kept of the file;
+  the four of `kept_after`, when a failure is kept, under which number
+  for each asker, and what is done with;
+  `lemma_mx14_a_second_download_needs_a_failure_and_a_later_check`, over
+  every run of calls for one file, each end kept as `kept_after` says,
+  that a second download is a running check's, after a failure in
+  between, and that its number is higher than that of the first one's
+  check, or than that of the newest check known at the first one if that
+  was for a drawn message; and `lemma_mx14_a_picture_in_values`,
+  twenty-one answers and what eight ends leave, a press, a stop, a
+  scroll and a failure while a check runs among them.
+- MX-15. How many of a list are left: those that wait and the one under
+  way. Second statements: the literal clauses of `left`, by whether one
+  is under way and by when none is left; and
+  `lemma_mx15_what_each_call_changes`, the relation to MX-10: a new file
+  is one more, taking one changes nothing, the end of the one under way
+  is one less, and where none is left none is given out.
 
 **The tags of MX-9.** Every number not listed under its directory is
 `Other`, among them the description (0x10e), the titles, comments,
@@ -36397,6 +37363,28 @@ there is to return.
 - **A place decides the tally.** D581 counts "how many hold a place and
   how many only something else".
 
+Where D584 is silent:
+
+- **A download that failed for a drawn message waits for a check that is
+  started after it**, as one that failed for a check waits for a later
+  check.
+- **"One at a time" is over both lists**, a check's and that of drawn
+  messages. While a download runs, the answer is no for every file, and
+  the shell asks again when it has ended.
+- **A stop changes nothing for drawn messages.** A picture that a
+  stopped check did not come to may still be downloaded when its message
+  is drawn in a room set to `fetch`, as before the press.
+- **`tried` and `busy` are taken as given**, also where they contradict
+  each other: a file that is under way starts nothing, whatever `busy`
+  says.
+- **A count that no `usize` holds is the largest there is.** No memory
+  holds such a list; the proof cannot know that.
+- **A room set to `fetch` is covered too**, and its pictures then wait
+  seconds and not minutes, since the user asked for them.
+- **The waits are evenly spread but for the remainder**: 2^64 is no
+  multiple of 8,001, which favours some waits by less than one in a
+  thousand million million.
+
 **Not proved.**
 
 - What the shell supplies, above: above all that `own` is the panel's
@@ -36415,6 +37403,12 @@ there is to return.
 - That the draft names no value, and that nothing is sent by it.
 - That the dashboard passes every own file it looked at once, and never
   claims that the rest are clean.
+- What the shell must do before each download and for a check the user
+  starts, above: which pictures a check covers, that `may_fetch` is
+  asked right before every download, that what it is told is true, that
+  `Running` is kept before anything else can ask, and afterwards what
+  `kept_after` says. MX-14 holds "once for a file" and "one at a time"
+  only as far as that.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -36429,7 +37423,8 @@ are choices over plain data, so under D15 the core makes them:
 verus-specifier, audited (D89), amended and proved the same day (ledger
 entry "The privacy audit").
 
-*Sketch (as frozen again after the audit):*
+*Sketch (as frozen again after the audit, with what PD-17 and PD-19
+added):*
 
 ```rust
 pub const STALE_AFTER_MS: u64 = 7_776_000_000;
@@ -36448,6 +37443,7 @@ pub enum Finding {
     Bound { account: usize, count: u32 },
     PlainChats { account: usize, count: u32 },
     Pictures { account: usize, places: u32, others: u32 },
+    HomeNetwork { account: usize, marked: bool },
     Relaxed { setting: usize, accounts: Vec<usize>, room_accounts: Vec<usize>, in_rooms: u32 },
 }
 pub struct Listed { finding: Finding, severity: Severity }
@@ -36465,6 +37461,7 @@ pub fn undo(places: Places, in_profile: bool) -> (undoing: Undoing);
 pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>);
 pub fn covers(dismissed: &Mark, now: &Mark) -> (covered: bool);
 pub fn is_dismissed(dismissals: &[Mark], now: Option<&Mark>) -> (dismissed: bool);
+pub fn is_over(dismissed: &Mark, now: &[Mark], checked: &[u64]) -> (over: bool);
 pub fn open_high(listed: &[Listed], dismissed: &[bool]) -> (open: usize);
 ```
 
@@ -36504,6 +37501,17 @@ the shell is to do:
   number in `Facts`, which need be good only until kyubi ends.
 - **To bring a finding back**, the shell forgets every dismissal that
   `covers` it.
+- **`sighting`** is what `address_facts::sighting` answers for the
+  account ([167](#167-what-an-address-says)), or `None` where its
+  homeserver was not asked or gave no address. For `HomeNetwork` the
+  `subject` is a stable number of the network's number.
+- **To let a dismissal end** (PD-19), the shell asks `is_over` of each
+  one it keeps when a check has answered and the addresses it gave are
+  looked up, and takes out those that are over. `now` holds the marks of
+  every finding `audit` lists then, dismissed ones among them, and
+  `checked` the stable numbers of the accounts whose homeserver has
+  answered since, not of those whose check failed. Asked before the
+  addresses are looked up, it would end dismissals that still hold.
 
 **Properties.** The first clause of each contract names a specification
 function; what is listed as the second statement says the rule again in
@@ -36604,6 +37612,35 @@ other terms.
   unless it changed in the store since then. Second statements: the
   clauses of `devices::renewed` on each line, and
   `lemma_pd16_devices_in_values`.
+- PD-17. Where a homeserver saw the user (D982). An account whose
+  `sighting` is one is a finding, one for each account, whether the user
+  marked the network or a VPN was expected, and it says which. It is
+  High, and stands in the section of the public profiles, behind the
+  time zone and the pictures with a place and before everything less
+  serious. Second statements: the row of `spec_is_found`, the clause of
+  `section`, and `lemma_pd17_home_networks_in_values`.
+- PD-18. Its dismissal. The mark holds the network and whether the user
+  marked it, as a `count` of 1 or 0. So the finding comes back when the
+  homeserver sees another network, and when the user marks the network
+  since then; to take the mark off does not bring it back. Second
+  statements: the clauses of `mark` for this finding, and
+  `lemma_pd18_another_network_comes_back`.
+- PD-19. When its dismissal is over. A dismissal must not outlive the
+  sighting it was made for. It is over when it is of `HomeNetwork`, the
+  homeserver of each of its accounts has answered since, and no finding
+  listed now is of the same kind, accounts and network. So when the VPN
+  drops and the network is seen again, the finding comes back. No other
+  dismissal is ever over by this, and one for an account that was not
+  checked stays. Second statements: the clauses of `is_over`, one for
+  each thing that keeps a dismissal and one that nothing else does, by
+  sets of accounts, `lemma_pd19_what_keeps_a_dismissal` in values, and
+  `lemma_pd19_seen_at_home_again`, which tells the story above check by
+  check.
+
+PD-17 to PD-19 were specified on 2026-12-25 (ledger entry "What an
+address says, verified"), PD-19 after the audit (D89) asked whether a
+dismissal may outlive its sighting. They are proved since 2026-12-26,
+and so are PD-1 to PD-7 again, with the new row.
 
 PD-15 and PD-16 were specified after the others, on 2026-12-23, and
 audited and proved the same day (ledger entries "When an account is
@@ -36679,6 +37716,29 @@ same, since the homeserver's list has none of its own.
   that would change every profile: the answer says that it is held, also
   where the profile's file or the account's has a safe value of it,
   which is ignored. No setting with a safety order is such today.
+- **The home network stands with the public profiles.** D590 puts what
+  says where the user is to people outside, the time zone and the places
+  in pictures, into that section. It stands behind these two, which
+  everybody can see, where only the homeserver sees this, and since D982
+  adds its row to D590's table later.
+- **Marking the network is a new reason.** D593 brings a device back for
+  a reason it did not have. That a network is one's home says more than
+  that it is no known VPN, so a finding that was dismissed for the
+  second comes back for the first, and not the other way round.
+- **The date of the sighting** is not among the facts: a dismissal
+  covers the same network at a later date too, as long as no check in
+  between found the account elsewhere (PD-19). What no check saw ends
+  nothing.
+- **Whether the network is marked** does not enter PD-19: the finding is
+  the same one before and after the user marks the network, so its
+  dismissal stays, and PD-18 says whether it still covers.
+- **Whatever takes the finding away ends its dismissal** at the next
+  check: another network, an answer without an address, and also that
+  the user took the mark off or turned `privacy.expect_vpn` off. This
+  errs on the side of telling again.
+- **The same accounts** in PD-19 are the same set, as PD-12 reads them.
+  A mark of `HomeNetwork` has one. One without any, which `mark` never
+  makes, is over.
 - **A held value is told of even where another stands over it**, since
   it would come through later. A looser session toggle is one (D592).
 - **The words** for apps and systems are **proposed**: Matrix clients,
@@ -37547,6 +38607,221 @@ pub fn fallback_setting(reason: FallbackReason, setting: UnsupportedEvents) -> U
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 135. Long messages
+
+**Purpose.** A message that is too long can go as a file: by itself,
+after a question, or not at all, as a setting says
+([D670](architecture.md#decision-records)). Whether it does, whether an
+event can hold it, what a remembered answer writes and where, and the
+kind, extension and caption of the file are choices over plain data, so
+under D15 the core makes them: `kyubi-core::long_message`, specified on
+2026-12-23 by the verus-specifier, audited, frozen again and proved the
+same day (ledger entry "Long messages").
+
+*Sketch (as frozen, and proved):*
+
+```rust
+pub enum LongMode { Automatic, Ask, Off }
+pub enum ModeRead { Value(LongMode), Failed }
+pub struct Limits { pub chars: u64, pub lines: u64 } // 0: no limit
+pub enum Choice { Unsaid, Message, File }
+pub struct Draft { pub chars: u64, pub lines: u64, pub fits: bool, pub loses: bool }
+pub enum Step { Message, File, Ask { message: bool } }
+pub fn step(draft: Draft, limits: Limits, read: ModeRead, choice: Choice) -> (r: Step);
+pub enum Encryption { Encrypted, Clear, Unknown }
+pub fn event_fits(content: usize, encryption: Encryption) -> (r: bool);
+pub enum Decides { Default, Application, Profile, Account, Narrower, Stronger }
+pub enum KeepIn { Profile, Account, Room }
+pub fn keep_in(decides: Decides) -> (r: Option<KeepIn>);
+pub enum Kept { Automatic, Off }
+pub fn kept(answer: Choice, message_possible: bool) -> (r: Option<Kept>);
+pub enum FileKind { Markdown, Text }
+pub fn file_kind(read_as_markdown: bool, setting: FileKind) -> (r: FileKind);
+pub fn kind_of(ext: &[char]) -> (r: FileKind);
+pub fn extension_ok(ext: &[char]) -> (r: bool);
+pub const CAPTION_CHARS: usize = 100;
+pub fn caption_end(line: &[char], most: usize, hides: bool) -> (end: usize);
+```
+
+**The callers** are planned in the same feature: `kyubi-matrix`'s
+`account/long_messages.rs` (`step`, `event_fits`, `file_kind`,
+`caption_end`), and `kyubi-ui`'s question (`kept`, `keep_in`) and
+`/paste` (`extension_ok`, `kind_of`).
+
+**What the shell supplies**, assumed and not proved:
+
+- `Draft::chars` counts the Unicode scalar values of the text as typed,
+  `Draft::lines` its line breaks and one more.
+- `Draft::fits` is `event_fits` of the very content that would be
+  queued, with its formatting, mentions and relation.
+- `Encryption` is `EncryptionState` of matrix-sdk-base 0.20.1 (read
+  2026-12-23, `room/encryption.rs`): `Encrypted`, `NotEncrypted` as
+  `Clear`, and `Unknown`. Its fourth, `StateEncrypted`, exists only with
+  a feature kyubi does not enable, and would be `Encrypted`.
+- The file's own event can be too large as well: with a `--caption` of
+  50,000 characters, or with thousands of people mentioned. The shell
+  asks `event_fits` about that content too, with its caption, mentions,
+  relation and, where it is encrypted, the file's key, and with room for
+  the address the upload will give it, before anything is queued. What
+  does not fit is refused with that reason, and the text stays where it
+  was. `step` knows nothing of this: its `File` says which form the
+  message takes, not that the form can be sent.
+- `Draft::loses` holds where the text hides something, or the message is
+  an emote or a notice. `hides` of `caption_end` is the first of the two
+  alone, and is about the whole text, not its first line.
+- What matrix-sdk 0.20.1 adds to a content (read 2026-12-23, `encrypt`
+  and `encrypt_inner` in matrix-sdk-crypto's
+  `olm/group_sessions/outbound.rs`). It encrypts a JSON object of the
+  type, the content and the room ID, which has at most 255 bytes, and
+  Megolm adds padding, a MAC and a signature: together under the 512
+  bytes of LM-7. The envelope holds the algorithm, two keys, the device
+  ID and the content's `m.relates_to` once more in clear, with at most
+  two event IDs: under its 1,024. The 4,096 bytes for the server's part
+  (IDs, hashes, signatures, the events before this one) are an estimate
+  on the safe side.
+- `Decides` is the scope whose value holds now for the room and the
+  account. `Narrower` is a space, the room's plain value, or a condition
+  block of a scope wider than the room; `Stronger` is a condition block
+  of the room's own table, the session or a policy file, and a setting
+  that could not be read (`ModeRead::Failed`). Where `keep_in` gives
+  nothing the question has no *Remember my choice*
+  ([Q960](open-questions.md#for-the-user), the built default).
+- What it does with an answer. On `Ask` nothing is queued, and
+  *Send as a file* and *Send as a message* go through `step` again with
+  the draft measured anew. *Cancel* does not: the shell drops the send
+  that waited and keeps the text. `step` with `Unsaid` would decide the
+  message afresh, and send it if the setting had changed meanwhile.
+  `Choice::Unsaid` is *Cancel* for `kept` alone.
+- What it does with the caption. It passes `CAPTION_CHARS` as `most`.
+  Where the text hides something the file has no caption at all, so the
+  people mentioned are not written there either; `m.mentions` names them
+  all the same. A `--caption` of `/paste` is the user's own and is not
+  cut by `caption_end`.
+
+**Properties.**
+
+- LM-1. The comfort limit. A draft is past it when it has more
+  characters than the one limit or more lines than the other; a count
+  equal to its limit is not past it, and a limit of 0 is none. Second
+  statements: the clauses of `step` on `Message` and on `File`, which
+  spell the comparison out, and `lemma_lm4_the_defaults_in_values`,
+  D670's 4,000 and 100.
+- LM-2. What the user said. A file is a file, whatever the setting, the
+  length and what it loses. A message is a message where it fits, and
+  otherwise is asked about without that answer. Second statements: the
+  same two clauses, and `lemma_lm2_an_answer_is_not_asked_about_again`:
+  *as a file* always gives the file, and *as a message* the message
+  wherever the question offered it, whatever the setting has become.
+  *Cancel* is no answer to `step`.
+- LM-3. A short message. Where nothing is said, a draft within the
+  comfort limit that fits is a message under every setting, and where
+  the setting cannot be read. Second statements: the clause on
+  `Message`, and the values.
+- LM-4. A long message that fits. Where nothing is said, `off` sends the
+  message; `automatic` sends a file, but asks where the file would lose
+  something; `ask`, and a setting that cannot be read, ask. Second
+  statements: the two clauses, the values, and `lemma_lm4_unread_asks`.
+- LM-5. A message that does not fit, however short its text. Where
+  nothing is said, `automatic` sends a file unless something would be
+  lost; everything else asks. Second statements: the clause on `File`,
+  and the values, among them a draft without any comfort limit.
+- LM-6. What never happens. A message that cannot be sent is never
+  handed on as one, and no question offers it; a file goes unasked only
+  under `automatic` and only where nothing is lost. Second statements:
+  the three clauses of `step`, each "exactly when": when it is a
+  message, when a file, and that a question offers the message where it
+  fits. They determine every answer without the specification function.
+- LM-7. The hard limit. An event fits when its parts have at most 65,536
+  bytes together: the content and 4,096 for the server; where it is
+  encrypted the content and 512 bytes, written as base64 without
+  padding, four characters for each three bytes, rounded up, with 1,024
+  for the envelope and the 4,096. A room of which it is not known
+  whether it is encrypted counts as encrypted. Second statements: the
+  clauses of `event_fits` that give the greatest content, 44,800 bytes
+  encrypted, 61,440 in clear and 44,800 where that is not known; and
+  `lemma_lm7_sizes_in_values`, which also has that what fits encrypted,
+  or in a room that is not known, fits in clear.
+- LM-8. What is remembered. *As a file* writes `automatic`;
+  *as a message* writes `off`, only where a message was possible;
+  anything else writes nothing. Second statements: a clause for each
+  value, as "exactly when", and
+  `lemma_lm8_what_is_kept_is_done_next_time`: with that value a draft
+  like the one asked about goes the chosen way unasked, unless a file
+  would lose something.
+- LM-9. Where it is written. In the profile where the value in force is
+  the default, all profiles' or the profile's; in the account where it
+  is the account's; in the room where it is narrower and the room's
+  plain value wins over it; and nowhere, so that nothing is offered,
+  where that would not win, or where the setting could not be read.
+  Second statements: a clause for each place and for none, as "exactly
+  when", and `lemma_lm9_the_widest_place_that_wins`: of the three places
+  it is the widest that comes no earlier in the
+  [layer order](configuration.md#layer-order) than the value in force,
+  and there is none only where all three come earlier.
+- LM-10. The kind of file. Markdown exactly where the text was read as
+  Markdown and the setting is not `text`. Where `/paste --as` names the
+  extension that alone decides, whatever the setting and however the
+  text was read: Markdown exactly for `md`, plain text for any other.
+  Second statements: the clause of `file_kind` on `Markdown`; the clause
+  of `kind_of` on `Markdown`, by the characters' codes, and
+  `lemma_lm10_kinds_in_values`.
+- LM-11. An extension has one to eight characters, each `a` to `z` or
+  `0` to `9`. Second statements: the clause of `extension_ok` on what is
+  refused, by the characters' codes, and
+  `lemma_lm11_extensions_in_values`.
+- LM-12. The caption. Of a text that hides something, anywhere in it,
+  nothing is taken, however short its first line is. Of any other, a
+  line of at most `most` characters is taken whole. A longer one is cut
+  where the last word ends that leaves at least half of `most`: white
+  space follows and none stands before the cut. Where no word ends there
+  it is cut at `most`. The shell's `most` is `CAPTION_CHARS`, 100.
+  Second statements: the clause of `caption_end` on `hides`; its other
+  clauses, which describe the cut by what stands around it and by the
+  words that end near it, where the specification function looks for it
+  backwards; and `lemma_lm12_captions_in_values`, which also has the
+  100.
+- LM-13. Totality. The functions have no precondition and never panic,
+  also for a `content` or a `most` near the greatest `usize`.
+
+The stubs of the frozen spec fail it: `step` always asks and never
+offers the message, `event_fits` and `extension_ok` always refuse,
+`keep_in` has no place, `kept` remembers nothing, `file_kind` and
+`kind_of` are plain text, and `caption_end` cuts everything.
+
+**Readings chosen**, where D670 is silent:
+
+- **A message that does not fit is long, whatever the comfort limit.**
+  With both limits 0, `automatic` still sends the file.
+- **What the user asked for as a file is one**, also where it loses
+  something: the question said what would be lost, and `/paste` asks for
+  a file in so many words.
+- ***As a file* is remembered as `automatic` also where something would
+  be lost.** A later message that loses something asks all the same.
+- **A value from a profile that this one extends is the profile's**, and
+  is written in the window's profile, not in the base.
+- **Capitals are no part of an extension.** D670 says letters and
+  digits. The shell folds what is typed first if `RS` is to work. So
+  `kind_of` reads `MD` as plain text, which `extension_ok` refuses.
+- **`--as md` is Markdown also where the text was not read so**, and
+  where the setting is `text`: the user named the kind.
+- **Where a caption is cut.** D670 says only that it is the beginning of
+  the first line. Half of `most` is what is left without the white
+  space, so after a run of white space that begins before the half the
+  cut is at `most`, which then can stand behind white space or within a
+  word. A line taken whole keeps its white space, and white space is
+  Unicode's.
+- **Characters are scalar values**, in the caption as in the limits, so
+  a cut within a word can part a letter from its accent or an emoji from
+  its joined half.
+
+**Not proved.** What the shell supplies, above: above all that `fits` is
+measured on what is queued, that `loses` and `hides` are told rightly,
+that *Cancel* drops the send, that the file's own event is measured too,
+and that every way a message is sent passes `step`. An edit and a
+message to several rooms ask `event_fits` alone (D670).
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ### 136. The lock
 
 **Purpose.** Locking kyubi is ending the process and starting it again
@@ -38103,6 +39378,320 @@ stays until the account stops.
 inductions over runs, one list. Every lemma and body was tried on a copy
 that was thrown away, and proved anew against the frozen spec; the two
 ledger entries give what was measured.
+
+### 144. Asking to join
+
+**Purpose.** A request to join shows strangers who the user is, and a
+request from a stranger reaches the user's desktop
+([D740, D741 and D742](architecture.md#decision-records)). When an
+account may ask, what is sent, what became of it, whom a request is
+listed for and when the desktop is told are choices over plain data, so
+under D15 the core makes them: `kyubi-core::knocking`, specified on
+2026-12-23 by the verus-specifier, audited the same day and changed for
+the audit's findings ([D89](architecture.md#decision-records)). The
+bodies are written and proved against the second freeze since the same
+day (ledger entries "Asking to join, partly verified" and "Asking to
+join, verified"), and so is every lemma. It is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule),
+since it decides what is sent to a homeserver.
+
+*Sketch (as frozen):*
+
+```rust
+pub const MOST_REASON_CHARS: usize = 500;
+pub const MOST_LISTED: usize = 500;
+pub const MOST_SEEN: usize = 2000;
+pub const READ_GAP_MS: u64 = 10_000;
+pub enum WayIn { Open, Invitation, Waiting, Barred, Ask, Join, Closed }
+pub enum Refusal { AlreadyIn, Invited, AlreadyAsked, Banned, ReasonTooLong }
+pub struct KnockPermit { room: u64, reason: Option<String>, .. }   // token
+pub enum KnockStep { Refuse(Refusal), Confirm, Send(KnockPermit) }
+pub enum Outcome { LetIn, Joined, TurnedDown, Banned, Withdrawn, Ended }
+pub enum Listing { Hidden, Listed, Told }
+pub struct Watch { stage: Stage, seen: Vec<u64> }                  // Stage: Listening, Told
+pub struct ShownReason { pub text: String, pub cut: bool }
+
+pub fn way_in(rule: Option<JoinRule>, membership: Option<Membership>, join_refused: bool)
+    -> (way: WayIn);
+pub fn knock_step(room: u64, membership: Option<Membership>, reason: &str, confirmed: bool)
+    -> (answer: KnockStep);
+impl KnockPermit {
+    pub fn room(&self) -> (room: u64);
+    pub fn reason(&self) -> (reason: Option<&str>);
+}
+pub fn outcome(before: Option<Membership>, now: Option<Membership>, by_self: Option<bool>)
+    -> (said: Option<Outcome>);
+pub fn listing(own: Own, needs: Needs, person: Person, read_only: bool) -> (listing: Listing);
+pub fn newest(asked_at: &[u64]) -> (listed: Vec<usize>);
+pub fn read_wait(last: Option<u64>, now: u64) -> (wait: u64);
+impl Watch {
+    pub fn new() -> (watch: Watch);
+    pub fn heard(&mut self, asking: &[u64], quiet: bool, start: bool) -> (notify: bool);
+    pub fn looked(&mut self, asking: &[u64]);
+}
+pub fn shown_reason(text: &str) -> (shown: Option<ShownReason>);
+```
+
+`Membership` is [component 14](#14-room-list)'s, `JoinRule`
+[component 95](#95-joining-and-leaving-a-room)'s, and `Own`, `Needs` and
+`Person` [component 115](#115-moderation)'s.
+
+**What the shell supplies**, and what is assumed of matrix-sdk and
+matrix-sdk-base, read in their source at 0.20.1 on 2026-12-23. The
+callers were being written while this was specified; what they need is
+from their author.
+
+- `membership` is `Room::state()`, read just before the actor acts, and
+  `None` when `Client::get_room` has no such room, as for component 95.
+- `rule` is the join rule of the room or of its summary, and `None`
+  where neither was read. A rule kyubi does not know is
+  `Some(JoinRule::Other)`, which is treated alike.
+- `join_refused` is `true` only after the homeserver answered a join of
+  this room with `M_FORBIDDEN` since the user asked for it, not after a
+  join that failed otherwise. It is not kept for the next time.
+- `confirmed` is `true` only when the user agreed to the question about
+  this account, this room and this very reason, or gave `/knock` with
+  this one room by name. A list, a pattern or a changed reason is not
+  confirmed. The core gives the permit for the reason it is handed, so a
+  reason edited after the answer has to be asked about again. The shell
+  reads the room and the reason from the one question the user answered
+  and hands them over in the same call.
+- `Client::knock` sends the reason it is given as it is, and marks the
+  room as knocked at once (`BaseClient::room_knocked`), before a sync
+  brings the event.
+- For `outcome`, `before` and `now` are two states of the same room one
+  after the other. The SDK reads only the last of the account's own
+  membership events in a sync response (`state_events::sync`,
+  `own_membership_and_update_room_state`), so a request that was granted
+  and accepted in between is one change, to joined.
+- A room that comes with `invite_state` counts as an invitation unless
+  that holds the account's own event with `knock`
+  (`response_processors/room/msc4186`, `membership`). A homeserver that
+  leaves that event out would so make a waiting request read as an
+  invitation, and `outcome` say `LetIn`. That none does is assumed.
+- `by_self` compares the sender of the account's own `m.room.member`
+  event with the account, and only of the event that made the change,
+  whose membership is `leave`. The event of the request itself stays the
+  last one known where the later one did not come, and the account is
+  its sender: it says nothing of who ended the request, so the shell
+  gives `None` then, as for an event that could not be read. A room the
+  client marked as left after the account's own withdrawal
+  (`BaseClient::room_left`), with no event yet, is `Some(true)`.
+- `own`, `needs` and `person` are what `moderation::act_step` is given
+  for the same account, room and person, and `read_only` is the
+  account's `composer.read_only` for the room (D350).
+- `asked_at` holds the `origin_server_ts` of each request that `listing`
+  does not hide, each held back to the present. That time is what a
+  stranger's homeserver says: one that gives the present for all its
+  users can still fill the list and push honest requests off it. The
+  count is of all of them.
+- `asking` is whom `listing` says `Told` for, those who are not on that
+  list included, the newest `MOST_SEEN` of them, as keys that name the
+  same person for as long as kyubi runs. A list that could not be read
+  is not handed in. `start` is `true` for the list an account reads of a
+  room because the account has just started, and for no other: not for
+  the first one of a room it joined since, or where it may answer
+  requests only since.
+- One `Watch` is kept for each profile and room from the start to the
+  end of the process. Its keys are the profile's, and it hears the lists
+  of each of the profile's accounts in the room.
+- While the user sees the view of requests, the shell calls `looked` for
+  each room of the profile: with the list on screen, and with an empty
+  one for a room that has no requests, or is not listed. So a watch that
+  told of requests somebody else has answered since listens again.
+- `last` and `now` of `read_wait` are read off one clock that does not
+  go backwards while kyubi runs. When the wait is over the shell reads
+  the list; it does not ask again, since with a clock that was set back
+  it would be told to wait until that has caught up.
+
+**Properties.**
+
+- KN-1. The way in. `way_in` goes by the membership first: `Open` for a
+  joined room, `Invitation`, `Waiting` for a request, `Barred` for a
+  ban, whatever the rule. For an account that left or was never there it
+  is `Ask` where the rule is `knock`, and where it is `knock_restricted`
+  once a join was refused as forbidden; `Closed` where a join was
+  refused and the rule is any other or unknown; and otherwise `Join`.
+  Second statements: the seven literal clauses,
+  `lemma_kn1_what_a_refused_join_changes` and
+  `lemma_kn1_the_ways_in_values`.
+- KN-2. What is refused. `knock_step` refuses exactly for an account
+  that has joined, is invited, is waiting or is banned, each with its
+  own reason, and otherwise exactly for a reason that has more than 500
+  characters without the blanks at its ends. It never cuts one. Second
+  statements: the five literal clauses, where "too long" is said of the
+  typed text (`spec_too_long`: two characters that are no blanks, 500
+  places or more apart), `lemma_kn4_the_reason_in_values`, and
+  `lemma_kn2_the_question_opens_only_where_one_may_ask`, which ties the
+  refusals to KN-1.
+- KN-3. The question and the permit. What is not refused is `Confirm`
+  until it is confirmed and `Send` then. The permit names the room
+  `knock_step` was asked about, nothing but `knock_step` makes one and
+  nothing copies one, and its type invariant says that the facts it was
+  issued under lead to this request. Second statements: the literal
+  clauses, `lemma_kn3_confirming_only_answers_the_question` and
+  `lemma_kn3_what_a_permit_stands_for`.
+- KN-4. The reason that is sent is what was typed without the blanks at
+  its ends, and absent exactly when only blanks were typed. Second
+  statements: the literal clause (it stands in the typed text, with only
+  blanks around it, and begins and ends with no blank),
+  `lemma_kn4_blanks_at_the_ends_change_nothing` and
+  `lemma_kn4_the_reason_in_values`.
+- KN-5. What became of a request. `outcome` answers only for a change
+  away from a request: `LetIn` for an invitation, `Joined`, `Banned`,
+  and for a room that is left `Withdrawn` when the account made the
+  change itself, `TurnedDown` when somebody else did, and `Ended` when
+  that is not known. Who made it is read for no other change. A room the
+  client no longer has says nothing. Second statements: the seven
+  literal clauses, and `lemma_kn5_a_request_is_answered_once`.
+- KN-6. Whom a request is listed for, and who is told. `listing` is
+  `Hidden` when the room is read-only, the person is not asking to join,
+  or moderation refuses the account all of `Invite`, `Remove` and `Ban`
+  for them (`moderation::spec_act_refusal`); `Told` when it does not
+  refuse one of `Remove` and `Ban`; and `Listed` otherwise, where the
+  account could only let them in. Second statements: the three clauses
+  in numbers (`spec_may_let_in`, `spec_may_turn_down`),
+  `lemma_kn6_a_listed_request_can_be_answered`, which ties it to what
+  `act_step` answers, and `lemma_kn6_who_is_told_in_values`. The first
+  of the two lemmas rests on `lemma_mo9_a_refused_act_stays_refused` in
+  `moderation`, which says that `act_step` refuses what
+  `spec_act_refusal` refuses.
+- KN-7. When the desktop is told. `heard` answers `true` exactly when it
+  is neither quiet nor what a start found, nothing was told since the
+  user last looked, and somebody asks who was not seen. Second
+  statements: the literal clause, and over runs of calls
+  `lemma_kn7_at_most_one_between_two_looks`,
+  `lemma_kn7_at_most_one_for_each_person`,
+  `lemma_kn7_told_exactly_when_somebody_new_came`,
+  `lemma_kn7_quiet_does_not_use_it_up` and `lemma_kn7_a_day_by_example`.
+- KN-8. Who counts as seen, and that the watch stays small. Taking a
+  list as seen adds its people to those seen before, and where somebody
+  new would make them more than 2000, the list alone is left. `heard`
+  takes each list as seen, the one that brings the notification too, but
+  not one that comes between being told and the next look, unless a
+  start found it; `looked` takes the list on screen. So who was seen is
+  remembered across looks, and the watch holds at most 2000 people or
+  one longer list. Second statements: `spec_takes_in` in the contracts
+  of `heard` and `looked`, which says it of who is seen before and
+  after, `lemma_kn8_who_was_seen_stays_seen`,
+  `lemma_kn8_coming_back_is_not_new`,
+  `lemma_kn8_who_came_in_quiet_is_not_told_of_later`,
+  `lemma_kn8_the_watch_stays_small` and `lemma_kn8_the_limit_in_values`.
+- KN-9. Starting and looking. A watch listens from the first. What a
+  start finds brings nothing and neither begins nor ends the wait for a
+  look, whenever it comes. After a look the next new person is told of.
+  Second statements: the literal clauses of `new`, `heard` and `looked`,
+  `lemma_kn9_what_a_start_finds_is_not_told_of` and
+  `lemma_kn9_a_look_starts_over`.
+- KN-10. What is drawn of a reason. Characters of Unicode's
+  `Bidi_Control` (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to
+  U+2069) are left out; control characters (U+0000 to U+001F, U+007F to
+  U+009F) and the separators U+2028 and U+2029 become a space each;
+  every other character stays, in order; the blanks at the ends are
+  dropped; and nothing is drawn exactly when the reason holds nothing
+  else. Second statements: the literal clauses by code point,
+  `lemma_kn10_character_by_character` and
+  `lemma_kn10_what_is_drawn_in_values`.
+- KN-11. The cut. Of a reason that still has more than 500 characters
+  the first 500 are drawn, without the blanks they may end in, and `cut`
+  says so; any other is drawn whole. Second statements: the literal
+  clauses about a text that needs no cleaning, and the values of
+  `lemma_kn10_what_is_drawn_in_values`.
+- KN-12. Totality. The functions have no precondition and never panic,
+  whatever the lists, texts and times are.
+- KN-13. Which requests are listed. `newest` gives positions of the
+  requests, each at most once: the newest first, of two made at the same
+  time the one at the lower position first, all of them up to 500 and
+  otherwise the first 500 in that order. The specification gives each
+  request its place, the number of those that go before it
+  (`spec_ahead`). Second statements: the literal clauses, which compare
+  the times of two that are listed, and of one that is listed with one
+  that is left out; `lemma_kn13_only_a_newer_request_goes_before`,
+  `lemma_kn13_each_request_has_its_own_place` and
+  `lemma_kn13_the_places_in_values`.
+- KN-14. How often a room is asked. `read_wait` is 0 where the list was
+  not read yet, otherwise what is left of ten seconds since it was, 0
+  once they are over, and all ten where the clock says it was read later
+  than now. It is never more. Second statements: the literal clauses,
+  `lemma_kn14_the_wait_ends_when_the_gap_is_over` and
+  `lemma_kn14_the_wait_in_values`.
+
+**Readings chosen**, where D740 to D742 and the callers' author are
+silent:
+
+- A blank is a character of Unicode's `White_Space`, which vstd
+  specifies `char::is_whitespace` by: the four asked for, and among
+  others the no-break and the ideographic space. A zero-width space is
+  none, so a reason of zero-width characters alone is sent, and drawn as
+  an empty line.
+- A character is a Unicode code point, as Rust's `char` counts, not what
+  a reader sees as one. A cut can so fall inside an emoji of several.
+- A refusal by the membership goes before one for the reason's length:
+  who is in the room already need not shorten it. A reason that is too
+  long is refused before the question, confirmed or not.
+- `knock_step` hears no join rule. A room that takes no requests is
+  refused by its homeserver, since `/knock` can name a room of which
+  nothing is known.
+- A reason is sent with its line breaks and any other character inside
+  it as typed: it is the user's own text.
+- `Closed` says only that the room is not known to take requests: the
+  rule may have been unknown. The shell reads the summary after a
+  refused join, and asks again with the rule it found (D740).
+- `Joined` is its own outcome. It comes where the request was granted
+  and accepted, or the room was opened and joined, on another device
+  between two syncs.
+- **Who was told of is seen.** The list that brings the notification is
+  taken as seen too. Otherwise somebody could ask, withdraw before the
+  user looks, and ask again after it, for one notification a look,
+  without end. The price: whoever does so for a good reason is listed
+  and counted, and not told of again.
+- **Who came and went unnoticed is not seen.** Somebody who asked
+  between a notification and the next look, and had withdrawn by then,
+  was neither told of nor on screen. They are new when they ask again,
+  once.
+- **More than 2000.** The list alone is left, not the last 2000 people:
+  all others seen before are forgotten at once, and each of them can
+  bring one more notification. A list in which nobody is new changes
+  nothing, however many are remembered. Only the new people of a list
+  count towards the limit, each once.
+- A list that names somebody twice, which the shell does not hand in, is
+  taken all the same, and stays as it is where it alone is left.
+- More than 500 requests: somebody older who comes onto the list when
+  newer ones withdraw is new, unless they were on it before.
+- A start's list that comes while the user was told is taken as seen,
+  and the user is still to look.
+- Of two requests made at one time the one the shell put first goes
+  first, also for the last place on the list. Times held back to the
+  present are such a tie.
+- What an account may do about a creator who asks is only to let them
+  in, so nobody is told of one.
+- What reorders text is left out and not replaced by a space, as in
+  names of saved files (AT-27), so a mark inside a right-to-left word
+  does not split it. Letters of right-to-left scripts stay and are drawn
+  in their order. The other invisible characters stay, the joiners of
+  emoji among them.
+- Spaces in a row are not drawn as one, so a reason can hold a wide gap,
+  within its 500 characters.
+- 500 is counted after the cleaning, so what is left out does not use
+  the limit up.
+- **No function was there to reuse.** `attachment`'s cleaning of saved
+  names replaces what file systems refuse, `person::text_cut` keeps the
+  breaks and cleans nothing, and `id_escape` escapes every character
+  that is not ASCII.
+
+**Not proved.** That the shell asks these functions with what holds at
+that moment, sends what the permit holds and nothing else, sends it from
+one place, and drops the permit after one request. That a request does
+not go out twice when an answer is lost. That the membership is still
+the same when the request arrives. What the homeserver does with it.
+What is said of the SDK above. That the question names the account and
+what becomes visible. That the list is the whole list, that its keys
+stay the same person's, that each of a room's lists is handed in and the
+first of a start as that, and that a notification names nobody. That the
+shell waits as long as `read_wait` says. How a reason is laid out, and
+that it is drawn as plain text.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
 
 ### 148. Where a closed panel goes
 
@@ -38879,6 +40468,140 @@ timer) fail both contracts.
 
 **Effort.** The ledger entry gives it.
 
+### 157. The message index
+
+**Purpose.** The index of an account's messages
+([D890, D891](architecture.md#decision-records)) is a second copy of
+what matrix-sdk's event cache holds, made so that a search looks words
+up instead of reading every message. A second copy can go wrong in ways
+the user cannot see: a message is not found because its key came late, a
+deleted one is still found, an edit that a homeserver forged replaces
+the text, or a crash leaves a room half read for ever. What an event
+changes, which edits count and which rooms are read again are choices
+over plain data, so under D15 the core makes them:
+`kyubi-core::message_index`. What the index is asked for a query is
+[component 103](#103-message-search)'s, MS-12 to MS-14.
+
+**Status.** Specified and proved on 2026-12-25 with no assumption
+(ledger entry "The message index, verified"), by the session that wrote
+D890 and the shell. Its mutants have not run (D84). The shell calls it
+since the same day: `kyubi-matrix`'s `account/message_index.rs` and its
+modules.
+
+*Sketch:*
+
+```rust
+pub enum Held { Nothing, Unreadable, Read, Gone }
+pub enum Seen { Unreadable, Read, Gone }
+pub enum Kind { Message, Sticker, Poll }
+pub struct Sent { pub sender: u64, pub kind: Kind, pub encrypted: bool }
+pub enum Step { Begins, Applied(u64) }                // for the lemmas of MI-5
+
+pub fn event_step(held: Held, seen: Seen) -> Option<Held>;
+pub fn edit_may_change(message: Sent, edit: Sent, readable: bool) -> bool;
+pub fn write_begins(out: u64) -> u64;
+pub fn writes_applied(out: u64, applied: u64) -> u64;
+pub fn room_marked(out: u64) -> bool;
+pub fn reads_again(whole: bool, marked: bool) -> bool;
+pub fn starts_over(here: u64, kept: Option<u64>) -> bool;
+```
+
+**When the shell asks.**
+
+1. The event cache's store is wrapped. Before a write to a room the
+   shell calls `write_begins`, and where `room_marked` says so and the
+   mark is not on disk yet, it marks the room there before the event
+   cache writes anything. A mark that cannot be written stops no write:
+   the next write tries again, and a note, an empty file beside the
+   index, stands for it.
+2. After the write, the events it brought are told to the task that
+   attends the index. For each it asks `event_step` with what the table
+   holds and carries the answer out in one transaction with the rest.
+   What is left of a deleted event is `Gone`, also when it could never
+   be read, and so is the event that a deletion names, read by the rules
+   of the room's version.
+3. Once the transaction is on disk it calls `writes_applied` with the
+   writes it covered, and removes the mark where `room_marked` says so.
+4. At the account's start it asks `reads_again` for each room, and reads
+   the stored events of those for which it says yes. A write that nobody
+   attended to, before the task runs or after it ended in any way, sets
+   the room back to not whole. After a start that found the note of
+   point 1, no room counts as whole. The note is also left when the
+   index could not be opened, so that nothing of that run is missed for
+   good.
+5. `edit_may_change` is asked for each stored edit of a message before
+   `standing_edit` (MS-9) chooses among them. `readable` is whether the
+   edit's `m.new_content` parses as a message. The shell gives two user
+   IDs one number exactly when they are the same.
+6. `starts_over` when the index is opened. `here` names the layout of
+   the tables and the version of Unicode that the folding uses. A file
+   that is no database, or has no version, has `None`. One that cannot
+   be opened just now, on a full disk for example, is left as it is, and
+   the account runs without an index. Damage that shows later is noted,
+   and the next start makes the index anew.
+
+**Properties.**
+
+- MI-1. One event. What is known of an event only grows: nothing, that
+  it is there and cannot be read, what it says, that it was deleted. A
+  deleted event stays deleted, and a read one is never taken for
+  unreadable. The answer is `None` exactly when nothing has to be
+  written. Second statement: the literal clauses, one for each pair.
+- MI-2. Any order. Two lists of sights that hold the same kinds of sight
+  end alike, in whatever order and however often each comes
+  (`lemma_mi2_any_order`). So a room may be read while new events
+  arrive, and read twice. Second statement: `lemma_after_all`, which
+  says the outcome in words, and `lemma_mi2_in_values`.
+- MI-3. Edits. An edit may change a message exactly when one person sent
+  both, both are of one kind, its new content can be read, and it was
+  sent encrypted if the message was. Second statement: a literal clause
+  for each reason to refuse, and one that there is no other.
+- MI-4. The count. A write that begins adds one and writes applied take
+  off as many; at the greatest number the count is lost and stays there,
+  so the room stays marked. Second statement: the literal clauses.
+- MI-5. The mark. Over every run of steps in which no write is applied
+  that did not begin, a room is marked as long as one began that is not
+  applied, and no longer once all are, unless 2^64 - 1 steps were
+  counted. Second statement: the two clauses of `room_marked` over
+  `spec_unapplied`, a count without a limit, and `lemma_mi5_in_values`.
+- MI-6. Reading again. A room is left alone at a start exactly when it
+  was read whole and is not marked.
+- MI-7. Versions. An index is made anew exactly when its version cannot
+  be read or is not this program's, a newer one included.
+- MI-8. Totality. No function has a precondition, and none panics.
+
+**Readings chosen**, where D890 is silent:
+
+- A message deleted before it was ever read is held as deleted, so that
+  a copy of it that arrives later is not indexed.
+- An edit in clear of an encrypted message does not count. Matrix asks
+  clients to leave it out
+  ([spec v1.19](https://spec.matrix.org/v1.19/client-server-api/#editing-encrypted-events)),
+  and matrix-sdk does.
+- An edit that arrives before its message is kept until the message
+  comes. An edit whose own text is replaced or deleted takes the text
+  with it, and the message is indexed as the edits left have it. An edit
+  that cannot be decrypted yet leaves the text before it found.
+- A sticker's edit is a sticker of its own, as in matrix-sdk-ui's
+  timeline.
+- Of two different events under one ID the first that could be read
+  stays. Only a homeserver can send such a pair, and it can as well send
+  a new event.
+
+**Not proved.** That the shell hears of every write; that a mark is on
+disk before the event cache writes and removed after the index did; that
+what it writes is what the event says; that no text of a deleted message
+or of its edits stays in a table, in the words or in a free page; and
+that a query's candidates are the messages that hold the runs asked for,
+which is SQLite's FTS5. The tests in `account/message_index_tests.rs`
+and `tests/search.rs` check each of these but the first, which rests on
+matrix-sdk-base 0.20.1's `EventCacheStore` having two methods that write
+events, `save_event` and `handle_linked_chunk_updates`: the wrapper
+implements every method of the trait by hand, and one that a later
+version adds without a default does not compile until it is looked at.
+What a kyubi from before the index stores, when it runs on the data of a
+later one, the index does not learn.
+
 ### 163. Which form of a room's topic is shown
 
 **Purpose.** An `m.room.topic` event has the plain `topic` and, since
@@ -38956,6 +40679,206 @@ refuses an event whose `topic` is missing or null, and is to:
   ([component 16](#16-rich-text-sanitizer)).
 
 **Effort.** Small; the ledger entry gives what was measured.
+
+### 167. What an address says
+
+**Purpose.** The privacy dashboard says of the address that a homeserver
+saw which kind of network it is of, and raises a finding when that is
+the user's home connection
+([D980 to D982](architecture.md#decision-records)). Whether a line on
+the internet can have an address, what a table says of it, which of six
+words its network gets, whether that is a finding, and which networks
+the user marked are choices over plain data, so under D15 the core makes
+them: `kyubi-core::address_facts`, specified on 2026-12-25 by the
+verus-specifier (ledger entry "What an address says, verified"), audited
+(D89) and amended the same day, and proved on 2026-12-26: AF-1 to AF-11
+hold.
+
+*Sketch (as frozen again after the audit):*
+
+```rust
+pub const MOST_HOMES: usize = 16;
+pub enum Address { V4(u32), V6(u128) }
+pub enum NetworkKind { Home, Vpn, Hosting, Other, NotPublic, Unknown }
+pub enum Sighting { Home, Unexpected }
+pub enum Marking { Marked, Already, Full }
+pub struct HomeNetworks { /* private: Vec<u32> */ }
+pub fn plain(address: Address) -> (itself: Address);
+pub fn look_up(address: Address, v4: &[u8], v6: &[u8]) -> (value: Option<u32>);
+pub fn kind(address: Address, network: Option<u32>, homes: &HomeNetworks, vpns: &[u32],
+    hosting: &[u32]) -> (kind: NetworkKind);
+pub fn sighting(kind: NetworkKind, over_tor: bool, expects_vpn: bool)
+    -> (seen: Option<Sighting>);
+impl HomeNetworks {
+    pub fn restored(saved: &[u32]) -> (homes: HomeNetworks);
+    pub fn numbers(&self) -> (numbers: &[u32]);
+    pub fn mark(&mut self, network: u32) -> (marking: Marking);
+    pub fn unmark(&mut self, network: u32) -> (was_marked: bool);
+}
+```
+
+**A table** is records one after the other and nothing else. A record is
+three numbers, each written as unsigned LEB128 (seven bits a byte, the
+lowest first, 128 added to every byte but the last): how many addresses
+are skipped after the last one of the record before, from address 0 for
+the first; how many addresses the range has, less one; and the value. So
+ranges ascend and cannot lie over each other, whatever the bytes are.
+`spec_packed` writes a table from its ranges, and is what the packing
+script has to do; `spec_table` reads one.
+
+**The caller** is the dashboard's shell, in the same feature
+([D980](architecture.md#decision-records)). What it is to do:
+
+- **The address** is matrix-sdk's `last_seen_ip` of this device, a text
+  that the homeserver chose (ruma-client-api's `Device` has it as an
+  optional `String`). The shell reads it with `std::net::IpAddr`. A text
+  that is no address, such as one with a port or a zone, has no kind and
+  is no finding.
+- **The tables** are the unpacked bytes of the file that comes with
+  Kyubi, a pair for the country and a pair for the network. `look_up` is
+  given the whole pair, that of IPv4 addresses first, and is the only
+  way to ask one: which of the two is read, and where, is not the
+  shell's to say.
+- **`network`** is what `look_up` gave for the same address in the
+  tables of networks. `vpns` and `hosting` are the lists of the same
+  file, in any order.
+- **`over_tor`** is true for an account of the policy `tor` or
+  `tor-external`, as it is now.
+- **`HomeNetworks`** is read from the profile's sealed state with
+  `restored` and saved with `numbers`. `Full` is told to the user.
+
+**Properties.** The first clause of each contract names a specification
+function; what is listed as the second statement says the rule again in
+other terms.
+
+- AF-1. The address itself. An IPv6 address of `::ffff:0:0/96` is the
+  IPv4 address that it wraps, and every other address is what it is.
+  Second statements: the clauses of `plain`, by quotient and remainder,
+  and `lemma_af1_wrapped_in_values`.
+- AF-2. Public. An IPv4 address is public unless it is in a block that
+  IANA's registry of special-purpose addresses has as not globally
+  reachable, or from 224.0.0.0 up. An IPv6 address is public when it is
+  in `2000::/3` or `64:ff9b::/96`, and in no block that its registry has
+  as not globally reachable. Second statements: `spec_public_by_parts`,
+  which `look_up` and `kind` promise, by the numbers and prefixes as
+  they are written where `spec_public` has first and last addresses in
+  hexadecimal; and `lemma_af2_ipv4_in_values` and
+  `lemma_af2_ipv6_in_values`, with the ends of the blocks and what
+  stands beside them.
+- AF-3. Where it is looked up. An IPv4 address by all of it, an IPv6
+  address by its first 64 bits, each in its own table. Second
+  statements: the clauses of `look_up`, by quotient and remainder, and
+  `lemma_af3_places_in_values`.
+- AF-4. What a table holds. The ranges of its records up to the first
+  fault: a record that is broken off, that goes past the largest address
+  of 64 bits, or whose value is past the largest of 32. They ascend, and
+  none lies over another. Second statements: `lemma_af4_read_back`, that
+  a table written from ranges is read as these ranges;
+  `lemma_af4_what_follows`, that ranges are read whatever bytes follow
+  them; `lemma_af4_broken_off`, that a table broken off anywhere has the
+  first ranges of the whole one; `lemma_af4_ranges_in_order`; and
+  `lemma_af4_faults_in_values`.
+- AF-5. The answer. The value of the range that holds the address, and
+  none exactly when no range does. Second statements: the clauses of
+  `look_up` over the ranges (`spec_has`), where its first clause is a
+  walk over them, and `lemma_af5_a_table_in_values`.
+- AF-6. The kind of network. *Not public* for every address that is not
+  public, and for no other; else *unknown* without a network,
+  *home network* where the user marked it, *VPN*, *hosting*, and
+  *other*, the first that holds in this order. Second statements: the
+  clauses of `kind`, one for each word, and `lemma_af6_kinds_in_values`.
+- AF-7. What is a finding. The home network always; a network that is no
+  known VPN or hosting network where a VPN is expected and the account
+  does not go over Tor; nothing else. Second statements: the clauses of
+  `sighting`, and `lemma_af7_what_a_mark_does`, from the address to the
+  finding.
+- AF-8. The marked networks. None twice and at most 16, in the order
+  they were marked. What was saved comes back as it was; of any other
+  numbers each is taken once, where it first stands, until there are 16.
+  Second statements: the clauses of `restored` and `numbers`, and
+  `lemma_af8_restored_in_values`.
+- AF-9. Marking. A new network stands last; one that is marked already
+  changes nothing; past 16 nothing changes and the answer is `Full`.
+  Taking a mark off leaves the others in their order. Second statements:
+  the clauses of `mark`, answer by answer, and of `unmark`, by the one
+  place that is gone, `lemma_af9_off_again` and
+  `lemma_af9_marks_in_values`.
+- AF-10. Totality. No function has a precondition, and none panics,
+  whatever bytes and numbers it is given.
+- AF-11. Looking up in a pair of tables. Nothing for an address that is
+  not public, whatever the tables say; else what the table of its kind
+  has at its place. So `::ffff:1.2.3.4` is asked of the table of IPv4
+  addresses, as 1.2.3.4 is. Second statements: the clauses of `look_up`,
+  one for each way an address is written, and
+  `lemma_af11_the_right_table_in_values`, over two tables in which every
+  other place has another value.
+
+**The registries**, read on 2026-12-25:
+[IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml),
+last updated 2026-12-08;
+[IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml),
+last updated 2025-10-09; and the
+[IPv6 address space](https://www.iana.org/assignments/ipv6-address-space/ipv6-address-space.xhtml),
+in which `2000::/3` is the only block of global unicast addresses. Not
+public in IPv4 are 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12,
+192.0.0/24 but for 192.0.0.9 and 192.0.0.10, 192.0.2/24, 192.88.99.2,
+192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, 224/4 and 240/4. In
+IPv6, inside `2000::/3`: `2001::/23` but for `2001::/32`, `2001:1::1` to
+`2001:1::3`, `2001:3::/32`, `2001:4:112::/48`, `2001:20::/28` and
+`2001:30::/28`; `2001:db8::/32`; and `3fff::/20`. A later change of a
+registry needs a new freeze of AF-2, and no table depends on it.
+
+**Readings chosen**, where D980 to D982 are silent:
+
+- **The format of a table** is the caller's proposal, kept: it can hold
+  no wrong order and no overlap, so `look_up` checks nothing beyond a
+  fault in a record.
+- **A number that is written longer than it need be** is read all the
+  same. A script that writes one wastes bytes and nothing else.
+- **A value past the largest `u32`** is a fault like an address past the
+  largest one: nothing behind it is read.
+- **A block inside a block** follows its own entry of the registry: so
+  the two anycast addresses of 192.0.0/24 are public. No line has one,
+  and the table has no network for them, so they are *unknown*.
+- **"N/A" in the registry is not "no".** Teredo (`2001::/32`) and 6to4
+  (`2002::/16`) count as public, since lines did have such addresses.
+  The table of 2026-12-25 has no network for either, so both are
+  *unknown*. The deprecated 192.88.99/24, whose entry says nothing, is
+  public but for the one address in it that has an entry. The deprecated
+  `2001:10::/28` says nothing either and is not public, by the note of
+  `2001::/23` around it: "unless allowed by a more specific allocation".
+- **IPv6 addresses from which IANA assigns nothing** are not public,
+  though the registry of special-purpose blocks does not list them: site
+  local ones and all others outside `2000::/3`.
+- **An address behind a translator's prefix** (`64:ff9b::/96`) is public
+  as the registry says, also when the IPv4 address in it is private. It
+  is not read as that IPv4 address, which only `::ffff:0:0/96` is, so it
+  is *unknown*.
+- **A network without a number in the table cannot be marked**: there is
+  nothing to mark. The shell offers no button there.
+- **The marks bind the kind, not the finding alone**: a marked network
+  that sells a VPN is the home network, as D981's order has it.
+- **More than 16 numbers in the saved state**, which kyubi never writes,
+  lose those past the bound.
+- **Seventeen marks**: the seventeenth is refused rather than the oldest
+  dropped, since a mark that goes away in silence takes a warning with
+  it.
+
+**Not proved.**
+
+- That `look_up` goes through a table once and allocates nothing: a
+  contract does not say it. The table of IPv4 networks has some 450,000
+  records.
+- That the packing script writes what `spec_packed` does, that the
+  tables are right, and that the shell gives the two tables of a pair in
+  their order.
+- That `network`, `vpns` and `hosting` are of the address and of one
+  file.
+- That the address is the user's: a homeserver behind a proxy of its own
+  may report the proxy's, and a public one at that.
+
+**Effort.** The ledger entry gives what the specification and the proof
+took.
 
 ## Order of work
 
@@ -39155,13 +41078,14 @@ island lands.
 | Text files | `kyubi-ui` | Built 2026-12-23 in `tests/core/text_file.rs`, by neither Verus role ([D77](architecture.md#decision-records)), by the session that built D570, in the same change as the functions' first callers, from D570, D571 and the prose of TF-1 to TF-21 without reading the specification functions: `text_claim` over every entry of the lists, written out apart, bare, in capitals, behind one and several full stops and with a space or a letter more, crossed with declared types in either case with parameters and spaces, against the standard library's `rsplit_once`, `split`, `trim_matches` and `eq_ignore_ascii_case`; `text_fetch` over every flag, `refused` among them, and sizes absent, 0, at and one byte beside both limits and the largest, and `text_kept` over the same lengths, so that a refused body gives no second request; `text_code` over every beginning of up to four of the bytes `EF BB BF FE FF 00 61`; `reads_as_text` against `contains`; `char_shown` over every `char`, at the beginning of a line and after a letter, a digit, U+FE0F, a joiner and a character of Persian, Chinese and emoji, against Unicode's own tables of `Default_Ignorable_Code_Point`, `Bidi_Control` and `Variation_Selector`, from a library that has them, with Persian, family emoji, keycaps and a hidden run written out; `char_name` over every `char` against `format!("[U+{:04X}]")`; `text_rows` over every text of up to six characters of a letter, a space, a tab, both line ends, a wide and a named character, a joiner and a selector, in windows of 0 to 10 cells and of the largest, and random longer ones, against a reference that wraps one line at a time; `text_card` against the lines of a reference cut to 200 characters, with 9 to 11 lines and lines of 199 to 201; `markdown_view` and `line_highlighted` at and beside each bound and at the largest numbers; `Limits::document()` as numbers, with a text of 4 MiB for each worst case (one line without a space, line ends alone, a space before each long word) that must end within a fixed time. All 15 tests fail on the frozen spec's stub bodies (`0bf1eddc`) and pass on the proved ones. The texts of six characters go through windows of 1, 3 and 5 cells, the shorter ones through all of them; the tables are those of the `regex` crate, by way of syntect |
 | Row readers | `kyubi-ui` | `tests/core/row_readers.rs` (2026-12-23), by neither Verus role ([D77](architecture.md#decision-records)), from D185: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers and for 120 |
 | Message search | `kyubi-matrix` | Built 2026-12-22 (`tests/message_search_rules.rs`, and `account/search_tests.rs` for the shell's obligations), by the implementer of the search, neither Verus role ([D77](architecture.md#decision-records)), from D360 and D361 without reading the specification functions: random queries of words, `from:` and `has:` over random messages with small alphabets, against a reference with the standard library (`split`, `str::contains`, `str::starts_with`), and the places highlighted against the same reference's; random hits put in one by one, against a stable sort cut to the limit; every part of a text of up to thirteen code points; every list of up to four edits, against the standard library's greatest by time and place; and every input of `loads_on` with `left` at 0, 1, 2 and the greatest, against the sentence of MS-10. It also checks the shell's three obligations of section 103: every Unicode white space reaches the core as U+0020, in query and text; the parts of one message are joined with U+0020, so no word matches across two; and the places answered, which are places in the folded text, are mapped back to the text drawn |
+| Message index | `kyubi-matrix` | Built 2026-12-25 (`account/message_index_tests.rs`) by the implementer, neither Verus role ([D77](architecture.md#decision-records)) but the author of the specification too, so only partly independent: 400 cases of up to 23 sights of six events in two rooms (messages, polls, edits and edits of edits, encrypted or in clear, seen decrypted, unreadable or deleted, in any order and repeated), taken in by pieces of random size, against a plain list of all the sights; queries over a small alphabet that has characters whose folding is longer than they are, cuts of a text, `from:` and `has:`. Beside it: `edit_may_change` against matrix-sdk's own check for every pair of senders, kinds, encryption and readable content; the marks, seen through a second connection, around writes that end, fail or are given up; writes that nobody takes in; a mark that cannot be written; an index of another version, of none, a damaged one and one out of reach for a run; what counts as a deletion; and that the database file, once its log is written back, keeps no three letters in a row of a deleted message or of its edits |
 | Person panel | `kyubi-matrix` | Not built: `kyubi-core::person` is specified and proved (2026-12-22; PV-18 to PV-29 specified 2026-12-23, not proved). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The person panel's property test"), for neither Verus role ([D77](architecture.md#decision-records)), written from D440, D441 and matrix-sdk-crypto's source without reading the specification functions: `person_asks` over every cause and the three facts, the list built through a `match` with no wildcard, against D441's sentences; `mutual_rooms` over random lists against the standard library's `filter`; `text_cut` over random texts with line breaks, wide characters and both limits from 0, against `split`, and `field_cut` over texts about D440's limits, the numbers written out; and `device_reads` against the library itself: with an `OlmMachine` or a mock homeserver, each value of `send_to`, own identity missing, unverified and verified, the person's identity missing, unverified, verified and changed, and devices signed, unsigned, blocked, ignored, marked as verified and dehydrated, another person's and the account's own user's, comparing the answer from the shell's own conversion with the devices the room key was sent to, or with the error, and `OnRequest` with whether the library answers an `m.room_key_request` of a device it sent nothing to. For PV-18 to PV-29, from D442's sentences: `looked_through` over every profile of up to three accounts and all their facts, and random longer ones, against a sort by D442's order of preference; `look_asks` over every cause and the six facts; `shared_rooms` over random profiles, some of whose accounts are gone or are the person, and random lists with repeats, against a map from rooms to sets of accounts, a room kept where some account knows the person to be in it; `opens_as` over random lists and choices, in the list and not; `next_account` by going round random lists; and, with two mock homeservers, that opening the panel asks the second account's homeserver once, that a restored one asks nobody, that an account that joins or comes online later is not asked until the next action, that a shared space is listed with the spaces, and that an account of another profile is never asked |
 | Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
 | The command language | `kyubi-ui` | Built 2026-12-23 by neither Verus role ([D77](architecture.md#decision-records)), in `src/command_rules_tests.rs`, from D460 to D462, the prose of CL-1 to CL-22, the comments of the public types and the signatures, by an author who had not read the specification functions, contracts or bodies of `read` and its siblings. `read` against a second reader that goes over the draft's characters, each of which knows its mention: D460's examples and the readings chosen, every line of up to three of 21 words for nine commands, and 12,000 random drafts of flags, values, quotations, mentions, dashes and white space of every kind, for tables of every kind with needed arguments, messages and reasons, each kind of mistake seen; `place_at` at every caret of 3,000 such drafts against the second reader on the draft cut there, and against `read` (CL-14); 31 command lines against what util-linux's `getopt`, which calls glibc's `getopt_long`, answered on 2026-12-23, written down in the test; `unquote` over every stretch of short texts and any text quoted and read back; a `--dry-run` that is never lost (CL-8); `near` over all pairs of names of up to four of three letters and every slip of three names; `matches_pattern` against regular expressions, and long patterns of `*`; `names_everybody` over all patterns of up to six of five characters; `target` against ruma's parsers; `behind_space` with every character up to U+FFFF before the slash and behind the name; and arbitrary bytes, offsets and mention lists for the absence of a panic and for `Malformed`. All 17 fail on the frozen spec's stubs and pass on the proved bodies, and 20 deliberate slips in its models, tried one at a time, each made it fail. It looks past two answers of `place_at` that the prose does not give: a flag offered though flags before it have its name and its letter, which the shell's `well_formed` refuses in a table, and the `-rb` of `-ra -rb` called a flag being typed, where `-ra -r=b` completes nothing. Left out: a live `getopt_long`, which needs unsafe code, and the time the functions take, but that long patterns end. Apart from it, a unit test beside the shell's tables (`workspace/slash.rs`) holds every long name in them to letters, digits and `-` of ASCII, which CL-8 rests on |
-| The inbox | `kyubi-ui` | Not built: `kyubi-core::inbox` is specified and proved (2026-12-22). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D430, D431, ui-and-keyboard.md and the prose of IB-1 to IB-14 without reading the specification functions: `listed` over every combination of flags, thread modes and subscriptions, built through a `match` with no wildcard, against `decide_notification` with both switches set; random rooms and messages of few accounts and room numbers, with invited, muted, direct and repeated rooms, against a reference that hands each room's unread count out to its messages from the newest and sorts with the standard library, under every filter and with and without the read messages; `next_unread` against the groups; `note_added` over one event that several accounts receive, in every order and with every choice of whom it mentions, where a mention must be shown as one of an account it mentions; and `reselect` over every pair of short lists |
+| The inbox | `kyubi-ui`, and `kyubi-matrix` for the look after a start and for being put out of a room | Not built: `kyubi-core::inbox` was specified and proved on 2026-12-22, and changed to D433 and D434, to D500 and to D437 on 2026-12-23, and to D438 on 2026-12-26. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D430, D431, D433, D434, D437, D438, D500, ui-and-keyboard.md and the prose of IB-1 to IB-29 without reading the specification functions: `listed` over every combination of flags, thread modes and subscriptions, built through a `match` with no wildcard, against `decide_notification` with both switches set; random rooms and messages of few accounts and room numbers, with invited, muted, direct, repeated and mentions-only rooms, some asked for whole and some not looked through, against a reference that filters each room's messages and sorts with the standard library, under every filter and with and without the read messages, the mentions at each heading and the message it opens included; the invitations of these rooms, muted and not, on a tab of their own, with the number on each tab and on the button; every turn from every view, both built through a `match` with no wildcard, against a table written from D437, and what is listed of each view; `next_unread` against a reference over the rooms alone, with rooms that have no group; `note_added` over random arrivals against a stable sort by time, past the 500 too, where the oldest read message goes first, and over one event that several accounts receive, in every order and with every choice of whom it mentions, where a mention must be shown as one of an account it mentions; `reselect` over every pair of short lists; `unread_events` over every short walk against a reference that goes through it once and remembers which receipts it met, `look_on` and `further_after` over every combination, and `to_look` and `trusted_count` over random rooms, encrypted, muted and counted or not, of every level and every mode of the homeserver, known or not, with something beyond the mentions that notifies and without, of accounts that the homeserver counts for and that it does not; `step` over every membership before and after, every hand, recent and not, built through a `match` with no wildcard, against a table written from D438, and over random runs of changes of few rooms, past the 100 too, against a list kept with the standard library; `notice` and `rejoins` over every membership and entry; and `to_ask` over random lists with repeated rooms, past the 50, and `check_due` around the minute |
 | Profiles | `kyubi-ui` | Built 2026-12-22 (`profiles_tests.rs`), by a subagent of the implementer that played neither Verus role (D77) and read no specification function: every launch of three profiles against the numbered list of configuration.md; random runs of the table's steps against a history of showings kept by the test, with the neighbours and the moves after each step; quits over many seeds; every pair of short lists of exits; names of labels against a model written by hand and what is taken; the four cases of capture |
 | Identity reset | `kyubi-matrix` | Not built: `kyubi-core::identity_reset` is specified and proved (2026-12-22). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The identity reset's property test"), for neither Verus role ([D77](architecture.md#decision-records)): every stage under every input, built through a `match` with no wildcard, against the table of [accounts-and-crypto.md](accounts-and-crypto.md#resetting-the-identity); every run of up to four inputs and random longer ones against a history the test keeps itself, for the order of the calls and of the deletion above all; the nine pairs of reads behind the safer ways; every end of a call with every pair of reads of the master key; the flows of a server; and the gate, the moves and the button over every stage and state. For IR-20 to IR-26, specified, frozen and proved 2026-12-22 and amended, frozen and proved again 2026-12-23, not built either, and as much for neither role: every state, input and fact against the sentences of [D393 and D396](architecture.md#decision-records); random runs on the test's own clock, with a history that counts the requests since the device last read as verified or the account last came back online, measures the wait before each, and holds each return against the request that follows it, over resets too; and an actor test in which the server is out of reach for both requests and the device heals once it is back. The end-to-end test of D396, a device that is added between the two answers, is in the item of [B457](bug-ledger.md#entries) in [TODO.md](../TODO.md). The actor test in which a reset begins while a request is out is built (2026-12-23, `e2ee::a_reset_ends_the_request_for_the_own_keys`): it fails when the request is not dropped |
-| Sending to several rooms | `kyubi-ui` | Built 2026-12-23 by neither Verus role, by an author who had not read the module, its specification or the views that call it ([D77](architecture.md#decision-records)), from D132, D230, D231, Q402 to Q410 and the plan. `src/broadcast_rules_tests.rs`: `barred` over all 256 combinations of facts, for a room and for a thread; the relations over random panels; random leaf and parent toggles, relation keys and changed lists over a small tree of three accounts whose rooms overlap, with threads and barred targets, against a naive picker over sets, after each of which no room is through two accounts, nothing barred is checked and each parent's state says what its toggle then does; lists that give a target two answers, on what holds whichever counts; the composer's and the rail's ties; `plan` over both settings, a failed read, targets that ask, a run going, a composer's account given or not, and accounts outside the rail; `confirm` with lists that lost or barred a target; runs that hear outcomes in random order, twice, of strangers and after a stop, against one queue for each account; a flag from its panels to its plan; and `read_flags` over random words and every line end against a reader that splits the text with the standard library (4,000 cases each). All 19 deliberate slips in its models, tried one at a time, made it fail, and all 11 tests fail on the frozen spec's stubs. It leaves open what the design does not settle: whether a tie inside a parent counts as a room left, which account gets a room that only accounts outside the rail offer, and whether the blanks before the text belong to it |
+| Sending to several rooms | `kyubi-ui` | Built 2026-12-23 by neither Verus role, by an author who had not read the module, its specification or the views that call it ([D77](architecture.md#decision-records)), from D132, D230, D231, Q402 to Q410 and the plan. `src/broadcast_rules_tests.rs`: `barred` over all 256 combinations of facts, for a room and for a thread; the relations over random panels; random leaf and parent toggles, relation keys and changed lists over a small tree of three accounts whose rooms overlap, with threads and barred targets, against a naive picker over sets, after each of which no room is through two accounts, nothing barred is checked and each parent's state says what its toggle then does; lists that give a target two answers, on what holds whichever counts; the composer's and the rail's ties; `plan` over both settings, a failed read, targets that ask, a run going, a composer's account given or not, and accounts outside the rail; `confirm` with lists that lost or barred a target; runs that hear outcomes in random order, twice, of strangers and after a stop, against one queue for each account; a flag from its panels to its plan; and `read_flags` over random words and every line end against a reader that splits the text with the standard library (4,000 cases each). All 19 deliberate slips in its models, tried one at a time, made it fail, and all 11 tests fail on the frozen spec's stubs. It leaves open what the design does not settle: whether a tie inside a parent counts as a room left, which account gets a room that only accounts outside the rail offer, and whether the blanks before the text belong to it. BR-15 is newer than the test: missing for `calls_unseen`, which takes all 20 cases from D236, an open item of [TODO.md](../TODO.md) |
 | A broadcast's message in the send queue | `kyubi-matrix` | For `admit`, `hear`, `look`, `Unsent::settle` and `Removed::why` of `kyubi-core::broadcast_queue`, by neither Verus role and by an agent that had read neither the module nor its caller ([D77](architecture.md#decision-records)), from D231, D232 and the prose of section 91 (`tests/broadcast_queue.rs`, 2026-12-23): `admit` and `look` over every queue of up to four messages, each the broadcast's own or not and failed for good or not, running and stopped, asked again or not, and with and without reports waiting; `hear` over every report and the stop, the list built through a `match` with no wildcard; `settle` for every report and every look that takes the message out, under every answer, with the account running and stopping; and 20,000 random runs from a fixed seed, of up to four tries each, against a simulated queue that fails, stops, loses reports, holds some back, takes a message out while its request is on its way and refuses to give messages back, for an account that may stop at any moment, with the message sent again where the end says it failed or it was refused, judged by "the room keeps the message at most once, and has it when the user was told so" (but for one the user dropped in that moment), "no queue is started after the stop", "a send that ends by the stop leaves its message in the queue" and "a queue the message itself stopped runs again once it is out". The runs must reach each of 24 cases. Each of 24 wrong versions of the functions made a test fail, and all five tests fail on the frozen spec's stubs. The queue and its caller are the test's own: what the shell does is tested by `kyubi-matrix`'s `broadcast` tests |
 | Adding an account | `kyubi-matrix` | Not built: `kyubi-core::add_account` is specified and proved (2026-12-22). It is an open item of [TODO.md](../TODO.md) ("The property test of adding an account"). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D310, accounts-and-crypto.md and privacy-and-security.md without reading `add_account`'s specification functions: `may_drop`, `undo` and `left_behind` over every stage and flag, built through a `match` with no wildcard, and every status from 0 to 1,000 and none, against a table written by hand; `same_user` against the standard library's `eq_ignore_ascii_case` over random IDs with letters of both cases, the bytes beside them (`@`, `[`, the grave accent, `{`) and text outside ASCII; `held_as` against `Iterator::position` over lists with repeats and with user IDs that are not known; `login_page` over every policy, `require_tor`, another account's login through a browser or none, and the schemes `https`, `HTTPS`, `http`, `ftp`, `mailto`, `file`, `javascript` and none, against inventory row 5 and against `link_action`; `hop_warnings` over every policy, system, scheme and an address unchanged or not, against the sentences of privacy-and-security.md, *DNS*, with hosts split by the real URL library from `socks5h`, `http` and `https` URLs, their kind taken from the standard library's `Ipv4Addr` and `Ipv6Addr` and its `is_loopback`; `browser_method` over all eight inputs against a table written by hand from D311 |
 | The status bar | `kyubi-ui` | Not built ([TODO.md](../TODO.md)): owed by neither Verus role ([D77](architecture.md#decision-records)), written from D420 and ui-and-keyboard.md without reading `status_bar`'s specification functions: `message_time` for each kind, kept and not, at every length up to 400 and at the largest, against the two sentences of the design; `bar_drawn` over its four inputs; `state_tone` over every state, the list built through a `match` with no wildcard, against the design's two lists of words; `routes_said` over every list of up to four policies; `drawn_accounts` over every list of up to nine accounts of one state a tone, and random longer ones of all states, against a stable sort by tone cut to six and put back in the list's order; `view_press` for no panel and for every `ViewPlace`, the lists of regions and visibilities built through a `match` with no wildcard, against D436's bullets and *What the shell supplies* of section 109 |
@@ -39183,13 +41107,14 @@ island lands.
 | What a feature switch turns off | `kyubi-ui`, `kyubi-feature-api` | Not built: `kyubi-core::switch` is verified (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of the feature switches"), by neither Verus role ([D77](architecture.md#decision-records)), from D650 and the gate's table in features-and-mscs.md, every list built through a `match` with no wildcard: a module with and without a switch under every read; every pair of an account's and a room's resolution, none included, made by `resolve` from facts that fail each check in turn, the two arguments never the same; and every reason under every setting, carried through `fallback_row` for a message, an edit and a state event |
 | The privacy audit | `kyubi-ui` | Not built: `kyubi-core::privacy_audit` is specified, audited and proved (2026-12-23). An open item of [TODO.md](../TODO.md) ("The property test of the privacy audit"), by neither Verus role ([D77](architecture.md#decision-records)), written from D590 to D593 and the prose of PD-1 to PD-14 without reading the module's specification functions: `audit` over random facts of up to five accounts, with values that repeat within the profile and across, there by none, one or several accounts, rooms that name accounts twice or name none, the key pool on for none, one or several, devices around 90 days before answers of different times, unknown facts and entries left out, against a naive listing row by row of D590's table, sorted; 20,000 rooms in bounded time; `is_looser` for every setting with a safety order at its default, and against the resolver's own lock check (SR-3); `name_kind` over names that `generate` gives, which are never `Software`, and over the names matrix clients and browsers register, with the user's strings in any case; `undo` over all 4,374 inputs, by building real layers, a session toggle and settings of max scope `application` among them, applying the answer and resolving again with `kyubi_core::settings`; `mark` and `covers` over pairs of findings that differ in one thing, against D593's sentences; and `open_high` against a count over short, long and equal lists |
 | Notification levels | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the notification levels"), by neither Verus role ([D77](architecture.md#decision-records)), from D500 to D502 without reading the specification functions: every combination of an own level, a rule, a direct room and its default against the order D500 lists; every level against every kind of rule and thread; and random lists of rooms against a sum of their mentions |
-| What a file gives away | `kyubi-matrix` | Built 2026-12-23: `tests/exposure_properties.rs`, by neither Verus role and an author who has not read `exposure`'s specification functions ([D77](architecture.md#decision-records)), from the text of D580 to D582 and the prose of MX-1 to MX-11. Exhaustive, every list of inputs built through a `match` with no wildcard: `value_shown` for the ten kinds of an own and of another's file; `exif_kind` for all 65,536 numbers in each of the five directories, against lists written from the EXIF standard's tag names and section 125's table; `track_kind` for its ten entries; `Checks` for random runs of its calls against a plain list and a set, `ended` also with numbers that are not under way, with every number `next` gives and none given again once a download was started for it; `check_wait_ms` at and beside the ends of its range; `look` for every combination of its facts, with declared sizes of none, 0, 8 MiB, one byte more and the largest number; `warns`, `marks` and `may_tell` for every other argument with every set of kinds; `tally` for random lists of files, with kinds repeated and in any order, against counts over sets |
+| What a file gives away | `kyubi-matrix` | Built 2026-12-23: `tests/exposure_properties.rs`, by neither Verus role and an author who has not read `exposure`'s specification functions ([D77](architecture.md#decision-records)), from the text of D580 to D582 and the prose of MX-1 to MX-11. Exhaustive, every list of inputs built through a `match` with no wildcard: `value_shown` for the ten kinds of an own and of another's file; `exif_kind` for all 65,536 numbers in each of the five directories, against lists written from the EXIF standard's tag names and section 125's table; `track_kind` for its ten entries; `Checks` for random runs of its calls against a plain list and a set, `ended` also with numbers that are not under way, with every number `next` gives and none given again once a download was started for it; `check_wait_ms` at and beside the ends of its range; `look` for every combination of its facts, with declared sizes of none, 0, 8 MiB, one byte more and the largest number; `warns`, `marks` and `may_tell` for every other argument with every set of kinds; `tally` for random lists of files, with kinds repeated and in any order, against counts over sets. MX-12 to MX-15 are not in it yet ([TODO.md](../TODO.md)) |
 | Vim keys | `kyubi-ui` | Not built ([TODO.md](../TODO.md#verified-core)). By neither Verus role and by an agent that has not read `vim`'s specification functions ([D77](architecture.md#decision-records)), through the shell's own cells and its carrying out of an edit: tables of texts, keys and results from [ui-and-keyboard.md](ui-and-keyboard.md#vim-keys), and from Vim 9.1 where the design lists no difference (VI-1, VI-2, VI-5 to VI-12, VI-15, VI-18); random keys over random texts with emoji and mentions, after each of which the caret, the selection and the yank are valid, no character was typed outside Insert and Replace, and a text that is read alone is as it was (VI-3, VI-4, VI-13, VI-14, VI-19 to VI-22); a pointer (VI-16); and every removal with each register, after which the clipboard is as it was but for `+` and `*` (VI-17) |
 | Sealed settings | `kyubi-settings` for an account's files, `kyubi-ui` for the editing session | Not built: `kyubi-core::sealed_settings` is specified (2026-12-23) and not proved. The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D620, D622 and the prose of [section 129](#129-sealed-settings) without reading the module's specification functions, and exhaustive, each list built through a `match` with no wildcard: `account_settings_source` over its twelve inputs and `text_edit_step` over its thirty, against tables written by hand. And through the shells: a move cut short before the sealed file is written, before it is read back and before the plain file is deleted, each followed by a start; a sealed file that does not open, with its bytes unchanged afterwards; a session with a save by truncating, one by deleting and creating, one with a mistake and one that cannot be applied, each followed by "Done" and by the editor closing; and a change made in the app while the file holds the same, a save, a mistake, and is gone |
 | Editing an account | `kyubi-matrix` | Not built: `kyubi-core::account_edit` is specified and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of editing an account"), for neither Verus role ([D77](architecture.md#decision-records)), written from D540 to D544 and accounts-and-crypto.md without reading the specification functions |
 | How the list of devices follows the store | `kyubi-matrix` | Partly there: `tests/exposure.rs` tests the shell's `renewed`, which PD-15 and PD-16 replace, and was written before them. An open item of [TODO.md](../TODO.md) ("The tests of when an account is connected"), by neither Verus role ([D77](architecture.md#decision-records)): random lists of up to six devices of a few keys and names, some twice, against a model over the standard library's maps, for which devices there are, their order, and where each name and signature comes from |
 | When an account is connected | `kyubi-matrix` for the accounts, `kyubi-ui` for the profiles | Not built: `kyubi-core::connect_when` is specified, audited and proved (2026-12-23), and the shell that calls it has tests of its own (`tests/pausing.rs`, `workspace/pausing_tests.rs`, `workspace/stage_tests/apart.rs`). An open item of [TODO.md](../TODO.md) ("The tests of when an account is connected"), by neither Verus role ([D77](architecture.md#decision-records)), written from D594 to D596 and the prose of CW-1 to CW-18 without reading the module's specification functions: `begin`, `connects`, `after_act` and `after_restart` over every input, each list built through a `match` with no wildcard, against tables written from D594, D595, D541 and component 18's edges; `idle` in every state, around its limit and a quarter more, looked at again with the same seed, with the clock put back and at the ends of the numbers; `wait_ms` over random seeds and bounds, both ways round; and `Connections` over random runs of every step with up to five profiles in random groups that overlap, against a model that keeps for each profile when it began and ended: never two of a group together but where a change of the groups found them so, no start sooner than the bound but by *Connect now*, no profile disconnected or connected that nobody asked for, never two that wait nor two starts at one moment without a wish between them, also where the clock jumps past every wait, `ends` naming every wish that is over, the disconnects of one yes once each within ten seconds with one at once, and `held` right at every step; and in the shell, with a clock that is moved by hand, that a resume acts on no two accounts and on no account and the profile that waits in one moment, and that a profile that waits is left when it is removed |
 | Encrypted databases | `kyubi-sqlite` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of encrypted databases"), by neither Verus role and by somebody who has not read `database`'s specification functions ([D77](architecture.md#decision-records)), from D630 and the prose of DB-1 to DB-7: the four functions over every input (10, 2,560, 10 and 48), the lists built through a `match` with no wildcard arm, against tables written from D630; and, with real SQLite files, a move stopped after each of its steps, after each of which the next start reads every row of the original, with a copy left over, whole, half written or of another database, beside it, and one whose directory could not be flushed after the rename, which is not opened |
+| Asking to join (KN-1 to KN-14) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of asking to join"), by neither Verus role ([D77](architecture.md#decision-records)), from D740 to D742: the way in for every rule and an unknown one, every membership and an unknown room, before and after a refused join, and what became of a request for every pair of memberships, made by the account, by somebody else and by nobody knows whom, as `match`es with no wildcard arm; the step for every membership, reasons around the limit, blanks of every kind and both answers to the question, with the room and the reason of its permit; whom a request is listed for and who is told, against `act_step`'s own answers, in a read-only room and outside one; which requests are listed, against a stable sort by time cut at 500, over random times with many ties; the wait before a list is read again, at the edges of the ten seconds and with a clock that went back; the watch against a naive model that remembers everybody it was handed, over random runs of lists, quiet, starts and looks by up to 2000 people, and at that limit; what is drawn of random texts, by code point; and against the mock homeserver, that nothing is sent without a permit and that the reason goes out as it is |
 | Key badges | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("Key badges, component 154"), by neither Verus role and by somebody who has not read the specification functions of `keys/badges.rs` ([D77](architecture.md#decision-records)), from D861 and ui-and-keyboard.md's section: `key_badge` over every set of held modifiers and every list of up to three first keystrokes from a small set (with `b`, `1`, `!`, `(` and `)`, each with and without shift, and with the function key), acting and not, against a reference that filters the list with the standard library and takes the last; and `badge_step` over every run of up to five events, the settings changing among them, against a model that holds no state but looks back over the whole run: whether one of the three modifiers has been held since, whether anything was pressed since, and how many timers were started |
 | Folders and moves of the keys (ST-23 to ST-30) | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D633 and D634 and the prose of ST-23 to ST-30 without reading `storage`'s specification functions, each list built through a `match` with no wildcard: `mode_others` over all 512 permission modes; `acl_others` over every list of up to two entries; `folder_step` over its 36 inputs, and a start's two looks on real folders of several modes; `key_storage_at_start` with `choose_secret_store` and `passphrase_start` over every start; `key_move_admitted` and `forget_in_keyring` over every input; `old_keys_file_step` over every input with 0, 6, 7, 8 days and the greatest number, and with the functions of a start on a model of a root and of a keyring that keeps, forgets or does not open on some days, day after day from a move on, with accounts added in between and a second move to a passphrase, where no registry is ever set aside, no key is lost that an old file held while the place of the keys lacks it, an account added since the move is open whenever the keyring is and has not forgotten the state key, and once a new `keys.enc` has opened that holds a key for every account no file stays that opens with an earlier passphrase; and `passphrase_wait_secs` from 0 to 20 and at the greatest number, against a written list |
 | The lock | `kyubi` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of folders, moves of the keys, the lock and log files"), by neither Verus role ([D77](architecture.md#decision-records)), written from D636 and the prose of LK-1 to LK-6 without reading `lock`'s specification functions: every store and cause under every setting, with times on either side of 0, 1 and 15 minutes and of the greatest number, against D636's sentences; and a run of inputs at random times against a clock kept by the test, where the lock must come at the first moment that nobody was there for long enough |
@@ -39199,8 +41124,10 @@ island lands.
 | The taskbar's icon | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the taskbar's icon"), by neither Verus role ([D77](architecture.md#decision-records)), from D830 and D831 without reading the specification functions: random lists of rooms over several accounts against a map from room to largest count; both choices of profiles over random lists; every style with 0, 1, 9, 10 and the largest number; and random runs of the flash's events against a list of what was answered |
 | Image packs | `kyubi-matrix` for the packs and their uses, `kyubi-ui` for the names | Not built: an open item of [TODO.md](../TODO.md) ("The property test of image packs"), by neither Verus role ([D77](architecture.md#decision-records)), from D510, D511 and the prose of IP-1 to IP-7 and not from the specification functions: random entries of a few packs, places and both names against a model that groups them by pack and sorts with the standard library; every pair of uses, through a `match` with no wildcard; names against `str::trim_matches`, cut from the text as a `str`, over random text with characters of one to four bytes; and the ten minutes at their ends |
 | The palette's order | `kyubi-ui` | Built 2026-12-23 by the palette's implementer, by neither Verus role, from D550's prose; the implementer had read the specification, so only partly independent ([D77](architecture.md#decision-records)). `src/command_search_tests.rs`: seven commands by hand, for the owner's report (`logs`), `close`, `in`, `log open`, one letter, scattered letters and nothing typed; random commands of short words over `a`, `b`, `e` and `s`, with none to three terms, against a list made with the standard library's string search and stable sort (4,000 cases; scattered letters are `rank`'s, component 15); the beginnings of a command's words, which list it; an empty term and an empty word. `src/workspace/palette_tests.rs`: how the shell cuts texts into words, and the real table, for `logs`, `close`, `space` and a slip of the finger |
+| Long messages | `kyubi-matrix`; `kyubi-ui` (the question and `/paste`) | Not built: owed by neither Verus role and by somebody who has not read `kyubi-core::long_message`'s specification functions ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md). From D670's words: `step` for every setting, a setting that cannot be read, every answer, `fits` and `loses`, each list built through a `match` with no wildcard, with counts one below, at and one above each limit and with limits of 0; `event_fits` at 65,536 bytes for a room that is encrypted, one that is not and one of which that is not known, and against the size of an event that matrix-sdk really encrypts, with the longest room ID and a reply in a thread; `keep_in` against the layer order of configuration.md, with the settings resolver: written there, the value is the one that holds, and where it names no place, written in none of the three would it hold; `kept`, `file_kind`, `kind_of` and `extension_ok` over every small input; captions of at most 100 characters of random lines with white space of several kinds against a reference of its own, and none where the text hides something, on its first line or a later one; that *Cancel* sends nothing though the setting has become `automatic` or `off`; and that a file whose own event is too large, by a long `--caption` or by many mentions, is refused with the text kept |
 | Reactions of one meaning | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of merged reactions"), by neither Verus role ([D77](architecture.md#decision-records)), from D513 and the prose of RX-1 to RX-7 and not from the specification functions: random reactions of few meanings and few people, empty and repeated ones among them, with the account's user known, unknown and not among them, against a model that groups with the standard library's maps and sets; and random runs of presses and of other people's reactions on a message the test keeps itself, after each of which a press on a marked reaction leaves none of its keys from the account, and one on any other adds exactly one key |
 | The message a reply answers | `kyubi-matrix`; `kyubi-ui` (the callers) | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the message a reply answers"), for neither Verus role ([D77](architecture.md#decision-records)), from D690 to D692 and the prose of RP-1 to RP-12 and not from the specification functions. Random runs of every input at every moment against a model that keeps the whole list of what happened and works out from it, each time, what is known of the message and which requests are allowed, with the requests counted; runs as a homeserver would make them, an answer for each request and none without; every stage under every input, each list built through a `match` with no wildcard; random rows with few numbers, screens that end before they begin or past the list, and numbers that wait, against a walk with the standard library's sets; `quote_shown` over every input against D691's table, and `draft_step` over every input against D692's sentences. In the shell: one request goes for a reply on screen and none for one scrolled past; a redaction that comes while the request is out; the network lost and back; an answer that is another event counts as a failure |
+| What an address says | `kyubi-ui` | Built 2026-12-26 in `tests/core/address_facts.rs` by the shell's author, by neither Verus role, from D980 to D982, IANA's registries and the format of a table; the author had seen the interface with its contracts, so only partly independent ([D77](architecture.md#decision-records)). Both ends of every block that is not public and the addresses beside them, as IPv4 and written as IPv6; 300 pairs of random tables, one for each kind of address, against a search through the list of ranges they were made of, whole and broken off at every byte; 2,000 tables of random bytes; every kind over every route and value of `privacy.expect_vpn`; random runs of marks against a list kept by hand. PD-19: 20,000 random dismissals, findings and sets of checked accounts against its prose. The five tests of AF-1 to AF-11 fail on the frozen spec's stub bodies (2026-12-26). PD-17 to PD-19 are also tested through the dashboard, in `view_tests/privacy.rs`: the finding dismissed, seen again from the same network, after an answer without a list of devices, from another network, and again from the first |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

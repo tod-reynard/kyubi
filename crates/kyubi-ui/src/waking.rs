@@ -61,9 +61,10 @@ impl Look {
     }
 }
 
-/// How long to wait after a sleep, drawn from `seed`.
+/// How long to wait after a sleep, drawn from `seed`: never no time at all,
+/// which would be the moment the computer wakes.
 pub(crate) fn after_waking(seed: u64) -> Duration {
-    Duration::from_millis(u64::from(delay_in(seed, 0, RESTART_BOUNDS.wake_ms)))
+    Duration::from_millis(u64::from(delay_in(seed, 0, RESTART_BOUNDS.wake_ms)).max(1))
 }
 
 /// A computer that sleeps for `time`: the clock goes on and nothing runs, so

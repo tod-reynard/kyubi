@@ -661,6 +661,12 @@ impl EditAnswer {
             Self::Failed(failure) => failure.name(),
         }
     }
+
+    /// Whether it was tried and failed: a question, a refusal known before
+    /// anything was sent and the user's own stop are none of that.
+    const fn broke(&self) -> bool {
+        matches!(self, Self::Failed(failure) if !matches!(failure, Failure::Stopped))
+    }
 }
 
 impl std::fmt::Debug for EditAnswer {
@@ -953,12 +959,13 @@ pub(super) fn follow(
     let say = {
         let events = events.clone();
         move |outcome: Result<Box<RoomAdmin>, Failure>| {
-            tracing::info!(
+            log_events::ended!(
+                outcome.is_ok(), debug | warn,
                 name: log_events::ACCOUNT_ROOM_ADMIN_READ,
                 outcome = match &outcome {
                     Ok(_) => "read",
                     Err(failure) => failure.name(),
-                },
+                }
             );
             events
                 .send(AccountEvent::Moderation(ModerationEvent::Room(RoomEvent {
@@ -1533,10 +1540,11 @@ pub async fn run_edits(
             one(client, keys, read_only, change, dry, &stop).await
         };
         if !dry {
-            tracing::info!(
+            log_events::ended!(
+                !answer.broke(), info | warn,
                 name: log_events::ACCOUNT_ROOM_EDITED,
                 edit = change.edit.kind().name(),
-                outcome = answer.name(),
+                outcome = answer.name()
             );
         }
         let _gone = answers.send((at, answer));

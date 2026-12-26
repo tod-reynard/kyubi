@@ -582,6 +582,7 @@ JSON that runs without a window.
 
 ```rust
 pub struct KeyBindingSpec {
+    pub layer: Layer,              // Every, Kyubi, Standard or Vim
     pub context: &'static str,     // predicate: "Composer"
     pub keystrokes: &'static str,  // "secondary-shift-p"
     pub action: &'static str,      // "polls::Create"
@@ -594,6 +595,11 @@ core defaults, then module defaults, then the user keymap, and the user
 keymap wins. They are loaded with the fallible `KeyBinding::load`, which
 resolves `secondary-` per OS
 ([research/gpui.md §3](research/gpui.md#3-actions-keybindings-dispatch-tree-keymaps-v)).
+Each binding names the keymaps that have it (`Layer`, since 2026-12-25,
+[D564](architecture.md#decision-records)): every one, the `kyubi` preset
+without Vim keys, the `standard` preset, or the Vim keys. A sequence
+that starts with `space` is the Vim keys' alone. `Modules::for_keys`
+leaves the others out before the startup check and again at install.
 Fragments are installed for every compiled-in module, whatever its flag
 (built 2026-12-03): a flag that is off closes the module's gate in every
 context its value reaches, so its handlers are absent there, and a flag
@@ -686,8 +692,10 @@ The composer has commands of its own, and a feature module adds more
 | `/me`, `/notice` | send the message as an emote or a notice | |
 | `/plain`, `/markdown` | send it as typed or as Markdown, whatever `composer.markdown` says | |
 | `/spoiler` | hide the message until it is clicked | `-r`, `--reason` |
+| `/paste` | send the text behind it as a file, or the clipboard's once it was looked at ([Long messages](ui-and-keyboard.md#long-messages)) | `-a`, `--as` (`md`, `txt` or another extension), `-c`, `--caption` |
 | `/shrug`, `/tableflip`, `/unflip`, `/lenny` | put the face behind the message, or send it alone | |
 | `/join` | join rooms by address, and open the room where there is one | `-r`, `--reason`, `--via` (a server that knows the room, for a room ID), `-n`, `--dry-run`, `-y`, `--yes` |
+| `/knock` | ask to join a room that lets people in on request ([D740](architecture.md#decision-records)) | `-r`, `--reason` (or the reason at the end), `--via` (as for `/join`), `-y`, `--yes` |
 | `/leave`, `/part` | leave this room, or the rooms named | `-r`, `--reason`, `-n`, `--dry-run` |
 | `/msg`, `/dm`, `/query` | open the direct chat with a person, with the message in its composer | |
 | `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
@@ -2519,19 +2527,20 @@ written-out errors, an unknown row refused without a request, and no
 reason in the command's `Debug`); and the T1a test
 `reporting::kyubi_reports_a_room_a_user_and_an_event_to_tuwunel`.
 *Built (2026-12-06):* `reporting::ReportRoom` also acts in the
-navigator, which is the room list in this build: `space r r` there opens
-the report dialog in the navigator panel for its selected room, sent
-through the browsed account (D11). Its handler is installed on the
-navigator where the core resolves the module active for that account
-(the module has no room predicate) and its palette entry is meant for
+navigator, which is the room list in this build: there it opens the
+report dialog in the navigator panel for its selected room, sent through
+the browsed account (D11). Its handler is installed on the navigator
+where the core resolves the module active for that account (the module
+has no room predicate) and its palette entry is meant for
 `Timeline || Navigator`. Tests: `kyubi-ui`'s
 `workspace::view_tests::the_navigator_reports_its_selected_room` and the
 T1b step `report_from_navigator`. *Built (2026-12-07):* reporting from
 the members view ([ui-and-keyboard.md](ui-and-keyboard.md#views)):
-`reporting::ReportUser` there (`space r u` in `Members && !Input`)
-reports the selected member, whom the actor resolves from its interned
-key (`Subject::Member`) to `POST /users/{userId}/report` on the
-account's own homeserver ([TODO.md](../TODO.md), Reporting).
+`reporting::ReportUser` there (`space r u` with Vim keys, in
+`Members && !Input`) reports the selected member, whom the actor
+resolves from its interned key (`Subject::Member`) to
+`POST /users/{userId}/report` on the account's own homeserver
+([TODO.md](../TODO.md), Reporting).
 
 ## Sending to several rooms
 

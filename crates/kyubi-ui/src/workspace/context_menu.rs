@@ -26,6 +26,7 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use gpui_base::ElementExt as _;
+use kyubi_core::inbox::removal::rejoins;
 use kyubi_core::layout::{NodeView, Region, Visibility};
 use kyubi_core::moderation::Act;
 use kyubi_core::room_sidebar::SidebarList;
@@ -513,10 +514,12 @@ impl Workspace {
     /// The inbox's selected row.
     fn selected_in_inbox(&self) -> Option<Subject> {
         Some(match self.inbox_line()? {
-            Line::Room { at, .. } => Subject::Inbox {
-                room: self.interned_context(at.0, at.1),
-                message: None,
-            },
+            Line::Room { at, .. } | Line::More { at, .. } | Line::Older { at, .. } => {
+                Subject::Inbox {
+                    room: self.interned_context(at.0, at.1),
+                    message: None,
+                }
+            }
             Line::Note { event, .. } => Subject::Inbox {
                 room: None,
                 message: Some(event),
@@ -597,7 +600,7 @@ impl Workspace {
             Subject::Inbox { room, message } => {
                 self.focus_view(ViewKind::Notifications, window, cx);
                 if self.status.is_none() {
-                    self.select_inbox_row(*room, *message, cx);
+                    self.select_inbox_row(*room, *message, None, cx);
                 }
             }
             Subject::Composer { panel } => {
@@ -1092,7 +1095,7 @@ impl Workspace {
     fn inbox_items(&self, items: &mut Items, room: Option<u64>, message: Option<u64>) {
         use crate::notify::actions::{MarkRead, SplitArg, SplitSelected, WriteSelected};
         let Some(line) = self
-            .inbox_place(room, message)
+            .inbox_place(room, message, None)
             .and_then(|at| self.inbox.lines.get(at).copied())
         else {
             return;
@@ -1105,9 +1108,15 @@ impl Workspace {
             items.line();
             items.on_chosen("mark_read", "Mark the room read", MarkRead::default());
         }
-        if !line.is_invitation() {
-            items.line();
-            let (account, room) = line.place();
+        items.line();
+        let (account, room) = line.place();
+        if line.is_invitation() {
+            self.membership_items(items, account, room);
+        } else if let Some(out) = self.put_out_of(account, room) {
+            if rejoins(&out.removal) {
+                items.on_chosen("join_again", "Join again", membership::JoinAgain);
+            }
+        } else {
             self.quiet_items(items, account, room);
         }
     }
@@ -1388,6 +1397,13 @@ impl Workspace {
             items.line();
             if self.membership_of(account, room) == Some(Membership::Joined) {
                 items.on_chosen("members", "Members", super::members::actions::OpenMembers);
+                if self.requests_waiting(account, room) > 0 {
+                    items.on_chosen(
+                        "requests",
+                        "Who asks to join",
+                        super::members::actions::OpenRequests,
+                    );
+                }
                 items.on_chosen("manage", "Manage room", super::manage::actions::Open);
             }
             self.report_room_item(items, account, cx);
@@ -1413,8 +1429,12 @@ impl Workspace {
                 items.push(id, label, action, false);
             }
         };
-        let everywhere = super::search::actions::InAccount;
-        offer(items, "search", "Search your rooms", Box::new(everywhere));
+        let everywhere: Box<dyn Action> = if self.several_accounts() {
+            Box::new(super::search::actions::InAllAccounts)
+        } else {
+            Box::new(super::search::actions::InAccount)
+        };
+        offer(items, "search", "Search your rooms", everywhere);
         offer(items, "new_tab", "New tab", Box::new(ws::NewTab));
         offer(
             items,

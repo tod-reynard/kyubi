@@ -36,7 +36,7 @@ use super::{
     poll_dialog_actions as poll, quiet_actions as quiet, report_dialog_actions as report,
     room_commands_actions as rooms, unsent_actions as unsent, verification_actions as verification,
 };
-use crate::accounts::{self, composer, paste, pooled_row, send_as};
+use crate::accounts::{self, composer, long_message, paste, pooled_row, send_as};
 use crate::actions::{palette, switcher};
 
 /// The actions of the spaces module that answer a question, which this crate
@@ -174,6 +174,8 @@ fn once_a_press(action: &dyn Action) -> bool {
             accounts::MentionSender::name_for_type(),
             pooled_row::Continue::name_for_type(),
             send_as::Confirm::name_for_type(),
+            long_message::SendAsFile::name_for_type(),
+            long_message::SendAsMessage::name_for_type(),
             paste::Confirm::name_for_type(),
             palette::Confirm::name_for_type(),
             switcher::Open::name_for_type(),
@@ -200,6 +202,8 @@ fn once_a_press(action: &dyn Action) -> bool {
             facts::HideWarning::name_for_type(),
             facts::TellSender::name_for_type(),
             facts::ShowExposed::name_for_type(),
+            facts::CheckOlderPhotos::name_for_type(),
+            facts::StopCheckingPhotos::name_for_type(),
             viewer::Save::name_for_type(),
             viewer::ToggleSource::name_for_type(),
             viewer::CopyText::name_for_type(),
@@ -225,6 +229,7 @@ fn once_a_press(action: &dyn Action) -> bool {
             rename::Submit::name_for_type(),
             rename::SendAnyway::name_for_type(),
             moderate::Confirm::name_for_type(),
+            super::knocking_actions::question::Confirm::name_for_type(),
             leave::Confirm::name_for_type(),
             rooms::Confirm::name_for_type(),
             manage::Save::name_for_type(),

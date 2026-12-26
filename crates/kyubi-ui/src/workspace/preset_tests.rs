@@ -60,6 +60,7 @@ pub(super) fn account_one() -> AccountModel {
         navigator: kyubi_settings::groups::Navigator::default(),
         space_orders: std::collections::HashMap::new(),
         levels: std::collections::HashMap::new(),
+        muted_by_level: false,
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
@@ -70,9 +71,11 @@ pub(super) fn account_one() -> AccountModel {
         spaces: eyeball_im::Vector::new(),
         strip: eyeball_im::Vector::new(),
         tab_rooms: eyeball_im::Vector::new(),
+        out: Vec::new(),
         tab_rooms_for: Some(Tab::Outside),
         space_children: Vec::new(),
         own_profile: None,
+        gone: Vec::new(),
         user_id: None,
     };
     model.rooms.push_back(RoomEntry {
