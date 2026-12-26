@@ -67467,3 +67467,114 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   first number, product or sum that a `u64` does not hold: the rest can
   only be no span or add to it. `number_at` reads the digits for
   `--past` and `--last` alike.
+
+### 2026-12-26, `*` as the first person, and the list of a deletion, not verified
+
+- **Component and properties**: amendments of two components proved the
+  same day, after the audit of their specs (D89). CL-6, CL-7, CL-13,
+  CL-14 and CL-22 of
+  [114. The command language](verification.md#114-the-command-language),
+  for [D466](architecture.md#decision-records). DL-3, DL-4 and DL-7 of
+  [176. Deleting many messages](verification.md#176-deleting-many-messages),
+  and DL-10, which is new (`listed`), for
+  [D467 and D468](architecture.md#decision-records). Specified and
+  frozen, every lemma proved. Not proved: `word_step`, `target`,
+  `range`, `look` and `delete_step`, whose bodies still do what they did
+  before, and `listed`, a stub.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent of the session that writes the shell (Claude Code harness, a
+  cloud container, Verus run there), at a reasoning-effort setting of 8.
+  No body is written yet. No switch of model; no subagent was started.
+
+- **Size**: see the diff of the commit; no body changed but by what the
+  new types ask for.
+
+- **Effort**: one session. The frozen spec, `sweep`, `command` and nine
+  of `command`'s modules in one focused run: 402 verified and 6 errors,
+  the six bodies named here. One run before it also ran out of resources
+  in `lemma_one_pair`, which had held until then and holds under every
+  seed in a harness; it no longer unfolds the units and the numbers, and
+  takes 1.2 million rlimit units under each of four seeds.
+
+- **Exec bugs a failed proof exposed**: none by a proof. The audit found
+  one that every proof had passed: see *Spec review*.
+
+- **Second statements**: `lemma_cl6_everybody_in_values`, the clause of
+  `lemma_cl6_the_arguments_in_plain_terms`,
+  `lemma_cl13_everybody_in_values`, the clause of `place_at` on an
+  argument, and `lemma_cl14_what_runs_is_what_completed` with its second
+  exception; for CL-22 the literal clause of `target` and
+  `lemma_cl22_a_star_alone_in_values`. DL-3: the clause of `range` that
+  the span is as long as it was typed, and `lemma_dl3_ranges_in_values`.
+  DL-4: the clauses of `look`, one for each answer now,
+  `lemma_dl5_what_a_run_takes` and `lemma_dl4_a_span_in_values`; that an
+  old edit counts towards the 200, `lemma_dl6_two_hundred_in_values`.
+  DL-7: the clauses of `delete_step`, `lemma_dl7_deletions_in_values`
+  and `lemma_dl8_what_a_permit_stands_for`. DL-10: the literal clauses
+  of `listed` and `lemma_dl10_a_list_in_values`.
+
+- **Mutants**: the old bodies are the first of them, and each fails its
+  amended contract. Planned besides: for CL-6, `*` is an argument behind
+  somebody too, `**` is one, and one that a mention holds is one; for
+  DL-3, a span exactly as long as the clock is refused; for DL-4, an old
+  edit goes alone, or starts the count of 200 anew; for DL-7, the place
+  right behind the list is agreed to; for DL-10, an edit goes whatever
+  became of its message, edits go first, an edit of an edit goes, and an
+  edit found before its message is lost; and the slip that an edit's own
+  key is compared.
+
+- **Second check**: missing for both, as the two rows of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  say, which name the new cases. The built test of the command language
+  has the rules from before D466 in its second reader and in its table
+  for `target`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit read the specs of the two entries above.
+  - *Wrong, one*: `*` reached `target` never, since `read` took a word
+    for an argument by its first byte alone, so `/delete * --all` was a
+    reason, or a mistake. CL-22 was right by itself and no property
+    joined it to CL-6. Taken: `*` is an argument as the first person,
+    and only `*` itself. With `**` as a pattern too, one more spelling
+    of everybody would have had to be told from text, for nothing.
+  - *Weak, three*, all taken. Which edit goes with which message, and
+    that messages go first, were the shell's: DL-10. An agreement was a
+    yes with no list to it, so a list that grew kept it: `agreed` is the
+    number of places agreed to. `--in *` is a pattern where a room is
+    wanted: nothing in the core can tell, so it is on the list of what
+    the shell owes, beside the commands that take no pattern.
+  - *Doubts taken, two*: an edit dated before the span was left with its
+    text though its message went; and a span longer than the clock has
+    run was read as everything, which only `--all` should be.
+  - *Not taken, two*: to count the span from the time of the newest
+    event and not from this computer's clock, since one message dated
+    ahead would then empty every span; and a flag for a room kept
+    read-only in `delete_step`, since the guard of all sends holds that
+    back (component 102).
+
+  Chosen by the specifier, where the design is silent: a table that
+  allows no person has no first one, so `*` is text there, and right
+  behind the `*` of a longer word the caret is still at an argument.
+  Both components are on the high-stakes list; the owner has not read
+  the new clauses. The amendments were not audited again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the two sections list. New for the shell:
+  the numbers in `Found`, and that no place of a list changes once it
+  was agreed to.
+
+- **Notes**: `listed` goes, for each edit that goes with its message,
+  through the messages taken. A sorted list of the keys, or a hash
+  table, would do it in less, should a room ever need it.

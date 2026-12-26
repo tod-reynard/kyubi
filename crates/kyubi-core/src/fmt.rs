@@ -10263,7 +10263,7 @@ impl fmt::Debug for crate::address_facts::HomeNetworks {
     }
 }
 
-// Deleting many messages (DL-1 to DL-9): numbers, times and flags. Whose the
+// Deleting many messages (DL-1 to DL-10): numbers, times and flags. Whose the
 // messages are and which never comes into the core.
 debug_variants!(crate::sweep::RangeProblem {
     Missing,
@@ -10302,6 +10302,16 @@ impl fmt::Debug for crate::sweep::Fact {
             .field("sort", &self.sort)
             .field("typed", &self.typed)
             .field("at_ms", &self.at_ms)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::sweep::Found {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Found")
+            .field("key", &self.key)
+            .field("of", &self.of)
+            .field("look", &self.look)
             .finish()
     }
 }

@@ -5,19 +5,21 @@
 //! message is deleted, asked about first or left (D467, D468).
 //!
 //! Component 176 of [verification.md](../../../docs/verification.md),
-//! properties DL-1 to DL-9. The shell
+//! properties DL-1 to DL-10. The shell
 //!
 //! - hands what was typed behind `--past`, `--last` and `--all` to [`range`],
 //!   which reads a span of time as [`span_ms`] does;
 //! - begins a [`Sweep`] with that [`Range`] for each room, reads the room from
 //!   its newest event back, shows each event to [`Sweep::look`] as a [`Fact`],
 //!   and stops when [`Sweep::over`] says so or nothing older is there;
+//! - hands every event that was not skipped to [`listed`] as a [`Found`],
+//!   which says what is on the list and in which order;
 //! - asks [`delete_step`] about each message on the list right before its
 //!   request, and sends only what the [`DeletePermit`] names.
 //!
 //! Which events the people named sent is [`command`](crate::command)'s
-//! (CL-17), and the list is the shell's: nothing here names a person, a room
-//! or an event.
+//! (CL-17), and what stands at a place of the list is the shell's: nothing here
+//! names a person, a room or an event but by the shell's own numbers.
 use vstd::prelude::*;
 #[cfg(verus_only)]
 use vstd::utf8::encode_utf8;
@@ -152,7 +154,7 @@ pub closed spec fn spec_range(
         }
     } else if all {
         Err(RangeProblem::Both)
-    } else if past is Some && spec_span(past->0) is None {
+    } else if past is Some && (spec_span(past->0) is None || spec_span(past->0)->0 > now_ms) {
         Err(RangeProblem::BadPast)
     } else if last is Some && spec_last(last->0) is None {
         Err(RangeProblem::BadLast)
@@ -160,13 +162,7 @@ pub closed spec fn spec_range(
         Ok(
             RangeModel {
                 since: match past {
-                    Some(text) => Some(
-                        if spec_span(text)->0 <= now_ms {
-                            (now_ms - spec_span(text)->0) as u64
-                        } else {
-                            0
-                        },
-                    ),
+                    Some(text) => Some((now_ms - spec_span(text)->0) as u64),
                     None => None,
                 },
                 last: match last {
@@ -186,13 +182,12 @@ pub closed spec fn spec_older(range: RangeModel, fact: Fact) -> bool {
     }
 }
 
-/// DL-4. Whether an event is one that the command is about: a message or an
-/// edit of the kind it asks for, of somebody it names.
-pub closed spec fn spec_counts(range: RangeModel, fact: Fact) -> bool {
+/// DL-4. Whether an event is one that the command is about, whenever it was
+/// sent: a message or an edit of the kind it asks for, of somebody it names.
+pub closed spec fn spec_counts(fact: Fact) -> bool {
     &&& fact.named
     &&& !fact.state
     &&& !fact.deleted
-    &&& !spec_older(range, fact)
     &&& match fact.typed {
         Some(wanted) => wanted,
         None => !(fact.sort is Other),
@@ -206,11 +201,15 @@ pub closed spec fn spec_over(sweep: SweepModel) -> bool {
 
 /// DL-4. What becomes of the next event.
 pub closed spec fn spec_answer(sweep: SweepModel, fact: Fact) -> Look {
-    if spec_over(sweep) || !spec_counts(sweep.range, fact) {
+    if spec_over(sweep) || !spec_counts(fact) {
         Look::Skip
     } else if !(fact.sort is Edit) {
-        Look::Take
-    } else if sweep.range.last is None {
+        if spec_older(sweep.range, fact) {
+            Look::Skip
+        } else {
+            Look::Take
+        }
+    } else if sweep.range.last is None && !spec_older(sweep.range, fact) {
         Look::Alone
     } else {
         Look::WithItsMessage
@@ -274,11 +273,51 @@ pub closed spec fn spec_delete_step(at: usize, facts: DeleteFacts) -> DeleteStep
         DeleteStepModel::Refuse(DeleteRefusal::Gone)
     } else if !right {
         DeleteStepModel::Refuse(DeleteRefusal::NotAllowed)
-    } else if facts.agreed || facts.yes {
+    } else if facts.yes || (facts.agreed matches Some(places) && at < places) {
         DeleteStepModel::Do(at)
     } else {
         DeleteStepModel::Ask
     }
+}
+
+/// DL-10. Whether what was found at a place is deleted.
+pub closed spec fn spec_goes(found: Seq<Found>, place: int) -> bool {
+    match found[place].look {
+        Look::Take | Look::Alone => true,
+        Look::WithItsMessage => match found[place].of {
+            Some(key) => spec_takes_key(found, key),
+            None => false,
+        },
+        Look::Skip => false,
+    }
+}
+
+/// DL-10. Whether the message with this key is taken.
+pub closed spec fn spec_takes_key(found: Seq<Found>, key: u64) -> bool {
+    exists|i: int| 0 <= i < found.len() && (#[trigger] found[i]).look is Take && found[i].key == key
+}
+
+/// DL-10. The places among the first `n` whose events are deleted, in the order
+/// they were found: those of the messages, or those of the edits.
+pub closed spec fn spec_places(found: Seq<Found>, n: int, messages: bool) -> Seq<usize>
+    decreases n,
+{
+    if n <= 0 {
+        Seq::empty()
+    } else {
+        let before = spec_places(found, n - 1, messages);
+        if spec_goes(found, n - 1) && (found[n - 1].look is Take) == messages {
+            before.push((n - 1) as usize)
+        } else {
+            before
+        }
+    }
+}
+
+/// DL-10. The list: the messages, and then the edits.
+pub closed spec fn spec_listed(found: Seq<Found>) -> Seq<usize> {
+    let len = found.len() as int;
+    spec_places(found, len, true) + spec_places(found, len, false)
 }
 
 /// Why what was typed says no [`Range`].
@@ -288,7 +327,8 @@ pub enum RangeProblem {
     Missing,
     /// `--all` was given with another of the three.
     Both,
-    /// The value of `--past` is no span of time, or one of no length.
+    /// The value of `--past` is no span of time, or one of no length, or one
+    /// longer than the clock has run.
     BadPast,
     /// The value of `--last` is no number, or 0.
     BadLast,
@@ -351,10 +391,22 @@ pub enum Look {
     /// An edit that is deleted whatever becomes of its message.
     Alone,
     /// An edit that is deleted if its message is taken, whichever of the two
-    /// the sweep meets first, and else left.
+    /// the sweep meets first, and else left. [`listed`] says which.
     WithItsMessage,
     /// It is left as it is.
     Skip,
+}
+
+/// One event that a sweep found, with its answer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Found {
+    /// The shell's own number of the event, another for each.
+    pub key: u64,
+    /// The number of the message that an edit is an edit of; `None` for
+    /// anything else, and where the message was not met.
+    pub of: Option<u64>,
+    /// What [`Sweep::look`] said of it.
+    pub look: Look,
 }
 
 /// The reading of one room, from its newest event back. Its fields are
@@ -397,8 +449,9 @@ pub ghost struct DeleteFacts {
     pub may_redact_own: bool,
     /// Whether the room lets the account delete other people's.
     pub may_redact_others: bool,
-    /// Whether the user agreed to the list.
-    pub agreed: bool,
+    /// How many places the list had when the user agreed to it; `None` before
+    /// they did.
+    pub agreed: Option<usize>,
     /// Whether the command came with `--yes`.
     pub yes: bool,
 }
@@ -681,8 +734,8 @@ fn last_count(text: &str) -> (count: Option<u64>)
 /// - DL-2: the value of `--last` is digits of ASCII and nothing else. 0, and a
 ///   number that a `u64` does not hold, is none.
 /// - DL-3: one of the three is needed, and `--all` stands alone. The span
-///   starts as long before now as `--past` says, and at 0 where that is before
-///   the clock's beginning. With `--past` alone any number of messages is
+///   starts as long before now as `--past` says, and one that is longer than
+///   the clock has run is `BadPast`, as one that cannot be read. With `--past` alone any number of messages is
 ///   taken, with `--last` alone the span has no start, and with `--all` neither
 ///   is limited.
 /// - DL-9: the function has no precondition and never panics.
@@ -703,18 +756,23 @@ pub fn range(past: Option<&str>, last: Option<&str>, all: bool, now_ms: u64) -> 
         // DL-3. Each problem exactly when.
         range matches Err(RangeProblem::Missing) <==> past is None && last is None && !all,
         range matches Err(RangeProblem::Both) <==> all && (past is Some || last is Some),
-        range matches Err(RangeProblem::BadPast) <==> !all && past is Some && spec_span(
+        range matches Err(RangeProblem::BadPast) <==> !all && past is Some && (spec_span(
             encode_utf8(past->0@),
-        ) is None,
+        ) is None || spec_span(encode_utf8(past->0@))->0 > now_ms),
         range matches Err(RangeProblem::BadLast) <==> !all && last is Some && spec_last(
             encode_utf8(last->0@),
-        ) is None && (past is None || spec_span(encode_utf8(past->0@)) is Some),
+        ) is None && (past is None || spec_span(encode_utf8(past->0@)) is Some && spec_span(
+            encode_utf8(past->0@),
+        )->0 <= now_ms),
         // DL-3. The whole history is read only where `--all` asked for it.
         range matches Ok(range) ==> (range@.since is None && range@.last is None <==> all),
         range matches Ok(range) ==> (range@.since is Some <==> past is Some),
         range matches Ok(range) ==> (range@.last is Some <==> last is Some),
         range matches Ok(range) ==> range@.last != Some(0u64),
-        range matches Ok(range) ==> (range@.since matches Some(since) ==> since <= now_ms),
+        // DL-3. The span is as long as it was typed.
+        range matches Ok(range) ==> (range@.since matches Some(since) ==> since + spec_span(
+            encode_utf8(past->0@),
+        )->0 == now_ms),
 {
     if past.is_none() && last.is_none() {
         return if all {
@@ -781,12 +839,13 @@ impl Sweep {
     /// Says what becomes of the next event. The events come from the newest to
     /// the oldest, each once.
     ///
-    /// - DL-4: an event is deleted where one of the people named sent it, it is
-    ///   no setting of the room, not deleted yet, not older than the span and of
-    ///   the kind asked for: a message or an edit where no types were named, and
-    ///   else an event of one of those types, whatever it is. An edit goes with
-    ///   its message where `--last` counts messages, and by itself where not.
-    ///   Any other is taken.
+    /// - DL-4: an event counts where one of the people named sent it, it is no
+    ///   setting of the room, not deleted yet and of the kind asked for: a
+    ///   message or an edit where no types were named, and else an event of one
+    ///   of those types, whatever it is. An edit goes by itself where it is in
+    ///   the span and `--last` counts no messages, and else with its message,
+    ///   whatever time it bears. Any other is taken where it is in the span, and
+    ///   left where it is older.
     /// - DL-5 and DL-6: `--last` counts what is taken and nothing else. Behind
     ///   the end everything is left as it is.
     /// - DL-9: the function has no precondition and never panics, however many
@@ -803,14 +862,20 @@ impl Sweep {
                 &&& fact.sort is Message && fact.typed is None || !(fact.sort is Edit) && fact.typed
                     == Some(true)
             },
-            look is Alone || look is WithItsMessage <==> {
+            look is Alone <==> {
                 &&& !spec_over(old(self)@)
                 &&& fact.named && !fact.state && !fact.deleted
-                &&& old(self)@.range.since is None || old(self)@.range.since->0 <= fact.at_ms
                 &&& fact.sort is Edit && fact.typed != Some(false)
+                &&& old(self)@.range.last is None
+                &&& old(self)@.range.since is None || old(self)@.range.since->0 <= fact.at_ms
             },
-            look is Alone ==> old(self)@.range.last is None,
-            look is WithItsMessage ==> old(self)@.range.last is Some,
+            look is WithItsMessage <==> {
+                &&& !spec_over(old(self)@)
+                &&& fact.named && !fact.state && !fact.deleted
+                &&& fact.sort is Edit && fact.typed != Some(false)
+                &&& old(self)@.range.last is Some || old(self)@.range.since is Some && fact.at_ms
+                    < old(self)@.range.since->0
+            },
             // DL-5 and DL-6. What changes.
             final(self)@.range == old(self)@.range,
             spec_over(old(self)@) ==> final(self)@ == old(self)@,
@@ -879,6 +944,46 @@ impl Sweep {
     }
 }
 
+/// Says which of the events that were found are on the list, by their places
+/// in `found`, and in which order. The shell calls it once the reading is over,
+/// with what the sweeps of every room found.
+///
+/// - DL-10: a message that is taken is on the list, and so is an edit that goes
+///   by itself. An edit that goes with its message is exactly where that
+///   message is taken, wherever it stands in `found`; one of no message known
+///   is not. Each is there once. Every message stands before every edit, so
+///   that no earlier wording comes back on the way, and else each stands in
+///   the order it was found.
+/// - DL-9: the function has no precondition and never panics. Where two events
+///   have one key, an edit goes if either is taken.
+///
+/// The body may take time in the product of the edits that go with their
+/// message and the messages taken, and not in that of all that was found.
+pub fn listed(found: &[Found]) -> (list: Vec<usize>)
+    ensures
+        list@ == spec_listed(found@),
+        // DL-10. What is on the list.
+        forall|i: int| 0 <= i < list@.len() ==> (#[trigger] list@[i]) < found@.len(),
+        forall|at: usize| #[trigger]
+            list@.contains(at) <==> at < found@.len() && {
+                ||| found@[at as int].look is Take
+                ||| found@[at as int].look is Alone
+                ||| found@[at as int].look is WithItsMessage && found@[at as int].of is Some
+                    && exists|i: int|
+                    0 <= i < found@.len() && (#[trigger] found@[i]).look is Take && found@[i].key
+                        == found@[at as int].of->0
+            },
+        // DL-10. In which order, and so each once.
+        forall|i: int, j: int|
+            0 <= i < j < list@.len() ==> {
+                let one = found@[(#[trigger] list@[i]) as int].look is Take;
+                let other = found@[(#[trigger] list@[j]) as int].look is Take;
+                one && !other || one == other && list@[i] < list@[j]
+            },
+{
+    Vec::new()
+}
+
 impl View for DeletePermit {
     type V = usize;
 
@@ -921,13 +1026,14 @@ impl DeletePermit {
 /// `own` says that the account sent it; `deletable` that it is no setting of
 /// the room and not deleted already; `may_redact_own` and `may_redact_others`
 /// that the room lets the account delete its own messages, and other people's;
-/// `agreed` that the user agreed to this very list, and `yes` that the command
-/// came with `--yes`.
+/// `agreed` how many places the list had when the user agreed to it, `None`
+/// before they did; and `yes` that the command came with `--yes`.
 ///
 /// - DL-7: a message that is gone is refused as `Gone`, and else one that the
 ///   account may not delete as `NotAllowed`: its own by the one right, any
-///   other by the other. What is left is deleted once the user agreed or where
-///   `--yes` stands for that, and else asked about. So a message is deleted
+///   other by the other. What is left is deleted where the list that the user
+///   agreed to had this place, or where `--yes` stands for that, and else asked
+///   about: an agreement never reaches what was added later. So a message is deleted
 ///   here only where [`deletion`](crate::message_edit::deletion) redacts it
 ///   (ME-8), as in its own menu.
 /// - DL-8: the permit names this place and was issued under these facts.
@@ -942,7 +1048,7 @@ pub fn delete_step(
     deletable: bool,
     may_redact_own: bool,
     may_redact_others: bool,
-    agreed: bool,
+    agreed: Option<usize>,
     yes: bool,
 ) -> (step: DeleteStep)
     ensures
@@ -955,15 +1061,15 @@ pub fn delete_step(
         step == DeleteStep::Refuse(DeleteRefusal::NotAllowed) <==> deletable && (own
             && !may_redact_own || !own && !may_redact_others),
         step is Ask <==> {
-            &&& deletable && !agreed && !yes
+            &&& deletable && !yes && (agreed is None || agreed->0 <= at)
             &&& own && may_redact_own || !own && may_redact_others
         },
         step is Do <==> {
-            &&& deletable && (agreed || yes)
+            &&& deletable && (yes || agreed is Some && at < agreed->0)
             &&& own && may_redact_own || !own && may_redact_others
         },
         // DL-7. ME-8 judges a message that the homeserver has the same.
-        step is Do <==> (agreed || yes) && spec_deletion(
+        step is Do <==> (yes || agreed is Some && at < agreed->0) && spec_deletion(
             own,
             deletable,
             Standing::Held,
@@ -988,7 +1094,7 @@ pub fn delete_step(
         may_redact_own,
         may_redact_others,
     ) {
-        Deletion::Redact => if agreed || yes {
+        Deletion::Redact => if agreed.is_some() || yes {
             let ghost facts = DeleteFacts {
                 own,
                 deletable,
@@ -1094,14 +1200,21 @@ proof fn lemma_one_pair(digits: Seq<u8>, unit: u8, rest: Seq<u8>, from: int, ms:
             spec_number(digits) * (spec_unit(unit)->0).1 + ms,
         ),
 {
+    hide(spec_unit);
+    hide(spec_number);
     let text = spec_pair(digits, unit) + rest;
     if digits.len() == 0 {
         assert(text =~= rest);
-        assert(spec_number(digits) == 0);
+        assert(spec_number(digits) == 0) by {
+            reveal(spec_number);
+        }
         assert(0 * (spec_unit(unit)->0).1 == 0) by (nonlinear_arith);
     } else {
         let behind = seq![unit] + rest;
         assert(text =~= digits + behind);
+        assert(!spec_digit(unit)) by {
+            reveal(spec_unit);
+        }
         lemma_digits_lead(digits, behind);
         assert(text.take(digits.len() as int) =~= digits);
         assert(text.skip(digits.len() as int + 1) =~= rest);
@@ -1509,13 +1622,14 @@ pub proof fn lemma_dl2_numbers_in_values()
 }
 
 /// DL-3, in values: at 100,000, the flags `--past 30s`, `--last 20`, both, a
-/// span longer than the clock has run, `--all`, `--all` with either, nothing,
+/// span as long as the clock has run and one of a second more, `--all`, `--all` with either, nothing,
 /// and values that cannot be read.
 pub proof fn lemma_dl3_ranges_in_values()
     ensures
         ({
             let half = Some(seq![b'3', b'0', b's']);
-            let day = Some(seq![b'1', b'd']);
+            let clock = Some(seq![b'1', b'0', b'0', b's']);
+            let longer = Some(seq![b'1', b'0', b'1', b's']);
             let twenty = Some(seq![b'2', b'0']);
             let bad = Some(seq![b'x']);
             let none = None::<Seq<u8>>;
@@ -1527,7 +1641,9 @@ pub proof fn lemma_dl3_ranges_in_values()
             &&& range(half, none, false) == ok(Some(70_000), None)
             &&& range(none, twenty, false) == ok(None, Some(20))
             &&& range(half, twenty, false) == ok(Some(70_000), Some(20))
-            &&& range(day, none, false) == ok(Some(0), None)
+            &&& range(clock, none, false) == ok(Some(0), None)
+            &&& range(longer, none, false) == no(RangeProblem::BadPast)
+            &&& range(longer, bad, false) == no(RangeProblem::BadPast)
             &&& range(none, none, true) == ok(None, None)
             &&& range(none, none, false) == no(RangeProblem::Missing)
             &&& range(half, none, true) == no(RangeProblem::Both)
@@ -1541,6 +1657,8 @@ pub proof fn lemma_dl3_ranges_in_values()
 {
     lemma_dl1_spans_in_values();
     lemma_dl2_numbers_in_values();
+    assert(spec_span(seq![b'1', b'0', b'0', b's']) == Some(100_000u64)) by (compute_only);
+    assert(spec_span(seq![b'1', b'0', b'1', b's']) == Some(101_000u64)) by (compute_only);
     assert(spec_span(seq![b'x']) is None) by (compute_only);
     assert(spec_last(seq![b'x']) is None) by (compute);
 }
@@ -1555,10 +1673,10 @@ pub open spec fn spec_message(range: RangeModel, fact: Fact) -> bool {
     ) || fact.sort is Other && fact.typed == Some(true)
 }
 
-/// DL-5. An edit that the command is about, in literal terms.
-pub open spec fn spec_edit(range: RangeModel, fact: Fact) -> bool {
+/// DL-5. An edit that the command is about, in literal terms, whenever it was
+/// sent.
+pub open spec fn spec_edit(fact: Fact) -> bool {
     &&& fact.named && !fact.state && !fact.deleted
-    &&& range.since matches Some(since) ==> fact.at_ms >= since
     &&& fact.sort is Edit && (fact.typed is None || fact.typed == Some(true))
 }
 
@@ -1765,18 +1883,21 @@ pub proof fn lemma_dl6_all_never_ends(events: Seq<Fact>, n: int, last: u64)
 /// DL-5. What becomes of each event of a run, by the events alone. A message
 /// that the command is about is taken exactly when the run was not over and
 /// fewer than `--last` such messages stand before it, so what is taken are the
-/// first of them. An edit goes exactly when the run was not over.
+/// first of them. An edit is never lost while the run was not over: it goes
+/// alone exactly when it is in the span and there is no `--last`, and else with
+/// its message.
 pub proof fn lemma_dl5_what_a_run_takes(range: RangeModel, events: Seq<Fact>, at: int)
     requires
         0 <= at < events.len(),
     ensures
         ({
             let look = spec_look_at(range, events, at);
+            let old = range.since matches Some(since) && events[at].at_ms < since;
             let goes_on = !spec_aged(range, events, at) && (range.last matches Some(last)
                 ==> spec_messages(range, events, at) < last);
             &&& look is Take <==> spec_message(range, events[at]) && goes_on
-            &&& look is Alone <==> spec_edit(range, events[at]) && range.last is None && goes_on
-            &&& look is WithItsMessage <==> spec_edit(range, events[at]) && range.last is Some
+            &&& look is Alone <==> spec_edit(events[at]) && range.last is None && !old && goes_on
+            &&& look is WithItsMessage <==> spec_edit(events[at]) && (range.last is Some || old)
                 && goes_on
         }),
 {
@@ -1855,8 +1976,8 @@ pub proof fn lemma_dl5_a_larger_number_begins_with_the_smaller(
 
 /// DL-4. What no run ever touches, whatever it was begun with and whatever it met
 /// before: an event of somebody who is not named, a setting of the room, what is
-/// deleted already, what was sent before the span, and what is of another type
-/// than those named.
+/// deleted already, what was sent before the span and is no edit, and what is of
+/// another type than those named.
 pub proof fn lemma_dl4_what_is_never_touched(range: RangeModel, events: Seq<Fact>, at: int)
     requires
         0 <= at < events.len(),
@@ -1865,7 +1986,7 @@ pub proof fn lemma_dl4_what_is_never_touched(range: RangeModel, events: Seq<Fact
             ||| !fact.named
             ||| fact.state
             ||| fact.deleted
-            ||| range.since matches Some(since) && fact.at_ms < since
+            ||| !(fact.sort is Edit) && (range.since matches Some(since) && fact.at_ms < since)
             ||| fact.typed == Some(false)
             ||| fact.typed is None && fact.sort is Other
         }),
@@ -1911,8 +2032,8 @@ pub proof fn lemma_dl5_the_last_two_in_values()
 }
 
 /// DL-4, in values: a span from 1,000 on, without `--last`. An edit goes alone,
-/// the first millisecond is in the span and the one before is not, what is
-/// dated back does not end the run, and a setting of the room is never touched.
+/// the first millisecond is in the span and the one before is not, an edit from
+/// before the span goes with its message, what is dated back does not end the run, and a setting of the room is never touched.
 pub proof fn lemma_dl4_a_span_in_values()
     ensures
         ({
@@ -1930,7 +2051,7 @@ pub proof fn lemma_dl4_a_span_in_values()
             &&& spec_look_at(range, events, 1) is Skip
             &&& spec_look_at(range, events, 2) is Take
             &&& spec_look_at(range, events, 3) is Skip
-            &&& spec_look_at(range, events, 4) is Skip
+            &&& spec_look_at(range, events, 4) is WithItsMessage
             &&& spec_look_at(range, events, 5) is Skip
             &&& spec_look_at(range, events, 6) is Take
             &&& !spec_over(spec_after(range, events, 7))
@@ -1966,8 +2087,9 @@ pub proof fn lemma_dl4_types_in_values()
 }
 
 /// DL-6, in values: 199 events before the span, one in it that somebody else
-/// sent, and 200 before it. The one starts the count anew, so the run ends with
-/// the last of them and not before.
+/// sent, and 200 before it, the last an edit. The one starts the count anew, so
+/// the run ends with the last of them and not before; the edit counts as the
+/// others do, and still goes with its message.
 pub proof fn lemma_dl6_two_hundred_in_values()
     ensures
         ({
@@ -1977,6 +2099,8 @@ pub proof fn lemma_dl6_two_hundred_in_values()
                 |i: int|
                     if i == 199 {
                         Fact { named: false, ..spec_sent(Sort::Other, 1_000) }
+                    } else if i == 399 {
+                        spec_sent(Sort::Edit, 999)
                     } else if i == 400 {
                         spec_sent(Sort::Message, 1_000)
                     } else {
@@ -1986,6 +2110,7 @@ pub proof fn lemma_dl6_two_hundred_in_values()
             &&& !spec_over(spec_after(range, events, 199))
             &&& !spec_over(spec_after(range, events, 200))
             &&& !spec_over(spec_after(range, events, 399))
+            &&& spec_look_at(range, events, 399) is WithItsMessage
             &&& spec_over(spec_after(range, events, 400))
             &&& spec_look_at(range, events, 400) is Skip
         }),
@@ -1996,6 +2121,8 @@ pub proof fn lemma_dl6_two_hundred_in_values()
         |i: int|
             if i == 199 {
                 Fact { named: false, ..spec_sent(Sort::Other, 1_000) }
+            } else if i == 399 {
+                spec_sent(Sort::Edit, 999)
             } else if i == 400 {
                 spec_sent(Sort::Message, 1_000)
             } else {
@@ -2019,16 +2146,71 @@ pub proof fn lemma_dl6_two_hundred_in_values()
     assert(spec_old_stretch(range, events, 200));
 }
 
-/// DL-7, in values: another's message is deleted by the right over other
-/// people's alone, one's own by the right over one's own alone; `--yes` and an
-/// agreement each do, and neither undoes a refusal; and what is gone is said to
-/// be gone though the account may not delete it either.
-pub proof fn lemma_dl7_deletions_in_values(at: usize)
+/// What a sweep found, for the values below.
+pub open spec fn spec_found(key: u64, of: Option<u64>, look: Look) -> Found {
+    Found { key, of, look }
+}
+
+/// DL-10, in values: an edit found before its message, one that goes alone, a
+/// message, an edit of it found behind it, an edit of a message that was left,
+/// one of an edit, one of nothing known, and what was skipped though its message
+/// is taken. The messages stand first, and what is behind them is in the order
+/// it was found.
+pub proof fn lemma_dl10_a_list_in_values()
     ensures
         ({
-            let step = |own: bool, may_own: bool, may_others: bool, agreed: bool, yes: bool|
+            let found = seq![
+                spec_found(10, Some(12), Look::WithItsMessage),
+                spec_found(11, Some(99), Look::Alone),
+                spec_found(12, None, Look::Take),
+                spec_found(13, Some(12), Look::WithItsMessage),
+                spec_found(14, Some(15), Look::WithItsMessage),
+                spec_found(15, None, Look::Skip),
+                spec_found(16, Some(11), Look::WithItsMessage),
+                spec_found(17, None, Look::WithItsMessage),
+                spec_found(18, Some(12), Look::Skip),
+                spec_found(19, None, Look::Take),
+            ];
+            &&& spec_listed(found) == seq![2usize, 9usize, 0usize, 1usize, 3usize]
+            &&& spec_listed(Seq::empty()) == Seq::<usize>::empty()
+        }),
+{
+    let found = seq![
+        spec_found(10, Some(12), Look::WithItsMessage),
+        spec_found(11, Some(99), Look::Alone),
+        spec_found(12, None, Look::Take),
+        spec_found(13, Some(12), Look::WithItsMessage),
+        spec_found(14, Some(15), Look::WithItsMessage),
+        spec_found(15, None, Look::Skip),
+        spec_found(16, Some(11), Look::WithItsMessage),
+        spec_found(17, None, Look::WithItsMessage),
+        spec_found(18, Some(12), Look::Skip),
+        spec_found(19, None, Look::Take),
+    ];
+    assert(found[2].look is Take && found[2].key == 12);
+    reveal_with_fuel(spec_places, 11);
+    assert(spec_listed(found) =~= seq![2usize, 9usize, 0usize, 1usize, 3usize]);
+    assert(spec_listed(Seq::empty()) =~= Seq::<usize>::empty());
+}
+
+/// DL-7, in values, for the message at the third place: another's message is
+/// deleted by the right over other people's alone, one's own by the right over
+/// one's own alone; `--yes` and an agreement to a list of three each do, and
+/// neither undoes a refusal; an agreement to a list of two, or of none, does not
+/// reach it, but `--yes` does; and what is gone is said to be gone though the
+/// account may not delete it either.
+pub proof fn lemma_dl7_deletions_in_values()
+    ensures
+        ({
+            let step = |
+                own: bool,
+                may_own: bool,
+                may_others: bool,
+                agreed: Option<usize>,
+                yes: bool,
+            |
                 spec_delete_step(
-                    at,
+                    2,
                     DeleteFacts {
                         own,
                         deletable: true,
@@ -2043,24 +2225,28 @@ pub proof fn lemma_dl7_deletions_in_values(at: usize)
                 deletable: false,
                 may_redact_own: false,
                 may_redact_others: false,
-                agreed: true,
+                agreed: Some(3),
                 yes: true,
             };
             let refused = DeleteStepModel::Refuse(DeleteRefusal::NotAllowed);
-            &&& step(false, false, true, true, false) == DeleteStepModel::Do(at)
-            &&& step(false, false, true, false, true) == DeleteStepModel::Do(at)
-            &&& step(false, false, true, false, false) is Ask
-            &&& step(false, true, false, true, true) == refused
-            &&& step(true, true, false, true, false) == DeleteStepModel::Do(at)
-            &&& step(true, false, true, true, true) == refused
-            &&& step(true, false, true, false, false) == refused
-            &&& spec_delete_step(at, gone) == DeleteStepModel::Refuse(DeleteRefusal::Gone)
+            &&& step(false, false, true, Some(3), false) == DeleteStepModel::Do(2)
+            &&& step(false, false, true, None, true) == DeleteStepModel::Do(2)
+            &&& step(false, false, true, None, false) is Ask
+            &&& step(false, false, true, Some(2), false) is Ask
+            &&& step(false, false, true, Some(0), false) is Ask
+            &&& step(false, false, true, Some(2), true) == DeleteStepModel::Do(2)
+            &&& step(false, true, false, Some(3), true) == refused
+            &&& step(true, true, false, Some(3), false) == DeleteStepModel::Do(2)
+            &&& step(true, false, true, Some(3), true) == refused
+            &&& step(true, false, true, None, false) == refused
+            &&& spec_delete_step(2, gone) == DeleteStepModel::Refuse(DeleteRefusal::Gone)
         }),
 {
 }
 
 /// DL-8. What a permit stands for, in literal terms: the message was there, the
-/// right that fits its sender was, and the user agreed or gave `--yes`.
+/// right that fits its sender was, and the user agreed to a list that had this
+/// place or gave `--yes`.
 pub proof fn lemma_dl8_what_a_permit_stands_for(at: usize, facts: DeleteFacts, place: usize)
     requires
         spec_delete_step(at, facts) == DeleteStepModel::Do(place),
@@ -2069,7 +2255,7 @@ pub proof fn lemma_dl8_what_a_permit_stands_for(at: usize, facts: DeleteFacts, p
         facts.deletable,
         facts.own ==> facts.may_redact_own,
         !facts.own ==> facts.may_redact_others,
-        facts.agreed || facts.yes,
+        facts.yes || facts.agreed is Some && place < facts.agreed->0,
 {
 }
 

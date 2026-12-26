@@ -1828,7 +1828,8 @@ text goes, and that a file which would show what a spoiler hides is
 never sent unasked; and of LM-12 that such a text gives no caption.
 Component 176 (deleting many messages) is on it too: DL-3, that the
 whole history is read only where it was asked for, DL-4 to DL-6, which
-messages are deleted, and DL-7 and DL-8, when one is.
+messages are deleted, DL-7 and DL-8, when one is, and DL-10, which edits
+go with them and in which order.
 
 ### Checking a spec by mutating it
 
