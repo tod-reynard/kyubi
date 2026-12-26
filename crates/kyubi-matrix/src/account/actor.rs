@@ -2895,7 +2895,6 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                         actor
                             .check_and_act(send_as, in_room(room, row), target, action, confirmed)
                             .await
-                            .map(drop)
                     }
                     (None, None) => actor.sticker(send_as, room, target, sticker).await,
                 };
@@ -3063,8 +3062,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let action = RowAction::Reply(body);
                 let result = actor
                     .check_and_act(send_as, in_room(room, row), target, action, confirmed)
-                    .await
-                    .map(drop);
+                    .await;
                 let _answered = done.send(sent_logged(result));
             }
             Command::React {
@@ -3078,16 +3076,15 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let action = RowAction::React(key);
+                let (sent, added) = oneshot::channel();
+                let action = RowAction::React(Press { key, sent });
                 let place = edits::Place { room, thread, row };
                 let result = actor
                     .check_and_act(send_as, place, target, action, confirmed)
                     .await;
-                let mut added = None;
-                let result = result.map(|sent| added = sent);
                 let _answered = done.send(sent_logged(result));
                 // After the answer: whoever waits for it waits for no setting.
-                if let Some(key) = added {
+                if let Ok(key) = added.await {
                     let target = LookupFor::of(place.thread.as_ref());
                     actor.count_reaction(room, target, &key).await;
                 }
@@ -3785,9 +3782,18 @@ enum RowAction {
     /// Reply with this text.
     Reply(DraftText),
     /// Toggle this reaction.
-    React(String),
+    React(Press),
     /// Reply with this sticker.
     Sticker(Box<StickerEventContent>),
+}
+
+/// The press of a reaction.
+struct Press {
+    /// The reaction's key, in any form.
+    key: String,
+    /// Told the plain key where the press sent the reaction, and dropped
+    /// where it took one back or failed (D516).
+    sent: oneshot::Sender<String>,
 }
 
 /// Logs a failed command by its name, never its cause, and passes the
@@ -5145,7 +5151,7 @@ impl Actor {
         relation: Target,
         action: RowAction,
         confirmed: bool,
-    ) -> Result<Option<String>, SendError> {
+    ) -> Result<(), SendError> {
         if !confirmed
             && let Ok((_, item)) = self.message_at(place.room, place).await
             && self.pool_asks(&item, &action)
@@ -5171,16 +5177,14 @@ impl Actor {
     /// Whether that needs
     /// the user's confirmation is the core's `needs_confirmation` (KS-24),
     /// with the row's provenance from the core's `row_provenance` (KS-33);
-    /// an unconfirmed action that needs it is refused. Answers with the plain
-    /// key of a reaction it sent, `None` for one it took back and for any
-    /// other action.
+    /// an unconfirmed action that needs it is refused.
     async fn act_on_row(
         &self,
         permit: SendPermit,
         place: edits::Place,
         action: RowAction,
         confirmed: bool,
-    ) -> Result<Option<String>, SendError> {
+    ) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let (timeline, item) = self.message_at(room, place).await?;
         if self.pool_asks(&item, &action) && !confirmed {
@@ -5193,7 +5197,7 @@ impl Actor {
                 timeline
                     .send_reply(message, event)
                     .await
-                    .map(|_handle| None)
+                    .map(|_handle| ())
                     .map_err(|e| SendError::Queue(Box::new(e)))
             }
             RowAction::Sticker(mut sticker) => {
@@ -5203,22 +5207,22 @@ impl Actor {
                 timeline
                     .send((*sticker).into())
                     .await
-                    .map(|_handle| None)
+                    .map(|_handle| ())
                     .map_err(|e| SendError::Queue(Box::new(e)))
             }
-            RowAction::React(key) => self.press_reaction(&timeline, &item, &key).await,
+            RowAction::React(press) => self.press_reaction(&timeline, &item, press).await,
         }
     }
 
-    /// Carries out a press on the reaction `key` to `item`, a message of
+    /// Carries out the press of a reaction to `item`, a message of
     /// `timeline`: sends the plain key, or takes back each of the account's reactions that mean
-    /// the same (D513). Answers with the plain key where it sent one.
+    /// the same (D513).
     async fn press_reaction(
         &self,
         timeline: &Timeline,
         item: &EventTimelineItem,
-        key: &str,
-    ) -> Result<Option<String>, SendError> {
+        Press { key, sent }: Press,
+    ) -> Result<(), SendError> {
         // The SDK can only toggle a reaction, and would send one that is gone,
         // so what the account sent is read with nothing awaited but the
         // timeline until each toggle has looked too.
@@ -5227,19 +5231,21 @@ impl Actor {
             let toggled = timeline.toggle_reaction(&target, key).await;
             toggled.map_err(|e| SendError::Queue(Box::new(e)))
         };
-        let taken = Reacted::to(item, self.client.user_id()).taken_back(key);
+        let taken = Reacted::to(item, self.client.user_id()).taken_back(&key);
         if taken.is_empty() {
-            let key = reactions::plain(key);
+            let key = reactions::plain(&key);
             // The SDK may have found one after all, and taken it back.
-            return Ok(toggle(key).await?.then(|| key.to_owned()));
+            if toggle(key).await? {
+                let _counted = sent.send(key.to_owned());
+            }
+            return Ok(());
         }
         // Together: each leaves the row before its request goes, so the
         // reaction is seen to go at once, as one of a single form is, and a
         // second press does not find half of it there. The others go on where
         // one fails, and that one stands on the row again.
         let gone = futures_util::future::join_all(taken.into_iter().map(toggle)).await;
-        gone.into_iter().try_for_each(|one| one.map(|_added| ()))?;
-        Ok(None)
+        gone.into_iter().try_for_each(|one| one.map(|_added| ()))
     }
 
     /// Counts the reaction `key` the account just sent in `room`, or in a
