@@ -77,6 +77,9 @@ comrak = { version = "1.4.0", default-features = false }
 # gpui-component's optional `syntect` feature names.
 syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
 two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
+# Unpacks the tables of countries and networks that ship with kyubi (D980), in
+# kyubi-matrix only. The version lopdf resolves.
+brotli-decompressor = "5.0.3"
 # The version gpui resolves, named by kyubi-ui's live region, whose
 # `write_a11y_info` takes an `accesskit::Node`.
 accesskit = "0.24.1"
@@ -182,8 +185,11 @@ proptest-state-machine = "0.9.0"
 insta = { version = "1.49.0", features = ["json", "yaml"] }
 # The check that the bundled monospace face tells look-alike characters
 # apart (D123): the version swash already locks. A dev-dependency only;
-# chosen over ttf-parser, which RUSTSEC-2026-0192 marks unmaintained.
+# chosen over ttf-parser, which RUSTSEC-2026-0192 marks unmaintained. On
+# Windows it also gives the digits of the taskbar badge their outlines, and
+# tiny-skia, at the version resvg locks, fills them (D832).
 skrifa = "0.44.0"
+tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
 # Emoji presentation (D133): grapheme clusters and the Emoji and
 # Emoji_Presentation properties the shell hands the core (EX-3), at the
 # versions the lockfile already holds through gpui-pre and rustybuzz.
@@ -230,8 +236,9 @@ ashpd = { version = "0.13", default-features = false, features = ["async-io", "s
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSString"] }
 block2 = "0.6.2"
-# logind on Linux, for the screen's lock and sleep (D636): the version ashpd
-# has, so the lockfile gains no crate.
+# logind on Linux, for the screen's lock and sleep (D636), and the badge of
+# the taskbar's icon (D832): the version ashpd has, so the lockfile gains no
+# crate.
 zbus = { version = "5.19", default-features = false, features = ["async-io"] }
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }

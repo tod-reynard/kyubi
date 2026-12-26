@@ -1271,14 +1271,14 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     }
 }
 
-/// Reporting from the navigator (`reporting::ReportRoom`, `space r r`):
-/// with `general` selected through account 1, the keys open the report
+/// Reporting from the navigator (`reporting::ReportRoom`):
+/// with `general` selected through account 1, the action opens the report
 /// dialog in the navigator panel, whose snapshot gives it; the reason is
 /// typed into its field, and the homeserver takes the report.
 fn report_from_navigator(ctl: &Ctl) {
     select_in_navigator(ctl, 1, "general");
     let seen = last_log_seq(ctl);
-    ctl.run(&["keys", "space r r"]);
+    ctl.act("reporting::ReportRoom", None);
     let report = ctl.until(
         "the navigator's report dialog",
         Duration::from_secs(30),
@@ -1379,11 +1379,11 @@ fn members_of<'a>(snapshot: &'a Value, account: &str, room: &str) -> Option<&'a 
 /// module, the T1b steps of TODO.md's "Reporting: the rest of the module").
 /// `peer-a` invites `kyubi-a` to the seeded `hall`, which joins through
 /// `kyubi-ctl peer kyubi-a join`, and sends a message there. In account
-/// 1's `hall` timeline, `space r e` on that row opens the timeline's report
+/// 1's `hall` timeline, `reporting::ReportEvent` on that row opens the timeline's report
 /// dialog for the event, and the homeserver takes the report. Then
 /// `timeline::OpenMembers` opens the room's members view through account
 /// 1, which lists `peer-a`, `peer-b` (a moderator at level 50, as seeded)
-/// and the account itself; `space r u` on a member other than the account
+/// and the account itself; `reporting::ReportUser` on a member other than the account
 /// opens the members view's report dialog for that member, and the
 /// homeserver takes that report too.
 #[expect(
@@ -1404,7 +1404,7 @@ fn report_from_timeline_and_members(ctl: &Ctl, fixture: &Fixture) {
 
     // The event, from the timeline panel.
     let seen = last_log_seq(ctl);
-    ctl.run(&["keys", "space r e"]);
+    ctl.act("reporting::ReportEvent", None);
     let report = ctl.until(
         "the timeline's report dialog",
         Duration::from_secs(30),
@@ -1479,7 +1479,7 @@ fn report_from_timeline_and_members(ctl: &Ctl, fixture: &Fixture) {
         panic!("no member other than the account could be selected");
     };
     let seen = last_log_seq(ctl);
-    ctl.run(&["keys", "space r u"]);
+    ctl.act("reporting::ReportUser", None);
     let report = ctl.until(
         "the members view's report dialog",
         Duration::from_secs(30),
@@ -1774,7 +1774,7 @@ fn room_of_two(flow: &Value) -> Option<usize> {
 /// sends a message there. In account 1's `archive` timeline, `timeline::ShowPinned`
 /// shows the list with the message `peer-a` pinned when it seeded the
 /// room, under so many later ones that the timeline has not loaded it;
-/// `space p p` on the peer's row pins it, and the row says `pinned` and
+/// `pins::Pin` on the peer's row pins it, and the row says `pinned` and
 /// the list holds both. With
 /// that entry selected, `g p` opens it in an event panel, focused, whose
 /// rows hold it as their target, and the timeline panel keeps its
@@ -1815,9 +1815,9 @@ fn pins_and_the_event_panel(ctl: &Ctl, fixture: &Fixture) {
             .then_some(())
     });
 
-    // Pinned through the module's binding, then listed beside it.
+    // Pinned through the module's action, then listed beside it.
     ctl.run(&["wait", "action", "pins::Pin", "--timeout", "30s"]);
-    ctl.run(&["keys", "space p p"]);
+    ctl.act("pins::Pin", None);
     ctl.until("the row marked pinned", Duration::from_secs(60), |s| {
         let archive = focused_timeline(s, ACCOUNT, ROOM)?;
         (row(archive, &text)?["pinned"] == true).then_some(())
@@ -3326,7 +3326,7 @@ fn select_member_by_keys(
 /// account 1 has no direct room, asks whether to start one (`AskChat`);
 /// `enter` again (`room::StartDm`) creates it and opens its timeline. Back
 /// in the view, `enter` on `peer-a` opens that same room and asks nothing.
-/// Reporting a member (`j`, `space r u`) is the two-account test's
+/// Reporting a member is the two-account test's
 /// `report_from_timeline_and_members`. Its name sorts it after the tier's
 /// other tests, whose navigators the new direct room and `kyubi-b` in
 /// `hall` would change.

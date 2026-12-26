@@ -30,6 +30,9 @@ pub(super) struct OwnCommand {
 pub(super) enum Does {
     /// Makes the message that is sent.
     Message(fn(Parsed) -> DraftText),
+    /// Sends the text behind it as a file, or the clipboard's
+    /// (`long_message.rs`, D670).
+    File,
     /// Acts on rooms.
     Rooms(RoomCommand),
     /// Acts on people, in one room or several.
@@ -58,6 +61,8 @@ pub(super) const VIA: &str = "via";
 pub(super) const IN: &str = "in";
 pub(super) const LEVEL: &str = "level";
 pub(super) const CLEAR: &str = "clear";
+pub(super) const AS: &str = "as";
+pub(super) const CAPTION: &str = "caption";
 
 /// `--in` of a command about people.
 const IN_FLAG: FlagSpec = FlagSpec {
@@ -220,7 +225,7 @@ fn with_face(given: Parsed, face: &str) -> DraftText {
 }
 
 /// Every command of the composer's own.
-pub(super) static COMMANDS: [OwnCommand; 20] = [
+pub(super) static COMMANDS: [OwnCommand; 21] = [
     OwnCommand {
         spec: message("me", "Say what you are doing", "<what you do>"),
         does: Does::Message(|given| DraftText {
@@ -273,6 +278,33 @@ pub(super) static COMMANDS: [OwnCommand; 20] = [
             },
             ..given.rest
         }),
+    },
+    OwnCommand {
+        spec: CommandSpec {
+            flags: &[
+                FlagSpec {
+                    long: AS,
+                    short: Some('a'),
+                    takes: FlagTakes::One(
+                        ValueKind::Suggested(&[
+                            ("md", "Markdown, shown with its formatting"),
+                            ("txt", "Plain text"),
+                        ]),
+                        "type",
+                    ),
+                    help: "The file's extension, such as md, txt or rs",
+                },
+                FlagSpec {
+                    long: CAPTION,
+                    short: Some('c'),
+                    takes: FlagTakes::One(ValueKind::Text, "text"),
+                    help: "What stands beside the file, in place of its first line",
+                },
+            ],
+            follows: Follows::Message { needed: false },
+            ..message("paste", "Send text as a file", "<text, or the clipboard's>")
+        },
+        does: Does::File,
     },
     OwnCommand {
         spec: face("shrug", "Put ¯\\_(ツ)_/¯ behind the message"),

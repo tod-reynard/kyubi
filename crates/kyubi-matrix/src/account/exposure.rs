@@ -165,11 +165,14 @@ pub async fn run(
             if let (Some(linked), Some(DisplayName(name))) = (linked, name) {
                 linked.record_name(acct, name.as_deref());
             }
-            tracing::info!(
+            let answered =
+                checked.devices.is_some() && checked.time_zone.is_some() && checked.bound.is_some();
+            log_events::ended!(
+                answered, debug | warn,
                 name: log_events::ACCOUNT_EXPOSURE_CHECKED,
                 devices = checked.devices.is_some(),
                 profile = checked.time_zone.is_some(),
-                bound = checked.bound.is_some(),
+                bound = checked.bound.is_some()
             );
             let _gone = done.send(checked);
         }
@@ -177,7 +180,11 @@ pub async fn run(
             let cleared = timeout(LIMIT, clear_time_zone(&client))
                 .await
                 .unwrap_or(false);
-            tracing::info!(name: log_events::ACCOUNT_TIME_ZONE_CLEARED, ok = cleared);
+            log_events::ended!(
+                cleared, info | warn,
+                name: log_events::ACCOUNT_TIME_ZONE_CLEARED,
+                ok = cleared
+            );
             let _gone = done.send(cleared);
         }
     }
