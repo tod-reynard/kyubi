@@ -10129,3 +10129,73 @@ impl fmt::Debug for crate::address_facts::HomeNetworks {
             .finish()
     }
 }
+
+// Asking to join (KN-1 to KN-14). A reason is what somebody wrote, so only its
+// length is printed; a watch holds who asked, which nobody needs in a log.
+debug_variants!(crate::knocking::WayIn {
+    Open,
+    Invitation,
+    Waiting,
+    Barred,
+    Ask,
+    Join,
+    Closed
+});
+debug_variants!(crate::knocking::Refusal {
+    AlreadyIn,
+    Invited,
+    AlreadyAsked,
+    Banned,
+    ReasonTooLong
+});
+debug_variants!(crate::knocking::Outcome {
+    LetIn,
+    Joined,
+    TurnedDown,
+    Banned,
+    Withdrawn,
+    Ended
+});
+debug_variants!(crate::knocking::Listing {
+    Hidden,
+    Listed,
+    Told
+});
+debug_variants!(crate::knocking::Stage { Listening, Told });
+
+impl fmt::Debug for crate::knocking::KnockPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KnockPermit")
+            .field("room", &self.room())
+            .field(
+                "reason_chars",
+                &self.reason().map(|reason| reason.chars().count()),
+            )
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::knocking::KnockStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refuse(refusal) => f.debug_tuple("Refuse").field(refusal).finish(),
+            Self::Confirm => f.write_str("Confirm"),
+            Self::Send(permit) => f.debug_tuple("Send").field(permit).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::knocking::Watch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Watch").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::knocking::ShownReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShownReason")
+            .field("chars", &self.text.chars().count())
+            .field("cut", &self.cut)
+            .finish()
+    }
+}
