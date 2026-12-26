@@ -1172,6 +1172,14 @@ pub struct Broadcast {
     /// tell that they belong to one person.
     #[setting(max_scope = "profile", safe = "variants", tags = ["privacy"], keywords = ["confirm", "several", "accounts", "broadcast"])]
     pub confirm_accounts: BroadcastAccounts,
+    /// # Keep messages to several rooms out
+    /// Nothing that is sent to several rooms at once goes here, through any
+    /// account of this profile: no message, file or forward. For a space,
+    /// this holds for every room it lists, and for those of the spaces it
+    /// lists. A room can say otherwise for itself. Writing or forwarding to
+    /// one room alone still works.
+    #[setting(safe = true, tags = ["privacy"], keywords = ["several", "rooms", "broadcast", "forbid", "never", "exclude", "forward"])]
+    pub keep_out: bool,
     /// # Rooms ticked at first
     /// Which rooms are ticked when you choose the rooms to send to.
     #[setting(max_scope = "profile", keywords = ["several", "rooms", "select", "broadcast"])]

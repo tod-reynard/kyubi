@@ -679,6 +679,22 @@ expression: s
         ]
       }
     },
+    "broadcast.keep_out": {
+      "type": "boolean",
+      "title": "Keep messages to several rooms out",
+      "description": "Nothing that is sent to several rooms at once goes here, through any\naccount of this profile: no message, file or forward. For a space,\nthis holds for every room it lists, and for those of the spaces it\nlists. A room can say otherwise for itself. Writing or forwarding to\none room alone still works.",
+      "markdownDescription": "Nothing that is sent to several rooms at once goes here, through any\naccount of this profile: no message, file or forward. For a space,\nthis holds for every room it lists, and for those of the spaces it\nlists. A room can say otherwise for itself. Writing or forwarding to\none room alone still works.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
+    },
     "broadcast.preselect": {
       "description": "Which rooms are ticked when you choose the rooms to send to.",
       "type": "string",
@@ -3553,6 +3569,22 @@ expression: s
               "ask",
               "allow"
             ]
+          }
+        },
+        "keep_out": {
+          "type": "boolean",
+          "title": "Keep messages to several rooms out",
+          "description": "Nothing that is sent to several rooms at once goes here, through any\naccount of this profile: no message, file or forward. For a space,\nthis holds for every room it lists, and for those of the spaces it\nlists. A room can say otherwise for itself. Writing or forwarding to\none room alone still works.",
+          "markdownDescription": "Nothing that is sent to several rooms at once goes here, through any\naccount of this profile: no message, file or forward. For a space,\nthis holds for every room it lists, and for those of the spaces it\nlists. A room can say otherwise for itself. Writing or forwarding to\none room alone still works.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
           }
         },
         "preselect": {

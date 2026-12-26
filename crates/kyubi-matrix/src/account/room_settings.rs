@@ -176,6 +176,10 @@ pub struct SpaceSetting {
     /// The value that applies in a space with one of its own, or `None` where
     /// it did not resolve.
     pub applies: Option<Value>,
+    /// What the space's own table holds beside a plain value: each value
+    /// under a condition, whether or not it holds, and `None` for each part
+    /// that could not be read, where a value may have stood.
+    pub beside: Vec<Option<Value>>,
 }
 
 impl std::fmt::Debug for SpaceSetting {
@@ -726,6 +730,13 @@ struct Node {
     /// Each `m.space.parent` event: the parent, its `canonical` flag and
     /// its sender's level in the parent.
     parents: Vec<(String, bool, i64)>,
+    /// What is listed, and named as a parent, with no server to join
+    /// through. It counts for nothing in the settings chain, while the room
+    /// tree shows it all the same.
+    bare_children: Vec<String>,
+    bare_parents: Vec<String>,
+    /// Whether the store gave both lists; one it could not give is empty.
+    whole: bool,
 }
 
 /// What a room-scope lookup of one room needs: the room's ID, its
@@ -739,6 +750,12 @@ pub(crate) struct RoomInputs {
 }
 
 impl RoomInputs {
+    /// The room's own facts, without the spaces they were read with.
+    pub(crate) fn into_own(self) -> OwnInputs {
+        let node = self.nodes.into_iter().next();
+        OwnInputs(node.map(|node| (self.room_id, (self.facts, node))))
+    }
+
     /// The same inputs, for a thread of the room.
     pub(crate) fn in_thread(&self) -> Self {
         let mut inputs = self.clone();
@@ -773,7 +790,26 @@ pub(crate) struct ManyInputs {
     spaces: Spaces,
 }
 
+/// What [`ManyInputs`] holds of one room.
+pub(crate) struct OwnInputs(Option<(OwnedRoomId, (Facts, Node))>);
+
 impl ManyInputs {
+    /// Those of rooms that were read before, with `spaces`.
+    pub(crate) fn of(rooms: Vec<OwnInputs>, spaces: Spaces) -> Self {
+        Self {
+            rooms: rooms.into_iter().filter_map(|own| own.0).collect(),
+            spaces,
+        }
+    }
+
+    /// Makes the first room's lists ones that the store could not give.
+    #[cfg(test)]
+    pub(crate) fn lose_lists(&mut self) {
+        if let Some((_, node)) = self.rooms.values_mut().next() {
+            node.whole = false;
+        }
+    }
+
     /// Reads them from the client's local state: nothing is sent.
     pub(crate) async fn read(client: &Client) -> Self {
         let mut inputs = Self {
@@ -831,6 +867,32 @@ impl ManyInputs {
         if a_space {
             self.spaces = Spaces::read(client).await;
         }
+    }
+
+    /// Each joined space with each room or space it lists, and with each
+    /// that names it as its parent, whoever said so (BR-21).
+    pub(crate) fn listings(&self) -> impl Iterator<Item = (&str, &str)> {
+        let spaces = || self.spaces.0.iter().map(|(_, node)| node);
+        let lists = spaces().flat_map(|space| {
+            let children = space.children.iter().chain(&space.bare_children);
+            children.map(move |child| (space.id.as_str(), child.as_str()))
+        });
+        let named = spaces()
+            .chain(self.rooms.values().map(|(_, node)| node))
+            .flat_map(|node| {
+                let parents = node.parents.iter().map(|(parent, ..)| parent);
+                let parents = parents.chain(&node.bare_parents);
+                parents.map(move |parent| (parent.as_str(), node.id.as_str()))
+            })
+            .filter(move |(parent, _)| spaces().any(|space| space.id == *parent));
+        lists.chain(named)
+    }
+
+    /// Whether the store gave every list of children and parents.
+    pub(crate) fn whole(&self) -> bool {
+        let spaces = self.spaces.0.iter().map(|(_, node)| node);
+        let rooms = self.rooms.values().map(|(_, node)| node);
+        spaces.chain(rooms).all(|node| node.whole)
     }
 
     /// How many rooms there are.
@@ -917,6 +979,13 @@ impl Spaces {
     }
 }
 
+impl From<&SpaceInputs> for Spaces {
+    fn from(inputs: &SpaceInputs) -> Self {
+        let ids = inputs.spaces.iter().map(|(id, _)| id.clone());
+        Self(ids.zip(inputs.nodes.iter().cloned()).collect())
+    }
+}
+
 /// [`read_inputs_for`] with the account's spaces read before.
 pub(crate) async fn read_inputs_beside(
     client: &Client,
@@ -990,41 +1059,47 @@ pub(super) fn join_rule(rule: Option<&SdkJoinRule>) -> JoinRule {
     }
 }
 
-/// The children an `m.space.child` event names in the room's state. A
-/// redacted event, or one with no `via`, is a removed edge (spec v1.19,
-/// spaces) and names nothing.
-async fn children(room: &Room) -> Vec<String> {
-    room.get_state_events_static::<SpaceChildEventContent>()
+/// The children an `m.space.child` event names in the room's state, each
+/// with whether it has a `via`: one without is a removed edge (spec v1.19,
+/// spaces). A redacted event names nothing. `None` when the store could not
+/// give them.
+async fn children(room: &Room) -> Option<Vec<(String, bool)>> {
+    let events = room
+        .get_state_events_static::<SpaceChildEventContent>()
         .await
-        .unwrap_or_default()
+        .ok()?;
+    let children = events
         .iter()
         .filter_map(|raw| match raw.deserialize().ok()? {
-            SyncOrStrippedState::Sync(SyncStateEvent::Original(ev))
-                if !ev.content.via.is_empty() =>
-            {
-                Some(ev.state_key.to_string())
+            SyncOrStrippedState::Sync(SyncStateEvent::Original(ev)) => {
+                Some((ev.state_key.to_string(), !ev.content.via.is_empty()))
             }
             _ => None,
         })
-        .collect()
+        .collect();
+    Some(children)
 }
 
 /// The room's `m.space.parent` events: each parent, its `canonical` flag
-/// and its sender. A redacted event, or one with no `via`, names nothing.
-async fn parent_events(room: &Room) -> Vec<(String, bool, OwnedUserId)> {
-    room.get_state_events_static::<SpaceParentEventContent>()
+/// and its sender, which is left out where the event has no `via` and so
+/// makes no parent. A redacted event names nothing. `None` when the store
+/// could not give them.
+async fn parent_events(room: &Room) -> Option<Vec<(String, bool, Option<OwnedUserId>)>> {
+    let events = room
+        .get_state_events_static::<SpaceParentEventContent>()
         .await
-        .unwrap_or_default()
+        .ok()?;
+    let parents = events
         .iter()
         .filter_map(|raw| match raw.deserialize().ok()? {
-            SyncOrStrippedState::Sync(SyncStateEvent::Original(ev))
-                if !ev.content.via.is_empty() =>
-            {
-                Some((ev.state_key.to_string(), ev.content.canonical, ev.sender))
+            SyncOrStrippedState::Sync(SyncStateEvent::Original(ev)) => {
+                let sender = (!ev.content.via.is_empty()).then_some(ev.sender);
+                Some((ev.state_key.to_string(), ev.content.canonical, sender))
             }
             _ => None,
         })
-        .collect()
+        .collect();
+    Some(parents)
 }
 
 /// A user's power level in a room, with a room creator's unlimited power
@@ -1058,7 +1133,19 @@ async fn node(client: &Client, room: &Room) -> Node {
             .for_state(StateEventType::SpaceChild),
     );
     let mut parents = Vec::new();
-    for (parent, canonical, sender) in parent_events(room).await {
+    let (named, children) = (parent_events(room).await, children(room).await);
+    let whole = named.is_some() && children.is_some();
+    let (children, bare): (Vec<_>, Vec<_>) = children
+        .unwrap_or_default()
+        .into_iter()
+        .partition(|(_, has_via)| *has_via);
+    let ids = |of: Vec<(String, bool)>| of.into_iter().map(|(id, _)| id).collect();
+    let mut bare_parents = Vec::new();
+    for (parent, canonical, sender) in named.unwrap_or_default() {
+        let Some(sender) = sender else {
+            bare_parents.push(parent);
+            continue;
+        };
         let joined = RoomId::parse(&parent)
             .ok()
             .and_then(|id| client.get_room(&id))
@@ -1072,8 +1159,11 @@ async fn node(client: &Client, room: &Room) -> Node {
     Node {
         id: room.room_id().to_string(),
         joined_space: room.is_space() && room.state() == RoomState::Joined,
-        children: children(room).await,
+        children: ids(children),
         child_level,
         parents,
+        bare_children: ids(bare),
+        bare_parents,
+        whole,
     }
 }

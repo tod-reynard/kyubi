@@ -15,7 +15,7 @@ use kyubi_matrix::account::actor::{AccountHandle as _, Command, Options, SendErr
 use kyubi_matrix::account::attachments::{
     self, Attachment, AttachmentSend, Reviewed, ReviewedFile,
 };
-use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, BroadcastSend};
+use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, BroadcastSend, KEEP_OUT};
 use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::long_messages::{
@@ -56,6 +56,7 @@ fn settings(values: Vec<(&'static str, Value)>) -> RoomSettingsLookups {
         ("composer.markdown", json!(true)),
         ("composer.confirm_send", json!("never")),
         (READ_ONLY, json!(false)),
+        (KEEP_OUT, json!(false)),
         (attachments::STRIP, json!(true)),
         (attachments::ORIGINAL_QUALITY, json!(false)),
         (attachments::KEEP_FILENAMES, json!(false)),
@@ -444,13 +445,29 @@ async fn a_read_only_room_gets_no_file() {
     account.stop().await;
 }
 
+/// A run of `x` of this length, after links to `people` people.
+fn naming(people: usize, length: usize) -> DraftText {
+    let mut draft = DraftText::default();
+    for n in 0..people {
+        let start = draft.text.len();
+        draft.text.push_str("@P");
+        draft.mentions.push(DraftMention {
+            range: start..draft.text.len(),
+            to: MentionTo::Link(format!("https://matrix.to/#/@person-{n:03}:hs.test")),
+        });
+        draft.text.push(' ');
+    }
+    draft.text.push_str(&"x".repeat(length));
+    draft
+}
+
 /// The longest run of `x` that [`fits_every`] lets through, beside `file`
-/// or as a message.
-fn longest(file: Option<&str>, clear: bool) -> usize {
+/// or as a message that mentions `people` people.
+fn longest(people: usize, file: Option<&str>, clear: bool) -> usize {
     let (mut fits, mut too_long) = (0, 70_000);
     while fits + 1 < too_long {
         let half = usize::midpoint(fits, too_long);
-        if fits_every(&"x".repeat(half).as_str().into(), file, clear) {
+        if fits_every(&naming(people, half), file, clear) {
             fits = half;
         } else {
             too_long = half;
@@ -461,7 +478,8 @@ fn longest(file: Option<&str>, clear: bool) -> usize {
 
 /// What is asked before a message to several rooms is what each room's
 /// actor asks: the longest text it lets through goes out, and one more
-/// character is refused by both. For the text beside a file too.
+/// character is refused by both. For the text beside a file too, and for one
+/// that mentions people, each of whom takes some of the event (D236).
 #[tokio::test(flavor = "multi_thread")]
 async fn several_rooms_are_asked_what_each_room_is() {
     let mut account = start("long-several", mode("ask")).await;
@@ -475,16 +493,17 @@ async fn several_rooms_are_asked_what_each_room_is() {
         keep_name: true,
         confirmed: Vec::new(),
     };
-    for with_file in [false, true] {
-        let most = longest(with_file.then_some(name), true);
-        assert!(longest(with_file.then_some(name), false) < most);
+    assert!(longest(100, None, true) + 2000 < longest(0, None, true));
+    for (people, with_file) in [(0, false), (0, true), (100, false)] {
+        let most = longest(people, with_file.then_some(name), true);
+        assert!(longest(people, with_file.then_some(name), false) < most);
         for (length, goes_out) in [(most + 1, false), (most, true)] {
             let (done, told) = oneshot::channel();
             account.command(Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
                 send_as: SendAs::new(acct),
                 room,
                 thread: None,
-                body: "x".repeat(length).as_str().into(),
+                body: naming(people, length),
                 file: with_file.then(file),
                 again: false,
                 done,

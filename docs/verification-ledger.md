@@ -70198,6 +70198,88 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2026-12-26, Sending to several rooms (rooms kept out), verified
+
+- **Component and properties**:
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  against the spec frozen in `b9aca6377` (the entry above). Proved: BR-3
+  with `kept_out`, in `barred` and `Listed::new`; BR-19, `keeps_out`;
+  BR-20, `room_kept_out`, `lemma_br20_room_kept_out_in_values` and
+  `lemma_br20_one_read_bars_the_room_for_all`; and BR-12 for the three
+  functions. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the two entries above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that writes the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: against the freeze, 21 exec lines (2 in `barred`, 5 in
+  `keeps_out`, 14 in `room_kept_out`) in place of the stubs' four, and
+  178 lines of proof, a ratio of 8.5: one private specification function
+  (`spec_told_next`), five private lemmas, the loop's invariant and the
+  bodies of the two lemmas of BR-20. Counted from the diff, blank and
+  comment lines left out. The proofs state more steps than the solver
+  may need, on purpose, so that they do not hang on what else the module
+  holds. `Listed::new` and the other lemmas of the module are untouched.
+
+- **Effort**: one session. The proof went through at the first run, on
+  `7c146d0f9`: `on-ci.yml` 51948570883,
+  `cargo verus focus -p kyubi-core -- --verify-only-module broadcast`,
+  213 verified, 0 errors. No run failed on a proof.
+
+  The gate, on the same commit: `check-verus` 51948572131,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  9,816 verified, 0 errors, and the crate built with its proofs erased.
+  In `check` 51948572163 verusfmt is clean and the API scan too, 876
+  files with 0 findings. Its clippy job failed, as this change expects:
+  `kyubi-ui` does not know `kept_out` and `Barred::KeptOut` before the
+  shell's change. Clippy found nothing in `kyubi-core`.
+
+  The proofs are not near a limit: the module is accepted with the
+  solver's random seed at 1 (`on-ci.yml` 51950331373), 2 and 3
+  (51952211080), 213 verified each time, and the new and changed proofs
+  alone with `--rlimit 1`, a tenth of the default (51952211080). As a
+  control, 51950331373 also took the frozen file: 202 verified, 5
+  errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it, for the independent mutation pass.
+
+- **Second check**: missing, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the first freeze was audited by the verus-auditor
+  (D89), `claude-fable-5-2`; its two points and their answers are in the
+  entry above. The audit of the second freeze, `b9aca6377`, by the same
+  role and model, ran beside this proof and found both answered, nothing
+  wrong and nothing vacuous. What it asked of D237's words (a room freed
+  under one account alone, a setting changed under another account while
+  the message is being sent) is written into D237. The prover found no
+  gap in the spec. The owner has not read the clauses of this component,
+  which is on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 49 says the shell supplies.
+
+- **Notes**: none.
+
 ### 2026-12-26, Sending to several rooms (rooms of a space kept out), not verified
 
 - **Component and properties**: an addition to
@@ -70317,3 +70399,94 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   section 49 says the shell supplies.
 
 - **Notes**: none.
+
+### 2026-12-26, Sending to several rooms (rooms of a space kept out), verified
+
+- **Component and properties**:
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  `kyubi-core::broadcast_spaces`, against the spec frozen in `67149c089`
+  (the entry above). Proved: BR-21, in `read_with_spaces`,
+  `lemma_br21_spaces_in_values`, `lemma_br21_one_step_up`,
+  `lemma_br21_no_way_leads_out_of` and
+  `lemma_br21_listing_more_lets_no_room_in`; and BR-12 for that
+  function. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that writes the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: against the freeze, 82 exec lines (8 in `read_with_spaces`,
+  74 in four private functions) in place of the stub's two, and 714
+  lines of proof, a ratio of 8.7: five private specification functions,
+  twelve private lemmas, the contracts and invariants of the private
+  functions, and the bodies of the four lemmas of BR-21, of which the
+  cases in values take 150. Counted by a script over the formatted
+  source, blank and comment lines left out, the exec lines by hand. The
+  proofs state more steps than the solver may need, on purpose, and were
+  not trimmed.
+
+- **Effort**: one session. The proof went through at the first run, on a
+  patch of the working tree: `on-ci.yml` 51961638333,
+  `cargo verus focus -p kyubi-core -- --verify-only-module broadcast_spaces --expand-errors`,
+  29 verified, 0 errors. No run failed on a proof. That run and
+  51965079323 are marked failed for their own scripts' last commands, a
+  `diff` and a `grep`, after the results were printed.
+
+  The gate, on `135db541d`: `check-verus` 51966548916,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  9,845 verified, 0 errors, and the crate built with its proofs erased.
+  In `check` 51966548956 verusfmt, clippy and the API scan are clean,
+  877 files with 0 findings. On the frozen stubs, `check-verus`
+  51960495023 had 9,819 verified and 5 errors. The commit before the
+  last, `fcf91794a`, passed the gate too (51965080296) and failed clippy
+  on the place of a `proof` block (check ledger, the same day).
+
+  The proofs are not near a limit: the module is accepted with the
+  solver's random seed at 1, 2 and 3, and with `--rlimit 1`, a tenth of
+  the default, 29 verified each time (`on-ci.yml` 51966816278).
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it, for the independent mutation pass.
+
+- **Second check**: missing, as in the entry above.
+
+- **Human help**: none by a person. The session that started the prover
+  gave the shape of the walk, its invariant and its bound: a list of the
+  spaces reached, each with a silent way from the room, that ends as a
+  set such as `lemma_br21_no_way_leads_out_of` asks for.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited by the verus-auditor (D89) before the proof,
+  which asked for no change of the spec, as the session that started the
+  prover reports it. The prover changed no specification function,
+  `requires` or `ensures`; verusfmt, which had not run on the freeze,
+  moved line breaks in two of the lemmas' statements, and a script found
+  the frozen text unchanged but for blanks and commas. The prover found
+  no gap in the spec. The owner has not read the clauses of this
+  component, which is on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 49 says the shell supplies. The
+  shell does not ask `read_with_spaces` yet, an open item of
+  [TODO.md](../TODO.md).
+
+- **Notes**: the walk looks through every listing once for each space it
+  reaches, and through what is said for each listing of that space. A
+  room of an account none of whose spaces keeps anything out costs one
+  pass over what is said.

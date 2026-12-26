@@ -124,6 +124,9 @@ fn facts(bits: u8) -> TargetFacts {
         may_send_message: bit(4),
         may_send_encrypted: bit(5),
         threads_active: bit(6),
+        // Not varied here yet: "The second check of rooms kept out" of
+        // TODO.md (D237).
+        kept_out: None,
         online: bit(7),
     }
 }
@@ -139,6 +142,7 @@ fn reason(barred: Option<Barred>) -> &'static str {
         Some(Barred::Upgraded) => "upgraded",
         Some(Barred::CannotSend) => "cannot send",
         Some(Barred::NoThreads) => "no threads",
+        Some(Barred::KeptOut(_)) => "kept out",
         Some(Barred::Offline) => "offline",
     }
 }

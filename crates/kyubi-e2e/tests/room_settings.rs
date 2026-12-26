@@ -140,7 +140,12 @@ fn serve(settings: &mut Settings, request: RoomRequest) {
             let values = settings
                 .in_spaces(&lookup.account, &spaces, &lookup.graph, &lookup.key)
                 .into_iter()
-                .map(|(own, applies)| SpaceSetting { own, applies });
+                .zip(&lookup.spaces)
+                .map(|((own, applies), (space, _))| SpaceSetting {
+                    own,
+                    applies,
+                    beside: settings.beside_in_space(&lookup.account, space.as_str(), &lookup.key),
+                });
             let _gone = lookup.reply.send(values.collect());
         }
         RoomRequest::Rooms(lookup) => {

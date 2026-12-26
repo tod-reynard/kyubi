@@ -3294,16 +3294,6 @@ What M6 built is under Done. What is left of the rules in
       when it passes on the proved bodies, fails on the frozen spec's
       stubs, and the row "Sending to several rooms" says so.
 
-- [ ] The rooms of a space that is kept out of messages to several rooms
-      (BR-21, component 49,
-      [D237](docs/architecture.md#decision-records)). Specified in
-      `kyubi-core::broadcast_spaces`, with a stub for a body; until it
-      is proved and `kyubi-matrix`'s `account/read_only.rs` asks it, a
-      room that does not name the space as its parent still gets such a
-      message. Done when it is proved, the picker's list and the actor's
-      check before each message both ask it, and a read of the spaces
-      that failed keeps the room out.
-
 - [ ] The second check of the rooms a space keeps out of messages to
       several rooms (BR-21, component 49;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -6467,6 +6457,22 @@ to a verified rule begins with the verus-specifier.
       ([D337](docs/architecture.md#decision-records)) waits without a
       budget, for every test and for matrix-sdk's own helpers.
       `mock_server::a_drop_needs_no_budget` holds it to that.
+
+- [x] A room can be kept out of messages to several rooms (2026-12-26,
+      [D237](docs/architecture.md#decision-records), asked for by the
+      owner). `broadcast.keep_out` in a room, a space, an account or
+      wider bars the room from the picker, from the flags and from
+      forwards to several rooms, for every account of the profile, and
+      the account refuses such a message by itself. A space's setting
+      holds for every room it lists. Evidence: BR-3 and BR-19 to BR-21,
+      proved; `kyubi-ui`'s `view_tests::broadcast`
+      (`a_room_kept_out_is_passed_over_and_named`,
+      `one_account_keeps_a_room_out_for_all`,
+      `a_room_kept_out_meanwhile_receives_nothing`,
+      `a_room_the_account_keeps_out_is_not_tried_again`) and
+      `view_tests::forward_several`; `kyubi-matrix`'s
+      `actor_timelines::a_room_kept_out_takes_only_messages_of_its_own`
+      and `account::keep_out`'s tests of rooms in spaces.
 
 - [x] A mention in a message to several rooms stays one (2026-12-25,
       [D236](docs/architecture.md#decision-records), as Q407 was

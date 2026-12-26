@@ -6643,11 +6643,16 @@ checkbox, and ticking it under a second account moves it there.
 
 **A room can be kept out** of such messages
 ([D237](architecture.md#decision-records)) with `broadcast.keep_out`, in
-its own settings or those of a space or an account. Its row cannot be
-ticked and says "kept out by its settings". A tick on several rooms at
-once, by a flag, a key or a parent's checkbox, passes over it, and the
-picker and the question name the rooms that were passed over. Forwarding
-to that room alone still works.
+its own settings or those of an account, or of a space for every room
+the space lists. Its row cannot be ticked and says "kept out by its
+settings", by a space it is in, or by another account's: a room that one
+account of the profile keeps out is out for all. A tick on several rooms
+at once, by a flag, a key or a parent's checkbox, passes over it, and
+the picker, the question and the status bar at the end name the rooms
+that were passed over. When an account of the profile does not answer in
+time, the message always asks first, and the question says that a room
+kept out there may not be shown as such. Forwarding to that room alone
+still works.
 
 A press on a row ticks it, and a press on its triangle folds it. The
 summary names each account that would send, with its number of rooms.
@@ -6695,7 +6700,8 @@ only the pictures that are here already; it asks no homeserver for one.
 
 **For automation**, the window's snapshot has `broadcast`: the picker's
 rows by place, kind, depth, checkbox and reason, the number of rooms of
-each account by position, whether a file is sent (protocol 50), and the
+each account by position, whether a file is sent (protocol 50), how many
+rooms were passed over because they are kept out (protocol 77), and the
 run's counts. It holds no name and no text. The rows'
 `accessibility_id`s are `kyubi.broadcast.row.<n>`.
 

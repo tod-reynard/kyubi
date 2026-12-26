@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 79;
+pub const PROTOCOL_VERSION: u32 = 80;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -435,6 +435,9 @@ pub struct BroadcastFlowSnapshot {
     pub accounts: Vec<BroadcastShareSnapshot>,
     /// How many rooms a flag or a retry named that cannot receive.
     pub left_out: usize,
+    /// How many rooms a tick on several, a flag or a retry passed over
+    /// because they are kept out of messages to several rooms.
+    pub passed_over: usize,
     /// How many rooms the last tick left with the account they had.
     pub left_first: usize,
 }
@@ -449,8 +452,9 @@ pub struct BroadcastRowSnapshot {
     pub depth: usize,
     /// `none`, `some` or `all`.
     pub checked: String,
-    /// `not_joined`, `space`, `upgraded`, `cannot_send`, `no_threads` or
-    /// `offline`; none for a row that can be ticked.
+    /// `not_joined`, `space`, `upgraded`, `cannot_send`, `no_threads`,
+    /// `kept_out`, `keep_out_unread` or `offline`; none for a row that can be
+    /// ticked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub barred: Option<String>,
     /// Whether it is folded.
