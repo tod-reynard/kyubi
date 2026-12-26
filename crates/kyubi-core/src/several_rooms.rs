@@ -140,12 +140,7 @@ impl View for RoomFacts {
     type V = RoomModel;
 
     open spec fn view(&self) -> RoomModel {
-        RoomModel {
-            room: self.room,
-            space: self.space,
-            let_in: self.let_in,
-            fields: self.fields@,
-        }
+        RoomModel { room: self.room, space: self.space, let_in: self.let_in, fields: self.fields@ }
     }
 }
 
@@ -349,8 +344,7 @@ pub closed spec fn spec_rooms_with(rooms: Seq<RoomModel>, subject: Subject, held
         Seq::empty()
     } else {
         let before = spec_rooms_with(rooms.drop_last(), subject, held);
-        if spec_first_room(rooms, rooms.len() - 1) && spec_held(rooms.last(), subject)
-            == held {
+        if spec_first_room(rooms, rooms.len() - 1) && spec_held(rooms.last(), subject) == held {
             before.push(rooms.last().room)
         } else {
             before
@@ -425,11 +419,11 @@ pub open spec fn spec_all_have(rooms: Seq<RoomModel>, subject: Subject, value: V
 pub open spec fn spec_two_differ(rooms: Seq<RoomModel>, subject: Subject) -> bool {
     exists|i: int, j: int|
         #![trigger spec_first_room(rooms, i), spec_first_room(rooms, j)]
-        spec_first_room(rooms, i) && spec_first_room(rooms, j) && spec_held(
-            rooms[i],
+        spec_first_room(rooms, i) && spec_first_room(rooms, j) && spec_held(rooms[i], subject) is Is
+            && spec_held(rooms[j], subject) is Is && spec_held(rooms[i], subject) != spec_held(
+            rooms[j],
             subject,
-        ) is Is && spec_held(rooms[j], subject) is Is && spec_held(rooms[i], subject)
-            != spec_held(rooms[j], subject)
+        )
 }
 
 /// MR-3, in the terms of the rooms: a list holds exactly the rooms of which
@@ -877,8 +871,7 @@ pub open spec fn spec_stopped_for(line: Line, now: RoomModel, why: Stop) -> bool
 pub open spec fn spec_stops_first(lines: Seq<Line>, now: RoomModel, at: int) -> bool {
     &&& 0 <= at < lines.len()
     &&& spec_in_the_way(lines[at], now)
-    &&& forall|before: int|
-        0 <= before < at ==> !spec_in_the_way(#[trigger] lines[before], now)
+    &&& forall|before: int| 0 <= before < at ==> !spec_in_the_way(#[trigger] lines[before], now)
 }
 
 /// MR-13, in the terms of the lines: what one request is for, where `rest` is
@@ -889,8 +882,7 @@ pub open spec fn spec_one_request(lines: Seq<Line>, rest: Seq<Line>) -> bool {
     ||| {
         &&& lines.len() > 0
         &&& rest.len() == 0
-        &&& forall|k: int|
-            0 <= k < lines.len() ==> spec_is_level((#[trigger] lines[k]).setting)
+        &&& forall|k: int| 0 <= k < lines.len() ==> spec_is_level((#[trigger] lines[k]).setting)
     }
 }
 
@@ -1762,13 +1754,9 @@ impl LevelsWrite {
         ensures
             lines@ == self.cleared()@.lines,
             spec_is_clear(self.cleared()),
-            spec_levels_fit(
-                self.cleared()@,
-                self.cleared().default_level(),
-                self.permission()@,
-            ),
+            spec_levels_fit(self.cleared()@, self.cleared().default_level(), self.permission()@),
     {
-        // A stub until the verus-prover writes the body.
+        // There are no other lines to give; the proof is the verus-prover's.
         self.clear.lines()
     }
 
@@ -2184,7 +2172,8 @@ pub proof fn lemma_mr2_in_values()
             let off = |room: u64| spec_with(room, Setting::Listed, Held::Is(Value::On(false)));
             let space = spec_with(8, Setting::Listed, Held::Without);
             let unread = spec_with(9, Setting::Listed, Held::Unread);
-            let agreement = |rooms: Seq<RoomModel>| spec_state(rooms, spec_both(Setting::Listed)).agreement;
+            let agreement = |rooms: Seq<RoomModel>|
+                spec_state(rooms, spec_both(Setting::Listed)).agreement;
             &&& agreement(seq![on(1), on(2)]) == Agreement::Same(Value::On(true))
             &&& agreement(seq![space, off(1)]) == Agreement::Same(Value::On(false))
             &&& agreement(seq![on(1), off(2)]) == Agreement::Different
@@ -2278,8 +2267,8 @@ pub proof fn lemma_mr5_what_is_not_known_is_not_changed(
     ensures
         ({
             let fate = spec_fate(room, subject, edited);
-            &&& edited.allowed.len() == 0 && !(subject.setting is Own) ==> !(fate is Change)
-                && !(fate is LeftOut)
+            &&& edited.allowed.len() == 0 && !(subject.setting is Own) ==> !(fate is Change) && !(
+            fate is LeftOut)
             &&& subject.setting is Own ==> fate != Fate::Cannot(Why::Forbidden)
             &&& spec_held(room, subject) is Unread ==> fate == Fate::Cannot(Why::Unread)
             &&& room.fields.len() == 0 ==> fate == Fate::Cannot(Why::Unread) || fate is Without
@@ -2327,10 +2316,20 @@ pub proof fn lemma_mr5_in_values()
             &&& fate(encryption, Held::Is(on), off, true, false) == Fate::Cannot(Why::Unsettable)
             &&& fate(encryption, Held::Is(on), off, false, true) == Fate::Cannot(Why::Unsettable)
             &&& fate(encryption, Held::Is(off), off, false, false) is Same
-            &&& fate(Setting::Own(3), Held::Is(Value::Other(1)), Value::Other(2), false, false)
-                is Change
-            &&& fate(Setting::Own(3), Held::Is(Value::Other(1)), Value::Other(2), false, true)
-                is LeftOut
+            &&& fate(
+                Setting::Own(3),
+                Held::Is(Value::Other(1)),
+                Value::Other(2),
+                false,
+                false,
+            ) is Change
+            &&& fate(
+                Setting::Own(3),
+                Held::Is(Value::Other(1)),
+                Value::Other(2),
+                false,
+                true,
+            ) is LeftOut
             &&& fate(Setting::Topic, Held::Is(Value::Other(1)), Value::Other(2), false, false)
                 == Fate::Cannot(Why::Forbidden)
         }),
@@ -2368,7 +2367,10 @@ pub open spec fn spec_page_rows() -> Seq<RowModel> {
         Some(EditedModel { new, allowed: seq![1u64, 2, 3, 4, 6], left_out: Seq::empty() });
     seq![
         RowModel { subject: spec_both(Setting::Topic), edited: None },
-        RowModel { subject: spec_both(Setting::Join), edited: edited(Value::Join(JoinRule::Invite)) },
+        RowModel {
+            subject: spec_both(Setting::Join),
+            edited: edited(Value::Join(JoinRule::Invite)),
+        },
         RowModel { subject: spec_both(Setting::History), edited: None },
         RowModel { subject: spec_both(Setting::Level(7)), edited: edited(Value::Level(50)) },
     ]
@@ -2707,9 +2709,13 @@ pub proof fn lemma_mr11_in_values()
             let eight = line(Setting::Level(8), 50, 100);
             let falls = line(Setting::DefaultLevel, 50, 0);
             let rises = line(Setting::DefaultLevel, 0, 10);
-            let fits = |lines: Seq<Line>, read: i64, room: u64, default: LevelEdit, edits: Seq<
-                LevelEdit,
-            >|
+            let fits = |
+                lines: Seq<Line>,
+                read: i64,
+                room: u64,
+                default: LevelEdit,
+                edits: Seq<LevelEdit>,
+            |
                 spec_levels_fit(
                     RoomLines { room: 1, lines },
                     Held::Is(Value::Level(read)),
@@ -2836,8 +2842,7 @@ pub proof fn lemma_mr13_in_values()
         ({
             let line = |room: u64, setting: Setting, old: Value, new: Value|
                 Line { room, setting, old, new, let_in: None };
-            let level = |setting: Setting|
-                line(1, setting, Value::Level(0), Value::Level(50));
+            let level = |setting: Setting| line(1, setting, Value::Level(0), Value::Level(50));
             let other = |setting: Setting| line(1, setting, Value::Other(1), Value::Other(2));
             let seven = level(Setting::Level(7));
             let topic = other(Setting::Topic);
@@ -2886,10 +2891,7 @@ pub proof fn lemma_mr14_in_values()
     ensures
         ({
             let room = |rule: JoinRule, let_in: Option<u64>|
-                RoomModel {
-                    let_in,
-                    ..spec_with(1, Setting::Join, Held::Is(Value::Join(rule)))
-                };
+                RoomModel { let_in, ..spec_with(1, Setting::Join, Held::Is(Value::Join(rule))) };
             let pair = |old: JoinRule, let_in: Option<u64>, new: JoinRule, allowed: Seq<u64>|
                 spec_pair(
                     room(old, let_in),

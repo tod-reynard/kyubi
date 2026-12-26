@@ -147,8 +147,9 @@ Component 175, `kyubi_core::several_rooms`, decides over plain data:
 - the state of a line: same, different, edited, and the count of each
   value;
 - the plan from old values, power, edits and what was left out;
-- what is sent just before a request: the change, or nothing because the
-  old value is another one.
+- what is sent just before a request: the room's next change, its
+  permissions last and all in one, or nothing more in that room because
+  one of the values it was shown with is another one (D1021).
 
 Its properties are the five rules above. In particular: a room and
 setting appears among the requests only if the user edited that setting,

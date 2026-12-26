@@ -10911,3 +10911,21 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `a_field_that_does_not_fit_hides_nothing`.
 - **Fixed by**: this entry's commit: a field of the wrong kind counts as
   missing.
+
+### B1120. 2026-12-26, a permit judged for other power levels than were shown is used
+
+- **Found by**: the verus-auditor (Claude Fable 5.2), reading the first
+  frozen spec of several rooms at once (MR-11), before its proof.
+- **Where**: `kyubi-core::several_rooms::levels_write`, a spec with stub
+  bodies ([175](verification.md#175-several-rooms-at-once)).
+- **What goes wrong**: the contract compared the new levels of
+  moderation's permit with the changes agreed to, and not the old ones.
+  A default level that falls from 50 to 0 could go out with a permit
+  that was asked for as if the room had none, which is 0 and so no fall:
+  nobody would have been asked about the account's own level falling.
+- **Since**: `b54b49df`; never landed, and nothing calls it.
+- **Would have caught it first**: the audit of each spec before its
+  proof ([A](#checks-the-entries-call-for)), as it did.
+- **Regression test**: `lemma_mr11_in_values`, whose first example it
+  is, and `lemma_mr11_what_was_judged_is_what_was_shown`.
+- **Fixed by**: this entry's commit.

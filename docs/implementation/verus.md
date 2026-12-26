@@ -333,11 +333,12 @@ file's bytes), `Plan` (a message to several rooms, in `broadcast`),
 edit of a space's children), `LeavePermit` (leaving one room, one way),
 `ActPermit` (one act on one person in one room), `EditPermit` (one edit
 of a room's settings), `LevelsPermit` (one edit of its power levels),
-`AclPermit` (one server access list for one room), `Clear` (a change of
-the list for several rooms whose value is still as it was shown),
-`EditWrite` and `LevelsWrite` (such a change with moderation's permit
-for it), `RevealPermit` (something the automation endpoint shows in
-clear), `ReplacePermit` (the rename of an encrypted copy over its
+`AclPermit` (one server access list for one room), `Clear` (the next
+request to one of several rooms, in which all that is left to do still
+is as it was shown), `EditWrite` and `LevelsWrite` (such a request with
+moderation's permit for it), `OwnWrite` (such a change of one of Kyubi's
+own settings), `RevealPermit` (something the automation endpoint shows
+in clear), `ReplacePermit` (the rename of an encrypted copy over its
 database) and `Authorized` (a SOCKS connection). Each has private
 fields, no public constructor other than its verified decision function
 and no `Clone`, and the shell's effect function takes it by value. The
@@ -1805,8 +1806,10 @@ component 123 (Vim keys): VI-17, what reaches the clipboard. Component
 text goes, and that a file which would show what a spoiler hides is
 never sent unasked; and of LM-12 that such a text gives no caption.
 
-Component 175 (several rooms at once) is on it too: MR-4, MR-5 and MR-8
-to MR-11, which rooms and settings a request may be made for.
+Component 175 (several rooms at once) is on it too: MR-4, MR-5, MR-8 to
+MR-11 and MR-13 to MR-15, which rooms and settings a request may be made
+for, whom a join rule lets in, and that a room's power levels go once
+and last.
 
 ### Checking a spec by mutating it
 
