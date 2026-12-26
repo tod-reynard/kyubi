@@ -299,7 +299,7 @@ fn stands_at(query: &[u32], text: &[u32], at: usize) -> (r: bool)
 }
 
 /// Whether a later word starts after the code point `c` (KT-23).
-fn separates(c: u32) -> (r: bool)
+pub(crate) fn separates(c: u32) -> (r: bool)
     ensures
         r == spec_separates(c),
 {

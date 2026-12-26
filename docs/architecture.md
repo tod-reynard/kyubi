@@ -8713,7 +8713,8 @@ how they are drawn, not how they are chosen).
 - **The most recent first.** What was picked in this window since it
   opened stands first, and common ones fill the two rows behind it. It
   is kept in memory only (**proposed**): what a person reacts with is
-  about them, and a file of it would need a reason.
+  about them, and a file of it would need a reason. (Since D515 the
+  account's most used reactions, which D516 keeps, stand behind it.)
 - **`:` completes the same emoji** by short code in the composer (D410).
 - **The filter** matches a name or a short code that holds what was
   typed, best first by the core's `rank`. Letters scattered over a name,
@@ -11121,6 +11122,145 @@ ones alike.
 Reason: the owner's request. A small emoji is hard to tell apart and its
 name says what the sender meant; the code is what to type for it.
 
+### D515. The quick reactions are a list of the user's own, and the ones they use most stand behind it (accepted; the choices listed as proposed are proposed)
+
+The quick reactions were three emoji in the source: thumbs up, a heart
+and thumbs down, on `l`, `h` and `d` and under an image in the media
+viewer. The owner asked on 2026-12-25 to choose them, to be offered what
+they use most, or both.
+
+- **Two settings.** `timeline.quick_reactions` is the list, by default
+  the three there were. `timeline.most_used_reactions` is how many of
+  the most used stand behind it, from 0 to 6, by default 3
+  (**proposed**). Both can be set for all profiles, a profile, an
+  account, a space or a room.
+- **The keys follow the list alone.** `timeline::QuickReact` sends the
+  `nth` of it, and the `kyubi` preset has the first three on `l`, `h`
+  and `d`. A key whose reaction changed by itself as habits do would
+  send the wrong one, so what is used most gets buttons and no key.
+- **An entry** is an emoji, or the name of one, with or without colons:
+  `:tada:`. A name that is no emoji of Unicode's is looked up among the
+  custom emoji of the room, by the first pack that has it. An address of
+  a picture is not taken: it names a homeserver, and a settings file is
+  plain text.
+- **Places stay.** An entry that is no emoji, or a custom one the room
+  does not have, shows no button, and its key says so. Those behind it
+  keep their keys. The first eight entries count. An entry that means
+  the same as one before it is shown once.
+- **Where they are offered.** Under an image in the media viewer, those
+  the message does not have yet, since the others stand beside them as
+  its reactions. At the top of a message's menu, all of them, the ones
+  the account has sent marked, since a press takes those back (D513).
+  The menu opens on its first entry as before, so that `enter` never
+  sends a reaction nobody pointed at; `up` from there goes to the emoji.
+  They stand in one line, and the menu is as wide as that line needs.
+  The buttons over a message stay as they are: *React* opens the picker
+  there.
+- **In the picker** the account's most used emoji stand behind what was
+  picked in this window, before the common ones.
+- **What is used most** is counted as D516 says.
+
+Reason: a fixed list is learnt by the fingers and a changing one is
+right without being set up. Each is wrong in the other's place.
+
+### D516. How often each reaction was sent is counted per account and kept sealed (accepted; the choices listed as proposed are proposed)
+
+D411 kept recently picked emoji in memory only, since a file of them
+would need a reason. Offering the most used ones is that reason.
+
+- **What counts.** Each reaction the account sends from this computer,
+  however it was chosen. Taking one back counts nothing, and neither
+  does what is sent elsewhere. Only an emoji of Unicode's or a custom
+  one is counted, never another text.
+- **Per account.** Accounts never share counts, also in one profile: a
+  reaction offered in one account because another one uses it could tell
+  others that both are one person.
+- **Habits change.** The counts are halved when one reaches 64, so that
+  what was used long ago gives way (**proposed**). Of two used equally
+  often, the one used last stands first. 64 reactions are kept
+  (**proposed**).
+- **Where.** One value in the account's own store, sealed under its
+  store key for this purpose alone, as its drafts are (D412). It holds
+  no room, message, person or time. It goes with the account's data.
+- **Off means gone.** Where `timeline.most_used_reactions` is 0 for a
+  room, what is sent there is not counted. Where it is 0 for the account
+  as a whole, the stored counts are deleted and nothing is counted in
+  any of its rooms, also in one with a value of its own.
+- **Nothing is sent.** Neither the settings nor the counts leave the
+  computer.
+
+Reason: which emoji a person sends says something about them, so it is
+kept as their drafts are, only as much as the ranking needs, and not at
+all where they turn it off.
+
+### D517. Emoji are found with letters left out or one slip of the finger, behind those that hold what is typed (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-26 for fuzzy completion of `:short_codes:`.
+Until now an emoji was found only where its short code, or in the picker
+its name, held what was typed in one piece, because with some two
+thousand names D551's scattered letters match too many. This narrows
+them until they are useful, and adds slips, which D551 had left out. It
+holds for Unicode's emoji and for custom ones, and in the picker for
+stickers, whose names they are found by. People, rooms and commands keep
+D551's rule.
+
+- **What holds it in one piece** comes first, in D551's order: it is
+  what is typed, starts with it, has a word that does, or has it inside.
+- **Letters left out** (**proposed**). `:thmbup` finds `thumbsup` and
+  `:hrt` finds `heart`. All that is typed stands in the text in its
+  order, and the first letter starts a word there, since people shorten
+  a word from its start. That alone takes away most of what scattered
+  letters find by chance: `tda` finds `tada` and not `birthday`.
+- **One slip** (**proposed**), from four letters on: a wrong letter, a
+  letter too many or two switched ones, in a text or in the first
+  letters of a word, so that the menu helps before the word is typed to
+  its end. `:thumsbup`, `:smiel` and `:tadaa` find what was meant. A
+  letter too few is a letter left out. The first letter must be right,
+  or switched with the second, and a slip does not turn a letter into
+  the space between two words.
+- **Not for short texts.** Fewer than three letters, and one letter
+  several times, are only looked for in one piece, so that `:-D`, `:xD`
+  and `:PPP` find no more than they did.
+- **The order behind the pieces** (**proposed**), the best first: near,
+  which is all letters from the name's first on with at most two others
+  between them in all; a name that is one slip away as a whole; letters
+  over at most twice their number; a word of the name that starts one
+  slip away; and the last two in the other text. Behind the near ones,
+  letters that stand closer together come first. Letters further apart
+  are shown only where nothing else is found.
+- **What is typed right lists nothing mistaken** (**proposed**). Where
+  any emoji holds what is typed in one piece, only those that do and the
+  near ones are listed. The first tests of the menu had `:wave` list
+  "wales" and six more behind the waving hand, one slip away or with
+  letters scattered.
+- **Equal matches** (**proposed**), all near ones among them: what was
+  picked in this window, then what the account sends most as a reaction
+  (D516), then the shorter name, then the order of the table. An emoji
+  of Unicode's stands before a custom one that is as good. Where nothing
+  is counted, nothing is used.
+- **`enter` takes no far match** (**proposed**). In the composer's menu
+  the first entry is selected only when it holds what is typed or is
+  near. Otherwise the menu shows what it found with nothing selected:
+  `enter` sends the message as it stands, `tab` takes the first entry,
+  and the arrow keys select one as ever.
+- **Where the menu opens** stays as it was (CM-2): a time, an address or
+  a smiley opens it no more often. What is typed behind a colon that
+  opened no menu before, because nothing held it, may open one now, with
+  nothing selected unless it is near.
+- **Custom and Unicode's emoji stand in one order** (**proposed**).
+  Until now the custom ones stood behind all of Unicode's, which would
+  put a custom emoji that starts with what is typed behind a slip. The
+  near ones still have half of the composer's menu where both would fill
+  it.
+- **A code closed by its second colon** must be right to the letter, as
+  before: nobody saw what it would become.
+
+Reason: the owner's request. The rule asks for the start of a word and
+bounds what may stand between, because a fuzzy search over so many names
+is only worth having if the first few entries are what was meant. It was
+tried on all 1,913 short codes with some fifty words, right and wrong
+ones, before it was written down.
+
 ### D520. A room opens at the first unread message (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that rooms open at the unread mark. Until
@@ -12257,7 +12397,8 @@ of names standing before other words whatever the match is worth.
 - **Where it holds.** Every list that asks `kyubi_core::keys`: the
   switcher, the new-tab panel, the navigator's filter, the pickers of
   rooms, layouts and profiles, the composer's menus, the emoji, and the
-  palette where no command fits by words (D550).
+  palette where no command fits by words (D550). (For the emoji, D517
+  since 2026-12-26.)
 - **Not done.** Letters typed in the wrong order find nothing.
 
 Reason: the owner's request. Classes instead of points, because points

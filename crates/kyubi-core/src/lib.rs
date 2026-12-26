@@ -46,7 +46,8 @@
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
 //! For every text the window draws through its own text elements: which
-//! clusters are drawn as emoji, and in which face ([`emoji`]). For the
+//! clusters are drawn as emoji, and in which face ([`emoji`]), and which of
+//! them a short code finds, also a mistyped one ([`emoji_search`]). For the
 //! settings editor: which settings it lists under a query, and which scope a
 //! setting is set in ([`settings_search`]). For a copy of a message's text:
 //! which parts of the stretch are copied as text, and which stand for a
@@ -146,6 +147,9 @@
 //! first bytes, which of its frames is read next, and what a run does with its
 //! own ([`log_file`]). For the reactions to a message: which keys are shown as
 //! one, who is counted for it, and what a press on one does ([`reactions`]).
+//! For the quick reactions: which are offered and which one a key sends, how
+//! the most used are counted, and the moves in a menu with a row of them
+//! ([`quick_reactions`]).
 //!
 //! For settings that are sealed: which of an account's files counts at its
 //! start and when an old plain one may go, and what becomes of a save, and of
@@ -246,6 +250,8 @@ pub mod egress;
 
 pub mod emoji;
 
+pub mod emoji_search;
+
 pub mod exposure;
 
 pub mod gate;
@@ -321,6 +327,8 @@ pub mod poll;
 pub mod privacy_audit;
 
 pub mod profiles;
+
+pub mod quick_reactions;
 
 pub mod quiet;
 

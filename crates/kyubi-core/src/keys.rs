@@ -39,11 +39,11 @@ pub use conflicts::{
 };
 pub use hints::{HintError, HintKey, HintLabel, HintState, HintTarget, hint_labels, hint_narrow};
 
-pub(crate) use fits::{Fit, fit_of};
+pub(crate) use fits::{Fit, fit_of, separates};
 #[cfg(verus_only)]
 use fits::{inside_by, lemma_alone_in_other_words, lemma_as_close, piece_by};
 #[cfg(verus_only)]
-pub(crate) use fits::{lemma_step_by, lemma_steps_in_other_words, step_by};
+pub(crate) use fits::{lemma_step_by, lemma_steps_in_other_words, separates_by, step_by};
 pub(crate) use sorting::{Leads, sorted_positions};
 #[cfg(verus_only)]
 pub(crate) use sorting::{spec_apart, spec_in_order, spec_sorted};
