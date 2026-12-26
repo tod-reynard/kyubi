@@ -102,6 +102,7 @@ impl Workspace {
     /// once and noted, so that the other accounts' keep their distance.
     pub(super) fn ask_at_press(&mut self, ask: Ask, cx: &mut Context<'_, Self>) {
         let Some(name) = self.turn_name(ask.account()) else {
+            self.reader_unasked(&ask, cx);
             ask.fail();
             return;
         };
@@ -148,10 +149,12 @@ impl Workspace {
         let now = cx.background_executor().now();
         for ask in asks {
             let Some(name) = self.turn_name(ask.account()) else {
+                self.reader_unasked(&ask, cx);
                 ask.fail();
                 continue;
             };
             let Ok(seed) = (self.page_turns.seed)() else {
+                self.reader_unasked(&ask, cx);
                 ask.fail();
                 self.status = Some(StatusLine::failed(
                     "No randomness to space the accounts' requests for older messages",
