@@ -212,6 +212,7 @@ enum Key {
     Bound(usize),
     PlainChats(usize),
     Pictures(usize),
+    HomeNetwork(usize),
     Setting(&'static str),
 }
 
@@ -790,6 +791,8 @@ impl Workspace {
                     places: 0,
                     others: 0,
                     pool: postures.pool.get(at).copied().unwrap_or(false),
+                    // The shell does not look addresses up yet (D980).
+                    sighting: None,
                 }
             })
             .collect()
@@ -894,7 +897,8 @@ impl Workspace {
             | Finding::SharedRooms { .. }
             | Finding::RoomsElsewhere { .. }
             | Finding::Bound { .. }
-            | Finding::Pictures { .. } => Vec::new(),
+            | Finding::Pictures { .. }
+            | Finding::HomeNetwork { .. } => Vec::new(),
         }
     }
 
@@ -1443,7 +1447,8 @@ fn concerned(finding: &Finding) -> Vec<usize> {
         | Finding::TimeZone { account }
         | Finding::Bound { account, .. }
         | Finding::PlainChats { account, .. }
-        | Finding::Pictures { account, .. } => vec![*account],
+        | Finding::Pictures { account, .. }
+        | Finding::HomeNetwork { account, .. } => vec![*account],
         Finding::Relaxed {
             accounts,
             room_accounts,
@@ -1502,6 +1507,7 @@ fn key_of(
         Finding::Bound { account, .. } => (Key::Bound(index(account)), 0),
         Finding::PlainChats { account, .. } => (Key::PlainChats(index(account)), 0),
         Finding::Pictures { account, .. } => (Key::Pictures(index(account)), 0),
+        Finding::HomeNetwork { account, .. } => (Key::HomeNetwork(index(account)), 0),
         Finding::Relaxed { setting, .. } => {
             let key = postures.settings.get(*setting);
             let key = key.map_or("", |posture| posture.meta.key);
@@ -1526,6 +1532,7 @@ pub(super) const fn kind_name(finding: &Finding) -> &'static str {
         Finding::Bound { .. } => "bound",
         Finding::PlainChats { .. } => "plain_chats",
         Finding::Pictures { .. } => "pictures",
+        Finding::HomeNetwork { .. } => "home_network",
         Finding::Relaxed { .. } => "setting",
     }
 }

@@ -37041,7 +37041,8 @@ are choices over plain data, so under D15 the core makes them:
 verus-specifier, audited (D89), amended and proved the same day (ledger
 entry "The privacy audit").
 
-*Sketch (as frozen again after the audit):*
+*Sketch (as frozen again after the audit, with what PD-17 and PD-19
+added):*
 
 ```rust
 pub const STALE_AFTER_MS: u64 = 7_776_000_000;
@@ -37060,6 +37061,7 @@ pub enum Finding {
     Bound { account: usize, count: u32 },
     PlainChats { account: usize, count: u32 },
     Pictures { account: usize, places: u32, others: u32 },
+    HomeNetwork { account: usize, marked: bool },
     Relaxed { setting: usize, accounts: Vec<usize>, room_accounts: Vec<usize>, in_rooms: u32 },
 }
 pub struct Listed { finding: Finding, severity: Severity }
@@ -37077,6 +37079,7 @@ pub fn undo(places: Places, in_profile: bool) -> (undoing: Undoing);
 pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>);
 pub fn covers(dismissed: &Mark, now: &Mark) -> (covered: bool);
 pub fn is_dismissed(dismissals: &[Mark], now: Option<&Mark>) -> (dismissed: bool);
+pub fn is_over(dismissed: &Mark, now: &[Mark], checked: &[u64]) -> (over: bool);
 pub fn open_high(listed: &[Listed], dismissed: &[bool]) -> (open: usize);
 ```
 
@@ -37116,6 +37119,17 @@ the shell is to do:
   number in `Facts`, which need be good only until kyubi ends.
 - **To bring a finding back**, the shell forgets every dismissal that
   `covers` it.
+- **`sighting`** is what `address_facts::sighting` answers for the
+  account ([167](#167-what-an-address-says)), or `None` where its
+  homeserver was not asked or gave no address. For `HomeNetwork` the
+  `subject` is a stable number of the network's number.
+- **To let a dismissal end** (PD-19), the shell asks `is_over` of each
+  one it keeps when a check has answered and the addresses it gave are
+  looked up, and takes out those that are over. `now` holds the marks of
+  every finding `audit` lists then, dismissed ones among them, and
+  `checked` the stable numbers of the accounts whose homeserver has
+  answered since, not of those whose check failed. Asked before the
+  addresses are looked up, it would end dismissals that still hold.
 
 **Properties.** The first clause of each contract names a specification
 function; what is listed as the second statement says the rule again in
@@ -37216,6 +37230,37 @@ other terms.
   unless it changed in the store since then. Second statements: the
   clauses of `devices::renewed` on each line, and
   `lemma_pd16_devices_in_values`.
+- PD-17. Where a homeserver saw the user (D982). An account whose
+  `sighting` is one is a finding, one for each account, whether the user
+  marked the network or a VPN was expected, and it says which. It is
+  High, and stands in the section of the public profiles, behind the
+  time zone and the pictures with a place and before everything less
+  serious. Second statements: the row of `spec_is_found`, the clause of
+  `section`, and `lemma_pd17_home_networks_in_values`.
+- PD-18. Its dismissal. The mark holds the network and whether the user
+  marked it, as a `count` of 1 or 0. So the finding comes back when the
+  homeserver sees another network, and when the user marks the network
+  since then; to take the mark off does not bring it back. Second
+  statements: the clauses of `mark` for this finding, and
+  `lemma_pd18_another_network_comes_back`.
+- PD-19. When its dismissal is over. A dismissal must not outlive the
+  sighting it was made for. It is over when it is of `HomeNetwork`, the
+  homeserver of each of its accounts has answered since, and no finding
+  listed now is of the same kind, accounts and network. So when the VPN
+  drops and the network is seen again, the finding comes back. No other
+  dismissal is ever over by this, and one for an account that was not
+  checked stays. Second statements: the clauses of `is_over`, one for
+  each thing that keeps a dismissal and one that nothing else does, by
+  sets of accounts, `lemma_pd19_what_keeps_a_dismissal` in values, and
+  `lemma_pd19_seen_at_home_again`, which tells the story above check by
+  check.
+
+PD-17 to PD-19 were specified on 2026-12-25 (ledger entry "What an
+address says, not verified"), PD-19 after the audit (D89) asked whether
+a dismissal may outlive its sighting. They are not proved. Until they
+are, `audit` lists no such finding, `mark` gives none for one, `is_over`
+ends nothing, and the lemmas behind PD-1 to PD-7 have to be proved again
+with the new row.
 
 PD-15 and PD-16 were specified after the others, on 2026-12-23, and
 audited and proved the same day (ledger entries "When an account is
@@ -37291,6 +37336,29 @@ same, since the homeserver's list has none of its own.
   that would change every profile: the answer says that it is held, also
   where the profile's file or the account's has a safe value of it,
   which is ignored. No setting with a safety order is such today.
+- **The home network stands with the public profiles.** D590 puts what
+  says where the user is to people outside, the time zone and the places
+  in pictures, into that section. It stands behind these two, which
+  everybody can see, where only the homeserver sees this, and since D982
+  adds its row to D590's table later.
+- **Marking the network is a new reason.** D593 brings a device back for
+  a reason it did not have. That a network is one's home says more than
+  that it is no known VPN, so a finding that was dismissed for the
+  second comes back for the first, and not the other way round.
+- **The date of the sighting** is not among the facts: a dismissal
+  covers the same network at a later date too, as long as no check in
+  between found the account elsewhere (PD-19). What no check saw ends
+  nothing.
+- **Whether the network is marked** does not enter PD-19: the finding is
+  the same one before and after the user marks the network, so its
+  dismissal stays, and PD-18 says whether it still covers.
+- **Whatever takes the finding away ends its dismissal** at the next
+  check: another network, an answer without an address, and also that
+  the user took the mark off or turned `privacy.expect_vpn` off. This
+  errs on the side of telling again.
+- **The same accounts** in PD-19 are the same set, as PD-12 reads them.
+  A mark of `HomeNetwork` has one. One without any, which `mark` never
+  makes, is over.
 - **A held value is told of even where another stands over it**, since
   it would come through later. A looser session toggle is one (D592).
 - **The words** for apps and systems are **proposed**: Matrix clients,
@@ -39705,6 +39773,204 @@ timer) fail both contracts.
   badge takes a key, a click or the focus.
 
 **Effort.** The ledger entry gives it.
+
+### 167. What an address says
+
+**Purpose.** The privacy dashboard says of the address that a homeserver
+saw which kind of network it is of, and raises a finding when that is
+the user's home connection
+([D980 to D982](architecture.md#decision-records)). Whether a line on
+the internet can have an address, what a table says of it, which of six
+words its network gets, whether that is a finding, and which networks
+the user marked are choices over plain data, so under D15 the core makes
+them: `kyubi-core::address_facts`, specified on 2026-12-25 by the
+verus-specifier (ledger entry "What an address says, not verified"),
+audited (D89) and amended the same day. Not proved yet.
+
+*Sketch (as frozen again after the audit):*
+
+```rust
+pub const MOST_HOMES: usize = 16;
+pub enum Address { V4(u32), V6(u128) }
+pub enum NetworkKind { Home, Vpn, Hosting, Other, NotPublic, Unknown }
+pub enum Sighting { Home, Unexpected }
+pub enum Marking { Marked, Already, Full }
+pub struct HomeNetworks { /* private: Vec<u32> */ }
+pub fn plain(address: Address) -> (itself: Address);
+pub fn look_up(address: Address, v4: &[u8], v6: &[u8]) -> (value: Option<u32>);
+pub fn kind(address: Address, network: Option<u32>, homes: &HomeNetworks, vpns: &[u32],
+    hosting: &[u32]) -> (kind: NetworkKind);
+pub fn sighting(kind: NetworkKind, over_tor: bool, expects_vpn: bool)
+    -> (seen: Option<Sighting>);
+impl HomeNetworks {
+    pub fn restored(saved: &[u32]) -> (homes: HomeNetworks);
+    pub fn numbers(&self) -> (numbers: &[u32]);
+    pub fn mark(&mut self, network: u32) -> (marking: Marking);
+    pub fn unmark(&mut self, network: u32) -> (was_marked: bool);
+}
+```
+
+**A table** is records one after the other and nothing else. A record is
+three numbers, each written as unsigned LEB128 (seven bits a byte, the
+lowest first, 128 added to every byte but the last): how many addresses
+are skipped after the last one of the record before, from address 0 for
+the first; how many addresses the range has, less one; and the value. So
+ranges ascend and cannot lie over each other, whatever the bytes are.
+`spec_packed` writes a table from its ranges, and is what the packing
+script has to do; `spec_table` reads one.
+
+**The caller** is the dashboard's shell, in the same feature
+([D980](architecture.md#decision-records)). What it is to do:
+
+- **The address** is matrix-sdk's `last_seen_ip` of this device, a text
+  that the homeserver chose (ruma-client-api's `Device` has it as an
+  optional `String`). The shell reads it with `std::net::IpAddr`. A text
+  that is no address, such as one with a port or a zone, has no kind and
+  is no finding.
+- **The tables** are the unpacked bytes of the file that comes with
+  Kyubi, a pair for the country and a pair for the network. `look_up` is
+  given the whole pair, that of IPv4 addresses first, and is the only
+  way to ask one: which of the two is read, and where, is not the
+  shell's to say.
+- **`network`** is what `look_up` gave for the same address in the
+  tables of networks. `vpns` and `hosting` are the lists of the same
+  file, in any order.
+- **`over_tor`** is true for an account of the policy `tor` or
+  `tor-external`, as it is now.
+- **`HomeNetworks`** is read from the profile's sealed state with
+  `restored` and saved with `numbers`. `Full` is told to the user.
+
+**Properties.** The first clause of each contract names a specification
+function; what is listed as the second statement says the rule again in
+other terms.
+
+- AF-1. The address itself. An IPv6 address of `::ffff:0:0/96` is the
+  IPv4 address that it wraps, and every other address is what it is.
+  Second statements: the clauses of `plain`, by quotient and remainder,
+  and `lemma_af1_wrapped_in_values`.
+- AF-2. Public. An IPv4 address is public unless it is in a block that
+  IANA's registry of special-purpose addresses has as not globally
+  reachable, or from 224.0.0.0 up. An IPv6 address is public when it is
+  in `2000::/3` or `64:ff9b::/96`, and in no block that its registry has
+  as not globally reachable. Second statements: `spec_public_by_parts`,
+  which `look_up` and `kind` promise, by the numbers and prefixes as
+  they are written where `spec_public` has first and last addresses in
+  hexadecimal; and `lemma_af2_ipv4_in_values` and
+  `lemma_af2_ipv6_in_values`, with the ends of the blocks and what
+  stands beside them.
+- AF-3. Where it is looked up. An IPv4 address by all of it, an IPv6
+  address by its first 64 bits, each in its own table. Second
+  statements: the clauses of `look_up`, by quotient and remainder, and
+  `lemma_af3_places_in_values`.
+- AF-4. What a table holds. The ranges of its records up to the first
+  fault: a record that is broken off, that goes past the largest address
+  of 64 bits, or whose value is past the largest of 32. They ascend, and
+  none lies over another. Second statements: `lemma_af4_read_back`, that
+  a table written from ranges is read as these ranges;
+  `lemma_af4_what_follows`, that ranges are read whatever bytes follow
+  them; `lemma_af4_broken_off`, that a table broken off anywhere has the
+  first ranges of the whole one; `lemma_af4_ranges_in_order`; and
+  `lemma_af4_faults_in_values`.
+- AF-5. The answer. The value of the range that holds the address, and
+  none exactly when no range does. Second statements: the clauses of
+  `look_up` over the ranges (`spec_has`), where its first clause is a
+  walk over them, and `lemma_af5_a_table_in_values`.
+- AF-6. The kind of network. *Not public* for every address that is not
+  public, and for no other; else *unknown* without a network,
+  *home network* where the user marked it, *VPN*, *hosting*, and
+  *other*, the first that holds in this order. Second statements: the
+  clauses of `kind`, one for each word, and `lemma_af6_kinds_in_values`.
+- AF-7. What is a finding. The home network always; a network that is no
+  known VPN or hosting network where a VPN is expected and the account
+  does not go over Tor; nothing else. Second statements: the clauses of
+  `sighting`, and `lemma_af7_what_a_mark_does`, from the address to the
+  finding.
+- AF-8. The marked networks. None twice and at most 16, in the order
+  they were marked. What was saved comes back as it was; of any other
+  numbers each is taken once, where it first stands, until there are 16.
+  Second statements: the clauses of `restored` and `numbers`, and
+  `lemma_af8_restored_in_values`.
+- AF-9. Marking. A new network stands last; one that is marked already
+  changes nothing; past 16 nothing changes and the answer is `Full`.
+  Taking a mark off leaves the others in their order. Second statements:
+  the clauses of `mark`, answer by answer, and of `unmark`, by the one
+  place that is gone, `lemma_af9_off_again` and
+  `lemma_af9_marks_in_values`.
+- AF-10. Totality. No function has a precondition, and none panics,
+  whatever bytes and numbers it is given.
+- AF-11. Looking up in a pair of tables. Nothing for an address that is
+  not public, whatever the tables say; else what the table of its kind
+  has at its place. So `::ffff:1.2.3.4` is asked of the table of IPv4
+  addresses, as 1.2.3.4 is. Second statements: the clauses of `look_up`,
+  one for each way an address is written, and
+  `lemma_af11_the_right_table_in_values`, over two tables in which every
+  other place has another value.
+
+**The registries**, read on 2026-12-25:
+[IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml),
+last updated 2026-12-08;
+[IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml),
+last updated 2025-10-09; and the
+[IPv6 address space](https://www.iana.org/assignments/ipv6-address-space/ipv6-address-space.xhtml),
+in which `2000::/3` is the only block of global unicast addresses. Not
+public in IPv4 are 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12,
+192.0.0/24 but for 192.0.0.9 and 192.0.0.10, 192.0.2/24, 192.88.99.2,
+192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, 224/4 and 240/4. In
+IPv6, inside `2000::/3`: `2001::/23` but for `2001::/32`, `2001:1::1` to
+`2001:1::3`, `2001:3::/32`, `2001:4:112::/48`, `2001:20::/28` and
+`2001:30::/28`; `2001:db8::/32`; and `3fff::/20`. A later change of a
+registry needs a new freeze of AF-2, and no table depends on it.
+
+**Readings chosen**, where D980 to D982 are silent:
+
+- **The format of a table** is the caller's proposal, kept: it can hold
+  no wrong order and no overlap, so `look_up` checks nothing beyond a
+  fault in a record.
+- **A number that is written longer than it need be** is read all the
+  same. A script that writes one wastes bytes and nothing else.
+- **A value past the largest `u32`** is a fault like an address past the
+  largest one: nothing behind it is read.
+- **A block inside a block** follows its own entry of the registry: so
+  the two anycast addresses of 192.0.0/24 are public. No line has one,
+  and the table has no network for them, so they are *unknown*.
+- **"N/A" in the registry is not "no".** Teredo (`2001::/32`) and 6to4
+  (`2002::/16`) count as public, since lines did have such addresses.
+  The table of 2026-12-25 has no network for either, so both are
+  *unknown*. The deprecated 192.88.99/24, whose entry says nothing, is
+  public but for the one address in it that has an entry. The deprecated
+  `2001:10::/28` says nothing either and is not public, by the note of
+  `2001::/23` around it: "unless allowed by a more specific allocation".
+- **IPv6 addresses from which IANA assigns nothing** are not public,
+  though the registry of special-purpose blocks does not list them: site
+  local ones and all others outside `2000::/3`.
+- **An address behind a translator's prefix** (`64:ff9b::/96`) is public
+  as the registry says, also when the IPv4 address in it is private. It
+  is not read as that IPv4 address, which only `::ffff:0:0/96` is, so it
+  is *unknown*.
+- **A network without a number in the table cannot be marked**: there is
+  nothing to mark. The shell offers no button there.
+- **The marks bind the kind, not the finding alone**: a marked network
+  that sells a VPN is the home network, as D981's order has it.
+- **More than 16 numbers in the saved state**, which kyubi never writes,
+  lose those past the bound.
+- **Seventeen marks**: the seventeenth is refused rather than the oldest
+  dropped, since a mark that goes away in silence takes a warning with
+  it.
+
+**Not proved.**
+
+- That `look_up` goes through a table once and allocates nothing: a
+  contract does not say it. The table of IPv4 networks has some 450,000
+  records.
+- That the packing script writes what `spec_packed` does, that the
+  tables are right, and that the shell gives the two tables of a pair in
+  their order.
+- That `network`, `vpns` and `hosting` are of the address and of one
+  file.
+- That the address is the user's: a homeserver behind a proxy of its own
+  may report the proxy's, and a public one at that.
+
+**Effort.** The ledger entry gives what the specification took.
 
 ## Order of work
 

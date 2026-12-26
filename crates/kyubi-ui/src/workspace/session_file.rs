@@ -316,7 +316,7 @@ named_in_file! {
     /// Which finding was dismissed.
     KindFile, Kind {
         Address, Name, Server, SharedRooms, RoomsElsewhere, KeyPool, Device,
-        TimeZone, Bound, PlainChats, Pictures, Relaxed,
+        TimeZone, Bound, PlainChats, Pictures, HomeNetwork, Relaxed,
     }
 }
 
