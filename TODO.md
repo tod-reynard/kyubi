@@ -1029,6 +1029,18 @@ What M6 built is under Done. What is left of the rules in
       in `kyubi-ui`. What it covers is in the row. Done when it fails on
       the frozen spec's stub bodies and passes on the proved ones.
 
+- [ ] One member's changed identity stops the message to everybody
+      (component 111, [D440](docs/architecture.md#decision-records)).
+      Under `cross-signed-devices` matrix-sdk-crypto 0.20.1 refuses to
+      share a room key at all while one person in the room is no longer
+      verified as they were. The person panel of another member still
+      says that this member's devices read what is sent, since
+      `device_reads` knows the panel's own person alone (read in the
+      source 2026-12-25, not tried). Wanted: the panel says that nothing
+      can be sent in the room and because of whom, or says that its
+      answer holds for a room of the two alone. Done when a test with
+      three people in a room holds the panel to what the library does.
+
 - [ ] The independent mutation pass over the components proved since
   2026-12-17 ([D84](docs/architecture.md#decision-records)). One item
   since 2026-12-23 in place of one for each component. Each component
@@ -1112,29 +1124,6 @@ What M6 built is under Done. What is left of the rules in
       Done when it passes on the proved bodies, fails on the frozen
       spec's stubs, and the row "Wrong-account guards" of that table
       says so.
-
-- [ ] The status bar's independent test (BA-1 to BA-8, BA-10 and BA-11,
-      component 109;
-      [verification.md](docs/verification.md#property-tests-in-the-shell),
-      D77). `kyubi-core::status_bar` is proved (2026-12-22, and
-      `view_press` 2026-12-23), and has no test that does not come from
-      its specification. Written by neither Verus role, from
-      [D420 and D436](docs/architecture.md#decision-records) and
-      [The status bar](docs/ui-and-keyboard.md#the-status-bar), without
-      reading the module's specification functions. Done when a test in
-      `kyubi-ui` holds the six functions to the cases in the row "The
-      status bar" of that table, and the row says so.
-
-- [ ] The independent test of quiet and its reasons (QT-1 to QT-9, QT-11
-      and QT-12, component 101;
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
-      by neither Verus role and by somebody who has not read
-      `kyubi-core::quiet`'s specification functions (D77), in `kyubi-ui`
-      and, for the push rules, `kyubi-matrix`, written from
-      [D340, D341 and D342](docs/architecture.md#decision-records). What
-      it compares with what is in the row "Quiet and its reasons" of
-      that table. Done when it passes on the proved bodies, fails on the
-      frozen spec's stubs, and the row says so.
 
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
@@ -1348,18 +1337,18 @@ What M6 built is under Done. What is left of the rules in
   - whether the view is dense enough beside a timeline, on real
     profiles.
 
-- [ ] The person panel's property test (PV-1 to PV-14, PV-16 to PV-26,
+- [ ] The person panel's property test for what it takes from the user's
+      other accounts and for the block of a device (PV-18 to PV-26,
       PV-28 to PV-36;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
-      for neither Verus role (D77), in `kyubi-matrix`, written from
-      D440, D441, D442, D444 and the source of kyubi's copy of
-      matrix-sdk-crypto without reading `person`'s specification
-      functions, as the rows "Person panel" and "Blocked devices" of
-      verification.md's *Property tests in the shell* describe it;
-      `device_reads` is compared with whom the library itself gives a
-      room key, with a message and on request, through the shell's own
-      conversion. Done when the test exists, fails on the frozen spec's
-      stubs and passes on the proved bodies.
+      for neither Verus role (D77), in `kyubi-matrix`, written from D442
+      and D444 without reading `person`'s specification functions, as
+      the end of the row "Person panel" and the row "Blocked devices" of
+      verification.md's *Property tests in the shell* describe it. PV-1
+      to PV-14, PV-16 and PV-17 have theirs since 2026-12-25, a blocked
+      device's keys (`device_reads`, D444) among them since 2026-12-26.
+      Done when the test exists, fails on the frozen spec's stubs and
+      passes on the proved bodies.
 
 - [ ] Ask before one of the user's accounts reaches another
       ([D821](docs/architecture.md#decision-records), M6). *Problem:* an
@@ -6520,6 +6509,17 @@ to a verified rule begins with the verus-specifier.
       one that others can still write to. The folders in them are not
       looked at one by one, since nobody else gets through a closed one.
       Tested: `kyubi`'s `folders` tests, on Linux and Windows.
+
+- [x] The independent tests of the person panel, the status bar and
+      quiet with its reasons, by neither Verus role (D77). Done
+      2026-12-25: `person_props.rs`, `person_props_library.rs` and
+      `push_rule_reasons.rs` in `kyubi-matrix`'s tests and
+      `status_bar_props.rs` and `quiet_props.rs` in `kyubi-ui`'s, 38
+      tests. No function does other than the design says; what the
+      design leaves open is in their entry of the
+      [ledger](docs/verification-ledger.md). They were not run on the
+      frozen specs' stubs: 366 mistakes were planted in the functions'
+      answers instead, and all but two caught.
 
 - [x] Onion addresses that end in a dot, and certificate checks under
       "IPv4 only" (2026-12-23, B802 and B803 in

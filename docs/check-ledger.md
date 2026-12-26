@@ -8309,6 +8309,22 @@ Backfilled on 2026-12-19 (issue 2).
   poll".
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, CI's `fmt` job on two landings with D444, slip
+
+- **Check**: CI's `fmt` job (`cargo verus fmt --check`), in the shared
+  landing runs `7711f85f2` and `25d0cc1d8`.
+- **Change under test**: D444, and the features that waited with it.
+- **What failed**: the layout of `crates/kyubi-core/src/person.rs`,
+  which stopped both runs.
+- **Cause**: `verusfmt` was not installed in the cloud container, and
+  `cargo fmt` does not look inside `verus!`, so the check before the
+  landing passed.
+- **Bug**: none in kyubi.
+- **Follow-up**: `verusfmt` 0.7.4 over the feature and its spec, which
+  changed white space alone. The entry was left out of that landing,
+  which was under way, and is added with a later one.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, `person::a_known_device_is_blocked_at_once`, wrong test
 
 - **Check**: the `it` tests of `kyubi-matrix` in a cloud container, with

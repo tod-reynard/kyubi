@@ -68302,6 +68302,56 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   no proof of the hash. `Debug` for the new types belongs in `fmt.rs`
   and is not written yet; the tests will need it.
 
+### 2026-12-25, Person panel, The status bar, Quiet and its reasons, the independent tests (D77), not verified
+
+- **Component and properties**:
+  [111. Person panel](verification.md#111-person-panel), PV-1 to PV-14,
+  PV-16 and PV-17;
+  [109. The status bar](verification.md#109-the-status-bar), BA-1 to
+  BA-8, BA-10 and BA-11;
+  [101. Quiet and its reasons](verification.md#101-quiet-and-its-reasons),
+  QT-1 to QT-9, QT-11 and QT-12. No specification, proof or body
+  changes.
+
+- **Who wrote them**: two `claude-opus-5-6` agents, one for the person
+  panel and one for the other two, that had the design's records, the
+  exported names, types and doc comments, and neither the specification
+  functions nor the components' sections. The list of signatures the
+  second one was given held a part of `room_outlook`'s `ensures` by
+  mistake, and a search showed it a few lines that name
+  `spec_classify_rule`.
+
+- **Result**: 38 tests, all passing on the proved bodies. No body does
+  other than the design says. 366 mistakes were planted in the
+  functions' answers and 364 caught; the other two are on cases the
+  design leaves open or that cannot be.
+
+- **What the design leaves open**, each as built until somebody wants it
+  otherwise: which reason is said for an unsigned dehydrated device of a
+  person whose identity changed, and that a verified dehydrated device
+  of the account's own would be answered if it asked (D440); that mutual
+  rooms are not asked for oneself, which MSC2666 has the server refuse
+  (D441); the order in which an account's mute, a room's mute and quiet
+  hours are named, which QT-5 alone gives (D340 to D342); that an
+  account in trouble is drawn before one that waits, which BA-8 alone
+  says, and that one which does not sync is left out after all with more
+  than six of them (D420).
+
+- **What they noticed**: `classify_room` has no caller outside its
+  module. matrix-sdk 0.20.1 reads a room rule that is off as if it were
+  on, which kyubi's own reading does not. And one person's changed
+  identity stops a message to a whole room, which another member's panel
+  does not say (`TODO.md`, "One member's changed identity stops the
+  message to everybody").
+
+- **Since then**: D444 (2026-12-26) gives a device blocked by hand no
+  key under any setting and none on request. The expected answers of
+  `person_props_library.rs` say so since the same day, changed from
+  D444's words by the session that built it, which had read the
+  specification.
+
+- **Human help**: none.
+
 ### 2026-12-25, Received files, the permit for their bytes, verified
 
 - **Component and properties**:
