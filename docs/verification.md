@@ -36139,6 +36139,13 @@ day against the third freeze, all of MX-1 to MX-11 (ledger entry "What a
 file gives away, verified"). The missing numbers below 125 belong to
 other branches.
 
+MX-12 to MX-15 were added on 2026-12-23 for the check of older pictures
+that the user starts ([D584](architecture.md#decision-records)): MX-12
+and MX-13 first, and MX-14 and MX-15 with the second freeze, after an
+audit; a second audit changed MX-14 once more, in the third. They are
+specified and not proved yet (ledger entry "What a file gives away (a
+check the user starts), not verified").
+
 *Sketch (as frozen):*
 
 ```rust
@@ -36158,7 +36165,11 @@ impl Checks {
     pub fn want(&mut self, id: u64);
     pub fn next(&mut self) -> (r: Option<u64>);
     pub fn ended(&mut self, id: u64, asked_server: bool);
+    pub fn left(&self) -> (n: usize);
 }
+pub enum Tried { No, Running, Done, Failed { check: u64 } }
+pub enum Asker { Drawn { newest: u64 }, Older { check: u64, runs: bool } }
+pub enum End { Arrived, TooLarge, Failed }
 pub fn check_wait_ms(random: u64) -> (r: u64);
 pub fn exif_kind(group: TagGroup, tag: u16) -> (r: Option<TraceKind>);
 pub fn track_kind(tag: TrackTag) -> (r: Option<TraceKind>);
@@ -36168,6 +36179,10 @@ pub fn warns(own: bool, check_own: Option<CheckOwn>, hidden: bool, kinds: &[Trac
 pub fn marks(own: bool, mark: Option<bool>, may_delete: bool, kinds: &[TraceKind]) -> (r: bool);
 pub fn may_tell(own: bool, asked: bool, sender_known: bool, kinds: &[TraceKind]) -> (r: bool);
 pub fn tally(files: &[Vec<TraceKind>]) -> (r: Tally);
+pub fn check_own_counted(check_own: Option<CheckOwn>, covered: bool) -> (r: Option<CheckOwn>);
+pub fn older_wait_ms(random: u64) -> (r: u64);
+pub fn may_fetch(how: Look, tried: Tried, asker: Asker, busy: bool) -> (r: bool);
+pub fn kept_after(asker: Asker, end: End) -> (r: Tried);
 ```
 
 No text and no value reaches the core, only which kinds a file holds.
@@ -36177,10 +36192,11 @@ asks `look` for a message that is drawn, `value_shown` for each thing
 found before it goes to the window, and `tally` for the dashboard; the
 code that reads files asks `exif_kind` for each EXIF tag and
 `track_kind` for each entry of a video's track metadata. The actor holds
-one `Checks` for its account. It gives a file to `want` when `look` says
-`Fetch`, the file is not here and its metadata is not known yet, takes
-one with `next`, waits `check_wait_ms`, asks `look` with `media_loads`
-read anew, downloads the file if the answer is still `Fetch`, and calls
+one `Checks` for the pictures of messages that are drawn. It gives a
+file to `want` when `look` says `Fetch`, the file is not here and its
+metadata is not known yet, takes one with `next`, waits `check_wait_ms`,
+asks `look` with `media_loads` read anew and then `may_fetch`, downloads
+the file if that allows it, keeps what `kept_after` says, and calls
 `ended` with the number `next` gave. The window draws what `warns`,
 `marks` and `may_tell` say. What they supply, assumed and not proved:
 
@@ -36229,10 +36245,11 @@ read anew, downloads the file if the answer is still `Fetch`, and calls
   not read is `Other`.
 - `files` of `tally` are those of one account that were looked at, each
   once. A file of a type kyubi does not cover is not among them.
-- There is one `Checks` for each account, for as long as the account's
-  actor lives, and a new one starts empty. An `id` names one file, the
-  same one for that time, and no other file. `random` comes from the
-  operating system.
+- Each account has one `Checks` for the messages that are drawn, for as
+  long as its actor lives, and one more for each check the user starts,
+  until that ends. A new one starts empty. An `id` names one file, the
+  same one for as long as the actor lives, and no other file. `random`
+  comes from the operating system.
 - `asked_server` of `ended` says that a download was started for the
   file, whatever came of it, also when no server was reached. It is
   false only when none was started, because the rules had changed or the
@@ -36243,6 +36260,89 @@ read anew, downloads the file if the answer is still `Fetch`, and calls
   marks that `is_bidi` leaves: U+061C, U+200E and U+200F.
 - Files are parsed off the UI thread, isolated as pictures are for
   decoding.
+
+**What the shell must do before each download for a look**, for a drawn
+message and for a check alike, assumed and not proved:
+
+- The actor keeps one `Tried` for each file, `No` until a download is
+  started, for as long as it lives and for both kinds of list. Only a
+  download changes it: `Running` when it starts, and what `kept_after`
+  says when it has ended. Neither the press that starts a check nor its
+  end changes any of it.
+- `kept_after` is told the `asker` that `may_fetch` was told when the
+  download was started, unchanged, and how it ended: `TooLarge` for a
+  body larger than declared or than `OWN_FETCH_BYTES`, `Failed` for
+  everything else that did not arrive whole.
+- `asker` is `Drawn` for the list of drawn messages, also for a picture
+  that a check covers, and `Older` for a check's list. Checks are
+  numbered from 1 as the actor starts them, each one higher than the
+  last. `newest` is the number of the last one started, whether it still
+  runs or not, and 0 before the first. `runs` is false from the moment
+  the user stops the check.
+- The list of drawn messages always asks with `covered: false` and
+  `clicked: false`, also for a picture that a running check covers. So
+  no check lets a drawn message download what it would not without one.
+- After the wait, the setting, the room and the message are read anew
+  and `look` is asked with them; an answer from before the wait counts
+  for nothing. Then, under one lock, the actor looks whether the file's
+  metadata is known or the file is here by now; if so, nothing is
+  downloaded, and one that is here is read as `look` allows. Otherwise
+  it reads what is kept of the file, whether a download runs (`busy`),
+  the newest check's number and whether the check runs, asks
+  `may_fetch`, and keeps `Running` in the same step. Nothing is awaited
+  between these.
+- Where the answer is no because of `busy`, the picture keeps its turn:
+  the actor waits until that download has ended and starts over with
+  reading the setting. It serves the two lists independently, so that a
+  picture of one that waits its minutes does not hold up the other.
+- Where the answer is no for any other reason, `ended` is told whether a
+  download was ever started for the file, by either list: `true` unless
+  what is kept is `No`.
+
+**What the shell must do for a check the user starts** (D584), in the
+same feature, assumed and not proved. Each check has a `Checks` of its
+own, which the actor uses as the first: `want` for each picture, newest
+first in each room, then `next`, the wait, here `older_wait_ms`, the
+questions above, and `ended`.
+
+- What a check covers is fixed when it is started: exactly the account's
+  own pictures that it found in the messages kyubi has stored for the
+  account's rooms and gave to `want` then. A picture that is sent or
+  drawn later is not covered, also while the check runs.
+- A picture that is here is read at once where `look` does not say `No`,
+  and goes into no list. Neither does one whose metadata is known
+  already. Of the others `want` is given those for which `look`, asked
+  with `covered: true` and `clicked: true`, says `Fetch` and
+  `may_fetch`, asked for this check and with `busy: false`, says yes. So
+  a picture whose download for a drawn message is under way at the press
+  is not covered, and this check does not try it again if that fails.
+- `covered: true`, whose answer goes into `LookFacts::check_own`, and
+  `clicked: true`, for `loads`, are given only in a question of the
+  check's own list, whose `asker` is `Older`, for a picture it covers,
+  and only while the check runs. The count before a press, below, asks
+  as if one ran.
+- A picture that is covered is not put into the list of drawn messages
+  while the check runs, also when its message is drawn meanwhile. One
+  that waited there already is in both, and `may_fetch` lets it be
+  downloaded once.
+- The number the dashboard shows before a press is counted with the same
+  questions as if the press had come: `covered: true`, `clicked: true`,
+  and `may_fetch` as for the next check, with `runs: true` and
+  `busy: false`; and like `want` it takes no picture that is here or
+  whose metadata is known. So it counts exactly what a press would
+  download, as the rules are then. The dashboard says that number as
+  what a check would download, and never that the rest are clean. While
+  the check runs, what is left is `Checks::left`.
+- A stop starts nothing more, whatever a room's own setting says, by
+  `runs`. A picture that still waits is not downloaded, a download under
+  way ends as always and is kept as `kept_after` says, and then the list
+  is dropped.
+- A press while a check runs, or while its last download winds down
+  after a stop, does nothing.
+- Nothing of a check outlives the actor: neither its list, nor its
+  number, nor what is kept of the files.
+- `random` comes from the operating system. Where it gives none, 8,000
+  is the number with the longest wait.
 
 **Properties.**
 
@@ -36338,6 +36438,53 @@ read anew, downloads the file if the answer is still `Fetch`, and calls
   milliseconds, both included, and every one of them is some number's.
   Second statements: the literal clauses of `check_wait_ms`, and
   `lemma_mx11_every_wait_is_reached`.
+- MX-12. What `check_own` counts as while a check that the user started
+  runs. For a picture it covers, `downloaded` counts as `fetch`. Nothing
+  else changes: `never`, `fetch` and a setting that cannot be read stay
+  what they are, and so does every setting for any other picture. Second
+  statements: the two literal clauses of `check_own_counted`, when the
+  answer is not the setting and what it then is; and
+  `lemma_mx12_what_a_started_check_changes`, the relation to MX-3 and
+  MX-4, with the click that the press is as well: the check changes a
+  look only from `Here` to `Fetch`, exactly for an own picture it
+  covers, that has been sent, of a known size of at most 8,388,608
+  bytes, where media loads on a click, and either under `downloaded` or
+  under `fetch` where media does not load without that click; somebody
+  else's file, and any under `never` or a setting that cannot be read,
+  is not downloaded; and the user is warned as without it.
+- MX-13. The wait before each download of such a check. From 2,000 to
+  10,000 milliseconds, both included, and every one of them is some
+  number's. Second statements: the literal clauses of `older_wait_ms`,
+  and `lemma_mx13_every_wait_is_reached`, which also says that each is
+  shorter than any wait of MX-11.
+- MX-14. Whether a download for a look alone may start, for a drawn
+  message and for a check alike. Only where `look` says `Fetch`, only
+  while no other such download runs for the account, and none for a
+  check that was stopped. A file for which none was started may be
+  downloaded for either. One whose download failed may be only for a
+  check with a higher number than the one the failure is kept under,
+  never for a drawn message. That number is the check's the download was
+  for, and for a drawn message the newest check's when it was started.
+  One that is under way, arrived or was too large never is again. The
+  specification function of `may_fetch` goes by who asks, and that of
+  `kept_after` by how the download ended. Second statements: the three
+  literal clauses of `may_fetch`, which go by what is kept of the file;
+  the four of `kept_after`, when a failure is kept, under which number
+  for each asker, and what is done with;
+  `lemma_mx14_a_second_download_needs_a_failure_and_a_later_check`, over
+  every run of calls for one file, each end kept as `kept_after` says,
+  that a second download is a running check's, after a failure in
+  between, and that its number is higher than that of the first one's
+  check, or than that of the newest check known at the first one if that
+  was for a drawn message; and `lemma_mx14_a_picture_in_values`,
+  twenty-one answers and what eight ends leave, a press, a stop, a
+  scroll and a failure while a check runs among them.
+- MX-15. How many of a list are left: those that wait and the one under
+  way. Second statements: the literal clauses of `left`, by whether one
+  is under way and by when none is left; and
+  `lemma_mx15_what_each_call_changes`, the relation to MX-10: a new file
+  is one more, taking one changes nothing, the end of the one under way
+  is one less, and where none is left none is given out.
 
 **The tags of MX-9.** Every number not listed under its directory is
 `Other`, among them the description (0x10e), the titles, comments,
@@ -36441,6 +36588,28 @@ there is to return.
 - **A place decides the tally.** D581 counts "how many hold a place and
   how many only something else".
 
+Where D584 is silent:
+
+- **A download that failed for a drawn message waits for a check that is
+  started after it**, as one that failed for a check waits for a later
+  check.
+- **"One at a time" is over both lists**, a check's and that of drawn
+  messages. While a download runs, the answer is no for every file, and
+  the shell asks again when it has ended.
+- **A stop changes nothing for drawn messages.** A picture that a
+  stopped check did not come to may still be downloaded when its message
+  is drawn in a room set to `fetch`, as before the press.
+- **`tried` and `busy` are taken as given**, also where they contradict
+  each other: a file that is under way starts nothing, whatever `busy`
+  says.
+- **A count that no `usize` holds is the largest there is.** No memory
+  holds such a list; the proof cannot know that.
+- **A room set to `fetch` is covered too**, and its pictures then wait
+  seconds and not minutes, since the user asked for them.
+- **The waits are evenly spread but for the remainder**: 2^64 is no
+  multiple of 8,001, which favours some waits by less than one in a
+  thousand million million.
+
 **Not proved.**
 
 - What the shell supplies, above: above all that `own` is the panel's
@@ -36459,6 +36628,12 @@ there is to return.
 - That the draft names no value, and that nothing is sent by it.
 - That the dashboard passes every own file it looked at once, and never
   claims that the rest are clean.
+- What the shell must do before each download and for a check the user
+  starts, above: which pictures a check covers, that `may_fetch` is
+  asked right before every download, that what it is told is true, that
+  `Running` is kept before anything else can ask, and afterwards what
+  `kept_after` says. MX-14 holds "once for a file" and "one at a time"
+  only as far as that.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
