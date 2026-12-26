@@ -123,28 +123,39 @@ struct History;
 
 impl Respond for History {
     fn respond(&self, request: &Request) -> ResponseTemplate {
-        let mut top = 0_u64;
-        let mut limit = 10_u64;
-        for (name, value) in request.url.query_pairs() {
-            match &*name {
-                "from" => {
-                    top = value
-                        .strip_prefix('t')
-                        .and_then(|n| n.parse().ok())
-                        .unwrap_or(0);
-                }
-                "limit" => limit = value.parse().unwrap_or(10),
-                _ => {}
-            }
-        }
-        let bottom = top.saturating_sub(limit);
-        let chunk: Vec<Value> = (bottom + 1..=top).rev().map(message).collect();
-        let mut body = json!({ "start": format!("t{top}"), "chunk": chunk });
-        if bottom > 0 {
-            body["end"] = json!(format!("t{bottom}"));
-        }
-        ResponseTemplate::new(200).set_body_json(body)
+        let (top, limit) = asked_page(request);
+        ResponseTemplate::new(200).set_body_json(page_below(top, limit))
     }
+}
+
+/// The `k` of the token `t<k>` a request for a page names, and its limit.
+fn asked_page(request: &Request) -> (u64, u64) {
+    let mut top = 0_u64;
+    let mut limit = 10_u64;
+    for (name, value) in request.url.query_pairs() {
+        match &*name {
+            "from" => {
+                top = value
+                    .strip_prefix('t')
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0);
+            }
+            "limit" => limit = value.parse().unwrap_or(10),
+            _ => {}
+        }
+    }
+    (top, limit)
+}
+
+/// The page of `limit` messages from message `top` down.
+fn page_below(top: u64, limit: u64) -> Value {
+    let bottom = top.saturating_sub(limit);
+    let chunk: Vec<Value> = (bottom + 1..=top).rev().map(message).collect();
+    let mut body = json!({ "start": format!("t{top}"), "chunk": chunk });
+    if bottom > 0 {
+        body["end"] = json!(format!("t{bottom}"));
+    }
+    body
 }
 
 /// The sliding-sync endpoint, which both of the SDK's connections share.
@@ -283,6 +294,8 @@ pub(crate) struct Account {
     pub(crate) packs: Vec<Vec<ImagePack>>,
     /// The same of other rooms.
     pub(crate) other_packs: Vec<(RoomKey, Vec<ImagePack>)>,
+    /// The reactions the account sent most, as each report gave them.
+    pub(crate) uses: Vec<Vec<String>>,
     /// The spaces the actor lists.
     pub(crate) spaces: Vector<SpaceTab>,
     /// For each batch that replaced the list, the messages it held.
@@ -361,6 +374,7 @@ impl Account {
             room,
             rows: Vector::new(),
             thread_rows: Vector::new(),
+            uses: Vec::new(),
             rights: Vec::new(),
             held: None,
             listed,
@@ -401,6 +415,11 @@ impl Account {
                 for diff in diffs {
                     diff.apply(&mut self.spaces);
                 }
+                return;
+            }
+            AccountEvent::ReactionUses(uses) => {
+                let uses = uses.iter().map(ToString::to_string);
+                self.uses.push(uses.collect());
                 return;
             }
             AccountEvent::ImagePacks { room, packs } => {
@@ -1679,6 +1698,211 @@ async fn a_read_only_account_s_actor_sends_nothing() {
     .await
     .expect("both reach the homeserver");
     account.stop().await;
+}
+
+/// The room's `/messages` as [`History`] answers them, with every message
+/// above `last` a reply in the thread of the first one.
+struct Threaded {
+    last: u64,
+}
+
+/// `message`, the room's `n`th, as a reply in the thread of the first one.
+fn in_thread(mut message: Value) -> Value {
+    message["content"]["m.relates_to"] = json!({
+        "rel_type": "m.thread",
+        "event_id": "$m1:hs.test",
+        "is_falling_back": true,
+        "m.in_reply_to": { "event_id": "$m1:hs.test" },
+    });
+    message
+}
+
+impl Respond for Threaded {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let (from, limit) = asked_page(request);
+        let mut body = page_below(from, limit);
+        if let Some(chunk) = body["chunk"].as_array_mut() {
+            for (event, n) in chunk.iter_mut().zip((1..=from).rev()) {
+                if n > self.last {
+                    *event = in_thread(event.take());
+                }
+            }
+        }
+        ResponseTemplate::new(200).set_body_json(body)
+    }
+}
+
+/// B709: a room whose newest messages are all replies in a thread, more of
+/// them than a first screen loads, goes on loading until it has a message of
+/// its own to show, and asks for no more than that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_of_thread_replies_loads_until_it_shows_a_message() {
+    let mut first = first_sync(200, 5);
+    for event in first["rooms"][ROOM]["timeline"]
+        .as_array_mut()
+        .expect("events")
+    {
+        *event = in_thread(event.take());
+    }
+    let syncs = Syncs {
+        first: Mutex::new(Some(first)),
+    };
+    let mut account =
+        Account::start_over("threaded", syncs, Options::default(), async |_| {}).await;
+    Mock::given(path_regex("/messages$"))
+        .respond_with(Threaded { last: 100 })
+        .with_priority(1)
+        .mount(account.server.server())
+        .await;
+    account.command(Command::Threads(ThreadCommand::HideThreaded { hide: true }));
+    account.open(TimelineClaims::none()).await;
+    account.until(|a| !a.shown().is_empty()).await;
+    account.settle().await;
+    let shown = account.shown();
+    assert_eq!(shown.last(), Some(&100), "the newest message of the room");
+    // 95 replies are left out by the sync, 30 are asked for at a time, and
+    // a page may be on its way when the message comes.
+    let asked = account.messages_requests().await;
+    assert!((4..=5).contains(&asked), "{asked} pages");
+    account.stop().await;
+}
+
+/// D516: a reaction the account sends is counted by its plain key, one it
+/// takes back is not, nor one sent where its setting is 0, and the counts go
+/// where that is the account's. They are told after each change.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_reactions_an_account_sends_are_counted() {
+    /// What is set for the account and for the room.
+    static MOST: Mutex<(u64, u64)> = Mutex::new((3, 3));
+    let set = |most| *MOST.lock().expect("one test") = most;
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
+            let (account, room) = *MOST.lock().expect("one test");
+            let most = if lookup.room_id.is_some() {
+                room
+            } else {
+                account
+            };
+            let answers = lookup.keys.iter().map(|key| match key.as_str() {
+                "timeline.most_used_reactions" => Some(json!(most)),
+                "composer.confirm_send" => Some(json!("never")),
+                READ_ONLY => Some(json!(false)),
+                _ => None,
+            });
+            let _answered = lookup.reply.send(answers.collect());
+        }
+    });
+    let options = Options {
+        room_settings: Some(route),
+        ..Options::default()
+    };
+    let mut account = Account::start_with("uses", 3, 3, options).await;
+    let server = &account.server;
+    let encryption = server.mock_room_state_encryption();
+    encryption.ignore_access_token().plain().mount().await;
+    let sends = server.mock_room_send().ignore_access_token();
+    sends.ok(event_id!("$sent:hs.test")).mount().await;
+    let redacts = server.mock_room_redact().ignore_access_token();
+    redacts.ok(event_id!("$gone:hs.test")).mount().await;
+    account.open(TimelineClaims::none()).await;
+    account.settle().await;
+    let (room, acct) = (account.room, account.handle.acct());
+    let messages = account.rows.iter();
+    let messages = messages.filter(|row| matches!(row.content, RowContent::Message { .. }));
+    let rows: Vec<_> = messages.map(|row| row.key).collect();
+    let press = async |account: &mut Account, row: usize, key: &str| {
+        let (done, answer) = oneshot::channel();
+        account.command(Command::React {
+            send_as: SendAs::new(acct),
+            room,
+            thread: None,
+            row: rows[row],
+            target: Target { acct, room },
+            key: key.to_owned(),
+            confirmed: false,
+            done,
+        });
+        account.answer(answer).await.expect("queued");
+        account.settle().await;
+        std::mem::take(&mut account.uses)
+    };
+    let (party, thumb) = ("\u{1f389}", "\u{1f44d}");
+    let told = |uses: &[&str]| vec![uses.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>()];
+    let none = Vec::<Vec<String>>::new();
+    assert_eq!(press(&mut account, 0, ":tada:").await, told(&[party]));
+    assert_eq!(press(&mut account, 0, thumb).await, told(&[thumb, party]));
+    assert_eq!(press(&mut account, 0, thumb).await, none, "taken back");
+    assert_eq!(
+        press(&mut account, 0, "see you there").await,
+        none,
+        "a text"
+    );
+    set((3, 0));
+    assert_eq!(
+        press(&mut account, 1, party).await,
+        none,
+        "not in this room"
+    );
+    set((3, 3));
+    assert_eq!(press(&mut account, 2, party).await, told(&[party, thumb]));
+
+    // The settings changed, and still count them.
+    account.command(Command::LookAtReactionUses);
+    account.settle().await;
+    assert_eq!(std::mem::take(&mut account.uses), told(&[party, thumb]));
+    set((0, 3));
+    account.command(Command::LookAtReactionUses);
+    account.settle().await;
+    assert_eq!(std::mem::take(&mut account.uses), told(&[]));
+    assert_eq!(press(&mut account, 1, thumb).await, none, "nor in any room");
+    account.stop().await;
+}
+
+/// D516: at its start an account set to 0 deletes counts it still has, also
+/// what does not open, and one whose setting cannot be read deletes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_deletes_the_counts_that_are_off() {
+    const USES: &[u8] = b"reactions.uses.v1";
+    for (name, most) in [
+        ("uses-off", Some(0)),
+        ("uses-unread", None),
+        ("uses-on", Some(3)),
+    ] {
+        let (route, mut asked) = RoomSettingsLookups::channel();
+        tokio::spawn(async move {
+            while let Some(request) = asked.recv().await {
+                let Some(lookup) = request.into_lookup() else {
+                    continue;
+                };
+                let answers = lookup.keys.iter().map(|key| {
+                    let most = most.map(|most: u64| json!(most));
+                    most.filter(|_| key == "timeline.most_used_reactions")
+                });
+                let _answered = lookup.reply.send(answers.collect());
+            }
+        });
+        let options = Options {
+            room_settings: Some(route),
+            ..Options::default()
+        };
+        let syncs = Syncs {
+            first: Mutex::new(Some(first_sync(1, 1))),
+        };
+        let earlier = async |client: &Client| {
+            let store = client.state_store();
+            let kept = store.set_custom_value(USES, b"no counts".to_vec()).await;
+            kept.expect("written");
+        };
+        let mut account = Account::start_over(name, syncs, options, earlier).await;
+        account.settle().await;
+        let held = account.client.state_store().get_custom_value(USES).await;
+        assert_eq!(held.expect("readable").is_none(), most == Some(0), "{name}");
+        account.stop().await;
+    }
 }
 
 /// D340: the mutes are told before the account reports anything a sync

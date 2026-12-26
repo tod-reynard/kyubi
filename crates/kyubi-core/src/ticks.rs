@@ -4,7 +4,7 @@
 //! listing, and which of them an act takes (D1010); and what one reaction to
 //! several messages does to each (D1011).
 //!
-//! Component 174, properties TK-1 to TK-15, *Ticks*, of
+//! Component 174, properties TC-1 to TC-15, *Ticks*, of
 //! [verification.md](../../../docs/verification.md). A thing is named by a
 //! number of the caller's, its *key*. The list shows it in one row or in
 //! several, as the navigator does with a room in two spaces, so what is
@@ -124,7 +124,7 @@ pub ghost struct TicksModel {
     pub lost: bool,
 }
 
-/// TK-10. A place, where a list of `len` rows has a row at it.
+/// TC-10. A place, where a list of `len` rows has a row at it.
 pub closed spec fn spec_listed(place: Option<usize>, len: nat) -> Option<usize> {
     match place {
         Some(at) if at < len => Some(at),
@@ -132,7 +132,7 @@ pub closed spec fn spec_listed(place: Option<usize>, len: nat) -> Option<usize> 
     }
 }
 
-/// TK-2. The keys of the rows from `a` to `b`, both included, whichever of
+/// TC-2. The keys of the rows from `a` to `b`, both included, whichever of
 /// the two is the lower.
 pub closed spec fn spec_stretch(rows: Seq<u64>, a: usize, b: usize) -> Set<u64> {
     if a <= b {
@@ -142,7 +142,7 @@ pub closed spec fn spec_stretch(rows: Seq<u64>, a: usize, b: usize) -> Set<u64> 
     }
 }
 
-/// TK-3. The range that a draw to `to` draws: the open one, or else a new one
+/// TC-3. The range that a draw to `to` draws: the open one, or else a new one
 /// that ticks, from the selection or, without one, from `to` itself.
 pub closed spec fn spec_drawn(
     now: TicksModel,
@@ -163,7 +163,7 @@ pub closed spec fn spec_drawn(
     }
 }
 
-/// TK-2. What is ticked with `range` drawn to `to`, where `ticked` was: of the
+/// TC-2. What is ticked with `range` drawn to `to`, where `ticked` was: of the
 /// things that have a row, what the range says, and of the others what it was.
 pub closed spec fn spec_with(ticked: Set<u64>, range: RangeModel, rows: Seq<u64>, to: usize) -> Set<
     u64,
@@ -176,7 +176,7 @@ pub closed spec fn spec_with(ticked: Set<u64>, range: RangeModel, rows: Seq<u64>
     drawn.intersect(rows.to_set()).union(ticked.difference(rows.to_set()))
 }
 
-/// TK-1 to TK-6. The ticks after a step, and the place of the selection.
+/// TC-1 to TC-6. The ticks after a step, and the place of the selection.
 pub closed spec fn spec_step(
     now: TicksModel,
     rows: Seq<u64>,
@@ -225,7 +225,7 @@ pub closed spec fn spec_step(
     }
 }
 
-/// TK-8 and TK-9. The ticks once the list was made anew, with `still` the
+/// TC-8 and TC-9. The ticks once the list was made anew, with `still` the
 /// keys that exist and `start` the place where the range's start is now.
 pub closed spec fn spec_relisted(
     now: TicksModel,
@@ -245,7 +245,7 @@ pub closed spec fn spec_relisted(
     }
 }
 
-/// TK-11. Whom an act is about.
+/// TC-11. Whom an act is about.
 pub closed spec fn spec_takes(now: TicksModel, rows: Seq<u64>, selection: Option<usize>) -> Takes {
     if !now.ticked.is_empty() {
         Takes::Ticked
@@ -256,7 +256,7 @@ pub closed spec fn spec_takes(now: TicksModel, rows: Seq<u64>, selection: Option
     }
 }
 
-/// TK-7. What a menu on the row at `at` is about.
+/// TC-7. What a menu on the row at `at` is about.
 pub closed spec fn spec_menu(now: TicksModel, rows: Seq<u64>, at: usize, by: MenuBy) -> Takes {
     match by {
         MenuBy::Pointer => if at >= rows.len() {
@@ -270,7 +270,7 @@ pub closed spec fn spec_menu(now: TicksModel, rows: Seq<u64>, at: usize, by: Men
     }
 }
 
-/// TK-12. The keys of `list` that `wanted` holds, in the order of the list,
+/// TC-12. The keys of `list` that `wanted` holds, in the order of the list,
 /// each once.
 pub closed spec fn spec_each_once(list: Seq<u64>, wanted: Set<u64>) -> Seq<u64>
     decreases list.len(),
@@ -287,7 +287,7 @@ pub closed spec fn spec_each_once(list: Seq<u64>, wanted: Set<u64>) -> Seq<u64>
     }
 }
 
-/// TK-12. The keys an act takes: those ticked that are shown, then those that
+/// TC-12. The keys an act takes: those ticked that are shown, then those that
 /// are not, or the selected row's.
 pub closed spec fn spec_taken(
     now: TicksModel,
@@ -308,12 +308,12 @@ pub closed spec fn spec_taken(
     }
 }
 
-/// TK-12, in other words. Whether `key` stands in `list` before the place `b`.
+/// TC-12, in other words. Whether `key` stands in `list` before the place `b`.
 pub open spec fn spec_stands_before(list: Seq<u64>, key: u64, b: int) -> bool {
     exists|a: int| 0 <= a < b && #[trigger] list[a] == key
 }
 
-/// TK-13. How the box that ticks all is drawn.
+/// TC-13. How the box that ticks all is drawn.
 pub closed spec fn spec_all_box(ticked: Set<u64>, rows: Seq<u64>) -> AllBox {
     if ticked.disjoint(rows.to_set()) {
         AllBox::Empty
@@ -400,7 +400,7 @@ broadcast proof fn lemma_push_has(list: Seq<u64>, x: u64, key: u64)
     }
 }
 
-/// TK-12. One more place of the list.
+/// TC-12. One more place of the list.
 proof fn lemma_once(list: Seq<u64>, wanted: Set<u64>)
     ensures
         spec_each_once(list, wanted).no_duplicates(),
@@ -480,7 +480,7 @@ proof fn lemma_once(list: Seq<u64>, wanted: Set<u64>)
     }
 }
 
-/// TK-12. The keys of an act on what is ticked: those of the rows, then those of
+/// TC-12. The keys of an act on what is ticked: those of the rows, then those of
 /// `all` that no row shows.
 proof fn lemma_taken(rows: Seq<u64>, ticked: Set<u64>, all: Seq<u64>)
     ensures
@@ -680,7 +680,7 @@ fn all_in(list: &[u64], wanted: &BTreeSet<u64>) -> (r: bool)
     true
 }
 
-/// TK-2. What is ticked with a range drawn: `drawn` for the things that have a
+/// TC-2. What is ticked with a range drawn: `drawn` for the things that have a
 /// row, and what it was for the others.
 fn settle(ticked: &mut BTreeSet<u64>, rows: &[u64], drawn: &BTreeSet<u64>)
     requires
@@ -719,7 +719,7 @@ fn settle(ticked: &mut BTreeSet<u64>, rows: &[u64], drawn: &BTreeSet<u64>)
     }
 }
 
-/// TK-12. The keys of `list` that are in `wanted` and not in `but`, each once.
+/// TC-12. The keys of `list` that are in `wanted` and not in `but`, each once.
 fn once(list: &[u64], wanted: &BTreeSet<u64>, but: &BTreeSet<u64>) -> (r: Vec<u64>)
     requires
         vstd::std_specs::btree::btree_set_wf(wanted),
@@ -793,7 +793,7 @@ impl Default for Ticks {
 }
 
 impl Ticks {
-    /// TK-9. What is said to be lost is not ticked. And the sets are as the
+    /// TC-9. What is said to be lost is not ticked. And the sets are as the
     /// standard library keeps them.
     #[verifier::type_invariant]
     closed spec fn inv(&self) -> bool {
@@ -813,7 +813,7 @@ impl Ticks {
     }
 
     /// Whether the thing with this key is ticked, in whichever row it stands
-    /// (TK-1).
+    /// (TC-1).
     pub fn is_ticked(&self, key: u64) -> (r: bool)
         ensures
             r == self@.ticked.contains(key),
@@ -837,7 +837,7 @@ impl Ticks {
     }
 
     /// Whether everything ticked has left the list since the user last chose
-    /// (TK-9).
+    /// (TC-9).
     pub fn is_lost(&self) -> (r: bool)
         ensures
             r == self@.lost,
@@ -865,23 +865,23 @@ impl Ticks {
     /// the selection at `selection`. Answers with the place of the selection
     /// afterwards.
     ///
-    /// - TK-1: a tick turns its thing over, in every row of it, and no other.
-    /// - TK-2, TK-3: a range ticks its rows, or takes their ticks off, beside
+    /// - TC-1: a tick turns its thing over, in every row of it, and no other.
+    /// - TC-2, TC-3: a range ticks its rows, or takes their ticks off, beside
     ///   what was ticked when it was started, and leaves what has no row now.
-    /// - TK-4: a move of the selection leaves the ticks and ends the range.
-    /// - TK-5: *all* ticks every row shown, or takes these ticks off where
+    /// - TC-4: a move of the selection leaves the ticks and ends the range.
+    /// - TC-5: *all* ticks every row shown, or takes these ticks off where
     ///   each has one, and leaves what is not shown.
-    /// - TK-6: *clear* leaves nothing ticked.
-    /// - TK-9: nothing counts as lost any more.
-    /// - TK-10: a place that is no row's changes nothing.
-    /// - TK-14: the function has no precondition and never panics.
+    /// - TC-6: *clear* leaves nothing ticked.
+    /// - TC-9: nothing counts as lost any more.
+    /// - TC-10: a place that is no row's changes nothing.
+    /// - TC-14: the function has no precondition and never panics.
     pub fn step(&mut self, rows: &[u64], selection: Option<usize>, step: Step) -> (next: Option<
         usize,
     >)
         ensures
             final(self)@ == spec_step(old(self)@, rows@, selection, step).0,
             next == spec_step(old(self)@, rows@, selection, step).1,
-            // TK-1, in literal terms.
+            // TC-1, in literal terms.
             step matches Step::Tick(at) ==> at < rows@.len() ==> {
                 let key = rows@[at as int];
                 &&& next == Some(at)
@@ -893,7 +893,7 @@ impl Ticks {
                 &&& final(self)@.range matches Some(range) && range.start == at && range.beside
                     == final(self)@.ticked
             },
-            // TK-3. The range that a tick starts takes ticks off where the tick
+            // TC-3. The range that a tick starts takes ticks off where the tick
             // was taken off and another row shown still has one.
             step matches Step::Tick(at) ==> at < rows@.len() ==> {
                 &&& final(self)@.range matches Some(range) && (range.off <==> old(
@@ -903,7 +903,7 @@ impl Ticks {
                         self,
                     )@.ticked.contains(rows@[k]))
             },
-            // TK-2. With the range drawn, each of its rows is ticked, or none
+            // TC-2. With the range drawn, each of its rows is ticked, or none
             // is; every other thing that has a row is as it was beside the
             // range, and whatever has none is as it was before this step.
             step matches Step::Draw(to) ==> to < rows@.len() ==> {
@@ -924,7 +924,7 @@ impl Ticks {
                 !rows@.contains(key) ==> (#[trigger] final(self)@.ticked.contains(key) == old(
                     self,
                 )@.ticked.contains(key)),
-            // TK-3. Which range it is.
+            // TC-3. Which range it is.
             step matches Step::Draw(to) ==> to < rows@.len() ==> {
                 &&& old(self)@.range matches Some(open) ==> open.start < rows@.len()
                     ==> final(self)@.range == Some(open)
@@ -936,10 +936,10 @@ impl Ticks {
                     to
                 }))
             },
-            // TK-4, in literal terms.
+            // TC-4, in literal terms.
             step matches Step::Move(at) ==> at < rows@.len() ==> next == Some(at)
                 && final(self)@.ticked == old(self)@.ticked && final(self)@.range is None,
-            // TK-5, in literal terms.
+            // TC-5, in literal terms.
             step is All ==> next == selection,
             step is All ==> forall|key: u64|
                 !rows@.contains(key) ==> (#[trigger] final(self)@.ticked.contains(key) == old(
@@ -954,12 +954,12 @@ impl Ticks {
                 ==> forall|k: int|
                 0 <= k < rows@.len() ==> !final(self)@.ticked.contains(#[trigger] rows@[k]),
             step is All && rows@.len() > 0 ==> final(self)@.range is None,
-            // TK-6, in literal terms.
+            // TC-6, in literal terms.
             step is Clear ==> next == selection && final(self)@.range is None && !final(self)@.lost
                 && forall|key: u64| !(#[trigger] final(self)@.ticked.contains(key)),
-            // TK-9. What was lost is over, but for a step that changed nothing.
+            // TC-9. What was lost is over, but for a step that changed nothing.
             final(self)@.lost ==> final(self)@ == old(self)@ && next == selection,
-            // TK-10, in literal terms.
+            // TC-10, in literal terms.
             match step {
                 Step::Tick(at) | Step::Draw(at) | Step::Move(at) => at >= rows@.len(),
                 Step::All => rows@.len() == 0,
@@ -1067,14 +1067,14 @@ impl Ticks {
     /// open range starts ([`Ticks::range_start`]), or none if it is not shown
     /// any more.
     ///
-    /// - TK-8: what is gone is ticked no more, and nothing else changes; the
+    /// - TC-8: what is gone is ticked no more, and nothing else changes; the
     ///   range ends with the row it starts at.
-    /// - TK-9: the ticks are lost when something was ticked and nothing is.
-    /// - TK-14: the function has no precondition and never panics.
+    /// - TC-9: the ticks are lost when something was ticked and nothing is.
+    /// - TC-14: the function has no precondition and never panics.
     pub fn relist(&mut self, still: &[u64], start: Option<usize>)
         ensures
             final(self)@ == spec_relisted(old(self)@, still@, start),
-            // TK-8, in literal terms.
+            // TC-8, in literal terms.
             forall|key: u64| #[trigger]
                 final(self)@.ticked.contains(key) <==> old(self)@.ticked.contains(key)
                     && still@.contains(key),
@@ -1086,7 +1086,7 @@ impl Ticks {
                     ),
                 _ => final(self)@.range is None,
             },
-            // TK-9, in literal terms.
+            // TC-9, in literal terms.
             final(self)@.lost <==> (forall|key: u64|
                 old(self)@.ticked.contains(key) ==> !still@.contains(key)) && (old(self)@.lost
                 || exists|key: u64| old(self)@.ticked.contains(key)),
@@ -1130,13 +1130,13 @@ impl Ticks {
     /// Whom an act is about, with the selection at `selection` in the list
     /// whose rows have the keys `rows`.
     ///
-    /// - TK-11: whatever is ticked; the selected row where nothing is; and
+    /// - TC-11: whatever is ticked; the selected row where nothing is; and
     ///   nobody where everything ticked was lost, or nothing is selected.
-    /// - TK-14: the function has no precondition and never panics.
+    /// - TC-14: the function has no precondition and never panics.
     pub fn takes(&self, rows: &[u64], selection: Option<usize>) -> (r: Takes)
         ensures
             r == spec_takes(self@, rows@, selection),
-            // TK-11, in literal terms.
+            // TC-11, in literal terms.
             r is Ticked <==> exists|key: u64| self@.ticked.contains(key),
             self@.lost ==> r is Nobody,
             r is Selected ==> selection is Some && selection->0 < rows@.len(),
@@ -1159,15 +1159,15 @@ impl Ticks {
     /// [`Step::Move`] to that row too, before or after; one opened by a key is
     /// no step.
     ///
-    /// - TK-7: by the pointer, whatever is ticked if that row is, and else that
+    /// - TC-7: by the pointer, whatever is ticked if that row is, and else that
     ///   row alone, whatever else is ticked: [`Takes::Selected`], and not what
     ///   [`Ticks::taken`] answers. By a key, what [`Ticks::takes`] says with
     ///   that row selected.
-    /// - TK-14: the function has no precondition and never panics.
+    /// - TC-14: the function has no precondition and never panics.
     pub fn menu(&self, rows: &[u64], at: usize, by: MenuBy) -> (r: Takes)
         ensures
             r == spec_menu(self@, rows@, at, by),
-            // TK-7, in literal terms.
+            // TC-7, in literal terms.
             by is Pointer ==> {
                 &&& r is Ticked <==> at < rows@.len() && self@.ticked.contains(rows@[at as int])
                 &&& r is Selected <==> at < rows@.len() && !self@.ticked.contains(rows@[at as int])
@@ -1194,14 +1194,14 @@ impl Ticks {
     /// The keys an act takes. `all` has the keys of all that exists, in the
     /// list's own order: of those ticked that no row shows, it says the order.
     ///
-    /// - TK-12: those ticked, in the order of the rows and each once, then
+    /// - TC-12: those ticked, in the order of the rows and each once, then
     ///   those that no row shows, in the order of `all`; or the selected row's
     ///   alone; or none.
-    /// - TK-14: the function has no precondition and never panics.
+    /// - TC-14: the function has no precondition and never panics.
     pub fn taken(&self, rows: &[u64], selection: Option<usize>, all: &[u64]) -> (keys: Vec<u64>)
         ensures
             keys@ == spec_taken(self@, rows@, selection, all@),
-            // TK-12, in literal terms, over the rows with `all` behind them.
+            // TC-12, in literal terms, over the rows with `all` behind them.
             keys@.no_duplicates(),
             (exists|key: u64| self@.ticked.contains(key)) ==> forall|key: u64| #[trigger]
                 keys@.contains(key) <==> self@.ticked.contains(key) && (rows@.contains(key)
@@ -1247,15 +1247,15 @@ impl Ticks {
     /// box that ticks all is drawn over the list whose rows have the keys
     /// `rows`.
     ///
-    /// - TK-13: a thing counts once, however many rows it has; the box is
+    /// - TC-13: a thing counts once, however many rows it has; the box is
     ///   full exactly where *all* would take the ticks off.
-    /// - TK-14: the function has no precondition and never panics.
+    /// - TC-14: the function has no precondition and never panics.
     pub fn counts(&self, rows: &[u64]) -> (r: Counts)
         ensures
             r.ticked == self@.ticked.len(),
             r.hidden == self@.ticked.difference(rows@.to_set()).len(),
             r.all == spec_all_box(self@.ticked, rows@),
-            // TK-13, in literal terms.
+            // TC-13, in literal terms.
             r.ticked == 0 <==> forall|key: u64| !self@.ticked.contains(key),
             r.hidden == 0 <==> forall|key: u64| self@.ticked.contains(key) ==> rows@.contains(key),
             r.hidden <= r.ticked,
@@ -1315,13 +1315,13 @@ pub enum React {
     Leave,
 }
 
-/// TK-15. Whether the reaction is to be added: a message that may take it lacks
+/// TC-15. Whether the reaction is to be added: a message that may take it lacks
 /// it.
 pub closed spec fn spec_adding(chosen: Seq<Reactable>) -> bool {
     exists|k: int| 0 <= k < chosen.len() && (#[trigger] chosen[k]).may_add && !chosen[k].own
 }
 
-/// TK-15. What to do with the message at `k`.
+/// TC-15. What to do with the message at `k`.
 pub closed spec fn spec_react(chosen: Seq<Reactable>, k: int) -> React {
     if spec_adding(chosen) {
         if chosen[k].may_add && !chosen[k].own {
@@ -1338,14 +1338,14 @@ pub closed spec fn spec_react(chosen: Seq<Reactable>, k: int) -> React {
 
 /// What one reaction, chosen for several messages, does to each.
 ///
-/// - TK-15: it is sent to exactly those that may take it and lack it. Where
+/// - TC-15: it is sent to exactly those that may take it and lack it. Where
 ///   there is none, it is taken back from exactly those that have it and from
 ///   which it may be taken back.
-/// - TK-14: the function has no precondition and never panics.
+/// - TC-14: the function has no precondition and never panics.
 pub fn react_all(chosen: &[Reactable]) -> (r: Vec<React>)
     ensures
         r@ == Seq::new(chosen@.len(), |k: int| spec_react(chosen@, k)),
-        // TK-15, in literal terms.
+        // TC-15, in literal terms.
         r@.len() == chosen@.len(),
         forall|k: int|
             0 <= k < r@.len() ==> ((#[trigger] r@[k]) is Add <==> chosen@[k].may_add
@@ -1402,11 +1402,11 @@ pub open spec fn spec_only(ticked: Set<u64>) -> TicksModel {
     TicksModel { ticked, range: None, lost: false }
 }
 
-/// TK-1 to TK-4 with the mouse, over six rows and the first one selected: the
+/// TC-1 to TC-4 with the mouse, over six rows and the first one selected: the
 /// box of 11, `shift` and a click on 14 and then on 12, a click on 15, and
 /// `shift` and a click on 14 and then on 15. The click on 15 has ended the
 /// first range, so 11 and 12 stay, and the second starts at 15.
-pub proof fn lemma_tk2_clicks_in_values()
+pub proof fn lemma_tc2_clicks_in_values()
     ensures
         ({
             let rows = seq![10u64, 11, 12, 13, 14, 15];
@@ -1454,9 +1454,9 @@ pub proof fn lemma_tk2_clicks_in_values()
     assert(f.1 == Some(5usize));
 }
 
-/// TK-2 and TK-3 with the keys, on the row at 2: `x`, `shift-j` twice and
+/// TC-2 and TC-3 with the keys, on the row at 2: `x`, `shift-j` twice and
 /// `shift-k`; and `shift-j` alone, which takes the row it starts on in.
-pub proof fn lemma_tk2_keys_in_values()
+pub proof fn lemma_tc2_keys_in_values()
     ensures
         ({
             let rows = seq![10u64, 11, 12, 13, 14, 15];
@@ -1493,10 +1493,10 @@ pub proof fn lemma_tk2_keys_in_values()
     assert(alone.1 == Some(3usize));
 }
 
-/// TK-3. A range that starts at a row whose tick was taken off takes ticks
+/// TC-3. A range that starts at a row whose tick was taken off takes ticks
 /// off, and gives them back when it is drawn shorter; what was never ticked it
 /// does not tick.
-pub proof fn lemma_tk3_a_range_takes_off_in_values()
+pub proof fn lemma_tc3_a_range_takes_off_in_values()
     ensures
         ({
             let rows = seq![10u64, 11, 12, 13, 14, 15];
@@ -1535,10 +1535,10 @@ pub proof fn lemma_tk3_a_range_takes_off_in_values()
     assert(d.0.ticked =~= set![12u64, 13, 15]);
 }
 
-/// TK-2 in values, from the audit. A range from 11 to 14 took four ticks off,
+/// TC-2 in values, from the audit. A range from 11 to 14 took four ticks off,
 /// and then a filter hides 12 and 13. Drawn to 14 again, it does not give these
 /// two their ticks back.
-pub proof fn lemma_tk2_a_range_ticks_nothing_hidden_in_values()
+pub proof fn lemma_tc2_a_range_ticks_nothing_hidden_in_values()
     ensures
         ({
             let rows = seq![10u64, 11, 12, 13, 14, 15];
@@ -1581,10 +1581,10 @@ pub proof fn lemma_tk2_a_range_ticks_nothing_hidden_in_values()
     assert(c.0.ticked =~= Set::<u64>::empty());
 }
 
-/// TK-2 in values, from the audit. A range ticked 11 to 14, and then a filter
+/// TC-2 in values, from the audit. A range ticked 11 to 14, and then a filter
 /// hides 12 and 13. Drawn on to 15, it leaves these two their ticks. Once they
 /// are shown again, the range says what they are, as of every other row.
-pub proof fn lemma_tk2_a_range_unticks_nothing_hidden_in_values()
+pub proof fn lemma_tc2_a_range_unticks_nothing_hidden_in_values()
     ensures
         ({
             let rows = seq![10u64, 11, 12, 13, 14, 15];
@@ -1629,12 +1629,12 @@ pub proof fn lemma_tk2_a_range_unticks_nothing_hidden_in_values()
     assert(d.0.ticked =~= set![11u64, 12]);
 }
 
-/// TK-3 in values, with the keys on the row at 2: `x`, `x` and `shift-j` ticks
+/// TC-3 in values, with the keys on the row at 2: `x`, `x` and `shift-j` ticks
 /// both rows, since the second `x` left no row shown with a tick, also where
 /// 99, which a filter hides, has one; and still so where 99 is shown again
 /// before `shift-j`. With 13 ticked too, `x` and `shift-j` takes both off; and
 /// where a filter hides 13 in between, the range still ticks nothing.
-pub proof fn lemma_tk3_the_last_tick_off_in_values()
+pub proof fn lemma_tc3_the_last_tick_off_in_values()
     ensures
         ({
             let rows = seq![10u64, 11, 12, 13, 14, 15];
@@ -1701,11 +1701,11 @@ pub proof fn lemma_tk3_the_last_tick_off_in_values()
     assert(j.0.ticked =~= set![13u64]);
 }
 
-/// TK-3. Where a range starts: at the row itself without a selection, or with
+/// TC-3. Where a range starts: at the row itself without a selection, or with
 /// one that is no row's; at the selection where it was moved since the last
 /// tick, and not at the row ticked last; and at the selection too where the
 /// place of the open range is no row's.
-pub proof fn lemma_tk3_where_it_starts_in_values()
+pub proof fn lemma_tc3_where_it_starts_in_values()
     ensures
         ({
             let rows = seq![10u64, 11, 12, 13, 14, 15];
@@ -1744,9 +1744,9 @@ pub proof fn lemma_tk3_where_it_starts_in_values()
     assert(short.0.ticked =~= set![15u64, 21, 22]);
 }
 
-/// TK-2. However a range was drawn on the way, what is ticked in the end is as
+/// TC-2. However a range was drawn on the way, what is ticked in the end is as
 /// if it had been drawn there at once.
-pub proof fn lemma_tk2_a_range_is_drawn_anew(
+pub proof fn lemma_tc2_a_range_is_drawn_anew(
     now: TicksModel,
     rows: Seq<u64>,
     selection: usize,
@@ -1771,8 +1771,8 @@ pub proof fn lemma_tk2_a_range_is_drawn_anew(
 {
 }
 
-/// TK-1. Two ticks on a row leave what is ticked as it was.
-pub proof fn lemma_tk1_twice_is_nothing(
+/// TC-1. Two ticks on a row leave what is ticked as it was.
+pub proof fn lemma_tc1_twice_is_nothing(
     now: TicksModel,
     rows: Seq<u64>,
     selection: Option<usize>,
@@ -1788,10 +1788,10 @@ pub proof fn lemma_tk1_twice_is_nothing(
 {
 }
 
-/// TK-5 in values. With 11 ticked, and 99, which a filter hides, *all* ticks
+/// TC-5 in values. With 11 ticked, and 99, which a filter hides, *all* ticks
 /// the three rows; again, it leaves 99 alone; and a range drawn after it starts
 /// at the selection and takes none of the ticks away.
-pub proof fn lemma_tk5_all_in_values()
+pub proof fn lemma_tc5_all_in_values()
     ensures
         ({
             let rows = seq![10u64, 11, 12];
@@ -1826,12 +1826,12 @@ pub proof fn lemma_tk5_all_in_values()
     assert(none.0.ticked =~= set![99u64]);
 }
 
-/// TK-7 in values. With 11 and 12 ticked and the pointer, a menu on 11 is about
+/// TC-7 in values. With 11 and 12 ticked and the pointer, a menu on 11 is about
 /// both, and one on 14 about 14 alone, with both ticks kept, so that a tick there
 /// adds it to them; a key's menu on 14 is about the two. With nothing ticked
 /// either is about its row; with the ticks lost, the pointer's is, and a key's
 /// about nobody.
-pub proof fn lemma_tk7_menus_in_values()
+pub proof fn lemma_tc7_menus_in_values()
     ensures
         ({
             let rows = seq![10u64, 11, 12, 13, 14, 15];
@@ -1890,9 +1890,9 @@ pub proof fn lemma_tk7_menus_in_values()
     assert(spec_menu(lost, left, 2, MenuBy::Key) is Nobody);
 }
 
-/// TK-6 and TK-11 in values. With 11 and 12 ticked an act is about both, and
+/// TC-6 and TC-11 in values. With 11 and 12 ticked an act is about both, and
 /// once every tick is taken off, about the selected row.
-pub proof fn lemma_tk6_clear_in_values()
+pub proof fn lemma_tc6_clear_in_values()
     ensures
         ({
             let rows = seq![10u64, 11, 12, 13, 14, 15];
@@ -1928,9 +1928,9 @@ pub proof fn lemma_tk6_clear_in_values()
     assert(spec_taken(clear.0, rows, clear.1, rows) =~= seq![13u64]);
 }
 
-/// TK-4 and TK-7. A menu opened with the pointer, a move to its row, ends the
+/// TC-4 and TC-7. A menu opened with the pointer, a move to its row, ends the
 /// range: `shift` and a click after it starts at that row and takes no tick off.
-pub proof fn lemma_tk7_a_menu_ends_the_range()
+pub proof fn lemma_tc7_a_menu_ends_the_range()
     ensures
         ({
             let rows = seq![10u64, 11, 12, 13, 14, 15];
@@ -1958,12 +1958,12 @@ pub proof fn lemma_tk7_a_menu_ends_the_range()
     assert(d.0.ticked =~= set![11u64, 12, 13, 14, 15]);
 }
 
-/// TK-8 in values. A range from 11 to 13 beside 15. Then 12 and 15 are gone,
+/// TC-8 in values. A range from 11 to 13 beside 15. Then 12 and 15 are gone,
 /// and 16 has come between: 15 loses its tick also beside the range, 16 has
 /// none until the range is drawn over it, and drawn back it loses it again.
 /// And with 11 not shown any more, the ticks stay and the next range starts at
 /// the selection.
-pub proof fn lemma_tk8_a_new_list_in_values()
+pub proof fn lemma_tc8_a_new_list_in_values()
     ensures
         ({
             let rows = seq![10u64, 11, 12, 13, 14, 15];
@@ -2013,10 +2013,10 @@ pub proof fn lemma_tk8_a_new_list_in_values()
     assert(f.0.ticked =~= set![11u64, 12, 13, 14, 15]);
 }
 
-/// TK-8. A tick that is gone does not come back with its thing: 15 was ticked
+/// TC-8. A tick that is gone does not come back with its thing: 15 was ticked
 /// beside a range, is gone from one list and back in the next, and the range
 /// drawn again gives it none.
-pub proof fn lemma_tk8_none_comes_back_in_values()
+pub proof fn lemma_tc8_none_comes_back_in_values()
     ensures
         ({
             let rows = seq![10u64, 11, 12, 13, 15];
@@ -2051,12 +2051,12 @@ pub proof fn lemma_tk8_none_comes_back_in_values()
     assert(c.0.ticked =~= set![11u64, 12]);
 }
 
-/// TK-9 in values. With 11 and 12 ticked: one of them gone is no loss; with
+/// TC-9 in values. With 11 and 12 ticked: one of them gone is no loss; with
 /// both gone an act is about nobody, though 13 is selected, and still so when
 /// the list is made anew once more, with 11 back in it; once the user moves
 /// the selection, it is about the row selected. Where nothing was ticked,
 /// nothing is lost.
-pub proof fn lemma_tk9_lost_in_values()
+pub proof fn lemma_tc9_lost_in_values()
     ensures
         ({
             let rows = seq![13u64, 14];
@@ -2104,9 +2104,9 @@ pub proof fn lemma_tk9_lost_in_values()
     assert(spec_taken(nothing, rows, Some(0), rows) =~= seq![13u64]);
 }
 
-/// TK-9. No step but one that changes nothing leaves the ticks lost, whatever
+/// TC-9. No step but one that changes nothing leaves the ticks lost, whatever
 /// the user does: a tick, a range, a move, *all* and *clear*.
-pub proof fn lemma_tk9_the_user_chooses_again(
+pub proof fn lemma_tc9_the_user_chooses_again(
     now: TicksModel,
     rows: Seq<u64>,
     selection: Option<usize>,
@@ -2123,11 +2123,11 @@ pub proof fn lemma_tk9_the_user_chooses_again(
 {
 }
 
-/// TK-1, TK-2, TK-12 and TK-13 for a thing in two rows: 11 stands at 1 and at
+/// TC-1, TC-2, TC-12 and TC-13 for a thing in two rows: 11 stands at 1 and at
 /// 3, as a room in two spaces does. A tick in one row is a tick in both and
 /// counts once, a range over one row of it takes both, and an act takes it
 /// once, where it stands first.
-pub proof fn lemma_tk1_a_thing_in_two_rows()
+pub proof fn lemma_tc1_a_thing_in_two_rows()
     ensures
         ({
             let rows = seq![10u64, 11, 12, 11, 13];
@@ -2176,10 +2176,10 @@ pub proof fn lemma_tk1_a_thing_in_two_rows()
     assert(spec_taken(d.0, rows, d.1, rows) =~= seq![11u64, 12, 13]);
 }
 
-/// TK-12 in values. Of those ticked, the ones shown come in the order of the
+/// TC-12 in values. Of those ticked, the ones shown come in the order of the
 /// rows, whatever the order of all is, and those hidden behind them in that
 /// order; what is in neither list is not answered.
-pub proof fn lemma_tk12_order_in_values()
+pub proof fn lemma_tc12_order_in_values()
     ensures
         ({
             let rows = seq![12u64, 11, 10, 12];
@@ -2221,9 +2221,9 @@ pub proof fn lemma_tk12_order_in_values()
     assert(spec_taken(now, Seq::empty(), None, all) =~= seq![10u64, 14, 12, 13]);
 }
 
-/// TK-13 in values. How many are ticked and hidden, and the box, over the same
+/// TC-13 in values. How many are ticked and hidden, and the box, over the same
 /// ticks and four lists.
-pub proof fn lemma_tk13_counts_in_values()
+pub proof fn lemma_tc13_counts_in_values()
     ensures
         ({
             let ticked = set![10u64, 13];
@@ -2257,9 +2257,9 @@ pub proof fn lemma_tk13_counts_in_values()
     assert(spec_all_box(ticked, Seq::empty()) is Empty);
 }
 
-/// TK-5 and TK-13. *All* does what its box shows: from a full one every tick on
+/// TC-5 and TC-13. *All* does what its box shows: from a full one every tick on
 /// a row shown goes, and from any other the box is full afterwards.
-pub proof fn lemma_tk13_the_box_is_what_all_does(
+pub proof fn lemma_tc13_the_box_is_what_all_does(
     now: TicksModel,
     rows: Seq<u64>,
     selection: Option<usize>,
@@ -2281,11 +2281,11 @@ pub proof fn lemma_tk13_the_box_is_what_all_does(
     assert(rows.to_set().contains(rows[0]));
 }
 
-/// TK-15 in values. Some may take it and lack it, so it is added to these and
+/// TC-15 in values. Some may take it and lack it, so it is added to these and
 /// none is taken back. All that may take it have it, so it is taken back from
 /// every one that has it and gives it back, one that may take no new one
 /// included; and one that may not take it is left and has no say.
-pub proof fn lemma_tk15_reactions_in_values()
+pub proof fn lemma_tc15_reactions_in_values()
     ensures
         ({
             let has = Reactable { may_add: true, may_take_back: true, own: true };

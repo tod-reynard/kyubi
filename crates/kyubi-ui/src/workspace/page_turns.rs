@@ -20,7 +20,8 @@
 //!   refused request waits as told and then asks for a new turn.
 //!
 //! The accounts a person view looks through take their turns here too (D442,
-//! `shared_rooms.rs`).
+//! `shared_rooms.rs`), and those that ask for a device to block it (D444,
+//! `device_blocks.rs`).
 //!
 //! A request whose watch is gone when its turn comes (the timeline closed,
 //! or built again) is dropped.
@@ -144,6 +145,12 @@ impl Workspace {
             } => self.paginate_thread((account, room, thread), watch, cx),
             Ask::Quotes { account, .. } => self.quotes_turn(account, cx),
             Ask::Pressed { account, quote } => self.quote_pressed(account, quote, cx),
+            Ask::Block {
+                account,
+                of,
+                id,
+                parts,
+            } => self.block_turn(account, (*of, id), &parts, cx),
         }
     }
 

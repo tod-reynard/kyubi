@@ -1272,8 +1272,8 @@ impl Workspace {
     }
 
     /// Does to the focused members list what `step` makes of its rows and
-    /// the place of its selection, by the core's rule for ticks (TK-1 to
-    /// TK-6).
+    /// the place of its selection, by the core's rule for ticks (TC-1 to
+    /// TC-6).
     fn tick_members(
         &mut self,
         cx: &mut Context<'_, Self>,
@@ -1356,7 +1356,7 @@ impl Workspace {
     }
 
     /// Whether a menu that `by` opened on `member` of panel `panel` is about
-    /// them alone, whoever is ticked (TK-7). Then [`Self::about_alone`] fills
+    /// them alone, whoever is ticked (TC-7). Then [`Self::about_alone`] fills
     /// it.
     pub(super) fn menu_is_alone(&self, panel: u64, member: u64, by: MenuBy) -> bool {
         let Some((rows, _)) = self.member_places(panel) else {
@@ -1416,7 +1416,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Whom an act in panel `panel` takes (TK-11, TK-12): the ticked
+    /// Whom an act in panel `panel` takes (TC-11, TC-12): the ticked
     /// members in the order of the list, then those a filter hides; the
     /// selected one while none is ticked; nobody once the ticked ones are
     /// all gone from the list. In a menu about one member, them alone.
@@ -1758,6 +1758,24 @@ impl Workspace {
         state.chat = Some(member);
         self.status = None;
         self.data_revision += 1;
+    }
+
+    /// The key context of members panel `panel`: `chat_asking` while it asks
+    /// about a new direct chat, `ticked` while somebody is ticked and
+    /// `members_banned` while it lists who is banned, since `u` and `shift-u`
+    /// open a profile anywhere else in it.
+    pub(super) fn members_key_context(&self, panel: u64) -> &'static str {
+        if self.member_chat_asking(panel) {
+            return "Navigation Members chat_asking";
+        }
+        let state = self.members.panels.get(&panel);
+        let banned = state.is_some_and(|s| s.membership == Membership::Banned);
+        match (self.members_ticked(panel), banned) {
+            (false, false) => "Navigation Members",
+            (true, false) => "Navigation Members ticked",
+            (false, true) => "Navigation Members members_banned",
+            (true, true) => "Navigation Members ticked members_banned",
+        }
     }
 
     /// Whether members panel `panel` asks about a new direct chat.
@@ -2167,13 +2185,7 @@ impl Workspace {
         let Some(focus) = self.sidebar_focus(p) else {
             return div().into_any_element();
         };
-        let context = if self.member_chat_asking(p) {
-            "Navigation Members MembersSidebar chat_asking"
-        } else if self.members_ticked(p) {
-            "Navigation Members MembersSidebar ticked"
-        } else {
-            "Navigation Members MembersSidebar"
-        };
+        let context = format!("{} MembersSidebar", self.members_key_context(p));
         let region = self
             .sidebar_box(
                 panel,
@@ -2185,7 +2197,7 @@ impl Workspace {
             .role(Role::Complementary)
             .aria_label("Members")
             .accessibility_id(self.members_id(p))
-            .key_context(context);
+            .key_context(gpui::KeyContext::parse(&context).unwrap_or_default());
         let close = self.icon_button(
             format!("{}.close", self.members_id(p)),
             Icon::Close,
