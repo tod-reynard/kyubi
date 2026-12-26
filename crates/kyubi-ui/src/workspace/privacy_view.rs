@@ -378,7 +378,7 @@ impl Workspace {
         let option = self
             .privacy_option(p, line, label.join(", "))
             .px(scaled(8.))
-            .py(spaced(6.))
+            .py(scaled(6.))
             .flex()
             .flex_row()
             .flex_wrap()
