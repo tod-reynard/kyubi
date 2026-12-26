@@ -63810,9 +63810,26 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
   Two slips in comments were corrected as well: `removal_failed` was
   labelled DN-18 and is DN-19's, and the comment on `NoName`'s `already`
-  spoke of an empty name. The second freeze has not been audited. The
-  owner has not read the top-level statements, though the component is
-  on the high-stakes list.
+  spoke of an empty name. The owner has not read the top-level
+  statements, though the component is on the high-stakes list.
+
+  The second freeze, `84be1fe17`, was audited on 2026-12-26 before its
+  proof, for what had changed alone, by the verus-auditor on Claude
+  Fable 5.2 (`claude-fable-5-2`) at `high`: no wrong rule. Its five
+  points were all *kept* as they are:
+  1. Whether a status is the homeserver's own word, an answer with an
+     `errcode`, is decided in the shell, which passes `None` otherwise,
+     as the section says. No property covers it.
+  2. A 401 counts as an answer though it refuses the token and not the
+     request. Harmless: the read after it fails too, unless the token
+     was refreshed.
+  3. Every 5xx is no answer, so on a server that fails the first request
+     each time the name is left standing each time.
+  4. `ruma` takes every status under 400 for a success, so the shell
+     reports a 3xx as answered, which `request_end` would not.
+  5. `StillNamed` does not say whether trying again can help: it is said
+     both after an empty name that did not work and after a first
+     request without an answer.
 
 - **Upgrade breakage**: none.
 
@@ -63825,3 +63842,90 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   matrix-sdk repeats a request after some errors by itself, and the
   callers must turn that off; the one it repeats after a token refresh
   in any case was refused and not carried out.
+
+### 2026-12-26, Taking a device's name away, verified
+
+- **Component and properties**:
+  [5. Device-name generator](verification.md#5-device-name-generator),
+  DN-18 to DN-21 ([D545](architecture.md#decision-records)), and DN-14
+  to DN-16 as amended for the empty text and the two new stages, against
+  the spec frozen in `84be1fe17`. Proved: all of them, with every clause
+  of the fourteen functions and the five lemmas that failed as frozen.
+  Not proved: none.
+
+- **Kind**: core (`kyubi-core`): `device_name::typed::dialog` and
+  `device_name::typed::removal`.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its audits, as in the
+  entry above. The proof: `claude-opus-5-6`, as the verus-prover, a
+  subagent (Claude Code harness, cloud container), at a reasoning-effort
+  setting of 8. No escalation to the specifier and no switch of model.
+
+- **Size**: against the frozen spec, 102 lines added and 10 removed in
+  `dialog.rs`, 98 and 8 in `removal.rs`. The proofs are three private
+  specification functions and lemmas in `dialog.rs` (`spec_asked_about`,
+  `spec_confirmed_at`, `lemma_what_a_question_says_of_the_past`, an
+  induction over the events), one lemma in `removal.rs`
+  (`lemma_the_steps_written_out`, which unfolds a removal into its two,
+  four or six steps), one `reveal_strlit` and one assertion.
+
+- **Effort**: one session, interrupted once by a restart of the
+  container's server, with nothing lost. Verus run in the container,
+  focused, one to three minutes a run. Failed runs, with their cause:
+  - `typed::dialog`, 21 verified and 1 error, and `typed::removal`, 13
+    and 4, with the bodies written and the five lemmas still empty, as
+    expected. All fourteen bodies verified at that first run.
+  - `typed::dialog`, 22 verified and 1 error, with the lemmas written:
+    the induction did not say that an event of the past is the same
+    event of the whole. One assertion fixed it. `typed::removal`
+    verified at the first run with its lemmas, 18 and 0.
+  - Three of the six runs that trimmed the hints, on a copy: the fuel of
+    6 in `lemma_the_steps_written_out`, the assertions about the empty
+    name and the empty literal, and the one about `events.take` are
+    needed; eight others were not and are gone.
+
+  Clippy then reported five things in the plain build, which Verus does
+  not see: a needless `as_str`, two matches with like arms, and the ask
+  and the permit taken by value, which is what spends them (`expect`
+  with that reason). The bodies were changed and verified again.
+
+  Final focused runs: `device_name::typed` 13 verified, `typed::dialog`
+  23, `typed::removal` 18, 0 errors each. The gate,
+  `cargo verus verify -p kyubi-core` with `--check-toolchain` and
+  `--no-cheating`, on the final text: 9328 verified, 0 errors in 7 min 7
+  s. The API scan: 849 files, 0 findings. Clippy is clean.
+
+- **Exec bugs a failed proof exposed**: none; no body failed.
+
+- **Second statements**: as in the entry of the spec; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of 24
+  stands as the specifier wrote it, for the independent mutation pass.
+
+- **Second check**: as in the entry of the spec: missing until the
+  `TODO.md` item "Tests of taking a device's name away" is done.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none in Verus. `verusfmt` 0.7.4 cannot
+  parse an alternative of two ranges in a pattern
+  (`Some(200..=299 | 400..=499)`), which Verus and rustc accept;
+  `request_end` matches on `code / 100` instead.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires` or `ensures`, and found no statement false or unprovable.
+  Not read by a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: as in the entry of the spec.
+
+- **Notes**: a focused run that verifies is kept by cargo, and the next
+  one, of another module, may then end with "Finished" and no
+  verification result, although it checked nothing. Touch a source file
+  of the crate between focused runs, and read the result line.

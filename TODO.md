@@ -2299,13 +2299,6 @@ What M6 built is under Done. What is left of the rules in
 
   Done when each is built and tested, or recorded as declined.
 
-- [ ] Prove DN-18 to DN-21, taking a device's name away
-      ([D545](docs/architecture.md#decision-records),
-      [verification.md §5](docs/verification.md#5-device-name-generator)).
-      The spec is frozen since 2026-12-26 and every body is a stub that
-      fails its contract. Done when `device_name::typed` and its
-      submodules verify and the ledger has the proof's entry.
-
 - [ ] Tests of taking a device's name away (DN-18 to DN-21), by an agent
       that has not read the specification functions (D77), with expected
       values from D545 and privacy-and-security.md. Verus checks them
@@ -6185,6 +6178,15 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Prove DN-18 to DN-21, taking a device's name away
+      ([D545](docs/architecture.md#decision-records),
+      [verification.md §5](docs/verification.md#5-device-name-generator)).
+      *Done 2026-12-26*: `device_name::typed` and its submodules verify,
+      with DN-14 to DN-16 as amended and the frozen spec unchanged; the
+      whole crate gives 9,328 verified and 0 errors under
+      `--no-cheating`, and `verus-api-check.py` 0 findings (ledger entry
+      "Taking a device's name away, verified").
 
 - [x] Connections prefer post-quantum key exchange (2026-12-23,
       [D720](docs/architecture.md#decision-records)).
