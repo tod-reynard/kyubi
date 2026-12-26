@@ -612,6 +612,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.status_bar.tasks": {
+      "type": "boolean",
+      "title": "Show the background tasks button",
+      "description": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+      "markdownDescription": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.zoom": {
       "type": "integer",
       "minimum": 50,
@@ -2691,6 +2701,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "status_bar.tasks": {
+          "type": "boolean",
+          "title": "Show the background tasks button",
+          "description": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+          "markdownDescription": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "zoom": {
           "type": "integer",
           "minimum": 50,
@@ -3097,6 +3117,16 @@ expression: s
               "title": "Show the status bar",
               "description": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
               "markdownDescription": "Hidden, it still appears while it has a message, such as why\nsomething was refused.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "tasks": {
+              "type": "boolean",
+              "title": "Show the background tasks button",
+              "description": "A button that shows the background tasks and hides them again, with\nhow many go on.",
+              "markdownDescription": "A button that shows the background tasks and hides them again, with\nhow many go on.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",

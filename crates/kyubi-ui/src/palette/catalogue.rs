@@ -69,6 +69,7 @@ const VERIFICATION: &str = "Verification";
 const SETTINGS: &str = "Settings";
 const LOG: &str = "Log";
 const INBOX: &str = "Inbox";
+const TASKS: &str = "Background tasks";
 const PRIVACY: &str = "Privacy";
 const SEARCH: &str = "Search";
 /// The group whose first row the modules' entries stand before.
@@ -93,6 +94,9 @@ const IN_ACCOUNTS: &str = "AccountManager";
 const IN_DEVICES: &str = "AccountManager && devices";
 const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
+const IN_TASKS: &str = "BackgroundTasks";
+/// Where a command that goes on has its question or its row.
+const AT_TASK: &str = "BackgroundTasks || Acting || RoomsQuestion || manage_saving";
 const IN_PRIVACY: &str = "PrivacyDashboard";
 const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";
@@ -381,6 +385,85 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     each(GO, ANYWHERE, "notifications::SetTab", inbox_tabs),
     each(INBOX, IN_INBOX, "notifications::SetFilter", inbox_filters),
+    found_by(
+        GO,
+        ANYWHERE,
+        "tasks::Open",
+        "Open the background tasks",
+        "queue progress running jobs bulk downloads activity",
+    ),
+    found_by(
+        TASKS,
+        ANYWHERE,
+        "tasks::Toggle",
+        "Show or hide the background tasks",
+        "progress queue toggle",
+    ),
+    found_by(
+        TASKS,
+        AT_TASK,
+        "tasks::TogglePause",
+        "Pause this task or go on with it",
+        "resume continue hold",
+    ),
+    found_by(
+        TASKS,
+        IN_TASKS,
+        "tasks::Cancel",
+        "Cancel the selected task",
+        "stop abort end",
+    ),
+    found_by(
+        TASKS,
+        IN_TASKS,
+        "tasks::TryAgain",
+        "Try the rest of the selected task again",
+        "retry continue",
+    ),
+    one(
+        TASKS,
+        IN_TASKS,
+        "tasks::Clear",
+        "Take the selected task off the list",
+    ),
+    one(
+        TASKS,
+        IN_TASKS,
+        "tasks::OpenSelected",
+        "Open the selected task or its room",
+    ),
+    one(
+        TASKS,
+        IN_TASKS,
+        "tasks::Unfold",
+        "Show the steps of the selected task",
+    ),
+    one(
+        TASKS,
+        IN_TASKS,
+        "tasks::Fold",
+        "Hide the steps of the selected task",
+    ),
+    found_by(
+        TASKS,
+        ANYWHERE,
+        "tasks::TogglePauseAll",
+        "Pause all background tasks or go on with them",
+        "resume continue hold",
+    ),
+    one(
+        TASKS,
+        ANYWHERE,
+        "tasks::ClearFinished",
+        "Clear the finished background tasks",
+    ),
+    found_by(
+        TASKS,
+        AT_TASK,
+        "tasks::ToBackground",
+        "Continue this command in the background",
+        "hide close question",
+    ),
     found_by(
         GO,
         ANYWHERE,
@@ -1726,6 +1809,7 @@ const BY_KEYS: &[(&str, &str)] = &[
         "navigator::ToggleFollow",
         "Always show the open room, or stop that",
     ),
+    ("tasks::SelectFirst", "Go to the first task"),
     ("navigator::ToggleRows", "Show or hide the latest messages"),
     ("privacy::SelectFirst", "Go to the first finding"),
     ("settings_editor::SelectFirst", "Go to the first setting"),

@@ -553,11 +553,14 @@ impl Workspace {
             }
             Stage::Acting => {
                 let told = question.listed.iter().filter(|l| l.answer.is_some());
-                row.child(status(format!(
-                    "{} of {}…",
-                    told.count(),
-                    question.listed.len()
-                )))
+                let mut text = format!("{} of {}…", told.count(), question.listed.len());
+                if let Some(task) = question.running() {
+                    answers.extend(self.task_answers(task));
+                    if let Some(note) = self.task_note(task) {
+                        text = format!("{text} {note}");
+                    }
+                }
+                row.child(status(text))
             }
             Stage::Finished if question.retries() => {
                 answers.push(confirm("Try again"));

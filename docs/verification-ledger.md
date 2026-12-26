@@ -66881,6 +66881,229 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   is not empty exactly when some step may be asked about again, which
   `lemma_left_some` gives.
 
+### 2026-12-23, Background tasks and a run that is held, verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), BT-1 to
+  BT-18, in `kyubi-core::tasks`, and
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  BR-9 to BR-11 as amended and BR-16 to BR-18, in
+  `kyubi-core::broadcast`, both against the specs as frozen in
+  `4da3417`. Proved: all of them, that is the whole contracts of the
+  twenty-four functions of `tasks` that were stubs and of `Run::step`
+  and `Run::go_on`. Not proved: none. The entries of the specification
+  are "Background tasks, not verified", "Sending to several rooms (a run
+  that is held), not verified" and "Background tasks (amended after its
+  audit), not verified", above.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entries above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that writes the shell (Claude Code harness, a cloud
+    container, Verus run there), at a reasoning-effort setting of 8. The
+    agent definition names Opus 5.5 at `high`. No switch of model; no
+    subagent was started; no escalation to the specifier.
+
+- **Size**: added to `tasks.rs` 378 exec lines and 386 proof lines, one
+  to one; to `broadcast.rs` 61 and 134, one to 2.2. Counted by a script
+  over the lines that `4da3417` lacks, without blank and comment lines:
+  proof is contracts of private functions, invariants, `proof` blocks,
+  assertions, private specification functions and lemmas.
+
+- **Effort**: one session, all runs in the container, none on CI. The
+  first text of all bodies gave 326 verified and 6 failed obligations
+  over both modules, none of them a wrong answer:
+  - `offers` and `phase`: the literal clauses speak of `exists` over the
+    steps, and the hint gave the counts alone. `lemma_tallied` now says
+    for each count when it is 0. The bound on the number of steps that
+    `lemma_something_left` asks for needed `self.items.len()` named.
+  - `outlived`: the clause that no task goes before one that ended
+    sooner needs the comparison with the fiftieth for both.
+  - `go_on`: a lemma was called for a target that does not wait.
+  - `turns_in`, which took three runs: the invariant said when the first
+    turn comes and not that the clock reaches it.
+
+  The trim removed 28 hints and two lemmas, one at a time and each by a
+  run of its module alone under a small crate root (7 s for `tasks`, 24
+  s for `broadcast`). The trimmed modules verify with other solver
+  seeds, four for `tasks` and three for `broadcast`. The heaviest
+  function of `tasks` is `lemma_ahead_is_a_place`, up to 3.6 million of
+  the 30 million resource units; `Run::step` takes 7.1 million, against
+  5.6 before the hold.
+  - The gate on the whole crate,
+    `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    8,243 verified, 0 errors, in 7 min 48 s.
+  - `cargo clippy -p kyubi-core --all-targets --locked` with warnings
+    denied, `cargo test -p kyubi-core --locked` (the crate holds no
+    tests), `cargo fmt --all --check` and verusfmt pass.
+    `scripts/verus-api-check.py`: 0 findings in 726 files.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entries above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plans stand as
+  the specifier wrote them.
+
+- **Second check**: missing for `tasks` and partial for `broadcast`, as
+  in the entries above; the `TODO.md` item "The tests of background
+  tasks and of a broadcast that is held" stays open. The prover ran a
+  throw-away program over 3,000 random lists of up to 159 entries
+  against the standard library's stable sort (`order`, `outlived`) and
+  against `on_list` asked for each millisecond (`turns_in`); it found no
+  difference. That is the prover's own check and no independent one.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new. A field of a type with an
+  invariant cannot be lent, so `hear` and a stop swap the whole value
+  with an empty one, change it and put it back, which copies no step.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: a script compared each specification function, type,
+  constant, lemma statement and contract of the two frozen files with
+  the proved ones: one differs, that of the private `Run::rest`, whose
+  `ensures` had to say what `Done` means in a held run (BR-18). The
+  revised clauses of section 138 were not audited before the proof; a
+  second, narrow audit ran beside it, and what it asks for is not in
+  this entry. No clause was found false. On the high-stakes list; the
+  owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies and does, listed in the
+  two sections.
+
+- **Notes**:
+  - `order` and `outlived` share `put_in`, which finds a place by halves
+    and inserts there. `outlived` sorts the ended loud tasks once and
+    compares each with the fiftieth in place of counting for each how
+    many stand before it; `lemma_ahead_is_a_place` ties the two: as many
+    stand before an entry as its place in the sorted list says.
+  - `go_on` keeps the accounts that are busy in a list, which holds
+    those with a send under way and those it has just asked for, so it
+    walks the targets twice and not once for each target.
+  - `lemma_run_facts` in the arm for a hold is not needed for the proof,
+    but without it `Run::step` takes 10.7 million units and not 7.1.
+  - The trim script lost its last minutes to a comparison of texts it
+    made for each line. It should make that once for each accepted
+    change.
+
+### 2026-12-23, Background tasks (what is kept, after a second audit), not verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), BT-17
+  alone, in `kyubi-core::tasks`: `kept` takes the number of steps too,
+  and an act on one person or room is not written to the session file
+  ([D682](architecture.md#decision-records)). Specified and frozen
+  again. Not proved: the contract of `kept`. Every other function and
+  every lemma of the module is as proved in the entry above. BT-5 and
+  what the shell supplies are worded anew, with no change of the spec.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, a cloud container, Verus run there), at a
+  reasoning-effort setting of 8. The agent definition names Opus 5.5 at
+  `high`. No switch of model; no subagent was started. No proof role
+  yet.
+
+- **Size**: one line in the specification function, one clause in the
+  contract, and the two lemmas of BT-17 restated. The body of `kept` is
+  the prover's of before and leaves the number of steps out, so the
+  plain build warns of an argument that is not used.
+
+- **Effort**: one session. The frozen module, with
+  `cargo verus focus -p kyubi-core --locked -- --verify-module tasks`:
+  111 verified and 1 error, that of `kept`, in 2 min 29 s with the
+  build. Two of its clauses fail: the equality with the specification
+  function, and the one on fewer than two steps. The whole crate was not
+  run.
+
+- **Exec bugs a failed proof exposed**: none by a proof. The audit found
+  that `kept` kept an act on one person, which the contract of before
+  asked for.
+
+- **Second statements**: the clauses of `kept` by the kinds, by the
+  number of steps and by the ends, none of which names `quiet`;
+  `lemma_bt17_kept_in_values`, with an act on one person and on one room
+  that waits, is on its way or was cut off; and
+  `lemma_bt17_what_is_kept_can_be_gone_on_with`. Both lemmas are proved.
+
+- **Mutants**: (42) to (44) and (59) of the entry "Background tasks
+  (amended after its audit)" still hold. New misreadings, for the
+  specification function and the body together: (61) `kept` does not ask
+  for the number of steps; (62) a command on two is not kept. New slip:
+  (63) the body leaves out one step and not none. The specifier ran the
+  three on a copy outside the tree, with a throw-away body on which the
+  whole module verified (112 and 0). Verus refused each: (61) and (62)
+  by a literal clause and by the lemma in values, (63) by two clauses. A
+  body that always answers no is refused too. That is no independent
+  check (D84).
+
+- **Second check**: missing, as in the entries above. The row
+  "Background tasks" in verification.md's *Property tests in the shell*
+  asks for `kept` over every kind, every phase and up to three steps,
+  which covers the change; the item of `TODO.md` stays open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: this entry answers the second audit, of the freeze
+  `4da3417`, made on the same day after the proof. The specifier had its
+  points from the session that writes the shell and not its report; the
+  auditor's model is not known here. Accepted: `kept` and D682 (BT-17);
+  what a step is read back as; what is told of a broadcast whose account
+  stopped; when a task that was cut off goes; and a pause or a cancel
+  that crosses the gate's `Go`. In that last one the section says more
+  than the point did: a paused task says `Held`, not `Holding`, until
+  the worker's `Out` is heard, since the step still waits. Checked
+  against D680 to D682 and against the shell: `kyubi-matrix`'s
+  `account/steer.rs`, and `kyubi-ui`'s `tasks.rs`, `broadcast.rs` and
+  `acting.rs` in `workspace`. `kept` has no caller yet; it is planned in
+  `kyubi-ui`, for the session file. This freeze is not audited. On the
+  high-stakes list, BT-17 included; the owner has not read the top-level
+  statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body of `kept`, the verus-prover's; and what
+  the shell supplies and does, listed in the section.
+
+- **Notes**: `quiet` has the clause that the body of `kept` needs.
+
+### 2026-12-23, Background tasks (what is kept), verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), BT-17:
+  the contract of `kept` that the entry above left open. With it all of
+  the component is proved again.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: as in the entry above.
+- **Model and effort**: `claude-opus-5-6`, the session that writes the
+  shell, at a reasoning-effort setting of 8, and not the verus-prover:
+  the body took one more condition, `!quiet(kind, steps)`, and no proof.
+  The specifier's report had named that line. The frozen spec is
+  unchanged.
+- **Effort**: one attempt.
+  `cargo verus focus -p kyubi-core --locked -- --verify-module tasks`:
+  112 verified, 0 errors. The whole crate was not run again since the
+  merge of D436 and D620.
+- **Exec bugs a failed proof exposed**: none.
+- **Second check**: missing, as in the entry above.
+
 ### 2026-12-23, When an account is connected, not verified
 
 - **Component and properties**:

@@ -43,7 +43,7 @@ use kyubi_automation_proto::{
     ReportSnapshot, Request, ResetSnapshot, Response, RichSnapshot, RoomsSnapshot, RowSnapshot,
     RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
     SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot,
-    ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
+    TaskSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -2440,6 +2440,29 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .leaving
                 .as_deref()
                 .map(|q| Box::new(leaving_snapshot(q))),
+        },
+        ModelSnap::Tasks(tasks) => PanelModel::Tasks {
+            tasks: tasks
+                .tasks
+                .iter()
+                .map(|task| TaskSnapshot {
+                    task: task.id,
+                    account: task.account.map(|n| format!("acct:{n}")),
+                    kind: task.kind.to_owned(),
+                    state: task.state.to_owned(),
+                    put_off: task.put_off,
+                    steps: task.steps,
+                    done: task.done,
+                    not_done: task.not_done,
+                    unclear: task.unclear,
+                    not_sent: task.not_sent,
+                    open: task.open,
+                    offers: task.offers.iter().map(|&offer| offer.to_owned()).collect(),
+                })
+                .collect(),
+            selected: tasks.selected,
+            active: tasks.active,
+            missed: tasks.missed,
         },
         ModelSnap::Privacy(privacy) => PanelModel::Privacy {
             severity: privacy.severity.to_owned(),

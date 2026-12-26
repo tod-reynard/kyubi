@@ -70,6 +70,7 @@ use matrix_sdk::{Room, RoomState};
 use matrix_sdk_ui::timeline::{Timeline, TimelineItem};
 use tokio::sync::oneshot;
 
+use super::moderation::{Failure, Sent, Stop, Tries, failure, once, patiently};
 use super::notify::ProfileIds;
 use super::read_only::ReadOnly;
 use super::rows::{Keys, RoomKey, RowKey};
@@ -92,6 +93,19 @@ pub enum LinkCommand {
         reason: Option<Reason>,
         /// Answered with what the link opens, or why it opens nothing.
         done: oneshot::Sender<LinkOutcome>,
+    },
+    /// Join the room a link names, as one of a list the user agreed to, for
+    /// `/join` ([`join_listed`]). It runs beside the account's other
+    /// commands.
+    Join {
+        /// The link to the room.
+        href: String,
+        /// Why the user joins, as for [`Self::Open`].
+        reason: Option<Reason>,
+        /// Pauses and cancels the list.
+        stop: Stop,
+        /// Answered with how it went.
+        done: oneshot::Sender<Result<(), Failure>>,
     },
     /// Find an event the profile's interner has named, as the inbox names
     /// a message (D430), for the UI to go to it in its room.
@@ -371,6 +385,16 @@ pub(super) async fn command(
             reason,
             done,
         } => (href, confirmed, reason, done),
+        LinkCommand::Join {
+            href,
+            reason,
+            stop,
+            done,
+        } => {
+            let joined = join_listed(client, keys, read_only, &href, reason.as_ref(), &stop);
+            let _gone = done.send(joined.await);
+            return;
+        }
         LinkCommand::Locate { room, event, done } => {
             let named = ids
                 .and_then(|ids| ids.event_id(event))
@@ -609,6 +633,23 @@ pub(super) async fn locate(
     LinkedEvent::NotLoaded(links.number(room, event))
 }
 
+/// The room the link names, and the servers to join it over.
+fn target(uri: &MatrixUri) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>), LinkError> {
+    let id =
+        OwnedRoomOrAliasId::try_from(id_text(uri)?).map_err(|_refused| LinkError::Identifier)?;
+    let via = uri
+        .via()
+        .iter()
+        .map(|name| {
+            std::str::from_utf8(name)
+                .ok()
+                .and_then(|text| OwnedServerName::try_from(text).ok())
+                .ok_or(LinkError::Identifier)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((id, via))
+}
+
 /// The event that row `row` of `room`'s live timeline replies to.
 async fn replied_to(
     keys: &Keys,
@@ -639,26 +680,24 @@ pub async fn join(
     uri: &MatrixUri,
     reason: Option<&Reason>,
 ) -> Result<OwnedRoomId, LinkError> {
-    let id =
-        OwnedRoomOrAliasId::try_from(id_text(uri)?).map_err(|_refused| LinkError::Identifier)?;
-    let via = uri
-        .via()
-        .iter()
-        .map(|name| {
-            std::str::from_utf8(name)
-                .ok()
-                .and_then(|text| OwnedServerName::try_from(text).ok())
-                .ok_or(LinkError::Identifier)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let (id, via) = target(uri)?;
     if let Some(reason) = reason {
         return join_with_reason(client, id, via, reason).await;
     }
-    client
-        .join_room_by_id_or_alias(&id, &via)
-        .await
+    let joined = with_the_sdk(client, &id, &via).await;
+    joined
         .map(|room| room.room_id().to_owned())
         .map_err(|_failed| LinkError::JoinFailed)
+}
+
+/// The SDK's join, which for an invitation also takes the history the
+/// inviter shared.
+async fn with_the_sdk(
+    client: &Client,
+    id: &OwnedRoomOrAliasId,
+    via: &[OwnedServerName],
+) -> matrix_sdk::Result<Room> {
+    client.join_room_by_id_or_alias(id, via).await
 }
 
 /// How long a room that was joined with a reason may take to come with the
@@ -709,6 +748,118 @@ async fn join_with_reason(
     };
     let _late = tokio::time::timeout(ARRIVES_WITHIN, came).await;
     Ok(joined)
+}
+
+/// The room `id` names, where the account's store has it. The homeserver
+/// says which room an alias names, as the SDK's join asks it first, too.
+async fn held(
+    client: &Client,
+    id: &OwnedRoomOrAliasId,
+    stop: &mut Stop,
+) -> Result<Option<Room>, Failure> {
+    let room = match OwnedRoomId::try_from(id.clone()) {
+        Ok(room) => room,
+        Err(alias) => {
+            let ask = || {
+                let request = client.send(get_alias::v3::Request::new(alias.clone()));
+                let request = request.with_request_config(once());
+                async move { request.await.map_err(Into::into) }
+            };
+            let asked = patiently(stop, ask).await;
+            // Without an answer nothing was joined: that is no doubt.
+            asked
+                .map_err(|failure| match failure {
+                    Failure::Unclear => Failure::Refused,
+                    known => known,
+                })?
+                .room_id
+        }
+    };
+    Ok(client.get_room(&room))
+}
+
+/// How long the SDK's join may take, which sends its request again by itself
+/// while the homeserver wants a pause.
+const JOIN_WAITS: Duration = Duration::from_secs(120);
+
+/// Joins the room `href` names, one of a list the user agreed to (inventory
+/// row 29). The core judges it as it does a link (LA-8 to LA-10), again
+/// after each pause. Only an invited account takes the SDK's join, which then
+/// takes the history the inviter shared: for any other room it is the one
+/// request alone, so that a pause the homeserver wants is seen and counted
+/// down (D681), and the sync brings the room. A `reason` goes with that one
+/// request, so none can go with an invitation taken up (D463).
+///
+/// # Errors
+///
+/// [`Failure::ReasonForInvitation`] and [`Failure::ReasonForJoined`] where
+/// there is no join to send the reason with, and what the core, the user's
+/// cancel or the homeserver refuses it for.
+pub async fn join_listed(
+    client: &Client,
+    keys: &Keys,
+    read_only: &ReadOnly,
+    href: &str,
+    reason: Option<&Reason>,
+    stop: &Stop,
+) -> Result<(), Failure> {
+    let mut tries = Tries::new(stop, vec![0]);
+    loop {
+        let _kept = tries.stop.keep().await?;
+        let (uri, answer) = decide(client, keys, href, true)
+            .await
+            .map_err(|_unnamed| Failure::UnknownRoom)?;
+        match answer {
+            // It is in the room already.
+            LinkOpens::Room { .. } if reason.is_none() => return Ok(()),
+            LinkOpens::Room { .. } => return Err(Failure::ReasonForJoined),
+            LinkOpens::Join => {}
+            LinkOpens::AskJoin | LinkOpens::AskChat | LinkOpens::Chat => {
+                return Err(Failure::UnknownRoom);
+            }
+        }
+        read_only.check_account(Act::Join).await?;
+        let (id, via) = target(&uri).map_err(|_unnamed| Failure::UnknownRoom)?;
+        let held = held(client, &id, &mut tries.stop).await?;
+        let state = held.as_ref().map(|room| room.state());
+        let invited = held.filter(|room| room.state() == RoomState::Invited);
+        match state {
+            Some(RoomState::Invited) if reason.is_some() => {
+                return Err(Failure::ReasonForInvitation);
+            }
+            Some(RoomState::Joined) if reason.is_some() => return Err(Failure::ReasonForJoined),
+            _ => {}
+        }
+        let sent = if let Some(room) = invited {
+            let join = Box::pin(with_the_sdk(client, &id, &via));
+            match tries.sdk(JOIN_WAITS, join).await {
+                Ok(Sent::Paused) => Sent::Paused,
+                Ok(Sent::Got(Ok(_joined))) => Sent::Got(()),
+                // What the SDK does after the request may fail, or its
+                // answer be lost: whether the account joined is read from
+                // the room.
+                Ok(Sent::Got(Err(_))) | Err(Failure::Unclear)
+                    if room.state() == RoomState::Joined =>
+                {
+                    Sent::Got(())
+                }
+                Ok(Sent::Got(Err(error))) => return Err(failure(&error)),
+                Err(failure) => return Err(failure),
+            }
+        } else {
+            let mut request = join_room_by_id_or_alias::v3::Request::new(id);
+            request.via = via;
+            request.reason = Reason::field(reason);
+            let request = client.send(request).with_request_config(once());
+            tries
+                .act(async move { request.await.map(|_joined| ()).map_err(Into::into) })
+                .await?
+        };
+        if let Sent::Got(()) = sent {
+            tracing::info!(name: log_events::ACCOUNT_LINK_JOINED, ok = true);
+            return Ok(());
+        }
+    }
 }
 
 /// Starts a direct chat with the user the link names (inventory row 47):
