@@ -5116,6 +5116,20 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       lists. *Done* when the plan's table is worked off, its checks pass
       and Q64 is answered. Start once the landing queue is short.
 
+- [ ] Other protocols as apps inside the window, IRC first
+      ([plan](docs/plans/protocol-apps.md),
+      [research](docs/research/2026-12-26-other-protocols.md), D1070 and
+      D1071, proposed; Q1320 to Q1326). *Problem:* people who use Matrix
+      for some projects need a second program for those on IRC, and the
+      window's shell can't hold another protocol, since 144 of the 221
+      source files of `kyubi-ui` name the Matrix crate.
+      *Intended outcome:* the shell knows no protocol, Matrix is its
+      first app and IRC its second. Not before the first release. The
+      first step (neutral identifiers) is useful by itself; the second
+      (one IRC channel in one panel) decides whether the rest is worth
+      it. *Done* when step 5 of the plan is, or when Q1320 is answered
+      with no.
+
 - [ ] Forward messages the key pool opened. A message this account shows
       with another local account's key is refused
       ([D252](docs/architecture.md#decision-records)), because the pool

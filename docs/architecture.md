@@ -14446,6 +14446,47 @@ Interleaving the lists in the window keeps D11's rule that no account
 handles another's data. A list for each account would show a shared
 room's messages twice and hide which is the newest.
 
+### D1070. Another protocol is an app of its own inside the window, with no chat model in common (proposed)
+
+Proposed on 2026-12-26 in the plan
+[Protocols as inner apps](plans/protocol-apps.md), for after the first
+release. It waits for [Q1320](open-questions.md#for-the-user).
+
+- **Matrix becomes the first app.** Each app has its own rooms, message
+  rows, composer and rules. No type for a message, a room or a person is
+  shared between two of them.
+- **The shell keeps** panels, tabs, keys, settings, profiles, routes,
+  the navigator, the inbox, the switcher and automation. It knows an
+  app's places as entries (a name, counts, a time) and opaque tokens.
+- **The rail shows groups.** An account may supply them: Matrix its
+  spaces, IRC its networks. What a group means, and which settings
+  follow it, is the app's ([Q1326](open-questions.md#for-the-user)).
+- **Apps are compiled in**, live in this repository and land together.
+- **An app with a foreign core runs that core in a process of its own.**
+  The border lies under the app's state, never between that state and
+  its interface.
+
+Reason: the clients that defined one chat model for all protocols lost
+what each does well, by their developers' own account, and those that
+let a protocol bring its own interface lasted
+([research](research/2026-12-26-other-protocols.md)).
+
+### D1071. `kyubi-net` also builds TLS streams, under the same permit (proposed)
+
+Proposed on 2026-12-26 with D1070. IRC and XMPP don't speak HTTP, so
+they need a connection that `reqwest` doesn't give.
+
+- **One function** in `kyubi-net` takes an `EgressPermit` (D16) and
+  returns a TLS stream over the permitted route: the account's SOCKS
+  slot, the user's proxy or directly. No other crate opens a socket.
+- **D6 and D20 hold for it unchanged.** It fails where the route is
+  down, and reads nothing from the environment.
+- **The destination class** of the account's homeserver covers the
+  account's own server of any protocol.
+
+Reason: a protocol library that opens its own sockets would be outside
+the proof about routes and outside the leak harness.
+
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
 2026-12-25, for the third part of the privacy dashboard
