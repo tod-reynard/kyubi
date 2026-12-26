@@ -5887,9 +5887,9 @@ document in brackets at the end of an entry is the one that raised it.
   every change of the room. The user agreed to each line, and two
   settings of a room are mostly independent; but a value that somebody
   else just changed may be a sign that they are at work there.
-  Recommended, and specified so: only that change stays out, and the
-  others go.
-  [verification.md, 175](verification.md#175-several-rooms-at-once)
+  *Decided 2026-12-26 as D1021:* none of the room's remaining changes
+  goes. The page the owner accepted that day says "that room is left
+  alone".
 
 ## Settled by a test or prototype
 

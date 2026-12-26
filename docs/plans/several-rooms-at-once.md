@@ -107,7 +107,7 @@ Some settings need a rule of their own:
 | Topic | Only after "Write one for all…", since it replaces every topic |
 | Encryption | Can be turned on, never off |
 | Permissions | One line for each right. Only that right changes; the rest of the room's levels stay |
-| Banned servers | Entries are added to each room's list or taken out of it; a list is never replaced |
+| Banned servers | In a later step (D1021). Entries are added to each room's list or taken out of it; a list is never replaced |
 | Kyubi's settings | "Usual" takes the room's own value away, so that the space's or the account's counts again |
 | What only rooms have | Says for which spaces it does not count |
 

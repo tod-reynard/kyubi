@@ -14183,3 +14183,35 @@ in
 - The core decides all of it (component 175,
   `kyubi_core::several_rooms`); the requests run as one background task
   of the account (D680).
+
+### D1021. What a change of several rooms does with one room (proposed)
+
+2026-12-26, details of D1020, from the audit of component 175's first
+spec.
+
+- **The room is left alone, not only the value.** All changes agreed to
+  for a room that have not gone out are read again before its first
+  request and before each later one. If one of them has another value
+  than the list showed, or cannot be read, none of them goes. What went
+  out before stays and is told as done. A value that is the new one
+  already is done, and stops nothing. This answers Q1283 with the words
+  of the page the owner accepted.
+- **One request for one state event, permissions last.** A room's
+  permissions go in one request after its other changes, so that an
+  account that lowers its own level does so last.
+- **Permissions are judged for the old levels the list showed**: a
+  permit that was asked for with other old levels is not used, since the
+  warnings depend on them.
+- **"Members of its spaces" means the spaces the room was in when the
+  list was shown**, as D471 names them for one room. A room in no space
+  the account knows cannot get it, and the list says so. If the room's
+  spaces changed by the time it is sent, the room is left alone.
+- **The core knows which of the listed are spaces.** It gives a space no
+  change of a setting that only rooms have, encryption above all, and
+  counts spaces apart from rooms, for "7 changes in 3 rooms and 1
+  space".
+- **An encryption state that is not known is not "off"**: it counts as
+  not read.
+- **The banned servers come later.** They are added to a list rather
+  than set, so they need a list of changes of their own. Until then the
+  page has no line for them.
