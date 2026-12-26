@@ -1120,10 +1120,10 @@ impl Workspace {
         let (mut window, panels, unnamed) = self.window_file(&self.layout)?;
         Self::mark_sidebars(&mut window, &self.sidebar_lists());
         window.navigator = self.nav_files();
+        window.tasks = self.kept_tasks();
         window.window.clone_from(&self.session.geometry);
         window.layouts.clone_from(&self.session.layouts);
         window.dismissed = Dismissals::of(&self.privacy.dismissed);
-        window.tasks = self.kept_tasks();
         let file = WindowsFile {
             version: session_file::VERSION,
             windows: vec![window],
@@ -1301,10 +1301,10 @@ impl Workspace {
                 if self.stage.is_none() {
                     *self.session.windows.borrow_mut() = Windows::parse(&bytes);
                 }
-                let own = self.session.profile.clone();
-                let layouts = self.session.windows.borrow().layouts(own.as_deref());
+                let own = self.session.profile.as_deref();
+                let layouts = self.session.windows.borrow().layouts(own);
                 self.session.layouts = layouts;
-                self.privacy.dismissed = self.session.windows.borrow().dismissed(own.as_deref());
+                self.privacy.dismissed = self.session.windows.borrow().dismissed(own);
                 // An account can have left while no window of the profile was
                 // open (D480).
                 let here = self.nav_accounts().into_iter();
@@ -1314,7 +1314,8 @@ impl Workspace {
                 let here: HashSet<u64> = here.iter().map(|acct| account_number(acct)).collect();
                 self.privacy.drop_dismissals(&|id| !here.contains(&id));
                 self.privacy_changed(cx);
-                let tasks = self.session.windows.borrow().tasks(own.as_deref());
+                let own = self.session.profile.as_deref();
+                let tasks = self.session.windows.borrow().tasks(own);
                 self.tasks_read(tasks, cx);
                 match session_file::parse_profile(&bytes, self.session.profile.as_deref()) {
                     // The other profiles' entries are written back around
