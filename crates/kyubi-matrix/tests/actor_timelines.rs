@@ -26,7 +26,7 @@ use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastError, Broadca
 use kyubi_matrix::account::crypto::{CryptoError, InviteKey, Invitee};
 use kyubi_matrix::account::edits::RedactRights;
 use kyubi_matrix::account::filter::TimelineClaims;
-use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
+use kyubi_matrix::account::focused::FocusEvent;
 use kyubi_matrix::account::held::Held;
 use kyubi_matrix::account::image_packs::ImagePack;
 use kyubi_matrix::account::levels::Levels;
@@ -57,7 +57,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 pub(crate) const ROOM: &str = "!history:hs.test";
-const SENDER: &str = "@carol:hs.test";
+pub(crate) const SENDER: &str = "@carol:hs.test";
 
 /// How long one awaited step may take before the test fails.
 pub(crate) const STEP: Duration = Duration::from_secs(60);
@@ -67,7 +67,7 @@ pub(crate) const STEP: Duration = Duration::from_secs(60);
 const QUIET: Duration = Duration::from_millis(750);
 
 /// The event that turns the room's encryption on.
-fn encryption() -> Value {
+pub(crate) fn encryption() -> Value {
     json!({
         "type": "m.room.encryption",
         "event_id": "$encryption:hs.test",
@@ -182,7 +182,7 @@ impl Respond for Syncs {
 /// The first sliding-sync answer: the room, with its `m.room.create` and
 /// its last `synced` messages of `history`, limited, and the token of the
 /// rest.
-fn first_sync(history: u64, synced: u64) -> Value {
+pub(crate) fn first_sync(history: u64, synced: u64) -> Value {
     let timeline: Vec<Value> = (history - synced + 1..=history).map(message).collect();
     json!({
         "pos": "1",
@@ -274,8 +274,6 @@ pub(crate) struct Account {
     pub(crate) rows: Vector<TimelineRow>,
     /// The rows of the one thread a test opens.
     pub(crate) thread_rows: Vector<TimelineRow>,
-    /// The rows of the one event panel a test opens.
-    focus_rows: Vector<TimelineRow>,
     /// What the account may redact in the room, as the actor said it.
     pub(crate) rights: Vec<RedactRights>,
     /// What holds back the room's sends, as the actor said it last.
@@ -290,6 +288,8 @@ pub(crate) struct Account {
     pub(crate) spaces: Vector<SpaceTab>,
     /// For each batch that replaced the list, the messages it held.
     resets: Vec<BTreeSet<u64>>,
+    /// The rows of the one event panel a test opens.
+    pub(crate) focus_rows: Vector<TimelineRow>,
 }
 
 impl Account {
@@ -375,7 +375,6 @@ impl Account {
             room,
             rows: Vector::new(),
             thread_rows: Vector::new(),
-            focus_rows: Vector::new(),
             rights: Vec::new(),
             held: None,
             listed,
@@ -383,6 +382,7 @@ impl Account {
             other_packs: Vec::new(),
             spaces: Vector::new(),
             resets: Vec::new(),
+            focus_rows: Vector::new(),
         }
     }
 
@@ -406,10 +406,6 @@ impl Account {
                 }
                 return;
             }
-            AccountEvent::Focused(FocusEvent::Rows { rows, .. }) => {
-                self.focus_rows = rows.into();
-                return;
-            }
             AccountEvent::Rooms(diffs) => {
                 for diff in diffs {
                     diff.apply(&mut self.listed);
@@ -428,6 +424,10 @@ impl Account {
                 } else {
                     self.other_packs.push((room, packs));
                 }
+                return;
+            }
+            AccountEvent::Focused(FocusEvent::Rows { rows, .. }) => {
+                self.focus_rows = rows.into();
                 return;
             }
             _ => return,
@@ -553,7 +553,7 @@ impl Account {
     }
 
     /// How many requests went to a path that holds `part`.
-    async fn asked(&self, part: &str) -> usize {
+    pub(crate) async fn asked(&self, part: &str) -> usize {
         self.server
             .server()
             .received_requests()
@@ -919,158 +919,9 @@ async fn a_row_s_sent_event_is_asked_of_the_homeserver() {
     account.stop().await;
 }
 
-/// D773: the user's request for a message's key reaches the account's own
-/// backup from each timeline that shows the message, the room's, a thread's
-/// and an event panel's, and names the message's room and session; a row
-/// that no timeline holds asks nothing. An account that stops meanwhile
-/// waits for no answer.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_message_s_key_is_asked_of_the_backup_from_every_timeline() {
-    use kyubi_matrix::account::actor::ShownIn;
-    use kyubi_matrix::account::rows::RowKey;
-    use kyubi_matrix::key_pool::{KeyLookup, KeyPool};
-    use matrix_sdk::test_utils::wiremock::matchers::method;
-
-    const SESSION: &str = "64H7XKokIx0ASkYDHZKlT5zd/Zccz/cQspPNdvnNULA";
-    const FOCUS: u64 = 7;
-    let locked = json!({
-        "type": "m.room.encrypted",
-        "event_id": "$locked:hs.test",
-        "room_id": ROOM,
-        "sender": SENDER,
-        "origin_server_ts": 1_031,
-        "content": {
-            "algorithm": "m.megolm.v1.aes-sha2",
-            "ciphertext": "AwgAEhBzc3Nzc3Nzc3Nzc3Nzc3NzdHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0",
-            "device_id": "DEV",
-            "sender_key": "IlRMeOPX2e0MurIyfWEucYBRVOEEUMrOHqn/8mLqMjA",
-            "session_id": SESSION,
-        },
-    });
-    let mut first = first_sync(30, 20);
-    let room = &mut first["rooms"][ROOM];
-    let state = room["required_state"].as_array_mut().expect("the state");
-    state.push(encryption());
-    let timeline = room["timeline"].as_array_mut().expect("the timeline");
-    timeline.push(locked.clone());
-    let syncs = Syncs {
-        first: Mutex::new(Some(first)),
-    };
-    let options = Options {
-        pool: Some(KeyPool::new()),
-        ..Options::default()
-    };
-    let mut account = Account::start_over("look-for-key", syncs, options, async |client| {
-        let backups = client.encryption().backups();
-        backups.create().await.expect("the backup is made");
-    })
-    .await;
-    let server = &account.server;
-    let relations = server.mock_room_relations().ignore_access_token();
-    relations
-        .ok(RoomRelationsResponseTemplate::default())
-        .mount()
-        .await;
-    Mock::given(method("GET"))
-        .and(path_regex(r"/rooms/[^/]+/(event|context)/[^/]+$"))
-        .respond_with(move |request: &Request| {
-            let body = if request.url.path().contains("/context/") {
-                json!({ "event": locked, "events_before": [], "events_after": [], "state": [] })
-            } else {
-                locked.clone()
-            };
-            ResponseTemplate::new(200).set_body_json(body)
-        })
-        .mount(server.server())
-        .await;
-    let no_key = json!({ "errcode": "M_NOT_FOUND", "error": "No room_keys found" });
-    Mock::given(method("GET"))
-        .and(path_regex("/room_keys/keys/"))
-        .respond_with(ResponseTemplate::new(404).set_body_json(no_key))
-        .up_to_n_times(3)
-        .mount(server.server())
-        .await;
-    // The request after those is not answered while the test runs.
-    Mock::given(method("GET"))
-        .and(path_regex("/room_keys/keys/"))
-        .respond_with(ResponseTemplate::new(404).set_delay(STEP * 2))
-        .mount(server.server())
-        .await;
-
-    let room = account.room;
-    let look = |account: &Account, shown_in, row| {
-        let (done, answer) = oneshot::channel();
-        account.command(Command::LookForKey {
-            room,
-            shown_in,
-            row,
-            done,
-        });
-        answer
-    };
-    let is_locked = |row: &&TimelineRow| row.content == RowContent::Undecryptable;
-    let key_of = move |rows: &Vector<TimelineRow>| rows.iter().find(is_locked).map(|row| row.key);
-
-    account.open(TimelineClaims::none()).await;
-    account.until(|a| key_of(&a.rows).is_some()).await;
-    let in_room = key_of(&account.rows).expect("the locked row");
-    let (done, resolved) = oneshot::channel();
-    account.command(Command::Threads(ThreadCommand::Resolve {
-        room,
-        row: in_room,
-        done,
-    }));
-    let thread = account.answer(resolved).await.expect("a thread's root");
-    account.command(Command::Threads(ThreadCommand::Open { room, thread }));
-    account.until(|a| key_of(&a.thread_rows).is_some()).await;
-    let in_thread = key_of(&account.thread_rows).expect("the thread's root");
-    account.command(Command::Focus(FocusCommand::Open {
-        room,
-        target: FocusTarget::Thread(thread),
-        focus: FOCUS,
-    }));
-    account.until(|a| key_of(&a.focus_rows).is_some()).await;
-    let in_panel = key_of(&account.focus_rows).expect("the event");
-
-    let places = [
-        (ShownIn::Room, in_room),
-        (ShownIn::Thread(thread), in_thread),
-        (ShownIn::Event(FOCUS), in_panel),
-    ];
-    for (nth, (shown_in, row)) in places.into_iter().enumerate() {
-        let answer = look(&account, shown_in, row);
-        assert_eq!(
-            account.answer(answer).await,
-            KeyLookup::NotInBackup,
-            "{shown_in:?}"
-        );
-        let answer = look(&account, shown_in, RowKey(u64::MAX));
-        assert_eq!(account.answer(answer).await, KeyLookup::NoSuchRow);
-        assert_eq!(account.asked("/room_keys/keys/").await, nth + 1);
-    }
-    let requests = account.server.server().received_requests().await;
-    let path = format!("/room_keys/keys/{ROOM}/{SESSION}");
-    for request in requests.unwrap_or_default() {
-        let asked = percent_decode(request.url.path());
-        assert!(!asked.contains("/room_keys/keys/") || asked.ends_with(&path));
-    }
-
-    assert_eq!(account.handle.busy(), 0, "nothing is left of the answered");
-    let unanswered = look(&account, ShownIn::Room, in_room);
-    while account.asked("/room_keys/keys/").await < 4 {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert_eq!(account.handle.busy(), 1);
-    let handle = account.handle.clone();
-    account.stop().await;
-    let answer = tokio::time::timeout(STEP, unanswered).await;
-    assert!(!matches!(answer.expect("an end"), Ok(KeyLookup::KeyCame)));
-    assert_eq!(handle.busy(), 0);
-}
-
 /// `path` with its `%XX` escapes decoded, for the ASCII the test's IDs
 /// hold.
-fn percent_decode(path: &str) -> String {
+pub(crate) fn percent_decode(path: &str) -> String {
     let bytes = path.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;

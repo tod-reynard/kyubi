@@ -262,6 +262,7 @@ fn asks(command: &Command) -> Asks<'_> {
             | ThreadCommand::RoomActive { .. }
             | ThreadCommand::Open { .. }
             | ThreadCommand::Close { .. }
+            | ThreadCommand::Page { .. }
             | ThreadCommand::OpenList { .. }
             | ThreadCommand::Paginate { .. }
             | ThreadCommand::CloseList { .. }

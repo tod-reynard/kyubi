@@ -59,6 +59,8 @@ mod focused;
 mod held_by;
 #[path = "../image_packs.rs"]
 mod image_packs;
+#[path = "../key_lookup.rs"]
+mod key_lookup;
 #[path = "../latest_names.rs"]
 mod latest_names;
 #[path = "../links.rs"]
