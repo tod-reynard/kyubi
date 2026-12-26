@@ -7504,3 +7504,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `tests/file_facts.rs` syncs through one helper, which
   runs unconstrained, as `tests/pins.rs` does.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, a lint and two tests not kept in step, clippy and tests, wrong test
+
+- **Check**: `check.yml`'s clippy, and the tests of `kyubi-matrix` and
+  `kyubi-ui` on demand.
+- **Change under test**: asking for a very large room's members (D972).
+- **What failed**: `needless_pass_by_value` for a struct of four
+  references; `declared_events_match_the_pinned_list`; and
+  `the_members_known_are_listed_while_the_rest_loads`.
+- **Cause**: the pinned list was edited by hand, with a space where the
+  test writes a comma, and the view test still expected "partly" of an
+  empty list, which the view calls "loading" since the review's fixes.
+- **Bug**: none.
+- **Follow-up**: the struct is `Copy`; the pinned list and the test say
+  what is meant.
+- **Model**: Claude Opus 5.6 in Claude Code.

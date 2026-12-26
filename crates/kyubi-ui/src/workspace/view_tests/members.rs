@@ -226,7 +226,7 @@ fn the_members_known_are_listed_while_the_rest_loads(cx: &mut TestAppContext) {
 
     open_with(&workspace, cx, Vec::new());
     send(cx, Ok(Vec::new()), Rest::Coming);
-    assert_eq!(state(cx), Some(("partly", 0)));
+    assert_eq!(state(cx), Some(("loading", 0)));
     assert!(says(cx, "Loading members"), "nobody is known yet");
 
     send(cx, Ok(room_members()), Rest::Coming);

@@ -1106,6 +1106,7 @@ async fn answered(
 }
 
 /// What a member event says of the member.
+#[derive(Clone, Copy)]
 struct Seen<'a> {
     membership: &'a MembershipState,
     name: Option<&'a str>,
