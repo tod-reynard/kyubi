@@ -603,7 +603,9 @@ is no substitute for it: at the tail of a bottom-aligned list it gives
 the item count (`gpui-pre` 0.3.14, `StateInner::logical_scroll_top`,
 read 2026-12-07). The thresholds (within 10 items,
 `paginate_backwards(20)`, one request in flight) are in
-[Applying VectorDiffs](../ui-and-keyboard.md#applying-vectordiffs).
+[Applying VectorDiffs](../ui-and-keyboard.md#applying-vectordiffs). A
+thread panel's list keeps the same record and steps a watch of its
+thread the same way (`workspace/thread_paging.rs`, since 2026-12-25).
 
 Do not use gpui-component's `MessageScroller` for the timeline: it fixes
 `ListAlignment::Top`, and kyubi needs direct control of

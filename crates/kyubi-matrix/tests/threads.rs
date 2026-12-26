@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kyubi_core::thread_rules::Subscription;
-use kyubi_matrix::account::actor::AccountEvent;
+use kyubi_matrix::account::actor::{AccountEvent, PageAnswer, page_reply};
 use kyubi_matrix::account::read_only::READ_ONLY;
 use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingsLookups};
 use kyubi_matrix::account::rows::{self, Keys, RoomKey, RowContent, RowThread, TimelineRow};
@@ -1162,6 +1162,273 @@ fn later_reply() -> Raw<AnySyncTimelineEvent> {
         "a later reply",
     ))
     .expect("a raw reply")
+}
+
+/// The texts of thread `thread`'s rows, oldest first, once `done` holds for
+/// them, by applying the diffs `events` brings to `rows`; what they were
+/// after ten seconds when it never does.
+async fn thread_rows(
+    events: &mut mpsc::UnboundedReceiver<AccountEvent>,
+    rows: &mut eyeball_im::Vector<TimelineRow>,
+    thread: ThreadKey,
+    done: impl Fn(&[&str]) -> bool,
+) -> Vec<String> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let texts: Vec<&str> = rows.iter().filter_map(body_of).collect();
+        if done(&texts) {
+            return texts.into_iter().map(str::to_owned).collect();
+        }
+        match tokio::time::timeout_at(deadline, events.recv()).await {
+            Ok(Some(AccountEvent::Threads(ThreadEvent::Timeline {
+                thread: t, diffs, ..
+            }))) if t == thread => {
+                for diff in diffs {
+                    diff.apply(rows);
+                }
+            }
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => return texts.into_iter().map(str::to_owned).collect(),
+        }
+    }
+}
+
+/// Asks for one more page of `thread`, and gives the answer.
+async fn page(account: &mut Account, thread: ThreadKey) -> PageAnswer {
+    let (done, answer) = page_reply();
+    let room = account.room;
+    account
+        .command(ThreadCommand::Page { room, thread, done })
+        .await;
+    answer.await.expect("answered")
+}
+
+/// A thread of 45 replies opens with its 30 newest, and a page brings the
+/// other 15 and the root, in their order, and says that it reached the
+/// thread's start (B616: nothing loaded them). At the start another page
+/// asks the server for nothing. A thread that is not open answers that it
+/// failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_threads_older_replies_load_by_the_page() {
+    Box::pin(tokio::task::unconstrained(long_thread())).await;
+}
+
+/// The body of [`a_long_threads_older_replies_load_by_the_page`].
+async fn long_thread() {
+    let (mut account, thread) = listed_thread(45).await;
+    assert_eq!(page(&mut account, thread).await, PageAnswer::Failed);
+
+    // The server gives the replies newest first, 30 and then 15.
+    account
+        .server
+        .mock_room_relations()
+        .match_target_event(owned_event_id!("$root:hs.test"))
+        .match_from("older")
+        .ok(RoomRelationsResponseTemplate::default().events(numbered(1..=15)))
+        .mount()
+        .await;
+    account
+        .server
+        .mock_room_relations()
+        .match_target_event(owned_event_id!("$root:hs.test"))
+        .match_limit(30)
+        .ok(RoomRelationsResponseTemplate::default()
+            .events(numbered(16..=45))
+            .next_batch("older"))
+        .mount()
+        .await;
+
+    let texts = |from: u32| -> Vec<String> { (from..=45).map(|n| format!("reply {n}")).collect() };
+    let mut rows = eyeball_im::Vector::new();
+    let room = account.room;
+    account.command(ThreadCommand::Open { room, thread }).await;
+    let first = thread_rows(&mut account.events, &mut rows, thread, |t| t.len() >= 30).await;
+    assert_eq!(first, texts(16), "the 30 newest");
+
+    assert_eq!(
+        page(&mut account, thread).await,
+        PageAnswer::Loaded {
+            reached_start: true
+        }
+    );
+    let all = thread_rows(&mut account.events, &mut rows, thread, |t| t.len() >= 46).await;
+    assert_eq!(all[0], "the start");
+    assert_eq!(all[1..], texts(1), "every reply, oldest first");
+
+    let asked = account.requests("GET", "/relations/").await;
+    assert_eq!(asked, 2, "one request a page");
+    assert_eq!(
+        page(&mut account, thread).await,
+        PageAnswer::Loaded {
+            reached_start: true
+        }
+    );
+    assert_eq!(account.requests("GET", "/relations/").await, asked);
+}
+
+/// The replies `numbers` to `$root:hs.test`, newest first, as the server
+/// gives them.
+fn numbered(numbers: std::ops::RangeInclusive<u32>) -> Vec<Raw<AnyTimelineEvent>> {
+    numbers
+        .rev()
+        .map(|n| {
+            let mut event = numbered_reply(n);
+            event["room_id"] = json!("!room:hs.test");
+            serde_json::from_value(event).expect("a raw reply")
+        })
+        .collect()
+}
+
+/// Reply `n` to `$root:hs.test`.
+fn numbered_reply(n: u32) -> serde_json::Value {
+    reply(
+        &format!("$reply{n}:hs.test"),
+        "$root:hs.test",
+        "@other:hs.test",
+        &format!("reply {n}"),
+    )
+}
+
+/// Reply `n` as a sync brings it.
+fn synced(n: u32) -> Raw<AnySyncTimelineEvent> {
+    serde_json::from_value(numbered_reply(n)).expect("a raw reply")
+}
+
+/// An account whose room's list holds the thread of `$root:hs.test`, which
+/// the server gives when asked for it, and that thread.
+async fn listed_thread(replies: u64) -> (Account, ThreadKey) {
+    let mut account = account(
+        ThreadingSupport::Enabled {
+            with_subscriptions: false,
+        },
+        &[],
+        vec![root(
+            "$root:hs.test",
+            "@other:hs.test",
+            "the start",
+            replies,
+        )],
+    )
+    .await;
+    let mut seen = Seen::default();
+    account.open_list(&mut seen, 1).await;
+    account
+        .server
+        .mock_room_event()
+        .match_event_id()
+        .ok(EventFactory::new()
+            .room(room_id!("!room:hs.test"))
+            .sender(user_id!("@other:hs.test"))
+            .text_msg("the start")
+            .event_id(event_id!("$root:hs.test"))
+            .into())
+        .mount()
+        .await;
+    (account, seen.entries[0].thread)
+}
+
+/// The replies that came by sync, each with a token before it, leave a gap
+/// each in the thread's cache. One page is one request, not one for each
+/// of them in a row, and says that the start is not reached.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_page_is_one_request() {
+    Box::pin(tokio::task::unconstrained(gaps())).await;
+}
+
+/// The body of [`one_page_is_one_request`].
+async fn gaps() {
+    let (mut account, thread) = listed_thread(50).await;
+    account
+        .server
+        .mock_room_relations()
+        .match_target_event(owned_event_id!("$root:hs.test"))
+        .match_limit(30)
+        .ok(RoomRelationsResponseTemplate::default()
+            .events(numbered(11..=40))
+            .next_batch("older"))
+        .mount()
+        .await;
+    // Whatever token a page starts from, the server has these before it.
+    account
+        .server
+        .mock_room_relations()
+        .match_target_event(owned_event_id!("$root:hs.test"))
+        .match_limit(20)
+        .ok(RoomRelationsResponseTemplate::default()
+            .events(numbered(21..=40))
+            .next_batch("older still"))
+        .mount()
+        .await;
+    let mut rows = eyeball_im::Vector::new();
+    let room = account.room;
+    account.command(ThreadCommand::Open { room, thread }).await;
+    for n in 41..=50 {
+        let sync = JoinedRoomBuilder::new(room_id!("!room:hs.test"))
+            .add_timeline_event(synced(n))
+            .set_timeline_prev_batch(format!("before {n}"));
+        account.server.sync_room(&account.client, sync).await;
+    }
+    let held = thread_rows(&mut account.events, &mut rows, thread, |t| t.len() >= 40).await;
+    assert_eq!(held.len(), 40, "thirty at the start and ten by sync");
+
+    let before = account.requests("GET", "/relations/").await;
+    assert_eq!(
+        page(&mut account, thread).await,
+        PageAnswer::Loaded {
+            reached_start: false
+        }
+    );
+    assert_eq!(account.requests("GET", "/relations/").await, before + 1);
+}
+
+/// The 35 newest of a thread's 50 replies came by sync without a token,
+/// so the thread's cache holds neither a gap nor the root. The server's 30
+/// newest add nothing, which the SDK takes for the start: the first
+/// messages are loaded all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn replies_held_from_syncs_do_not_hide_the_older_ones() {
+    Box::pin(tokio::task::unconstrained(all_held())).await;
+}
+
+/// The body of [`replies_held_from_syncs_do_not_hide_the_older_ones`].
+async fn all_held() {
+    let (mut account, thread) = listed_thread(50).await;
+    let mut sync = JoinedRoomBuilder::new(room_id!("!room:hs.test"));
+    for n in 16..=50 {
+        sync = sync.add_timeline_event(synced(n));
+    }
+    account.server.sync_room(&account.client, sync).await;
+    account
+        .server
+        .mock_room_relations()
+        .match_target_event(owned_event_id!("$root:hs.test"))
+        .match_limit(30)
+        .ok(RoomRelationsResponseTemplate::default()
+            .events(numbered(21..=50))
+            .next_batch("older"))
+        .mount()
+        .await;
+    account
+        .server
+        .mock_room_relations()
+        .match_target_event(owned_event_id!("$root:hs.test"))
+        .match_limit(65)
+        .ok(RoomRelationsResponseTemplate::default().events(numbered(1..=50)))
+        .mount()
+        .await;
+    let mut rows = eyeball_im::Vector::new();
+    let room = account.room;
+    account.command(ThreadCommand::Open { room, thread }).await;
+    let all = thread_rows(&mut account.events, &mut rows, thread, |t| t.len() >= 51).await;
+    let mut want = vec!["the start".to_owned()];
+    want.extend((1..=50).map(|n| format!("reply {n}")));
+    assert_eq!(all, want);
+    assert_eq!(
+        page(&mut account, thread).await,
+        PageAnswer::Loaded {
+            reached_start: true
+        }
+    );
 }
 
 /// Opens the one listed thread, closes it, syncs `between` if given, opens

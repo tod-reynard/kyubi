@@ -82,7 +82,8 @@ feature_flag! {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum OpenIn {
-    /// Beside the room's messages. The room's next thread takes its place.
+    /// Beside the room's messages, in the split that is there or in a new one.
+    /// The room's next thread takes its place.
     #[default]
     Split,
     /// In a tab next to the room's own.
@@ -121,8 +122,9 @@ impl Notify {
 #[setting(group = "threads", order = 2100, feature = "threads")]
 pub struct ThreadSettings {
     /// # Where threads open
-    /// Where a thread opens: `split` beside its room, where the room's next
-    /// thread takes its place, or `tab` in a tab next to the room's.
+    /// Where a thread opens: `split` beside its room, in the split that is
+    /// there or in a new one if there is none, where the next thread takes its
+    /// place, or `tab` in a tab next to the room's.
     #[setting(max_scope = "profile", keywords = ["thread", "panel", "split", "tab"])]
     pub open_in: OpenIn,
     /// # Reuse the thread tab
