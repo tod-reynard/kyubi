@@ -137,6 +137,7 @@ reason = "rustls is the one TLS stack"
 executables = "deny"
 allow-build-scripts = [
   "ahash",
+  "alsa-sys",              # cpal's on Linux, where kyubi-sound doesn't use cpal (D853): never built
   "anyhow",
   "ash",
   "async-io",
@@ -148,6 +149,7 @@ allow-build-scripts = [
   "cbindgen",
   "comrak",
   "constant_time_eq",
+  "cpal",                  # sets a cfg if CPAL_ASIO_DIR is set
   "crc32fast",
   "crossbeam-deque",
   "crossbeam-epoch",
