@@ -414,11 +414,7 @@ impl Workspace {
                 self.turned_to(account, Cause::Chosen, cx);
                 self.browse_tab(Tab::Space(space), cx);
             }
-            Destination::Panel(raw) => {
-                self.changing_tab(window, cx, |this, window, cx| {
-                    this.activate_panel(raw, window, cx);
-                });
-            }
+            Destination::Panel(raw) => self.activate_panel(raw, window, cx),
             Destination::View(kind) => {
                 // Settings, accounts and features open where a click on their
                 // buttons opens them (D205).

@@ -73,25 +73,24 @@ and time is never read.
 `copied`, `identity_reset`, `status_bar`, `message_search`, `person`,
 `quiet`, `membership`, `switcher`, `space_order`, `moderation`,
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
-`message_text`, `command`, `reading`, `switch`, `levels`, `kept_read`,
-`database`, `room_sidebar`, `lock`, `log_file`, `image_packs`,
-`command_search`, `account_edit`, `reactions`, `knocking`, `taskbar`,
-`log_badge`, `tab_keys`, plus `trusted`. The names for components 8 to
-18 are **proposed**. A new decision gets its own module, or a fold into
-an existing one as verification.md proposes, never a helper in the shell
-crate that needed it. Kept sends (component 99) are `send_queue`'s.
-Message edits and forwarding (component 93) are `message_edit`'s,
-completion (component 108) is `completion`'s, and a broadcast's message
-in its room's send queue (component 91) is `broadcast_queue`'s. Which
-rooms a space keeps out of a broadcast (BR-21 of component 49) is
-`broadcast_spaces`'s. What a file gives away (component 125) is
-`exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
-Key badges (component 154) are in `keys`, in its `badges` module. The
-message a reply answers (component 139) is `replied`'s. Vim keys
-(component 123) are `vim`'s. How a sum is spelled (component 164) is
-`sums`'s. Long messages (component 135) are `long_message`'s. The
-message index (component 157) is `message_index`'s. Beyond the two
-crates, [D18](../architecture.md#decision-records) has agents also try
+`message_text`, `command`, `reading`, `switch`, `levels`, `database`,
+`room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
+`account_edit`, `reactions`, `knocking`, `taskbar`, `log_badge`, plus
+`trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it. Kept sends (component 99) are `send_queue`'s. Message edits and
+forwarding (component 93) are `message_edit`'s, completion (component
+108) is `completion`'s, and a broadcast's message in its room's send
+queue (component 91) is `broadcast_queue`'s. Which rooms a space keeps
+out of a broadcast (BR-21 of component 49) is `broadcast_spaces`'s. What
+a file gives away (component 125) is `exposure`'s. Sealed settings
+(component 129) are `sealed_settings`'s. Key badges (component 154) are
+in `keys`, in its `badges` module. The message a reply answers
+(component 139) is `replied`'s. Vim keys (component 123) are `vim`'s.
+Long messages (component 135) are `long_message`'s. The message index
+(component 157) is `message_index`'s. Beyond the two crates,
+[D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
 candidates (in `kyubi-matrix`, `kyubi-tor`, `kyubi-settings` and
@@ -253,9 +252,9 @@ From
   `RB-` (the room's sidebar), `LK-` (the lock), `LE-` (log files), `IP-`
   (image packs), `PA-` (the palette's order), `AE-` (editing an
   account), `RX-` (reactions of one meaning; `RG-` is the registry's),
-  `KN-` (asking to join, in `knocking`), `TB-` (the taskbar's icon),
-  `TK-` (the keys when another tab is shown). The ranges are in the
-  [summary table](../verification.md#summary). `LM-` is long messages.
+  `KN-` (asking to join, in `knocking`), `TB-` (the taskbar's icon). The
+  ranges are in the [summary table](../verification.md#summary). `LM-`
+  is long messages.
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -297,7 +296,6 @@ From
 - **`MI-`** is the prefix of the message index (component 157).
 - **`DC-`** is the prefix of the decoding process (component 153).
 - **`TF-`** is the prefix of text files (component 124).
-- **`SU-`** is the prefix of how a sum is spelled (component 164).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
   decision without a section gets one, with numbered properties, before
@@ -366,9 +364,6 @@ the shell ask for a token, so a shell integration test checks each
 effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
-
-`RemovalPermit` is one more: it takes the name of an account's device
-away, and its `RemovalRequest`s are the two renames that do it.
 
 **The Rust subset** is
 [Rust subset inside `verus!{}`](../verification.md#rust-subset-inside-verus)
@@ -1606,23 +1601,6 @@ pinned release.
   `s.take(i + 1).drop_last() =~= s.take(i)`, and the end one,
   `s.take(s.len()) =~= s`.
 
-### Findings of 2026-12-25, how a sum is spelled
-
-Found by the verus-prover's run on SU-1 to SU-7, at the pinned release;
-the ledger entry is "How a sum is spelled, verified".
-
-- **A function's value at every place of a text is one computed
-  assertion.** `(0..12int).all_spec(|at: int| p(at))` of
-  `vstd::compute::RangeAll`, by `compute_only`, gives a
-  `forall|at: int| 0 <= at < 12 ==> p(at)` through its broadcast lemma,
-  once the proof names the closure's value at `at`
-  (`sums::lemma_su4_values`). The text is a hidden specification
-  function without arguments, not a literal.
-- **`hide` is taken only at the start of a body.** Behind a `let` or an
-  `assert` Verus stops with "this Verus builtin header should go at the
-  beginning of the function body", which it calls a likely bug of its
-  own.
-
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job
@@ -1893,10 +1871,10 @@ it, and MX-9, which kind a tag is.
 
 MX-12 and MX-14 of component 125 are on it as well: what a check that
 the user starts may download, whether a download for a look alone may
-start, and what is kept of one that has ended. Component 5 (device
-names) is on it with DN-17 too, and with DN-18 to DN-21, taking a name
-away. Component 129 (sealed settings) is on it too: SD-1 to SD-3, when
-an account's settings count as unread.
+start, and what is kept of one that has ended.
+
+Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
+account's settings count as unread.
 
 Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
 when the homeserver is asked for it, and RP-9, what a quote may show.

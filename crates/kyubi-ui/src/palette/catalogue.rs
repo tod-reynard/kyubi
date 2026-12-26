@@ -860,12 +860,6 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         ROOM,
-        IN_TIMELINE,
-        "timeline::MarkRead",
-        "Mark the room read",
-    ),
-    one(
-        ROOM,
         IN_ROOM,
         "timeline::GoToNextMention",
         "Go to the next mention",
@@ -1413,12 +1407,11 @@ pub(crate) const ROWS: &[Row] = &[
         "Connect the account as before",
     ),
     // The account manager.
-    found_by(
+    one(
         ACCOUNTS,
         IN_ACCOUNTS,
         "account_manager::RenameDevice",
         "Rename the selected account's device",
-        "remove clear blank name",
     ),
     found_by(
         ACCOUNTS,
@@ -1433,7 +1426,7 @@ pub(crate) const ROWS: &[Row] = &[
         IN_DEVICES,
         "account_devices::Rename",
         "Rename the selected device",
-        "session remove clear blank name",
+        "session",
     ),
     found_by(
         ACCOUNTS,

@@ -121,7 +121,7 @@ What a change to the interface is asked, before it is done:
 
 | What someone with a mouse expects | State on 2026-12-23 |
 |---|---|
-| A click shows a room in the same place as the last | built; a room that was written in stays as a tab, by decision (D99), unless `tabs.keep_previews` says that only asking makes one (D960) |
+| A click shows a room in the same place as the last | built; a room that was written in stays as a tab, by decision (D99) |
 | Typing after a click on a room writes in its composer | built (D205) |
 | Settings and accounts open in that same place | built (D205): each is a preview, and a view alone in the centre has a header, not a tab bar. After a room that was written in, it is a second tab, as another room is |
 | A right click opens a menu of what can be done | built (D161, [the table of gestures](#mouse-gestures-and-their-keyboard-equivalents)) |
@@ -512,16 +512,6 @@ replaces it, and so does a closed room that back or forward leads to
 Focusing it, scrolling it and selecting a message in it do not keep it.
 Until 2026-12-17 focus did, so reading one room after another left a tab
 for each.
-
-**Only when asked** ([D960](architecture.md#decision-records), built
-2026-12-25). With `tabs.keep_previews = "when-asked"` nothing done in a
-preview keeps it: of the list above only the double click, `shift-enter`
-and `shift-p` or the pin, a move and a changed target link do. A room
-that a link, a notification, a search or the inbox leads to takes the
-preview's place too. What was written waits: a draft in its room, an
-unsent edit and unsaved changes of a room's settings for the next panel
-of the room, a shown recovery key for the account's next verification
-panel. Closing the panel ends the last three, as it does a tab's.
 
 Previews open only on a click or a key, never as the selection moves,
 because each opened room starts that account's room subscription. A
@@ -1057,7 +1047,7 @@ each row:
 | `focus_dock(dock)`, `toggle_dock_focus()` | `focus_dock` focuses the dock's first group in `mru`, else its first group in reading order, showing the dock if hidden. It fails with `EmptyDock` on a dock with no panels. The toggle goes from the centre to the dock whose group comes first in `mru`; with none in `mru`, to the first non-empty dock in the order left, right, bottom; with every dock empty it fails with `NoDock`. From a dock it goes back to the centre's first group in `mru`, else the centre's first in reading order. |
 | `set_dock_visibility(dock, visibility)`, `resize_dock(dock, delta)` | Change a dock's visibility, or its size clamped to between its minimum and `DOCK_MAX`. Neither touches any tree. Hiding the dock that holds focus moves focus to the centre's most recent group. |
 | `link(link)`, `unlink(link)`, `clear_links(panel)`, `clear_incoming(group)` | Edit the link graph. A `Target` link replaces its source's previous one and fails with `NotNavigation` unless the source is a navigation panel or a timeline (whose target is its thread place), and with `SelfTarget` when `to` is the group that holds the source. Changing a navigation panel's target ends its preview. A `Filter` link fails with `Cycle` when it would close a cycle and with `Incompatible` for a pair the views do not support, an account-list link to a one-account panel included. `space l f` on an existing filter link calls `unlink`. `clear_incoming` removes the target links that name `group` (`space l shift-c`). |
-| `pin_preview(panel)` | Ends a panel's preview, or its thread mark (`panel::KeepOpen`). Nothing else but a move, a draft, a sent message, something done in a verification panel (D811) or a changed target link ends a preview (D99); with `tabs.keep_previews = "when-asked"` only a move and a changed target link do (D960). |
+| `pin_preview(panel)` | Ends a panel's preview, or its thread mark (`panel::KeepOpen`). Nothing else but a move, a draft, a sent message, something done in a verification panel (D811) or a changed target link ends a preview (D99). |
 | `reopen_closed()` | Takes the front of `closed` and opens it again: open-existing first, else as a tab at its old index in its old group if that group is still live, else in the default target. Fails with `NothingClosed` when the list is empty. |
 | `jump(back)`, `jump(forward)` | Walks `jumps`, which records each room, thread or space panel that receives focus, dropping the entries after `jump_at` as vim's jump list does. Back goes to the current entry when no tab group has it in front, and otherwise to the one before it; forward goes to the one after it. The entry's panel is focused when it is open. Otherwise a new panel takes the place of a preview, the first preview tab of the most recently focused centre group that holds one, and is the same navigation panel's preview; with no such preview it opens in the centre's most recent group (D205, both rules for back proposed). |
 | `undo()`, `redo()` | Restore the arrangement on top of `undo` (or `redo`) and push the current one onto the other stack. Every restored node gets a generation higher than any its slot has had, so a `NodeId` the shell held before the restore never resolves to a restored node, and `next_panel` keeps its current value, so no `PanelId` is reused. Panels the restored arrangement lacks are closed; panels it brings back are re-created by `kyubi-ui` from the specs it keeps for every key an undo entry names. |
@@ -1778,17 +1768,8 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   (`device_rename::Cancel`). In the field, `alt-g` offers a generated
   name (`Generate`), `enter` renames (`Submit`), `ctrl-enter` sends a
   flagged name as it is (`SendAnyway`), and `escape` cancels. A flagged
-  name shows an `Alert` (`.rename.flagged`) that says what it holds.
-  *Since 2026-12-26* the name can be taken away
-  ([D545](architecture.md#decision-records)): `alt-r` or the button
-  "Remove the name" (`RemoveName`), or `enter` in the empty field, opens
-  a question (`.rename.question`) that says what will be left.
-  `alt-enter` takes the name away (`ConfirmRemoval`); `enter` and
-  `ctrl-enter` do nothing there, so that pressing either twice in an
-  empty field sends nothing; `escape` goes back to the field with what
-  was typed. The status bar says whether the device now has no name or a
-  blank one, or what to do if it has the old one still. The account's
-  own actor checks the name; the chosen name is not kept as
+  name shows an `Alert` (`.rename.flagged`) that says what it holds. The
+  account's own actor checks the name; the chosen name is not kept as
   `privacy.device_name` yet ([TODO.md](../TODO.md)).
 
 - **Adding an account** happens in the account manager
@@ -3100,9 +3081,8 @@ the account's page, 2026-12-23.
 | `enter` / `escape` with the login page | hand kyubi the address the browser ended at (`add_account::Answer`) / stop the login (`add_account::Cancel`) | |
 | `r` | rename the selected account's device (`account_manager::RenameDevice`): the dialog shows the public-name warning first | yes |
 | `enter` / `escape` while `renaming` | go on past the warning to the name field (`device_rename::Continue`) / close the dialog (`device_rename::Cancel`) | yes |
-| `alt-g` / `alt-r` in the name field | offer a generated name (`device_rename::Generate`) / ask whether to take the name away (`device_rename::RemoveName`) | |
-| `alt-enter` / `escape` at that question | take the name away (`device_rename::ConfirmRemoval`) / go back to the name field (`device_rename::Cancel`) | |
-| `enter` / `ctrl-enter` / `escape` in the name field | rename, or with an empty field ask whether to take the name away (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
+| `alt-g` in the name field | offer a generated name (`device_rename::Generate`) | |
+| `enter` / `ctrl-enter` / `escape` in the name field | rename (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `c` / `t` / `d` | the selected account's connection (`account::Connection`) / new Tor circuit (`account::NewTorCircuit`) / devices (`account::Devices`) | yes |
 | `p` / `shift-p` | pause the selected account (`account::Pause`) / connect it again (`account::Resume`) | yes |
 | `alt-c` / `enter` / `escape` while `connecting` | the next connection (`account_connection::NextConnection`; `UseConnection {connection}` takes one by name) / reconnect that way (`Submit`) / close the form (`Cancel`) | |
@@ -3282,7 +3262,6 @@ selection on the newest row stays there as messages arrive
 | `g @`, `alt-a` (`ctrl-alt-a` on macOS) | go to the next mention that has not been on screen (`timeline::GoToNextMention`, D521) | yes for `g @` |
 | `alt-left`; `cmd-[` on macOS; `ctrl-o` in the `vim-like` preset | go back to the message a jump was made from, and with none to the panel before (`workspace::JumpBack`, D521, D205) | yes |
 | `g g`, `home` | select the oldest loaded event and paginate backwards | yes |
-| `g shift-u` | mark the room read, its threads too, without leaving the place it shows (`timeline::MarkRead`, D431, D521) | yes |
 | `g u` | jump to the first unread message (`timeline::GoToUnread`) | yes |
 | `g b` | go back to the event selected before `escape` in the composer, `ctrl-up` there, `g g` or `shift-g` chose another; again, and the two change places (`timeline::ReturnToRow`, [D863](architecture.md#decision-records)); in a thread too | yes |
 | `i`, `a` | focus the composer | yes |
@@ -3558,27 +3537,14 @@ a caption field (`.caption`), which takes focus. Its choices are boxes
 to tick and `Cancel` and `Send` are buttons, each with its key in its
 tooltip; a press on one leaves the keys with the caption. In the caption
 field (`AttachmentCaption > Input`) `ctrl-enter` sends
-(`attachment_review::Send`), `escape` drops the item (`Cancel`), `alt-q`
-asks for original quality and runs the step again
-(`ToggleOriginalQuality`), and `alt-c` confirms every kind of thing
-found (`ConfirmFindings`), once it is shown. `secondary-shift-enter`
-(`SendToRooms`), or the button *Send to several rooms…* (`.several`),
-sends the item and its caption to
+(`attachment_review::Send`), `escape` drops the item (`Cancel`), `alt-n`
+keeps or drops the original name (`ToggleKeepName`), `alt-q` asks for
+original quality and runs the step again (`ToggleOriginalQuality`), and
+`alt-c` confirms every kind of thing found (`ConfirmFindings`), once it
+is shown. `secondary-shift-enter` (`SendToRooms`), or the button
+*Send to several rooms…* (`.several`), sends the item and its caption to
 [several rooms](#sending-to-several-rooms), where the broadcast module
-is on.
-
-How the file is named (D583) is a group of four buttons, one of which is
-chosen (`.names`, with `.name.neutral`, `.name.random`, `.name.hash` and
-`.name.original`): *By type* (`alt-1`, `NameByType`), *Random* (`alt-2`,
-`NameRandom`), *Hash* (`alt-3`, `NameHash`) and *Its own name* (`alt-4`,
-`NameOriginal`), which a pasted picture does not have. `alt-n` goes to
-the next one (`NextName`). The dialog starts at the room's
-`privacy.attachments.filename_mode` and shows the name as it will be
-sent. Under *Hash* a line says what the name tells (`.name_note`), and
-more where the file is sent unchanged
-([Q871](open-questions.md#for-the-user)).
-
-A picture or a file pasted into the composer, and a file dropped
+is on. A picture or a file pasted into the composer, and a file dropped
 anywhere on the timeline, open the same dialog, one file at a time. The
 dialog takes the keys only in the focused panel; where the user went on
 to another panel meanwhile, it takes them when they come back; a
@@ -3586,9 +3552,9 @@ clipboard that holds text beside a picture pastes the text. An item
 whose parse failed has nothing to confirm and is not sent
 ([Q141](open-questions.md#for-the-user)). The timeline's snapshot gives
 the dialog's stage, what the step did, the kinds found, the flags, the
-caption's length, how the file is named (`naming`, protocol 71), the
-name while it is the neutral one (protocol 13), the dimensions and
-whether a picture is shown and whether it is an animation (protocol 44).
+caption's length, the name while it is the neutral one (protocol 13),
+the dimensions and whether a picture is shown and whether it is an
+animation (protocol 44).
 
 #### Composer
 
@@ -5105,14 +5071,6 @@ selected in the navigator.
 - **Closing** a panel moves focus as the `close` edit defines (the most
   recent live group of its region in `mru`, or the most recent group
   when a dock empties).
-- **Another tab** has the keys where the one before had them: composer
-  to composer, messages to messages, the list of members or threads to
-  that list. Where nothing of a conversation had them, or the tab has no
-  such list, its composer gets them, and its messages where nobody may
-  write. This holds for a click on a tab, the keys that step or go by a
-  number, the list of places, and the tab that a close shows. With Vim's
-  keys Insert and Replace become Insert and any other mode Normal
-  ([D964](architecture.md#decision-records), built 2026-12-26).
 - **After a click** on a room in the navigator the keyboard is in that
   room's composer ([D200](architecture.md#decision-records)). After a
   click on a message it is on the timeline's rows, where bare keys act
@@ -5902,9 +5860,7 @@ over the lower edge of the messages, in the middle:
 
 - **IDs.** `kyubi.panel.timeline.<p>.go_back`, `.next_mention` and
   `.newest`; the button at the top that leads to a first new message the
-  room did not open at is `.first_unread` (`timeline::GoToUnread`), and
-  beside it is `.mark_read` (`timeline::MarkRead`) while the newest
-  message is below the view. These two show their label in words. Each
+  room did not open at is `.first_unread` (`timeline::GoToUnread`). Each
   says its number in its label ("Newest message, 5 new"), and its
   tooltip names its key. The line is a `Status` labelled "New messages".
   The quote over a reply is a `Link` labelled "Go to the message this
@@ -5978,8 +5934,7 @@ who have read up to a message stand at its right edge, under its time
   moves changes no row's height.
 - Each person stands once, at the last drawn message they have read. The
   account itself is never among them, nor a message's sender at that
-  message. Whoever read a reaction, an edit, a deletion or a vote stands
-  at the last message before it, and so does who reacted (B1000).
+  message.
 - The newest receipt is at the right edge. Three readers are three
   overlapping avatars; of more than three, two are avatars and the rest
   a count.

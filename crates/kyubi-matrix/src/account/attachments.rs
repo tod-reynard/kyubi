@@ -9,7 +9,7 @@
 //!
 //! An attachment goes out in two commands. `PrepareAttachment` reads the
 //! room's attachment settings (`privacy.attachments.strip`,
-//! `.original_quality`, `.filename_mode`, `.unstrippable`, `.review`,
+//! `.original_quality`, `.keep_filenames`, `.unstrippable`, `.review`,
 //! `.max_dimension` and `.jpeg_quality`, `room_attachments`), runs `kyubi-media`'s processing step under them
 //! on the bytes the user gave, on a
 //! blocking thread, keeps the [`Prepared`] item under its handle together
@@ -55,8 +55,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::attachment::{
-    AttachmentPermit, Finding, NameMode, NameSources, Naming, NotClean, Sniffed, Unstrippable,
-    Upload, UploadDest, attachment_permit, naming, outbound_name,
+    AttachmentPermit, Finding, NotClean, Sniffed, Unstrippable, Upload, UploadDest,
+    attachment_permit,
 };
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::send::SendPermit;
@@ -72,7 +72,6 @@ use matrix_sdk::ruma::events::room::message::TextMessageEventContent;
 use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::Error;
-use sha2::{Digest as _, Sha256};
 use tokio::sync::Semaphore;
 
 use super::actor::SendError;
@@ -81,7 +80,6 @@ use super::previews::PreviewPixels;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use crate::storage::AcctId;
-use crate::storage::keys::random_seed;
 
 /// A file as the user gave it: its bytes and the name it had on disk.
 pub struct Attachment {
@@ -107,8 +105,8 @@ pub struct AttachmentSend {
     pub item: u64,
     /// The caption, if the user wrote one.
     pub caption: Option<String>,
-    /// The way the file is named, as the user chose or the room says.
-    pub name: NameMode,
+    /// Whether the user kept the original name.
+    pub keep_name: bool,
     /// The findings the user confirmed, by ID.
     pub confirmed: Vec<u64>,
 }
@@ -119,7 +117,7 @@ impl std::fmt::Debug for AttachmentSend {
         f.debug_struct("AttachmentSend")
             .field("item", &self.item)
             .field("caption", &self.caption.is_some())
-            .field("name", &self.name)
+            .field("keep_name", &self.keep_name)
             .field("confirmed", &self.confirmed.len())
             .finish()
     }
@@ -131,8 +129,12 @@ pub struct Review {
     /// The handle a send names.
     pub item: u64,
     /// The type of the bytes to upload: sniffed from the file, or the one a
-    /// re-encode wrote.
+    /// re-encode wrote. The panel asks the core's `outbound_name` and
+    /// `body_and_filename` with it.
     pub sniffed: Sniffed,
+    /// The original name as the permit takes it: that of a re-encoded
+    /// picture says the format that is sent (`Prepared::kept_name`).
+    pub name: String,
     /// What the processing step did.
     pub done: Done,
     /// What the parse of the bytes to upload found.
@@ -155,31 +157,10 @@ pub struct Review {
     /// touched it.
     pub original_quality: bool,
     /// The room's attachment settings, read for this run: the panel starts
-    /// its choice of a name from `filename_mode`.
+    /// its keep-name toggle from `keep_filenames`.
     pub room: RoomAttachments,
-    /// The random bytes drawn for this upload, which its permit takes too;
-    /// `None` when the system gave none.
-    pub drawn: Option<Drawn>,
     /// The item itself, for sending it to several rooms.
     pub reviewed: Reviewed,
-}
-
-impl Review {
-    /// The name the item is sent under when it is named `mode`'s way: the
-    /// core's answer from what the permit takes (AT-7). `None` when that way
-    /// has no bytes, and then nothing can be sent under it.
-    #[must_use]
-    pub fn sent_name(&self, mode: NameMode) -> Option<String> {
-        let naming = self.reviewed.naming(mode, self.drawn)?;
-        Some(outbound_name(naming, self.sniffed))
-    }
-
-    /// Whether what is sent is the file as the user gave it, byte for byte,
-    /// so that its hash is that of the user's own file (Q871).
-    #[must_use]
-    pub fn unchanged(&self) -> bool {
-        self.reviewed.0.unchanged
-    }
 }
 
 impl std::fmt::Debug for Review {
@@ -231,10 +212,6 @@ pub enum NotSent {
     /// A finding was not confirmed.
     #[error("not every finding was confirmed")]
     Unconfirmed,
-    /// The file was to get a random name and the system gave no random
-    /// bytes.
-    #[error("the system gave no random bytes to name the file with")]
-    NoName,
 }
 
 impl From<NotClean> for NotSent {
@@ -247,47 +224,14 @@ impl From<NotClean> for NotSent {
     }
 }
 
-/// Random bytes a file is named by: drawn anew for each upload, since two
-/// uploads under one name could be told to be of one file (D583).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Drawn([u8; 8]);
-
-impl std::fmt::Debug for Drawn {
-    /// Without the bytes, which are the name.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Drawn").finish_non_exhaustive()
-    }
-}
-
-impl Drawn {
-    /// Bytes from the operating system's random number generator, or `None`
-    /// when it gives none.
-    #[must_use]
-    pub fn draw() -> Option<Self> {
-        random_seed().ok().map(|bytes| Self(bytes.to_le_bytes()))
-    }
-}
-
-/// The SHA-256 of `bytes`.
-pub(super) fn hash_of(bytes: &[u8]) -> [u8; 32] {
-    Sha256::digest(bytes).into()
-}
-
-/// A processed item, with the names it can be sent under. It shows neither
-/// its bytes nor a name, and is no permit: each upload of it needs one of
-/// its own.
+/// A processed item, with its original name as [`Review::name`] gives it. It
+/// shows neither its bytes nor the name, and is no permit: each upload of it
+/// needs one of its own.
 #[derive(Clone)]
 pub struct Reviewed(Arc<Kept>);
 
 struct Kept {
-    /// The original name as the permit takes it: that of a re-encoded
-    /// picture says the format that is sent (`Prepared::kept_name`).
     name: String,
-    /// The SHA-256 of the bytes that are uploaded, before the SDK encrypts
-    /// them.
-    hash: [u8; 32],
-    /// Whether those are the bytes the user gave.
-    unchanged: bool,
     prepared: Prepared,
 }
 
@@ -298,18 +242,11 @@ impl std::fmt::Debug for Reviewed {
 }
 
 impl Reviewed {
-    /// `prepared`, which only the processing step makes, with the name of the
-    /// file it was made from and the SHA-256 of that file. Reads all of
-    /// `prepared`'s bytes.
+    /// `prepared`, which only the processing step makes, and the name of the
+    /// file it was made from.
     #[must_use]
-    pub fn new(name: &str, given: [u8; 32], prepared: Prepared) -> Self {
-        let hash = hash_of(prepared.bytes());
-        Self(Arc::new(Kept {
-            name: prepared.kept_name(name),
-            hash,
-            unchanged: hash == given,
-            prepared,
-        }))
+    pub fn new(name: String, prepared: Prepared) -> Self {
+        Self(Arc::new(Kept { name, prepared }))
     }
 
     /// The item to upload.
@@ -318,32 +255,17 @@ impl Reviewed {
         &self.0.prepared
     }
 
-    /// The core's answer to what the item is named by, `mode`'s way.
-    fn naming(&self, mode: NameMode, drawn: Option<Drawn>) -> Option<Naming<'_>> {
-        naming(
-            mode,
-            NameSources {
-                drawn: drawn.map(|Drawn(bytes)| bytes),
-                hash: Some(self.0.hash),
-                original: &self.0.name,
-            },
-        )
-    }
-
     /// The core's permit to send the item from `acct` to `room`, under
-    /// `policy`, the room's `privacy.attachments.unstrippable`. `drawn` is
-    /// this upload's own.
+    /// `policy`, the room's `privacy.attachments.unstrippable`.
     pub(super) fn permit(
         &self,
-        (acct, room): (AcctId, RoomKey),
+        acct: AcctId,
+        room: RoomKey,
         caption: Option<&str>,
-        (mode, drawn): (NameMode, Option<Drawn>),
+        keep_name: bool,
         confirmed: &[u64],
         policy: Unstrippable,
     ) -> Result<AttachmentPermit, SendError> {
-        let naming = self
-            .naming(mode, drawn)
-            .ok_or(SendError::NotSent(NotSent::NoName))?;
         let item = self.item();
         let upload = Upload {
             acct: core_acct(acct),
@@ -351,7 +273,8 @@ impl Reviewed {
             item: item.item(),
             sniffed: item.sniffed(),
             caption,
-            naming,
+            keep_name,
+            original: &self.0.name,
         };
         attachment_permit(&upload, item.inventory(), confirmed, policy)
             .map_err(|reason| SendError::NotSent(reason.into()))
@@ -363,9 +286,8 @@ impl Reviewed {
 pub struct ReviewedFile {
     /// The item.
     pub item: Reviewed,
-    /// The way the file is named. Each room's upload draws its own random
-    /// bytes.
-    pub name: NameMode,
+    /// Whether the user kept the original name.
+    pub keep_name: bool,
     /// The findings the user confirmed, by ID.
     pub confirmed: Vec<u64>,
 }
@@ -373,8 +295,6 @@ pub struct ReviewedFile {
 /// One prepared item, kept until it is sent or discarded.
 struct Held {
     room: RoomKey,
-    /// What the review panel showed a random name of.
-    drawn: Option<Drawn>,
     item: Reviewed,
 }
 
@@ -386,12 +306,12 @@ pub(super) struct Items(Arc<Mutex<HashMap<u64, Held>>>);
 
 impl Items {
     /// Keeps `item` for `room` under its handle.
-    fn keep(&self, room: RoomKey, drawn: Option<Drawn>, item: Reviewed) {
+    fn keep(&self, room: RoomKey, item: Reviewed) {
         let mut items = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        items.insert(item.item().item(), Held { room, drawn, item });
+        items.insert(item.item().item(), Held { room, item });
     }
 
     /// Forgets an item.
@@ -424,9 +344,10 @@ impl Items {
             .filter(|held| held.room == room)
             .ok_or(SendError::NoSuchAttachment)?;
         let permit = held.item.permit(
-            (acct, room),
+            acct,
+            room,
             send.caption.as_deref(),
-            (send.name, held.drawn),
+            send.keep_name,
             &send.confirmed,
             policy,
         )?;
@@ -450,8 +371,8 @@ pub const STRIP: &str = "privacy.attachments.strip";
 /// `privacy.attachments.original_quality`: whether an image keeps its
 /// encoding.
 pub const ORIGINAL_QUALITY: &str = "privacy.attachments.original_quality";
-/// `privacy.attachments.filename_mode`: how a sent file is named (D583).
-pub const FILENAME_MODE: &str = "privacy.attachments.filename_mode";
+/// `privacy.attachments.keep_filenames`: whether the original name is sent.
+pub const KEEP_FILENAMES: &str = "privacy.attachments.keep_filenames";
 /// The setting that says what happens to an item that is not clean.
 pub const UNSTRIPPABLE: &str = "privacy.attachments.unstrippable";
 /// `privacy.attachments.review`: when the review panel appears.
@@ -466,7 +387,7 @@ pub const JPEG_QUALITY: &str = "privacy.attachments.jpeg_quality";
 const KEYS: [&str; 7] = [
     STRIP,
     ORIGINAL_QUALITY,
-    FILENAME_MODE,
+    KEEP_FILENAMES,
     UNSTRIPPABLE,
     REVIEW,
     MAX_DIMENSION,
@@ -497,8 +418,8 @@ pub struct RoomAttachments {
     pub strip: bool,
     /// `privacy.attachments.original_quality`.
     pub original_quality: bool,
-    /// `privacy.attachments.filename_mode`.
-    pub filename_mode: NameMode,
+    /// `privacy.attachments.keep_filenames`.
+    pub keep_filenames: bool,
     /// `privacy.attachments.unstrippable`.
     pub unstrippable: Unstrippable,
     /// `privacy.attachments.review`.
@@ -511,12 +432,12 @@ pub struct RoomAttachments {
 
 impl RoomAttachments {
     /// The registered defaults (configuration.md): the strip on, original
-    /// quality off, neutral names, `ask`, the review for every file, and
+    /// quality and kept names off, `ask`, the review for every file, and
     /// pictures of at most 2048 pixels a side at quality 85.
     pub const DEFAULTS: Self = Self {
         strip: true,
         original_quality: false,
-        filename_mode: NameMode::Neutral,
+        keep_filenames: false,
         unstrippable: Unstrippable::Ask,
         review: ReviewWhen::Always,
         max_dimension: 2048,
@@ -530,7 +451,7 @@ impl RoomAttachments {
         let [
             strip,
             original_quality,
-            filename_mode,
+            keep_filenames,
             unstrippable,
             review,
             max_dimension,
@@ -552,13 +473,7 @@ impl RoomAttachments {
         Some(Self {
             strip: flag(strip)?,
             original_quality: flag(original_quality)?,
-            filename_mode: match word(filename_mode)?.as_str() {
-                "neutral" => NameMode::Neutral,
-                "random" => NameMode::Random,
-                "hash" => NameMode::Hash,
-                "original" => NameMode::Original,
-                _ => return None,
-            },
+            keep_filenames: flag(keep_filenames)?,
             unstrippable: match word(unstrippable)?.as_str() {
                 "ask" => Unstrippable::Ask,
                 "refuse" => Unstrippable::Refuse,
@@ -647,22 +562,21 @@ pub(super) async fn prepare(
         .acquire()
         .await
         .map_err(|_closed| PrepareError::Stopped)?;
-    let (reviewed, picture) = tokio::task::spawn_blocking(move || {
+    let (prepared, picture) = tokio::task::spawn_blocking(move || {
         let _turn = turn;
-        let given = hash_of(&bytes);
         let prepared = Prepared::new(bytes, &settings)?;
         let picture = picture(&prepared);
-        Ok::<_, MediaError>((Reviewed::new(&name, given, prepared), picture))
+        Ok::<_, MediaError>((prepared, picture))
     })
     .await
     .map_err(|_stopped| PrepareError::Stopped)??;
-    let prepared = reviewed.item();
-    let drawn = Drawn::draw();
+    let name = prepared.kept_name(&name);
     let review = Review {
         original_quality,
         room: resolved,
         item: prepared.item(),
         sniffed: prepared.sniffed(),
+        name: name.clone(),
         done: prepared.done(),
         findings: prepared.inventory().findings.clone(),
         parse_ok: prepared.inventory().parse_ok,
@@ -671,10 +585,9 @@ pub(super) async fn prepare(
         animated: prepared.animated(),
         picture,
         mime_type: prepared.mime_type(),
-        drawn,
-        reviewed: reviewed.clone(),
+        reviewed: Reviewed::new(name, prepared),
     };
-    items.keep(room, drawn, reviewed);
+    items.keep(room, review.reviewed.clone());
     Ok(review)
 }
 
@@ -777,35 +690,4 @@ pub async fn upload(
         .send_attachment(permit.name(), mime, item.bytes().to_vec(), config)
         .await
         .map_err(|_refused| SendError::Queue(Box::new(Error::FailedSendingAttachment)))
-}
-
-#[cfg(test)]
-mod tests {
-    use kyubi_core::attachment::{NameMode, Unstrippable};
-    use kyubi_core::egress::NetworkPolicy;
-    use kyubi_media::Prepared;
-
-    use super::{Drawn, NotSent, Reviewed, RoomAttachments, SendError, settings};
-    use crate::account::rows::RoomKey;
-    use crate::storage::AcctId;
-
-    /// Without random bytes a file that is to have a random name gets no
-    /// permit, and no other name stands in for it (AT-46).
-    #[test]
-    fn no_other_name_stands_in_for_a_random_one() {
-        let step = settings(RoomAttachments::DEFAULTS, None, NetworkPolicy::Direct);
-        let item = Prepared::new(b"A note.\n".to_vec(), &step).expect("it needs no step");
-        let reviewed = Reviewed::new("note.txt", [0; 32], item);
-        let place = (AcctId::new_random(), RoomKey(1));
-        let permit = |drawn| {
-            let way = (NameMode::Random, drawn);
-            reviewed.permit(place, None, way, &[], Unstrippable::Ask)
-        };
-        assert!(matches!(
-            permit(None),
-            Err(SendError::NotSent(NotSent::NoName))
-        ));
-        let permit = permit(Some(Drawn([0x0a; 8]))).expect("a permit");
-        assert_eq!(permit.name(), "0a0a0a0a0a0a0a0a.txt");
-    }
 }

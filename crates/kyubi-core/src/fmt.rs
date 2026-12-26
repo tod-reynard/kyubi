@@ -3650,39 +3650,6 @@ impl fmt::Debug for crate::attachment::UploadDest {
     }
 }
 
-debug_variants!(crate::attachment::NameMode {
-    Neutral,
-    Random,
-    Hash,
-    Original
-});
-
-/// Neither the bytes, which are the name that is sent, nor the original
-/// name.
-impl fmt::Debug for crate::attachment::NameSources<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("NameSources")
-            .field("original_len", &self.original.len())
-            .finish_non_exhaustive()
-    }
-}
-
-/// The way, and of the original name its length: no name can be read from
-/// it.
-impl fmt::Debug for crate::attachment::Naming<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Neutral => f.write_str("Neutral"),
-            Self::Random(_) => f.write_str("Random"),
-            Self::Hash(_) => f.write_str("Hash"),
-            Self::Original(original) => f
-                .debug_struct("Original")
-                .field("len", &original.len())
-                .finish(),
-        }
-    }
-}
-
 impl fmt::Debug for crate::attachment::Upload<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Upload")
@@ -3691,7 +3658,8 @@ impl fmt::Debug for crate::attachment::Upload<'_> {
             .field("item", &self.item)
             .field("sniffed", &self.sniffed)
             .field("caption_len", &self.caption.map(str::len))
-            .field("naming", &self.naming)
+            .field("keep_name", &self.keep_name)
+            .field("original_len", &self.original.len())
             .finish()
     }
 }
@@ -3892,7 +3860,7 @@ impl fmt::Debug for crate::device_name::Verdict {
     }
 }
 
-// A typed name (DN-9 to DN-18): a flag names a position of the avoid list,
+// A typed name (DN-9 to DN-16): a flag names a position of the avoid list,
 // an ask and a permit print the length of their name, never the name, and
 // none prints the account.
 impl fmt::Debug for crate::device_name::NameRefusal {
@@ -3931,8 +3899,6 @@ impl fmt::Debug for crate::device_name::DialogStage {
             Self::Naming => f.write_str("Naming"),
             Self::Flagged(entry) => f.debug_tuple("Flagged").field(entry).finish(),
             Self::Sending => f.write_str("Sending"),
-            Self::Question => f.write_str("Question"),
-            Self::Removing => f.write_str("Removing"),
         }
     }
 }
@@ -3950,69 +3916,6 @@ impl fmt::Debug for crate::device_name::NamePermit {
         f.debug_struct("NamePermit")
             .field("name_len", &self.name().len())
             .finish()
-    }
-}
-
-// Taking a name away (DN-19 to DN-21). No name enters these types: they say
-// whether one was found. An ask and a permit print no account.
-debug_variants!(crate::device_name::NameFound {
-    Absent,
-    Empty,
-    Named,
-});
-debug_variants!(crate::device_name::RequestEnd {
-    Answered,
-    Unanswered,
-});
-
-impl fmt::Debug for crate::device_name::RemovalOutcome {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NoName { already } => f.debug_struct("NoName").field("already", already).finish(),
-            Self::EmptyName { already } => f
-                .debug_struct("EmptyName")
-                .field("already", already)
-                .finish(),
-            Self::StillNamed => f.write_str("StillNamed"),
-            Self::NotSent => f.write_str("NotSent"),
-            Self::Unknown => f.write_str("Unknown"),
-        }
-    }
-}
-
-impl fmt::Debug for crate::device_name::RemovalAsk {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RemovalAsk").finish_non_exhaustive()
-    }
-}
-
-impl fmt::Debug for crate::device_name::RemovalPermit {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RemovalPermit").finish_non_exhaustive()
-    }
-}
-
-impl fmt::Debug for crate::device_name::RemovalRead {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RemovalRead").finish_non_exhaustive()
-    }
-}
-
-impl fmt::Debug for crate::device_name::RemovalRequest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RemovalRequest")
-            .field("empty", &self.display_name().is_some())
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::device_name::RemovalStep {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Read(read) => f.debug_tuple("Read").field(read).finish(),
-            Self::Send(request) => f.debug_tuple("Send").field(request).finish(),
-            Self::End(outcome) => f.debug_tuple("End").field(outcome).finish(),
-        }
     }
 }
 
@@ -4502,27 +4405,6 @@ impl fmt::Debug for crate::send::PrivacyRead {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Value(value) => f.debug_tuple("Value").field(value).finish(),
-            Self::Failed => f.write_str("Failed"),
-            Self::Absent => f.write_str("Absent"),
-        }
-    }
-}
-
-debug_variants!(crate::send::ReceiptSetting {
-    None,
-    Private,
-    Public,
-});
-debug_variants!(crate::send::ReceiptGoes {
-    Nowhere,
-    Private,
-    Public,
-});
-
-impl fmt::Debug for crate::send::ReceiptRead {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Value(setting) => f.debug_tuple("Value").field(setting).finish(),
             Self::Failed => f.write_str("Failed"),
             Self::Absent => f.write_str("Absent"),
         }
@@ -10537,15 +10419,6 @@ impl fmt::Debug for crate::vim::Done {
     }
 }
 
-// The keys when another tab is shown (TK-1 to TK-6): parts of a tab, which
-// name nothing.
-debug_variants!(crate::tab_keys::TabKeys {
-    Typing,
-    Commands,
-    Messages,
-    List
-});
-
 // The room's sidebar (RB-1 to RB-7): which list and a flag, which name
 // nothing.
 debug_variants!(crate::room_sidebar::SidebarList { Members, Threads });
@@ -10596,37 +10469,6 @@ impl fmt::Debug for crate::quick_reactions::MenuPlace {
             Self::Quick(cell) => f.debug_tuple("Quick").field(cell).finish(),
             Self::Entry(entry) => f.debug_tuple("Entry").field(entry).finish(),
         }
-    }
-}
-
-// How a sum is spelled (SU-1 to SU-7): places in a text, never the text.
-debug_variants!(crate::sums::Put { Inch, FluidOunce });
-
-impl fmt::Debug for crate::sums::Edit {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Edit")
-            .field("start", &self.start)
-            .field("end", &self.end)
-            .field("put", &self.put)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::sums::Spelled {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Comma { at } => f.debug_struct("Comma").field("at", at).finish(),
-            Self::Sum { edits } => f.debug_struct("Sum").field("edits", edits).finish(),
-        }
-    }
-}
-
-impl fmt::Debug for crate::sums::Asked {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Asked")
-            .field("amount_end", &self.amount_end)
-            .field("target", &self.target)
-            .finish()
     }
 }
 

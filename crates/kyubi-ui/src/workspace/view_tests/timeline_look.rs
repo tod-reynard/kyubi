@@ -360,8 +360,7 @@ fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext)
         "in another panel"
     );
 
-    // Not by its tab, which would give the keys to the composer (D964).
-    cx.dispatch_action(crate::actions::ToggleDockFocus);
+    cx.dispatch_action(crate::actions::ActivatePanel { panel });
     draw(cx);
     assert_eq!(
         selection(&workspace, cx, panel),

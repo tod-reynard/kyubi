@@ -222,7 +222,7 @@ mod tests {
     use super::*;
 
     const ACCT: &str = "acct-00000000-0000-4000-8000-0000000000e1";
-    const KEY: &str = "privacy.typing.send";
+    const KEY: &str = "privacy.receipts.public";
 
     /// A store over a new directory, which knows the account.
     fn store(name: &str) -> (Settings, std::path::PathBuf) {

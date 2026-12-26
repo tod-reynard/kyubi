@@ -68,10 +68,7 @@ use super::typed_in::TypedIn;
 use super::{Workspace, id_draw};
 use crate::assets::MONO;
 use crate::theme::scaled;
-
-/// Said where a carried message came to a composer that edits a message.
-const BEHIND_EDIT: &str =
-    "Your message waits behind the edit here: send or cancel the edit to go on with it";
+use kyubi_core::layout::OpenKind;
 
 /// The question's actions (D25).
 pub mod actions {
@@ -710,7 +707,7 @@ impl Workspace {
             match which.clone() {
                 Which::Room(room) => {
                     self.take_command(typed, window, cx);
-                    self.show_room(account, room, window, cx);
+                    self.open_room(account, room, OpenKind::Target, window, cx);
                 }
                 Which::Link { href, .. } => {
                     self.join_one(account, href, Reason::given(why), typed, window, cx);
@@ -808,7 +805,7 @@ impl Workspace {
                         let goes_on = this.goes_on(&typed, window, cx);
                         this.take_command(typed, window, cx);
                         if goes_on {
-                            this.show_room(account, room, window, cx);
+                            this.open_room(account, room, OpenKind::Target, window, cx);
                         } else {
                             this.notice = Some("Joined the room".into());
                         }
@@ -1372,7 +1369,7 @@ impl Workspace {
                     Some(Ok(_)) if !this.goes_on(&typed, window, cx) => this.went_on("msg", cx),
                     Some(Ok(LinkTarget::Room { room, .. })) => {
                         this.take_command(typed, window, cx);
-                        this.show_room(account, room, window, cx);
+                        this.open_room(account, room, OpenKind::Target, window, cx);
                         this.carry(account, room, message, cx);
                     }
                     Some(Ok(LinkTarget::AskChat | LinkTarget::AskJoin)) => {
@@ -1500,14 +1497,7 @@ impl Workspace {
         if carried.message.text.trim().is_empty() {
             return;
         }
-        // An edit is of another message: what is carried goes to the draft
-        // that waits behind it (B990).
-        let held = self.edits.held(to.panel);
-        let held = held.map(|(text, reply)| (text.clone(), reply));
-        let mut draft = match &held {
-            Some((text, _)) => text.clone(),
-            None => self.draft_in(&composer, to.account, cx),
-        };
+        let mut draft = self.draft_in(&composer, to.account, cx);
         if !draft.text.is_empty() {
             draft.text.push('\n');
         }
@@ -1520,13 +1510,8 @@ impl Workspace {
                 mention.range.end += start;
                 mention
             }));
-        if let Some((_, reply)) = held {
-            self.edits.hold(to.panel, &draft, reply);
-            self.status = Some(BEHIND_EDIT.into());
-        } else {
-            self.put_draft(&composer, to.account, &draft, window, cx);
-        }
-        self.keep_used(to.panel, cx);
+        self.put_draft(&composer, to.account, &draft, window, cx);
+        self.keep_preview(to.panel, cx);
         self.data_revision += 1;
         cx.notify();
     }

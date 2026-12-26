@@ -293,8 +293,8 @@ mod tests {
     use super::super::stage_tests::Config;
     use super::{Posture, Postures, read, restore};
 
-    const KEY: &str = "privacy.typing.send";
-    const LOOSE: &str = r#"{ "privacy.typing.send": true }"#;
+    const KEY: &str = "privacy.receipts.public";
+    const LOOSE: &str = r#"{ "privacy.receipts.public": true }"#;
     const ACCTS: [&str; 2] = [
         "acct-00000000-0000-4000-8000-000000000001",
         "acct-00000000-0000-4000-8000-000000000002",
@@ -336,7 +336,7 @@ mod tests {
         assert_eq!(loose(&settings, &accts), [false, false]);
         assert_eq!(config.read("settings.jsonc"), LOOSE);
         let own = config.read("profiles/default/settings.jsonc");
-        assert!(own.contains("privacy.typing.send"), "{own}");
+        assert!(own.contains("privacy.receipts.public"), "{own}");
     }
 
     #[test]
@@ -352,12 +352,12 @@ mod tests {
 
     #[test]
     fn a_room_that_keeps_another_value_is_not_reset() {
-        let plain = r#"{ "rooms": { "!b:example.org": { "privacy.typing.send": true } } }"#;
+        let plain = r#"{ "rooms": { "!b:example.org": { "privacy.receipts.public": true } } }"#;
         let own = format!("accounts/{}/settings.jsonc", ACCTS[0]);
         let (_config, mut settings, accts) = settings(&[(&own, plain)]);
         let sealed = r#"{ "rooms": {
-            "!a:example.org": { "privacy.typing.send": true },
-            "!b:example.org": { "privacy.typing.send": true }
+            "!a:example.org": { "privacy.receipts.public": true },
+            "!b:example.org": { "privacy.receipts.public": true }
         } }"#;
         let text = RoomsText::Text(sealed.to_owned());
         settings.set_rooms(&accts[0], text).expect("taken");

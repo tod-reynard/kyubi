@@ -11,7 +11,6 @@
 
 use std::collections::HashMap;
 
-use kyubi_core::attachment::NameMode;
 use kyubi_core::layout::AcctRef;
 use kyubi_core::room_list::space_edit_permit;
 use kyubi_matrix::account::actor::{Command, SendError, StickerSend};
@@ -264,7 +263,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
                 send: AttachmentSend {
                     item: 1,
                     caption: None,
-                    name: NameMode::Neutral,
+                    keep_name: false,
                     confirmed: Vec::new(),
                 },
                 done

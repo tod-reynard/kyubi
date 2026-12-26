@@ -1194,6 +1194,12 @@ document in brackets at the end of an entry is the one that raised it.
   their own are not looked at one by one: closing the folder gives the
   files already in it the folder's entries.
 
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): the Windows check is as
+  strict. It refuses a directory whose owner is none of ST-1's trustees,
+  requires inheritable entries, and looks in the same way at each file
+  and subdirectory it is about to open.
+
 - **Q160. Which media loads without a click outside a joined room, and
   from other servers?**
   [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
@@ -5333,9 +5339,7 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-12-22:* D99's rules stay, with one change:
   a click on a room in the navigator focuses that room's composer. A
   click on a message still goes to the rows, and writing still keeps a
-  preview. Recorded in D200. *Added by the user, 2026-12-25*
-  ([D960](architecture.md#decision-records)): a setting with which
-  writing does not keep a preview, off by default.
+  preview. Recorded in D200.
 
 - **Q501. Are the gaps for mouse-only use part of M6?** (Raised
   2026-12-22, [D200](architecture.md#decision-records).) M6 is the first
@@ -5808,23 +5812,6 @@ document in brackets at the end of an entry is the one that raised it.
   whenever nobody sits there. Or: (c) nothing locks by itself.
   Recommended: as built.
 
-- **Q871. What does `hash` name a file that is sent unchanged?** (Raised
-  2026-12-23 while [D583](architecture.md#decision-records) was
-  specified.) The hash is of the bytes that are sent, so that nobody who
-  holds the user's original can tell by the name that this is it. A PDF,
-  an archive, a text or a video without ffmpeg is sent as it is, and so
-  is everything while `privacy.attachments.strip` is off. Its name is
-  then the beginning of the hash of the original file. (a) Leave it, and
-  have the review dialog say so for such a file. (b) Give such a file a
-  random name instead, which breaks the promise that one file has one
-  name. Whoever can open the file can compare it with the original in
-  either case; the name matters only to someone who sees it without the
-  file. Recommended: (a).
-  *Decided by recommendation, 2026-12-23, open to change*
-  ([D840](architecture.md#decision-records)): (a), the name stays the
-  beginning of the hash, and the review dialog says so for such a file.
-  [verification.md §17](verification.md#17-attachment-decisions)
-
 - **Q560. A long run of one person's messages.** Since
   [D264](architecture.md#decision-records) a message that follows one of
   the same person within five minutes has no name of its own. Each is
@@ -6065,11 +6052,6 @@ document in brackets at the end of an entry is the one that raised it.
   itself is built (`kyubi_matrix::account::device::rename`, after the
   account manager's dialog), but there is still no OAuth login and no
   MAS in the harness to measure against.
-  *Read in MAS's source, 2026-12-26, not measured:* MAS gives Synapse a
-  device's name when the device logs in and when it is renamed on MAS's
-  own page, and at no other time, so a rename or a removal
-  ([D545](architecture.md#decision-records)) should stick, while MAS's
-  page goes on showing the name it has.
 
 - **Q13. Erased `vstd` on stable.** Does `kyubi-core` build with plain
   `cargo build` on the pinned toolchain, with ghost code erased, and do

@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eyeball_im::{Vector, VectorDiff};
-use kyubi_core::attachment::NameMode;
 use kyubi_core::egress::Stage;
 use kyubi_core::network::Environment;
 use kyubi_core::quiet::Mute;
@@ -1396,8 +1395,10 @@ fn attachment_settings(refuses: &Arc<Mutex<Refuses>>) -> RoomSettingsLookups {
                 Some(match key {
                     "composer.confirm_send" => json!("never"),
                     attachments::STRIP => json!(true),
-                    READ_ONLY | KEEP_OUT | attachments::ORIGINAL_QUALITY => json!(false),
-                    attachments::FILENAME_MODE => json!("neutral"),
+                    READ_ONLY
+                    | KEEP_OUT
+                    | attachments::ORIGINAL_QUALITY
+                    | attachments::KEEP_FILENAMES => json!(false),
                     attachments::UNSTRIPPABLE => json!(unstrippable),
                     attachments::REVIEW => json!("always"),
                     attachments::MAX_DIMENSION => json!(2048),
@@ -1503,7 +1504,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
     let item = Prepared::new(crate::attachments::photo(), &step).expect("a photo");
     let found: Vec<u64> = item.inventory().findings.iter().map(|f| f.id).collect();
     assert_ne!(found, [] as [u64; 0]);
-    let item = Reviewed::new("The plan.jpg", [0; 32], item);
+    let item = Reviewed::new("The plan.jpg".to_owned(), item);
     let send_as = SendAs::new(account.handle.acct());
     let mut answers = Vec::new();
     for (refuse, confirmed, thread) in [
@@ -1522,7 +1523,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
             body: "as **agreed**".into(),
             file: Some(ReviewedFile {
                 item: item.clone(),
-                name: NameMode::Random,
+                keep_name: false,
                 confirmed,
             }),
             again: false,
@@ -1555,22 +1556,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
     for event in &sent {
         assert_eq!(event["msgtype"], "m.image");
         assert_eq!(event["body"], "as **agreed**");
-    }
-    // Named at random, each room's upload by bytes of its own (D583).
-    let names: Vec<&str> = sent
-        .iter()
-        .filter_map(|event| event["filename"].as_str())
-        .collect();
-    assert_eq!(names.len(), 2);
-    assert_ne!(names[0], names[1]);
-    for name in names {
-        let digits = name.strip_suffix(".jpg").expect("the type that is sent");
-        assert_eq!(digits.len(), 16);
-        assert!(
-            digits
-                .bytes()
-                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-        );
+        assert_eq!(event["filename"], "image.jpg");
     }
     assert_eq!(sent[0]["m.relates_to"]["rel_type"], "m.thread");
     assert_eq!(sent[0]["m.relates_to"]["event_id"], "$m2:hs.test");
@@ -1718,145 +1704,70 @@ async fn a_read_only_account_s_actor_sends_nothing() {
     account.stop().await;
 }
 
-/// A started actor reads `broadcast.keep_out` again before each message to
-/// several rooms (D237): one the picker was told is open refuses once the
-/// setting is on or cannot be read, in a thread as in the room, by the
-/// room's own value and not the thread's. A message to that room alone goes.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_room_kept_out_takes_only_messages_of_its_own() {
-    let keep_out = Arc::new(Mutex::new(Some(false)));
-    let (route, mut asked) = RoomSettingsLookups::channel();
-    let value = Arc::clone(&keep_out);
-    tokio::spawn(async move {
-        while let Some(request) = asked.recv().await {
-            let Some(lookup) = request.into_lookup() else {
-                continue;
-            };
-            let room = *value.lock().expect("the setting");
-            let answer = lookup
-                .keys
-                .iter()
-                .map(|k| match k.as_str() {
-                    // A `[thread]` block that says otherwise.
-                    KEEP_OUT if lookup.facts.thread => Some(json!(room != Some(true))),
-                    KEEP_OUT => room.map(|on| json!(on)),
-                    READ_ONLY => Some(json!(false)),
-                    "composer.confirm_send" => Some(json!("never")),
-                    "composer.markdown" => Some(json!(true)),
-                    _ => None,
-                })
-                .collect();
-            let _answered = lookup.reply.send(answer);
-        }
-    });
-    let options = Options {
-        room_settings: Some(route),
-        ..Options::default()
-    };
-    let mut account = Account::start_with("kept-out", 3, 3, options).await;
-    account
-        .server
-        .mock_room_state_encryption()
-        .ignore_access_token()
-        .plain()
-        .mount()
-        .await;
-    account
-        .server
-        .mock_room_send()
-        .ignore_access_token()
-        .ok(event_id!("$sent:hs.test"))
-        .mount()
-        .await;
-    account.open(TimelineClaims::none()).await;
-    account.settle().await;
-    let room = account.room;
-    let send_as = SendAs::new(account.handle.acct());
-    let (done, resolved) = oneshot::channel();
-    account.command(Command::Threads(ThreadCommand::Resolve {
-        room,
-        row: account.rows.last().expect("a message").key,
-        done,
-    }));
-    let root = account.answer(resolved).await.expect("a thread's root");
-    account.command(Command::Threads(ThreadCommand::Open { room, thread: root }));
+/// The room's `/messages` as [`History`] answers them, with every message
+/// above `last` a reply in the thread of the first one.
+struct Threaded {
+    last: u64,
+}
 
-    for (now, read, refused) in [
-        (Some(false), PrivacyRead::Value(false), None),
-        (Some(true), PrivacyRead::Value(true), Some(KeptOut::Set)),
-        (None, PrivacyRead::Failed, Some(KeptOut::Unread)),
-    ] {
-        *keep_out.lock().expect("the setting") = now;
-        let (done, rooms) = oneshot::channel();
-        account.command(Command::Broadcast(BroadcastCommand::Rooms { done }));
-        let rooms = account.answer(rooms).await;
-        let listed = rooms.iter().find(|r| r.room == room).expect("the room");
-        assert!(listed.keep_out == read, "{now:?}");
-        for thread in [None, Some(root)] {
-            let before = account.sends().await;
-            let (done, sent) = oneshot::channel();
-            account.command(Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
-                send_as,
-                room,
-                thread,
-                body: "hello".into(),
-                file: None,
-                again: false,
-                done,
-            })));
-            let why = match account.answer(sent).await {
-                Ok(()) => None,
-                Err(BroadcastError::KeptOut(why)) => Some(why),
-                Err(other) => panic!("refused for another reason: {other}"),
-            };
-            assert_eq!(why, refused, "{now:?} {thread:?}");
-            let sent = account.sends().await - before;
-            assert_eq!(sent, usize::from(refused.is_none()), "{now:?}");
+/// `message`, the room's `n`th, as a reply in the thread of the first one.
+fn in_thread(mut message: Value) -> Value {
+    message["content"]["m.relates_to"] = json!({
+        "rel_type": "m.thread",
+        "event_id": "$m1:hs.test",
+        "is_falling_back": true,
+        "m.in_reply_to": { "event_id": "$m1:hs.test" },
+    });
+    message
+}
+
+impl Respond for Threaded {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let (from, limit) = asked_page(request);
+        let mut body = page_below(from, limit);
+        if let Some(chunk) = body["chunk"].as_array_mut() {
+            for (event, n) in chunk.iter_mut().zip((1..=from).rev()) {
+                if n > self.last {
+                    *event = in_thread(event.take());
+                }
+            }
         }
+        ResponseTemplate::new(200).set_body_json(body)
     }
+}
 
-    // A file is refused before any of it is uploaded.
-    *keep_out.lock().expect("the setting") = Some(true);
-    let policy = kyubi_core::egress::NetworkPolicy::Direct;
-    let step = attachments::settings(RoomAttachments::DEFAULTS, None, policy);
-    let item = Prepared::new(b"A note.\n".to_vec(), &step).expect("a text file");
-    let (done, sent) = oneshot::channel();
-    account.command(Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
-        send_as,
-        room,
-        thread: None,
-        body: String::new().into(),
-        file: Some(ReviewedFile {
-            item: Reviewed::new("note.txt", [7; 32], item),
-            name: NameMode::Random,
-            confirmed: Vec::new(),
-        }),
-        again: false,
-        done,
-    })));
-    let refused = account.answer(sent).await;
-    assert!(
-        matches!(refused, Err(BroadcastError::KeptOut(KeptOut::Set))),
-        "{refused:?}"
-    );
-    assert_eq!(account.asked("/media/").await, 0, "nothing was uploaded");
-
-    let before = account.sends().await;
-    let (done, alone) = oneshot::channel();
-    account.command(Command::SendText {
-        send_as,
-        room,
-        body: "hello".into(),
-        done,
-    });
-    account.answer(alone).await.expect("the message is queued");
-    tokio::time::timeout(STEP, async {
-        while account.sends().await == before {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("it reaches the homeserver");
+/// B709: a room whose newest messages are all replies in a thread, more of
+/// them than a first screen loads, goes on loading until it has a message of
+/// its own to show, and asks for no more than that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_of_thread_replies_loads_until_it_shows_a_message() {
+    let mut first = first_sync(200, 5);
+    for event in first["rooms"][ROOM]["timeline"]
+        .as_array_mut()
+        .expect("events")
+    {
+        *event = in_thread(event.take());
+    }
+    let syncs = Syncs {
+        first: Mutex::new(Some(first)),
+    };
+    let mut account =
+        Account::start_over("threaded", syncs, Options::default(), async |_| {}).await;
+    Mock::given(path_regex("/messages$"))
+        .respond_with(Threaded { last: 100 })
+        .with_priority(1)
+        .mount(account.server.server())
+        .await;
+    account.command(Command::Threads(ThreadCommand::HideThreaded { hide: true }));
+    account.open(TimelineClaims::none()).await;
+    account.until(|a| !a.shown().is_empty()).await;
+    account.settle().await;
+    let shown = account.shown();
+    assert_eq!(shown.last(), Some(&100), "the newest message of the room");
+    // 95 replies are left out by the sync, 30 are asked for at a time, and
+    // a page may be on its way when the message comes.
+    let asked = account.messages_requests().await;
+    assert!((4..=5).contains(&asked), "{asked} pages");
     account.stop().await;
 }
 
@@ -1998,70 +1909,145 @@ async fn a_start_deletes_the_counts_that_are_off() {
     }
 }
 
-/// The room's `/messages` as [`History`] answers them, with every message
-/// above `last` a reply in the thread of the first one.
-struct Threaded {
-    last: u64,
-}
-
-/// `message`, the room's `n`th, as a reply in the thread of the first one.
-fn in_thread(mut message: Value) -> Value {
-    message["content"]["m.relates_to"] = json!({
-        "rel_type": "m.thread",
-        "event_id": "$m1:hs.test",
-        "is_falling_back": true,
-        "m.in_reply_to": { "event_id": "$m1:hs.test" },
-    });
-    message
-}
-
-impl Respond for Threaded {
-    fn respond(&self, request: &Request) -> ResponseTemplate {
-        let (from, limit) = asked_page(request);
-        let mut body = page_below(from, limit);
-        if let Some(chunk) = body["chunk"].as_array_mut() {
-            for (event, n) in chunk.iter_mut().zip((1..=from).rev()) {
-                if n > self.last {
-                    *event = in_thread(event.take());
-                }
-            }
-        }
-        ResponseTemplate::new(200).set_body_json(body)
-    }
-}
-
-/// B709: a room whose newest messages are all replies in a thread, more of
-/// them than a first screen loads, goes on loading until it has a message of
-/// its own to show, and asks for no more than that.
+/// A started actor reads `broadcast.keep_out` again before each message to
+/// several rooms (D237): one the picker was told is open refuses once the
+/// setting is on or cannot be read, in a thread as in the room, by the
+/// room's own value and not the thread's. A message to that room alone goes.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_room_of_thread_replies_loads_until_it_shows_a_message() {
-    let mut first = first_sync(200, 5);
-    for event in first["rooms"][ROOM]["timeline"]
-        .as_array_mut()
-        .expect("events")
-    {
-        *event = in_thread(event.take());
-    }
-    let syncs = Syncs {
-        first: Mutex::new(Some(first)),
+async fn a_room_kept_out_takes_only_messages_of_its_own() {
+    let keep_out = Arc::new(Mutex::new(Some(false)));
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    let value = Arc::clone(&keep_out);
+    tokio::spawn(async move {
+        while let Some(request) = asked.recv().await {
+            let Some(lookup) = request.into_lookup() else {
+                continue;
+            };
+            let room = *value.lock().expect("the setting");
+            let answer = lookup
+                .keys
+                .iter()
+                .map(|k| match k.as_str() {
+                    // A `[thread]` block that says otherwise.
+                    KEEP_OUT if lookup.facts.thread => Some(json!(room != Some(true))),
+                    KEEP_OUT => room.map(|on| json!(on)),
+                    READ_ONLY => Some(json!(false)),
+                    "composer.confirm_send" => Some(json!("never")),
+                    "composer.markdown" => Some(json!(true)),
+                    _ => None,
+                })
+                .collect();
+            let _answered = lookup.reply.send(answer);
+        }
+    });
+    let options = Options {
+        room_settings: Some(route),
+        ..Options::default()
     };
-    let mut account =
-        Account::start_over("threaded", syncs, Options::default(), async |_| {}).await;
-    Mock::given(path_regex("/messages$"))
-        .respond_with(Threaded { last: 100 })
-        .with_priority(1)
-        .mount(account.server.server())
+    let mut account = Account::start_with("kept-out", 3, 3, options).await;
+    account
+        .server
+        .mock_room_state_encryption()
+        .ignore_access_token()
+        .plain()
+        .mount()
         .await;
-    account.command(Command::Threads(ThreadCommand::HideThreaded { hide: true }));
+    account
+        .server
+        .mock_room_send()
+        .ignore_access_token()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
     account.open(TimelineClaims::none()).await;
-    account.until(|a| !a.shown().is_empty()).await;
     account.settle().await;
-    let shown = account.shown();
-    assert_eq!(shown.last(), Some(&100), "the newest message of the room");
-    // 95 replies are left out by the sync, 30 are asked for at a time, and
-    // a page may be on its way when the message comes.
-    let asked = account.messages_requests().await;
-    assert!((4..=5).contains(&asked), "{asked} pages");
+    let room = account.room;
+    let send_as = SendAs::new(account.handle.acct());
+    let (done, resolved) = oneshot::channel();
+    account.command(Command::Threads(ThreadCommand::Resolve {
+        room,
+        row: account.rows.last().expect("a message").key,
+        done,
+    }));
+    let root = account.answer(resolved).await.expect("a thread's root");
+    account.command(Command::Threads(ThreadCommand::Open { room, thread: root }));
+
+    for (now, read, refused) in [
+        (Some(false), PrivacyRead::Value(false), None),
+        (Some(true), PrivacyRead::Value(true), Some(KeptOut::Set)),
+        (None, PrivacyRead::Failed, Some(KeptOut::Unread)),
+    ] {
+        *keep_out.lock().expect("the setting") = now;
+        let (done, rooms) = oneshot::channel();
+        account.command(Command::Broadcast(BroadcastCommand::Rooms { done }));
+        let rooms = account.answer(rooms).await;
+        let listed = rooms.iter().find(|r| r.room == room).expect("the room");
+        assert!(listed.keep_out == read, "{now:?}");
+        for thread in [None, Some(root)] {
+            let before = account.sends().await;
+            let (done, sent) = oneshot::channel();
+            account.command(Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
+                send_as,
+                room,
+                thread,
+                body: "hello".into(),
+                file: None,
+                again: false,
+                done,
+            })));
+            let why = match account.answer(sent).await {
+                Ok(()) => None,
+                Err(BroadcastError::KeptOut(why)) => Some(why),
+                Err(other) => panic!("refused for another reason: {other}"),
+            };
+            assert_eq!(why, refused, "{now:?} {thread:?}");
+            let sent = account.sends().await - before;
+            assert_eq!(sent, usize::from(refused.is_none()), "{now:?}");
+        }
+    }
+
+    // A file is refused before any of it is uploaded.
+    *keep_out.lock().expect("the setting") = Some(true);
+    let policy = kyubi_core::egress::NetworkPolicy::Direct;
+    let step = attachments::settings(RoomAttachments::DEFAULTS, None, policy);
+    let item = Prepared::new(b"A note.\n".to_vec(), &step).expect("a text file");
+    let (done, sent) = oneshot::channel();
+    account.command(Command::Broadcast(BroadcastCommand::Send(BroadcastSend {
+        send_as,
+        room,
+        thread: None,
+        body: String::new().into(),
+        file: Some(ReviewedFile {
+            item: Reviewed::new("note.txt".to_owned(), item),
+            keep_name: false,
+            confirmed: Vec::new(),
+        }),
+        again: false,
+        done,
+    })));
+    let refused = account.answer(sent).await;
+    assert!(
+        matches!(refused, Err(BroadcastError::KeptOut(KeptOut::Set))),
+        "{refused:?}"
+    );
+    assert_eq!(account.asked("/media/").await, 0, "nothing was uploaded");
+
+    let before = account.sends().await;
+    let (done, alone) = oneshot::channel();
+    account.command(Command::SendText {
+        send_as,
+        room,
+        body: "hello".into(),
+        done,
+    });
+    account.answer(alone).await.expect("the message is queued");
+    tokio::time::timeout(STEP, async {
+        while account.sends().await == before {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("it reaches the homeserver");
     account.stop().await;
 }
 

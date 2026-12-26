@@ -37,8 +37,7 @@ pub struct DeviceKey(pub u64);
 pub struct ListedDevice {
     /// Its number.
     pub key: DeviceKey,
-    /// Its name, as somebody gave it; the server's text. A blank one is not
-    /// the same as none, since other users can tell them apart (D545).
+    /// Its name, as somebody gave it; the server's text.
     pub name: Option<String>,
     /// When it was last seen, in milliseconds since the Unix epoch.
     pub seen: Option<u64>,
@@ -174,7 +173,7 @@ async fn list(client: &Client, keys: &Keys, resetting: bool) -> Result<DeviceLis
                 .as_ref()
                 .and_then(|known| known.get(&device.device_id))
                 .map(|device| device.is_cross_signed_by_owner()),
-            name: device.display_name,
+            name: device.display_name.filter(|name| !name.trim().is_empty()),
             seen: device.last_seen_ts.map(|at| at.get().into()),
             address: device.last_seen_ip.filter(|at| !at.is_empty()),
         })

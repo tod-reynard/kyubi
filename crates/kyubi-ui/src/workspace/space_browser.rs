@@ -1507,7 +1507,7 @@ impl Workspace {
                 self.open_browser(from, account, child.room, window, cx)
             }
             (OpenAnswer::Timeline, Some((account, child))) => {
-                self.show_room(account, child.room, window, cx);
+                self.open_room(account, child.room, OpenKind::Target, window, cx);
                 Ok(())
             }
             (OpenAnswer::AskJoin, Some((_, child))) => {

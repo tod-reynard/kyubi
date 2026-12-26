@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 const ACCT: &str = "acct-a";
 /// Its default is `joined`, its safest value `never`.
 const MEDIA: &str = "privacy.media.autoload";
-const TYPING: &str = "privacy.typing.send";
+const RECEIPTS: &str = "privacy.receipts.public";
 const TAG: &str = "accounts.marker_tag";
 const ROOM: &str = "!one:example.org";
 const SPACE: &str = "!space:example.org";
@@ -529,17 +529,17 @@ fn a_plain_file_that_cannot_be_sealed_still_counts() {
 fn old_room_tables_move_to_the_room_settings() {
     let jsonc = format!(
         "{{\n  // mine\n  \"privacy.media.autoload\": \"never\",\n  \"rooms\": {{\n    \"{ROOM}\": {{ \
-         \"{TYPING}\": true, \"settings_parent\": \"{SPACE}\", \
-         \"[dm]\": {{ \"{TYPING}\": false }} }}\n  }},\n  \"spaces\": {{ \"{SPACE}\": \
-         {{ \"{TYPING}\": true }} }}\n}}\n"
+         \"{RECEIPTS}\": true, \"settings_parent\": \"{SPACE}\", \
+         \"[dm]\": {{ \"{RECEIPTS}\": false }} }}\n  }},\n  \"spaces\": {{ \"{SPACE}\": \
+         {{ \"{RECEIPTS}\": true }} }}\n}}\n"
     );
     let toml = format!(
         "# mine\nprivacy.media.autoload = \"never\"\n[rooms.\"{ROOM}\"]\nsettings_parent = \
-         \"{SPACE}\"\n\"{TYPING}\" = true\n\"[dm]\".\"{TYPING}\" = false\n[spaces.\"{SPACE}\"]\n\"{TYPING}\" = true\n"
+         \"{SPACE}\"\n\"{RECEIPTS}\" = true\n\"[dm]\".\"{RECEIPTS}\" = false\n[spaces.\"{SPACE}\"]\n\"{RECEIPTS}\" = true\n"
     );
     let yaml = format!(
         "# mine\nprivacy.media.autoload: never\nrooms:\n  \"{ROOM}\":\n    settings_parent: \
-         \"{SPACE}\"\n    {TYPING}: true\n    \"[dm]\":\n      {TYPING}: false\nspaces:\n  \"{SPACE}\":\n    {TYPING}: true\n"
+         \"{SPACE}\"\n    {RECEIPTS}: true\n    \"[dm]\":\n      {RECEIPTS}: false\nspaces:\n  \"{SPACE}\":\n    {RECEIPTS}: true\n"
     );
     for (name, old) in [
         ("settings.jsonc", jsonc),
@@ -553,7 +553,7 @@ fn old_room_tables_move_to_the_room_settings() {
             settings.fold_rooms(ACCT),
             Err(WriteError::RoomsUnread)
         ));
-        let sealed = format!(r#"{{ "spaces": {{ "{SPACE}": {{ "{TYPING}": false }} }} }}"#);
+        let sealed = format!(r#"{{ "spaces": {{ "{SPACE}": {{ "{RECEIPTS}": false }} }} }}"#);
         settings
             .set_rooms(ACCT, RoomsText::Text(sealed))
             .expect("given");
@@ -583,7 +583,7 @@ fn old_room_tables_move_to_the_room_settings() {
                 (
                     section.table.path().concat(),
                     section.condition.is_some(),
-                    values[TYPING].clone(),
+                    values[RECEIPTS].clone(),
                 )
             })
             .collect();

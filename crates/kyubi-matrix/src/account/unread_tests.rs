@@ -174,29 +174,6 @@ async fn a_receipt_just_sent_is_the_one_answered_with() {
     tokio::task::yield_now().await;
 }
 
-/// A receipt chosen before another one went out does not take its place
-/// where the other is for a later event.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_receipt_for_an_earlier_event_is_not_the_one_to_go_by() {
-    let (_server, timeline, _keys, _room) = timeline(true).await;
-    let room = timeline.room();
-    let (second, third) = (event_id!("$2:hs.test"), event_id!("$3:hs.test"));
-    let one = will_send(room, second, None).await.expect("nothing is out");
-    assert_eq!(one.before.as_deref(), Some(event_id!("$1:hs.test")));
-    let two = will_send(room, third, Some(one))
-        .await
-        .expect("a later one");
-    assert_eq!(two.event, third);
-    assert_eq!(will_send(room, second, Some(two.clone())).await, None);
-    // The homeserver has returned a receipt since: the last one is over.
-    let over = SentReceipt {
-        before: Some(event_id!("$0:hs.test").to_owned()),
-        ..two
-    };
-    assert!(will_send(room, second, Some(over)).await.is_some());
-    tokio::task::yield_now().await;
-}
-
 /// A receipt on a change of the room's name has that event's number and
 /// that event's row, though the SDK draws the receipt at the message before.
 #[tokio::test(flavor = "multi_thread")]

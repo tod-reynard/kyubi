@@ -58,7 +58,7 @@ use kyubi_core::tasks::Item;
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::host::{Broadcast, HostError};
 use kyubi_matrix::account::actor::{AccountHandle, Command, SendError};
-use kyubi_matrix::account::attachments::{NotSent, ReviewedFile};
+use kyubi_matrix::account::attachments::ReviewedFile;
 use kyubi_matrix::account::broadcast::{
     BroadcastCommand, BroadcastError, BroadcastRoom, BroadcastSend, KeptOut, reply,
 };
@@ -797,8 +797,6 @@ enum Why {
     AsksThere,
     /// The room's settings refuse a file with what was found in this one.
     RefusesFile,
-    /// The system gave no random bytes to name the file of this room by.
-    NoName,
     /// Its settings keep it out of messages to several rooms (D237).
     KeptOut,
     /// Whether they do could not be read.
@@ -814,7 +812,6 @@ impl Why {
             BroadcastError::HeldUp => Self::HeldUp,
             BroadcastError::StillQueued => Self::MayStillGo,
             BroadcastError::Thread(ThreadError::NeedsConfirmation) => Self::AsksThere,
-            BroadcastError::Refused(SendError::NotSent(NotSent::NoName)) => Self::NoName,
             BroadcastError::Refused(SendError::NotSent(_)) => Self::RefusesFile,
             BroadcastError::KeptOut(KeptOut::Set) => Self::KeptOut,
             BroadcastError::KeptOut(KeptOut::Unread) => Self::Unread,
@@ -830,7 +827,6 @@ impl Why {
             Self::HeldUp => Some("an earlier message there has not gone out"),
             Self::AsksThere => Some("reply there yourself"),
             Self::RefusesFile => Some("its settings refuse what was found in the file"),
-            Self::NoName => Some("the system gave no random name"),
             Self::KeptOut => Some("kept out by its settings"),
             Self::Unread => Some("its settings could not be read"),
             Self::MayStillGo => Some("it may still go out"),
@@ -2619,7 +2615,7 @@ impl Workspace {
             return;
         }
         // Sending from a preview keeps it (D99).
-        self.keep_used(raw, cx);
+        self.keep_preview(raw, cx);
         let composer = self
             .composers
             .get(&raw)

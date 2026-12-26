@@ -17,7 +17,6 @@ use kyubi_feature_api::composer::{CommandSpec, FlagSpec, FlagTakes, ValueKind};
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo, ReadAs, SentAs};
 
 use super::people_commands::PeopleCommand;
-use super::sums;
 
 /// A command of the composer's own.
 pub(super) struct OwnCommand {
@@ -102,11 +101,7 @@ const YES_FLAG: FlagSpec = FlagSpec {
 };
 
 /// A command whose message is all that stands behind it.
-pub(super) const fn message(
-    name: &'static str,
-    summary: &'static str,
-    rest: &'static str,
-) -> CommandSpec {
+const fn message(name: &'static str, summary: &'static str, rest: &'static str) -> CommandSpec {
     CommandSpec {
         name,
         summary,
@@ -496,14 +491,13 @@ pub(super) static COMMANDS: [OwnCommand; 22] = [
     },
 ];
 
-/// Every name a command of the composer's own answers to, or one that works
-/// something out ([`sums::COMMANDS`]).
+/// Every name a command of the composer's own answers to.
 pub(crate) fn names() -> Vec<&'static str> {
     COMMANDS
         .iter()
-        .map(|command| &command.spec)
-        .chain(sums::COMMANDS.iter().map(|command| &command.spec))
-        .flat_map(|spec| std::iter::once(spec.name).chain(spec.aliases.iter().copied()))
+        .flat_map(|command| {
+            std::iter::once(command.spec.name).chain(command.spec.aliases.iter().copied())
+        })
         .collect()
 }
 

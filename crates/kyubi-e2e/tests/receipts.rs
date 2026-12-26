@@ -6,7 +6,7 @@
 //! only under the core's `ReceiptPermit`, which `receipt_permit` issues
 //! only for the focused panel at its tail in an active window. `peer-a`
 //! makes a room, invites kyubi-a and sends a message; the receipt is made
-//! public through the room-scope lookup of `privacy.receipts.send`, so
+//! public through the room-scope lookup of `privacy.receipts.public`, so
 //! the peer can see it. While no permit is issued the peer sees no receipt
 //! of kyubi-a's; once the focused panel's permit is sent, it sees one on
 //! its message.
@@ -69,8 +69,8 @@ async fn a_read_receipt_goes_only_from_the_focused_panel_at_its_tail() {
         "receipts",
         kyubi_matrix::account::Threading::Off,
         Some(settings_route(vec![(
-            "privacy.receipts.send",
-            json!("public"),
+            "privacy.receipts.public",
+            json!(true),
         )])),
     )
     .await;

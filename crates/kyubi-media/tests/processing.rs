@@ -14,7 +14,7 @@
 
 use image::metadata::Orientation;
 use kyubi_core::attachment::{
-    Action, ActionFacts, Finding, FindingKind, GifBlock, Inventory, MimeKey, Naming, Sniffed, Stem,
+    Action, ActionFacts, Finding, FindingKind, GifBlock, Inventory, MimeKey, Sniffed, Stem,
     Transform, Unstrippable, Upload, UploadDest, Verdict, attachment_action, attachment_permit,
     gif_verdict, jpeg_verdict, kept_places, orientation_block, orientation_exif,
     orientation_of_block, orientation_transform, png_verdict, webp_flags, webp_verdict,
@@ -134,7 +134,8 @@ fn at9_at10_the_action_follows_the_type_the_settings_and_the_parse() {
             mime: None,
         },
         caption: None,
-        naming: Naming::Neutral,
+        keep_name: false,
+        original: "",
     };
     let mut cases = 0_u32;
     for mime in MIMES {

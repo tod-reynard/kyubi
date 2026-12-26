@@ -670,22 +670,6 @@ impl RoomSettingsLookups {
     }
 }
 
-/// What reading the room-scope setting `key` for `room` gave: its value,
-/// or none when nothing answers; and nothing at all without a `route`, the
-/// account's `acct-id` and its settings route.
-pub(crate) async fn value(
-    client: &Client,
-    route: Option<&(String, RoomSettingsLookups)>,
-    room: &Room,
-    target: LookupFor,
-    key: &str,
-) -> Option<Option<Value>> {
-    let (account, lookups) = route?;
-    let inputs = read_inputs_for(client, room, target).await;
-    let values = lookups.ask(account, &inputs, &[key.to_owned()]).await;
-    Some(values.and_then(|values| values.into_iter().next().flatten()))
-}
-
 /// What reading the boolean room-scope setting `key` for `room` gave: its
 /// value; a read that failed, when nothing answers or the value is no
 /// boolean; or no settings to read, when `route`, the account's `acct-id`
@@ -697,10 +681,15 @@ pub(crate) async fn privacy(
     target: LookupFor,
     key: &str,
 ) -> PrivacyRead {
-    let Some(value) = value(client, route, room, target, key).await else {
+    let Some((account, lookups)) = route else {
         return PrivacyRead::Absent;
     };
-    let value = value.and_then(|value| value.as_bool());
+    let inputs = read_inputs_for(client, room, target).await;
+    let value = lookups
+        .ask(account, &inputs, &[key.to_owned()])
+        .await
+        .and_then(|values| values.into_iter().next().flatten())
+        .and_then(|value| value.as_bool());
     value.map_or(PrivacyRead::Failed, PrivacyRead::Value)
 }
 

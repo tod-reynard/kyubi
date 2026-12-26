@@ -226,11 +226,11 @@ fn a_new_top_level_key_gets_its_group_table() {
     let text = "# settings\nlog.filter = \"info\"\n";
     let new = apply(
         text,
-        &set(Section::top(), "privacy.typing.send", json!(true)),
+        &set(Section::top(), "privacy.receipts.public", json!(true)),
     )
     .expect("edits");
     assert!(new.starts_with(text), "{new}");
-    assert!(new.contains("[privacy.typing]"), "{new}");
+    assert!(new.contains("[privacy.receipts]"), "{new}");
 }
 
 #[test]
