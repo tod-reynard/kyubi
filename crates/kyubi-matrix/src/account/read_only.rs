@@ -193,6 +193,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::ResetIdentity { .. }
         | Command::Recover { .. }
         | Command::RenameDevice(_)
+        | Command::RemoveDeviceName(_)
         | Command::Exposure(_)
         | Command::Devices(_)
         | Command::Deed(_)

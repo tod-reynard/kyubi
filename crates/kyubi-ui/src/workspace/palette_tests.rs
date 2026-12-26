@@ -332,6 +332,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("device_rename::Generate", &[]),
     ("device_rename::Submit", &[]),
     ("device_rename::SendAnyway", &[]),
+    ("device_rename::RemoveName", &[]),
+    ("device_rename::ConfirmRemoval", &[]),
     ("device_rename::Cancel", &[]),
     ("verification::SelectNext", &[]),
     ("verification::SelectPrev", &[]),

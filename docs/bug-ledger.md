@@ -8391,6 +8391,25 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the limit of 30 s that `stage.rs`
   has.
 
+### B548. 2026-12-26, a device's name cannot be cleared, and the refusal does not say what to do
+
+- **Found by**: the owner, using the app.
+- **Where**: `kyubi-matrix`'s `account::device::rename_step` and the
+  account manager's rename dialog, unverified shell.
+- **What goes wrong**: "Rename" with nothing in the field answers
+  "Device not renamed: the name is empty". The rule behind it (D23) is
+  about names kyubi would send by itself; the user is given no way to do
+  what they asked for, nor told of one.
+- **Since**: 2026-12-07, the first version of the dialog.
+- **Would have caught it first**: a walk through each refusal with the
+  question "what does the user do next?", as
+  [D200](architecture.md#decision-records) asks of a UI change.
+- **Regression test**: `a_devices_name_is_taken_away_after_a_question`
+  in `kyubi-ui` and `a_name_is_taken_away_as_far_as_the_server_can` in
+  `kyubi-matrix`.
+- **Fixed by**: this entry's commit
+  ([D545](architecture.md#decision-records)).
+
 ### B550. 2026-12-23, the palette lists commands that have nothing to do with what is typed, before the one meant
 
 - **Found by**: the owner, using the app: `logs` listed "Open accounts"

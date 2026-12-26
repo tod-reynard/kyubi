@@ -2285,37 +2285,15 @@ What M6 built is under Done. What is left of the rules in
       "Message shortened" button and a spoiler. Done when each is built
       or recorded as declined.
 
-- [ ] The device rename: what is left. The dialog, the permit's spec and
-  proof (DN-9 to DN-17), the independent test and the live tests are
-  built. Left:
-  - `rename_step` asks `typed_permit`, which also refuses a name of
-    white space alone and one of more than 64 bytes
-    ([Q261](docs/open-questions.md#for-the-user)); until then it refuses
-    the empty name itself;
+- [ ] The device rename: what is left. The dialog, the permit (DN-9 to
+  DN-21, asked by the dialog and the actor since 2026-12-26), the
+  independent test and the live tests are built. Left:
   - the chosen name is not kept as the account's `privacy.device_name`,
     which nothing reads, and a login cannot take a name;
   - the device-names steps of an OAuth login
     ([Q12](docs/open-questions.md#settled-by-a-test-or-prototype)).
 
   Done when each is built and tested, or recorded as declined.
-
-- [ ] Tests of taking a device's name away (DN-18 to DN-21), by an agent
-      that has not read the specification functions (D77), with expected
-      values from D545 and privacy-and-security.md. Verus checks them
-      against their author's reading alone.
-      *Written on 2026-12-26 in `kyubi-matrix`'s `tests/typed_name.rs`*:
-      the random runs of the dialog's steps, with the wish, the
-      question's two answers and a removal's failure among them; a
-      removal driven to its end over all 256 combinations of what its
-      reads find and how its requests end; which HTTP statuses count as
-      an answer; and the three older tests that expected an ask for the
-      empty text, brought to D545. D545 does not say how 1xx, 3xx, 401,
-      408 and 5xx other than 502, 503 and 504 count, so no test there
-      holds the core to a reading of them. What remains, in
-      `tests/device_rename.rs`: a removal over a mock homeserver that
-      keeps a name, drops it, refuses the request without one, answers
-      429 or 502, or does not answer, with each request counted on the
-      wire. Done when they run in CI's test job.
 
 - [ ] Desktop notifications, what the closed item left (its history is the
   Done item "Desktop notifications: what is left"):
@@ -6175,6 +6153,20 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Tests of taking a device's name away (DN-18 to DN-21), by an agent
+      that has not read the specification functions (D77), with expected
+      values from D545 and privacy-and-security.md. *Done 2026-12-26:*
+      `kyubi-matrix`'s `tests/typed_name.rs` has the random runs of the
+      dialog's steps, a removal driven to its end over all 256
+      combinations of what its reads find and how its requests end, and
+      which HTTP statuses count as an answer. D545 does not say how 1xx,
+      3xx, 401, 408 and 5xx other than 502, 503 and 504 count, so no
+      test there holds the core to a reading of them.
+      `tests/device_rename.rs`, by the author of the shell, has a
+      removal over mock homeservers that keep the name, drop it, refuse
+      the request without one, answer 429, or stand behind a proxy that
+      answers 403 or 502, with each request counted on the wire.
 
 - [x] Prove DN-18 to DN-21, taking a device's name away
       ([D545](docs/architecture.md#decision-records),

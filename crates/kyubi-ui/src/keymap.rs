@@ -1614,9 +1614,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("alt-r", removal::SetUpRecoveryFirst, REMOVING),
             all("escape", removal::Cancel, REMOVING),
             all("enter", rename::Continue, DIALOG),
+            all("ctrl-enter", rename::ConfirmRemoval, DIALOG),
             all("escape", rename::Cancel, DIALOG),
             all("enter", rename::Submit, FIELD),
             all("alt-g", rename::Generate, FIELD),
+            all("alt-r", rename::RemoveName, FIELD),
             all("ctrl-enter", rename::SendAnyway, FIELD),
             all("escape", rename::Cancel, FIELD),
         ]);

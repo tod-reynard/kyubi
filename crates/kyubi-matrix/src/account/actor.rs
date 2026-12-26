@@ -75,7 +75,7 @@ use super::crypto::{
     RecoveryStatus, VerificationStep,
 };
 use super::deed::{self, DeedCommand};
-use super::device::{self, RenameCommand};
+use super::device::{self, RemoveNameCommand, RenameCommand};
 use super::devices::{self, DevicesCommand};
 use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
 use super::drafts::{Answers, Draft, DraftCommand, DraftStore, FoundReply};
@@ -808,8 +808,11 @@ pub enum Command {
     Report(ReportCommand),
     /// Rename this account's device on its homeserver (`super::device`):
     /// to a name the user generated or typed after the warning that device
-    /// names are public, checked with the core's `check_typed` first.
+    /// names are public, checked with the core's `typed_permit` first.
     RenameDevice(RenameCommand),
+    /// Take a device's name away, as the user answered the question about
+    /// it (`super::device`, D545).
+    RemoveDeviceName(RemoveNameCommand),
     /// Read or ask what the account gives away, for the privacy dashboard
     /// (`super::exposure`, D590, D591).
     Exposure(ExposureCommand),
@@ -2317,6 +2320,8 @@ pub async fn start_prepared(
             sync_rests: None,
             settled,
             keys,
+            acct,
+            naming: Arc::default(),
             busy,
             events,
             timelines: HashMap::new(),
@@ -2439,6 +2444,11 @@ struct Actor {
     /// The end of what the SDK does for the account's encryption at a start.
     settled: crypto::Settled,
     keys: Keys,
+    /// The account, for the core's permits on a device's name.
+    acct: AcctId,
+    /// Held while a device's name is changed or taken away, so that a
+    /// removal's last step can't meet a newer name of the user's (D545).
+    naming: Arc<tokio::sync::Mutex<()>>,
     busy: Busy,
     events: mpsc::UnboundedSender<AccountEvent>,
     timelines: HashMap<RoomKey, OpenTimeline>,
@@ -3415,8 +3425,20 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             },
             Command::Exposure(command) => actor.exposure(command),
             Command::RenameDevice(command) => {
-                let _busy = actor.busy.raise();
-                device::rename(&actor.client, &actor.keys, command, device::local_names()).await;
+                let (client, keys) = (actor.client.clone(), actor.keys.clone());
+                let (acct, naming) = (actor.acct, Arc::clone(&actor.naming));
+                actor.start(async move {
+                    let _turn = naming.lock().await;
+                    device::rename(&client, acct, &keys, command, device::local_names()).await;
+                });
+            }
+            Command::RemoveDeviceName(command) => {
+                let (client, keys) = (actor.client.clone(), actor.keys.clone());
+                let (acct, naming) = (actor.acct, Arc::clone(&actor.naming));
+                actor.start(async move {
+                    let _turn = naming.lock().await;
+                    device::remove_name(&client, acct, &keys, command).await;
+                });
             }
             Command::Devices(command) => {
                 let resetting = actor.reset.under_way();

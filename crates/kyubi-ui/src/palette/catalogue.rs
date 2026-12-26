@@ -1194,11 +1194,12 @@ pub(crate) const ROWS: &[Row] = &[
         "Connect the account as before",
     ),
     // The account manager.
-    one(
+    found_by(
         ACCOUNTS,
         IN_ACCOUNTS,
         "account_manager::RenameDevice",
         "Rename the selected account's device",
+        "remove clear blank name",
     ),
     found_by(
         ACCOUNTS,
@@ -1213,7 +1214,7 @@ pub(crate) const ROWS: &[Row] = &[
         IN_DEVICES,
         "account_devices::Rename",
         "Rename the selected device",
-        "session",
+        "session remove clear blank name",
     ),
     found_by(
         ACCOUNTS,
