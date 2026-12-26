@@ -599,11 +599,7 @@ impl ThreadMemory {
                     .is_ok(),
                 None => false,
             };
-            log_events::ended!(
-                written, debug | warn,
-                name: log_events::ACCOUNT_THREAD_MEMORY,
-                written
-            );
+            tracing::info!(name: log_events::ACCOUNT_THREAD_MEMORY, written);
         }
         after
     }

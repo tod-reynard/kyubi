@@ -49,8 +49,8 @@ account.thread_read debug public:boolean,sent:boolean
 account.thread_subscription info subscribed:boolean
 account.thread_failed warn command:string,reason:string
 account.threads_paged debug|warn ok:boolean,end:boolean
-account.thread_memory debug|warn written:boolean
-account.drafts_read debug|warn read:boolean
+account.thread_memory info written:boolean
+account.drafts_read info read:boolean
 account.drafts_written debug|warn written:boolean
 account.mentionable_read debug|warn ok:boolean,full:boolean
 account.levels_reported debug rooms:number
@@ -104,8 +104,8 @@ account.avatar debug outcome:string
 account.preview debug outcome:string
 account.text_preview debug outcome:string
 account.image_packs debug packs:number
-account.image_packs_asked debug|warn rooms:number,ok:boolean
-account.file debug|warn outcome:string
+account.image_packs_asked debug rooms:number,ok:boolean
+account.file debug outcome:string
 account.file_saved info|warn outcome:string
 account.file_viewed debug|warn outcome:string
 account.file_looked_at debug outcome:string

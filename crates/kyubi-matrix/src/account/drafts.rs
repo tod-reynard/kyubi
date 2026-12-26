@@ -259,11 +259,7 @@ impl DraftStore {
             }
         }
         let saved = self.saved.as_ref();
-        log_events::ended!(
-            saved.is_some(), debug | warn,
-            name: log_events::ACCOUNT_DRAFTS_READ,
-            read = saved.is_some()
-        );
+        tracing::info!(name: log_events::ACCOUNT_DRAFTS_READ, read = saved.is_some());
         let mut drafts = Vec::new();
         for (room, held) in saved? {
             let key = self.keys.room(room);

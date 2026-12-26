@@ -355,11 +355,7 @@ impl Downloads {
                 Err(NotFetched::Failed) => "failed",
                 Err(NotFetched::Altered) => "altered",
             };
-            log_events::ended!(
-                !matches!(answer, Err(NotFetched::Failed)), debug | warn,
-                name: log_events::ACCOUNT_FILE,
-                outcome
-            );
+            tracing::debug!(name: log_events::ACCOUNT_FILE, outcome);
             answer
         });
     }

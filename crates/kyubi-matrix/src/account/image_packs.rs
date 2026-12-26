@@ -533,8 +533,7 @@ impl Reader {
             .send(request(&due))
             .with_request_config(config)
             .await;
-        log_events::ended!(
-            answer.is_ok(), debug | warn,
+        tracing::debug!(
             name: log_events::ACCOUNT_IMAGE_PACKS_ASKED,
             rooms = due.len(),
             ok = answer.is_ok()

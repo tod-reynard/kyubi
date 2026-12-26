@@ -839,12 +839,12 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_THREAD_MEMORY,
-        level: "debug|warn",
+        level: "info",
         fields: &[("written", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_DRAFTS_READ,
-        level: "debug|warn",
+        level: "info",
         fields: &[("read", "boolean")],
     },
     EventDecl {
@@ -1143,12 +1143,12 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_IMAGE_PACKS_ASKED,
-        level: "debug|warn",
+        level: "debug",
         fields: &[("rooms", "number"), ("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_FILE,
-        level: "debug|warn",
+        level: "debug",
         fields: &[("outcome", "string")],
     },
     EventDecl {
