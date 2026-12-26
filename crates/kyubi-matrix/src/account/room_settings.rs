@@ -44,7 +44,6 @@ use tokio::sync::{mpsc, oneshot};
 use zeroize::Zeroizing;
 
 use super::rows::RoomKey;
-use crate::fault;
 use crate::log_events;
 use crate::storage::rooms::RoomsRead;
 use crate::storage::{self, AcctId, StoreKey};
@@ -385,12 +384,11 @@ impl SealedRooms {
         let written =
             tokio::task::spawn_blocking(move || storage::rooms::write(&data, acct, &key, &sealed))
                 .await;
-        let why = fault::blocked(&written);
-        let ok = why.is_none();
+        let ok = matches!(written, Ok(Ok(())));
         log_events::ended!(
             ok, debug | warn,
             name: log_events::ACCOUNT_ROOMS_WRITTEN,
-            ok, why
+            ok
         );
         if !ok {
             return Err(RoomSettingsError::NotSaved);

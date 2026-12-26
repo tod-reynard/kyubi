@@ -96,7 +96,6 @@ use super::poll_start::{AnswerRef, ballot, parse_start};
 use super::rows::{ContentKind, Keys, RoomKey, RowContent, RowKey, TimelineRow, UserKey};
 use super::send_as::{SendAs, Target};
 use super::threads::ThreadKey;
-use crate::fault;
 use crate::log_events;
 
 /// The stable start type, which matrix-sdk-ui keeps as `Other`.
@@ -1558,10 +1557,7 @@ async fn create(
         .send(content)
         .await
         .map(|_handle| ())
-        .map_err(|error| {
-            fault::failed("poll_send", &error);
-            PollError::Queue
-        })
+        .map_err(|_refused| PollError::Queue)
 }
 
 /// Queues a response through the room's send queue, under the send-as
@@ -1585,10 +1581,7 @@ async fn respond(
         .send(content)
         .await
         .map(|handle| handle.transaction_id().to_owned())
-        .map_err(|error| {
-            fault::failed("poll_send", &error);
-            PollError::Queue
-        })
+        .map_err(|_refused| PollError::Queue)
 }
 
 /// Queues an end event through the room's send queue, under the send-as
@@ -1614,10 +1607,7 @@ async fn end(
         .send(content)
         .await
         .map(|_handle| ())
-        .map_err(|error| {
-            fault::failed("poll_send", &error);
-            PollError::Queue
-        })
+        .map_err(|_refused| PollError::Queue)
 }
 
 /// What a task of the aggregator's ends with.

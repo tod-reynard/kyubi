@@ -27,7 +27,6 @@ use kyubi_core::device_name::{Verdict, check_typed, generate};
 use matrix_sdk::Client;
 use tokio::sync::oneshot;
 
-use crate::fault::{self, Cause};
 use crate::log_events;
 
 /// What a string the name was checked against is, by its place in the
@@ -221,16 +220,10 @@ pub async fn rename(client: &Client, command: RenameCommand, local: [String; 2])
     };
     match &result {
         Ok(()) => tracing::info!(name: log_events::ACCOUNT_DEVICE_RENAMED, confirmed),
-        Err(e) => {
-            let Cause { why, status, code } = fault::cause(e);
-            tracing::warn!(
-                name: log_events::ACCOUNT_DEVICE_RENAME_FAILED,
-                error = e.name(),
-                why,
-                status,
-                code
-            );
-        }
+        Err(e) => tracing::warn!(
+            name: log_events::ACCOUNT_DEVICE_RENAME_FAILED,
+            error = e.name(),
+        ),
     }
     let _answered = done.send(result);
 }

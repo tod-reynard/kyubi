@@ -43,7 +43,6 @@
     reason = "kyubi-net is the one crate that builds and names reqwest::Client (architecture boundary 3)"
 )]
 
-pub mod failure;
 mod gate;
 #[cfg(feature = "leak-harness")]
 pub mod leak_harness;

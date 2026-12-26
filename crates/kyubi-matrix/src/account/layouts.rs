@@ -17,7 +17,6 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
-use crate::fault::Fault;
 use crate::log_events;
 use crate::storage::AccountBook;
 use crate::storage::windows::{
@@ -173,24 +172,25 @@ impl WindowsWriter {
                 let action = writer_step(*state, kind, superseded(&kinds, at));
                 match op {
                     Op::Write { plaintext, done } => {
-                        let (outcome, why) = match action {
+                        let (outcome, ok) = match action {
                             OpAction::Superseded => {
                                 riders.push(done);
                                 continue;
                             }
-                            OpAction::Refused => ("refused", Some("not_read")),
-                            OpAction::Perform => match book.write_windows(&plaintext) {
-                                Ok(()) => ("written", None),
-                                Err(error) => ("failed", Some(Fault::of(&error).why)),
-                            },
+                            OpAction::Refused => ("refused", false),
+                            OpAction::Perform => {
+                                if book.write_windows(&plaintext).is_ok() {
+                                    ("written", true)
+                                } else {
+                                    ("failed", false)
+                                }
+                            }
                         };
-                        let ok = why.is_none();
                         log_events::ended!(
                             ok, debug | warn,
                             name: log_events::LAYOUT_WRITTEN,
                             outcome,
-                            superseded = riders.len(),
-                            why
+                            superseded = riders.len()
                         );
                         for rider in riders.drain(..) {
                             let _answered = rider.send(ok);
@@ -231,8 +231,7 @@ fn set_aside(book: &AccountBook, reason: &'static str) -> bool {
         name: log_events::LAYOUT_SET_ASIDE,
         reason,
         ok = result.is_ok(),
-        copy = result.as_ref().is_ok_and(Option::is_some),
-        why = result.as_ref().err().map(kyubi_net::failure::io_word)
+        copy = result.as_ref().is_ok_and(Option::is_some)
     );
     result.is_ok()
 }

@@ -50,7 +50,6 @@ use super::rows::{Keys, RoomKey};
 use super::send_as::SendAs;
 use super::spaces::SpaceRef;
 use super::threads::{ThreadError, ThreadKey};
-use crate::fault;
 
 /// How long a send may go without an outcome. The SDK gives up on a request
 /// far sooner (its short retry); this ends a run whose report never comes,
@@ -277,10 +276,10 @@ impl Ready {
     /// `again` starts a stopped one.
     pub(crate) async fn of(room: &Room, again: bool) -> Result<Self, BroadcastError> {
         let queue = room.send_queue();
-        let (held, updates) = queue.subscribe().await.map_err(|error| {
-            fault::failed("broadcast", &error);
-            BroadcastError::Queue
-        })?;
+        let (held, updates) = queue
+            .subscribe()
+            .await
+            .map_err(|_refused| BroadcastError::Queue)?;
         match admit(&waiting(&held, None), queue.is_enabled(), again) {
             Admission::Take => {}
             Admission::StartAndTake => queue.set_enabled(true),
@@ -317,10 +316,7 @@ pub async fn queue(
         .queue
         .send(message.with_relation(None).into())
         .await
-        .map_err(|error| {
-            fault::failed("broadcast", &error);
-            BroadcastError::Queue
-        })?;
+        .map_err(|_refused| BroadcastError::Queue)?;
     Ok(ready.queued(handle))
 }
 

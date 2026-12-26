@@ -45,7 +45,6 @@ use super::media_rules::MediaGate;
 use super::previews::{PreviewAnswer, cached, decoded, keep, kept_as, len, locked, uri};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey};
-use crate::fault;
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -418,14 +417,7 @@ impl Loader {
         let fetched = fetcher.fetch_media_content(&self.client, request);
         match tokio::time::timeout(TIMEOUT, fetched).await {
             Ok(Ok(bytes)) => Ok(bytes),
-            Ok(Err(error)) => {
-                fault::failed("fetch_file", &error);
-                Err(NotFetched::Failed)
-            }
-            Err(_) => {
-                fault::failed_by("fetch_file", "timeout");
-                Err(NotFetched::Failed)
-            }
+            Ok(Err(_)) | Err(_) => Err(NotFetched::Failed),
         }
     }
 }

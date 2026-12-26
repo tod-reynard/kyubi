@@ -51,7 +51,6 @@ use super::members::{self, Member};
 use super::read_only::{HeldBack, ReadOnly};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
 use super::rows::{Keys, RoomKey, UserKey};
-use crate::fault;
 use crate::log_events;
 use crate::room::invite_without_history;
 
@@ -714,7 +713,6 @@ impl Tries {
             return Err(Failure::Stopped);
         }
         let Ok(answer) = tokio::time::timeout(ASK_WAITS, request).await else {
-            fault::failed_by("manage_room", "timeout");
             return Err(Failure::Unclear);
         };
         let error = match answer {
@@ -722,10 +720,7 @@ impl Tries {
             Err(error) => error,
         };
         match next(error.client_api_error_kind(), broken(&error), self.paused) {
-            Next::Fail(failure) => {
-                fault::failed("manage_room", &error);
-                Err(failure)
-            }
+            Next::Fail(failure) => Err(failure),
             Next::Pause(pause) => {
                 self.paused += 1;
                 self.stop.pause(pause).await;

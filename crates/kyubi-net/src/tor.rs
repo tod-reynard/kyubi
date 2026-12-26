@@ -711,11 +711,8 @@ impl Actor {
                         ..
                     } => {
                         self.percent = Some(percent(*frac));
-                        let percent = self.percent.unwrap_or(0);
-                        if blocked.is_some() && !self.blocked {
-                            tracing::warn!(name: log_events::TOR_BLOCKED, percent);
-                        }
                         self.blocked = blocked.is_some();
+                        let percent = self.percent.unwrap_or(0);
                         if *ready {
                             tracing::info!(name: log_events::TOR_BOOTSTRAP, percent, ready);
                         } else {

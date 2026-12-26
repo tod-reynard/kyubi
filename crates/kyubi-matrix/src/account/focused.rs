@@ -43,7 +43,6 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, BusyGuard, PAGE, PageAnswer};
 use super::rows::{self, Keys, RoomKey, RowKey, TimelineRow};
 use super::threads::ThreadKey;
-use crate::fault::{self, Cause};
 use crate::key_pool::{self, Seat};
 use crate::log_events;
 
@@ -188,7 +187,7 @@ impl Focused {
         let room_id = self.keys.room_id(room);
         let sdk_room = room_id.as_ref().and_then(|id| self.client.get_room(id));
         let (Some(room_id), Some(sdk_room), Some(target)) = (room_id, sdk_room, event) else {
-            self.failed(focus, "target", Cause::default());
+            self.failed(focus, "target");
             return;
         };
         // Every option explicit (skill gotcha 10): no receipt tracking, so
@@ -205,12 +204,9 @@ impl Focused {
             .track_read_marker_and_receipts(TimelineReadReceiptTracking::Disabled)
             .build()
             .await;
-        let timeline = match built {
-            Ok(timeline) => timeline,
-            Err(error) => {
-                self.failed(focus, "build", fault::cause(&error));
-                return;
-            }
+        let Ok(timeline) = built else {
+            self.failed(focus, "build");
+            return;
         };
         self.opened += 1;
         let generation = FOCUS_ROW_SPACE + self.opened;
@@ -243,11 +239,11 @@ impl Focused {
 
     /// Loads one page of older rows of focused timeline `focus` on a task
     /// of its own, and answers how it went: a timeline that is not open,
-    /// and a failed request, answer [`PageAnswer::Failed`], logged with why.
-    /// `busy` is held until it ends.
+    /// and a failed request, answer [`PageAnswer::Failed`], logged by the
+    /// command's name alone. `busy` is held until it ends.
     pub fn paginate(&mut self, focus: u64, done: oneshot::Sender<PageAnswer>, busy: BusyGuard) {
         let Some(open) = self.open.get(&focus) else {
-            fault::failed_by("focus_paginate", "not_open");
+            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "focus_paginate");
             let _answered = done.send(PageAnswer::Failed);
             return;
         };
@@ -255,12 +251,14 @@ impl Focused {
         while self.pages.try_join_next().is_some() {}
         self.pages.spawn(
             async move {
-                let answer = match timeline.paginate_backwards(PAGE).await {
-                    Ok(reached_start) => PageAnswer::Loaded { reached_start },
-                    Err(error) => {
-                        fault::failed("focus_paginate", &error);
-                        PageAnswer::Failed
-                    }
+                let answer = if let Ok(reached_start) = timeline.paginate_backwards(PAGE).await {
+                    PageAnswer::Loaded { reached_start }
+                } else {
+                    tracing::warn!(
+                        name: log_events::ACCOUNT_COMMAND_FAILED,
+                        command = "focus_paginate"
+                    );
+                    PageAnswer::Failed
                 };
                 drop(busy);
                 let _answered = done.send(answer);
@@ -291,9 +289,9 @@ impl Focused {
         }
     }
 
-    fn failed(&self, focus: u64, stage: &'static str, cause: Cause) {
-        let Cause { why, status, code } = cause;
-        tracing::warn!(name: log_events::ACCOUNT_FOCUS_FAILED, stage, why, status, code);
+    fn failed(&self, focus: u64, stage: &'static str) {
+        tracing::warn!(name: log_events::ACCOUNT_FOCUS_FAILED, stage);
+
         let _sent = self
             .events
             .send(AccountEvent::Focused(FocusEvent::Failed { focus }));

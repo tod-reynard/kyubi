@@ -67,7 +67,6 @@ use super::actor::{AccountEvent, Busy, BusyGuard};
 use super::links::LinkedEvent;
 use super::notify::html_body;
 use super::rows::{Keys, Person, RoomKey, SPOILER_TEXT, may_hold_spoiler};
-use crate::fault::{self, Fault};
 use crate::log_events;
 use crate::markdown::without_spoilers;
 
@@ -1105,13 +1104,9 @@ impl Task {
                     }
                 }
             };
-            let outcome = match outcome {
-                Ok(outcome) => outcome,
-                Err(error) => {
-                    fault::failed_in("search_older", key.0, Fault::of(&error));
-                    failed = true;
-                    continue;
-                }
+            let Ok(outcome) = outcome else {
+                failed = true;
+                continue;
             };
             reached_start = outcome.reached_start;
             let now = self.chunks(room.room_id()).await;

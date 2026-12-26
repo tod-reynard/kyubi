@@ -47,7 +47,6 @@ use matrix_sdk::{AuthSession, Client};
 use tokio::time::timeout;
 
 use super::{BuildError, ClientSpec, LoginError, TellHost, Versions, build_client_telling};
-use crate::fault::Fault;
 use crate::log_events;
 use crate::storage::StoredSession;
 
@@ -437,8 +436,11 @@ pub(super) async fn publish(client: &Client, password: Option<&str>) {
             password.to_owned(),
         ))
     });
-    if let Err(error) = encryption.bootstrap_cross_signing_if_needed(auth).await {
-        let Fault { why, status, code } = Fault::of(&error);
-        tracing::warn!(name: log_events::ACCOUNT_IDENTITY_FAILED, why, status, code);
+    if encryption
+        .bootstrap_cross_signing_if_needed(auth)
+        .await
+        .is_err()
+    {
+        tracing::warn!(name: log_events::ACCOUNT_IDENTITY_FAILED, "no identity made");
     }
 }

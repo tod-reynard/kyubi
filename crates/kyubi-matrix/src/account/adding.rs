@@ -47,7 +47,6 @@ use super::{
     AccountDirs, BuildError, ClientSpec, LoginError, Versions, decide, may_stay_connected,
     resolved_homeserver, url_parts,
 };
-use crate::fault::{self, Cause, Fault};
 use crate::log_events;
 use crate::storage::{
     AcctId, Added, BookError, NetworkPolicy, SessionError, StoreError, StoreKey, StoredSession,
@@ -538,15 +537,11 @@ pub(super) fn start(runtime: &tokio::runtime::Handle, login: NewLogin, shared: S
             return;
         };
         if let Err(failed) = &result {
-            let Cause { why, status, code } = fault::cause(&failed.error);
             tracing::warn!(
                 name: log_events::ACCOUNT_ADD_FAILED,
                 step = failed.error.step(),
                 failure = failed.failure().name(),
                 left = left_name(failed.left),
-                why,
-                status,
-                code
             );
         }
         // A closed window has no reader; the account runs or is undone all
@@ -1063,9 +1058,8 @@ impl Kept {
             .filter(|client| client.session_tokens() != self.tokens)
             .and_then(|client| login::stored_session(&client));
         if let Some(now) = now {
-            if let Err(error) = adding.persist(&self.key, &now).await {
-                let why = Fault::of(&error).why;
-                tracing::error!(name: log_events::ACCOUNT_SESSION_UNSAVED, why);
+            if adding.persist(&self.key, &now).await.is_err() {
+                tracing::error!(name: log_events::ACCOUNT_SESSION_UNSAVED, "tokens not stored");
             }
             self.session = now;
         }
