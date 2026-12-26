@@ -10558,7 +10558,7 @@ debug_variants!(crate::message_index::Kind {
     Poll
 });
 
-// The decoding process (DC-1 to DC-10): variants, flags, sizes and counts,
+// The decoding process (DC-1 to DC-13): variants, flags, sizes and counts,
 // which name no account, room or file. Permits show nothing.
 debug_variants!(crate::decoding::Unfit {
     OtherProtocol,
@@ -10612,6 +10612,7 @@ impl fmt::Debug for crate::decoding::Bound {
         match self {
             Self::Shorter(side) => f.debug_tuple("Shorter").field(side).finish(),
             Self::Longer(side) => f.debug_tuple("Longer").field(side).finish(),
+            Self::File(most) => f.debug_tuple("File").field(most).finish(),
         }
     }
 }
@@ -10630,6 +10631,38 @@ impl fmt::Debug for crate::decoding::Starts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Starts")
             .field("failures", &self.failures())
+            .finish()
+    }
+}
+
+// Fonts a theme brings.
+debug_variants!(crate::theme_fonts::Answer { Yes, No });
+debug_variants!(crate::theme_fonts::Cleaning {
+    NotYet,
+    Underway,
+    Ready,
+    Refused
+});
+debug_variants!(crate::theme_fonts::FontStep {
+    Ask,
+    Clean,
+    Wait,
+    Draw,
+    KeepOwn,
+    Unusable
+});
+debug_variants!(crate::theme_fonts::FontSource {
+    Theme,
+    Kyubi,
+    System
+});
+
+impl fmt::Debug for crate::theme_fonts::FontPlaces {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FontPlaces")
+            .field("theme", &self.theme)
+            .field("kyubi", &self.kyubi)
+            .field("system", &self.system)
             .finish()
     }
 }
