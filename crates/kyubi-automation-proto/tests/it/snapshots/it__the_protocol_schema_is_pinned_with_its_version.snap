@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 74,
+  "protocol_version": 77,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1060,6 +1060,18 @@ expression: schema
                 ],
                 "default": null
               },
+              "long_message": {
+                "description": "The question about a long message, while it waits (D670,\nprotocol 64).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LongMessageSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "read_only": {
                 "description": "Whether the room is read-only for the account, so that a notice\nstands in place of the composer (D350, protocol 45).",
                 "type": "boolean",
@@ -1078,6 +1090,18 @@ expression: schema
                 "anyOf": [
                   {
                     "$ref": "#/$defs/LinkAskSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "put_out": {
+                "description": "What stands in place of the composer where the account was put out\nof the room (D438, protocol 75).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PutOutSnapshot"
                   },
                   {
                     "type": "null"
@@ -1569,6 +1593,18 @@ expression: schema
                 ],
                 "default": null
               },
+              "long_message": {
+                "description": "The question about a long message, while it waits (D670,\nprotocol 64).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LongMessageSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "read_only": {
                 "description": "Whether the room is read-only for the account, so that a notice\nstands in place of the composer (D350, protocol 45).",
                 "type": "boolean",
@@ -1587,6 +1623,18 @@ expression: schema
                 "anyOf": [
                   {
                     "$ref": "#/$defs/LinkAskSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "put_out": {
+                "description": "What stands in place of the composer where the account was put out\nof the room (D438, protocol 75).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PutOutSnapshot"
                   },
                   {
                     "type": "null"
@@ -2599,15 +2647,19 @@ expression: schema
             ]
           },
           {
-            "description": "The inbox (D430): the unread rooms of every account of\nthe window, each with the messages that notified, and the\ninvitations.",
+            "description": "The inbox (D430, D433): the unread messages of every account of the\nwindow that would have notified, under their rooms, and the\ninvitations.",
             "type": "object",
             "properties": {
               "kind": {
                 "type": "string",
                 "const": "inbox"
               },
+              "tab": {
+                "description": "The tab shown (D437): `notifications` or `invites`.",
+                "type": "string"
+              },
               "filter": {
-                "description": "`all`, `mentions`, `direct`, `threads` or `invites`.",
+                "description": "Which messages the first tab lists: `all`, `mentions`, `direct`\nor `threads`.",
                 "type": "string"
               },
               "show_read": {
@@ -2615,7 +2667,19 @@ expression: schema
                 "type": "boolean"
               },
               "waiting": {
-                "description": "How many rooms and invitations wait, whatever the filter.",
+                "description": "How many messages and invitations wait, whatever the tab and the\nfilter.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "invites": {
+                "description": "How many of them are invitations.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "to_look": {
+                "description": "How many rooms are still to be looked through for older unread\nmessages (D434).",
                 "type": "integer",
                 "format": "uint",
                 "minimum": 0
@@ -2644,13 +2708,27 @@ expression: schema
                 ],
                 "format": "uint",
                 "minimum": 0
+              },
+              "leaving": {
+                "description": "The question about an invitation, where one is open.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LeavingSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "kind",
+              "tab",
               "filter",
               "show_read",
               "waiting",
+              "invites",
+              "to_look",
               "rows"
             ]
           },
@@ -3883,6 +3961,43 @@ expression: schema
           "text"
         ]
       },
+      "LongMessageSnapshot": {
+        "description": "The question about a long message, which was not sent (protocol 64).",
+        "type": "object",
+        "properties": {
+          "text": {
+            "description": "What it asks, with the message's length.",
+            "type": "string"
+          },
+          "note": {
+            "description": "What the message would lose as a file.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "Whether it can go as a message too.",
+            "type": "boolean"
+          },
+          "remember_in": {
+            "description": "Whose settings can remember the answer: `profile`, `account` or\n`room`; none where no place would do.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remember": {
+            "description": "Whether they will.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text",
+          "message",
+          "remember"
+        ]
+      },
       "LinkAskSnapshot": {
         "description": "A link's question in a timeline panel (protocol 18). It names what is\nasked, never the link.",
         "type": "object",
@@ -3904,6 +4019,46 @@ expression: schema
           "ask",
           "bypasses_proxy",
           "text"
+        ]
+      },
+      "PutOutSnapshot": {
+        "description": "What a panel says of a room the account was removed from or banned from,\nwithout who did it or what they wrote.",
+        "type": "object",
+        "properties": {
+          "how": {
+            "description": "`removed`, `banned`, or `ended` where the homeserver does not say.",
+            "type": "string"
+          },
+          "lifted": {
+            "description": "Whether the ban was lifted since.",
+            "type": "boolean"
+          },
+          "by": {
+            "description": "Whether it names who did it.",
+            "type": "boolean"
+          },
+          "reason_chars": {
+            "description": "How many characters of the reason are shown.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "rejoins": {
+            "description": "Whether it offers to join again.",
+            "type": "boolean"
+          },
+          "rejoining": {
+            "description": "Whether the account is joining again.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "how",
+          "lifted",
+          "by",
+          "reason_chars",
+          "rejoins",
+          "rejoining"
         ]
       },
       "PollDraftSnapshot": {
@@ -4130,11 +4285,11 @@ expression: schema
             "type": "boolean"
           },
           "rooms": {
-            "description": "The rooms the account shares with them.",
+            "description": "The rooms the profile's accounts share with them.",
             "$ref": "#/$defs/InCommonSnapshot"
           },
           "spaces": {
-            "description": "The spaces the account shares with them.",
+            "description": "The spaces the profile's accounts share with them.",
             "$ref": "#/$defs/InCommonSnapshot"
           },
           "sending": {
@@ -4156,7 +4311,7 @@ expression: schema
         ]
       },
       "InCommonSnapshot": {
-        "description": "The rooms, or the spaces, the account shares with the sender of an\ninvitation, as far as the device knows.",
+        "description": "The rooms, or the spaces, the profile's accounts share with the sender of\nan invitation, as far as the device knows.",
         "type": "object",
         "properties": {
           "all": {
@@ -4166,7 +4321,28 @@ expression: schema
             "minimum": 0
           },
           "listed": {
-            "description": "`room:<k>`: those the page lists, in its order.",
+            "description": "Those the page lists, in its order.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/CommonRoomSnapshot"
+            }
+          }
+        },
+        "required": [
+          "all",
+          "listed"
+        ]
+      },
+      "CommonRoomSnapshot": {
+        "description": "One of them, by its number in the window.",
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "`shared:<k>`, as a person view gives it.",
+            "type": "string"
+          },
+          "accounts": {
+            "description": "`acct:<n>`: the accounts in it.",
             "type": "array",
             "items": {
               "type": "string"
@@ -4174,8 +4350,8 @@ expression: schema
           }
         },
         "required": [
-          "all",
-          "listed"
+          "ref",
+          "accounts"
         ]
       },
       "SettingsTargetSnapshot": {
@@ -5417,7 +5593,7 @@ expression: schema
         "type": "object",
         "properties": {
           "kind": {
-            "description": "`room`, `invitation` or `message`.",
+            "description": "`room`, `invitation`, `message`, `put_out` for having been removed or\nbanned (protocol 75), `more` or `older`.",
             "type": "string"
           },
           "account": {
@@ -5449,7 +5625,7 @@ expression: schema
             ]
           },
           "unread": {
-            "description": "A room's unread messages.",
+            "description": "A room's unread messages, or how many more a row would show.",
             "type": "integer",
             "format": "uint64",
             "minimum": 0

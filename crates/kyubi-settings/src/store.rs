@@ -302,7 +302,7 @@ pub enum Context<'a> {
 }
 
 /// The facts of a lookup with no room: no condition holds.
-fn no_room_facts() -> core::Facts {
+pub fn no_room_facts() -> core::Facts {
     core::Facts {
         direct: false,
         encrypted: false,

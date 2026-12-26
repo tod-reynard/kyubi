@@ -35,6 +35,7 @@ use kyubi_matrix::account::actor::AccountHandle;
 use kyubi_matrix::account::facts::{RoomFactsData, SendType, ServerFactsData};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::SettingGroup;
+use kyubi_settings::groups::Keymap;
 
 use crate::actions::{ActionCx, ActionEntry, ActionRegistry};
 use crate::composer::SlashCommand;
@@ -584,6 +585,14 @@ impl Modules {
         self.renderers = keep_at(self.renderers, &renderers);
         self.commands = keep_at(self.commands, &commands);
         self.bindings = keep_at(self.bindings, &bindings);
+        self
+    }
+
+    /// The registries with only the default bindings that `keys` has
+    /// ([`Layer::is_in`](crate::keys::Layer::is_in)). Everything else stays.
+    #[must_use]
+    pub fn for_keys(mut self, keys: Keymap) -> Self {
+        self.bindings.retain(|(_, spec)| spec.layer.is_in(keys));
         self
     }
 

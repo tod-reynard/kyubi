@@ -45,8 +45,14 @@ fn notice(name: &str) -> String {
 
 impl Workspace {
     /// Whether `panel` shows a room its account only reads, by the setting's
-    /// value as the account's actor last resolved it for the room.
+    /// value as the account's actor last resolved it for the room, or since
+    /// the account is out of it (D438).
     pub(super) fn reads_only(&self, panel: PanelId) -> bool {
+        self.is_out_of(panel) || self.read_only_by_setting(panel)
+    }
+
+    /// Whether the setting says so.
+    pub(super) fn read_only_by_setting(&self, panel: PanelId) -> bool {
         match self.panel_kind(panel) {
             PanelKind::Timeline(account, room) => {
                 self.features.read_only(account, room, LookupFor::Room)
@@ -61,7 +67,11 @@ impl Workspace {
     /// Says in the status line that `panel`'s account only reads there, if
     /// so.
     pub(super) fn refuse_read_only(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> bool {
-        let refused = self.reads_only(panel);
+        if self.is_out_of(panel) {
+            self.refuse("Refused: this account is no longer in the room", cx);
+            return true;
+        }
+        let refused = self.read_only_by_setting(panel);
         if refused {
             self.refuse(REFUSED, cx);
         }

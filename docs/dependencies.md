@@ -487,6 +487,25 @@ To add an icon:
 An upgrade replaces every file from one newer release, and changes this
 table with them.
 
+### Bundled tables
+
+Which country and which network an address belongs to
+([D980](architecture.md#decision-records)), added 2026-12-26: packed
+tables in `crates/kyubi-matrix/assets/networks/` (2.8 MB), compiled into
+the binary and read by `kyubi_matrix::networks`. Nothing is downloaded
+while kyubi runs. `sources.toml` beside them names the day, each source
+and its checksum.
+
+| Table | Source | Licence |
+|---|---|---|
+| Country of an address (`country-v4.br`, `country-v6.br`) | `user-country` of [sapics/ip-location-db](https://github.com/sapics/ip-location-db) | [PDDL-1.0](../LICENSES/PDDL-1.0.txt) |
+| Network of an address and its owner's name (`network-v4.br`, `network-v6.br`, `names.br`) | `origin-asn` of the same | PDDL-1.0 |
+| Networks that sell a VPN (`vpn.txt`, 27) or hosting (`hosting.txt`, 945) | the hand-kept lists in `input/` of [X4BNet/lists_vpn](https://github.com/X4BNet/lists_vpn), whose generated lists of addresses, made from IPLocate's CC BY-SA data, are not used | [MIT](../LICENSES/MIT.txt), "Copyright (c) 2026 X4B (Mathew Heard)" |
+
+`uv run scripts/build-network-tables.py` makes them anew; do that before
+a release, since networks change hands. The dashboard shows the table's
+day.
+
 ### gpui\_tokio (vendored)
 
 **Proposed.** The [crate map](architecture.md#crate-map) lists Zed's
@@ -525,6 +544,7 @@ releases, never git `main`.
 | `ruma` | `0.18.0` | 2026-11-16 | MIT | 1.89 | `kyubi-feature-api`, `kyubi-feature-*`, `kyubi-matrix` | per module: each module enables the `unstable-mscNNNN` features it needs ([features-and-mscs.md](features-and-mscs.md#ruma-unstable-features-versus-runtime-gating)). `kyubi-feature-polls` enables `events` and `unstable-msc3381` (2026-12-03), which matrix-sdk-ui already turns on, so the lockfile does not change. The cfg `ruma_unstable_exhaustive_types` stays unset | API; matrix-sdk 0.20.0 requires `ruma ^0.18.0` (API) |
 | `vodozemac` | `0.11.2`, transitive | 2026-11-05 | Apache-2.0 | 1.89 | through `matrix-sdk-crypto` | none | API; matrix-sdk requires `^0.11.2` |
 | `tokio` | `1.54.1` (latest 1.54.x) | 2026-10-21 | MIT | 1.85 | `kyubi` (creates the runtime), `kyubi-matrix`, `kyubi-net`, `gpui_tokio`; since 2026-12-16 `kyubi-ui` (`sync` alone: the channel a drawn frame asks for avatars through, polled without a runtime); dev, since 2026-12-13, `kyubi-ui` (`rt`, `time`: the custom-event T0 test's current-thread runtime) | `rt-multi-thread`, `sync`, `time`, `macros`; `fs` and `io-util` where used | API; matrix-sdk requires `^1.54.1` |
+| `brotli-decompressor` | `5.0.3` | 2026-06-14 | BSD-3-Clause/MIT | not declared | `kyubi-matrix` since 2026-12-26 (`networks`: unpacks the bundled tables of countries and networks, [D980](architecture.md#decision-records); [Bundled tables](#bundled-tables)) | default (`std`); it reads only what is compiled into the binary | API (crates.io, read 2026-12-26). Already in the lockfile through `lopdf`, so no version changed |
 | `eyeball` | `0.8.8` | 2024-06-22 | MPL-2.0 | 1.70 | `kyubi-matrix` (observable values to the UI) | none | API; matrix-sdk requires `^0.8.8` |
 | `eyeball-im` | `0.9.1` | 2026-09-14 | MPL-2.0 | 1.64 | `kyubi-matrix`, `kyubi-ui` (`VectorDiff` application) | default (empty) | API; matrix-sdk requires `^0.9.1` |
 | `futures-util` | `0.3.34` | 2026-08-11 | MIT OR Apache-2.0 | 1.71 | `kyubi-matrix` (`StreamExt::next` on the SDK's room-list, timeline and state streams, which matrix-sdk and matrix-sdk-ui return as `impl Stream` and do not re-export a trait for) | `default-features = false`: the stream combinators need none | API (crates.io, read 2026-11-30); already in the lockfile through matrix-sdk, so adding it changed no version |

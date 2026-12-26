@@ -33,7 +33,7 @@ use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, SpecVersion, TransportNeeds,
 };
 use kyubi_feature_api::host::{self, Broadcast as Request};
-use kyubi_feature_api::keys::KeyBindingSpec;
+use kyubi_feature_api::keys::{KeyBindingSpec, Layer};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
 use kyubi_settings::SettingGroup;
 use schemars::JsonSchema;
@@ -203,6 +203,7 @@ static COMMANDS: [SlashCommand; 1] = [SlashCommand {
 /// The default binding, in every preset: beside `enter`, which sends to the
 /// one room.
 static BINDINGS: [KeyBindingSpec; 1] = [KeyBindingSpec {
+    layer: Layer::Every,
     context: "Composer",
     keystrokes: "secondary-shift-enter",
     action: "broadcast::Open",
