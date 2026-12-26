@@ -1153,6 +1153,22 @@ What M6 built is under Done. What is left of the rules in
       in ME-10. Done when a room held back this way says so within half
       a minute, with a test whose `/redact/` answers 503.
 
+- [ ] The property test of ticks, component 174 (TK-1 to TK-15;
+      [verification.md §174](docs/verification.md#174-ticks),
+      [D1010, D1011](docs/architecture.md#decision-records)). *Problem:*
+      the specification was written by one agent and nobody else has
+      checked it against the two records. *Intended outcome:* a test in
+      `kyubi-ui` by neither Verus role, written from the records and the
+      section's *What a caller must give* by an agent that has not read
+      the specification functions of `kyubi-core::ticks` (D77): random
+      runs of every step, filters and new listings, over lists in which
+      a thing may have two rows, against a model of sets kept with the
+      standard library; and `react_all` over every choice of up to four
+      messages. *Done when:* it fails on the frozen spec's stub bodies,
+      passes on the proved ones, and the row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      says so.
+
 - [ ] The second check of the log table's selection
       ([D77](docs/architecture.md#decision-records),
       [verification.md, 59](docs/verification.md#59-the-log-tables-selection)).

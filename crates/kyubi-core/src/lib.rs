@@ -162,6 +162,10 @@
 //! have it, what a table says of it, which word its network gets, and which
 //! networks the user marked as their home network ([`address_facts`]).
 //!
+//! For the lists in which several things can be ticked: what a click, a key or
+//! a new listing does to the ticks, which things an act takes, and to which of
+//! several messages a reaction is added ([`ticks`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -371,6 +375,8 @@ pub mod taskbar;
 pub mod theme;
 
 pub mod thread_rules;
+
+pub mod ticks;
 
 pub mod timeline;
 

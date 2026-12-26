@@ -66546,3 +66546,125 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: how long the sort takes, which is tested.
 - **Notes**: the ledger's sketch of 2026-12-07 already allowed another
   sort, since MB-5 fixes the answer.
+
+### 2026-12-26, Ticks, not verified
+
+- **Component and properties**: [174. Ticks](verification.md#174-ticks),
+  TK-1 to TK-15, in a new module, `kyubi-core::ticks`, for
+  [D1010 and D1011](architecture.md#decision-records). Specified and
+  frozen with stub bodies. Not proved: the ten functions `is_ticked`,
+  `any`, `is_lost`, `range_start`, `step`, `relist`, `takes`, `taken`,
+  `counts` and `react_all`, and the 13 lemmas that fail with an empty
+  body. `new`, `default`, `lemma_tk1_twice_is_nothing`,
+  `lemma_tk2_a_range_is_drawn_anew`, `lemma_tk9_the_user_chooses_again`
+  and `lemma_tk15_reactions_in_values` verify as they stand.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds D1010 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model. The proof: not made yet.
+
+- **Size**: `ticks.rs` has 1,039 lines, by `wc`, documentation included.
+  With the bodies and proofs of the trial it has some 1,500.
+
+- **Effort**: one session. The frozen text, `cargo verus focus` on
+  `ticks` without `--no-cheating`: 13 verified and 23 errors, the ten
+  stubs and the 13 lemmas. The same with a trial's bodies and proofs,
+  outside the repository and in a crate root that declares this module
+  alone: 54 verified, 0 errors, in 5 s. The trial's first run failed at
+  the clause of `relist` on what is lost, at that of `counts` on a full
+  box, and at seven lemmas, for want of hints; no clause was changed for
+  it. The API scan: 0 findings. The gate over the whole crate has not
+  been run on this text.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 174 lists them for each property.
+
+- **Mutants**: planned, for the independent pass (D84). Misreadings,
+  applied to the body and to its specification function together:
+  - (1) TK-1, a tick on a ticked row leaves it ticked;
+  - (2) TK-2, a range is drawn onto what is ticked now, not onto what
+    was beside it;
+  - (3) TK-3, a range from a row whose tick was taken off ticks;
+  - (4) TK-3 and TK-4, a move leaves the range open, so that the next
+    one starts at the row ticked last;
+  - (5) TK-3, without a selection a range starts at the first row, as
+    the member list's did; (6) it starts at its own row though another
+    is selected;
+  - (7) TK-5, taking all off takes the hidden ticks too, as the member
+    list did; (8) all takes off where any row shown is ticked; (9) all
+    leaves the range open;
+  - (10) TK-7, a menu on a row that is not ticked leaves the ticks; (11)
+    it ticks that row;
+  - (12) TK-8, what is gone stays beside the range; (13) the range goes
+    on from its old place where its start is not shown;
+  - (14) TK-9, a second listing forgets that the ticks were lost; (15)
+    ticks count as lost where nothing was ticked;
+  - (16) TK-11, with the ticks lost, the selected row is taken;
+  - (17) TK-12, everything in the order of `all`; (18) what is hidden is
+    not taken;
+  - (19) TK-13, the box is full over no row;
+  - (20) TK-15, a message that cannot take the reaction counts as
+    lacking it; (21) each message is turned over by itself; (22) a
+    reaction on a message that cannot take it is taken back;
+  - (23) TK-2, the selection stays where it was; (24) TK-6, clear leaves
+    the ticks lost; (25) TK-10, all on an empty list ends the range.
+
+  Slips, the body alone: (26) `Tick` answers the old selection; (27) the
+  row a range is drawn to is left out; (28) what is beside the range is
+  replaced by what is ticked with it; (29) `hidden` counts those shown;
+  (30) what is hidden is taken a second time in the order of `all`.
+
+  The specifier ran all 30 on the trial's bodies and Verus refused each.
+  (1) to (8), (10) to (16), (19) to (24): by a literal clause of the
+  function and by a lemma; (9) and (25): by one literal clause alone;
+  (17), (18): by `lemma_tk12_order_in_values`, while in `taken` the
+  trial's own assertion failed before a clause was asked; (26) to (30):
+  in the function that was changed. They are to be run again on the
+  prover's bodies.
+
+- **Second check**: the row "Ticks" of *Property tests in the shell*:
+  not built. Its `TODO.md` item is "The property test of ticks".
+
+- **Human help**: none.
+
+- **Unsupported features met**: a comma after the argument of `final`,
+  as in a broken `final(self,)`, is refused ("expected `)`"), while
+  `old(self,)` passes. verusfmt writes such commas where it breaks a
+  line there, so the clauses are worded for it to break elsewhere.
+
+- **Trusted assumptions added**: none, and none is needed. `BTreeSet` is
+  specified by `vstd::std_specs::btree`; its `btree_set_wf` stands in
+  the type invariant of `Ticks`.
+
+- **Spec review**: checked by the specifier against D1010, D1011, the
+  steps the session gave with the task, and, once the properties were
+  written, the shell's code that this replaces (`members.rs`). It
+  differs from that code in what D1010 changes: a range is drawn anew
+  and starts at the row ticked last, a tick moves the selection, *all*
+  leaves the hidden ticks when it takes ticks off, and lost ticks stay
+  lost after a refused act until the user's next step, where the old
+  code told it once. Each stub fails its contract, so a function that
+  changes nothing, or that always answers nobody, does not pass. The
+  readings are listed in the section. Not audited yet (D89), and not
+  read by the owner. The component is not on the high-stakes list; it
+  decides whom a removal or a ban of several is about, which the
+  question then names.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 174 lists under *Not proved*, and
+  until the proof is made the 23 items named above.
+
+- **Notes**: every public function has a planned caller, in the member
+  list first. The stubs must not land without the proof: nothing could
+  be ticked. The trial is thrown away and not to be read by the prover.
+  A field of a type with an invariant takes no `insert` in place; the
+  trial built new sets and assigned the whole `Ticks`. Clippy warns of
+  the stubs alone: the fields of `Range` are not read yet.
