@@ -221,7 +221,8 @@ fn with_face(given: Parsed, face: &str) -> DraftText {
     message
 }
 
-/// Every command of the composer's own.
+/// Every command of the composer's own but those that stand beside their
+/// code ([`all`] has both).
 pub(super) static COMMANDS: [OwnCommand; 20] = [
     OwnCommand {
         spec: message("me", "Say what you are doing", "<what you do>"),

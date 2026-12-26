@@ -106,11 +106,11 @@ fn message_of(draft: &DraftText) -> Option<DraftText> {
         Err(typed) => typed,
     };
     let command = command_table::own(typed.name)?;
-    let Does::Message(make) = command.does else {
-        return None;
-    };
-    let given = command_line::read(&command.spec, draft, typed.rest).ok()?;
-    Some(make(given))
+    let read = || command_line::read(&command.spec, draft, typed.rest).ok();
+    match command.does {
+        Does::Message(make) => Some(make(read()?)),
+        Does::Rooms(_) | Does::People(_) | Does::Sum(_) => None,
+    }
 }
 
 /// Whether `draft` is the one the message `sent` was made from: the same
