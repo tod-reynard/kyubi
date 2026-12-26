@@ -375,6 +375,20 @@ fn another_device_is_renamed(cx: &mut TestAppContext) {
     answer_list(&a, Ok(three(false)), cx);
 }
 
+/// A blank name and none are told apart, as other users can (D545).
+#[test]
+fn a_blank_name_is_not_called_none() {
+    let named = |name: Option<&str>| {
+        let mut other = device(8, "", false);
+        other.name = name.map(ToOwned::to_owned);
+        super::devices_sheet::device_name(&other)
+    };
+    assert_eq!(named(None), "Device without a name");
+    assert_eq!(named(Some("")), "Device with a blank name");
+    assert_eq!(named(Some("  ")), "Device with a blank name");
+    assert_eq!(named(Some("Phone")), "Phone");
+}
+
 /// The end of a rename has the list of its own account asked for again, and
 /// not the one of an account the panel went on to (D11).
 #[gpui::test]
