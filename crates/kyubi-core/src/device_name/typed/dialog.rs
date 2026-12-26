@@ -5,9 +5,10 @@
 //! the name away.
 //!
 //! Component 5 of [verification.md](../../../../../docs/verification.md),
-//! properties DN-14 to DN-16, DN-18 and the dialog's part of DN-19. "Kyubi sets a name only after the user has
-//! seen" the spec's warning that device names are public, and sends "a
-//! flagged name only when the user confirmed that very name"
+//! properties DN-14 to DN-16, DN-18 and the dialog's part of DN-19. "Kyubi
+//! sets a name only after the user has seen" the spec's warning that device
+//! names are public, and sends "a flagged name only when the user confirmed
+//! that very name"
 //! ([privacy-and-security.md](../../../../../docs/privacy-and-security.md#user-agent-and-device-display-names)).
 //! Both are facts about what the dialog showed before, so the dialog's stage
 //! is kept here, where the shell cannot set it.
@@ -286,7 +287,8 @@ impl NameDialog {
             Stage::Naming => DialogStage::Naming,
             Stage::Flagged(flag) => DialogStage::Flagged(flag.entry),
             Stage::Sending(_) => DialogStage::Sending,
-            Stage::Question | Stage::Removing => DialogStage::Warning,
+            Stage::Question => DialogStage::Question,
+            Stage::Removing => DialogStage::Removing,
         }
     }
 
@@ -377,6 +379,10 @@ impl NameDialog {
             Stage::Naming => false,
             Stage::Flagged(flag) => anyway && flag.name == typed,
         };
+        if typed.is_empty() {
+            self.stage = Stage::Question;
+            return None;
+        }
         self.stage = Stage::Sending(typed.clone());
         Some(NameAsk { acct: self.acct, name: typed, confirmed })
     }
@@ -401,8 +407,11 @@ impl NameDialog {
     {
         let shown = match &self.stage {
             Stage::Sending(name) => flag.acct.same(self.acct) && flag.name == *name,
-            Stage::Warning | Stage::Naming | Stage::Flagged(_) => false,
-            Stage::Question | Stage::Removing => false,
+            Stage::Warning
+            | Stage::Naming
+            | Stage::Flagged(_)
+            | Stage::Question
+            | Stage::Removing => false,
         };
         if shown {
             self.stage = Stage::Flagged(flag);
@@ -439,7 +448,11 @@ impl NameDialog {
             opened ==> final(self)@.stage is Question,
             !opened ==> final(self)@ == old(self)@,
     {
-        false
+        let opened = matches!(self.stage, Stage::Naming | Stage::Flagged(_));
+        if opened {
+            self.stage = Stage::Question;
+        }
+        opened
     }
 
     /// DN-18. The user answers the question by keeping the name. Answers
@@ -452,7 +465,11 @@ impl NameDialog {
             back ==> final(self)@.stage is Naming,
             !back ==> final(self)@ == old(self)@,
     {
-        false
+        let back = matches!(self.stage, Stage::Question);
+        if back {
+            self.stage = Stage::Naming;
+        }
+        back
     }
 
     /// DN-19. The user answers the question by confirming that the name is
@@ -468,7 +485,12 @@ impl NameDialog {
                 && final(self)@.stage is Removing,
             ask is None ==> final(self)@ == old(self)@,
     {
-        None
+        if matches!(self.stage, Stage::Question) {
+            self.stage = Stage::Removing;
+            Some(RemovalAsk { acct: self.acct })
+        } else {
+            None
+        }
     }
 
     /// DN-19. The removal came to nothing: the name still stands, nothing was
@@ -484,7 +506,11 @@ impl NameDialog {
             back ==> final(self)@.stage is Naming,
             !back ==> final(self)@ == old(self)@,
     {
-        false
+        let back = matches!(self.stage, Stage::Removing);
+        if back {
+            self.stage = Stage::Naming;
+        }
+        back
     }
 }
 
@@ -800,6 +826,71 @@ pub proof fn lemma_dn19_only_the_answer_removes(dialog: DialogModel, event: Dial
 {
 }
 
+/// Whether the user went on past the warning at place `on` and wished for the
+/// removal at `asked`, later, and has answered nothing since.
+spec fn spec_asked_about(events: Seq<DialogEvent>, on: int, asked: int) -> bool {
+    &&& 0 <= on < asked < events.len()
+    &&& events[on] is GoOn
+    &&& events[asked] is ProposeRemoval || (events[asked] matches DialogEvent::Ask { typed, .. }
+        && typed.len() == 0)
+    &&& forall|later: int|
+        asked < later < events.len() ==> !(#[trigger] events[later] is KeepName) && !(
+        events[later] is ConfirmRemoval)
+}
+
+/// Whether the user confirmed the removal at place `confirmed`, at the open
+/// question, and it has not failed since.
+spec fn spec_confirmed_at(acct: AcctId, events: Seq<DialogEvent>, confirmed: int) -> bool {
+    &&& 0 <= confirmed < events.len()
+    &&& events[confirmed] is ConfirmRemoval
+    &&& spec_dialog_run(acct, events.take(confirmed)).stage is Question
+    &&& forall|later: int|
+        confirmed < later < events.len() ==> !(#[trigger] events[later] is RemovalFailed)
+}
+
+/// What a dialog's stage says of its past, as far as a removal goes: past the
+/// warning the user went on, an open question was asked for, and a removal
+/// that is waited for was confirmed.
+proof fn lemma_what_a_question_says_of_the_past(acct: AcctId, events: Seq<DialogEvent>)
+    ensures
+        !(spec_dialog_run(acct, events).stage is Warning) ==> exists|on: int|
+            0 <= on < events.len() && #[trigger] events[on] is GoOn,
+        spec_dialog_run(acct, events).stage is Question ==> exists|on: int, asked: int|
+            spec_asked_about(events, on, asked),
+        spec_dialog_run(acct, events).stage is Removing ==> exists|confirmed: int|
+            spec_confirmed_at(acct, events, confirmed),
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        let past = events.drop_last();
+        let place = events.len() - 1;
+        lemma_what_a_question_says_of_the_past(acct, past);
+        assert(forall|i: int| 0 <= i < place ==> #[trigger] events[i] == past[i]);
+        let before = spec_dialog_run(acct, past).stage;
+        let after = spec_dialog_run(acct, events).stage;
+        if !(before is Warning) {
+            let on = choose|on: int| 0 <= on < past.len() && #[trigger] past[on] is GoOn;
+            if after is Question {
+                if before is Question {
+                    let (on, asked) = choose|on: int, asked: int| spec_asked_about(past, on, asked);
+                    assert(spec_asked_about(events, on, asked));
+                } else {
+                    assert(spec_asked_about(events, on, place));
+                }
+            }
+            if after is Removing {
+                if before is Removing {
+                    let confirmed = choose|confirmed: int| spec_confirmed_at(acct, past, confirmed);
+                    assert(events.take(confirmed) =~= past.take(confirmed));
+                    assert(spec_confirmed_at(acct, events, confirmed));
+                } else {
+                    assert(spec_confirmed_at(acct, events, place));
+                }
+            }
+        }
+    }
+}
+
 /// DN-18, DN-19. What an open question, and a removal that is waited for, say
 /// of the dialog's past, whatever happened to it.
 ///
@@ -833,6 +924,7 @@ pub proof fn lemma_dn19_a_removal_was_asked_about(acct: AcctId, events: Seq<Dial
                     #[trigger] events[later] is RemovalFailed)
             },
 {
+    lemma_what_a_question_says_of_the_past(acct, events);
 }
 
 } // verus!

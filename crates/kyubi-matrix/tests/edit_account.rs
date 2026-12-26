@@ -188,7 +188,8 @@ fn a_changed_connection_takes_the_place_of_the_old_one() {
         assert_eq!(phone.name.as_deref(), Some("Phone"));
         assert_eq!(phone.address.as_deref(), Some("192.0.2.1"));
         assert_eq!((phone.this, phone.signed), (false, None));
-        assert_eq!(devices.devices[1].name, None);
+        // A blank name is not none: other users can tell them apart (D545).
+        assert_eq!(devices.devices[1].name.as_deref(), Some(" "));
         assert!(!format!("{devices:?}").contains("192.0.2.1"));
 
         let answer = rig

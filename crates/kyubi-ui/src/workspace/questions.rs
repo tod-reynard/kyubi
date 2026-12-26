@@ -151,6 +151,8 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(rename::Generate),
         Box::new(rename::SendAnyway),
         Box::new(rename::Submit),
+        Box::new(rename::RemoveName),
+        Box::new(rename::ConfirmRemoval),
         Box::new(rename::Cancel),
         Box::new(acting::Confirm),
         Box::new(acting::WithoutHistory),
