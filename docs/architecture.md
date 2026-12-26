@@ -14223,20 +14223,23 @@ messages of a room and the rooms of the navigator tick in one way, which
   stands in the margin at the row's left, and the whole height of the
   margin takes the click, so that nothing moves when boxes appear. A
   click on the box, or `secondary` and a click on the row, ticks the row
-  or takes the tick off. `shift` and a click takes in every row from the
-  last one ticked, or else from the selected one.
+  or takes the tick off. A tick moves the selection to its row. `shift`
+  and a click takes in every row from the selected one to the one
+  clicked, both included.
 - **With the keys** `x` ticks the selected row or takes the tick off;
   `space` does too without Vim's keys, and `ctrl-space` in every preset.
-  `shift-j` and `shift-k`, or `shift` and an arrow, go to the next row
-  and take it in. `secondary-a` ticks every row shown, and takes those
-  ticks off once all of them have one. `escape` takes every tick off
-  before it does anything else (**proposed**: all but `x` and
-  `secondary-a`, which the member list had).
+  `shift-j` and `shift-k`, or `shift` and an arrow, take in the selected
+  row and the next one, and go there. `secondary-a` ticks every row
+  shown, and takes those ticks off once all of them have one. `escape`
+  takes every tick off before it does anything else (**proposed**: all
+  but `x` and `secondary-a`, which the member list had).
 - **A range goes on until something else is done** (**proposed**).
   Another `shift` and a click, or `shift-k` after `shift-j`, draws it
   anew from the same start: what only the range had ticked loses its
   tick again, and what was ticked before the range keeps it. A range
-  that starts at a row whose tick was just taken off takes ticks off.
+  that starts at a row whose tick was just taken off takes ticks off,
+  unless no row shown has a tick left. A range never changes the tick of
+  what has no row now, as under a filter.
 - **What an act takes** is the ticked rows, in the order of the list,
   then those ticked that a filter hides now; the selected row where
   nothing is ticked; and nothing at all where everything ticked has left
@@ -14245,8 +14248,10 @@ messages of a room and the rooms of the navigator tick in one way, which
   are hidden. Only a row that is gone from the list itself loses its
   tick.
 - **A right click** on a ticked row opens the menu of all the ticked
-  ones. On another row it is about that row alone, and the ticks go, as
-  the selection does in a file manager.
+  ones. On another row it is about that row alone, and the ticks stay
+  (**proposed**), so that "Select" there adds the row to them and no
+  click by mistake loses many. A menu opened by a key takes what a key
+  would: the ticked ones where there are any.
 - **A bar at the foot of the list** says how many are ticked and has the
   acts as buttons, a box that ticks all and one button that takes every
   tick off. It stands at the foot so that no row moves from under the
