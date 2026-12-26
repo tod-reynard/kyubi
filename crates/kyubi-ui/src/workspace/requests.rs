@@ -44,7 +44,7 @@ use super::notifier::do_not_disturb;
 use super::status::StatusLine;
 use crate::a11y::{self, Pressable as _};
 use crate::notify;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// What the window keeps of requests to join.
 #[derive(Default)]
@@ -318,9 +318,9 @@ impl Workspace {
                 .cursor_pointer()
                 .flex_none()
                 .px(scaled(7.))
-                .py(scaled(2.))
+                .py(spaced(2.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.accent)
                 .bg(t.surface_raised)
                 .hover(|d| d.bg(t.hover))

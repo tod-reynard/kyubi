@@ -27,6 +27,7 @@ use super::context_menu::{APP_MENU, HasMenu as _, side_of};
 use super::identity::{Element, quiet_frame};
 use super::key_tip::{Words, key_cap};
 use super::navigator_view::{id_text, id_tip};
+use super::pointing::Shows as _;
 use super::status_bar::at_click;
 use super::window_buttons::{End, window_buttons};
 use super::{PanelKind, SettingsOf, Workspace, node_name, region_name};
@@ -36,8 +37,9 @@ use crate::actions::panel::What;
 use crate::actions::{self, Side};
 use crate::assets::{Icon, icon};
 use crate::scroll::strip;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, shape, spaced};
 use crate::views::ViewKind;
+use kyubi_settings::theme::Token;
 
 /// The height of the window bar.
 pub(super) const WINDOW_BAR: f32 = 36.;
@@ -119,7 +121,8 @@ impl gpui::RenderOnce for ElsewhereDot {
                     .right(scaled(-2.))
                     .size(scaled(7.))
                     .rounded_full()
-                    .bg(self.tokens.highlight_badge),
+                    .bg(self.tokens.highlight_badge)
+                    .shows(Token::HighlightBadge),
             )
         })
     }
@@ -169,8 +172,8 @@ impl Workspace {
             .justify_center()
             .rounded(RADIUS_CONTROL)
             .text_color(if on { t.text } else { t.text_muted })
-            .when(on, |d| d.bg(t.selection))
-            .when(!on, |d| d.hover(|d| d.bg(t.hover)))
+            .when(on, |d| d.bg(t.selection).shows(Token::Selection))
+            .when(!on, |d| d.hover(|d| d.bg(t.bar_hover())))
             .child(icon(which, 15.).text_color(if on { t.text } else { t.text_muted }))
     }
 
@@ -210,7 +213,7 @@ impl Workspace {
                     .justify_center()
                     .rounded(RADIUS_CONTROL)
                     .when(on, |d| d.bg(t.selection))
-                    .when(!on, |d| d.group_hover(group, |d| d.bg(t.hover)))
+                    .when(!on, |d| d.group_hover(group, |d| d.bg(t.bar_hover())))
                     .child(icon(which, 15.).text_color(colour)),
             )
     }
@@ -376,7 +379,7 @@ impl Workspace {
                 .flex_row()
                 .items_center()
                 .gap(scaled(8.))
-                .group_hover(id, |d| d.bg(t.hover).text_color(t.text))
+                .group_hover(id, |d| d.bg(t.bar_hover()).text_color(t.text))
         };
         let search = div()
             .occlude()
@@ -413,7 +416,7 @@ impl Workspace {
                             .w_full()
                             .h(scaled(BAR_FIELD_HIGH))
                             .rounded(RADIUS_CONTROL)
-                            .border_1()
+                            .border(OUTLINE)
                             .border_color(t.divider)
                             .bg(t.surface),
                     ),
@@ -472,7 +475,7 @@ impl Workspace {
             // elsewhere the mark has the corner.
             .when(cfg!(not(target_os = "macos")), gpui::Styled::pl_0)
             .children(own_left)
-            .bg(t.background)
+            .bg(t.through(t.background))
             .text_color(t.text)
             .child(
                 div()
@@ -563,9 +566,9 @@ impl Workspace {
         let ground = mark
             .gap(scaled(6.))
             .px(scaled(4.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .rounded(RADIUS_CONTROL)
-            .group_hover(APP_MENU, |d| d.bg(t.hover))
+            .group_hover(APP_MENU, |d| d.bg(t.bar_hover()))
             .when(named, |d| {
                 d.child(icon(Icon::ChevronDown, 11.).text_color(t.text_muted))
             });
@@ -671,7 +674,7 @@ impl Workspace {
                         // In a narrow window the label is cut sooner.
                         .max_w(scaled(if roomy { 140. } else { 64. }))
                         .rounded(RADIUS_CONTROL)
-                        .group_hover("bar-profile", |d| d.bg(t.hover))
+                        .group_hover("bar-profile", |d| d.bg(t.bar_hover()))
                         .child(crate::stage::tag(&t, &name, &title))
                         .child(ElsewhereDot { stage, tokens: t }),
                 )
@@ -924,6 +927,10 @@ impl Workspace {
             )
             .children(what);
         let close = Box::new(actions::panel::Close { panel: p });
+        let ground = match self.layout.group_of(panel) {
+            Some(group) => self.ground_in(group, t.surface),
+            None => t.surface,
+        };
         div()
             .flex_none()
             .h(scaled(super::timeline_view::HEADER))
@@ -932,8 +939,8 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(3.))
-            .bg(t.surface)
-            .border_b_1()
+            .bg(ground)
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .debug_selector(|| format!("header-{p}"))
             .child(grip)
@@ -1054,12 +1061,13 @@ impl Workspace {
                 .flex_row()
                 .items_center()
                 .gap(scaled(7.))
-                .border_r_1()
+                .border_r(OUTLINE)
                 .border_color(t.divider)
                 .text_size(scaled(12.5))
                 .map(|d| {
                     if shown {
                         d.bg(t.surface)
+                            .shows(Token::Surface)
                             .text_color(t.text)
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(
@@ -1085,7 +1093,8 @@ impl Workspace {
                                     })),
                             )
                     } else {
-                        d.text_color(t.text_muted).hover(|d| d.bg(t.hover))
+                        d.text_color(t.text_muted)
+                            .hover(|d| d.bg(t.bar_hover()).text_color(t.text))
                     }
                 })
                 .children(avatar)
@@ -1128,7 +1137,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(scaled(3.))
+                        .rounded(RADIUS_SMALL)
                         .hover(|d| d.bg(t.surface_raised))
                         .child(icon(Icon::Close, 10.).text_color(t.text_muted))
                 }))
@@ -1156,8 +1165,8 @@ impl Workspace {
             .flex()
             .flex_row()
             .h(scaled(TAB_BAR))
-            .bg(t.background)
-            .border_b_1()
+            .bg(self.ground_in(id, t.background))
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .child(strip(
                 format!("tabs-{}-strip", node_name(id)),
@@ -1206,11 +1215,11 @@ impl Workspace {
             .mx(scaled(6.))
             .px(scaled(6.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(11.5))
             .text_color(t.text_muted)
-            .hover(|d| d.bg(t.hover))
+            .hover(|d| d.bg(t.bar_hover()).text_color(t.text))
             .child("Zoomed")
     }
 
@@ -1258,12 +1267,12 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .overflow_hidden()
-            .hover(|d| d.bg(t.hover))
+            .hover(|d| d.bg(t.bar_hover()).text_color(t.text))
             .map(|d| {
                 if flat {
                     d.flex_row().px(scaled(10.))
                 } else {
-                    d.flex_col().py(scaled(8.))
+                    d.flex_col().py(spaced(8.))
                 }
             })
             .children(self.tab_avatars(panel, false, t.background))
@@ -1285,7 +1294,7 @@ impl Workspace {
             ))
             .aria_expanded(false)
             .size_full()
-            .bg(t.background)
+            .bg(self.ground_in(id, t.background))
             .text_size(scaled(12.5))
             .text_color(t.text_muted)
             .child(tab);
@@ -1297,13 +1306,21 @@ impl Workspace {
     /// its `active` panel shows, or the theme's accent where it shows none,
     /// or the accent or the text as `appearance.focus_border` says, mixed
     /// into the theme's ordinary border ([`quiet_frame`], D141); nothing for
-    /// a lone centre group or a group in a dock.
+    /// a lone centre group or a group in a dock, which in a see-through
+    /// window is the panel's own ground.
     pub(super) fn group_frame(&self, id: NodeId, active: Option<PanelId>) -> gpui::Hsla {
         let room = active
             .and_then(|panel| self.panel_room(panel))
             .and_then(|(account, room)| self.room_seed(account, room));
         let t = &self.tokens;
         match self.group_look(id, room) {
+            // A card needs an edge.
+            Frame::Clear | Frame::Dimmed if shape::gap().is_some() => t.divider,
+            // Nothing else is painted under a frame, and here what lies behind
+            // the window would show there bare (B914).
+            Frame::Clear | Frame::Dimmed if self.is_through() => {
+                active.map_or(t.surface, |panel| self.navigator_ground(panel, t.surface))
+            }
             Frame::Clear | Frame::Dimmed => transparent_black(),
             Frame::Accent => quiet_frame(t, t.accent),
             Frame::Neutral => quiet_frame(t, t.text),

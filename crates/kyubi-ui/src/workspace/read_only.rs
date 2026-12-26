@@ -32,7 +32,7 @@ use super::{PanelKind, Workspace, room_settings};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::assets::{Icon, icon};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 
 /// What the status line says of an action that would write in a read-only
 /// room.
@@ -125,8 +125,8 @@ impl Workspace {
         div()
             .flex_none()
             .px(scaled(14.))
-            .pt(scaled(6.))
-            .pb(scaled(10.))
+            .pt(spaced(6.))
+            .pb(spaced(10.))
             .child(
                 div()
                     .id(SharedString::from(format!("read-only-{p}")))
@@ -140,13 +140,13 @@ impl Workspace {
                     .min_h(scaled(40.))
                     .pl(scaled(13.))
                     .pr(scaled(7.))
-                    .py(scaled(6.))
+                    .py(spaced(6.))
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap(scaled(9.))
                     .rounded(RADIUS_CONTROL)
-                    .border_1()
+                    .border(OUTLINE)
                     .border_color(t.divider)
                     .text_size(scaled(13.5))
                     .text_color(t.text_muted)

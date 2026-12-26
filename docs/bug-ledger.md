@@ -11558,6 +11558,158 @@ found is answered under I or V, which would have come before it.
   `crates/kyubi/src/logs.rs`.
 - **Fixed by**: this entry's commit (D770).
 
+### B910. 2026-12-26, "Use Kyubi's own theme" leaves another theme's fonts
+
+- **Found by**: reading the command while the theme editor was built
+  (D889). It had not landed.
+- **Where**: `kyubi-ui`'s `workspace/commands.rs`, `UseKyubiTheme`,
+  unverified shell.
+- **What goes wrong**: the command clears the settings that take a part
+  from another theme, by a list written by hand. `appearance.from.fonts`
+  came later and was not on it, so the fonts of the other theme stayed.
+- **Since**: the setting (D888), one commit earlier on the same branch.
+- **Would have caught it first**: no list by hand of a settings group's
+  keys: they are taken from the group's own description. A test that
+  sets every setting of a group and runs the command that clears it
+  finds the same.
+- **Regression test**: none of its own; the command goes through
+  `AppearanceFrom::GROUP.metas` now, so a new key is cleared with the
+  others.
+- **Fixed by**: this entry's commit.
+
+### B911. 2026-12-26, a hovered arrow stands on the colour of a line
+
+- **Found by**: the audit of component 172, which went through what the
+  views draw on what (its verification-ledger entry).
+- **Where**: `kyubi-ui`'s `workspace/broadcast_view.rs`, the arrow that
+  folds a row, unverified shell.
+- **What goes wrong**: under the pointer the arrow's ground is
+  `divider`, the colour of thin lines, which no rule keeps readable
+  under text. A theme with strong lines hides the arrow.
+- **Since**: the tree of rooms to send to (D132); harmless with the four
+  schemes there were.
+- **Would have caught it first**: a test that draws every view in a
+  theme whose tokens all differ and holds each text to the contrast of
+  the ground it is really drawn on. It does not exist: GPUI's test
+  platform gives quads but no glyphs.
+- **Regression test**: none.
+- **Fixed by**: this entry's commit: the ground is `selection`.
+
+### B912. 2026-12-26, the editor's Window tab has no list of themes
+
+- **Found by**: looking at screenshots of the Window tab taken on
+  Windows. It had not landed.
+- **Where**: `kyubi-ui`'s `theme/library.rs`, `choices`, unverified
+  shell.
+- **What goes wrong**: "Take the window from" shows no list, and the
+  settings editor offers a text field, because the function named the
+  settings one by one and `appearance.from.window` came later. The same
+  mistake as B910, in another list by hand.
+- **Since**: the setting (D1000), on the same branch.
+- **Would have caught it first**: a test over the group's own
+  description that every setting which names a theme offers the themes.
+- **Regression test**:
+  `every_part_can_be_taken_from_any_theme_in_a_list`, which is that
+  test.
+- **Fixed by**: this entry's commit: every `appearance.from.*` setting
+  gets the list.
+
+### B913. 2026-12-26, nothing shows through a see-through window
+
+- **Found by**: comparing the colours in screenshots taken on Windows,
+  where the bars were a mix of two of the theme's own colours. It had
+  not landed.
+- **Where**: `kyubi-ui`'s `theme.rs`, `apply_to_components`, unverified
+  shell.
+- **What goes wrong**: gpui-component's `Root` paints the theme's
+  surface over the whole window, below everything Kyubi draws. The bars
+  let that colour through and never what is behind the window.
+- **Since**: see-through windows (D1000), on the same branch. The tests
+  asked the tokens and which window GPUI was asked for, not what was
+  painted.
+- **Would have caught it first**: a test that goes over the quads really
+  painted and adds up how much covers each point, before the first look
+  at a real window.
+- **Regression test**:
+  `what_is_behind_shows_where_it_should_and_nowhere_else`, which is that
+  test on a grid over the window, and which fails without the repair.
+- **Fixed by**: this entry's commit: the library's ground is clear while
+  the window is see-through, and the window without a profile paints its
+  own.
+
+### B914. 2026-12-26, a line around the navigator that nothing covers
+
+- **Found by**: a black line one pixel wide in a screenshot taken on
+  Windows. It had not landed.
+- **Where**: `kyubi-ui`'s `workspace/chrome.rs`, `group_frame`,
+  unverified shell.
+- **What goes wrong**: the frame of a tab group without the focus is
+  clear, and no panel paints under a frame. In a see-through window what
+  is behind it shows there bare, at every group's edge.
+- **Since**: the repair of B913, which took away the colour below.
+- **Would have caught it first**: B913's test with every pixel of two
+  lines across the window in it, not one point in seven.
+- **Regression test**: that test,
+  `what_is_behind_shows_where_it_should_and_nowhere_else`, which now
+  does so and counts painted borders. It fails without the repair.
+- **Fixed by**: this entry's commit: such a frame has the panel's own
+  ground.
+
+### B915. 2026-12-26, Mica and Acrylic are black
+
+- **Found by**: the same screenshots, and a small window of its own on
+  the same machine, which drew Mica only with the call that was missing.
+  It had not landed.
+- **Where**: GPUI 0.3.0's `set_background_appearance` on Windows, and
+  `kyubi-ui`'s use of it.
+- **What goes wrong**: GPUI asks for the backdrop with
+  `DWMWA_SYSTEMBACKDROP_TYPE`, and Windows draws one only where the
+  window's frame reaches, which is nowhere until
+  `DwmExtendFrameIntoClientArea` is called. The bars darken instead.
+- **Since**: see-through windows (D1000), on the same branch.
+- **Would have caught it first**: a run in the real window on Windows
+  that compares a pixel of a bar with the solid window's, before the
+  feature counted as built.
+- **Regression test**: none that runs by itself: view tests have no
+  Windows window. The screenshots are taken with `on-ci.yml`.
+- **Fixed by**: this entry's commit: `kyubi_platform::draw_behind` makes
+  both calls, and asks for Acrylic the documented way too.
+
+### B916. 2026-12-26, a second set of window buttons behind Kyubi's own
+
+- **Found by**: a screenshot taken on Windows of the repair of B915. It
+  had not landed.
+- **Where**: `kyubi-platform`'s `windows.rs`, `draw_behind`.
+- **What goes wrong**: with the frame extended from every side, as
+  Microsoft's example does, Windows draws its own minimise, maximise and
+  close buttons on it. They show faintly through the window bar, beside
+  Kyubi's.
+- **Since**: the repair of B915.
+- **Would have caught it first**: the same as for B915: a comparison of
+  the window bar's pixels in a real window with those of a solid one.
+- **Regression test**: none that runs by itself, as for B915.
+- **Fixed by**: this entry's commit: the frame is extended from the
+  bottom alone. Of four ways tried in a small window, that one drew the
+  backdrop and no buttons, and leaves the window its system menu.
+
+### B917. 2026-12-26, the pointer on the window bar can't be seen in light
+
+- **Found by**: a measurement of a screenshot in another task: the
+  colours of the bar and of a button under the pointer were 230 and 231
+  of 255.
+- **Where**: `kyubi-ui`'s window bar, tab strips and status bar, which
+  drew `hover`.
+- **What goes wrong**: a button on a bar looks the same with the pointer
+  on it. In Kyubi's light theme `hover` is picked for a list's row, on a
+  lighter surface.
+- **Since**: the first light theme.
+- **Would have caught it first**: a test that every ground drawn under
+  the pointer differs from the one around it, in every theme.
+- **Regression test**: `theme::tests::the_pointer_is_seen_on_the_bars`,
+  over every look of every bundled theme.
+- **Fixed by**: this entry's commit: `Tokens::bar_hover` mixes a little
+  of the text's colour into the bar's.
+
 ### B688. 2026-12-26, a small WebP can ask for 4 GB of memory
 
 - **Found by**: the fuzzer `attachment`

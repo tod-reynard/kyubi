@@ -592,7 +592,7 @@ fn the_settings_editor_follows_the_zoom(cx: &mut TestAppContext) {
     let dir = config("editor", "{}");
     let (ws, cx) = workspace(cx, KeymapPreset::Kyubi, load(&dir));
     ws.update(cx, |ws, _| ws.accounts.clear());
-    cx.simulate_resize(gpui::size(px(1600.), px(1400.)));
+    cx.simulate_resize(gpui::size(px(1600.), px(2400.)));
     cx.dispatch_action(actions::OpenSettings);
     cx.dispatch_action(crate::settings_editor::Select {
         key: "appearance.zoom".to_owned(),
@@ -603,7 +603,7 @@ fn the_settings_editor_follows_the_zoom(cx: &mut TestAppContext) {
             Pressables::drawn(window, cx)
                 .into_iter()
                 .filter(|p| p.id.contains(".setting.appearance."))
-                .filter(|p| p.id.ends_with(".zoom") || p.id.ends_with(".mode"))
+                .filter(|p| p.id.ends_with(".zoom") || p.id.ends_with(".contrast"))
                 .map(|p| p.bounds)
                 .collect()
         });

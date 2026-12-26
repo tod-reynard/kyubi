@@ -1544,6 +1544,26 @@ the ledger entry is "Editing an account, verified".
   then holds only the finished proof. A patch of 700 lines is 10 kB, and
   GitHub takes 65 kB.
 
+### Findings of 2026-12-25, the theme lookup
+
+Found by the verus-prover's run on TV-1 to TV-10, at the pinned release;
+the ledger entry is "Theme lookup, verified".
+
+- **A product with a factor out of a specification function is no linear
+  term**, also where that function answers a literal:
+  `spec_tenfold(need) * other` held by luck in some runs and seeds and
+  failed in others. One lemma that names the factor in a `match` and
+  asserts `tenfold * other == 45 * other` in each arm gives the rule
+  with literals, and every later proof uses that lemma
+  (`theme_lookup::lemma_contrasts_are`).
+- **`hide` comes before `reveal`** in a body. After a `reveal` it is
+  refused ("this Verus builtin header should go at the beginning of the
+  function body").
+- **A walk over the steps of a search, in values, takes a bound on each
+  side.** No step is unfolded: where the contrast fails for two greys it
+  fails for every grey between them, so one lemma passes over up to 256
+  steps at once (`theme_lookup::lemma_greys_passed`).
+
 ### Findings of 2026-12-23, image packs
 
 Found while image packs (component 118) were proved, at the pinned

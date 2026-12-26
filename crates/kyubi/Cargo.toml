@@ -66,10 +66,13 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 zeroize.workspace = true
 
-# The settings portal, for the desktop's contrast setting (D401).
+# The settings portal, for the desktop's contrast setting (D401) and its
+# accent colour (D1001).
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 ashpd.workspace = true
 futures-util.workspace = true
+# Whether the Wayland compositor blurs (D1001).
+wayland-client.workspace = true
 # logind, for the screen's lock and sleep (D636), and the signal that gives
 # the taskbar's icon its badge (D832).
 zbus.workspace = true

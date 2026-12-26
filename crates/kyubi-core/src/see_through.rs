@@ -18,9 +18,9 @@
 use crate::rich_text::{Rgb, luminance};
 #[cfg(verus_only)]
 use crate::rich_text::{
-    lemma_hs7_linear_under_see_through_surfaces, lemma_hs7_luminance_lies_between_black_and_white,
-    lemma_hs7_luminance_rises, lemma_hs7_the_luminance_by_channels,
-    lemma_hs7_the_next_colour_is_near,
+    lemma_hs7_linear_over_a_picture, lemma_hs7_linear_under_see_through_surfaces,
+    lemma_hs7_luminance_lies_between_black_and_white, lemma_hs7_luminance_rises,
+    lemma_hs7_the_luminance_by_channels, lemma_hs7_the_next_colour_is_near,
 };
 #[cfg(verus_only)]
 use crate::rich_text::{spec_linear, spec_luminance};
@@ -413,6 +413,68 @@ spec fn spec_on_the_way(darkest: Rgb, lightest: Rgb, steps: int) -> Rgb {
     }
 }
 
+/// The darkest shade that can lie behind (TW-9).
+fn darkest_behind(behind: Behind) -> (r: Rgb)
+    ensures
+        r == spec_darkest_behind(behind),
+{
+    Rgb {
+        red: if behind.darkest.red <= behind.lightest.red {
+            behind.darkest.red
+        } else {
+            0
+        },
+        green: if behind.darkest.green <= behind.lightest.green {
+            behind.darkest.green
+        } else {
+            0
+        },
+        blue: if behind.darkest.blue <= behind.lightest.blue {
+            behind.darkest.blue
+        } else {
+            0
+        },
+    }
+}
+
+/// The lightest shade that can lie behind (TW-9).
+fn lightest_behind(behind: Behind) -> (r: Rgb)
+    ensures
+        r == spec_lightest_behind(behind),
+{
+    Rgb {
+        red: if behind.darkest.red <= behind.lightest.red {
+            behind.lightest.red
+        } else {
+            255
+        },
+        green: if behind.darkest.green <= behind.lightest.green {
+            behind.lightest.green
+        } else {
+            255
+        },
+        blue: if behind.darkest.blue <= behind.lightest.blue {
+            behind.lightest.blue
+        } else {
+            255
+        },
+    }
+}
+
+/// A hundred times the mix of a channel with what is under it (TW-3).
+fn hundredfold(ground: u8, percent: u8, under: u8) -> (r: u32)
+    requires
+        percent <= 100,
+    ensures
+        r == percent * ground + (100 - percent) * under,
+        r <= 25_500,
+{
+    proof {
+        lemma_shares(ground, percent as int, under);
+    }
+    u32::from(percent) * u32::from(ground) + u32::from(100 - percent) * u32::from(under)
+}
+
 /// The darkest colour that can be seen (TW-4).
 #[expect(
     clippy::cast_possible_truncation,
@@ -424,19 +486,11 @@ fn darkest(ground: Rgb, percent: u8, behind: Behind) -> (r: Rgb)
     ensures
         r == spec_darkest(ground, percent as int, behind),
 {
-    // A stub until the proof of TW-9 to TW-11 (verification.md, 171): over
-    // black, which is right only where anything can be behind.
-    let _ = behind;
-    let share = u32::from(percent);
-    proof {
-        lemma_shares(ground.red, percent as int, 0);
-        lemma_shares(ground.green, percent as int, 0);
-        lemma_shares(ground.blue, percent as int, 0);
-    }
+    let least = darkest_behind(behind);
     Rgb {
-        red: (share * u32::from(ground.red) / 100) as u8,
-        green: (share * u32::from(ground.green) / 100) as u8,
-        blue: (share * u32::from(ground.blue) / 100) as u8,
+        red: (hundredfold(ground.red, percent, least.red) / 100) as u8,
+        green: (hundredfold(ground.green, percent, least.green) / 100) as u8,
+        blue: (hundredfold(ground.blue, percent, least.blue) / 100) as u8,
     }
 }
 
@@ -451,21 +505,12 @@ fn lightest(ground: Rgb, percent: u8, behind: Behind) -> (r: Rgb)
     ensures
         r == spec_lightest(ground, percent as int, behind),
 {
-    // A stub until the proof of TW-9 to TW-11 (verification.md, 171): over
-    // white, which is right only where anything can be behind.
-    let _ = behind;
-    let share = u32::from(percent);
-    let white = (100 - share) * 255 + 99;
-    proof {
-        lemma_shares(ground.red, percent as int, 0);
-        lemma_shares(ground.green, percent as int, 0);
-        lemma_shares(ground.blue, percent as int, 0);
-    }
-    Rgb {
-        red: ((share * u32::from(ground.red) + white) / 100) as u8,
-        green: ((share * u32::from(ground.green) + white) / 100) as u8,
-        blue: ((share * u32::from(ground.blue) + white) / 100) as u8,
-    }
+    let greatest = lightest_behind(behind);
+    // With 99 hundredths more, rounding down rounds the mix up.
+    let red = hundredfold(ground.red, percent, greatest.red) + 99;
+    let green = hundredfold(ground.green, percent, greatest.green) + 99;
+    let blue = hundredfold(ground.blue, percent, greatest.blue) + 99;
+    Rgb { red: (red / 100) as u8, green: (green / 100) as u8, blue: (blue / 100) as u8 }
 }
 
 /// Whether an ink has the contrast on both ends and is not between them
@@ -820,6 +865,34 @@ proof fn lemma_shares(ground: u8, percent: int, behind: u8)
     ;
 }
 
+/// TW-4. A channel is mixed no darker over a value than over a lower one, and
+/// no lighter than over a higher one.
+proof fn lemma_between_the_ends(ground: u8, percent: int, least: u8, under: u8, greatest: u8)
+    requires
+        0 <= percent <= 100,
+        least <= under <= greatest,
+    ensures
+        0 <= percent * ground + (100 - percent) * least <= percent * ground + (100 - percent)
+            * under <= percent * ground + (100 - percent) * greatest <= 25_500,
+{
+    lemma_shares(ground, percent, least);
+    lemma_shares(ground, percent, greatest);
+    assert((100 - percent) * least <= (100 - percent) * under <= (100 - percent) * greatest)
+        by (nonlinear_arith)
+        requires
+            0 <= percent <= 100,
+            least <= under <= greatest,
+    ;
+}
+
+/// TW-10. A channel over its own value is seen as itself, whatever the cover.
+proof fn lemma_over_its_own_value(value: u8, percent: int, seen: u8)
+    ensures
+        spec_seen_channel(value, percent, value, seen) <==> seen == value,
+{
+    assert(percent * value + (100 - percent) * value == 100 * value) by (nonlinear_arith);
+}
+
 /// TW-4. A channel can be seen as every value between its darkest and its
 /// lightest, and `under` is what to lay it over: a value from the least to
 /// the greatest that can be behind.
@@ -841,20 +914,27 @@ proof fn lemma_channel_reached(
 {
     let share = percent * ground;
     let rest = 100 - percent;
-    if 100 * seen <= share {
-        0
-    } else if share + rest * 255 < 100 * seen {
-        255
+    lemma_between_the_ends(ground, percent, least, greatest, greatest);
+    if 100 * seen <= share + rest * least {
+        least
+    } else if share + rest * greatest <= 100 * seen {
+        greatest
     } else {
         let short = 100 * seen - share;
-        let behind = (short + rest - 1) / rest;
-        assert(short <= rest * behind < short + rest && 0 <= behind <= 255) by (nonlinear_arith)
+        assert(rest > 0) by (nonlinear_arith)
+            requires
+                0 <= rest,
+                rest * least < short < rest * greatest,
+        ;
+        let under = (short + rest - 1) / rest;
+        assert(short <= rest * under < short + rest && least <= under <= greatest)
+            by (nonlinear_arith)
             requires
                 rest > 0,
-                0 < short <= rest * 255,
-                behind == (short + rest - 1) / rest,
+                rest * least < short < rest * greatest,
+                under == (short + rest - 1) / rest,
         ;
-        behind as u8
+        under as u8
     }
 }
 
@@ -875,9 +955,9 @@ proof fn lemma_what_can_be_seen(ground: Rgb, percent: int, seen: Rgb, behind: Be
     let lightest = spec_lightest(ground, percent, behind);
     let least = spec_darkest_behind(behind);
     let greatest = spec_lightest_behind(behind);
-    lemma_shares(ground.red, percent, 0);
-    lemma_shares(ground.green, percent, 0);
-    lemma_shares(ground.blue, percent, 0);
+    lemma_between_the_ends(ground.red, percent, least.red, least.red, greatest.red);
+    lemma_between_the_ends(ground.green, percent, least.green, least.green, greatest.green);
+    lemma_between_the_ends(ground.blue, percent, least.blue, least.blue, greatest.blue);
     if spec_within(seen, darkest, lightest) {
         let red = lemma_channel_reached(ground.red, percent, seen.red, least.red, greatest.red);
         let green = lemma_channel_reached(
@@ -900,9 +980,9 @@ proof fn lemma_what_can_be_seen(ground: Rgb, percent: int, seen: Rgb, behind: Be
         spec_can_be_behind(behind, shade) && #[trigger] spec_seen(ground, percent, shade, seen) {
         let shade = choose|shade: Rgb|
             spec_can_be_behind(behind, shade) && #[trigger] spec_seen(ground, percent, shade, seen);
-        lemma_shares(ground.red, percent, shade.red);
-        lemma_shares(ground.green, percent, shade.green);
-        lemma_shares(ground.blue, percent, shade.blue);
+        lemma_between_the_ends(ground.red, percent, least.red, shade.red, greatest.red);
+        lemma_between_the_ends(ground.green, percent, least.green, shade.green, greatest.green);
+        lemma_between_the_ends(ground.blue, percent, least.blue, shade.blue, greatest.blue);
     }
 }
 
@@ -917,9 +997,11 @@ proof fn lemma_the_ends_are_in_order(ground: Rgb, percent: int, behind: Behind)
             spec_within(darkest, darkest, lightest) && spec_within(lightest, darkest, lightest)
         }),
 {
-    lemma_shares(ground.red, percent, 0);
-    lemma_shares(ground.green, percent, 0);
-    lemma_shares(ground.blue, percent, 0);
+    let least = spec_darkest_behind(behind);
+    let greatest = spec_lightest_behind(behind);
+    lemma_between_the_ends(ground.red, percent, least.red, least.red, greatest.red);
+    lemma_between_the_ends(ground.green, percent, least.green, least.green, greatest.green);
+    lemma_between_the_ends(ground.blue, percent, least.blue, least.blue, greatest.blue);
 }
 
 /// TW-4. An ink that has the contrast on both ends and is not between them
@@ -980,14 +1062,19 @@ proof fn lemma_more_cover_shows_less(ground: u8, percent: int, more: int, least:
         more * ground + (100 - more) * greatest <= percent * ground + (100 - percent) * greatest
             <= 25_500,
 {
-    lemma_shares(ground, percent, 0);
-    assert(percent * ground <= more * ground && (more - percent) * ground <= (more - percent) * 255)
+    lemma_between_the_ends(ground, percent, least, least, greatest);
+    assert(percent * ground + (100 - percent) * least <= more * ground + (100 - more) * least)
         by (nonlinear_arith)
         requires
-            0 <= percent <= more,
-            0 <= ground <= 255,
+            percent <= more,
+            least <= ground,
     ;
-    assert((more - percent) * ground == more * ground - percent * ground) by (nonlinear_arith);
+    assert(more * ground + (100 - more) * greatest <= percent * ground + (100 - percent) * greatest)
+        by (nonlinear_arith)
+        requires
+            percent <= more,
+            ground <= greatest,
+    ;
 }
 
 /// TW-3. The two ways to say what can be seen are the same, for every
@@ -1084,6 +1171,19 @@ proof fn lemma_what_a_cover_does(
     }
     if found < 100 && spec_can_be_behind(behind, ground) {
         lemma_tw6_more_cover_never_hurts(ground, inks, need, found, 100, behind);
+    }
+    if behind.darkest == ground && behind.lightest == ground {
+        assert forall|shade: Rgb, seen: Rgb|
+            spec_can_be_behind(behind, shade) && #[trigger] spec_seen(
+                ground,
+                wanted,
+                shade,
+                seen,
+            ) implies seen == ground by {
+            lemma_over_its_own_value(ground.red, wanted, seen.red);
+            lemma_over_its_own_value(ground.green, wanted, seen.green);
+            lemma_over_its_own_value(ground.blue, wanted, seen.blue);
+        }
     }
     assert forall|less: int| wanted <= less < found implies #[trigger] spec_hides(
         ground,
@@ -1486,9 +1586,11 @@ pub proof fn lemma_tw4_anything_between_can_be_seen(
     ensures
         spec_contrasts(ink, seen, need),
 {
-    lemma_shares(ground.red, percent, 0);
-    lemma_shares(ground.green, percent, 0);
-    lemma_shares(ground.blue, percent, 0);
+    let least = spec_darkest_behind(behind);
+    let greatest = spec_lightest_behind(behind);
+    lemma_between_the_ends(ground.red, percent, least.red, least.red, greatest.red);
+    lemma_between_the_ends(ground.green, percent, least.green, least.green, greatest.green);
+    lemma_between_the_ends(ground.blue, percent, least.blue, least.blue, greatest.blue);
     lemma_what_can_be_seen(ground, percent, seen, behind);
 }
 
@@ -1683,6 +1785,9 @@ pub proof fn lemma_tw6_more_cover_never_hurts(
             lemma_what_can_be_seen(ground, more, seen, behind);
             let least = spec_darkest_behind(behind);
             let greatest = spec_lightest_behind(behind);
+            lemma_between_the_ends(ground.red, more, least.red, least.red, greatest.red);
+            lemma_between_the_ends(ground.green, more, least.green, least.green, greatest.green);
+            lemma_between_the_ends(ground.blue, more, least.blue, least.blue, greatest.blue);
             lemma_more_cover_shows_less(ground.red, percent, more, least.red, greatest.red);
             lemma_more_cover_shows_less(ground.green, percent, more, least.green, greatest.green);
             lemma_more_cover_shows_less(ground.blue, percent, more, least.blue, greatest.blue);
@@ -1710,6 +1815,70 @@ pub proof fn lemma_tw6_a_ground_outside_the_shades()
             &&& spec_cover(grey(0x20), seq![grey(0x30)], text, 0, white) == 0
         }),
 {
+    let grey = |v: u8| Rgb { red: v, green: v, blue: v };
+    let white = Behind { darkest: grey(255), lightest: grey(255) };
+    let text = Contrast::FourAndAHalf;
+    lemma_hs7_linear_under_see_through_surfaces();
+    lemma_hs7_linear_over_a_picture();
+    lemma_by_channels(grey(0), grey(0x76), 0, white);
+    lemma_by_channels(grey(0), grey(0x76), 50, white);
+    lemma_by_channels(grey(0), grey(0x76), 100, white);
+    lemma_by_channels(grey(0x20), grey(0x30), 0, white);
+    lemma_greys_contrast(0x30, 0x20, text);
+    lemma_cover_from(grey(0), seq![grey(0x76)], text, 0, white);
+    lemma_cover_from(grey(0x20), seq![grey(0x30)], text, 0, white);
+}
+
+/// TW-7 and TW-11, in values. `#767676` on a ground that is seen from black
+/// to `#333333` becomes `#9b9b9b`, after 68 steps.
+proof fn lemma_up_to_333333(ground: Ground)
+    requires
+        spec_darkest(ground.colour, spec_percent(ground), ground.behind) == spec_grey(0),
+        spec_lightest(ground.colour, spec_percent(ground), ground.behind) == spec_grey(0x33),
+    ensures
+        spec_readable_through(spec_grey(0x76), seq![ground], Contrast::FourAndAHalf) == Some(
+            spec_grey(0x9b),
+        ),
+{
+    let text = Contrast::FourAndAHalf;
+    lemma_hs7_linear_under_see_through_surfaces();
+    lemma_greys_contrast(0, 0x33, text);
+    lemma_greys_contrast(0x9a, 0x33, text);
+    lemma_greys_contrast(0x9b, 0x33, text);
+    lemma_greys_contrast(0x9b, 0, text);
+    lemma_greys_hidden(seq![ground], 0, text, 0x33, 0, 0x9a);
+    lemma_tk6_a_grey_stays_a_grey(0x76, Pole::White, 67);
+    lemma_tk6_a_grey_stays_a_grey(0x76, Pole::Black, 67);
+    lemma_greys_passed(0x76, seq![ground], text, 0, 0x9a, 68);
+    lemma_tk6_a_grey_stays_a_grey(0x76, Pole::White, 68);
+    lemma_a_grey_reads(0x9b, ground, text, 0, 0x33);
+}
+
+/// TW-7 and TW-11, in values. `#888888` on a ground that is seen from
+/// `#cccccc` to white becomes `#565656`, after 93 steps.
+proof fn lemma_down_to_cccccc(ground: Ground)
+    requires
+        spec_darkest(ground.colour, spec_percent(ground), ground.behind) == spec_grey(0xcc),
+        spec_lightest(ground.colour, spec_percent(ground), ground.behind) == spec_grey(255),
+    ensures
+        spec_readable_through(spec_grey(0x88), seq![ground], Contrast::FourAndAHalf) == Some(
+            spec_grey(0x56),
+        ),
+{
+    let text = Contrast::FourAndAHalf;
+    lemma_hs7_linear_under_see_through_surfaces();
+    lemma_greys_contrast(0x57, 0xcc, text);
+    lemma_greys_contrast(255, 0xcc, text);
+    lemma_greys_contrast(0x56, 0xcc, text);
+    lemma_greys_contrast(0x56, 255, text);
+    lemma_greys_hidden(seq![ground], 0, text, 0xcc, 0x57, 255);
+    lemma_tk6_a_grey_stays_a_grey(0x88, Pole::White, 92);
+    lemma_tk6_a_grey_stays_a_grey(0x88, Pole::Black, 92);
+    lemma_greys_passed(0x88, seq![ground], text, 0x57, 255, 93);
+    lemma_tk6_a_grey_stays_a_grey(0x88, Pole::White, 93);
+    lemma_tk6_a_grey_stays_a_grey(0x88, Pole::Black, 93);
+    assert(spec_hidden(spec_mix_channel(0x88, Pole::White, 93), seq![ground], text));
+    lemma_a_grey_reads(0x56, ground, text, 0xcc, 255);
 }
 
 /// TW-7, in values, at 4.5:1 over anything. `#767676` on black stays as it is
@@ -1747,18 +1916,13 @@ pub proof fn lemma_tw7_colours_in_values()
     lemma_solid_grounds(grey(0x88), seq![white(100)], text, 0);
     lemma_tk8_a_step_of_the_search(grey(0x88), seq![grey(255)], text, 0);
     assert(spec_colours(seq![white(100)]) =~= seq![grey(255)]);
-    // Black at 80 percent can be seen up to `#333333`: 68 steps give
-    // `#9b9b9b`.
+    // Black at 80 percent can be seen up to `#333333`.
     lemma_greys_contrast(0, 0x33, text);
     lemma_greys_contrast(0x9a, 0x33, text);
-    lemma_greys_contrast(0x9b, 0x33, text);
-    lemma_greys_contrast(0x9b, 0, text);
-    lemma_greys_hidden(seq![black(80)], 0, text, 0x33, 0, 0x9a);
-    lemma_tk6_a_grey_stays_a_grey(0x76, Pole::White, 67);
-    lemma_tk6_a_grey_stays_a_grey(0x76, Pole::Black, 67);
-    lemma_greys_passed(0x76, seq![black(80)], text, 0, 0x9a, 68);
-    lemma_tk6_a_grey_stays_a_grey(0x76, Pole::White, 68);
-    lemma_a_grey_reads(0x9b, black(80), text, 0, 0x33);
+    assert(spec_darkest_behind(ANYTHING) == grey(0) && spec_lightest_behind(ANYTHING) == grey(255));
+    assert(spec_darkest(grey(0), 80, ANYTHING) == spec_grey(0));
+    assert(spec_lightest(grey(0), 80, ANYTHING) == spec_grey(0x33));
+    lemma_up_to_333333(black(80));
     // At 54 percent up to `#767676`: 253 steps give `#fefefe`.
     lemma_greys_contrast(0, 0, text);
     lemma_greys_contrast(0x74, 0, text);
@@ -1781,20 +1945,12 @@ pub proof fn lemma_tw7_colours_in_values()
     lemma_tk6_a_grey_stays_a_grey(0x76, Pole::White, 255);
     lemma_tk6_a_grey_stays_a_grey(0x76, Pole::Black, 255);
     lemma_greys_passed(0x76, seq![black(53)], text, 0, 255, 256);
-    // White at 80 percent can be seen down to `#cccccc`: 93 steps give
-    // `#565656`.
+    // White at 80 percent can be seen down to `#cccccc`.
     lemma_greys_contrast(0x57, 0xcc, text);
     lemma_greys_contrast(255, 0xcc, text);
-    lemma_greys_contrast(0x56, 0xcc, text);
-    lemma_greys_contrast(0x56, 255, text);
-    lemma_greys_hidden(seq![white(80)], 0, text, 0xcc, 0x57, 255);
-    lemma_tk6_a_grey_stays_a_grey(0x88, Pole::White, 92);
-    lemma_tk6_a_grey_stays_a_grey(0x88, Pole::Black, 92);
-    lemma_greys_passed(0x88, seq![white(80)], text, 0x57, 255, 93);
-    lemma_tk6_a_grey_stays_a_grey(0x88, Pole::White, 93);
-    lemma_tk6_a_grey_stays_a_grey(0x88, Pole::Black, 93);
-    assert(spec_hidden(spec_mix_channel(0x88, Pole::White, 93), seq![white(80)], text));
-    lemma_a_grey_reads(0x56, white(80), text, 0xcc, 255);
+    assert(spec_darkest(grey(255), 80, ANYTHING) == spec_grey(0xcc));
+    assert(spec_lightest(grey(255), 80, ANYTHING) == spec_grey(255));
+    lemma_down_to_cccccc(white(80));
     // Every grey is hidden on the one or on the other.
     let both = seq![black(80), white(80)];
     lemma_greys_hidden(both, 0, text, 0x33, 0, 0x9a);
@@ -1836,6 +1992,9 @@ pub proof fn lemma_tw7_a_mark_among_the_inks_stays(
     if spec_can_be_behind(behind, ground) {
         lemma_tw6_more_cover_never_hurts(ground, inks, need, found, percent, behind);
     }
+    lemma_solid_is_itself(inks[mark], ground, need, behind);
+    assert(spec_reads_over(inks[mark], ground, percent, need, behind));
+    assert(spec_reads_through(inks[mark], grounds, need));
     lemma_no_step_is_the_colour(inks[mark]);
 }
 
@@ -1888,6 +2047,66 @@ pub proof fn lemma_tw9_over_anything(ink: Rgb, ground: Rgb, percent: int, need: 
          #[trigger]
             spec_shows(ground, percent, shade, seen) ==> spec_contrasts(ink, seen, need),
 {
+    lemma_seen_is_shown();
+    assert forall|shade: Rgb| #[trigger] spec_can_be_behind(ANYTHING, shade) by {}
+    if spec_reads_over(ink, ground, percent, need, ANYTHING) {
+        assert forall|shade: Rgb, seen: Rgb| #[trigger]
+            spec_shows(ground, percent, shade, seen) implies spec_contrasts(ink, seen, need) by {
+            assert(spec_can_be_behind(ANYTHING, shade));
+            assert(spec_seen(ground, percent, shade, seen));
+        }
+    }
+    if forall|shade: Rgb, seen: Rgb| #[trigger]
+        spec_shows(ground, percent, shade, seen) ==> spec_contrasts(ink, seen, need) {
+        assert forall|shade: Rgb, seen: Rgb|
+            spec_can_be_behind(ANYTHING, shade) && #[trigger] spec_seen(
+                ground,
+                percent,
+                shade,
+                seen,
+            ) implies spec_contrasts(ink, seen, need) by {
+            assert(spec_shows(ground, percent, shade, seen));
+        }
+    }
+}
+
+/// TW-10. Of two sets of shades the one within the other has no greater
+/// cover.
+proof fn lemma_a_part_needs_no_more(
+    ground: Rgb,
+    inks: Seq<Rgb>,
+    need: Contrast,
+    wanted: int,
+    fewer: Behind,
+    more: Behind,
+)
+    requires
+        forall|shade: Rgb| #[trigger]
+            spec_can_be_behind(fewer, shade) ==> spec_can_be_behind(more, shade),
+    ensures
+        spec_cover(ground, inks, need, wanted, fewer) <= spec_cover(
+            ground,
+            inks,
+            need,
+            wanted,
+            more,
+        ),
+{
+    lemma_cover_from(ground, inks, need, wanted, fewer);
+    lemma_cover_from(ground, inks, need, wanted, more);
+    let enough = spec_cover_from(ground, inks, need, wanted, more);
+    if enough < 100 {
+        assert forall|i: int| 0 <= i < inks.len() implies spec_reads_over(
+            #[trigger] inks[i],
+            ground,
+            enough,
+            need,
+            fewer,
+        ) by {
+            assert(spec_reads_over(inks[i], ground, enough, need, more));
+        }
+        assert(spec_all_read(ground, inks, need, enough, fewer));
+    }
 }
 
 /// TW-10. Where fewer shades can be behind, the cover is never greater. So
@@ -1912,6 +2131,8 @@ pub proof fn lemma_tw10_fewer_shades_never_need_more(
             more,
         ) <= spec_cover(ground, inks, need, wanted, ANYTHING),
 {
+    lemma_a_part_needs_no_more(ground, inks, need, wanted, fewer, more);
+    lemma_a_part_needs_no_more(ground, inks, need, wanted, more, ANYTHING);
 }
 
 /// TW-10. What has the ground's own colour and no other needs no cover above
@@ -1929,6 +2150,30 @@ pub proof fn lemma_tw10_its_own_colour_needs_no_cover(
         spec_cover(ground, inks, need, wanted, Behind { darkest: ground, lightest: ground })
             == wanted,
 {
+    let itself = Behind { darkest: ground, lightest: ground };
+    lemma_what_a_cover_does(ground, inks, need, wanted, itself);
+}
+
+/// TW-10, in values. An ink that reads at `enough` percent is answered with
+/// every cover from there on that is wanted.
+proof fn lemma_what_is_wanted_counts(
+    ground: Rgb,
+    ink: Rgb,
+    enough: int,
+    wanted: int,
+    behind: Behind,
+)
+    requires
+        spec_can_be_behind(behind, ground),
+        0 <= enough <= wanted <= 100,
+        spec_reads_by_channels(ink, ground, enough, behind),
+    ensures
+        spec_cover(ground, seq![ink], Contrast::FourAndAHalf, wanted, behind) == wanted,
+{
+    let text = Contrast::FourAndAHalf;
+    lemma_by_channels(ground, ink, enough, behind);
+    lemma_tw6_more_cover_never_hurts(ground, seq![ink], text, enough, wanted, behind);
+    lemma_the_first_that_is_enough(ground, seq![ink], text, wanted, wanted, behind);
 }
 
 /// TW-10, in values, at 4.5:1, on the surface of Kyubi's own theme with its
@@ -1965,6 +2210,51 @@ pub proof fn lemma_tw10_covers_over_a_picture_in_values()
             &&& on_the_light(0, shades(light_pattern, light)) == 0
         }),
 {
+    let grey = |v: u8| Rgb { red: v, green: v, blue: v };
+    let shades = |darkest: Rgb, lightest: Rgb| Behind { darkest, lightest };
+    let dark = Rgb { red: 0x17, green: 0x1b, blue: 0x1d };
+    let on_dark = Rgb { red: 0x9c, green: 0xaa, blue: 0xb0 };
+    let dark_pattern = Rgb { red: 0x2d, green: 0x36, blue: 0x3a };
+    let light = Rgb { red: 0xf7, green: 0xf9, blue: 0xf9 };
+    let on_light = Rgb { red: 0x4b, green: 0x58, blue: 0x5e };
+    let light_pattern = Rgb { red: 0xdc, green: 0xe4, blue: 0xe5 };
+    lemma_hs7_linear_under_see_through_surfaces();
+    lemma_hs7_linear_over_a_picture();
+    lemma_one_ink_needs(dark, on_dark, 85, ANYTHING);
+    lemma_one_ink_needs(dark, on_dark, 66, shades(grey(0x10), grey(0x80)));
+    lemma_what_is_wanted_counts(dark, on_dark, 66, 70, shades(grey(0x10), grey(0x80)));
+    lemma_what_is_wanted_counts(dark, on_dark, 0, 0, shades(dark, dark_pattern));
+    lemma_what_is_wanted_counts(dark, on_dark, 0, 30, shades(dark, dark_pattern));
+    lemma_one_ink_needs(dark, on_dark, 85, shades(dark_pattern, dark));
+    lemma_one_ink_needs(light, on_light, 82, ANYTHING);
+    lemma_one_ink_needs(light, on_light, 62, shades(grey(0x80), grey(255)));
+    lemma_what_is_wanted_counts(light, on_light, 0, 0, shades(light_pattern, light));
+}
+
+/// TW-11. Where every ink that reads on some grounds reads on others too, the
+/// search on those finds a colour if the first does.
+proof fn lemma_found_there_too(
+    colour: Rgb,
+    fewer: Seq<Ground>,
+    more: Seq<Ground>,
+    need: Contrast,
+    steps: int,
+)
+    requires
+        forall|ink: Rgb| #[trigger]
+            spec_reads_through(ink, more, need) ==> spec_reads_through(ink, fewer, need),
+    ensures
+        spec_through_from(colour, more, need, steps) is Some ==> spec_through_from(
+            colour,
+            fewer,
+            need,
+            steps,
+        ) is Some,
+    decreases 256 - steps,
+{
+    if 0 <= steps <= 255 {
+        lemma_found_there_too(colour, fewer, more, need, steps + 1);
+    }
 }
 
 /// TW-11. Where fewer shades can be behind the same grounds, a colour that
@@ -1993,6 +2283,20 @@ pub proof fn lemma_tw11_fewer_shades_lose_no_colour(
             need,
         ) is Some,
 {
+    assert forall|ink: Rgb| #[trigger]
+        spec_reads_through(ink, more, need) implies spec_reads_through(ink, fewer, need) by {
+        assert forall|i: int| 0 <= i < fewer.len() implies spec_reads_over(
+            ink,
+            (#[trigger] fewer[i]).colour,
+            spec_percent(fewer[i]),
+            need,
+            fewer[i].behind,
+        ) by {
+            let wider = more[i];
+            assert(spec_reads_over(ink, wider.colour, spec_percent(wider), need, wider.behind));
+        }
+    }
+    lemma_found_there_too(colour, fewer, more, need, 0);
 }
 
 /// TW-11, in values, at 4.5:1. `#767676` on black stays as it is where only
@@ -2021,6 +2325,38 @@ pub proof fn lemma_tw11_colours_over_a_picture_in_values()
             &&& spec_readable_through(grey(0x88), on(255, 0, 0xcc, 255), text) == Some(grey(0x56))
         }),
 {
+    let grey = |v: u8| Rgb { red: v, green: v, blue: v };
+    let ground = |back: u8, cover: u8, darkest: u8, lightest: u8|
+        Ground {
+            colour: grey(back),
+            cover,
+            behind: Behind { darkest: grey(darkest), lightest: grey(lightest) },
+        };
+    let text = Contrast::FourAndAHalf;
+    lemma_hs7_linear_under_see_through_surfaces();
+    lemma_hs7_linear_over_a_picture();
+    // Black alone.
+    lemma_no_step_is_the_colour(grey(0x76));
+    lemma_greys_contrast(0x76, 0, text);
+    lemma_a_grey_reads(0x76, ground(0, 0, 0, 0), text, 0, 0);
+    // Up to `#333333`: without a cover, and crossed at 80 percent.
+    lemma_up_to_333333(ground(0, 0, 0, 0x33));
+    lemma_up_to_333333(ground(0, 80, 0x33, 0));
+    // The same shades at 80 percent can be seen up to `#0b0b0b`: 5 steps give
+    // `#797979`.
+    let covered = ground(0, 80, 0, 0x33);
+    lemma_greys_contrast(0, 0x0b, text);
+    lemma_greys_contrast(0x78, 0x0b, text);
+    lemma_greys_contrast(0x79, 0x0b, text);
+    lemma_greys_contrast(0x79, 0, text);
+    lemma_greys_hidden(seq![covered], 0, text, 0x0b, 0, 0x78);
+    lemma_tk6_a_grey_stays_a_grey(0x76, Pole::White, 4);
+    lemma_tk6_a_grey_stays_a_grey(0x76, Pole::Black, 4);
+    lemma_greys_passed(0x76, seq![covered], text, 0, 0x78, 5);
+    lemma_tk6_a_grey_stays_a_grey(0x76, Pole::White, 5);
+    lemma_a_grey_reads(0x79, covered, text, 0, 0x0b);
+    // Down to `#cccccc`.
+    lemma_down_to_cccccc(ground(255, 0, 0xcc, 255));
 }
 
 } // verus!

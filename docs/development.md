@@ -23,7 +23,7 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | Path | What it is |
 |---|---|
 | [docs/](README.md) | The design record. Start with [architecture.md](architecture.md): requirements, crate map, glossary, decision records |
-| [docs/design/](design/README.md) | Living visual specification edited in place (D98): brand marks (`brand/`), canonical theme TOMLs (`themes/`), token showcase (`index.html`), and interactive offline workspace mockups (`mockups/`) |
+| [docs/design/](design/README.md) | Living visual specification edited in place (D98): brand marks (`brand/`), sketches of themes (`themes/`), token showcase (`index.html`), and interactive offline workspace mockups (`mockups/`) |
 | [open-questions.md](open-questions.md) | Every open question, numbered `Q1`, `Q2`, ..., with who can answer it |
 | [research/](research/) | The dated research records the design cites. They are frozen evidence and are not maintained |
 | [TODO.md](../TODO.md) | Planned work, in den's TODO format |

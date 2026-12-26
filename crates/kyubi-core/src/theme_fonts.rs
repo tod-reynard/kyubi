@@ -35,14 +35,14 @@ pub enum Answer {
 /// together.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Cleaning {
-    /// Its files were not handed to the cleaner, or nothing came of it for a
-    /// reason that is not in them.
+    /// Its files were not handed to the cleaner.
     NotYet,
-    /// The cleaner has them.
+    /// The cleaner has them, or is being waited for since none starts.
     Underway,
     /// Every file is cleaned.
     Ready,
-    /// The cleaner takes no such files. Asking it again gives the same.
+    /// The cleaner takes no such files, or none started for a while. It isn't
+    /// asked again before the themes are read anew.
     Refused,
 }
 
@@ -154,8 +154,36 @@ pub fn one_font(sizes: &[u64]) -> (fits: bool)
             &&& spec_total(sizes@) <= 67_108_864
         },
 {
-    let _ = (sizes, MOST_TO_CLEAN_BYTES);
-    false
+    if sizes.is_empty() || sizes.len() > MOST_FONT_FILES {
+        return false;
+    }
+    let mut left = MOST_FONT_BYTES;
+    let mut at: usize = 0;
+    while at < sizes.len()
+        invariant
+            0 < sizes@.len() <= MOST_FONT_FILES,
+            at <= sizes@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] sizes@[i] <= MOST_TO_CLEAN_BYTES,
+            spec_total(sizes@.take(at as int)) + left == MOST_FONT_BYTES,
+        decreases sizes@.len() - at,
+    {
+        let size = sizes[at];
+        proof {
+            assert(sizes@.take(at + 1).drop_last() =~= sizes@.take(at as int));
+        }
+        if size > MOST_TO_CLEAN_BYTES || size > left {
+            proof {
+                lemma_part_of_total(sizes@, at + 1);
+            }
+            return false;
+        }
+        left -= size;
+        at += 1;
+    }
+    proof {
+        assert(sizes@.take(at as int) =~= sizes@);
+    }
+    true
 }
 
 /// Decides what is done about a font that a theme brings. `answer` is what the
@@ -184,8 +212,16 @@ pub fn font_step(answer: Option<Answer>, cleaning: Cleaning) -> (r: FontStep)
         r is Draw <==> answer == Some(Answer::Yes) && cleaning is Ready,
         r is Unusable <==> answer == Some(Answer::Yes) && cleaning is Refused,
 {
-    let _ = (answer, cleaning);
-    FontStep::KeepOwn
+    match answer {
+        None => FontStep::Ask,
+        Some(Answer::No) => FontStep::KeepOwn,
+        Some(Answer::Yes) => match cleaning {
+            Cleaning::NotYet => FontStep::Clean,
+            Cleaning::Underway => FontStep::Wait,
+            Cleaning::Ready => FontStep::Draw,
+            Cleaning::Refused => FontStep::Unusable,
+        },
+    }
 }
 
 /// Decides which font a name in the settings means, from the places that have one
@@ -204,8 +240,15 @@ pub fn which_font(places: FontPlaces) -> (r: Option<FontSource>)
         r == Some(FontSource::System) <==> !places.theme && !places.kyubi && places.system,
         r is None <==> !places.theme && !places.kyubi && !places.system,
 {
-    let _ = places;
-    None
+    if places.theme {
+        Some(FontSource::Theme)
+    } else if places.kyubi {
+        Some(FontSource::Kyubi)
+    } else if places.system {
+        Some(FontSource::System)
+    } else {
+        None
+    }
 }
 
 /// FT-1. Folders, in values: none, one and sixteen files and one more, a file at the
@@ -298,6 +341,22 @@ proof fn lemma_total_of_two(first: Seq<u64>, second: Seq<u64>)
     if second.len() > 0 {
         lemma_total_of_two(first, second.drop_last());
         assert((first + second).drop_last() =~= first + second.drop_last());
+    }
+}
+
+/// FT-1. The first `count` files have no more bytes than all of them.
+proof fn lemma_part_of_total(sizes: Seq<u64>, count: int)
+    requires
+        0 <= count <= sizes.len(),
+    ensures
+        spec_total(sizes.take(count)) <= spec_total(sizes),
+    decreases sizes.len() - count,
+{
+    if count < sizes.len() {
+        lemma_part_of_total(sizes, count + 1);
+        assert(sizes.take(count + 1).drop_last() =~= sizes.take(count));
+    } else {
+        assert(sizes.take(count) =~= sizes);
     }
 }
 

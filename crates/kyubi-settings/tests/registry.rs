@@ -238,6 +238,7 @@ fn documented_scopes_and_merge_kinds() {
         .map(|m| m.key)
         .collect();
     let mut expected = [
+        "appearance.fonts.files",
         "log.filter",
         "keymap.preset",
         "keymap.modal",

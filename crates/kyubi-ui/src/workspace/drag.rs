@@ -33,7 +33,7 @@ use super::{Workspace, node_name};
 use crate::actions::Towards;
 use crate::actions::panel::{Drop, Place, What};
 use crate::emoji::faces::EmojiFaces as _;
-use crate::theme::{RADIUS_OVERLAY, Tokens, scaled};
+use crate::theme::{OUTLINE, PILL, RADIUS_OVERLAY, Tokens, scaled, spaced};
 use crate::views::ViewKind;
 
 /// How opaque what is being dragged stays where it came from.
@@ -72,16 +72,16 @@ impl Render for Ghost {
             .child(
                 div()
                     .px(scaled(10.))
-                    .py(scaled(4.))
+                    .py(spaced(4.))
                     .max_w(scaled(240.))
                     .truncate()
                     .rounded(RADIUS_OVERLAY)
-                    .border_1()
+                    .border(OUTLINE)
                     .border_color(t.accent)
                     .bg(t.overlay)
                     .text_color(t.text)
                     .text_size(scaled(12.5))
-                    .font_family(crate::assets::SANS)
+                    .font_family(crate::theme::fonts::interface())
                     .emoji_faces()
                     .child(crate::emoji::text(self.title.clone())),
             )
@@ -446,8 +446,8 @@ impl Workspace {
         };
         let pill = div()
             .px(scaled(11.))
-            .py(scaled(4.))
-            .rounded_full()
+            .py(spaced(4.))
+            .rounded(PILL)
             .bg(colour)
             .text_color(t.on_accent)
             .text_size(scaled(11.4))

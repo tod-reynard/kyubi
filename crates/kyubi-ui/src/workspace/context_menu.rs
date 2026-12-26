@@ -59,7 +59,9 @@ use crate::accounts::{self, navigator};
 use crate::actions::{self as workspace_actions, RegionArg, Side, panel};
 use crate::assets::MONO;
 use crate::features::{self, PaletteOffer};
-use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
+use crate::theme::{
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled, shape::Depth as _, spaced,
+};
 use crate::views::ViewKind;
 use crate::workspace::quick_reactions::{self, Quick};
 
@@ -2006,7 +2008,7 @@ impl ContextMenu {
                 .aria_position_in_set(ix + 1)
                 .aria_size_of_set(self.items.len())
                 .px(scaled(9.))
-                .py(scaled(4.))
+                .py(spaced(4.))
                 .text_size(scaled(12.5))
                 .text_color(t.text_muted)
                 .truncate()
@@ -2057,7 +2059,7 @@ impl ContextMenu {
             .items_center()
             .gap(scaled(20.))
             .px(scaled(9.))
-            .py(scaled(4.))
+            .py(spaced(4.))
             .rounded(RADIUS_CONTROL)
             .text_size(scaled(12.5))
             .text_color(t.text)
@@ -2122,10 +2124,10 @@ impl Render for ContextMenu {
             .flex_col()
             .p(scaled(5.))
             .bg(t.overlay)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .rounded(RADIUS_OVERLAY)
-            .shadow_lg()
+            .floats()
             // A press outside closes the menu and then acts where it fell,
             // as it does for the palette (B70).
             .on_mouse_down_out(cx.listener(|this, _, w, cx| this.close(w, cx)))

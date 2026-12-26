@@ -46,6 +46,7 @@ use super::id_words::id_halves;
 use super::identity::Element;
 use super::key_tip::Words;
 use super::navigator_view::id_tip;
+use super::pointing::Shows as _;
 use super::questions::{Answer, module_action};
 use super::rich_rows::as_said;
 use super::room_sidebar::{self, keeps_keys};
@@ -64,7 +65,11 @@ use crate::assets::{Icon, MONO, icon};
 use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_PICTURE, REACTION_TEXT};
 use crate::module_rows;
 use crate::scroll::{list_scroll_bar, scrolled};
-use crate::theme::{RADIUS_CONTROL, TEXT, scaled};
+use crate::theme::{
+    Mark, OUTLINE, PILL, RADIUS_CONTROL, RADIUS_SMALL, TEXT, scaled, shape::Depth as _, spaced,
+    tinted,
+};
+use kyubi_settings::theme::Token;
 use row_notes::MARK_GAP;
 
 /// How tall a message not drawn yet is taken to be, for the scroll bar.
@@ -875,7 +880,7 @@ impl Workspace {
                     .gap(scaled(9.))
                     .pl(scaled(12.))
                     .pr(scaled(8.))
-                    .border_b_1()
+                    .border_b(OUTLINE)
                     .border_color(divider)
                     .child(accent)
                     .child(grip)
@@ -1111,10 +1116,12 @@ impl Workspace {
     fn encryption_badge(&self, p: u64, encrypted: bool, words: bool) -> AnyElement {
         let t = &self.tokens;
         let (text, colour, which) = if encrypted {
-            ("Encrypted", t.success, Icon::Lock)
+            ("Encrypted", Mark::Safe, Icon::Lock)
         } else {
-            ("Not encrypted", t.warning, Icon::Unlock)
+            ("Not encrypted", Mark::Careful, Icon::Unlock)
         };
+        let ground = tinted(t.surface, t.mark(colour, t.surface), 0.1);
+        let colour = t.mark(colour, ground);
         div()
             .id(SharedString::from(format!("encrypted-{p}")))
             .role(Role::Status)
@@ -1128,9 +1135,9 @@ impl Workspace {
             .items_center()
             .gap(scaled(5.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.faint(colour, 0.45))
-            .bg(colour.opacity(0.1))
+            .bg(ground)
             .text_size(scaled(11.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(colour)
@@ -1251,6 +1258,7 @@ impl Workspace {
                     .pl(scaled(8.))
                     .border_l_2()
                     .border_color(t.link)
+                    .shows(Token::Link)
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
                     .child(styled)
@@ -1297,23 +1305,24 @@ impl Workspace {
             .key_context(self.composer_context(p, state, cx))
             .flex_none()
             .px(scaled(14.))
-            .pt(scaled(6.))
-            .pb(scaled(10.))
+            .pt(spaced(6.))
+            .pb(spaced(10.))
             .child(
                 div()
                     .relative()
                     .min_h(scaled(40.))
                     .pl(scaled(13.))
                     .pr(scaled(7.))
-                    .py(scaled(6.))
+                    .py(spaced(6.))
                     .flex()
                     .flex_col()
                     .justify_center()
                     .gap(scaled(6.))
                     .rounded(RADIUS_CONTROL)
-                    .border_1()
+                    .border(OUTLINE)
                     .border_color(t.divider)
                     .bg(t.surface_raised)
+                    .shows(Token::SurfaceRaised)
                     .child(
                         account_edge(self.account_colour(Element::ComposerAccent, account), 3.5)
                             .debug_selector(|| format!("composer-{p}-accent")),
@@ -1906,6 +1915,7 @@ impl Workspace {
                 .justify_end()
                 .font_family(MONO)
                 .text_color(t.text_muted)
+                .shows(Token::TextMuted)
                 .line_height(scaled(TEXT * BODY_LINE))
                 .text_size(scaled(size))
                 .when(!marked, |d| {
@@ -1926,12 +1936,12 @@ impl Workspace {
         } else {
             None
         };
-        let back: Option<Hsla> = if marked {
-            Some(t.selection)
+        let back = if marked {
+            Some(Token::Selection)
         } else if r.mention {
-            Some(t.mention_highlight)
+            Some(Token::MentionHighlight)
         } else if r.own {
-            Some(t.own_message)
+            Some(Token::OwnMessage)
         } else {
             None
         };
@@ -1952,8 +1962,8 @@ impl Workspace {
             .w_full()
             .px(scaled(10.))
             // The rows of one run stand closer together than two people's.
-            .when(run.head, |d| d.pt(scaled(1.)))
-            .when(!run.goes_on, |d| d.pb(scaled(1.)))
+            .when(run.head, |d| d.pt(spaced(1.)))
+            .when(!run.goes_on, |d| d.pb(spaced(1.)))
             .child(
                 // The element with the hover style has an ID: GPUI keeps
                 // hover state, and repaints when the pointer reaches or
@@ -1967,14 +1977,14 @@ impl Workspace {
                     .relative()
                     .w_full()
                     .px(scaled(10.))
-                    .pt(scaled(if run.head { ROW_PAD } else { RUN_PAD }))
-                    .pb(scaled(if run.goes_on { RUN_PAD } else { ROW_PAD }))
+                    .pt(spaced(if run.head { ROW_PAD } else { RUN_PAD }))
+                    .pb(spaced(if run.goes_on { RUN_PAD } else { ROW_PAD }))
                     .flex()
                     .flex_row()
                     .gap(scaled(10.))
                     .when(run.head, |d| d.rounded_t(RADIUS_CONTROL))
                     .when(!run.goes_on, |d| d.rounded_b(RADIUS_CONTROL))
-                    .when_some(back, gpui::Styled::bg)
+                    .when_some(back, |d, token| d.bg(t.colour(token)).shows(token))
                     // Every row but one drawn as selected, an own or a
                     // mention row too.
                     .when(!marked, |d| d.hover(|d| d.bg(t.hover)))
@@ -2050,11 +2060,12 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .px(scaled(8.))
-            .py(scaled(2.))
+            .py(spaced(2.))
             .border_l_2()
             .border_color(t.border)
             .rounded_r(scaled(3.))
             .bg(t.code_background)
+            .shows(Token::CodeBackground)
             .text_size(scaled(11.8))
     }
 
@@ -2089,7 +2100,7 @@ impl Workspace {
                 .flex_row()
                 .flex_wrap()
                 .gap(scaled(5.))
-                .pt(scaled(2.))
+                .pt(spaced(2.))
                 .children(r.reactions.iter().enumerate().map(pill))
                 .into_any_element(),
         )
@@ -2123,16 +2134,20 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(5. - REACTION_PAD))
-            .rounded_full()
-            .border_1()
+            .rounded(PILL)
+            .border(OUTLINE)
+            .stands_out(false)
             .text_size(scaled(REACTION_TEXT))
             .line_height(relative(REACTION_LINE))
             .map(|d| {
                 if *own {
-                    d.border_color(t.accent).bg(t.mention_highlight)
+                    d.border_color(t.accent)
+                        .bg(t.mention_highlight)
+                        .shows(Token::MentionHighlight)
                 } else {
                     d.border_color(t.divider)
                         .bg(t.surface_raised)
+                        .shows(Token::SurfaceRaised)
                         .text_color(t.text_muted)
                         .hover(|d| d.border_color(t.border))
                 }
@@ -2199,7 +2214,7 @@ impl Workspace {
                         .flex_row()
                         .p(scaled(1.))
                         .rounded(RADIUS_CONTROL)
-                        .border_1()
+                        .border(OUTLINE)
                         .border_color(edge)
                         .bg(back)
                         .relative()
@@ -2254,12 +2269,12 @@ impl Workspace {
                 )
                 .cursor_pointer()
                 .px(scaled(6.))
-                .py(scaled(2.))
+                .py(spaced(2.))
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(scaled(5.))
-                .rounded(scaled(3.))
+                .rounded(RADIUS_SMALL)
                 .text_size(scaled(11.5))
                 .text_color(t.text_muted)
                 .hover(|d| d.bg(t.hover).text_color(t.text))
@@ -2320,12 +2335,13 @@ impl Workspace {
             .items_center()
             .gap(scaled(10.))
             .px(scaled(14.))
-            .py(scaled(7.))
+            .py(spaced(7.))
             .font_family(MONO)
             .text_size(scaled(11.))
             .text_color(t.text_muted)
+            .shows(Token::Divider)
             .child(rule())
-            .child(text)
+            .child(div().shows(Token::TextMuted).child(text))
             .child(rule())
             .into_any_element()
     }

@@ -36,7 +36,7 @@ use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::device_px::preview_size;
 use crate::picture::{Cut, Picture, pictured_later};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled};
 
 /// The longest a preview is drawn on either side, in design pixels.
 const MOST: f32 = 320.;
@@ -508,7 +508,7 @@ impl Workspace {
             .justify_center()
             .overflow_hidden()
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .bg(t.surface_raised)
             .text_color(t.text_muted)

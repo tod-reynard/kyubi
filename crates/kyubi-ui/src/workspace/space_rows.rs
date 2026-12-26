@@ -30,7 +30,7 @@ use super::{PanelKind, Workspace};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{Reader, Text};
 use crate::assets::{Icon, icon};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, shape::Depth as _, spaced};
 
 /// The height of the header, as a timeline's.
 const HEADER: f32 = 48.;
@@ -194,7 +194,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(9.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .child(
                 div()
@@ -355,9 +355,10 @@ impl Workspace {
                     .cursor_pointer()
                     .flex_none()
                     .px(scaled(10.))
-                    .py(scaled(3.))
+                    .py(spaced(3.))
                     .rounded(RADIUS_CONTROL)
-                    .border_1()
+                    .border(OUTLINE)
+                    .stands_out(false)
                     .border_color(t.border)
                     .text_size(scaled(12.))
                     .hover(|d| d.bg(t.hover))
@@ -392,7 +393,7 @@ impl Workspace {
             .flex_none()
             .min_h(scaled(46.))
             .mx(scaled(6.))
-            .py(scaled(5.))
+            .py(spaced(5.))
             .pr(scaled(8.))
             .pl(scaled(6. + STEP * indent))
             .flex()

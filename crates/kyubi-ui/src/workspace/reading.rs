@@ -43,11 +43,13 @@ use kyubi_matrix::account::unread::{
 use tokio::sync::oneshot;
 
 use super::page_turns::AskedBy;
+use super::pointing::Shows as _;
 use super::timeline_list::{Ask, OnScreen, reveal_row, screen_of};
 use super::{PanelId, PanelKind, Workspace};
 use crate::accounts;
 use crate::assets::Icon;
-use crate::theme::scaled;
+use crate::theme::shape::Depth as _;
+use crate::theme::{OUTLINE, PILL, scaled, spaced};
 
 /// What the line over the first new message says.
 const NEW_MESSAGES: &str = "New messages";
@@ -859,7 +861,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(10.))
             .px(scaled(14.))
-            .py(scaled(5.))
+            .py(spaced(5.))
             .text_size(scaled(11.))
             .text_color(t.accent)
             .child(rule())
@@ -916,7 +918,7 @@ impl Workspace {
                     .role(Role::Status)
                     .aria_label(LOOKING)
                     .px(scaled(12.))
-                    .py(scaled(4.))
+                    .py(spaced(4.))
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
                     .child(LOOKING)
@@ -956,11 +958,12 @@ impl Workspace {
         div()
             .relative()
             .occlude()
-            .rounded_full()
-            .border_1()
+            .rounded(PILL)
+            .border(OUTLINE)
             .border_color(t.divider)
             .bg(t.overlay)
-            .shadow_sm()
+            .shows(kyubi_settings::theme::Token::Overlay)
+            .floats()
             .child(crate::paint::overlay_mark())
     }
 
@@ -987,7 +990,7 @@ impl Workspace {
                 Some(p).filter(|p| self.layout.focused_panel().raw() != *p),
                 Box::new(action),
             )
-            .rounded_full();
+            .rounded(PILL);
         let button = if count == 0 {
             button
         } else {

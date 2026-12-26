@@ -3889,6 +3889,24 @@ pub(crate) proof fn lemma_hs7_linear_at_wcags_greys()
     reveal(spec_linear_9);
 }
 
+/// HS-7, in values: the linear values beside the greys that the security
+/// marks of `crate::theme_lookup` become in its worked examples (TV-10), and
+/// of `#888888`.
+pub(crate) proof fn lemma_hs7_linear_at_the_marks_greys()
+    ensures
+        spec_linear(1) == 3,
+        spec_linear(0x88) == 2462,
+        spec_linear(0xd0) == 6308,
+        spec_linear(0xd1) == 6376,
+        spec_linear(254) == 9911,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_0);
+    reveal(spec_linear_8);
+    reveal(spec_linear_13);
+    reveal(spec_linear_15);
+}
+
 /// HS-7. The luminance of a grey is ten thousand times its linear value.
 pub(crate) proof fn lemma_hs7_the_luminance_of_a_grey(grey: u8)
     ensures
@@ -3898,12 +3916,23 @@ pub(crate) proof fn lemma_hs7_the_luminance_of_a_grey(grey: u8)
 {
 }
 
-/// HS-7. The linear value of the next channel value is no lower.
+/// HS-7. The luminance of a colour by its channels, for the worked examples
+/// of `crate::see_through`.
+pub(crate) proof fn lemma_hs7_the_luminance_by_channels(colour: Rgb)
+    ensures
+        spec_luminance(colour) == 2126 * spec_linear(colour.red as int) + 7152 * spec_linear(
+            colour.green as int,
+        ) + 722 * spec_linear(colour.blue as int),
+{
+}
+
+/// HS-7. The linear value of the next channel value is no lower, and at most
+/// a hundredth of white's higher.
 proof fn lemma_linear_rises_by_one(c: int)
     requires
         0 <= c < 255,
     ensures
-        spec_linear(c) <= spec_linear(c + 1),
+        spec_linear(c) <= spec_linear(c + 1) <= spec_linear(c) + 100,
 {
     reveal(spec_linear);
     reveal(spec_linear_0);
@@ -3936,6 +3965,203 @@ pub(crate) proof fn lemma_hs7_linear_rises(lower: int, higher: int)
         lemma_hs7_linear_rises(lower, higher - 1);
         lemma_linear_rises_by_one(higher - 1);
     }
+}
+
+/// HS-7. A colour that is no lower in any channel has no lower luminance.
+pub(crate) proof fn lemma_hs7_luminance_rises(lower: Rgb, higher: Rgb)
+    requires
+        lower.red <= higher.red,
+        lower.green <= higher.green,
+        lower.blue <= higher.blue,
+    ensures
+        spec_luminance(lower) <= spec_luminance(higher),
+{
+    lemma_hs7_linear_rises(lower.red as int, higher.red as int);
+    lemma_hs7_linear_rises(lower.green as int, higher.green as int);
+    lemma_hs7_linear_rises(lower.blue as int, higher.blue as int);
+}
+
+/// HS-7. A colour that is at most one higher in each channel has a luminance
+/// at most a hundredth of white's higher.
+pub(crate) proof fn lemma_hs7_the_next_colour_is_near(lower: Rgb, higher: Rgb)
+    requires
+        lower.red <= higher.red <= lower.red + 1,
+        lower.green <= higher.green <= lower.green + 1,
+        lower.blue <= higher.blue <= lower.blue + 1,
+    ensures
+        spec_luminance(higher) <= spec_luminance(lower) + 1_000_000,
+{
+    if lower.red < higher.red {
+        lemma_linear_rises_by_one(lower.red as int);
+    }
+    if lower.green < higher.green {
+        lemma_linear_rises_by_one(lower.green as int);
+    }
+    if lower.blue < higher.blue {
+        lemma_linear_rises_by_one(lower.blue as int);
+    }
+}
+
+/// HS-7, in values: the linear values that the worked examples of
+/// `crate::see_through` (TW-5 and TW-7) reach.
+pub(crate) proof fn lemma_hs7_linear_under_see_through_surfaces()
+    ensures
+        spec_linear(0) == 0,
+        spec_linear(3) == 9,
+        spec_linear(6) == 18,
+        spec_linear(0x11) == 56,
+        spec_linear(0x12) == 60,
+        spec_linear(0x15) == 75,
+        spec_linear(0x16) == 80,
+        spec_linear(0x33) == 331,
+        spec_linear(0x40) == 513,
+        spec_linear(0x43) == 561,
+        spec_linear(0x44) == 578,
+        spec_linear(0x45) == 595,
+        spec_linear(0x46) == 612,
+        spec_linear(0x48) == 648,
+        spec_linear(0x4a) == 685,
+        spec_linear(0x55) == 908,
+        spec_linear(0x56) == 931,
+        spec_linear(0x57) == 953,
+        spec_linear(0x59) == 999,
+        spec_linear(0x74) == 1746,
+        spec_linear(0x75) == 1779,
+        spec_linear(0x76) == 1812,
+        spec_linear(0x77) == 1845,
+        spec_linear(0x78) == 1878,
+        spec_linear(0x79) == 1912,
+        spec_linear(0x9a) == 3231,
+        spec_linear(0x9b) == 3278,
+        spec_linear(0xa8) == 3916,
+        spec_linear(0xb3) == 4508,
+        spec_linear(0xb7) == 4735,
+        spec_linear(0xc4) == 5520,
+        spec_linear(0xc5) == 5583,
+        spec_linear(0xc6) == 5647,
+        spec_linear(0xc8) == 5776,
+        spec_linear(0xcc) == 6038,
+        spec_linear(0xf7) == 9301,
+        spec_linear(0xf9) == 9473,
+        spec_linear(0xfa) == 9560,
+        spec_linear(0xfd) == 9823,
+        spec_linear(0xfe) == 9911,
+        spec_linear(0xff) == 10000,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_0);
+    reveal(spec_linear_1);
+    reveal(spec_linear_3);
+    reveal(spec_linear_4);
+    reveal(spec_linear_5);
+    reveal(spec_linear_7);
+    reveal(spec_linear_9);
+    reveal(spec_linear_10);
+    reveal(spec_linear_11);
+    reveal(spec_linear_12);
+    reveal(spec_linear_15);
+}
+
+/// HS-7, in values: the further linear values that the worked examples of
+/// `crate::see_through` over known shades (TW-6, TW-10 and TW-11) reach.
+pub(crate) proof fn lemma_hs7_linear_over_a_picture()
+    ensures
+        spec_linear(0x0b) == 33,
+        spec_linear(0x13) == 65,
+        spec_linear(0x14) == 70,
+        spec_linear(0x17) == 86,
+        spec_linear(0x18) == 91,
+        spec_linear(0x1b) == 110,
+        spec_linear(0x1d) == 123,
+        spec_linear(0x20) == 144,
+        spec_linear(0x2d) == 262,
+        spec_linear(0x30) == 296,
+        spec_linear(0x36) == 369,
+        spec_linear(0x3a) == 423,
+        spec_linear(0x3b) == 437,
+        spec_linear(0x3c) == 452,
+        spec_linear(0x3d) == 467,
+        spec_linear(0x3e) == 482,
+        spec_linear(0x3f) == 497,
+        spec_linear(0x42) == 545,
+        spec_linear(0x4b) == 704,
+        spec_linear(0x58) == 976,
+        spec_linear(0x5e) == 1119,
+        spec_linear(0x7f) == 2122,
+        spec_linear(0x80) == 2159,
+        spec_linear(0x9c) == 3325,
+        spec_linear(0xaa) == 4020,
+        spec_linear(0xb0) == 4342,
+        spec_linear(0xc9) == 5841,
+        spec_linear(0xca) == 5906,
+        spec_linear(0xcb) == 5972,
+        spec_linear(0xdc) == 7157,
+        spec_linear(0xe4) == 7758,
+        spec_linear(0xe5) == 7835,
+        spec_linear(0xfb) == 9647,
+        spec_linear(0xfc) == 9734,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_0);
+    reveal(spec_linear_1);
+    reveal(spec_linear_2);
+    reveal(spec_linear_3);
+    reveal(spec_linear_4);
+    reveal(spec_linear_5);
+    reveal(spec_linear_7);
+    reveal(spec_linear_8);
+    reveal(spec_linear_9);
+    reveal(spec_linear_10);
+    reveal(spec_linear_11);
+    reveal(spec_linear_12);
+    reveal(spec_linear_13);
+    reveal(spec_linear_14);
+    reveal(spec_linear_15);
+}
+
+/// HS-7, in values: the linear values that the worked examples of
+/// `crate::strong_scheme` (HC-5 and HC-7) reach, with that of the darkest
+/// ground of a light scheme and of the lightest of a dark one (HC-1).
+pub(crate) proof fn lemma_hs7_linear_in_strengthened_schemes()
+    ensures
+        spec_linear(0) == 0,
+        spec_linear(0x09) == 27,
+        spec_linear(0x20) == 144,
+        spec_linear(0x21) == 152,
+        spec_linear(0x3e) == 482,
+        spec_linear(0x3f) == 497,
+        spec_linear(0x40) == 513,
+        spec_linear(0x4a) == 685,
+        spec_linear(0x4b) == 704,
+        spec_linear(0x55) == 908,
+        spec_linear(0x56) == 931,
+        spec_linear(0x62) == 1221,
+        spec_linear(0x77) == 1845,
+        spec_linear(0xa9) == 3968,
+        spec_linear(0xaa) == 4020,
+        spec_linear(0xb4) == 4564,
+        spec_linear(0xb5) == 4621,
+        spec_linear(0xc7) == 5711,
+        spec_linear(0xc8) == 5776,
+        spec_linear(0xc9) == 5841,
+        spec_linear(0xe3) == 7682,
+        spec_linear(0xf7) == 9301,
+        spec_linear(0xf8) == 9387,
+        spec_linear(0xff) == 10000,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_0);
+    reveal(spec_linear_2);
+    reveal(spec_linear_3);
+    reveal(spec_linear_4);
+    reveal(spec_linear_5);
+    reveal(spec_linear_6);
+    reveal(spec_linear_7);
+    reveal(spec_linear_10);
+    reveal(spec_linear_11);
+    reveal(spec_linear_12);
+    reveal(spec_linear_14);
+    reveal(spec_linear_15);
 }
 
 /// HS-7. What the contrast check computes: two colours have a contrast of

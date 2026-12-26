@@ -123,14 +123,15 @@ All crates live under `crates/` in one Cargo workspace, except
 | Crate | Kind | Holds | Depends on |
 |---|---|---|---|
 | `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|convert` subcommands | everything below, `gpui_platform` |
-| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-decoder` (a module's thumbnails), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
+| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-decoder` (a module's thumbnails, a theme's pictures and fonts), `kyubi-fonts` (the name of a cleaned font), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
 | `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-decoder` (every received picture), `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
 | `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `kyubi-platform` (one process starts at a time, D850), `reqwest` with `socks`, tokio |
-| `kyubi-settings` | lib, Verus `verify = true` for a verified island | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify` |
+| `kyubi-settings` | lib, Verus `verify = true` for a verified island | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify`, `sha2` (which files a theme's font has, D1006) |
 | `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `kyubi-platform` (as `kyubi-net`), `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
-| `kyubi-decoder` | lib and bin | The program that decodes one received file in a process of its own and ends (D850), and kyubi's side of it: starting it confined, keeping some ready, asking it and checking what it answers, by `kyubi_core::decoding`'s decisions | `kyubi-core`, `kyubi-media`, `kyubi-platform`, `image` |
+| `kyubi-decoder` | lib and bin | The program that decodes one received file in a process of its own and ends (D850), and kyubi's side of it: starting it confined, keeping some ready, asking it and checking what it answers, by `kyubi_core::decoding`'s decisions. It cleans the font files of themes the same way (D1005) | `kyubi-core`, `kyubi-fonts`, `kyubi-media`, `kyubi-platform`, `image` |
+| `kyubi-fonts` | lib | Cleaning a font file of somebody else's before the system reads it (D1005): which tables are kept, no program in any glyph, a name that Kyubi gave; and the check of the result, which runs in Kyubi's own process | `fontsan`, `write-fonts` |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
 | `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, opening a text file in the user's editor (D532), `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, starting the decoding process, confining it and trying what it can still reach (D850), reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
@@ -15116,7 +15117,7 @@ dark, and to mix parts of several. Looking up single values makes a
 small theme possible, and lets a corrected bundled theme reach a user
 who changed one colour of it.
 
-### D881. How the themes that give a value are found (proposed)
+### D881. How the themes that give a value are found (accepted)
 
 - **An id names the user's own theme before the bundled one.** Only
   inside the user's own theme `x` does `extends = "x"` name the bundled
@@ -15153,7 +15154,7 @@ Reason: themes are passed around in chat rooms. One that hides an
 unencrypted room, or that draws two different user IDs alike, would be
 an attack that looks like a taste.
 
-### D883. A colour is made readable by mixing in white or black (proposed)
+### D883. A colour is made readable by mixing in white or black (accepted)
 
 Where Kyubi has to change a colour so that it can be read, the core
 mixes white or black into it, in steps of 1/255 in sRGB, and takes the
@@ -15169,7 +15170,7 @@ theme editor's "Fix it".
 Reason: mixing in white or black keeps the HSV hue but for rounding, so
 a red stays a red, and needs only whole numbers, so it can be proved.
 
-### D884. See-through windows are for themes that ask for them (accepted; not built)
+### D884. See-through windows are for themes that ask for them (accepted)
 
 - **A theme names an effect, not a system's feature**: `solid`,
   `wallpaper` (Mica), `blur` (acrylic, the blur of macOS and of Wayland)
@@ -15181,12 +15182,13 @@ a red stays a red, and needs only whole numbers, so it can be proved.
   read 2026-12-25).
 - **Only the window bar, the navigator and the status bar are
   see-through**, and the window is solid in high contrast and where the
-  system's transparency is off.
+  system's transparency is off. How much of the theme's colour covers
+  what is behind them is D1000's.
 
 Reason: messages have to be read, and what lies behind a window is never
 under a theme's control.
 
-### D885. Security marks are no values of a theme, and Kyubi's theme is always the last (proposed)
+### D885. Security marks are no values of a theme, and Kyubi's theme is always the last (accepted)
 
 Settles Q1170 and Q1171, which came up with the spec of the lookup, and
 fills in D881 to D883.
@@ -15201,6 +15203,13 @@ fills in D881 to D883.
   4.5:1, which one of white and black always has on a single surface. In
   high contrast it is made to have 7:1, or where no mix has that, 4.5:1.
   So a mark always has a colour, and never needs D883's way out.
+- **Over several surfaces it takes one colour that serves them all**,
+  such as a row's icon that can lie on the hovered and the chosen row.
+  Where no colour does, the mark gets a small ground of its own in the
+  row's surface and is made readable on that.
+- **A mark is told by its icon and its words, never by colour alone.**
+  On a mid-grey surface the three marks can be moved so far towards
+  white or black that they look the same.
 - **Kyubi's bundled theme is found by the core**, by its name among the
   bundled themes. A folder that calls itself `kyubi` is the user's own
   theme of that name and never counts as the last one.
@@ -15212,6 +15221,117 @@ fills in D881 to D883.
 Reason: which values a theme may not touch is safest as values it has no
 name for, and a lock that a badly chosen surface can hide is the attack
 that D882 rules out.
+
+### D886. What a theme says of shape is a value for a setting (accepted; the choices listed as proposed are proposed)
+
+Fills in D880 for everything in a theme that is not a colour.
+
+- **A theme gives settings, from a fixed list.** `[shape]` holds
+  `corners`, `spacing`, `gaps`, `lines`, `shadows`, `raised` and
+  `focus_border`, `[fonts]` holds `interface` and `code`, and `[icons]`
+  holds `lines` and `emoji`. Each stands for one setting under
+  `appearance` (`kyubi_settings::theme::Given`). No other setting can be
+  named, so a theme never touches the network, privacy, notifications or
+  keys.
+- **The theme's value takes the place of the default.** Every layer of
+  settings lies above it: the user's files, the session and a policy.
+  The settings editor says "From the theme" beside such a value, and
+  resetting the setting goes back to it.
+- **The bounds are the setting's own.** One check serves both, so a
+  theme can set nothing that the user could not.
+- **Per part, from another theme**: `appearance.from.shape`, `.fonts`
+  and `.icons`, beside the colours'.
+- **Spacing changes heights alone** (**proposed**), from 70% to 150%.
+  Widths stay, so that a name isn't cut because of a theme.
+- **Gaps turn panels into cards** (**proposed**): each group of tabs and
+  each dock has its own corners, and the gap is the divider that is
+  dragged. A maximized window has no gap at the screen's edges, where a
+  pointer finds things without aiming (D812).
+- **Pictures keep telling people from rooms** (**proposed**). People are
+  round in every theme. A room's corners follow the theme up to 30% of
+  its size, so that it never looks like a person.
+
+Reason: a user who wants less rounding shouldn't have to know whether
+the default or the theme rounds, and a second kind of value would need
+its own files, editor and rules for who wins.
+
+### D887. The icons a theme brings are read by Kyubi and written anew (accepted)
+
+- **`icons/<name>.svg`** in the theme's directory takes the place of the
+  bundled icon of that name. The names are those of the files in
+  `crates/kyubi-ui/assets/icons`, such as `search`.
+- **Kyubi reads the file itself** and hands on an SVG that it wrote from
+  what it read: lines, circles, rectangles, paths and groups, their
+  widths and opacities. Anything else refuses the icon, among it styles,
+  text, links to files or addresses, transforms, entities and exponents.
+  A file has at most 16 KiB, 64 shapes and 4,000 numbers, none above
+  4,096. The library that draws SVG therefore never sees a stranger's
+  text, which is what D930 found it unfit for.
+- **One colour.** An icon takes the colour of the text it stands with,
+  as Lucide's do, and its lines follow `appearance.icon_stroke`.
+- **The marks stay Kyubi's** (D885): the lock, the shield, the key and
+  Kyubi's own mark can't be replaced. A theme that tries is told so.
+
+Reason: an icon needs a small, plain part of SVG, small enough to read
+strictly in the main process. Received pictures still go to the
+locked-down one (D841).
+
+### D888. Fonts are chosen by name, and identifiers keep Kyubi's face (accepted; the choices listed as proposed are proposed)
+
+- **`appearance.fonts.interface` and `.code`** name a family that Kyubi
+  brings or the system has, however it is cased. Code is that in
+  messages and in text files.
+- **A font that isn't there is named** in the status bar, and Kyubi's
+  own stands in for it. A name that is on one system and not on another
+  is ordinary for a theme that is shared.
+- **Matrix identifiers, keys and times keep Kyubi's own face** (D123),
+  whatever either setting says. This narrows D882, which let the user
+  change it: one that draws two IDs alike is a trap for the user too.
+- **Font files that a theme brings wait** for the locked-down process
+  (D850), which has to clean them first.
+- **A list of more than 12 values has a field to find one** in the
+  settings editor (**proposed**). A system has hundreds of fonts. The
+  matches are ordered as every search orders them (D551).
+
+Reason: a font by name is one the user installed, so it needs no new
+trust, and it covers most of what is asked of a theme or a reader with
+dyslexia.
+
+### D889. The theme editor draws a draft, and saving writes the user's own theme (accepted; the choices listed as proposed are proposed)
+
+- **A change is a draft.** It is drawn at once in the whole window, over
+  the user's own values too, and is in no file until it is saved. It
+  outlives the panel, and not the window. It stays while another theme
+  is chosen, and is marked as changed there.
+- **Saving writes into the theme that the part comes from.** For a theme
+  that comes with Kyubi this makes the user's own one of the same name,
+  which extends it, holds only what was changed and is used in its place
+  (D880). For the user's own it changes those lines alone and leaves the
+  comments and the order of the file. "Save as a new theme" extends
+  instead, and uses the new theme.
+- **The user's own setting for a saved value goes**, in the
+  application's and the profile's file: it would win over the theme
+  (D880) and hide what was just saved. Others stay. A value that the
+  machine's policy or the environment holds can't be changed in the
+  editor.
+- **What no theme can say is saved at once**, as everywhere else: which
+  theme is chosen, light or dark, the contrast, and which theme a part
+  comes from.
+- **Putting a copy aside** moves its folder to `themes/.aside`. Nothing
+  the user made is deleted.
+- **The editor stays readable.** It draws its own text and edges in
+  colours made readable on its surfaces (D883), whatever is chosen.
+- **A colour has three sliders** (**proposed**): lightness,
+  colourfulness and hue in OKLCH, in which a step looks alike in every
+  colour. A colour that the screen can't show becomes the nearest it
+  can.
+- **It opens in the right dock** (**proposed**), beside what it changes.
+- **Pointing at a colour** (**proposed**) frames what is drawn in it and
+  names it. The click reaches nothing else in the window.
+
+Reason: a theme is judged by looking at one's own rooms, so changes have
+to show at once, and trying must cost nothing. A copy that holds the
+changes alone takes what Kyubi later mends in the original.
 
 ### D890. Kyubi keeps an encrypted index of messages, and fetches old ones once the user has said how far back (accepted; the choices listed as proposed are proposed)
 
@@ -15507,3 +15627,221 @@ showed every address and went unseen.
 - **Every account's at once** is still there with several accounts:
   "Show all addresses", or `shift-v`.
 - All are hidden again when the window loses the focus, as D591 says.
+
+### D1000. How see-through a part of the window is, is decided by what has to be read on it (accepted; the choices listed as proposed are proposed)
+
+Fills in D884 and settles Q1172.
+
+- **Text is read whatever is behind the window.** Text, secondary text,
+  links and errors keep 4.5:1 on the window bar, the navigator and the
+  status bar over every colour that can be behind them, and not only
+  over black and white: a grey can hide what both of those show. Where
+  the wanted opacity is too low for that, more of the theme's colour
+  covers what is behind, up to all of it. That is the core's answer
+  (component 171, `kyubi_core::see_through`). In Kyubi's own colours at
+  least 83 to 93 percent are covered.
+- **The user can turn that off** with `appearance.window.keep_readable`,
+  and then the opacity is what they or the theme say, from 30 percent. A
+  theme can't turn it off.
+- **A security mark is readable either way.** It takes the nearest
+  colour that has 4.5:1 there over everything that can be behind it, and
+  where there is none, a small solid ground of its own (D885). So a mark
+  is never the reason that a window is solid.
+- **`wallpaper` becomes the blur where the system has no Mica**, `blur`
+  and `glass` never become Mica, and all of them become solid where the
+  system draws none. The window is also solid in high contrast and where
+  the system's transparency is off or can't be read. Linux has no such
+  setting, so there the theme or the user decides.
+- **With gaps between panels only the two bars are see-through**
+  (**proposed**). The gap's colour covers the corners of the panels
+  (D886), which only works in one solid colour.
+- **A dock that lies over the centre is solid**, the navigator in it
+  too, or the messages under it would show through.
+
+Reason: the desktop behind a window is the one surface that neither the
+theme nor Kyubi knows, so what is promised about it has to hold for
+every colour.
+
+### D1001. The system's accent colour is a choice, and is made readable (accepted)
+
+- **`appearance.window.system_accent`, which a theme can give, takes the
+  accent colour of the system's settings**: `UISettings` on Windows,
+  `controlAccentColor` on macOS and the settings portal on Linux. Off by
+  default. Where the system has none, the theme's stays.
+- **It colours the accent, the focus ring and links**, each as the
+  nearest colour that has 3:1, for links 4.5:1, on all four surfaces.
+  Text on the accent is made readable in turn. Where that can't be done
+  the theme's accent stays.
+- **The user's own accent colour wins over it**, in `appearance.custom`
+  and in the theme editor. High contrast keeps the scheme's own.
+- **The colour leaves the computer nowhere**: it is no part of a log
+  line or a report.
+
+Reason: it is the one colour a user has already chosen for everything on
+their computer, and it was never chosen to be read on Kyubi's surfaces.
+
+### D1002. A grain lies under the content and gives way to the text (accepted; the choices listed as proposed are proposed)
+
+- **`appearance.window.grain`, which a theme can give, is a fine noise**
+  of black and white specks on a panel's surface, from 0 to 20 percent
+  strong. It lies under what is in the panel: never on pictures, text or
+  marks.
+- **To the core a grain is a colour that shows through the surface**
+  (D1000), so with `keep_readable` it is never so strong that a speck
+  hides text. High contrast has none.
+- **Kyubi makes it itself**, as one tile of 256 by 256 device pixels
+  that is laid out on one grid for the whole window (**proposed**). A
+  theme brings no picture for it.
+
+Reason: `gpui` 0.3.0 draws neither noise nor tiles, and a tile that is
+always the same costs a few quads a frame.
+
+### D1003. A high-contrast scheme that a theme leaves out is made from its ordinary one (accepted; the shares and the marks of rows are proposed)
+
+- **Which value counts** stays as in D881: the user's own, then the
+  high-contrast schemes of the theme and of what it extends. Where one
+  of those themes sets the ordinary scheme of the same brightness, a
+  value that no high-contrast scheme of theirs has comes from that one,
+  made stronger. Otherwise it comes from Kyubi's own high-contrast
+  scheme.
+- **The whole ordinary scheme is made stronger at once**, with Kyubi's
+  ordinary values where the themes set none, so that all of it fits
+  together.
+- **Made stronger** means: every ground is mixed two thirds of the way
+  to white in a light scheme and to black in a dark one (**proposed**).
+  Text and names are then moved by the fewest steps to 7:1 on every
+  ground, the lines of controls to 4.5:1, and so are the text of what is
+  unavailable and the lines between rows. What is filled with a colour
+  has 7:1 on every ground, and its text 7:1 on it. A theme's hues stay
+  where they were.
+- **Rows are marked anew** (**proposed**). Two grounds come closer
+  together by that mix. So what goes into it is not the theme's ground
+  of a selected row but the middle between its surface and its accent
+  colour, for a mention between surface and warning, and for a row under
+  the pointer, an unread badge and a hidden spoiler between surface and
+  border. In the bundled themes a selected row then has 1.15:1 to 1.44:1
+  to its surface, about what Kyubi's own high-contrast schemes have.
+  Taking the accent whole would mark rows more strongly, but would push
+  all text so far that text and muted text become one colour and red
+  turns pink.
+- **It always works**, whatever colours the theme has, which the core
+  proves (component 172). So no theme can leave someone who needs
+  contrast without it, and a theme's author has to write two schemes
+  instead of four. A high-contrast scheme that a theme has only in part
+  is its author's to check, as is a colour of the user's own; what falls
+  short of 4.5:1 is named, as in any scheme (BC-1).
+
+Reason: until now a theme without such a scheme lost all of its look
+where the system asks for contrast. WCAG 2.2's 7:1 (SC 1.4.6) is what
+Kyubi's own high-contrast schemes hold (D400).
+
+### D1004. A picture lies behind the whole window, and its own shades decide what covers it (accepted; the choices listed as proposed are proposed)
+
+- **`appearance.window.picture` is a picture behind everything**: the
+  window bar, the navigator, the panels with their messages, the gaps
+  between them and the status bar. A theme gives the name of a file in
+  its `images/` folder, the user the path of a file of theirs. Empty is
+  the theme's picture, `none` is no picture. Fields, cards, code, rows
+  that are marked and everything that opens over the window stay solid.
+- **`appearance.window.picture_fit`** says whether it fills the window,
+  cut where it is too long (`fill`), or is repeated at its own size
+  (`tile`): a pixel of it is one at 100 % display scale.
+- **The theme's colours cover it as they cover what is behind a window**
+  (D1000), by the same opacity, and more where text would not be read.
+  But a picture is known, and the desktop is not. So the core is told
+  the darkest and the lightest shade it has in each channel, and covers
+  no more than those need. A faint pattern close to the theme's surface
+  is drawn as it was made, and a photo is toned down.
+- **Names count too** where a picture is, in every colour a name can
+  have, because names stand on it in the messages.
+- **A window with a picture is solid.** The picture hides what is behind
+  it, so nothing is asked of the system. A picture counts as drawn only
+  once its shades are known. While it is being decoded, and where it
+  can't be, the window is what it would be without one, see-through if
+  the theme or the user asks for that.
+- **There is no grain on it** (**proposed**). Who wants both draws it
+  into the picture. High contrast has neither.
+- **It is a received file** (D841). Only the locked-down process decodes
+  it (D850), to at most 2560 pixels on its longer side. A file of more
+  than 32 MiB is refused. Until it is decoded, and where it can't be,
+  the window is drawn without it. A theme's picture is found by the
+  rules for its icons (D887): a plain name, inside the theme's folder
+  and no link out of it.
+- **Saving it in the editor copies it** into the user's own theme as
+  `images/background`, with the ending of its kind and not its old name,
+  so a theme that is passed on doesn't tell what the file was called or
+  where it lay. Kyubi doesn't clean such a copy, and says so.
+- **Its path is in no log line.** The editor and its automation snapshot
+  have the file's name alone.
+- **Panels with gaps between them have square corners** over a picture.
+  GPUI clips what is in a panel to a rectangle, so its round corners are
+  covered with the colour of the gap, which here is no one colour.
+
+Reason: chat programs and editors have such backgrounds, and what
+usually spoils them is text that can't be read on a photo.
+
+### D1005. The locked-down process may answer with a cleaned font, which Kyubi looks at before the system reads it (accepted; the choices listed as proposed are proposed)
+
+- **D850 says an answer is a size and pixels, and never a file that
+  something else would decode.** A theme's font is the one exception:
+  GPUI takes fonts as files, and the system reads them. This narrows
+  D850 for fonts alone, and never for anything received in a message.
+- **The locked-down process cleans the file** (`kyubi-fonts`): the
+  OpenType Sanitizer writes every table anew, the font's program goes,
+  and so do colours, pictures and variations. A file of more than 32 MiB
+  is refused, and an answer of more than 64 MiB is not read.
+- **Kyubi then looks at the answer in safe Rust**, since a file can take
+  over the process that cleans it: only the tables that are kept, no
+  program in any glyph, and only names that Kyubi gave. Anything else
+  refuses the font. What is left to trust is how the system reads the
+  outlines and the shapes, so a theme's fonts are asked about once.
+- **Kyubi names the font.** A theme can't bring one under the name of
+  the face that Matrix IDs are drawn in (D123, D888).
+- **A theme's font is a folder** (**proposed**): `interface = "inter"`
+  takes every file in the theme's `fonts/inter/`, one for each weight
+  and slant, before a font of that name on the system.
+
+Kyubi's program `kyubi-decoder` thereby links C++, which D851 keeps out
+of it for pictures. No picture's process calls it: each file has a
+process of its own, and only one that was asked for a font does.
+
+Reason: fonts are the last asset a theme can't bring. Browsers draw the
+fonts of any web page after the same sanitizer.
+
+### D1006. A theme's fonts are used once the user said yes to those very files (accepted; the choices listed as proposed are proposed)
+
+- **Kyubi asks before a theme's font files are used**, as the plan has
+  it. Until there is an answer, Kyubi's own font is drawn in their
+  place, and no file goes to the cleaner.
+- **The answer is for the files, not for the theme's name.** It is kept
+  under one SHA-256, over the sorted SHA-256 of each of a font's files.
+  So other files in the same folder are asked about again, and the same
+  files in another theme, or under other names, are not.
+- **It is kept as a setting**, `appearance.fonts.files`, in the
+  application's file, so that it can be seen and taken back. A theme
+  can't set it (D886).
+- **A folder's name comes first.** `inter` in `appearance.fonts` or in a
+  theme is the folder `fonts/inter/` of the themes that the fonts are
+  taken from, in the order of D881, and only then a font of that name
+  that Kyubi or the system has. It is written as the folder is, in plain
+  letters, digits, `.`, `-` and `_`, so it can't take the place of
+  "Source Sans 3", which a user who chose nothing has.
+- **Until a yes, and after a no, Kyubi's own font is drawn**, not one
+  the system has under the same name. One file that can't be cleaned
+  refuses the whole font. Where the process that cleans doesn't start,
+  Kyubi waits and tries three more times, and then says so and leaves it
+  at that until the themes are read again.
+- **The files are those that end in `.ttf`, `.otf`, `.woff` or
+  `.woff2`**, directly in the folder. A licence text beside them is
+  passed over, and a collection (`.ttc`) isn't taken.
+- **At most 16 files and 64 MiB** make one font (**proposed**): four
+  weights, upright and slanted, need eight.
+- **A no is not asked again** and is no fault. Kyubi's own font stays.
+- **The question is no dialog** (**proposed**). It stands above the
+  status bar, takes no keys from anybody, and each answer is a named
+  action. A theme that was only being tried on would otherwise stop
+  everything for a question about its font.
+
+Reason: the system's font reader is the one part of a theme's way that
+Kyubi can't lock away, so the user decides about it, once, knowing which
+theme it is.

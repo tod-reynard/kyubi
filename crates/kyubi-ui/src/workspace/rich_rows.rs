@@ -95,7 +95,7 @@ use crate::emoji::PLACE;
 use crate::picture::Picture;
 use crate::snapshot::RichSnap;
 use crate::syntax::{self, Syntax};
-use crate::theme::{TEXT, Tokens, scaled};
+use crate::theme::{OUTLINE, TEXT, Tokens, scaled, spaced};
 
 pub(super) mod document;
 
@@ -1516,7 +1516,7 @@ fn draw_table(cells: Vec<(TableCell, AnyElement)>, t: &Tokens) -> AnyElement {
         .grid_cols_max_content(columns.unwrap_or(1))
         .min_w_0()
         .rounded(crate::theme::RADIUS_CONTROL)
-        .border_1()
+        .border(OUTLINE)
         .border_color(lines)
         .overflow_hidden();
     // The grid's lines: each row's, with a rule's between two rows.
@@ -1537,7 +1537,7 @@ fn draw_table(cells: Vec<(TableCell, AnyElement)>, t: &Tokens) -> AnyElement {
             .row_start(line)
             .min_w_0()
             .px(scaled(8.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .flex()
             .flex_col()
             .gap(scaled(4.))
@@ -2406,7 +2406,7 @@ impl Workspace {
             .styles
             .iter()
             .filter(|(_, s)| s.code)
-            .map(|(r, _)| (r.clone(), SharedString::from(crate::assets::MONO)))
+            .map(|(r, _)| (r.clone(), crate::theme::fonts::code()))
             .collect();
         let places: Vec<(Range<usize>, SharedString)> = block
             .pictures
@@ -2548,12 +2548,12 @@ impl Workspace {
                 .text_color(t.text_muted),
             BlockKind::Code => line
                 .px(scaled(10.))
-                .py(scaled(8.))
+                .py(spaced(8.))
                 .rounded(crate::theme::RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.divider)
                 .bg(t.code_background)
-                .font_family(crate::assets::MONO)
+                .font_family(crate::theme::fonts::code())
                 .text_size(scaled(11.5)),
             BlockKind::Small => line.text_xs().text_color(t.text_muted),
             BlockKind::Text | BlockKind::Rule => line,
