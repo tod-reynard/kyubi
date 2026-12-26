@@ -219,7 +219,7 @@ pub fn on_screen(place: Place, screen: &ScreenFacts) -> (seen: bool)
 /// notification, new or merged, stays as it is unless the message is seen and
 /// the user does not want it anyway; then nothing is shown, because it is on
 /// screen. The function has no precondition and never panics.
-pub fn unless_seen<'a>(answer: QuietAnswer<'a>, seen: bool, anyway: bool) -> (kept: QuietAnswer<'a>)
+pub fn unless_seen(answer: QuietAnswer<'_>, seen: bool, anyway: bool) -> (kept: QuietAnswer<'_>)
     ensures
         kept@ == spec_unless_seen(answer@, seen, anyway),
         // What is silent stays so, for its own reason.
