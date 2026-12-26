@@ -33,6 +33,8 @@ mod cross_verify;
 mod custom_reactions;
 #[path = "../databases.rs"]
 mod databases;
+#[path = "../deleting.rs"]
+mod deleting;
 #[path = "../device_block.rs"]
 mod device_block;
 #[path = "../device_name.rs"]
@@ -107,6 +109,10 @@ mod notify;
 mod notify_apart;
 #[path = "../own_accounts.rs"]
 mod own_accounts;
+#[path = "../own_member.rs"]
+mod own_member;
+#[path = "../own_member_properties.rs"]
+mod own_member_properties;
 #[path = "../passphrase_props.rs"]
 mod passphrase_props;
 #[path = "../pausing.rs"]
@@ -181,6 +187,8 @@ mod space_parent;
 mod spaces;
 #[path = "../storage.rs"]
 mod storage;
+#[path = "../sweep_properties.rs"]
+mod sweep_properties;
 #[path = "../sync_restart.rs"]
 mod sync_restart;
 #[path = "../texts.rs"]

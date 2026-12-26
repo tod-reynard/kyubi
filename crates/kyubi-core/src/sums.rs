@@ -17,9 +17,15 @@
 //! Both take any bytes, since both are asked at each keystroke. A word is a
 //! longest run of ASCII letters, `_` and bytes from 0x80 on. A number starts
 //! at a digit, or at a full stop before one.
+use crate::ids::digit;
+#[cfg(verus_only)]
+use vstd::compute::RangeAll;
 use vstd::prelude::*;
 #[cfg(verus_only)]
-use vstd::utf8::{is_char_boundary, valid_utf8};
+use vstd::utf8::{
+    is_char_boundary, is_char_boundary_iff_not_is_continuation_byte,
+    is_char_boundary_start_end_of_seq, length_of_first_scalar, pop_first_scalar, valid_utf8,
+};
 
 verus! {
 
@@ -296,6 +302,476 @@ pub open spec fn spec_edge(text: Seq<u8>, at: int) -> bool {
         < 0x80u8)
 }
 
+/// Digits before a place are counted from 0 up.
+proof fn lemma_digits_before_count_up(text: Seq<u8>, at: int)
+    ensures
+        spec_digits_before(text, at) >= 0,
+    decreases at,
+{
+    if 0 < at <= text.len() && spec_digit(text[at - 1]) {
+        lemma_digits_before_count_up(text, at - 1);
+    }
+}
+
+/// Digits from a place on are counted from 0 up.
+proof fn lemma_digits_from_count_up(text: Seq<u8>, at: int)
+    ensures
+        spec_digits_from(text, at) >= 0,
+    decreases text.len() - at,
+{
+    if 0 <= at < text.len() && spec_digit(text[at]) {
+        lemma_digits_from_count_up(text, at + 1);
+    }
+}
+
+/// What stands before `at` ends behind its last byte that is no space.
+proof fn lemma_back(text: Seq<u8>, at: int)
+    requires
+        0 <= at <= text.len(),
+    ensures
+        0 <= spec_back(text, at) <= at,
+        spec_back(text, at) > 0 ==> !spec_space(text[spec_back(text, at) - 1]),
+        forall|i: int| spec_back(text, at) <= i < at ==> spec_space(#[trigger] text[i]),
+    decreases at,
+{
+    if 0 < at && spec_space(text[at - 1]) {
+        lemma_back(text, at - 1);
+    }
+}
+
+/// What stands from `at` on starts at its first byte that is no space.
+proof fn lemma_on(text: Seq<u8>, at: int)
+    requires
+        0 <= at <= text.len(),
+    ensures
+        at <= spec_on(text, at) <= text.len(),
+        spec_on(text, at) < text.len() ==> !spec_space(text[spec_on(text, at)]),
+        forall|i: int| at <= i < spec_on(text, at) ==> spec_space(#[trigger] text[i]),
+    decreases text.len() - at,
+{
+    if at < text.len() && spec_space(text[at]) {
+        lemma_on(text, at + 1);
+    }
+}
+
+/// An edit starts and ends within its text.
+proof fn lemma_starts_within(text: Seq<u8>, at: int)
+    ensures
+        spec_inch(text, at) ==> 0 <= at && at + 2 <= text.len(),
+        spec_ounce(text, at) is Some ==> 0 <= at && at + 5 <= text.len(),
+{
+}
+
+/// Whether `edit` is an inch or a fluid ounce of the text.
+spec fn spec_edit(text: Seq<u8>, edit: Edit) -> bool {
+    match edit.put {
+        Put::Inch => spec_inch(text, edit.start as int) && edit.end == edit.start + 2,
+        Put::FluidOunce => spec_ounce(text, edit.start as int) == Some(edit.end as int),
+    }
+}
+
+/// No edit starts within another one: none starts at the second letter of a
+/// word, at a space or at `oz`.
+proof fn lemma_no_edit_within(text: Seq<u8>, edit: Edit, at: int)
+    requires
+        spec_edit(text, edit),
+        edit.start < at < edit.end,
+    ensures
+        !spec_inch(text, at),
+        spec_ounce(text, at) is None,
+{
+    if edit.put is FluidOunce {
+        lemma_on(text, edit.start + 2);
+    }
+}
+
+/// The bytes that `edit` covers, which stand beside ASCII at both its ends.
+spec fn spec_covers(text: Seq<u8>, edit: Edit) -> bool {
+    &&& edit.start < edit.end <= text.len()
+    &&& edit.put is Inch ==> text.subrange(edit.start as int, edit.end as int) =~= seq![b'i', b'n']
+    &&& edit.put is FluidOunce ==> edit.end - edit.start >= 5 && text[edit.start as int] == b'f'
+        && text[edit.start + 1] == b'l' && text[edit.end - 2] == b'o' && text[edit.end - 1] == b'z'
+    &&& spec_edge(text, edit.start as int) && spec_edge(text, edit.end as int)
+}
+
+/// An edit covers `in`, or `fl`, spaces and `oz`.
+proof fn lemma_an_edit_covers(text: Seq<u8>, edit: Edit)
+    requires
+        spec_edit(text, edit),
+    ensures
+        spec_covers(text, edit),
+{
+}
+
+/// Whether `behind` is where the last separator ends that starts before
+/// `at`, or 0 without one.
+spec fn spec_behind(text: Seq<u8>, at: int, behind: int) -> bool {
+    &&& behind == 0 || 2 <= behind <= at + 1 && spec_separator(text, behind - 2)
+    &&& forall|i: int| i < at && #[trigger] spec_separator(text, i) ==> i + 2 <= behind
+}
+
+/// The last split is one, and none stands behind it.
+proof fn lemma_last_split(text: Seq<u8>, upto: int)
+    ensures
+        spec_last_split(text, upto) matches Some(at) ==> 0 <= at < upto && spec_split(text, at),
+        spec_last_split(text, upto) matches Some(at) ==> forall|i: int|
+            at < i < upto ==> !#[trigger] spec_split(text, i),
+        spec_last_split(text, upto) is None ==> forall|i: int|
+            i < upto ==> !#[trigger] spec_split(text, i),
+    decreases upto,
+{
+    if upto > 0 && !spec_split(text, upto - 1) {
+        lemma_last_split(text, upto - 1);
+    }
+}
+
+/// In UTF-8 a character starts behind each byte of ASCII, or the text ends
+/// there.
+proof fn lemma_a_character_starts_behind_ascii(text: Seq<u8>, at: int)
+    requires
+        valid_utf8(text),
+        0 <= at < text.len(),
+        text[at] < 0x80u8,
+        is_char_boundary(text, at),
+    ensures
+        is_char_boundary(text, at + 1),
+    decreases text.len(),
+{
+    if at == 0 {
+        reveal_with_fuel(is_char_boundary, 2);
+    } else {
+        let width = length_of_first_scalar(text);
+        lemma_a_character_starts_behind_ascii(pop_first_scalar(text), at - width);
+    }
+}
+
+/// The text of the example for SU-4, `5fl oz to in`.
+#[verifier::opaque]
+spec fn spec_su4_text() -> Seq<u8> {
+    seq![b'5', b'f', b'l', b' ', b'o', b'z', b' ', b't', b'o', b' ', b'i', b'n']
+}
+
+/// The edits of that text start at its bytes 1 and 10 alone.
+proof fn lemma_su4_values()
+    ensures
+        spec_su4_text().len() == 12,
+        spec_ounce(spec_su4_text(), 1) == Some(6int),
+        forall|at: int| 0 <= at < 12 ==> (#[trigger] spec_inch(spec_su4_text(), at) <==> at == 10),
+        forall|at: int|
+            0 <= at < 12 ==> ((#[trigger] spec_ounce(spec_su4_text(), at)) is Some <==> at == 1),
+{
+    assert(spec_su4_text().len() == 12) by (compute_only);
+    assert(spec_ounce(spec_su4_text(), 1) == Some(6int)) by (compute_only);
+    assert((0..12int).all_spec(|at: int| spec_inch(spec_su4_text(), at) == (at == 10)))
+        by (compute_only);
+    assert((0..12int).all_spec(|at: int| (spec_ounce(spec_su4_text(), at) is Some) == (at == 1)))
+        by (compute_only);
+    let inch = |at: int| spec_inch(spec_su4_text(), at) == (at == 10);
+    let ounce = |at: int| (spec_ounce(spec_su4_text(), at) is Some) == (at == 1);
+    assert forall|at: int| 0 <= at < 12 implies (#[trigger] spec_inch(spec_su4_text(), at) <==> at
+        == 10) by {
+        assert(inch(at));
+    }
+    assert forall|at: int| 0 <= at < 12 implies ((#[trigger] spec_ounce(
+        spec_su4_text(),
+        at,
+    )) is Some <==> at == 1) by {
+        assert(ounce(at));
+    }
+}
+
+/// Whether a byte is ASCII white space.
+fn space(byte: u8) -> (r: bool)
+    ensures
+        r == spec_space(byte),
+{
+    matches!(byte, b' ' | b'\t' | b'\n' | 0x0c | b'\r')
+}
+
+/// Whether a byte belongs to a word.
+fn letter(byte: u8) -> (r: bool)
+    ensures
+        r == spec_letter(byte),
+{
+    matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'_' | 0x80..)
+}
+
+/// Whether a byte is an operator.
+fn operator(byte: u8) -> (r: bool)
+    ensures
+        r == spec_operator(byte),
+{
+    matches!(byte, b'+' | b'-' | b'*' | b'/' | b'^')
+}
+
+/// SU-1. Whether a comma at `at` is one that the calculator must not take
+/// away, by the bytes around it: of the digits before it, it looks at the
+/// last three and at what stands before those.
+fn wrong_comma(text: &[u8], at: usize) -> (r: bool)
+    requires
+        at < text.len(),
+    ensures
+        r == spec_wrong_comma(text@, at as int),
+{
+    if text[at] != b',' || at == 0 || !digit(text[at - 1]) || text.len() - at < 2 || !digit(
+        text[at + 1],
+    ) {
+        return false;
+    }
+    proof {
+        lemma_su1_a_comma_by_its_neighbours(text@, at as int);
+    }
+    if text.len() - at < 4 || !digit(text[at + 2]) || !digit(text[at + 3]) {
+        return true;
+    }
+    if text.len() - at > 4 && digit(text[at + 4]) {
+        return true;
+    }
+    let mut start = at - 1;
+    if start > 0 && digit(text[start - 1]) {
+        start -= 1;
+        if start > 0 && digit(text[start - 1]) {
+            start -= 1;
+        }
+    }
+    if start > 0 && text[start - 1] == b',' {
+        at - start != 3
+    } else {
+        text[start] == b'0' || start > 0 && (text[start - 1] == b'.' || digit(text[start - 1]))
+    }
+}
+
+/// SU-1. The first comma that the calculator must not take away.
+fn first_wrong_comma(text: &[u8]) -> (r: Option<usize>)
+    ensures
+        r matches Some(at) ==> spec_wrong_comma(text@, at as int),
+        r matches Some(at) ==> forall|i: int| i < at ==> !#[trigger] spec_wrong_comma(text@, i),
+        r is None ==> forall|i: int| !#[trigger] spec_wrong_comma(text@, i),
+{
+    let mut at = 0;
+    while at < text.len()
+        invariant
+            at <= text.len(),
+            forall|i: int| i < at ==> !#[trigger] spec_wrong_comma(text@, i),
+        decreases text.len() - at,
+    {
+        if wrong_comma(text, at) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The start of what stands from `at` on, without the spaces at `at`.
+fn on(text: &[u8], at: usize) -> (r: usize)
+    requires
+        at <= text.len(),
+    ensures
+        r == spec_on(text@, at as int),
+        at <= r <= text.len(),
+{
+    let mut next = at;
+    while next < text.len() && space(text[next])
+        invariant
+            at <= next <= text.len(),
+            spec_on(text@, next as int) == spec_on(text@, at as int),
+        decreases text.len() - next,
+    {
+        next += 1;
+    }
+    next
+}
+
+/// Whether what stands from `at` to `end` is no part of a longer word.
+fn stands_alone(text: &[u8], at: usize, end: usize) -> (r: bool)
+    requires
+        at <= end <= text.len(),
+    ensures
+        r == ((at == 0 || !spec_letter(text@[at - 1])) && (end == text@.len() || !(spec_letter(
+            text@[end as int],
+        ) || spec_digit(text@[end as int])))),
+{
+    (at == 0 || !letter(text[at - 1])) && (end == text.len() || !(letter(text[end]) || digit(
+        text[end],
+    )))
+}
+
+/// Whether the whole word at `at` is the one of these two letters.
+fn pair(text: &[u8], at: usize, first: u8, second: u8) -> (r: bool)
+    requires
+        at <= text.len(),
+    ensures
+        r == spec_word(text@, at as int, seq![first, second]),
+{
+    text.len() - at >= 2 && text[at] == first && text[at + 1] == second && stands_alone(
+        text,
+        at,
+        at + 2,
+    )
+}
+
+/// Whether the whole word at `at` is `per`.
+fn per(text: &[u8], at: usize) -> (r: bool)
+    requires
+        at <= text.len(),
+    ensures
+        r == spec_word(text@, at as int, seq![b'p', b'e', b'r']),
+{
+    text.len() - at >= 3 && text[at] == b'p' && text[at + 1] == b'e' && text[at + 2] == b'r'
+        && stands_alone(text, at, at + 3)
+}
+
+/// SU-2. Whether the target of a conversion starts at `at`.
+fn target(text: &[u8], at: usize) -> (r: bool)
+    requires
+        at <= text.len(),
+    ensures
+        r == spec_target(text@, at as int),
+{
+    if at == text.len() {
+        return false;
+    }
+    let byte = text[at];
+    if byte == b'.' {
+        return at + 1 < text.len() && digit(text[at + 1]);
+    }
+    if !letter(byte) {
+        return digit(byte) || matches!(byte, b'%' | b'(' | b'\'' | b'"');
+    }
+    if pair(text, at, b'i', b'n') {
+        let next = on(text, at + 2);
+        return next == text.len() || operator(text[next]) || text[next] == b')';
+    }
+    !pair(text, at, b't', b'o') && !pair(text, at, b'a', b's') && !per(text, at)
+}
+
+/// What the word at a place is for a conversion.
+enum Word {
+    /// An `in` that is the inch.
+    Inch,
+    /// What separates an amount from its target.
+    Separator,
+    /// Another word, a part of one, or none.
+    Other,
+}
+
+/// SU-2. What the word at `at` is. `before` is the end of what stands before
+/// it, without spaces, and `behind` where the last separator before it ends.
+fn word_at(text: &[u8], at: usize, before: usize, behind: usize) -> (r: Word)
+    requires
+        at < text.len(),
+        before == spec_back(text@, at as int),
+        spec_behind(text@, at as int, behind as int),
+    ensures
+        r is Inch <==> spec_inch(text@, at as int),
+        r is Separator <==> spec_separator(text@, at as int),
+{
+    if pair(text, at, b't', b'o') || pair(text, at, b'a', b's') {
+        return Word::Separator;
+    }
+    if !pair(text, at, b'i', b'n') {
+        return Word::Other;
+    }
+    proof {
+        lemma_back(text@, at as int);
+    }
+    // The last separator ends before the spaces or not at all.
+    assert(2 <= before && spec_separator(text@, before - 2) <==> before > 0 && before == behind);
+    if before == 0 || before == behind {
+        return Word::Inch;
+    }
+    let last = text[before - 1];
+    let inch = if digit(last) || last == b'.' || last == b')' {
+        !target(text, on(text, at + 2))
+    } else {
+        operator(last) || last == b'(' || before >= 3 && per(text, before - 3)
+    };
+    if inch {
+        Word::Inch
+    } else {
+        Word::Separator
+    }
+}
+
+/// SU-3. The edit of a fluid ounce that starts at `at`.
+fn ounce_at(text: &[u8], at: usize) -> (r: Option<Edit>)
+    requires
+        at < text.len(),
+    ensures
+        r is Some <==> spec_ounce(text@, at as int) is Some,
+        r matches Some(edit) ==> edit.start == at && edit.put is FluidOunce && spec_edit(
+            text@,
+            edit,
+        ),
+{
+    if !pair(text, at, b'f', b'l') {
+        return None;
+    }
+    let second = on(text, at + 2);
+    if second > at + 2 && pair(text, second, b'o', b'z') {
+        Some(Edit { start: at, end: second + 2, put: Put::FluidOunce })
+    } else {
+        None
+    }
+}
+
+/// SU-4. The inches and the fluid ounces of a text, in its order.
+fn edits_of(text: &[u8]) -> (edits: Vec<Edit>)
+    ensures
+        spec_edits(text@, edits@),
+{
+    let mut edits: Vec<Edit> = Vec::new();
+    let mut before = 0;
+    let mut behind = 0;
+    let mut at = 0;
+    while at < text.len()
+        invariant
+            at <= text.len(),
+            before == spec_back(text@, at as int),
+            spec_behind(text@, at as int, behind as int),
+            forall|k: int|
+                0 <= k < edits@.len() ==> spec_edit(text@, #[trigger] edits@[k]) && edits@[k].start
+                    < at,
+            forall|i: int|
+                i < at && #[trigger] spec_inch(text@, i) ==> exists|k: int|
+                    0 <= k < edits@.len() && (#[trigger] edits@[k]).start == i,
+            forall|i: int|
+                i < at && (#[trigger] spec_ounce(text@, i)) is Some ==> exists|k: int|
+                    0 <= k < edits@.len() && (#[trigger] edits@[k]).start == i,
+            forall|j: int, k: int|
+                0 <= j < k < edits@.len() ==> (#[trigger] edits@[j]).end <= (
+                #[trigger] edits@[k]).start,
+        decreases text.len() - at,
+    {
+        let edit = match word_at(text, at, before, behind) {
+            Word::Inch => Some(Edit { start: at, end: at + 2, put: Put::Inch }),
+            Word::Separator => {
+                behind = at + 2;
+                None
+            },
+            Word::Other => ounce_at(text, at),
+        };
+        let ghost earlier = edits@;
+        if let Some(edit) = edit {
+            assert forall|k: int| 0 <= k < earlier.len() implies (#[trigger] earlier[k]).end
+                <= at by {
+                if earlier[k].end > at {
+                    lemma_no_edit_within(text@, earlier[k], at as int);
+                }
+            }
+            edits.push(edit);
+            assert(edits@[earlier.len() as int] == edit);
+        }
+        assert(forall|k: int| 0 <= k < earlier.len() ==> edits@[k] == #[trigger] earlier[k]);
+        if !space(text[at]) {
+            before = at + 1;
+        }
+        at += 1;
+    }
+    edits
+}
+
 /// Decides how a sum is written for the calculator: the first comma that it
 /// would wrongly take away, or else which bytes it gets in another spelling.
 ///
@@ -330,8 +806,19 @@ pub fn spelled(text: &[u8]) -> (r: Spelled)
                 &&& spec_edge(text@, edit.start as int) && spec_edge(text@, edit.end as int)
             },
 {
-    let _ = text;
-    Spelled::Sum { edits: Vec::new() }
+    if let Some(at) = first_wrong_comma(text) {
+        return Spelled::Comma { at };
+    }
+    let edits = edits_of(text);
+    proof {
+        assert forall|k: int| 0 <= k < edits@.len() implies spec_covers(
+            text@,
+            #[trigger] edits@[k],
+        ) by {
+            lemma_an_edit_covers(text@, edits@[k]);
+        }
+    }
+    Spelled::Sum { edits }
 }
 
 /// Decides where the amount of a conversion ends and where its target
@@ -359,7 +846,50 @@ pub fn asked(text: &[u8]) -> (r: Asked)
         spec_edge(text@, r.amount_end as int),
         r.target matches Some(target) ==> spec_edge(text@, target as int),
 {
-    Asked { amount_end: text.len(), target: None }
+    // The last split so far, as where its separator and its amount end.
+    let mut split: Option<(usize, usize)> = None;
+    let mut before = 0;
+    let mut behind = 0;
+    let mut at = 0;
+    while at < text.len()
+        invariant
+            at <= text.len(),
+            before == spec_back(text@, at as int),
+            spec_behind(text@, at as int, behind as int),
+            match split {
+                Some((end, amount_end)) => {
+                    &&& 2 <= end <= text.len()
+                    &&& spec_last_split(text@, at as int) == Some(end - 2)
+                    &&& amount_end == spec_back(text@, end - 2)
+                },
+                None => spec_last_split(text@, at as int) is None,
+            },
+        decreases text.len() - at,
+    {
+        if matches!(word_at(text, at, before, behind), Word::Separator) {
+            behind = at + 2;
+            if before > 0 {
+                split = Some((at + 2, before));
+            }
+        }
+        if !space(text[at]) {
+            before = at + 1;
+        }
+        at += 1;
+    }
+    proof {
+        lemma_last_split(text@, text@.len() as int);
+        lemma_back(text@, text@.len() as int);
+    }
+    if let Some((end, amount_end)) = split {
+        proof {
+            lemma_back(text@, end - 2);
+            lemma_on(text@, end as int);
+        }
+        Asked { amount_end, target: Some(on(text, end)) }
+    } else {
+        Asked { amount_end: before, target: None }
+    }
 }
 
 /// Whether a digit stands at `at`, for the lemma below.
@@ -394,6 +924,10 @@ pub proof fn lemma_su1_a_comma_by_its_neighbours(text: Seq<u8>, at: int)
             }
         },
 {
+    reveal_with_fuel(spec_digits_before, 5);
+    reveal_with_fuel(spec_digits_from, 5);
+    lemma_digits_before_count_up(text, at - 4);
+    lemma_digits_from_count_up(text, at + 5);
 }
 
 /// SU-1, in values.
@@ -425,6 +959,30 @@ pub proof fn lemma_su1_commas_by_example()
         !spec_wrong_comma(seq![b'1', b',', b' ', b'5'], 1),
         !spec_wrong_comma(seq![b'a', b',', b'5'], 1),
 {
+    assert(!spec_wrong_comma(seq![b'1', b',', b'2', b'3', b'4', b'.', b'5'], 1)) by (compute_only);
+    assert(!spec_wrong_comma(seq![b'1', b',', b'2', b'3', b'4', b',', b'5', b'6', b'7'], 1))
+        by (compute_only);
+    assert(!spec_wrong_comma(seq![b'1', b',', b'2', b'3', b'4', b',', b'5', b'6', b'7'], 5))
+        by (compute_only);
+    assert(!spec_wrong_comma(seq![b'1', b'0', b',', b'1', b'2', b'5'], 2)) by (compute_only);
+    assert(!spec_wrong_comma(seq![b'1', b',', b'0', b'0', b'0', b',', b'0', b'0', b'0'], 1))
+        by (compute_only);
+    assert(!spec_wrong_comma(seq![b'1', b',', b'0', b'0', b'0', b',', b'0', b'0', b'0'], 5))
+        by (compute_only);
+    assert(spec_wrong_comma(seq![b'0', b',', b'1', b'2', b'5'], 1)) by (compute_only);
+    assert(spec_wrong_comma(seq![b'0', b',', b'7', b'5', b'0', b' ', b'*', b' ', b'2'], 1))
+        by (compute_only);
+    assert(spec_wrong_comma(seq![b'1', b',', b'5'], 1)) by (compute_only);
+    assert(spec_wrong_comma(seq![b'1', b'2', b',', b'3', b'4'], 2)) by (compute_only);
+    assert(spec_wrong_comma(seq![b'1', b',', b'2', b'3', b'4', b'5'], 1)) by (compute_only);
+    assert(spec_wrong_comma(seq![b'1', b'2', b'3', b'4', b',', b'5', b'6', b'7'], 4))
+        by (compute_only);
+    assert(spec_wrong_comma(seq![b'1', b'.', b'2', b'3', b'4', b',', b'5'], 5)) by (compute_only);
+    assert(spec_wrong_comma(seq![b'0', b'.', b'1', b',', b'2', b'3', b'4'], 3)) by (compute_only);
+    assert(spec_wrong_comma(seq![b'1', b',', b'2', b'3', b',', b'4', b'5', b'6'], 1))
+        by (compute_only);
+    assert(!spec_wrong_comma(seq![b'1', b',', b' ', b'5'], 1)) by (compute_only);
+    assert(!spec_wrong_comma(seq![b'a', b',', b'5'], 1)) by (compute_only);
 }
 
 /// SU-2, in values. `m` stands for any unit, `hex` for any other target.
@@ -514,6 +1072,133 @@ pub proof fn lemma_su2_inches_by_example()
         !spec_inch(seq![b'5', b' ', b'i', b'n', b'c', b'h'], 2),
         !spec_inch(seq![b'5', b' ', b'I', b'n'], 2),
 {
+    assert(spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b't', b'o', b' ', b'm'], 2))
+        by (compute_only);
+    assert(spec_inch(seq![b'5', b'i', b'n', b' ', b't', b'o', b' ', b'm'], 1)) by (compute_only);
+    assert(spec_inch(seq![b'(', b'5', b')', b' ', b'i', b'n', b' ', b't', b'o', b' ', b'm'], 4))
+        by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'f', b't', b' ', b'3', b' ', b'i', b'n'], 7))
+        by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'i', b'n', b'*', b'2'], 2)) by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'm', b' ', b't', b'o', b' ', b'i', b'n'], 7))
+        by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'm', b' ', b'a', b's', b' ', b'i', b'n'], 7))
+        by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'm', b' ', b'i', b'n', b' ', b'i', b'n'], 4))
+        by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'm', b' ', b'i', b'n', b' ', b'i', b'n'], 7))
+        by (compute_only);
+    assert(spec_inch(seq![b'5', b'i', b'n', b' ', b'i', b'n', b' ', b'm'], 1)) by (compute_only);
+    assert(!spec_inch(seq![b'5', b'i', b'n', b' ', b'i', b'n', b' ', b'm'], 4)) by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'i', b'n', b' ', b'i', b'n'], 2))
+        by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'i', b'n', b' ', b'i', b'n'], 5))
+        by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'i', b'n', b' ', b'i', b'n'], 8))
+        by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'i', b'n'], 2)) by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'i', b'n'], 5)) by (compute_only);
+    assert(!spec_inch(seq![b'(', b'5', b')', b' ', b'i', b'n', b' ', b'i', b'n'], 4))
+        by (compute_only);
+    assert(spec_inch(seq![b'(', b'5', b')', b' ', b'i', b'n', b' ', b'i', b'n'], 7))
+        by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'i', b'n', b' ', b'c', b'm'], 2))
+        by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'i', b'n', b' ', b'c', b'm'], 5))
+        by (compute_only);
+    assert(!spec_inch(seq![b'3', b'/', b'8', b' ', b'i', b'n', b' ', b'%'], 4)) by (compute_only);
+    assert(!spec_inch(seq![b'(', b'5', b')', b' ', b'i', b'n', b' ', b'%'], 4)) by (compute_only);
+    assert(!spec_inch(
+        seq![
+            b'5',
+            b' ',
+            b'm',
+            b'^',
+            b'2',
+            b' ',
+            b'i',
+            b'n',
+            b' ',
+            b'(',
+            b'c',
+            b'm',
+            b'^',
+            b'2',
+            b')',
+        ],
+        6,
+    )) by (compute_only);
+    assert(!spec_inch(seq![b'(', b'5', b')', b' ', b'i', b'n', b' ', b'"'], 4)) by (compute_only);
+    assert(!spec_inch(seq![b'(', b'5', b')', b' ', b'i', b'n', b' ', b'\''], 4)) by (compute_only);
+    assert(!spec_inch(seq![b'9', b' ', b'i', b'n', b' ', b'h', b'e', b'x'], 2)) by (compute_only);
+    assert(!spec_inch(seq![b'(', b'5', b')', b' ', b'i', b'n', b' ', b'm'], 4)) by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'm', b' ', b'i', b'n', b' ', b'm'], 4)) by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'l', b'b', b'/', b'i', b'n', b'^', b'2'], 5))
+        by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'p', b'e', b'r', b' ', b's'], 2))
+        by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'p', b'e', b'r', b' ', b'i', b'n'], 6)) by (compute_only);
+    assert(spec_inch(
+        seq![b'5', b' ', b'l', b'b', b' ', b'p', b'e', b'r', b' ', b'i', b'n', b'^', b'2'],
+        9,
+    )) by (compute_only);
+    assert(!spec_inch(
+        seq![b'5', b' ', b's', b'u', b'p', b'e', b'r', b' ', b'i', b'n', b' ', b'm'],
+        8,
+    )) by (compute_only);
+    assert(!spec_inch(
+        seq![b'5', b' ', b'm', b'^', b'2', b' ', b'i', b'n', b' ', b'i', b'n', b'^', b'2'],
+        6,
+    )) by (compute_only);
+    assert(spec_inch(
+        seq![b'5', b' ', b'm', b'^', b'2', b' ', b'i', b'n', b' ', b'i', b'n', b'^', b'2'],
+        9,
+    )) by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'm', b'i', b'n'], 3)) by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'i', b'n', b'c', b'h'], 2)) by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'I', b'n'], 2)) by (compute_only);
+}
+
+/// SU-2, in values, for each sign that the examples above leave out. Added after
+/// the mutation pass of 2026-12-26, which found that they could be forgotten.
+pub proof fn lemma_su2_inches_by_every_sign()
+    ensures
+// `5. in to m`: behind a full stop.
+
+        spec_inch(seq![b'5', b'.', b' ', b'i', b'n', b' ', b't', b'o', b' ', b'm'], 3),
+        // `3 + in`, `3 - in` and `(in)`: nothing before it to convert.
+        spec_inch(seq![b'3', b' ', b'+', b' ', b'i', b'n'], 4),
+        spec_inch(seq![b'3', b' ', b'-', b' ', b'i', b'n'], 4),
+        spec_inch(seq![b'(', b'i', b'n', b')'], 1),
+        // `(1 in in)`: the second is a target before the bracket too.
+        !spec_inch(seq![b'(', b'1', b' ', b'i', b'n', b' ', b'i', b'n', b')'], 3),
+        // `5 in _`, `5 in K` and `5 in °`: each is a letter, and so a target.
+        !spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'_'], 2),
+        !spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'K'], 2),
+        !spec_inch(seq![b'5', b' ', b'i', b'n', b' ', 0xc2, 0xb0], 2),
+        // Every space is passed over, and a vertical tab is none.
+        !spec_inch(seq![b'5', b' ', b'i', b'n', b'\t', b'\n', 0x0c, b'\r', b'm'], 2),
+        spec_inch(seq![b'5', b' ', b'i', b'n', 0x0b, b'm'], 2),
+        // `5 in .`: a full stop alone is no target.
+        spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'.'], 2),
+        // `in2`: with a digit behind it, no word `in`.
+        !spec_inch(seq![b'i', b'n', b'2'], 0),
+{
+    assert(spec_inch(seq![b'5', b'.', b' ', b'i', b'n', b' ', b't', b'o', b' ', b'm'], 3))
+        by (compute_only);
+    assert(spec_inch(seq![b'3', b' ', b'+', b' ', b'i', b'n'], 4)) by (compute_only);
+    assert(spec_inch(seq![b'3', b' ', b'-', b' ', b'i', b'n'], 4)) by (compute_only);
+    assert(spec_inch(seq![b'(', b'i', b'n', b')'], 1)) by (compute_only);
+    assert(!spec_inch(seq![b'(', b'1', b' ', b'i', b'n', b' ', b'i', b'n', b')'], 3))
+        by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'_'], 2)) by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'K'], 2)) by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'i', b'n', b' ', 0xc2, 0xb0], 2)) by (compute_only);
+    assert(!spec_inch(seq![b'5', b' ', b'i', b'n', b'\t', b'\n', 0x0c, b'\r', b'm'], 2))
+        by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'i', b'n', 0x0b, b'm'], 2)) by (compute_only);
+    assert(spec_inch(seq![b'5', b' ', b'i', b'n', b' ', b'.'], 2)) by (compute_only);
+    assert(!spec_inch(seq![b'i', b'n', b'2'], 0)) by (compute_only);
 }
 
 /// SU-3, in values.
@@ -529,6 +1214,16 @@ pub proof fn lemma_su3_fluid_ounces_by_example()
         spec_ounce(seq![b'5', b' ', b'a', b'f', b'l', b' ', b'o', b'z'], 3) is None,
         spec_ounce(seq![b'5', b' ', b'f', b'l', b' ', b'o', b'z', b's'], 2) is None,
 {
+    assert(spec_ounce(seq![b'5', b' ', b'f', b'l', b' ', b'o', b'z'], 2) == Some(7int))
+        by (compute_only);
+    assert(spec_ounce(seq![b'5', b'f', b'l', b' ', b' ', b'o', b'z'], 1) == Some(7int))
+        by (compute_only);
+    assert(spec_ounce(seq![b'5', b' ', b'f', b'l', b'o', b'z'], 2) is None) by (compute_only);
+    assert(spec_ounce(seq![b'5', b' ', b'f', b'l', b'/', b'o', b'z'], 2) is None) by (compute_only);
+    assert(spec_ounce(seq![b'5', b' ', b'a', b'f', b'l', b' ', b'o', b'z'], 3) is None)
+        by (compute_only);
+    assert(spec_ounce(seq![b'5', b' ', b'f', b'l', b' ', b'o', b'z', b's'], 2) is None)
+        by (compute_only);
 }
 
 /// SU-4, in values: the edits of `5fl oz to in` are both and no fewer.
@@ -544,6 +1239,26 @@ pub proof fn lemma_su4_edits_by_example()
             &&& !spec_edits(text, seq![inch, ounce])
         }),
 {
+    hide(spec_inch);
+    hide(spec_ounce);
+    let ounce = Edit { start: 1, end: 6, put: Put::FluidOunce };
+    let inch = Edit { start: 10, end: 12, put: Put::Inch };
+    let text = spec_su4_text();
+    assert(seq![b'5', b'f', b'l', b' ', b'o', b'z', b' ', b't', b'o', b' ', b'i', b'n'] =~= text)
+        by {
+        reveal(spec_su4_text);
+    }
+    lemma_su4_values();
+    assert forall|at: int| spec_inch(text, at) implies at == 10 by {
+        lemma_starts_within(text, at);
+    }
+    assert forall|at: int| (#[trigger] spec_ounce(text, at)) is Some implies at == 1 by {
+        lemma_starts_within(text, at);
+    }
+    let both = seq![ounce, inch];
+    assert(spec_edits(text, both));
+    let turned = seq![inch, ounce];
+    assert(turned[0].end > turned[1].start);
 }
 
 /// SU-5, in values.
@@ -597,6 +1312,36 @@ pub proof fn lemma_su5_asked_by_example()
         spec_asked(seq![b't', b'o', b' ', b'm']) == (4int, None::<int>),
         spec_asked(Seq::<u8>::empty()) == (0int, None::<int>),
 {
+    assert(spec_asked(seq![b'5', b' ', b'm', b' ', b't', b'o', b' ', b'k', b'g']) == (
+        3int,
+        Some(7int),
+    )) by (compute_only);
+    assert(spec_asked(seq![b'5', b' ', b'i', b'n', b' ', b't', b'o', b' ', b'm']) == (
+        4int,
+        Some(8int),
+    )) by (compute_only);
+    assert(spec_asked(seq![b'5', b'i', b'n', b' ', b'i', b'n', b' ', b'm']) == (3int, Some(7int)))
+        by (compute_only);
+    assert(spec_asked(seq![b'3', b'/', b'8', b' ', b'i', b'n', b' ', b'%']) == (3int, Some(7int)))
+        by (compute_only);
+    assert(spec_asked(seq![b'(', b'5', b')', b' ', b'i', b'n', b' ', b'(', b'm', b')']) == (
+        3int,
+        Some(7int),
+    )) by (compute_only);
+    assert(spec_asked(seq![b'5', b' ', b'i', b'n', b' ', b'i', b'n']) == (1int, Some(5int)))
+        by (compute_only);
+    assert(spec_asked(seq![b'5', b' ', b'p', b'e', b'r', b' ', b'i', b'n']) == (8int, None::<int>))
+        by (compute_only);
+    assert(spec_asked(
+        seq![b'5', b' ', b'm', b' ', b't', b'o', b' ', b'g', b' ', b't', b'o', b' ', b'k', b'g'],
+    ) == (8int, Some(12int))) by (compute_only);
+    assert(spec_asked(seq![b'5', b' ', b'm', b' ', b't', b'o']) == (3int, Some(6int)))
+        by (compute_only);
+    assert(spec_asked(seq![b'5', b' ', b'm', b' ', b't', b'o', b' ']) == (3int, Some(7int)))
+        by (compute_only);
+    assert(spec_asked(seq![b'5', b' ', b'i', b'n', b' ']) == (4int, None::<int>)) by (compute_only);
+    assert(spec_asked(seq![b't', b'o', b' ', b'm']) == (4int, None::<int>)) by (compute_only);
+    assert(spec_asked(Seq::<u8>::empty()) == (0int, None::<int>)) by (compute_only);
 }
 
 /// SU-6. In UTF-8, an end of the text or a place beside a byte of ASCII is
@@ -608,6 +1353,15 @@ pub proof fn lemma_su6_an_edge_cuts_no_character(text: Seq<u8>, at: int)
     ensures
         is_char_boundary(text, at),
 {
+    is_char_boundary_start_end_of_seq(text);
+    if 0 < at < text.len() {
+        if text[at] < 0x80u8 {
+            is_char_boundary_iff_not_is_continuation_byte(text, at);
+        } else {
+            is_char_boundary_iff_not_is_continuation_byte(text, at - 1);
+            lemma_a_character_starts_behind_ascii(text, at - 1);
+        }
+    }
 }
 
 } // verus!

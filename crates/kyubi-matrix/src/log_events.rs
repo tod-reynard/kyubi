@@ -521,6 +521,17 @@ pub const ACCOUNT_REQUEST_ANSWERED: &str = "account.request_answered";
 /// The user acted on a person in a room (D470); `act` says how, `outcome`
 /// is `done` or why nothing was done.
 pub const ACCOUNT_PERSON_MODERATED: &str = "account.person_moderated";
+/// Rooms were read for the messages of a command that deletes them (D467):
+/// `rooms` of them, `missed` of which could not be read to the end, and in
+/// all `read` events, of which `found` are to go.
+pub const ACCOUNT_MESSAGES_SEARCHED: &str = "account.messages_searched";
+/// The user deleted several messages (D468): `asked` for, `done` and
+/// `failed`; the rest was refused or not sent.
+pub const ACCOUNT_MESSAGES_DELETED: &str = "account.messages_deleted";
+/// The user changed the name or the picture they have in one room (D469);
+/// `what` says which, `accounts` whether back to the account's own,
+/// `outcome` is `done`, `same` or why nothing was changed.
+pub const ACCOUNT_OWN_MEMBER_CHANGED: &str = "account.own_member_changed";
 /// The user changed what a room is set to (D471); `edit` says what,
 /// `outcome` is `done` or why nothing was changed.
 pub const ACCOUNT_ROOM_EDITED: &str = "account.room_edited";
@@ -1413,6 +1424,34 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_PERSON_MODERATED,
         level: "info|warn",
         fields: &[("act", "string"), ("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_MESSAGES_SEARCHED,
+        level: "info",
+        fields: &[
+            ("rooms", "number"),
+            ("read", "number"),
+            ("found", "number"),
+            ("missed", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_MESSAGES_DELETED,
+        level: "info|warn",
+        fields: &[
+            ("asked", "number"),
+            ("done", "number"),
+            ("failed", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_OWN_MEMBER_CHANGED,
+        level: "info|warn",
+        fields: &[
+            ("what", "string"),
+            ("accounts", "boolean"),
+            ("outcome", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_ROOM_EDITED,

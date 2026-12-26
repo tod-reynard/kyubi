@@ -15,6 +15,7 @@ accesskit.workspace = true
 anyhow.workspace = true
 emojis.workspace = true
 eyeball-im.workspace = true
+fend-core.workspace = true
 # The type GPUI's platform trait answers file prompts with
 # (`platform.rs`, D640).
 futures-channel.workspace = true

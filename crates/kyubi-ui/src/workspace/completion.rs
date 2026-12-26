@@ -56,6 +56,7 @@ use super::people_commands::PeopleCommand;
 use super::previews::Shown;
 use super::rich_rows::PILL_WASH;
 use super::slash::{self, Known};
+use super::sums::{Answer, SumKind};
 use crate::a11y::{Pressable as _, click_handler};
 use crate::accounts::composer;
 use crate::assets::MONO;
@@ -100,6 +101,8 @@ enum Choice {
     Flag(FlagSpec),
     /// One of the words a flag takes, and what it does.
     Value(&'static str, &'static str),
+    /// What a sum comes to (D464).
+    Answer(Answer),
 }
 
 /// What the menu completes.
@@ -109,6 +112,8 @@ enum Kind {
     Message(Completes),
     /// What it completes in a slash command's own words (D462).
     Command(Offers),
+    /// What it puts in the place of a whole `/calculate` or `/convert`.
+    Sum(SumKind),
 }
 
 impl Kind {
@@ -183,6 +188,7 @@ impl Choice {
             Self::Command(command) => Put::Text(format!("/{}", command.name)),
             Self::Flag(flag) => Put::Text(format!("--{}", flag.long)),
             Self::Value(word, _) => Put::Text((*word).to_owned()),
+            Self::Answer(answer) => Put::Text(answer.text.clone()),
         }
     }
 
@@ -201,6 +207,8 @@ impl Choice {
             Self::Command(command) => format!("/{}, {}", command.name, command.summary),
             Self::Flag(flag) => format!("--{}, {}", flag.long, flag.help),
             Self::Value(word, help) => format!("{word}, {help}"),
+            Self::Answer(Answer { text, note: "" }) => text.clone(),
+            Self::Answer(answer) => format!("{}, {}", answer.text, answer.note),
         }
     }
 }
@@ -225,6 +233,9 @@ struct Menu {
     query: String,
     entries: Vec<Choice>,
     selected: usize,
+    /// Whether the entries are the answers to a sum that has changed since,
+    /// and stand only until the new ones come. None of them is taken.
+    stale: bool,
 }
 
 /// The members a composer may mention, as far as they are known.
@@ -283,6 +294,11 @@ impl CompletionUi {
         Some(person.user_id.clone())
     }
 
+    /// A sum's answers came.
+    pub(super) const fn sum_worked_out(&mut self) {
+        self.answers += 1;
+    }
+
     /// A room's image packs came, whose emoji a menu may offer.
     pub(super) const fn packs_loaded(&mut self) {
         self.answers += 1;
@@ -299,7 +315,8 @@ impl CompletionUi {
     /// The menu open in panel `panel`, as `enter_step` and `escape_step`
     /// take it.
     pub(super) fn open_in(&self, panel: u64) -> Option<CompletionMenu> {
-        let menu = self.menu.as_ref().filter(|menu| menu.panel == panel)?;
+        let menu = self.menu.as_ref();
+        let menu = menu.filter(|menu| menu.panel == panel && !menu.stale)?;
         Some(CompletionMenu {
             entries: menu.entries.len(),
             selected: Some(menu.selected),
@@ -386,7 +403,7 @@ impl Workspace {
             if trigger.kind.people() {
                 let room = match trigger.kind {
                     Kind::Command(_) => self.command_scope(at, caret, cx).room,
-                    Kind::Message(_) => at.room,
+                    Kind::Message(_) | Kind::Sum(_) => at.room,
                 };
                 self.ask_people(at.account, room, false, cx);
             } else if trigger.kind.rooms() {
@@ -396,9 +413,23 @@ impl Workspace {
             }
         }
         let query = text.get(trigger.query..caret).unwrap_or_default();
+        if let Kind::Sum(kind) = trigger.kind
+            && self.sums.of(kind, query).is_none()
+        {
+            self.ask_sum(kind, query, cx);
+            let menu = self.completion.menu.take();
+            let menu = menu.filter(|menu| (menu.panel, menu.trigger) == (panel, trigger));
+            self.completion.menu = menu.map(|menu| Menu {
+                stale: true,
+                ..menu
+            });
+            return;
+        }
         let open = self.completion.menu.as_ref();
         let same = open.is_some_and(|menu| {
-            (menu.panel, menu.trigger, menu.caret) == (panel, trigger, caret) && menu.query == query
+            !menu.stale
+                && (menu.panel, menu.trigger, menu.caret) == (panel, trigger, caret)
+                && menu.query == query
         });
         // A word that nothing completes has no menu, and is not looked up
         // again in every frame.
@@ -426,6 +457,7 @@ impl Workspace {
             query: query.to_owned(),
             selected: selected.min(entries.len() - 1),
             entries,
+            stale: false,
         });
         self.completion.scroll.scroll_to_item(selected);
         self.data_revision += 1;
@@ -550,7 +582,12 @@ impl Workspace {
             }
             (None, trigger) => trigger,
         }?;
-        Some((at, text, trigger, caret))
+        // A sum's answer takes the place of all of it, wherever the caret is.
+        let end = match trigger.kind {
+            Kind::Sum(_) => text.len(),
+            _ => caret,
+        };
+        Some((at, text, trigger, end))
     }
 
     /// What the slash command in the composer of `at` completes at a caret,
@@ -567,6 +604,10 @@ impl Workspace {
         let draft = self.draft_in(&composer, at.account, cx);
         let (known, rest) = self.command_in(at, &draft, cx)?;
         let spec = *known.spec();
+        let sum = match known {
+            Known::Sum(command) => Some(command.kind),
+            Known::Own(_) | Known::Module(..) => None,
+        };
         // It may be typed by another name it has.
         let name = slash::split(&draft).map_or_else(|typed| typed.name.len(), |_| 0);
         Some(move |caret: usize, wanted| {
@@ -574,8 +615,15 @@ impl Workspace {
             if caret < rest || rest == name + 1 {
                 return Err(());
             }
-            let found = command_line::spot(&spec, &draft, rest, caret, wanted)?;
-            Ok(found.map(|spot| Word {
+            let found = command_line::spot(&spec, &draft, rest, caret, wanted);
+            if let (Some(kind), Err(())) = (sum, &found) {
+                return Ok(Some(Word {
+                    kind: Kind::Sum(kind),
+                    start: 0,
+                    query: rest,
+                }));
+            }
+            Ok(found?.map(|spot| Word {
                 kind: Kind::Command(spot.offers),
                 start: spot.start,
                 query: spot.query,
@@ -684,6 +732,18 @@ impl Workspace {
         cx: &App,
     ) -> Vec<Choice> {
         match kind {
+            Kind::Sum(kind) => {
+                let answers = self
+                    .sums
+                    .of(kind, query)
+                    .and_then(|known| known.as_ref().ok());
+                answers
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .map(Choice::Answer)
+                    .collect()
+            }
             Kind::Command(offers @ (Offers::Flags | Offers::Values(_))) => {
                 self.command_choices(at, offers, query, caret, cx)
             }
@@ -959,7 +1019,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(menu) = self.completion.menu.take() else {
+        let menu = self.completion.menu.take_if(|menu| !menu.stale);
+        let Some(menu) = menu else {
             return self.refuse("Refused: nothing is offered to complete", cx);
         };
         let Some(put) = menu
@@ -976,7 +1037,8 @@ impl Workspace {
             .into_iter()
             .find(|p| p.raw() == menu.panel);
         if let Some(at) = at.and_then(|panel| self.messages_at(panel)) {
-            self.put_in(at, menu.trigger.start..menu.caret, &put, true, window, cx);
+            let spaced = !matches!(menu.trigger.kind, Kind::Sum(_));
+            self.put_in(at, menu.trigger.start..menu.caret, &put, spaced, window, cx);
         }
     }
 
@@ -1255,6 +1317,7 @@ impl Workspace {
             Kind::Command(Offers::Rooms) => "Rooms",
             Kind::Command(Offers::Flags) => "Flags",
             Kind::Command(Offers::Values(_)) => "Values",
+            Kind::Sum(_) => "Answers",
         };
         let count = menu.entries.len();
         // The keys stay in the composer, so what they chose is spoken here.
@@ -1455,6 +1518,11 @@ impl Workspace {
                     .into_any_element(),
                 note(flag.help.into_any_element()),
             ),
+            Choice::Answer(answer) => (
+                sign("="),
+                name(answer.text.clone(), t.text).into_any_element(),
+                note(answer.note.into_any_element()),
+            ),
             Choice::Value(word, help) => (
                 sign(""),
                 name((*word).to_owned(), t.text)
@@ -1476,6 +1544,7 @@ impl Workspace {
                 Kind::Message(Completes::Command) => "commands",
                 Kind::Command(Offers::Flags) => "flags",
                 Kind::Command(Offers::Values(_)) => "values",
+                Kind::Sum(_) => "answers",
             },
             entries: menu.entries.iter().map(Choice::label).collect(),
             selected: menu.selected + 1,

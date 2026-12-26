@@ -313,6 +313,10 @@ pub struct Snapshot {
     /// while it is open (D470, protocol 46).
     #[serde(default)]
     pub acting: Option<ActingSnapshot>,
+    /// The question before several messages are deleted, while it is open
+    /// (D467, protocol 77).
+    #[serde(default)]
+    pub deleting: Option<DeletingSnapshot>,
     /// The question before a request to join is sent, while it is open
     /// (D740, protocol 71).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -325,6 +329,50 @@ pub struct Snapshot {
     /// and how many rooms the last one did not reach.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broadcast: Option<BroadcastSnapshot>,
+}
+
+/// The question before several messages are deleted (D467): nobody by name,
+/// and no message.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DeletingSnapshot {
+    /// The panel it stands in.
+    pub panel: u64,
+    /// `reading`, `asked`, `acting` or `finished`.
+    pub stage: String,
+    /// How many events were read to find them.
+    pub read: usize,
+    /// How many messages were found so far, or are on the list.
+    pub messages: usize,
+    /// How many edits go with them.
+    pub edits: usize,
+    /// How many of all these agreeing would delete.
+    pub going: usize,
+    /// Of each person in each room.
+    pub people: Vec<DeletedSnapshot>,
+    /// How many rooms could not be read to their end.
+    pub missed_rooms: usize,
+    /// Whether it only shows what would happen, as `--dry-run` asks for.
+    pub dry_run: bool,
+    /// The reason's length.
+    pub reason_chars: usize,
+}
+
+/// What the question before messages are deleted says of one person in one
+/// room.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DeletedSnapshot {
+    /// The room, as `room:N`.
+    pub room: String,
+    /// The person, as `user:N`.
+    pub user: String,
+    /// How many messages and edits of theirs are on the list.
+    pub listed: usize,
+    /// How many of those the account may not delete.
+    pub refused: usize,
+    /// How many are deleted.
+    pub done: usize,
+    /// How many could not be.
+    pub failed: usize,
 }
 
 /// The question before a request to join is sent (D740).

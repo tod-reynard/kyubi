@@ -619,7 +619,7 @@ disallowed-methods = [
   # Room keys never move between accounts (D46); export and import are the user's own, one account at a time.
   { path = "matrix_sdk::encryption::Encryption::export_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own export of one account" },
   { path = "matrix_sdk::encryption::Encryption::import_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own import into one account" },
-  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114), or an account's own fetched message (D690)" },
+  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114), or an account's own fetched message (D690, D467)" },
   { path = "matrix_sdk::Room::leave", reason = "also leaves every predecessor the room's creator named; only kyubi_matrix::account::membership, under a LeavePermit (D281)" },
   # Socket and DNS entries: reasons cite D6. GPUI's open_url and open_with_system:
   { path = "gpui::App::open_url", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy" },
@@ -667,9 +667,10 @@ Each sanctioned function carries
   and by the requesting account in its own client under an
   `OwnReadPermit` (KS-45, D114), and by an account in its own client for
   a replied-to message it fetched, once a key of its own came
-  (`read_quoted`, D690). `clippy.toml` holds the entry since 2026-12-02
-  (path `matrix_sdk::Room::decrypt_event`), with the second use in its
-  reason since D114 and the third since D690.
+  (`read_quoted`, D690), or for the type of an event that its search for
+  messages to delete read (`read_type`, D467). `clippy.toml` holds the
+  entry since 2026-12-02 (path `matrix_sdk::Room::decrypt_event`), with
+  the second use in its reason since D114 and the third since D690.
 - **Requests to join**: `Client::knock` only in
   `kyubi-matrix/src/account/knocking.rs`, under the core's
   `KnockPermit`, which names the room and the reason
@@ -683,8 +684,10 @@ Each sanctioned function carries
   `Client::upload_encrypted_file`, and the account's and a room's
   `upload_avatar`) only in `kyubi_matrix::account::attachments::upload`,
   which takes the core's `AttachmentPermit` by value with the send-as
-  permit and the processed item
-  ([verification.md §17](../verification.md#17-attachment-decisions),
+  permit and the processed item, and, for the picture the account is
+  shown with in one room, in `upload_own` beside it, which asks the core
+  for that permit itself ([D469](../architecture.md#decision-records);
+  [verification.md §17](../verification.md#17-attachment-decisions),
   AT-7). It takes the processed bytes; an `AttachmentSource`, which may
   name a path and which no lint can see, is caught by `kyubi-e2e`'s
   inventory test (`no_upload_path_lacks_the_attachment_permit`). Two

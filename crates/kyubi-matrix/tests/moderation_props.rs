@@ -455,18 +455,18 @@ fn ways_to_ask() -> Vec<Asked> {
 
 /// Whether an ask waits for the user, when they agreed to nothing yet: a
 /// removal and a ban, many, a pattern and what is lasting do, and `--yes`
-/// answers all but the last two.
+/// answers all but the last (D466).
 fn waits(act: Act, asked: Asked, lasting: Option<Lasting>) -> bool {
     let always = match act {
         Act::Remove | Act::Ban => true,
         Act::Invite | Act::Unban | Act::SetLevel(_) => false,
     };
-    asked.pattern || lasting.is_some() || ((always || asked.many) && !asked.yes)
+    lasting.is_some() || ((always || asked.many || asked.pattern) && !asked.yes)
 }
 
-/// What asks first is what D470 names, the question holds all of the act and
-/// what cannot be taken back, and the permit names this room, person and
-/// act.
+/// What asks first is what D470 and D466 name, the question holds all of
+/// the act and what cannot be taken back, and the permit names this room,
+/// person and act.
 #[test]
 fn only_what_the_design_names_asks_first() {
     let ways = ways_to_ask();

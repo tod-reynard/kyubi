@@ -217,6 +217,9 @@ unicode-segmentation = "1.13.3"
 # completion and the emoji picker (D410, D411), in kyubi-ui only, at the
 # version matrix-sdk-ui brings.
 emojis = "0.9.1"
+# The arithmetic and the units of `/calculate` and `/convert` (D465), in
+# kyubi-ui only. No dependencies, no I/O.
+fend-core = "1.5.9"
 directories = "6.0.0"
 # The Windows icon resource of the kyubi binary (its build script): the
 # version gpui already locks for its manifest. A build-dependency only.

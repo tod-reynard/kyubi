@@ -469,6 +469,7 @@ impl Workspace {
                         .children(self.render_leaving(p, "timeline"))
                         .children(self.render_rooms_question(p, "timeline"))
                         .children(self.render_acting(p, "timeline", cx))
+                        .children(self.render_deleting(p, "timeline", cx))
                         .children(self.render_knock(p, "timeline"))
                         .children(self.render_failed_invites(p, account, room))
                         .children(self.render_report(p, &room_name))
