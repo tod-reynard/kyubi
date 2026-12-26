@@ -5022,6 +5022,16 @@ impl Render for Workspace {
                     this.load_replied(a, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, a: &file_facts::actions::CheckOlderPhotos, _, cx| {
+                    this.check_older_photos(a, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &file_facts::actions::StopCheckingPhotos, _, cx| {
+                    this.stop_checking_photos(a, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &forward::actions::Forward, w, cx| {
                 this.forward_selected(w, cx);
             }))
@@ -5992,6 +6002,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::FileFacts { file, room, answer } => {
                 this.file_looked_at(index, room, file, answer);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::OlderPhotos(older) => {
+                this.older_photos_counted(index, older, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
