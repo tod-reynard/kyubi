@@ -14219,9 +14219,10 @@ messages of a room and the rooms of the navigator tick in one way, which
   click opens a room, and selects a message or a member. They leave the
   ticks as they are. Rows are ticked beside that.
 - **With the mouse** a row shows its box while it is pointed at, and
-  every row of the list shows one while anything is ticked. The box
-  stands in the margin at the row's left, and the whole height of the
-  margin takes the click, so that nothing moves when boxes appear. A
+  every row of the list shows one while anything is ticked. A list where
+  the account may do nothing to any row has no boxes (**proposed**). The
+  box stands in the margin at the row's left, and the whole height of
+  the margin takes the click, so that nothing moves when boxes appear. A
   click on the box, or `secondary` and a click on the row, ticks the row
   or takes the tick off. A tick moves the selection to its row. `shift`
   and a click takes in every row from the selected one to the one
@@ -14252,8 +14253,9 @@ messages of a room and the rooms of the navigator tick in one way, which
 - **A right click** on a ticked row opens the menu of all the ticked
   ones. On another row it is about that row alone, and the ticks stay
   (**proposed**), so that "Select" there adds the row to them and no
-  click by mistake loses many. A menu opened by a key takes what a key
-  would: the ticked ones where there are any.
+  click by mistake loses many. The menu of several says how many each
+  act takes, and has no entry about one of them alone. A menu opened by
+  a key takes what a key would: the ticked ones where there are any.
 - **A bar at the foot of the list** says how many are ticked and has the
   acts as buttons, a box that ticks all and one button that takes every
   tick off. It stands at the foot so that no row moves from under the

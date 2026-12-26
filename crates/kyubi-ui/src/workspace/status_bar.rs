@@ -192,6 +192,8 @@ pub(super) enum Lead {
     WriteInThread,
     /// To a reply to the selected message.
     Reply,
+    /// Ticks the selected member, to act on several.
+    Select,
     /// Sends the draft.
     Send,
     /// Back to the messages.
@@ -210,10 +212,11 @@ pub(super) enum Lead {
 
 impl Lead {
     /// In the order they are named.
-    pub(super) const ALL: [Self; 10] = [
+    pub(super) const ALL: [Self; 11] = [
         Self::Write,
         Self::WriteInThread,
         Self::Reply,
+        Self::Select,
         Self::Send,
         Self::Messages,
         Self::Normal,
@@ -229,6 +232,7 @@ impl Lead {
         Some(match self {
             Self::Write => Box::new(accounts::FocusComposer),
             Self::Reply => Box::new(accounts::Reply),
+            Self::Select => Box::new(super::members::actions::Mark),
             Self::Send => Box::new(accounts::composer::Send::default()),
             Self::Messages => Box::new(accounts::composer::Leave),
             Self::Normal => Box::new(super::vim_actions::Press {
@@ -247,6 +251,7 @@ impl Lead {
         match self {
             Self::Write | Self::WriteInThread => "write",
             Self::Reply => "reply",
+            Self::Select => "select",
             Self::Send => "send",
             Self::Messages => "messages",
             Self::Normal => "normal",
@@ -262,6 +267,7 @@ impl Lead {
             Self::Write => "Write a message",
             Self::WriteInThread => "Write a reply in the thread",
             Self::Reply => "Reply to the selected message",
+            Self::Select => "Select this one, to act on several",
             Self::Send => "Send the message",
             Self::Messages => "Go to the messages",
             Self::Normal => "Go to Vim's Normal mode",
@@ -432,6 +438,9 @@ impl Workspace {
             .into_iter()
             .filter(|lead| match lead {
                 Lead::Reply => self.active_list(panel).is_none() && self.selected_row().is_some(),
+                Lead::Select => {
+                    self.members_have_boxes(panel) && self.members_selected(panel).is_some()
+                }
                 Lead::OpenThread => {
                     let focused = self.panel_kind(self.layout.focused_panel());
                     (matches!(focused, PanelKind::ThreadList(..))

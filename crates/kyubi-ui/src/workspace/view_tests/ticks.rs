@@ -13,6 +13,7 @@ use kyubi_matrix::account::rows::RoomKey;
 use super::super::Workspace;
 use super::super::context_menu_tests::{bounds, click, drawn, entries, pick, right_click};
 use super::super::members::actions as members;
+use super::super::status_bar::Lead;
 use super::moderation::{open, person, press, question};
 use crate::snapshot::ModelSnap;
 
@@ -65,10 +66,16 @@ fn places(
     (tick.center(), row)
 }
 
+/// What a screen reader is given of a new frame.
+fn tree(cx: &mut VisualTestContext) -> String {
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(|window, _| window.debug_a11y_tree_json())
+        .expect("a frame is drawn")
+}
+
 /// What the bar says, if it is there.
 fn said(cx: &mut VisualTestContext) -> Option<String> {
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    let tree = cx.update(|window, _| window.debug_a11y_tree_json())?;
+    let tree = tree(cx);
     let at = tree.find(" selected")?;
     let start = tree.get(..at)?.rfind('"')? + 1;
     let end = at + tree.get(at..)?.find('"')?;
@@ -213,9 +220,41 @@ fn a_menu_beside_the_ticks_is_about_its_row(cx: &mut TestAppContext) {
     pick(cx, "mark");
     assert_eq!(ticked(&workspace, cx).0, [2, 3, 5]);
     right_click(cx, row);
+    // It says how many it is about, and holds nothing about one person.
+    assert!(!entries(&workspace, cx).contains(&"profile"));
+    assert!(tree(cx).contains("Ban from room (3)"));
     pick(cx, "ban");
     let asked = question(&workspace, cx).expect("the user is asked");
     assert_eq!(asked.listed.len(), 3);
+}
+
+/// Where the account may do nothing to anybody, no row has a box, the menu
+/// has no "Select" and the status bar names no key for it.
+#[gpui::test]
+fn no_boxes_where_nothing_can_be_done(cx: &mut TestAppContext) {
+    let (workspace, _heard, cx) = open(cx);
+    open_members(&workspace, cx);
+    press(cx, "j");
+    let named = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let leads = workspace.read(cx).leads_now(window, cx);
+            leads.iter().any(|(_, lead)| *lead == Lead::Select)
+        })
+    };
+    assert!(named(cx));
+    let (_, row) = places(cx, 2);
+    assert!(tree(cx).contains("Select Person 2"));
+    let list = MembersEvent::List {
+        room: RoomKey(1),
+        outcome: Ok([2, 3].map(|user| person(user, 0)).to_vec()),
+        rights: Some(super::commands::ordinary()),
+    };
+    workspace.update(cx, |ws, cx| ws.members_event(0, list, cx));
+    cx.run_until_parked();
+    assert!(!named(cx));
+    assert!(!tree(cx).contains("Select Person 2"));
+    right_click(cx, row);
+    assert!(!entries(&workspace, cx).contains(&"mark"));
 }
 
 /// A filter hides ticked people and keeps their ticks; the bar says how

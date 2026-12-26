@@ -735,18 +735,21 @@ impl Workspace {
                 use super::members::actions as members;
                 use super::person::actions as person;
                 use super::verification::actions as verification;
-                items.on_chosen("profile", "Show profile", person::Open::default());
-                items.on_chosen(
-                    "profile_right",
-                    "Show profile to the right",
-                    person::OpenRight::default(),
-                );
-                items.line();
-                items.on_chosen("chat", "Open direct chat", members::OpenChat);
-                items.on_chosen("verify", "Verify", verification::RequestVerification);
-                items.line();
+                // What is about one person has no place in a menu of several.
+                if !self.takes_several(*panel) {
+                    items.on_chosen("profile", "Show profile", person::Open::default());
+                    items.on_chosen(
+                        "profile_right",
+                        "Show profile to the right",
+                        person::OpenRight::default(),
+                    );
+                    items.line();
+                    items.on_chosen("chat", "Open direct chat", members::OpenChat);
+                    items.on_chosen("verify", "Verify", verification::RequestVerification);
+                    items.line();
+                }
                 let acts = self.member_acts(*panel);
-                if !acts.is_empty() {
+                if self.members_have_boxes(*panel) {
                     let label = if self.member_is_ticked(*panel, *member) {
                         "Unselect"
                     } else {
@@ -757,18 +760,18 @@ impl Workspace {
                 let role = self.chosen_role(*panel).map(|role| role.exact);
                 // Whoever may not change it is told it all the same.
                 if let Some(role) = &role
-                    && !acts.iter().any(|(act, _)| *act == MemberAct::SetRole)
+                    && !acts.iter().any(|offer| offer.act == MemberAct::SetRole)
                 {
                     items.says("role", format!("Role: {role}"));
                 }
-                for (act, label) in acts {
-                    let label: SharedString = match &role {
-                        Some(role) if act == MemberAct::SetRole => {
-                            format!("{label} (now: {role})").into()
+                for offer in acts {
+                    let label = match &role {
+                        Some(role) if offer.act == MemberAct::SetRole => {
+                            format!("{} (now: {role})", offer.said())
                         }
-                        _ => label.into(),
+                        _ => offer.said(),
                     };
-                    items.push(act.id(), label, act.action(), true);
+                    items.push(offer.act.id(), label, offer.act.action(), true);
                 }
                 "Member"
             }

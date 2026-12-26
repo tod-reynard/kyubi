@@ -4676,11 +4676,15 @@ move the selection and leave the ticks alone.
   when it comes.
 - **The bar** stands at the foot of the list while anything is ticked:
   "3 selected, 1 hidden", where a filter hides one, and the acts as
-  buttons. An act takes the hidden ones too, and its question lists
-  them.
-- **The menu** of a ticked row is about all of them. A right click on
-  another row is about that row alone and leaves the ticks. `.` and
-  `shift-f10` take what a key would take.
+  buttons. The status bar names the key that ticks the selected row. An
+  act takes the hidden ones too, and its question lists them.
+- **No box** stands on the rows of a list where the account may do
+  nothing to anybody, as in most rooms for most members.
+- **The menu** of a ticked row is about all of them, says how many an
+  act takes ("Ban from room (3)", or "(2 of 3)" where the account may
+  not do it to one), and leaves out what is about one alone. A right
+  click on another row is about that row alone and leaves the ticks. `.`
+  and `shift-f10` take what a key would take.
 - **For a screen reader** the box is a check box named after its row
   ("Select Ana", ID `<row>.tick`), a ticked row's label says so, and the
   bar's box is ticked, mixed or empty (`<list>.ticked.all`).

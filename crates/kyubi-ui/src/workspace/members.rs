@@ -448,6 +448,9 @@ struct PanelState {
     /// What the bar under the list says and offers, worked out once for
     /// each change; none while nobody is ticked.
     bar: Option<Bar>,
+    /// Whether the account may do something to somebody of the list, so that
+    /// its rows have boxes.
+    boxes: bool,
     /// The members `shown` holds places of, and whose they are. It is the
     /// list last put in order, which a newer one replaces only with its
     /// own order: a place never names a member of another list.
@@ -472,10 +475,70 @@ struct PanelState {
     starting: bool,
 }
 
+/// What `rights` lets the account do to `member` of the list of
+/// `membership`.
+fn acts_on<'a>(
+    rights: &'a Rights,
+    room: RoomKey,
+    membership: Membership,
+    member: &'a Member,
+) -> impl Iterator<Item = MemberAct> + use<'a> {
+    let allows = move |act| rights.refuses(room, member, act).is_none();
+    MemberAct::of(membership)
+        .iter()
+        .copied()
+        .filter(move |act| match act {
+            MemberAct::LetIn => allows(Act::Invite),
+            MemberAct::Remove => allows(Act::Remove),
+            MemberAct::Ban => allows(Act::Ban),
+            MemberAct::Unban => allows(Act::Unban),
+            // Some role other than the one they have.
+            MemberAct::SetRole => ROLES
+                .iter()
+                .map(|(_, level)| *level)
+                .chain([rights.users_default])
+                .any(|level| allows(Act::SetLevel(level))),
+        })
+}
+
 /// What the bar under a list with ticked members says and offers.
 struct Bar {
     counts: Counts,
-    acts: Vec<(MemberAct, &'static str)>,
+    acts: Vec<Offer>,
+}
+
+/// An act a menu or the bar offers for the members it would take.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Offer {
+    pub(super) act: MemberAct,
+    /// What it is called in the list shown.
+    label: &'static str,
+    /// To how many of them the account may do it.
+    may: usize,
+    /// How many there are.
+    of: usize,
+}
+
+impl Offer {
+    /// The act's name, and to how many it would be done where there are
+    /// several.
+    pub(super) fn said(self) -> String {
+        if self.of > 1 && self.may == self.of {
+            format!("{} ({})", self.label, self.of)
+        } else {
+            self.beside_count()
+        }
+    }
+
+    /// The same beside a text that says how many there are: only an act that
+    /// leaves some out says how many it takes.
+    fn beside_count(self) -> String {
+        if self.may < self.of {
+            format!("{} ({} of {})", self.label, self.may, self.of)
+        } else {
+            self.label.to_owned()
+        }
+    }
 }
 
 /// One line of a members list.
@@ -523,6 +586,7 @@ impl Default for PanelState {
             selected: None,
             ticks: Ticks::new(),
             bar: None,
+            boxes: false,
             of: None,
             drawn: Membership::Joined,
             ordering: None,
@@ -574,10 +638,6 @@ pub(super) struct MembersUi {
     panels: HashMap<u64, PanelState>,
     /// Each members panel's filter field, by `PanelId`.
     pub(super) filters: HashMap<u64, Filter>,
-    /// The member an act takes alone, whoever is ticked, by panel and key:
-    /// set only while a menu opened with the pointer on somebody without a
-    /// tick is filled or runs its entry ([`Workspace::about_alone`]).
-    alone: Option<(u64, u64)>,
     /// Identity reads in flight, for the idle signal.
     pending: usize,
 }
@@ -1056,6 +1116,15 @@ impl Workspace {
         {
             state.selected = None;
         }
+        let membership = state.membership;
+        let rights = self.members.lists.get(&key).and_then(|l| l.rights);
+        let boxes = rights.is_some_and(|rights| {
+            of.iter()
+                .filter(|m| m.membership == membership)
+                .any(|m| acts_on(&rights, key.1, membership, m).next().is_some())
+        });
+        let state = self.members.panels.entry(panel).or_default();
+        state.boxes = boxes;
         state.of = Some((key, of));
         self.count_ticked(panel);
     }
@@ -1261,7 +1330,7 @@ impl Workspace {
 
     /// Whether a menu that `by` opened on `member` of panel `panel` is about
     /// them alone, whoever is ticked (TK-7). Then [`Self::about_alone`] fills
-    /// it and runs its entry.
+    /// it.
     pub(super) fn menu_is_alone(&self, panel: u64, member: u64, by: MenuBy) -> bool {
         let Some((rows, _)) = self.member_places(panel) else {
             return false;
@@ -1271,25 +1340,6 @@ impl Workspace {
             .get(&panel)
             .zip(place(&rows, member))
             .is_some_and(|(state, at)| state.ticks.menu(&rows, at, by) == Takes::Selected)
-    }
-
-    /// Runs `run` with every act of the panel about the member alone, where
-    /// `alone` names one.
-    pub(super) fn about_alone<T>(
-        &mut self,
-        alone: Option<(u64, u64)>,
-        run: impl FnOnce(&mut Self) -> T,
-    ) -> T {
-        self.members.alone = alone;
-        let done = run(self);
-        self.members.alone = None;
-        done
-    }
-
-    /// Has every act of the panel take the member alone until it is called
-    /// again with none: for an entry of a menu, whose action is dispatched.
-    pub(super) const fn act_alone(&mut self, alone: Option<(u64, u64)>) {
-        self.members.alone = alone;
     }
 
     /// `members::NextMembership` and `PrevMembership`: shows the next or
@@ -1338,7 +1388,7 @@ impl Workspace {
     /// all gone from the list. In a menu about one member, them alone.
     fn acted_on(&self, panel: u64, account: usize, room: RoomKey) -> Vec<&Member> {
         let members = self.member_list(account, room);
-        if let Some((at, member)) = self.members.alone
+        if let Some((at, member)) = self.alone
             && at == panel
         {
             return members.iter().filter(|m| m.user.0 == member).collect();
@@ -1358,6 +1408,18 @@ impl Workspace {
             .iter()
             .filter_map(|key| of.get(key).copied())
             .collect()
+    }
+
+    /// Whether the members of panel `panel`'s list have boxes to tick: the
+    /// account may do something to one of them.
+    pub(super) fn members_have_boxes(&self, panel: u64) -> bool {
+        self.members.panels.get(&panel).is_some_and(|s| s.boxes)
+    }
+
+    /// Whether an act of panel `panel` takes several members.
+    pub(super) fn takes_several(&self, panel: u64) -> bool {
+        self.members_of_raw(panel)
+            .is_some_and(|(account, room)| self.acted_on(panel, account, room).len() > 1)
     }
 
     /// Whether `member` is ticked in panel `panel`'s list.
@@ -1412,7 +1474,7 @@ impl Workspace {
 
     /// The acts panel `panel` offers for whom it would take, with what each
     /// is called: those the core allows for one of them at least.
-    pub(super) fn member_acts(&self, panel: u64) -> Vec<(MemberAct, &'static str)> {
+    pub(super) fn member_acts(&self, panel: u64) -> Vec<Offer> {
         let Some((account, room)) = self.members_of_raw(panel) else {
             return Vec::new();
         };
@@ -1430,26 +1492,24 @@ impl Workspace {
             .get(&panel)
             .map_or(Membership::Joined, |s| s.membership);
         let people = self.acted_on(panel, account, room);
-        let allows = |act| {
-            people
-                .iter()
-                .any(|m| rights.refuses(room, m, act).is_none())
-        };
+        let of = people.len();
+        let mut may: HashMap<&'static str, usize> = HashMap::new();
+        for act in people
+            .iter()
+            .flat_map(|m| acts_on(&rights, room, membership, m))
+        {
+            *may.entry(act.id()).or_default() += 1;
+        }
         MemberAct::of(membership)
             .iter()
-            .filter(|act| match act {
-                MemberAct::LetIn => allows(Act::Invite),
-                MemberAct::Remove => allows(Act::Remove),
-                MemberAct::Ban => allows(Act::Ban),
-                MemberAct::Unban => allows(Act::Unban),
-                // Some role other than the one they have.
-                MemberAct::SetRole => ROLES
-                    .iter()
-                    .map(|(_, level)| *level)
-                    .chain([rights.users_default])
-                    .any(|level| allows(Act::SetLevel(level))),
+            .filter_map(|act| {
+                Some(Offer {
+                    act: *act,
+                    label: act.label(membership),
+                    may: *may.get(act.id())?,
+                    of,
+                })
             })
-            .map(|act| (*act, act.label(membership)))
             .collect()
     }
 
@@ -1962,14 +2022,16 @@ impl Workspace {
                     d.hover(|d| d.bg(t.hover))
                 }
             })
-            .child(self.row_tick(RowTick {
-                id: format!("{}.member.{key}.tick", self.members_id(panel)),
-                group,
-                label: label.to_owned().into(),
-                on: ticked,
-                any: state.bar.is_some(),
-                tick: Box::new(actions::MarkMember { member: key }),
-                draw: Box::new(actions::MarkTo { member: key }),
+            .children(state.boxes.then(|| {
+                self.row_tick(RowTick {
+                    id: format!("{}.member.{key}.tick", self.members_id(panel)),
+                    group,
+                    label: label.to_owned().into(),
+                    on: ticked,
+                    any: state.bar.is_some(),
+                    tick: Box::new(actions::MarkMember { member: key }),
+                    draw: Box::new(actions::MarkTo { member: key }),
+                })
             }))
             .child(
                 self.person_avatar(
@@ -2357,13 +2419,13 @@ impl Workspace {
         let acts = bar
             .acts
             .iter()
-            .map(|(act, label)| {
+            .map(|offer| {
                 self.text_button(
                     p,
-                    format!("{id}.ticked.{}", act.id()),
-                    label.split(" from ").next().unwrap_or(label),
+                    format!("{id}.ticked.{}", offer.act.id()),
+                    offer.beside_count().replacen(" from room", "", 1),
                     false,
-                    act.action(),
+                    offer.act.action(),
                 )
             })
             .collect();

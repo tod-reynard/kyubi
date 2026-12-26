@@ -156,6 +156,25 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// Runs `run` with every act of the panel about one row alone, where
+    /// `alone` names one by panel and key: what fills a menu.
+    pub(super) fn about_alone<T>(
+        &mut self,
+        alone: Option<(u64, u64)>,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        self.alone = alone;
+        let done = run(self);
+        self.alone = None;
+        done
+    }
+
+    /// Has every act of the panel take that row alone until it is called
+    /// again with none: for an entry of a menu, whose action is dispatched.
+    pub(super) const fn act_alone(&mut self, alone: Option<(u64, u64)>) {
+        self.alone = alone;
+    }
+
     /// The bar at the foot of a list; none while nothing is ticked.
     pub(super) fn tick_bar(&self, bar: TickBar<'_>) -> Option<AnyElement> {
         let TickBar {

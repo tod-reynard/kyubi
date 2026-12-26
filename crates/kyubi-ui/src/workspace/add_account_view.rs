@@ -160,7 +160,7 @@ impl Workspace {
         &self,
         panel: u64,
         accessibility_id: String,
-        label: &'static str,
+        label: impl Into<SharedString>,
         strong: bool,
         action: Box<dyn Action>,
     ) -> AnyElement {
@@ -173,7 +173,7 @@ impl Workspace {
         &self,
         panel: u64,
         accessibility_id: String,
-        label: &'static str,
+        label: impl Into<SharedString>,
         strong: bool,
         actions: Vec<Box<dyn Action>>,
     ) -> AnyElement {

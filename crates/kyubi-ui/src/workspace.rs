@@ -678,6 +678,9 @@ pub struct Workspace {
     focused: focused::FocusedUi,
     /// The members views (`members.rs`).
     members: members::MembersUi,
+    /// The one row an act takes alone, whatever is ticked, by panel and key:
+    /// only while a menu about it is filled or its entry runs (`tick.rs`).
+    alone: Option<(u64, u64)>,
     /// The Manage views (`manage.rs`).
     manage: manage::ManageUi,
     /// The search views (`search.rs`).
@@ -947,6 +950,7 @@ impl Workspace {
             edits: message_edit::EditsUi::default(),
             focused: focused::FocusedUi::default(),
             members: members::MembersUi::default(),
+            alone: None,
             manage: manage::ManageUi::default(),
             search: search::SearchUi::default(),
             room_info: room_info::RoomInfoUi::default(),
