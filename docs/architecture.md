@@ -9785,7 +9785,7 @@ to invitations.
   does nothing on another tab, which has neither. The core decides it
   all in one step over the tab, the filter and "Show read".
 
-### D438. Being removed or banned from a room is told, with who and why (accepted; the choices listed as proposed are proposed)
+### D438. Being removed or banned from a room is told, with who and why (accepted; the choices listed as proposed are proposed; the last sentence but one of *What is not told* superseded by D439 on 2026-12-26)
 
 The owner asked on 2026-12-25 that a client say when one has been kicked
 or banned, and why: many say nothing, so the reason a moderator gives is
@@ -9862,6 +9862,59 @@ treated like a mention.
 
 Reason: a room that vanishes without a word leaves the user to guess
 between a fault, a room that was closed, and a decision about them.
+
+### D439. Bans from rooms one was never in are listed quietly (accepted; the choices listed as proposed are proposed)
+
+[D438](#decision-records) left out a ban from a room that the client
+does not know. Asked on 2026-12-26, the owner wanted those bans listed
+all the same, without a notification. This record takes the place of
+that sentence in D438; the rest of D438 stays.
+
+- **Which bans are quiet.** One by somebody else from a room that the
+  client had never heard of, and one from such a room again after its
+  ban was lifted. A ban from a room the account was in, was invited to,
+  asked to join or left keeps its loud entry (D438). After a new sign-in
+  no room is known yet, so old bans are quiet, too.
+- **One folded line** at the end of the Notifications tab, "Banned from
+  12 other rooms" (**proposed**). It opens in place by a click, by Enter
+  and by an action of its own, and then lists each room, who, the reason
+  and when, newest first. The user can open the room's panel for the
+  whole text. The line starts folded each time kyubi starts.
+- **It asks for nothing.** No desktop notification, no number on the tab
+  or in the status bar, no mark at a room, no place under "Mentions",
+  and "next unread" passes it by.
+- **It can be put away.** Marking the line read hides it until another
+  such ban comes; "Show read" brings it back. "Mark all read" covers it.
+  Nothing is sent. A single entry is marked read by opening it.
+- **A list of its own**, of at most 100 an account, one a room, so that
+  a bot that bans one from hundreds of rooms pushes out no entry of a
+  room one was in. A room stands in one of the two lists at most.
+- **A ban that is lifted** stays and says so, as in D438. Being invited
+  to the room, asking to join it or joining it takes the entry out
+  (**proposed**): from then on the account has to do with the room.
+- **A room without a known name** is shown by its ID. No homeserver is
+  asked for a name.
+- **What is there already.** Bans that the client's store has from
+  before this version are taken into the quiet list once, at the first
+  start.
+- **Which homeservers say so** (tried on 2026-12-26 with the requests
+  matrix-sdk makes). Synapse 1.167.1 sends such a ban at once and again
+  to each new connection, with the room's name, who and why. Tuwunel
+  2.1.0 sends nothing of it. Only `GET /sync` with `include_leave` finds
+  it there, a second and possibly large sync beside the one kyubi has,
+  which plain matrix-sdk clients do not make ([D23](#decision-records)).
+  So kyubi does not ask, and on such a homeserver the line does not
+  appear (**proposed**).
+- **Kept on this computer** sealed, beside the list of D438, and with
+  the same care: names and reasons are untrusted text, and no log or
+  snapshot carries a room, a person or a reason.
+
+What is quiet, what both lists hold after a change, and which entries
+the line lists is the core's (`kyubi_core::inbox::other_bans`, IB-30 and
+IB-31).
+
+Reason: such a ban decides nothing for the user now, but they may want
+to know that it happened, who did it and why.
 
 ### D440. The person panel (accepted; the choices listed as proposed are proposed; the name and the role in the room superseded by D443 on 2026-12-23)
 
