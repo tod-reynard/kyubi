@@ -12796,6 +12796,37 @@ moved gets a new connection. A directory request may take 60 s without
 an answer, where it was 10 s. These are arti's own defaults, which kyubi
 does not change, so that it looks like other clients on arti.
 
+### D770. A log event's level says who needs to see it (accepted)
+
+The owner asked on 2026-12-23 for a review of the levels, since the log
+filled with `layout.save_prepared` and `layout.written` at every change
+of the layout. Nearly every event was `info`, failures included: a
+layout that could not be written had the level of one that was.
+
+- **The levels.** `error`: something stopped or was lost and does not
+  come back by itself. `warn`: something failed or was unsafe to do, and
+  kyubi goes on. `info`: an account, a profile, Tor or the encryption
+  changed its state, or the user did something that lasts. `debug`: a
+  step of the ordinary work. `trace`: one item of many inside a step.
+  The table with examples stands where an event is declared, in
+  `kyubi-matrix`'s `log_events.rs`.
+- **What repeats while kyubi is merely used is `debug`**: saved layouts,
+  opened timelines, read receipts, stored drafts, answered lookups.
+- **A failure is never below `warn`.** An event that says how something
+  ended has two levels, such as `debug|warn`, and `log_events::ended!`
+  picks one by the outcome. Avatars and previews that load by themselves
+  are the exception.
+- **A test holds the calls to the declarations.** It reads every call in
+  kyubi's sources and compares its level and its fields with what the
+  event declares.
+- **Automation sessions log `debug`** of kyubi's own events unless
+  `RUST_LOG` or `--log-filter` says otherwise, since tests and agents
+  wait for them and the data is synthetic.
+
+The default filter stays `warn,kyubi=info` (D34). Reason: the default
+log then holds what happened and what went wrong, in few enough lines to
+read, and the filter opens the rest.
+
 ### D780. A view that belongs in a dock goes back there when it is closed elsewhere (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that a tab moved out of the bottom dock
