@@ -7014,6 +7014,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both are mended, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, the random walk with the badge of the log's button, code bug
+
+- **Check**: all view tests of `kyubi-ui`, in a cloud container.
+- **Change under test**: the count of unseen warnings and errors on the
+  log's button (D814), before landing.
+- **What failed**: 1 of 1,784. `the_workspace_holds_under_a_random_walk`
+  shrank to one step, a record stored while nobody does anything: the
+  frame drawn was not what a full redraw draws.
+- **Cause**: each frame read the log's counts anew, while the wake waits
+  up to 250 ms. A frame drawn meanwhile for another reason showed the
+  badge early, so what the window showed depended on why it was drawn.
+- **Bug**: none in the ledger; it had not landed.
+- **Follow-up**: the wake takes the counts over, and a frame draws what
+  it left, in this entry's commit.
+
 ### 2026-12-25, `a_room_from_the_last_run_is_answered_for_as_it_is_now` after a merge, wrong check
 
 - **Check**: `kyubi-matrix`'s tests on the merge of the rooms that open

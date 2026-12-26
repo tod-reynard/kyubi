@@ -608,7 +608,7 @@ pub(super) struct LogUi {
     poll: Option<Task<()>>,
     /// How many polls since the last full pass, for `age:` terms.
     ticks: u32,
-    /// What the log's button said in the last frame (D814).
+    /// The badge the log's button shows (D814).
     badge: Option<LogBadge>,
     /// The task that draws the button again when that changed.
     wake: Option<Task<()>>,
@@ -786,19 +786,22 @@ impl Workspace {
             .any(|p| self.panel_kind(p) == PanelKind::View(ViewKind::Log) && self.on_screen(p))
     }
 
-    /// What this frame shows of the log's warnings and errors (D814): a log
-    /// panel on screen reads those it has not read, which are then seen, and
-    /// the button gets its badge.
+    /// What the first frame, and every frame with a log panel on screen,
+    /// shows of the log's warnings and errors (D814): the panel reads those
+    /// it has not read, which are then seen. Any other frame shows the badge
+    /// as [`Self::draw_log_tally`] left it, so that what a frame shows does
+    /// not depend on why it was drawn.
     fn look_at_log(&mut self, cx: &mut Context<'_, Self>) {
         let Some(ring) = log_ring(cx) else {
             return;
         };
+        let on_screen = self.log_on_screen();
         // Follows the counts before it reads them, so that no change falls
         // between the two.
-        if self.log.wake.is_none() {
+        let first = self.log.wake.is_none();
+        if first {
             self.log.wake = Some(Self::follow_log(&ring, cx));
         }
-        let on_screen = self.log_on_screen();
         if on_screen {
             // Counted before the panels read, so that a record stored
             // meanwhile is not taken for seen.
@@ -808,8 +811,10 @@ impl Workspace {
                 ring.look(all);
             }
         }
-        let LogTally { all, seen } = ring.tally();
-        self.log.badge = log_badge(all, seen, on_screen);
+        if first || on_screen {
+            let LogTally { all, seen } = ring.tally();
+            self.log.badge = log_badge(all, seen, on_screen);
+        }
     }
 
     /// Draws the window again when the log counted something that its last
@@ -843,18 +848,21 @@ impl Workspace {
         })
     }
 
-    /// Asks for a frame if the last one is behind the log's counts.
+    /// Takes over the log's counts, and asks for a frame if it shows them
+    /// otherwise than the last one.
     fn draw_log_tally(&mut self, cx: &mut Context<'_, Self>) {
         let Some(LogTally { all, seen }) = log_ring(cx).map(|ring| ring.tally()) else {
             return;
         };
         let on_screen = self.log_on_screen();
-        if self.log.badge != log_badge(all, seen, on_screen) || (on_screen && all != seen) {
+        let badge = log_badge(all, seen, on_screen);
+        if self.log.badge != badge || (on_screen && all != seen) {
+            self.log.badge = badge;
             cx.notify();
         }
     }
 
-    /// The badge of the log's button, as of this frame.
+    /// The badge the log's button shows.
     pub(super) fn log_badge(&self) -> Option<LogBadge> {
         self.log.badge
     }
