@@ -855,7 +855,7 @@ impl Workspace {
             }
             OpenRoom::Keep(kind) => self.open_room(account, room, kind, window, cx),
         }
-        self.inbox.landing = None;
+        self.set_landing(None, cx);
         if let Line::Note { event, .. } = line
             && self.status.is_none()
         {
@@ -918,11 +918,13 @@ impl Workspace {
             done,
         };
         if handle.command(Command::Links(command)).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             return;
         }
+        self.seek_message(at.0, at.1);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Some(found)) = answer.await else {
+                let _gone = this.update(cx, |this, cx| this.message_lost(at.0, at.1, cx));
                 return;
             };
             let thread = match (found, root) {
@@ -943,8 +945,9 @@ impl Workspace {
                 let there = this.panel_kind(focused) == PanelKind::Timeline(at.0, at.1);
                 match (found, thread) {
                     (LinkedEvent::Row(row), _) => {
-                        this.inbox.landing = Some((at, row));
+                        this.set_landing(Some((at, row)), cx);
                         this.settle_landing(cx);
+                        return;
                     }
                     (LinkedEvent::NotLoaded(_), Some(thread)) if there => {
                         this.open_thread(focused, at.0, at.1, thread, window, cx);
@@ -955,13 +958,27 @@ impl Workspace {
                     }
                     (LinkedEvent::NotLoaded(_), _) => {}
                 }
+                this.message_lost(at.0, at.1, cx);
             });
         })
         .detach();
     }
 
+    /// Has the next rows land on the message `next`, if any, in place of the
+    /// one looked for so far, whose room is then opened for none.
+    fn set_landing(&mut self, next: Option<(Place, RowKey)>, cx: &mut Context<'_, Self>) {
+        let before = std::mem::replace(&mut self.inbox.landing, next);
+        if let Some((at, _)) = before
+            && next.is_none_or(|(next, _)| next != at)
+        {
+            self.message_lost(at.0, at.1, cx);
+        }
+    }
+
     /// Selects the message an open from the inbox is to land on, if the
-    /// timeline's rows are here: they come apart from the actor's answer.
+    /// timeline's rows are here: they come apart from the actor's answer. A
+    /// row that cannot be selected, as of a message deleted since, is not
+    /// waited for.
     pub(super) fn settle_landing(&mut self, cx: &mut Context<'_, Self>) {
         let Some(((account, room), row)) = self.inbox.landing else {
             return;
@@ -978,10 +995,19 @@ impl Workspace {
         }
         let mut landed = false;
         for panel in panels {
-            landed |= self.select_key(panel, row, AskedBy::Later, cx);
+            if self.select_key(panel, row, AskedBy::Later, cx) {
+                self.readers.point_out(panel.raw(), true);
+                landed = true;
+            }
         }
+        let rows = self.accounts.get(account).map(|m| &m.timelines);
+        let here = rows
+            .and_then(|timelines| timelines.get(&room))
+            .is_some_and(|rows| rows.iter().any(|r| r.key == row));
         if landed {
             self.inbox.landing = None;
+        } else if here {
+            self.set_landing(None, cx);
         }
     }
 
@@ -1117,7 +1143,7 @@ impl Workspace {
             done,
         };
         if model.handle.command(Command::MarkRead(command)).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return None;
         }

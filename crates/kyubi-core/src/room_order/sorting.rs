@@ -9,11 +9,6 @@
 //! itself, and an item that is ahead of another is ahead of every third or
 //! has that third ahead of the other. Both orders have it, by name and by
 //! place.
-#![expect(
-    clippy::semicolon_if_nothing_returned,
-    reason = "a `proof` block that ends a unit function or branch is an expression to clippy, and verusfmt puts the semicolon clippy asks for on a line of its own"
-)]
-
 use super::NamedRoom;
 #[cfg(verus_only)]
 use super::{
@@ -147,33 +142,20 @@ fn merged(list: &[NamedRoom], first: Vec<usize>, second: Vec<usize>) -> (places:
         let other = second[right - 1];
         let ghost done = spec_at(list@, behind@);
         proof {
-            assert(ones.take(left as int).drop_last() =~= ones.take(left - 1));
-            assert(others.take(right as int).drop_last() =~= others.take(right - 1));
-            assert(spec_at(list@, behind@.push(one)).reverse() =~= seq![list@[one as int]]
-                + done.reverse());
-            assert(spec_at(list@, behind@.push(other)).reverse() =~= seq![list@[other as int]]
-                + done.reverse());
+            let reached = ones.take(left as int);
+            let other_reached = others.take(right as int);
+            assert(reached.drop_last() =~= ones.take(left - 1));
+            assert(other_reached.drop_last() =~= others.take(right - 1));
+            assert(spec_at(list@, behind@.push(one)) =~= done.push(reached.last()));
+            assert(spec_at(list@, behind@.push(other)) =~= done.push(other_reached.last()));
+            lemma_merge_from_behind(reached, other_reached, done, spec_by_name());
         }
-        let ghost before = spec_merge(
-            ones.take(left as int),
-            others.take(right as int),
-            spec_by_name(),
-        );
         if name_before(list[other].name.as_slice(), list[one].name.as_slice()) {
             left -= 1;
             behind.push(one);
         } else {
             right -= 1;
             behind.push(other);
-        }
-        proof {
-            let after = spec_merge(
-                ones.take(left as int),
-                others.take(right as int),
-                spec_by_name(),
-            );
-            assert(before == after.push(before.last()));
-            assert(before + done.reverse() =~= after + spec_at(list@, behind@).reverse());
         }
     }
     let mut places = if left > 0 {
@@ -281,6 +263,35 @@ pub(super) open spec fn spec_merge<A>(
     } else {
         spec_merge(first, second.drop_last(), ahead).push(second.last())
     }
+}
+
+/// The last item of a merge, taken off it, stands ahead of the items taken off
+/// before, which are held from the last to the first.
+proof fn lemma_merge_from_behind<A>(
+    first: Seq<A>,
+    second: Seq<A>,
+    behind: Seq<A>,
+    ahead: spec_fn(A, A) -> bool,
+)
+    requires
+        first.len() > 0,
+        second.len() > 0,
+    ensures
+        spec_merge(first, second, ahead) + behind.reverse() == if ahead(
+            second.last(),
+            first.last(),
+        ) {
+            spec_merge(first.drop_last(), second, ahead) + behind.push(first.last()).reverse()
+        } else {
+            spec_merge(first, second.drop_last(), ahead) + behind.push(second.last()).reverse()
+        },
+{
+    let (shorter, item) = if ahead(second.last(), first.last()) {
+        (spec_merge(first.drop_last(), second, ahead), first.last())
+    } else {
+        (spec_merge(first, second.drop_last(), ahead), second.last())
+    };
+    assert(shorter.push(item) + behind.reverse() =~= shorter + behind.push(item).reverse());
 }
 
 /// Whether a relation orders the items of a list: no two are ahead of each

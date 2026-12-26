@@ -101,7 +101,7 @@ fn lookups(values: &[(&str, Value)]) -> RoomSettingsLookups {
 }
 
 /// The focus facts of a window whose focused panel is `panel`.
-fn focus(panel: Option<PanelContext>) -> FocusFacts {
+pub(crate) fn focus(panel: Option<PanelContext>) -> FocusFacts {
     FocusFacts {
         panel,
         composer_focused: true,

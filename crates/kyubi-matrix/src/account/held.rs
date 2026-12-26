@@ -29,6 +29,7 @@ use matrix_sdk::ruma::events::AnyMessageLikeEventContent;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedTransactionId, RoomId};
 use matrix_sdk::send_queue::{LocalEcho, LocalEchoContent, RoomSendQueueUpdate, SendHandle};
+use matrix_sdk::store::QueuedRequest;
 use matrix_sdk::{Client, Room};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
@@ -169,6 +170,35 @@ async fn waiting(room: &Room) -> Result<Vec<LocalEcho>, SendError> {
         .await
         .map_err(|e| SendError::Queue(Box::new(matrix_sdk_ui::timeline::Error::from(e))))?;
     Ok(echoes)
+}
+
+/// How many requests of the account go out by themselves, now or once it is
+/// connected, in all its rooms. In a room where one was refused for good
+/// nothing does until the user decides. What cannot be read counts as none,
+/// since nothing is lost by it.
+///
+/// The requests are read from the store and never through the SDK's send
+/// queue (`SendQueue::local_echoes`): that makes the queue of each room it
+/// looks at, which starts to send what an earlier run left there (D320).
+pub(crate) async fn count(client: &Client) -> usize {
+    let store = client.state_store();
+    let mut waiting = 0;
+    for room in store
+        .load_rooms_with_unsent_requests()
+        .await
+        .unwrap_or_default()
+    {
+        let requests = store.load_send_queue_requests(&room).await;
+        let refused: Vec<bool> = requests
+            .unwrap_or_default()
+            .iter()
+            .map(QueuedRequest::is_wedged)
+            .collect();
+        if held_by(&refused, None, true) == Holding::Nothing {
+            waiting += refused.len();
+        }
+    }
+    waiting
 }
 
 /// Aborts every edit of `event` that has not reached the homeserver. Its
