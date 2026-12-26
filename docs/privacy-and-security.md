@@ -1596,7 +1596,11 @@ are encrypted with it. Every text and every attachment carries
 `m.mentions`, empty where it mentions nobody, as the specification asks
 ([user and room mentions](https://spec.matrix.org/v1.19/client-server-api/#user-and-room-mentions)).
 The account itself is never listed. The link goes to nobody: kyubi
-writes it and opens no address for it.
+writes it and opens no address for it. Since 2026-12-23 a message to
+several rooms does the same in each of them
+([D236](architecture.md#decision-records)), so a room can learn the user
+ID of somebody who is not in it, or the address of another room. The
+person who sends it put that mention in.
 
 **Read receipts.** Private receipts (`m.read.private`, spec v1.4:
 servers "MUST NOT send" them to others) are the default.

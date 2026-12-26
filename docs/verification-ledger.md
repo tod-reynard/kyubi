@@ -65297,6 +65297,158 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2026-12-25, Sending to several rooms (whom a message notifies), not verified
+
+- **Component and properties**: an addition to
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  BR-15 (`calls_unseen`), in `kyubi-core::broadcast`, for
+  [D236](architecture.md#decision-records). Specified and frozen with a
+  stub body; not proved. BR-1 to BR-14 keep every clause; only the prose
+  of BR-6 and of `plan`'s `quiet` changes.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started.
+
+- **Size**: one type, one specification function, one public function
+  with a stub body and one lemma with an empty body in `broadcast.rs`,
+  and a `Debug` impl in `fmt.rs`.
+
+- **Effort**: one session, the wall-clock time not measured. Verus and
+  verusfmt are not installed in the container, so neither ran on the
+  frozen spec; `cargo check` and clippy of `kyubi-core` pass. A script
+  outside the tree found the two clauses and the lemma's values to agree
+  on all 20 cases.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: BR-15, the second clause of `calls_unseen`,
+  which says when nothing is unseen, and
+  `lemma_br15_whom_a_message_notifies_in_values`, all 20 cases.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreading, applied to the specification function and the body
+  together: (1) a target that a list or question named counts as shown,
+  whatever was said of it, so that `Some(_)` gives `false`: the second
+  clause, and the values where the room was said to stay quiet. Slip,
+  the body alone: (2) `now.everyone` compared with `seen.people`: both
+  clauses.
+
+- **Second check**: missing for BR-15. The row "Sending to several
+  rooms" of verification.md's *Property tests in the shell* says so, and
+  a `TODO.md` item holds the test, for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D236, D132, D230 and
+  BR-6. By the clauses, the stub, which answers `true`, is wrong exactly
+  where nothing is unseen, and one that answers `false` exactly where
+  something is. The caller, `plan_broadcast` in `kyubi-ui`, was read as
+  it was before the change that calls the function. The verus-auditor's
+  audit (D89) is due before the proof. The component is on the
+  high-stakes list; the owner has not read the clauses, which the
+  specifier's report quotes.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body and the lemma, the prover's; what
+  section 49 says the shell supplies.
+
+- **Notes**: none.
+
+### 2026-12-25, Sending to several rooms (whom a message notifies), verified
+
+- **Component and properties**:
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  BR-15 (`calls_unseen`), against the spec frozen in `a15fc90a8` (the
+  entry above). Proved: the contract of `calls_unseen`, BR-12 for it,
+  and `lemma_br15_whom_a_message_notifies_in_values`. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that writes the shell (Claude Code harness, cloud
+    container), at a reasoning-effort setting of 8. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: the stub's two lines became a `match` of four. No proof line
+  was added: the contract and the lemma, whose body stays empty, go
+  through as they are. Against `a15fc90a8` the file changes in that
+  body, in one sentence of the doc of `Calls::everyone`, and in the
+  layout of three of the lemma's clauses.
+
+- **Effort**: one session. The proof went through at the first run,
+  `on-ci.yml` 51842041168 on `b15e503fe`,
+  `cargo verus focus -p kyubi-core -- --verify-only-module broadcast`:
+  200 verified, 0 errors. The run itself ended as failed, for verusfmt's
+  layout of the lemma (check-ledger.md, same day) and for Verus's
+  warnings, which `on-ci.yml` denies unless the command sets
+  `CARGO_BUILD_WARNINGS=warn`; so did 51842952429 and 51843591065, for
+  the warnings and their scripts. With it set, 51844030452 on
+  `7ed84df3a`, the layout corrected, passed: 200 verified, 0 errors, and
+  `verusfmt --check` clean. As a control, 51842952429 also took the
+  frozen file, whose one other body is the stub: 199 verified, 1 error.
+
+  The gate, on `7ed84df3a`: `check-verus` 51842953542,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  8,848 verified, 0 errors, and the crate built with its proofs erased.
+  `check` 51842953476: clippy, verusfmt and the API scan clean, 800
+  files with 0 findings. The gate had passed on `b15e503fe` too
+  (51842043489), with the same count.
+
+- **Exec bugs a failed proof exposed**: none; no run failed on the body.
+
+- **Second statements**: as in the entry above; both proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it, for the independent mutation pass.
+
+- **Second check**: missing, as in the entry above; the test is the open
+  item of `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited before the proof by the verus-auditor (D89),
+  Fable 5.2, which found nothing `WRONG`.
+  - One `WEAK`: no contract makes a confirmation ask again when
+    `calls_unseen` is true of a target, since `Question::confirm` takes
+    no such fact. Kept as the assumption that verification.md states
+    under *What the shell supplies*. A view test of `kyubi-ui` is to
+    hold the shell to it,
+    `a_room_that_would_now_be_notified_is_asked_about`, which comes with
+    the shell's change and was not in the tree when this was written.
+  - One `DOUBT`, low: the doc of `Calls::everyone` did not say that a
+    level which is not known counts as true. The sentence is added; no
+    clause changes.
+
+  The owner has not read the clauses of this component, which is on the
+  high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 49 says the shell supplies.
+
+- **Notes**: none.
+
 ### 2026-12-23, When an account is connected, not verified
 
 - **Component and properties**:
@@ -66716,72 +66868,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: how long the sort takes, which is tested.
 - **Notes**: the ledger's sketch of 2026-12-07 already allowed another
   sort, since MB-5 fixes the answer.
-
-### 2026-12-25, Sending to several rooms (whom a message notifies), not verified
-
-- **Component and properties**: an addition to
-  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
-  BR-15 (`calls_unseen`), in `kyubi-core::broadcast`, for
-  [D236](architecture.md#decision-records). Specified and frozen with a
-  stub body; not proved. BR-1 to BR-14 keep every clause; only the prose
-  of BR-6 and of `plan`'s `quiet` changes.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that writes the shell
-  (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8. No switch of model; no subagent was started.
-
-- **Size**: one type, one specification function, one public function
-  with a stub body and one lemma with an empty body in `broadcast.rs`,
-  and a `Debug` impl in `fmt.rs`.
-
-- **Effort**: one session, the wall-clock time not measured. Verus and
-  verusfmt are not installed in the container, so neither ran on the
-  frozen spec; `cargo check` and clippy of `kyubi-core` pass. A script
-  outside the tree found the two clauses and the lemma's values to agree
-  on all 20 cases.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: BR-15, the second clause of `calls_unseen`,
-  which says when nothing is unseen, and
-  `lemma_br15_whom_a_message_notifies_in_values`, all 20 cases.
-
-- **Mutants**: planned for the independent mutation pass (D84); none
-  run. Misreading, applied to the specification function and the body
-  together: (1) a target that a list or question named counts as shown,
-  whatever was said of it, so that `Some(_)` gives `false`: the second
-  clause, and the values where the room was said to stay quiet. Slip,
-  the body alone: (2) `now.everyone` compared with `seen.people`: both
-  clauses.
-
-- **Second check**: missing for BR-15. The row "Sending to several
-  rooms" of verification.md's *Property tests in the shell* says so, and
-  a `TODO.md` item holds the test, for neither Verus role (D77).
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: checked by the specifier against D236, D132, D230 and
-  BR-6. By the clauses, the stub, which answers `true`, is wrong exactly
-  where nothing is unseen, and one that answers `false` exactly where
-  something is. The caller, `plan_broadcast` in `kyubi-ui`, was read as
-  it was before the change that calls the function. The verus-auditor's
-  audit (D89) is due before the proof. The component is on the
-  high-stakes list; the owner has not read the clauses, which the
-  specifier's report quotes.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the body and the lemma, the prover's; what
-  section 49 says the shell supplies.
-
-- **Notes**: none.
