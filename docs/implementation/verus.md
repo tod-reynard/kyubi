@@ -1553,6 +1553,25 @@ pinned release.
   `s.take(i + 1).drop_last() =~= s.take(i)`, and the end one,
   `s.take(s.len()) =~= s`.
 
+### Findings of 2026-12-26, the poll form
+
+Found by the verus-prover's run on PO-1 to PO-10, at the pinned release;
+the ledger entry is "The poll form, verified".
+
+- **`by (compute)` needs its values inside the `assert`.** A `let`
+  before the `assert` is a symbol to it. A recursive specification
+  function over a list that is only a symbol unfolds without end:
+  `rust_verify` itself, not `z3`, ran for ten minutes with no message
+  and took 4.5 GB. Put the `let` into the block that is asserted,
+  `assert({ let form = ..; .. }) by (compute)`, and the same statement
+  takes a moment.
+- **A type whose invariant refuses an empty list** does not let its list
+  be swapped out against an empty one
+  ([above](#findings-of-2026-12-23-what-a-file-gives-away)). Swap the
+  whole value against a new one, change the fields that were moved out,
+  and assign the finished value to `*self`
+  (`poll::form::PollForm::write`).
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job

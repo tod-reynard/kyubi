@@ -959,14 +959,6 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
-- [ ] Prove PO-1 to PO-10 of component 181, the form of a new poll
-      ([verification.md §181](docs/verification.md#181-the-poll-form),
-      D1050). `kyubi-core::poll::form` is specified with stub bodies
-      (2026-12-26). Done when `just verify` passes with the bodies
-      written, and the mutants of the ledger entry "The poll form, not
-      verified" are rejected in the next independent mutation pass
-      (D84).
-
 - [ ] The property test of the poll form (PO-1 to PO-9, component 181;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       in `kyubi-ui`, by neither Verus role and by somebody who has not
@@ -1032,6 +1024,7 @@ What M6 built is under Done. What is left of the rules in
     second pass concern `keys::highest_first`.
   - Component 128, "The room's sidebar, verified" and "The width of a
     thread's split, verified".
+  - Component 181, "The poll form, not verified".
 
 - [ ] The tests of when an account is connected (CW-1 to CW-18,
       component 146, and PD-15 and PD-16, component 126;
@@ -6231,6 +6224,21 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Prove PO-1 to PO-10 of component 181, the form of a new poll
+      ([verification.md §181](docs/verification.md#181-the-poll-form),
+      D1050). `kyubi-core::poll::form` was specified with stub bodies
+      (2026-12-26). Done when `just verify` passes with the bodies
+      written.
+
+      Done 2026-12-26: the 17 functions and the nine lemmas are proved,
+      with no change to the frozen spec. `just verify`'s command on
+      `kyubi-core` gives 9,877 verified and 0 errors under
+      `--no-cheating`, and `verus-api-check.py` 0 findings (ledger entry
+      "The poll form, verified"). The mutants of the ledger entry "The
+      poll form, not verified" are on the list of the item "The
+      independent mutation pass over the components proved since
+      2026-12-17" (D84); the property test is an item of its own.
 
 - [x] **The number on a room misses mentions from before the start.**
       The number is matrix-sdk's `num_unread_mentions`, which counts

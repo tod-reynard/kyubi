@@ -66629,3 +66629,91 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   with the stubs. A field of a type with an invariant takes no `push` in
   place; swap the list out
   ([verus.md](implementation/verus.md#findings-of-2026-12-23-what-a-file-gives-away)).
+
+### 2026-12-26, The poll form, verified
+
+- **Component and properties**:
+  [181. The poll form](verification.md#181-the-poll-form), PO-1 to
+  PO-10, all proved against the spec frozen the same day (entry "The
+  poll form, not verified"). No specification function, clause or lemma
+  statement changed.
+
+- **Kind**: core, `kyubi-core::poll`, in its `form` module.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (the entry before). The proof, `claude-opus-5-6`
+  (Claude Code harness, at a reasoning-effort setting of 8), as the
+  verus-prover, in a cloud container. No escalation and no switch of
+  model.
+
+- **Size**: `form.rs` has 2,162 lines by `wc`, of which the frozen file
+  had 964. By a script that counts the lines within exec bodies: 163 of
+  exec code and 139 of proof blocks, invariants and asserts among them.
+  The rest of what came is 18 private lemmas and 4 private specification
+  functions.
+
+- **Effort**: one session. The module was proved outside the crate with
+  the `verus` binary, 5 to 8 s a run, with `poll.rs`'s five items that
+  it uses copied beside it. The first plan of the proof held; two of its
+  lemmas had to be split. The runs that failed, by cause:
+
+  - A computation without end, twice, stopped after ten and eight
+    minutes, and once more outside the crate, where it was found: the
+    form of `lemma_po6_the_way_through` was named before the `assert`
+    that `by (compute)` proves, not in it
+    ([verus.md](implementation/verus.md#findings-of-2026-12-26-the-poll-form)).
+  - A resource limit in the two lemmas that carry the clauses of `write`
+    and `place` by keys (`lemma_tidied`, `lemma_placed`). What becomes
+    of each place and what that means for each key are lemmas of their
+    own since then.
+  - A missing hint, in one run: `rows.take(rows.len())` is `rows`,
+    before two loops; an invariant that a `break` did not keep; and the
+    type invariant in `may_more`.
+  - With other seeds of the solver, `lemma_po5_down_and_up_again` took 6
+    to 27 million rlimit units and ran out at one of six. The exchange
+    of two rows is a lemma of its own now (`lemma_swapped`).
+
+  Then 27 hints that the proof does without were taken out by a script
+  that tried each. With eight seeds no function is above 10.4 million
+  units of 30 (`lemma_placed_given`; 4.6 with the usual seed), and the
+  whole module takes 3 s.
+  `cargo verus verify -p kyubi-core --locked --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  9,877 verified and 0 errors, in 8.5 minutes of a machine shared with
+  another build. Clippy and `cargo doc` with warnings denied and
+  `scripts/verus-api-check.py` (0 findings) pass.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 181 names them. The four lemmas in
+  values are proved `by (compute)`, each statement by itself.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  entry before. `TODO.md` lists the component under "The independent
+  mutation pass over the components proved since 2026-12-17".
+
+- **Second check**: none yet. `TODO.md` has the item "The property test
+  of the poll form".
+
+- **Human help**: none.
+
+- **Unsupported features met**: the form's list cannot be swapped out
+  against an empty one, since the type invariant asks for two rows; the
+  whole form is, against a new one.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the audit of the entry before, whose
+  outcome stands under *Audit* there. No gap was noticed while proving.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 181 lists under *Not proved*.
+
+- **Notes**: `write`, `remove` and `place` each change the list and give
+  it to one private function (`tidied`), which drops and pads the end.
+  `lemma_dropped` gives the shape of what is left, a first stretch of
+  the rows and behind it at most the row that is kept; every clause by
+  keys follows from that (`spec_cut`, `lemma_cut_by_keys`).
