@@ -173,6 +173,7 @@ impl Workspace {
                 ViewKind::Log => Icon::Log,
                 ViewKind::NewTab => Icon::Plus,
                 ViewKind::Notifications => Icon::Inbox,
+                ViewKind::Tasks => Icon::Tasks,
                 ViewKind::PrivacyDashboard => Icon::Shield,
             },
             PanelKind::Settings(_) | PanelKind::Manage(..) => Icon::Settings,
