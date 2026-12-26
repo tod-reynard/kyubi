@@ -6977,7 +6977,7 @@ Backfilled on 2026-12-19 (issue 2).
 - **Change under test**: the rails (D940, D941).
 - **What failed**: two test files of `kyubi-e2e` match every
   `AccountEvent` and lacked the two new ones; four clippy hints; and row
-  61 of the inventory named a module where a function belongs. The
+  62 of the inventory named a module where a function belongs. The
   repair of the row was not run, and the next run of all tests failed on
   the same test: the row also named a command with its type, which the
   test takes for a function's path.
