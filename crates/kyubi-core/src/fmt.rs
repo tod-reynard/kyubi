@@ -10129,3 +10129,298 @@ impl fmt::Debug for crate::address_facts::HomeNetworks {
             .finish()
     }
 }
+
+// The commands of bots (BO-1 to BO-15): places, numbers that the shell gave
+// out, and flags, which name nothing.
+debug_variants!(crate::bot_command::Fill { One, Many, Text });
+debug_variants!(crate::bot_command::Written { Name, Local, Whole });
+
+impl fmt::Debug for crate::bot_command::BrokenWords {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Malformed => f.write_str("Malformed"),
+            Self::Unclosed { before, start } => f
+                .debug_struct("Unclosed")
+                .field("before", before)
+                .field("start", start)
+                .finish(),
+            Self::Behind { before, start, at } => f
+                .debug_struct("Behind")
+                .field("before", before)
+                .field("start", start)
+                .field("at", at)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::bot_command::Share {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Share")
+            .field("from", &self.from)
+            .field("to", &self.to)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::bot_command::Misfit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing { parameter } => f
+                .debug_struct("Missing")
+                .field("parameter", parameter)
+                .finish(),
+            Self::TooMany { word } => f.debug_struct("TooMany").field("word", word).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::bot_command::Reach {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reach")
+            .field("first", &self.first)
+            .field("last", &self.last)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::bot_command::Shape {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Shape")
+            .field("array", &self.array)
+            .field("boolean", &self.boolean)
+            .field("text", &self.text)
+            .field("default_true", &self.default_true)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::bot_command::Kind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Literal { equal, text } => f
+                .debug_struct("Literal")
+                .field("equal", equal)
+                .field("text", text)
+                .finish(),
+            Self::Integer => f.write_str("Integer"),
+            Self::Boolean => f.write_str("Boolean"),
+            Self::User => f.write_str("User"),
+            Self::RoomAlias => f.write_str("RoomAlias"),
+            Self::Room => f.write_str("Room"),
+            Self::Event => f.write_str("Event"),
+            Self::ServerName => f.write_str("ServerName"),
+            Self::Text => f.write_str("Text"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::bot_command::WordFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WordFacts")
+            .field("quoted", &self.quoted)
+            .field("mentioned", &self.mentioned)
+            .field("mixed", &self.mixed)
+            .field("integer", &self.integer)
+            .field("boolean", &self.boolean)
+            .field("user", &self.user)
+            .field("room_alias", &self.room_alias)
+            .field("room", &self.room)
+            .field("event", &self.event)
+            .field("server_name", &self.server_name)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::bot_command::ParameterFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ParameterFacts")
+            .field("key", &self.key)
+            .field("optional", &self.optional)
+            .field("readable", &self.readable)
+            .field("default_fits", &self.default_fits)
+            .field("typable", &self.typable)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::bot_command::BotCommand {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BotCommand")
+            .field("bot", &self.bot)
+            .field("local", &self.local)
+            .field("name", &self.name)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::bot_command::Asked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Plain => f.write_str("Plain"),
+            Self::Local(local) => f.debug_tuple("Local").field(local).finish(),
+            Self::Bot(bot) => f.debug_tuple("Bot").field(bot).finish(),
+            Self::Nobody => f.write_str("Nobody"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::bot_command::Described {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Described")
+            .field("command", &self.command)
+            .field("joined", &self.joined)
+            .field("usable", &self.usable)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::bot_command::Resolved {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Own => f.write_str("Own"),
+            Self::Bot(at) => f.debug_tuple("Bot").field(at).finish(),
+            Self::Ambiguous => f.write_str("Ambiguous"),
+            Self::Unknown => f.write_str("Unknown"),
+        }
+    }
+}
+
+// The buttons of bots (BB-1 to BB-12): places, numbers that the shell gave out,
+// and flags, which name nothing.
+debug_variants!(crate::bot_button::Given {
+    Nothing,
+    Fits,
+    Misfit
+});
+debug_variants!(crate::bot_button::Why {
+    NoAction,
+    UnknownAction,
+    ForOthers,
+    Shared,
+    Outdated,
+    Changed,
+    Address,
+    Unreadable,
+    NotOnServer,
+    CannotWrite,
+    UnderWay
+});
+debug_variants!(crate::bot_button::Stand {
+    OnItsWay,
+    TakeOut,
+    Over
+});
+
+impl fmt::Debug for crate::bot_button::ButtonFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ButtonFacts")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .field("icon", &self.icon)
+            .field("row", &self.row)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::bot_button::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Place")
+            .field("at", &self.at)
+            .field("row", &self.row)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::bot_button::Placed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Placed")
+            .field("buttons", &self.buttons)
+            .field("more", &self.more)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::bot_button::Deed<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Unknown => f.write_str("Unknown"),
+            Self::Link { opens } => f.debug_struct("Link").field("opens", opens).finish(),
+            Self::Copy => f.write_str("Copy"),
+            Self::Command {
+                parameters,
+                given,
+                hidden,
+            } => f
+                .debug_struct("Command")
+                .field("parameters", parameters)
+                .field("given", given)
+                .field("hidden", hidden)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::bot_button::Audience {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Everybody => f.write_str("Everybody"),
+            Self::Named { me } => f.debug_struct("Named").field("me", me).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::bot_button::PressFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PressFacts")
+            .field("audience", &self.audience)
+            .field("pooled", &self.pooled)
+            .field("latest", &self.latest)
+            .field("deleted", &self.deleted)
+            .field("same_button", &self.same_button)
+            .field("same_revision", &self.same_revision)
+            .field("on_server", &self.on_server)
+            .field("joined", &self.joined)
+            .field("may_send", &self.may_send)
+            .field("read_only", &self.read_only)
+            .field("under_way", &self.under_way)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::bot_button::Press {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Off(why) => f.debug_tuple("Off").field(why).finish(),
+            Self::Open => f.write_str("Open"),
+            Self::Copy => f.write_str("Copy"),
+            Self::Form => f.write_str("Form"),
+            Self::Send { hidden } => f.debug_struct("Send").field("hidden", hidden).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::bot_button::Gap {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoSuchForm => f.write_str("NoSuchForm"),
+            Self::Missing { field } => f.debug_struct("Missing").field("field", field).finish(),
+            Self::Misfit { field } => f.debug_struct("Misfit").field("field", field).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::bot_button::Report {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Waits => f.write_str("Waits"),
+            Self::Failed { recoverable } => f
+                .debug_struct("Failed")
+                .field("recoverable", recoverable)
+                .finish(),
+            Self::Sent => f.write_str("Sent"),
+            Self::Gone => f.write_str("Gone"),
+        }
+    }
+}

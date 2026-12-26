@@ -122,6 +122,9 @@ component (the table there names them), and `kyubi-socks`'s tests live
 in `kyubi-tor`. An island crate holds its own tests, including those of
 its trusted library specifications.
 
+Bots' commands (component 160) are `bot_command`'s, and the buttons
+under their messages (component 170) are `bot_button`'s.
+
 ## Pins
 
 [verification.md, Pins](../verification.md#pins) is authoritative
@@ -271,6 +274,8 @@ From
   (component 91).
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`KB-`** is the prefix of key badges (component 154).
+- **`BO-`** is the prefix of bot commands (component 160).
+- **`BB-`** is the prefix of bot buttons (component 170).
 - **`VI-`** is the prefix of Vim keys (component 123).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
@@ -889,7 +894,10 @@ to KT-18; each is in its ledger entry.
   that module: `theme` reads `rich_text`'s luminance through two lemmas
   added there, and the lemma of PL-21 needs `timing`'s lemmas of TM-1
   and TM-9, though the exec function gets the same facts from
-  `delay_in`'s `ensures`.
+  `delay_in`'s `ensures`. Values are the other case: for a
+  `compute_only` lemma here over a function of that module, the function
+  is made `pub open(crate)`, as `bot_command`'s `spec_kept` is for
+  `bot_button`.
 - **A ghost enum with `nat` fields** serves as the event of a run for a
   lemma over every run of a state machine's steps
   (`poll::BackfillEvent`, `spec_backfill_run`); it exists in the plain
@@ -1793,6 +1801,15 @@ start, and what is kept of one that has ended.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.
+
+Component 160 (bot commands) is on it too: BO-10, which command a name
+runs, BO-3 to BO-5, which values it is sent with and what the hint says
+of them, BO-7, what a word is read as, and BO-12, what the menu writes.
+
+Component 170 (bot buttons) is on it too: BB-4 to BB-6, when a press
+sends something, BB-8, which addresses a button opens, and BB-9 and
+BB-10, what a form sends; and BB-12, when what it sent stands in the way
+of the next no more.
 
 Component 139 (the message a reply answers) is on it too: RP-1 to RP-4,
 when the homeserver is asked for it, and RP-9, what a quote may show.
