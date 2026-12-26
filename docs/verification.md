@@ -275,7 +275,7 @@ attempt, successful or not, is recorded in
 | 146 | When an account is connected | `kyubi-core::connect_when` | CW-1 to CW-18 | An account the user paused stays so until the user connects it or signs in, through an unlock and a restart in its place too; one that rests for its start mode is connected by the user's own act and by nothing else, and pauses by itself only when it was unused, unfocused and idle for as long as the user set and a random time more; no steps in any order bring two profiles of one group to run at the same time, or connect a second profile without a second act of the user, a change of the groups disconnects nothing, and from the end of one to the start of another lies a random wait unless the user leaves it out; nothing is disconnected but by the user's word, and nothing connected that the user did not ask for; specified 2026-12-23, amended after the audit and proved the same day |
 | 153 | The decoding process | `kyubi-core::decoding` | DC-1 to DC-10 | A request to decode a received file is made only under a permit, given exactly when a process reported in time, speaks kyubi's version of the messages and could read no file, make none, use no network, start no program, reach no parent and make no code; none is made for a file over 512 MiB, or for a picture over 8192 pixels a side (2896 for the shorter one); an answer is believed only when its size keeps the bound of its request, and its pixels, at most 256 MiB, are counted without overflow; a request that ended with its process or took too long gives one second request, with the same bound and length, and a second or refused one gives none; a permit is spent on one request, so a process is handed one file; after `n` failed starts in a row, in the order they ended, the next waits a second doubled `n - 1` times, at most 64 seconds ([D841, D850](architecture.md#decision-records)); specified and audited 2026-12-23, revised and proved 2026-12-25 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
-| 168 | The playing process | `kyubi-core::playing` | PL-1 to PL-9 | A process that plays a received video or sound is asked something only under a permit of DC-1, first to open its file and then one question at a time; only an answer that fits the open question is believed, with a picture no larger than asked for and at most 256 MiB, or at most ten seconds of sound; it gets only bytes of its file that have arrived, from where it asked, at most 1 MiB at once, and is told of the end only where that is known; anything else ends it for good, and so do ten seconds of work without an answer ([D841, D851](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
+| 168 | The playing process | `kyubi-core::playing` | PL-1 to PL-18 | A process that plays a received video or sound is asked something only under a permit of DC-1, first to open its file and then one question at a time; only an answer that fits the open question is believed, with a picture no larger than asked for and at most 256 MiB, or at most ten seconds of sound; it gets only bytes of its file that have arrived, from where it asked, at most 1 MiB at once, and is told of the end only where that is known; anything else ends it for good, and so do ten seconds of work without an answer; of a file that is still being fetched it gets what is there, and nothing more once the whole was found altered, and only one that is whole and has its hash counts as such for anything else; the file is where its sound is, never past what is there ([D841, D851](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -38564,8 +38564,10 @@ What it may be asked and when, which answers are believed, how many
 bytes follow each, which bytes of the file it gets and when a silent one
 is ended are choices over plain data, so under D15 the core makes them:
 `kyubi-core::playing`, specified, audited and revised on 2026-12-26.
-Which picture is shown when, what is fetched of the file and in what
-order, and which files are played at all get properties of their own.
+[The file that loads and the time](#168-the-playing-process) follow
+under *Loading and time*, in its submodules `arriving` and `clock`.
+Which files are played at all is
+[the media rules'](privacy-and-security.md#received-media) to say.
 
 *Sketch (as specified):*
 
@@ -38698,6 +38700,118 @@ data, and a wrong PL-3 or PL-4 believes one that was taken over.
   `lemma_pl9_it_ends_when_nothing_is_left` and
   `lemma_pl9_times_in_values`.
 
+**Loading and time** (added on 2026-12-26). The file is fetched from its
+first byte on and plays meanwhile
+([the plan](plans/video-playback.md#where-the-bytes-come-from)).
+
+```rust
+// kyubi_core::playing::arriving
+pub enum Loading { Coming, Whole, Lost, TooLarge, Altered }
+pub struct Taken { pub skip: usize, pub take: usize }
+pub struct Arriving { /* private: encrypted(), here(), passed(), loading() */ }
+impl Arriving {
+    pub fn new(encrypted: bool, declared: Option<u64>) -> (r: Arriving);
+    pub fn came(&mut self, len: usize) -> (r: Taken);
+    pub fn broke(&mut self);
+    pub fn lost(&mut self);
+    pub fn ended(&mut self, same: bool);
+    pub fn share(&self, at: u64, most: u32) -> (r: Option<Share>);
+    pub fn state(&self) -> (r: Loading);
+    pub fn facts(&self, acct: AcctId, file: u64) -> (r: ReceivedFacts);
+}
+// kyubi_core::playing::clock
+pub struct Clock { /* private: at(), until(), since() */ }
+impl Clock {
+    pub fn new() -> (r: Clock);
+    pub fn position(&self, now: u64) -> (r: u64);
+    pub fn runs(&self) -> (r: bool);
+    pub fn run(&mut self, now: u64);
+    pub fn pause(&mut self, now: u64);
+    pub fn there(&mut self, until: u64, now: u64);
+    pub fn heard(&mut self, from: u64, until: u64, now: u64);
+    pub fn jumped(&mut self, to: u64, now: u64);
+}
+pub fn due(times: &[i64], position: u64, shown: bool) -> (r: Option<usize>);
+pub enum Ahead { Ask, Rest, Silent }
+pub fn ahead(waiting: &Waiting) -> (r: Ahead);
+pub fn jump(position: u64, by: i64, length: Option<u64>) -> (r: u64);
+pub fn tenth(length: u64, tenths: u8) -> (r: u64);
+```
+
+**Its callers**: `kyubi-matrix` fetches the file, keeps the bytes as
+they came in memory, and answers the process through `share`;
+`kyubi-player` holds what waits to be seen and heard, and asks the
+clock. What the shell is to do beside that:
+
+- **Each piece goes where `came` says**: `skip` bytes of it are thrown
+  away and `take` put behind what is there. A file that is asked for
+  again is asked for whole.
+- **The hash is of the bytes that are there**, the ones the process got,
+  whatever answer each came with, and is compared before `ended`.
+- **`None` from `share` ends the talk**, and the user is told why: the
+  file was altered, is too large, or did not come.
+- **Nothing is written, saved, opened or sent on but under a permit** of
+  [`file_permit`](#97-received-files), asked with `facts`.
+- **The sound card tells `heard`** what it was given for the moments
+  that follow, each time it takes some. A file without sound, or one for
+  which `ahead` says `Silent`, tells `there` up to which moment its
+  pictures reach.
+
+PL-11 and PL-12 are the ones for the owner to read: they are rule 4 of
+[received media](privacy-and-security.md#received-media).
+
+- PL-10. What is there of a file. Its first bytes, each once, however
+  often the connection broke: of an answer that starts again, what is
+  there already is skipped. Nothing that is there is taken away. Second
+  statements: the literal clauses of `came`,
+  `lemma_pl10_what_is_here_stays` and `lemma_pl10_a_fetch_in_values`.
+
+- PL-11. When it counts as whole, and as altered. As whole once an
+  answer ended that gave all that is there and, where the event gives a
+  hash, all of it has that hash; as altered if it doesn't. An answer
+  that ends before what an earlier one gave makes the file lost, not
+  whole. What is known of the file for a permit follows from that: whole
+  and compared only then, altered from then on. None of that changes any
+  more. Second statements: the literal clauses of `ended` and `facts`,
+  `lemma_pl11_what_ended_stays` and the values above.
+
+- PL-12. What the process gets meanwhile. What PL-6 says, of the bytes
+  that are there, also before the hash was compared; the end only of a
+  file that counts as whole; of one whose rest won't come, what is
+  there; and nothing at all, not even what it had before, of one that
+  was altered or is too large. Second statement: the literal clauses of
+  `share`.
+
+- PL-13. How much. A file has at most 512 MiB, by what its event says
+  before anything is fetched, and by what arrives whatever that said
+  ([Q1142](open-questions.md#for-the-user)). Second statements: the
+  literal clauses of `new` and `came`, and the values above.
+
+- PL-14. Totality, of all functions of both submodules.
+
+- PL-15. Where the file is. As far on as the time that went by while it
+  ran, never past what there is to see or hear, so that it stands while
+  it loads and doesn't make up for that; exactly where the sound card
+  is, when that tells; where it was when it stops; and where a jump
+  leads, until something is there. It never goes back by itself. Second
+  statements: `lemma_pl15_it_goes_as_time_does` and
+  `lemma_pl15_a_clock_in_values`.
+
+- PL-16. Which picture is on screen. The last one that waits whose
+  moment has come; the ones before it are dropped. The first after a
+  jump, or after the start, is shown at once. Second statement: the
+  tests, over lists of moments.
+
+- PL-17. How far ahead the process works. It is asked for more while
+  fewer than four pictures or less than half a second of sound wait, and
+  not once 128 MiB of pictures or 30 seconds of sound do. Where so many
+  pictures wait and no sound at all, the file goes on without it. Second
+  statement: the tests.
+
+- PL-18. Where a key leads. Exactly so far from here, and never before
+  the start or past the end; a digit to its tenth. Second statement:
+  `lemma_pl18_jumps_in_values`.
+
 **Readings chosen**, where D851 is silent or leaves room:
 
 - **Both sides have the same limit**, 8192. A video is asked for with
@@ -38715,6 +38829,13 @@ data, and a wrong PL-3 or PL-4 believes one that was taken over.
 - **Asking for no bytes is wrong**, not answered with none, since an
   honest process never does. `share` answers "wait" to a caller that
   lowered `most` to none by itself, and never the file's end.
+- **A file that came without encryption is whole when its answer ends.**
+  It has no hash, and the server that keeps it can change it in any
+  case.
+- **A lost file goes on playing what is there**, since damaged and cut
+  files should play as far as they can. An altered one stops.
+- **A second answer is not compared with the first.** The hash covers
+  what was kept, whichever answer it came with.
 - **A file that ended its player is not tried again by itself.** D850
   asks for a picture once more, since nobody sees that it failed. Here
   the user does, and presses play again if they want to.
@@ -38723,11 +38844,13 @@ data, and a wrong PL-3 or PL-4 believes one that was taken over.
 
 - That the process's report is true, and what it can reach: see
   [the decoding process](#153-the-decoding-process).
-- That `arrived` and `whole` are true, that the bytes sent are those of
-  this file, and that they are what the sender encrypted. That is the
-  loading's part, with properties of its own; it also gives nothing more
-  once a file's hash did not match, and says what becomes of a file over
-  512 MiB ([Q1142](open-questions.md#for-the-user)).
+- That the shell keeps and sends the very bytes that PL-10 and PL-12
+  name, decrypts them with the key of this file, and compares the hash
+  truly. Before that, a server can change what is seen: rule 4 has it
+  stop and warned about once the last byte is there.
+- That a sound card plays what it was given when it says so, and that
+  the moments that come with pictures and sound mean anything: a damaged
+  file can name any, and then stands until the user jumps.
 - That a process answers at all, and how often it asks for bytes. PL-9
   bounds its work for one question, and not how many questions the file
   is long.

@@ -146,11 +146,9 @@ helps.
 - **Received HEIC and AVIF pictures** could be shown by the same
   program. Whether FFmpeg joins the tiles of an iPhone's HEIC from
   memory must be tried with a real file.
-- **The user's own ffmpeg is needed for nothing any more.** The setting
-  `privacy.attachments.ffmpeg_path` and the code that finds and runs
-  that program (`kyubi-media`, `ffmpeg.rs`) go when the player comes;
-  nothing runs them today. A settings file that still has the key gives
-  no error.
+- **The user's own ffmpeg is needed for nothing any more**, and its
+  setting and code are gone
+  ([D852](../architecture.md#decision-records)).
 - **Converting HEIC and AVIF to send them, cleaning videos that are sent
   and making their posters** come after the player, with the same
   libraries in the confined process.

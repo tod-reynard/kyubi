@@ -64152,3 +64152,44 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what section 168 lists under *Not proved*.
 
 - **Notes**: none.
+
+### 2026-12-26, A file that loads while it plays, and its time, specified
+
+- **Component and properties**:
+  [168. The playing process](verification.md#168-the-playing-process),
+  PL-10 to PL-18, in the new submodules `arriving` and `clock` of
+  `kyubi-core::playing`, for [D851](architecture.md#decision-records)
+  and rule 4 of
+  [received media](privacy-and-security.md#received-media). The commit
+  that added this entry freezes the spec for its audit. The bodies and
+  proofs are in it too and verify; they count as a draft until the audit
+  is answered.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, the session that builds the
+  shell, at a reasoning-effort setting of 8, for the specification, the
+  bodies and the proofs. The audit is the check by another model (D89).
+
+- **Effort**: one session. Focused runs of both submodules: one stopped
+  at the type of three literals in a lemma, the next gave 38 verified, 1
+  error, a shift by 63 bits whose value the solver doesn't know, and the
+  third 39 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: none tried yet; they follow the audit.
+
+- **Second check**: none yet; the tests of the loading and of the player
+  come with their code.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Left unverified**: what section 168 lists under *Not proved*.
