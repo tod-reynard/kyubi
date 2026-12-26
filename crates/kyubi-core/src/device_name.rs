@@ -4,7 +4,7 @@
 //! name the user typed.
 //!
 //! Component 5 of [verification.md](../../../docs/verification.md),
-//! properties DN-1 to DN-16. Kyubi sends no device display name by default
+//! properties DN-1 to DN-21. Kyubi sends no device display name by default
 //! (D23). A user who wants to tell their devices apart may take a name from
 //! [`generate`] or type one, and either is set only after the spec's warning
 //! that device names are public
@@ -29,13 +29,19 @@
 //! the user confirmed that very name. It is asked only with a [`NameAsk`],
 //! which the rename dialog ([`NameDialog`], DN-14 to DN-16) hands out once
 //! the user went on past the warning.
+//!
+//! The user may take a device's name away (D545, DN-18 to DN-21). The same
+//! dialog asks about it and hands out a [`RemovalAsk`], and [`RemovalStep`]
+//! says what is read and what is sent, one step at a time.
 use vstd::prelude::*;
 
 mod typed;
 
 pub use typed::{
     AskModel, DialogEvent, DialogModel, DialogStage, FlagModel, NameAsk, NameDialog, NameFlag,
-    NamePermit, NameRefusal, StageModel, TYPED_NAME_MAX, typed_permit,
+    NameFound, NamePermit, NameRefusal, RemovalAsk, RemovalModel, RemovalOutcome, RemovalPermit,
+    RemovalRead, RemovalRequest, RemovalStep, RequestEnd, StageModel, TYPED_NAME_MAX, name_found,
+    removal_permit, request_end, typed_permit,
 };
 
 verus! {

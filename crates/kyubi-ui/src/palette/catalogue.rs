@@ -666,6 +666,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Mention the selected message's sender",
         "ping @",
     ),
+    each(MESSAGE, REACTABLE, "timeline::QuickReact", quick_reactions),
     each(
         MESSAGE,
         REACTABLE,
@@ -857,6 +858,12 @@ pub(crate) const ROWS: &[Row] = &[
         "Timeline || ThreadPanel",
         "timeline::ReturnToRow",
         "Go back to the message selected before",
+    ),
+    one(
+        ROOM,
+        IN_TIMELINE,
+        "timeline::MarkRead",
+        "Mark the room read",
     ),
     one(
         ROOM,
@@ -1299,6 +1306,48 @@ pub(crate) const ROWS: &[Row] = &[
         "person::CancelChat",
         "Do not start the direct chat",
     ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::SelectNextDevice",
+        "Select this person's next device",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::SelectPreviousDevice",
+        "Select this person's previous device",
+    ),
+    one(
+        MEMBERS,
+        IN_PERSON,
+        "person::BlockDevice",
+        "Block the selected device, or lift its block",
+    ),
+    one(
+        MEMBERS,
+        "Person && block_asking",
+        "person::BlockHere",
+        "Block or unblock the device for this account",
+    ),
+    one(
+        MEMBERS,
+        "Person && block_asking",
+        "person::BlockForAll",
+        "Block or unblock the device for all of your accounts",
+    ),
+    one(
+        MEMBERS,
+        "Person && block_asking",
+        "person::BlockForOthers",
+        "Do the reverse for your other accounts alone",
+    ),
+    one(
+        MEMBERS,
+        "Person && block_asking",
+        "person::CancelBlock",
+        "Leave the device as it is",
+    ),
     // The navigator.
     each(NAVIGATOR, ANYWHERE, "navigator::SetSort", room_orders),
     one(
@@ -1308,6 +1357,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Sort this space in the usual order again",
     ),
     each(NAVIGATOR, ANYWHERE, "navigator::SetRows", room_rows),
+    each(NAVIGATOR, ANYWHERE, "navigator::ToggleFollow", follow_open),
     one(
         NAVIGATOR,
         IN_NAVIGATOR,
@@ -1364,11 +1414,12 @@ pub(crate) const ROWS: &[Row] = &[
         "Connect the account as before",
     ),
     // The account manager.
-    one(
+    found_by(
         ACCOUNTS,
         IN_ACCOUNTS,
         "account_manager::RenameDevice",
         "Rename the selected account's device",
+        "remove clear blank name",
     ),
     found_by(
         ACCOUNTS,
@@ -1383,7 +1434,7 @@ pub(crate) const ROWS: &[Row] = &[
         IN_DEVICES,
         "account_devices::Rename",
         "Rename the selected device",
-        "session",
+        "session remove clear blank name",
     ),
     found_by(
         ACCOUNTS,
@@ -1545,6 +1596,27 @@ pub(crate) const ROWS: &[Row] = &[
         IN_SETTINGS,
         "settings_editor::PrevTarget",
         "Edit the previous, broader scope",
+    ),
+    found_by(
+        SETTINGS,
+        ANYWHERE,
+        "settings_editor::OpenFile",
+        "Edit the settings file",
+        "open config configuration toml jsonc yaml text editor",
+    ),
+    found_by(
+        SETTINGS,
+        ANYWHERE,
+        "keymap::OpenFile",
+        "Edit keyboard shortcuts",
+        "open keymap keybindings keys hotkeys file text editor",
+    ),
+    found_by(
+        SETTINGS,
+        ANYWHERE,
+        "keymap::Reload",
+        "Read the keyboard shortcuts file again",
+        "reload keymap keybindings keys hotkeys",
     ),
     one(
         SETTINGS,
@@ -1791,13 +1863,17 @@ pub(crate) const ROWS: &[Row] = &[
 ];
 
 /// Words for the actions that a sequence of keys runs and that no row
-/// above names with its arguments: the which-key overlay's. The palette
-/// offers none of them as they are.
+/// above names with its arguments, or only by what a setting says now: the
+/// which-key overlay's.
 const BY_KEYS: &[(&str, &str)] = &[
     ("event::SelectOldestRow", "Go to the oldest loaded message"),
     ("log::SelectFirst", "Go to the first entry"),
     ("navigator::NextSort", "Put the rooms in the next order"),
     ("notifications::SelectFirst", "Go to the first notification"),
+    (
+        "navigator::ToggleFollow",
+        "Always show the open room, or stop that",
+    ),
     ("tasks::SelectFirst", "Go to the first task"),
     ("navigator::ToggleRows", "Show or hide the latest messages"),
     ("privacy::SelectFirst", "Go to the first finding"),
@@ -2326,11 +2402,31 @@ fn room_rows(offer: &Offer) -> Vec<Filled> {
     .collect()
 }
 
+/// Whether the navigator shows the open room by itself, the other way.
+fn follow_open(offer: &Offer) -> Vec<Filled> {
+    let title = match offer.listed.as_ref().map(|listed| listed.follow_open_room) {
+        Some(true) => "Stop always showing the open room in the navigator",
+        Some(false) => "Always show the open room in the navigator",
+        None => return Vec::new(),
+    };
+    vec![filled(navigator::ToggleFollow, title)]
+}
+
 fn reveal_room(offer: &Offer) -> Vec<Filled> {
     offer
         .room
         .then(|| filled(navigator::RevealFocused, "Show this room in the navigator"))
         .into_iter()
+        .collect()
+}
+
+fn quick_reactions(offer: &Offer) -> Vec<Filled> {
+    let quick = offer.quick_reactions.iter();
+    quick
+        .map(|(nth, name)| {
+            let title = format!("React to the selected message with {name}");
+            filled(accounts::QuickReact { nth: *nth }, title)
+        })
         .collect()
 }
 

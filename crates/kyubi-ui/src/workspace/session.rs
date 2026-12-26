@@ -1779,6 +1779,12 @@ impl Workspace {
         }
     }
 
+    /// Drops a browsing of the last run that still waits for its space: the
+    /// navigator has gone elsewhere since.
+    pub(super) fn forget_browsing(&mut self) {
+        self.session.browse = None;
+    }
+
     /// Asks each account with a waiting panel, or account `only`, which of
     /// their rooms it still has, unless it was asked and has not answered.
     /// Each answer is taken on its own as it comes (D11). An actor holds

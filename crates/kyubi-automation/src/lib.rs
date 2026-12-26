@@ -27,24 +27,25 @@ use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
     AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
-    AttachmentReviewSnapshot, BroadcastFlowSnapshot, BroadcastRowSnapshot, BroadcastRunSnapshot,
-    BroadcastShareSnapshot, BroadcastSnapshot, ChatAskSnapshot, CommandSnapshot,
-    CommonRoomSnapshot, CompletionSnapshot, ConfirmSnapshot, ConnectionSnapshot,
-    CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot, DeletedSnapshot, DeletingSnapshot,
-    DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery, EmojiPickerSnapshot,
-    EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot, FeatureRowSnapshot,
-    FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot, InboxRowSnapshot,
-    InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot, LeavingSnapshot, LinkAskSnapshot,
-    LogOutline, LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot, MemberSnapshot,
-    MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION,
-    PanelModel, PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot, PinnedEntrySnapshot,
-    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, PrivacyAccountSnapshot,
-    PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot, QuietDialogSnapshot, RailSnapshot,
-    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request,
-    RequestsSnapshot, ResetSnapshot, Response, RichSnapshot, RoomsSnapshot, RowSnapshot,
-    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
-    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, SwitcherSnapshot, TabSnapshot,
-    TaskSnapshot, ThreadEntrySnapshot, UnsentSnapshot, ViewerSnapshot, VimSnapshot,
+    AttachmentReviewSnapshot, BlockAskSnapshot, BlockFailedSnapshot, BroadcastFlowSnapshot,
+    BroadcastRowSnapshot, BroadcastRunSnapshot, BroadcastShareSnapshot, BroadcastSnapshot,
+    ChatAskSnapshot, CommandSnapshot, CommonRoomSnapshot, CompletionSnapshot, ConfirmSnapshot,
+    ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot, DeletedSnapshot,
+    DeletingSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
+    EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
+    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, InCommonSnapshot,
+    InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot, LeavingSnapshot,
+    LinkAskSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot,
+    MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
+    PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot,
+    PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    PrivacyAccountSnapshot, PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot,
+    QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
+    ReportSnapshot, Request, RequestsSnapshot, ResetSnapshot, Response, RichSnapshot,
+    RoomsSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
+    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp,
+    SwitcherSnapshot, TabSnapshot, TaskSnapshot, ThreadEntrySnapshot, UnsentSnapshot,
+    ViewerSnapshot, VimSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1746,7 +1747,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     findings: a.findings.iter().map(|k| (*k).to_owned()).collect(),
                     parse_ok: a.parse_ok,
                     confirmed: a.confirmed,
-                    keep_name: a.keep_name,
+                    naming: a.naming.to_owned(),
                     original_quality: a.original_quality,
                     sending: a.sending,
                     name: a.name.clone(),
@@ -2194,10 +2195,15 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             rooms_asked,
             rooms_note,
             selected,
+            device,
+            block,
             chat,
             report,
         } => {
             let text = |text: &Option<String>| text.as_deref().map(|t| shown(t, clear));
+            let accounts = |places: &[usize]| -> Vec<String> {
+                places.iter().map(|n| format!("acct:{n}")).collect()
+            };
             let shared = |rooms: &[PersonRoomSnap]| -> Vec<PersonRoomSnapshot> {
                 rooms
                     .iter()
@@ -2205,7 +2211,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                         reference: format!("shared:{}", room.room),
                         name: shown(&room.name, clear),
                         account: format!("acct:{}", room.account),
-                        accounts: room.accounts.iter().map(|n| format!("acct:{n}")).collect(),
+                        accounts: accounts(&room.accounts),
                         nick: text(&room.nick),
                         role: room.role.map(str::to_owned),
                         power: room.power,
@@ -2236,9 +2242,21 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 devices: devices
                     .iter()
                     .map(|device| PersonDeviceSnapshot {
+                        reference: format!("device:{}", device.device),
                         name: text(&device.name),
                         reads: device.reads.to_owned(),
                         this: device.this,
+                        button: device.button.map(str::to_owned),
+                        blocked_by: accounts(&device.blocked_by),
+                        blocking: accounts(&device.blocking),
+                        block_failed: device
+                            .block_failed
+                            .iter()
+                            .map(|failed| BlockFailedSnapshot {
+                                account: format!("acct:{}", failed.account),
+                                why: failed.why.to_owned(),
+                            })
+                            .collect(),
                     })
                     .collect(),
                 devices_followed: *devices_followed,
@@ -2249,6 +2267,14 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 rooms_asked: rooms_asked.map(str::to_owned),
                 rooms_note: text(rooms_note),
                 selected: selected.map(|k| format!("shared:{k}")),
+                device: device.map(|k| format!("device:{k}")),
+                block: block.as_ref().map(|ask| BlockAskSnapshot {
+                    device: format!("device:{}", ask.device),
+                    act: ask.act.to_owned(),
+                    all: accounts(&ask.all),
+                    others: accounts(&ask.others),
+                    text: shown(&ask.text, clear),
+                }),
                 chat: chat.as_ref().map(|c| ChatAskSnapshot {
                     member: format!("user:{}", c.member),
                     text: shown(&c.text, clear),
@@ -3588,9 +3614,14 @@ mod reveal {
             other_fields: 0,
             fields_open: false,
             devices: vec![kyubi_ui::snapshot::PersonDeviceSnap {
+                device: 1,
                 name: some("Kitchen tablet"),
                 reads: "reads",
                 this: false,
+                button: Some("block"),
+                blocked_by: Vec::new(),
+                blocking: Vec::new(),
+                block_failed: Vec::new(),
             }],
             devices_followed: true,
             devices_asked: None,
@@ -3600,6 +3631,14 @@ mod reveal {
             rooms_asked: None,
             rooms_note: some("Asking for more rooms"),
             selected: None,
+            device: Some(1),
+            block: Some(kyubi_ui::snapshot::BlockAskSnap {
+                device: 1,
+                act: "block",
+                all: vec![1],
+                others: Vec::new(),
+                text: "Block it for Hana?".to_owned(),
+            }),
             chat: None,
             report: None,
         };
@@ -3617,6 +3656,7 @@ mod reveal {
                     "Likes trains",
                     "09:00",
                     "Kitchen tablet",
+                    "Block it for Hana?",
                     "gardening",
                     "Hana of the garden",
                     "allotments",

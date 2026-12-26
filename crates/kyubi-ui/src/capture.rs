@@ -44,12 +44,26 @@ pub enum CaptureError {
     Os,
 }
 
+#[cfg(test)]
+thread_local! {
+    static LAST_ASKED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// What the last [`apply`] of this thread was asked for, for the tests: only
+/// Windows carries it out.
+#[cfg(test)]
+pub(crate) fn last_asked() -> Option<bool> {
+    LAST_ASKED.get()
+}
+
 /// Sets whether `window` is excluded from screen capture.
 ///
 /// # Errors
 ///
 /// On Windows, when the window has no Win32 handle or the call fails.
 pub fn apply(window: &Window, exclude: bool) -> Result<Capture, CaptureError> {
+    #[cfg(test)]
+    LAST_ASKED.set(Some(exclude));
     platform::apply(window, exclude)
 }
 

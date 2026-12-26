@@ -991,7 +991,6 @@ impl Stage {
     }
 
     /// Whether the window is hidden from capture for a switch.
-    #[cfg(test)]
     pub(crate) const fn hides(&self) -> bool {
         self.hidden_since.is_some()
     }

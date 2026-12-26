@@ -35,6 +35,8 @@ mod custom_reactions;
 mod databases;
 #[path = "../deleting.rs"]
 mod deleting;
+#[path = "../device_block.rs"]
+mod device_block;
 #[path = "../device_name.rs"]
 mod device_name;
 #[path = "../device_rename.rs"]
@@ -59,8 +61,12 @@ mod filter;
 mod focused;
 #[path = "../held_by.rs"]
 mod held_by;
+#[path = "../identity_reset_props.rs"]
+mod identity_reset_props;
 #[path = "../image_packs.rs"]
 mod image_packs;
+#[path = "../kept_read_rules.rs"]
+mod kept_read_rules;
 #[path = "../latest_names.rs"]
 mod latest_names;
 #[path = "../links.rs"]
@@ -85,6 +91,8 @@ mod media_on_disk;
 mod members;
 #[path = "../membership.rs"]
 mod membership;
+#[path = "../membership_props.rs"]
+mod membership_props;
 #[path = "../message_edits.rs"]
 mod message_edits;
 #[path = "../message_search_rules.rs"]
@@ -95,6 +103,8 @@ mod message_text;
 mod mock_server;
 #[path = "../moderation.rs"]
 mod moderation;
+#[path = "../moderation_props.rs"]
+mod moderation_props;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../notify_apart.rs"]
@@ -105,6 +115,8 @@ mod own_accounts;
 mod own_member;
 #[path = "../own_member_properties.rs"]
 mod own_member_properties;
+#[path = "../passphrase_props.rs"]
+mod passphrase_props;
 #[path = "../pausing.rs"]
 mod pausing;
 #[path = "../permalink.rs"]
@@ -139,6 +151,8 @@ mod quotes;
 mod read_only;
 #[path = "../readers.rs"]
 mod readers;
+#[path = "../receipt_goes_rules.rs"]
+mod receipt_goes_rules;
 #[path = "../receipts.rs"]
 mod receipts;
 #[path = "../removal.rs"]

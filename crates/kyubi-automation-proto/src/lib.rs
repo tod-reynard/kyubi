@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 79;
+pub const PROTOCOL_VERSION: u32 = 83;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1250,6 +1250,10 @@ pub enum PanelModel {
         rooms_note: Option<String>,
         /// `shared:<k>`: the selected one of them.
         selected: Option<String>,
+        /// `device:<k>`: the selected device (protocol 65).
+        device: Option<String>,
+        /// The question about a device, while it waits (protocol 65).
+        block: Option<BlockAskSnapshot>,
         /// The question before a new direct chat, while it waits.
         chat: Option<ChatAskSnapshot>,
         /// The report dialog, while it is open (`reporting::ReportUser`).
@@ -1992,7 +1996,8 @@ pub struct RenameSnapshot {
     /// Whether it is another device than this one (protocol 63).
     #[serde(default)]
     pub other_device: bool,
-    /// `warning`, `naming`, `flagged` or `sending`.
+    /// `warning`, `naming`, `flagged`, `sending`, `question` (whether to take
+    /// the name away) or `removing` (the last two since protocol 82).
     pub stage: String,
     /// How many characters the name field holds.
     pub name_chars: usize,
@@ -2531,8 +2536,9 @@ pub struct AttachmentReviewSnapshot {
     pub parse_ok: bool,
     /// Whether the user confirmed every finding.
     pub confirmed: bool,
-    /// Whether the original name is kept.
-    pub keep_name: bool,
+    /// How the file is named: `neutral`, `random`, `hash` or `original`
+    /// (D583, protocol 65).
+    pub naming: String,
     /// Whether original quality is asked for.
     pub original_quality: bool,
     /// Whether a send waits for the actor's answer.
@@ -2740,6 +2746,9 @@ pub struct LongMessageSnapshot {
 /// A device in a person view (protocol 51).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PersonDeviceSnapshot {
+    /// `device:<k>`: `k` is what `person::BlockDevice` takes (protocol 65).
+    #[serde(rename = "ref")]
+    pub reference: String,
     /// The name its owner gave it, or a length marker.
     pub name: Option<String>,
     /// Whether it can read what the account sends: `reads`, `on_request`,
@@ -2749,6 +2758,43 @@ pub struct PersonDeviceSnapshot {
     pub reads: String,
     /// Whether it is the device kyubi runs as.
     pub this: bool,
+    /// What its button does, `block` or `unblock`; none for a device of the
+    /// user's own (protocol 65).
+    pub button: Option<String>,
+    /// `acct:<n>`: the accounts of the profile that block it (protocol 65).
+    pub blocked_by: Vec<String>,
+    /// Those that are blocking it or lifting its block (protocol 65).
+    pub blocking: Vec<String>,
+    /// Those that could not (protocol 65).
+    pub block_failed: Vec<BlockFailedSnapshot>,
+}
+
+/// An account that could not block a device, or not lift its block (protocol
+/// 65).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct BlockFailedSnapshot {
+    /// `acct:<n>`.
+    pub account: String,
+    /// `offline`, `request_failed`, `not_listed`, `store`, `stopped` or
+    /// `no_turn`.
+    pub why: String,
+}
+
+/// A person view's question about a device (protocol 65).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct BlockAskSnapshot {
+    /// `device:<k>`.
+    pub device: String,
+    /// `block` or `unblock`.
+    pub act: String,
+    /// `acct:<n>`: the accounts it could be done for, the view's own among
+    /// them; `person::BlockForAll` covers them where there are several.
+    pub all: Vec<String>,
+    /// The others for which the reverse could be done, which
+    /// `person::BlockForOthers` does.
+    pub others: Vec<String>,
+    /// The question's text, or a length marker.
+    pub text: String,
 }
 
 /// A room or a space in a person view, which the person and accounts of the

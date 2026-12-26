@@ -289,7 +289,7 @@ fn a_rooms_text_is_its_own() {
     );
     let text = typed(&draft, "{\n", "/* why */ {\n").replace(
         "false\n}\n",
-        "true, // since May\n    \"privacy.receipts.public\" : true\n\n}\n// the end",
+        "true, // since May\n    \"privacy.typing.send\" : true\n\n}\n// the end",
     );
     take_room(&mut settings, &room(ROOM), &text);
     let again = settings.draft(&room(ROOM)).expect("a text").text;
@@ -311,7 +311,7 @@ fn a_rooms_text_is_its_own() {
     let edit = Edit {
         target: room(ROOM),
         condition: None,
-        key: "privacy.receipts.public".to_owned(),
+        key: "privacy.typing.send".to_owned(),
         op: EditOp::Set(json!(false)),
     };
     let changed = settings.edit_rooms(ACCT, &[edit]).expect("edited");
@@ -320,7 +320,7 @@ fn a_rooms_text_is_its_own() {
         .expect("given");
     assert_eq!(
         settings.draft(&room(ROOM)).expect("a text").text,
-        again.replace("public\" : true", "public\" : false")
+        again.replace("send\" : true", "send\" : false")
     );
 
     // A text with nothing in it takes the room away, but for its pin.
@@ -377,7 +377,7 @@ fn line() -> impl Strategy<Value = String> {
         "[ \t]{0,6}// ?[a-z{}\",:! ]{0,12}",
         "[ \t]{0,6}/\\* ?[a-z{}\",:/ \n]{0,12}\\*/ ?",
         Just("  \"composer.markdown\" :  false,".to_owned()),
-        Just("\t\"[dm]\": { \"privacy.receipts.public\": true /* } */, },".to_owned()),
+        Just("\t\"[dm]\": { \"privacy.typing.send\": true /* } */, },".to_owned()),
         Just("      \"no.such\": [1, 2,\n 3],".to_owned()),
     ]
 }

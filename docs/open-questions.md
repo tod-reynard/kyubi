@@ -1194,12 +1194,6 @@ document in brackets at the end of an entry is the one that raised it.
   their own are not looked at one by one: closing the folder gives the
   files already in it the folder's entries.
 
-  *Decided by recommendation, 2026-12-23, open to change*
-  ([D840](architecture.md#decision-records)): the Windows check is as
-  strict. It refuses a directory whose owner is none of ST-1's trustees,
-  requires inheritable entries, and looks in the same way at each file
-  and subdirectory it is about to open.
-
 - **Q160. Which media loads without a click outside a joined room, and
   from other servers?**
   [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
@@ -3773,8 +3767,10 @@ document in brackets at the end of an entry is the one that raised it.
   example, so that nothing has to be installed beside it. It should also
   play rare codecs and damaged files. The video is streamed in memory,
   and no part of it is written to disk unencrypted. Seeking to any place
-  without the whole download is wanted if it can be had. The library is
-  not chosen yet; the record that chooses it follows with the work.
+  without the whole download is wanted if it can be had. On 2026-12-25
+  the user chose FFmpeg's libraries over libmpv
+  ([D851](architecture.md#decision-records);
+  [plan](plans/video-playback.md)).
 
 - **Q355. Preview limits.** The largest encrypted file kyubi downloads
   whole to make a preview without a click (when the sender gave no
@@ -5337,7 +5333,9 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-12-22:* D99's rules stay, with one change:
   a click on a room in the navigator focuses that room's composer. A
   click on a message still goes to the rows, and writing still keeps a
-  preview. Recorded in D200.
+  preview. Recorded in D200. *Added by the user, 2026-12-25*
+  ([D960](architecture.md#decision-records)): a setting with which
+  writing does not keep a preview, off by default.
 
 - **Q501. Are the gaps for mouse-only use part of M6?** (Raised
   2026-12-22, [D200](architecture.md#decision-records).) M6 is the first
@@ -5464,7 +5462,10 @@ document in brackets at the end of an entry is the one that raised it.
   `[patch.crates-io]` entry, which needs a D-record). The recommendation
   is (a), and (b) if it takes long: a button that promises to stop a
   device from reading must always do so. [accounts-and-crypto.md,
-  ui-and-keyboard.md]
+  ui-and-keyboard.md] *Answered 2026-12-23 by the owner and
+  [D444](architecture.md#decision-records):* (c), the button is built
+  and matrix-sdk-crypto is patched so that a block holds under every
+  value.
 
 - **Q620. What does kyubi do about poll events it cannot read?** A
   poll's back-fill may meet events that do not decrypt, and one of them
@@ -5713,6 +5714,10 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): (a), as built.
 
+  *Overtaken, 2026-12-25* ([D615](architecture.md#decision-records)): a
+  thread makes a split only beside the centre's one tab group, where it
+  always fits, so the question no longer arises.
+
 - **Q632. Which tab is active after a merge?** (Raised 2026-12-22 by the
   [one-time audit](audits/2026-12-16-core-specs/L1.md), L1-12.)
   `merge(group, into)` moves all of `group`'s tabs after `into`'s active
@@ -5803,6 +5808,23 @@ document in brackets at the end of an entry is the one that raised it.
   whenever nobody sits there. Or: (c) nothing locks by itself.
   Recommended: as built.
 
+- **Q871. What does `hash` name a file that is sent unchanged?** (Raised
+  2026-12-23 while [D583](architecture.md#decision-records) was
+  specified.) The hash is of the bytes that are sent, so that nobody who
+  holds the user's original can tell by the name that this is it. A PDF,
+  an archive, a text or a video without ffmpeg is sent as it is, and so
+  is everything while `privacy.attachments.strip` is off. Its name is
+  then the beginning of the hash of the original file. (a) Leave it, and
+  have the review dialog say so for such a file. (b) Give such a file a
+  random name instead, which breaks the promise that one file has one
+  name. Whoever can open the file can compare it with the original in
+  either case; the name matters only to someone who sees it without the
+  file. Recommended: (a).
+  *Decided by recommendation, 2026-12-23, open to change*
+  ([D840](architecture.md#decision-records)): (a), the name stays the
+  beginning of the hash, and the review dialog says so for such a file.
+  [verification.md §17](verification.md#17-attachment-decisions)
+
 - **Q560. A long run of one person's messages.** Since
   [D264](architecture.md#decision-records) a message that follows one of
   the same person within five minutes has no name of its own. Each is
@@ -5872,6 +5894,25 @@ document in brackets at the end of an entry is the one that raised it.
   out as always. Recommended: as specified. [verification.md, 146]
   *Answered 2026-12-23 as recommended (proposed), in
   [D596](architecture.md#decision-records).*
+
+- **Q1140. Asking a server for a part of a video.** A jump ahead without
+  the whole download needs a `Range` request. Tuwunel 2.1.0 answers it
+  with the whole file (tested 2026-12-25), and Synapse's media code
+  reads no such header (read 2026-12-23), though a content network in
+  front of a server may. The SDK never sends one, so a client that does
+  stands out ([D23](architecture.md#decision-records)), and the server
+  learns where the user jumps. Off, on, or on for the accounts that
+  allow it? Recommended: off in the first version, then a setting for
+  each account. [plans/video-playback.md]
+
+- **Q1141. Where a video plays.** In the media viewer, in its row, or
+  either? Recommended: in the viewer first, in the row later.
+  [plans/video-playback.md]
+
+- **Q1142. Videos over 512 MiB**, the most that is handed to a confined
+  process today. "Save as" only, or played with what has arrived in a
+  temporary file, encrypted with a key that stays in memory?
+  Recommended: "Save as" only at first. [plans/video-playback.md]
 
 ## Settled by a test or prototype
 
@@ -6024,6 +6065,11 @@ document in brackets at the end of an entry is the one that raised it.
   itself is built (`kyubi_matrix::account::device::rename`, after the
   account manager's dialog), but there is still no OAuth login and no
   MAS in the harness to measure against.
+  *Read in MAS's source, 2026-12-26, not measured:* MAS gives Synapse a
+  device's name when the device logs in and when it is renamed on MAS's
+  own page, and at no other time, so a rename or a removal
+  ([D545](architecture.md#decision-records)) should stick, while MAS's
+  page goes on showing the name it has.
 
 - **Q13. Erased `vstd` on stable.** Does `kyubi-core` build with plain
   `cargo build` on the pinned toolchain, with ghost code erased, and do
@@ -6632,7 +6678,14 @@ document in brackets at the end of an entry is the one that raised it.
   is untried. [gpui skill] *Not settled by M1 (2026-11-30):* M1 binds
   its keymap once, after `gpui_component::init`, and never rebuilds it,
   so the restore was not exercised. It is settled with the keymap
-  loader.
+  loader. *Answered by a test, 2026-12-23
+  ([D531](architecture.md#decision-records)):* the proposal works.
+  `kyubi-ui` copies every binding of the keymap once the component
+  library, the preset and the modules have bound theirs, and each read
+  of the user's file clears the keymap, binds the copy and then the
+  file's entries. The test
+  `keymap::user::tests::a_read_starts_from_the_built_in_bindings` counts
+  the same bindings before and after.
 
 - **Q71. Restoring an account offline.** `ClientBuilder::build()` with
   sliding-sync discovery needs the network. How does an account restore

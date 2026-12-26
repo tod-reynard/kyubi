@@ -27,6 +27,9 @@ pub enum ScopeFilter {
     Profile,
     /// The two policy files.
     Policy,
+    /// The keymap file, whose diagnostics the caller adds: what its entries
+    /// mean is not known here.
+    Keymap,
 }
 
 impl ScopeFilter {
@@ -36,6 +39,7 @@ impl ScopeFilter {
             "application" => Some(Self::Application),
             "profile" => Some(Self::Profile),
             "policy" => Some(Self::Policy),
+            "keymap" => Some(Self::Keymap),
             _ => None,
         }
     }

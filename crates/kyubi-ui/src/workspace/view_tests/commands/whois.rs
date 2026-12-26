@@ -41,6 +41,27 @@ fn whois_opens_a_profile(cx: &mut TestAppContext) {
     assert_eq!(w.text(), "");
 }
 
+/// Nobody's profile opens who is not in the room, though the account knows
+/// of them: the view would ask the profile's other accounts about somebody
+/// they may never have met.
+#[gpui::test]
+fn whois_opens_nobody_from_elsewhere(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    for line in [
+        "/whois @dave:example.org",
+        "/whois @b:spam.example",
+        "/whois @c:spam.example",
+    ] {
+        w.clear();
+        w.typed(line);
+        w.keys("enter");
+        let said = w.said();
+        let why = "Refused: /whois: that person is not in this room";
+        assert_eq!(said.as_deref(), Some(why), "{line}");
+        assert_eq!(w.text(), line);
+    }
+}
+
 /// What names nobody opens nothing, and stays to be put right.
 #[gpui::test]
 fn whois_needs_one_whole_name(cx: &mut TestAppContext) {

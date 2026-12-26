@@ -700,7 +700,7 @@ The composer has commands of its own, and a feature module adds more
 | `/knock` | ask to join a room that lets people in on request ([D740](architecture.md#decision-records)) | `-r`, `--reason` (or the reason at the end), `--via` (as for `/join`), `-y`, `--yes` |
 | `/leave`, `/part` | leave this room, or the rooms named | `-r`, `--reason`, `-n`, `--dry-run` |
 | `/msg`, `/dm`, `/query` | open the direct chat with a person, with the message in its composer | |
-| `/whois` | open a person's profile | |
+| `/whois` | open the profile of somebody in this room | |
 | `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
 | `/broadcast` (the broadcast module) | send one message to several rooms ([Sending to several rooms](#sending-to-several-rooms)) | `-g`, `--group`, `-s`, `--shown`, `-o`, `--open` |
 | `/invite` | invite people | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
@@ -1961,11 +1961,11 @@ beside their timeline and reuse that place" gives every timeline
 has the rules). `threads.open_in` (max scope `profile`, merge kind
 `replace`) takes one of two values:
 
-- `split`, the default: with no thread place yet, the thread opens in a
-  new tab group beside the timeline's tab group, and that group becomes
-  the thread place, which later threads from the timeline reuse. Where
-  no split fits it opens as with `tab`
-  ([D330](architecture.md#decision-records), proposed).
+- `split`, the default: with no thread place yet, the thread opens in
+  the split that is there, or in a new tab group beside the timeline's
+  when the centre is not split. That group becomes the thread place,
+  which later threads from the timeline reuse
+  ([D615](architecture.md#decision-records)).
 - `tab`: the thread opens as a tab in the timeline's own tab group, and
   no thread place is set, because a target link never names its source's
   own tab group.

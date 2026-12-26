@@ -210,6 +210,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Workspace
 
+- [ ] Views beside a room make no tabs under `tabs.keep_previews`
+      ([D960](docs/architecture.md#decision-records)). With
+      `when-asked`, room info, a search, members, a person, a thread
+      list or a message's source open in a split beside the room, and a
+      second one there is a tab nobody asked for. Intended: it takes the
+      first one's place, until the user keeps that one. The core knows a
+      preview only as the navigator's (LT-20), so it needs one for each
+      split, with its specification. Done when opening room info and
+      then a person from a room leaves one panel beside it, and
+      `panel::KeepOpen` keeps each.
+
 - [ ] Finish the move to `gpui` 0.3.0 (D137, landed 2026-12-21). The move
   type-checked, passed clippy and the GPUI-facing tests on Linux; what
   it left:
@@ -356,6 +367,31 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       hover in a long timeline beside a second panel
       ([plans/performance-and-responsiveness.md](docs/plans/performance-and-responsiveness.md)).
       Done when both are recorded here.
+
+- [ ] The navigator's selection when a room moves
+      ([D824](docs/architecture.md#decision-records), NV-9). A room that
+      moves to another space is in no list for a moment, since the
+      rooms, the spaces and their children are told one after the other,
+      or since the space's admin removes it before adding it elsewhere.
+      The selection then goes to the row that takes its place and stays
+      there. It should go back when the room is listed again, unless the
+      user chose another meanwhile. While the navigator has the focus
+      and new messages move the selected row out of sight, the list
+      should scroll after it, as it does for the open room with
+      `navigator.follow_open_room` on. Done when the core says both and
+      a view test covers each.
+
+- [ ] The tests of the row a selection keeps and of the open room (NV-8
+      to NV-13,
+      [verification.md, 22](docs/verification.md#22-account-markers-and-selection-moves),
+      [D77](docs/architecture.md#decision-records)). The independent
+      check of `row_of`, `kept_row` and `follow` of
+      `kyubi_core::navigator`, for neither Verus role, from D453 and
+      D824 alone: every list of up to five rows of three rooms under two
+      subspaces, before and after a change, and every run of up to four
+      frames in which the setting, the open room, the filter and the
+      list change. Done when the test is in `kyubi-ui`, passes on CI and
+      has its row in verification.md's *Property tests in the shell*.
 
 - [ ] The n-th room's test (NV-6, NV-7,
       [verification.md, 22](docs/verification.md#22-account-markers-and-selection-moves),
@@ -569,6 +605,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       shaped glyphs that a sequence with emoji presentation comes from a
       colour face and one with text presentation from the text face.
       Done when it runs in every `kyubi-ui` run on each OS.
+
+- [ ] The second check of where threads open (LT-16, LT-20, LT-30 and
+      LT-35 as amended for
+      [D615](docs/architecture.md#decision-records)). *Problem:* the
+      hand-drawn workspaces in `thread_places.rs` were written by the
+      author of the specification. *Intended outcome:* tests in
+      `kyubi-ui` by neither Verus role (D77), written from
+      ui-and-keyboard.md's "Threads beside their timeline", with random
+      runs of opens and jumps against the test's own model, and the
+      mutation pass (D84). *Done when* both are in
+      docs/verification-ledger.md.
 
 - [ ] View tests of emoji in every kind of site
       ([D133, D640](docs/architecture.md#decision-records)). Every site
@@ -958,6 +1005,32 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The test of the operating system in a condition block (SR-2, SR-7,
+      SR-13, SR-14, SR-18 and SR-27, component 2;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      the row of that name). Built 2026-12-23 in `kyubi-settings`, from
+      [D530](docs/architecture.md#decision-records) and
+      configuration.md: `tests/random_stacks.rs` draws a system and
+      blocks for each, and `tests/systems.rs` has the cases of a write.
+      Left: its author also wrote the shell and had read `settings`'
+      specification functions, so somebody who has not (D77) goes
+      through the oracle, and it is run on the frozen spec's stub
+      bodies, where it must fail.
+
+- [ ] The test of the operating system in `when` (KW-1 to KW-5,
+      component 120; the row "The operating system in `when`" of the
+      same table). Built 2026-12-23 in `kyubi-ui`
+      (`keymap/user/tests.rs`), from
+      [D531](docs/architecture.md#decision-records) and
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#user-keymap-files):
+      conditions drawn at random are asked of GPUI's own matcher, as
+      they were written on contexts that carry the system, and as what
+      is left of them on contexts that do not. `os=macosx` is an error
+      of its entry on every system. Left: its author also wrote the
+      shell and had read `keys::when`'s specification functions, so
+      somebody who has not (D77) goes through the oracle, and it is run
+      on the frozen spec's stub bodies, where it must fail.
+
 - [ ] The property test of the privacy audit (PD-1 to PD-14, component
       126;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -1077,13 +1150,6 @@ What M6 built is under Done. What is left of the rules in
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
-
-- [ ] The mutation pass of component 119 (verification.md section 119,
-      [D84](docs/architecture.md#decision-records)), by neither Verus
-      role. The independent test caught 32 planted faults of the code
-      (2026-12-23); whether the proof catches each of the specifier's
-      planned mutants has not been run. Done when each is killed or
-      explained.
 
 - [ ] The independent test of sealed settings (SD-1 to SD-7, component
       129;
@@ -1210,43 +1276,18 @@ What M6 built is under Done. What is left of the rules in
       reset on the server's page and it finishes, and another cancels
       while it waits.
 
-- [ ] The identity reset's property test (IR-1 to IR-11, IR-13 to IR-19;
-      [verification.md](docs/verification.md#property-tests-in-the-shell)),
-      for neither Verus role (D77), in `kyubi-matrix`, written from
-      [accounts-and-crypto.md](docs/accounts-and-crypto.md#resetting-the-identity)
-      and D390 without reading `identity_reset`'s specification
-      functions: every stage under every input, built through a `match`
-      with no wildcard, against the design's table; every run of up to
-      four inputs from `Idle` and random longer ones, against a history
-      the test keeps itself: no deletion before the server took the keys
-      in the same reset, none in a reset that ended unchanged, the three
-      steps in order before the finished end, a backup in the way
-      deleted before another try, one request at a time; every pair of
-      reads behind the safer ways; every end of a call with every pair
-      of reads of the master key, stopped and not, with the private keys
-      held, missing and unread; flows of up to three stages, and several
-      of them; and the gate, the moves and the button over every stage
-      and state. Done when the test exists, fails on the frozen spec's
-      stubs and passes on the proved bodies.
-
-- [ ] Two more property tests for neither Verus role (D77), each written
-      from the design without reading the specification functions, in
-      `kyubi-matrix`
-      ([verification.md](docs/verification.md#property-tests-in-the-shell)).
-      The passphrase (ST-4, ST-9 and ST-18 to ST-22, from
-      [privacy-and-security.md](docs/privacy-and-security.md#passphrase-fallback)
-      and D392): every store under every setting, keyring and file;
-      every start; numbers around each bound; lengths around 8. Asking
-      for the own keys again (IR-20 to IR-26, from D393 and D396): every
-      input under every reading and state, and random runs against a
-      history the test keeps itself, with at most two requests that the
-      account may sign after between two readings as verified or returns
-      of the connection, one request after each return whatever the
-      device reads as, each after its wait, and none beside a reset; and
-      an actor test in which the server is out of reach for both
-      requests and the device heals once it is back. Done when all
-      exist, fail on the frozen specs' stubs and pass on the proved
-      bodies.
+- [ ] What the property tests of the passphrase and of the own keys
+      leave out, since it needs files or an actor
+      ([verification.md](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role (D77): a start of each of the four roots
+      with and without `keys.enc` and a registry, end to end, where a
+      refused one changes nothing in the root; a file that opens without
+      a state key beside a registry, refused the same way; a session
+      stored, refreshed and loaded with each store, with `keys.enc`
+      unchanged byte for byte (D392); and an account whose server is out
+      of reach for both requests for its own keys, and whose device
+      heals once it is back (IR-20 to IR-26, D393 and D396). Done when
+      each exists.
 
 - [ ] Message search, component 103: the proof of `hit_put` takes from 4
       to over 30 million rlimit units, the default's limit, as unrelated
@@ -1275,10 +1316,30 @@ What M6 built is under Done. What is left of the rules in
       ledger says whether the owner has read the statements, and the
       mutation pass has run with each survivor fixed or explained.
 
+- [ ] Person panel, blocking one device (component 111, PV-9 and PV-16
+      as amended and PV-30 to PV-38;
+      [verification.md §111](docs/verification.md#111-person-panel),
+      [D444](docs/architecture.md#decision-records)): the spec of
+      `block_button`, `block_covers` and `block_step`, and what the
+      patched matrix-sdk-crypto changes for `device_reads`, was frozen
+      on 2026-12-23 over stubs (ledger entry "Person panel (blocking one
+      device), not verified"). Audited
+      ([D89](docs/architecture.md#decision-records)) and amended the
+      same day; the verus-prover proved the bodies and every lemma that
+      day (ledger entry "Person panel (blocking one device), verified").
+      The shell's side landed with it. PV-30 was amended and frozen
+      again after that proof ([B388](docs/bug-ledger.md#entries)),
+      audited and proved the same day (ledger entry "Person panel (a
+      block on a device of the user's own), verified"). Left: the
+      owner's reading of the top-level statements (the component is on
+      the high-stakes list); and the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)), of which the
+      prover ran mutants 124 and 129 to 133. Done when all are, and the
+      ledger says so.
+
 - [ ] What the profile view leaves out
-      ([D440 to D443](docs/architecture.md#decision-records), built
+      ([D440 to D444](docs/architecture.md#decision-records), built
       2026-12-22 and 2026-12-23). Proposed, each on its own:
-  - blocking one device ([Q740](docs/open-questions.md#for-the-user));
   - the person's permalink, and moderation (kick, ban, change of role)
     where the account may;
   - the profile from a mention in a message, a reader's avatar, a
@@ -1292,12 +1353,13 @@ What M6 built is under Done. What is left of the rules in
     profiles.
 
 - [ ] The person panel's property test (PV-1 to PV-14, PV-16 to PV-26,
-      PV-28, PV-29;
+      PV-28 to PV-36;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
       for neither Verus role (D77), in `kyubi-matrix`, written from
-      D440, D441, D442 and matrix-sdk-crypto's source without reading
-      `person`'s specification functions, as the row "Person panel" of
-      verification.md's *Property tests in the shell* describes it;
+      D440, D441, D442, D444 and the source of kyubi's copy of
+      matrix-sdk-crypto without reading `person`'s specification
+      functions, as the rows "Person panel" and "Blocked devices" of
+      verification.md's *Property tests in the shell* describe it;
       `device_reads` is compared with whom the library itself gives a
       room key, with a message and on request, through the shell's own
       conversion. Done when the test exists, fails on the frozen spec's
@@ -1316,21 +1378,6 @@ What M6 built is under Done. What is left of the rules in
       Done when the invite dialog, a link, the members view and the room
       dialog ask it, with a test for each that a refusal sends nothing.
 
-- [ ] The navigator's selection follows its room (B221,
-      [Q322](docs/open-questions.md#for-the-user)). It is a place in the
-      list, so a new message or a new room puts another room under it,
-      and `enter` opens that one; the GUI tier met it on 2026-12-14 and
-      works around it in `open_room`. Wanted: after the list, the folds
-      or the order change, the selection is on the room it was on, under
-      the same subspace where that still lists it, or else on the
-      nearest row (the owner, 2026-12-23,
-      [D824](docs/architecture.md#decision-records)). Which row that is,
-      is a decision over plain data and belongs in
-      `kyubi_core::navigator` (D15), and `nav_style.rs` already makes it
-      in the shell after a change of order. Done when the core decides
-      it, every path uses it, and `Workspace::note_strayed` with its
-      refusal is gone.
-
 - [ ] Record what matrix-rust-sdk answers about `Room::leave`, which
       follows a room's `predecessor` without checking it
       ([D281](docs/architecture.md#decision-records), B220). The owner
@@ -1338,6 +1385,16 @@ What M6 built is under Done. What is left of the rules in
       recorded; once the SDK checks (upstream wait `sdk-leave-room`;
       0.21.0 does not, read 2026-12-23), `ThisRoomOnly` is needed only
       where the client holds no create event.
+
+- [ ] `/whois` opens the profile of anybody
+      ([D469](docs/architecture.md#decision-records)). It refuses
+      whoever is not in the room, since the profile view asks the
+      profile's other accounts about the rooms they share with that
+      person too, and would name a stranger to their homeservers. Done
+      when the view asks them only about people whom the panel's own
+      account has met, `in_the_room` in `kyubi-ui`'s
+      `workspace/whois.rs` is gone, and a test opens the profile of
+      somebody who shares no room.
 
 - [ ] A message that is deleted one at a time leaves the text of its
       edits on the homeserver: each edit is an event of its own, and
@@ -2311,13 +2368,9 @@ What M6 built is under Done. What is left of the rules in
       "Message shortened" button and a spoiler. Done when each is built
       or recorded as declined.
 
-- [ ] The device rename: what is left. The dialog, the permit's spec and
-  proof (DN-9 to DN-17), the independent test and the live tests are
-  built. Left:
-  - `rename_step` asks `typed_permit`, which also refuses a name of
-    white space alone and one of more than 64 bytes
-    ([Q261](docs/open-questions.md#for-the-user)); until then it refuses
-    the empty name itself;
+- [ ] The device rename: what is left. The dialog, the permit (DN-9 to
+  DN-21, asked by the dialog and the actor since 2026-12-26), the
+  independent test and the live tests are built. Left:
   - the chosen name is not kept as the account's `privacy.device_name`,
     which nothing reads, and a login cannot take a name;
   - the device-names steps of an OAuth login
@@ -3026,6 +3079,17 @@ What M6 built is under Done. What is left of the rules in
       *Property tests in the shell*, "Reactions of one meaning". Done
       when it stands in `kyubi-matrix` and passes on the proved bodies.
 
+- [ ] The property test of quick reactions
+      ([verification.md](docs/verification.md#165-quick-reactions)), by
+      neither Verus role and by an agent that has not read
+      `quick_reactions`' specification functions (D77). `offered`,
+      `listed`, `well_kept`, `counted`, `counting`, `menu_start` and
+      `menu_step` are specified and have no check that does not come
+      from the specification. What it covers is in verification.md,
+      *Property tests in the shell*, "Quick reactions". Done when it
+      stands in `kyubi-ui` and `kyubi-matrix` and passes on the proved
+      bodies.
+
 - [ ] The property test of adding an account
       ([verification.md](docs/verification.md#98-adding-an-account)), by
       neither Verus role and by an agent that has not read
@@ -3332,6 +3396,16 @@ What M6 built is under Done. What is left of the rules in
     that takes it back (0.3.0, read 2026-12-23). Done when the end of a
     flash (TB-6) clears it (upstream wait `gpui-attention-end`).
 
+- [ ] **The property test of the log button's badge** (LU-1 to LU-5,
+      [verification.md §151](docs/verification.md#151-the-badge-of-the-logs-button)),
+      in `kyubi-ui`, by neither Verus role (D77), from D814 without
+      reading `log_badge`'s specification functions. Done when random
+      runs of records of every level (listed through a `match` with no
+      wildcard) and of looks at the log are checked against a list the
+      test keeps of what came since the last look, the largest numbers
+      are tried, the property-test table has a row that says so, and the
+      test fails on the frozen stubs.
+
 - [ ] **The property test of the taskbar's icon** (TB-1 to TB-7,
       [verification.md §152](docs/verification.md#152-the-taskbars-icon)),
       in `kyubi-ui`, by neither Verus role (D77), from D830 and D831
@@ -3373,6 +3447,66 @@ What M6 built is under Done. What is left of the rules in
       [D740 to D742](docs/architecture.md#decision-records). What they
       cover is in the row "Asking to join". Done when they fail on the
       frozen spec's stub bodies and pass on the proved ones.
+
+- [ ] The confinement of the decoding process on macOS (D841,
+      [D850](docs/architecture.md#decision-records)). Every received
+      picture is decoded in `kyubi-decoder`, and the test of what it can
+      still reach passed on Linux and Windows. It has never run on
+      macOS, where no runner was free on 2026-12-23. Done when
+      `kyubi-decoder`'s tests have passed there.
+
+- [ ] More of the decoding process's rules in the core (D15, component
+      153; the audit of 2026-12-25). `kyubi-decoder` still decides which
+      bound a kind of picture has and that an undefined bit of a report
+      counts as a reach, and the core lets a file of 512 MiB be asked
+      for, which no process of 768 MiB can hold (no caller sends one
+      over 64 MiB). Intended outcome: the core takes the kind and the
+      raw report, and its limit on a file is one that fits. Done with
+      the first new kind, a received SVG or a video, in one new freeze.
+
+- [ ] No crash dump of the decoding process on Windows (D850, Q38).
+      kyubi has Windows make no error report of a crashed
+      `kyubi-decoder` (D632), which shows no dialog and is ended by its
+      job. Where `LocalDumps` is set, Windows may still write its
+      memory, the picture in it, to the disk. Done when a crash on a
+      machine with `LocalDumps` leaves no file, or Q38 says that it
+      cannot be helped.
+
+- [ ] Read what a received file gives away in the decoding process
+      (D841, D580). `kyubi_matrix::account::file_facts::read` runs
+      `kyubi_media::traces` on received files in the main process: a
+      walk over the file's parts and the EXIF, XMP and video metadata
+      readers. They hold no `unsafe` of kyubi's, and what they find is
+      text, but the rule is that no received file is parsed there.
+      Intended outcome: a question to `kyubi-decoder` that is answered
+      with a bounded list of kinds and values, whose bounds are the
+      core's. Done when `clippy.toml`'s entry for
+      `kyubi_media::traces::traces` is expected in `kyubi-decoder`
+      alone.
+
+- [ ] A decoder that outlives an update (D850). `just app-install` and
+      the AppImage's `--install` replace the program files while kyubi
+      runs, and the old kyubi then starts the new `kyubi-decoder`. That
+      works while `kyubi_core::decoding::PROTOCOL` is the same; after a
+      change no received picture is shown until kyubi is started again,
+      and only the log says why (`decoder.start_failed`,
+      `other_protocol`). Intended outcome: the interface says that kyubi
+      was updated and should be started again. Done when a view test
+      sees that with a stand-in of another version.
+
+- [ ] The tests of the decoding process's decisions (DC-1 to DC-10,
+      component 153;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by somebody who has not read
+      `kyubi-core::decoding`'s specification functions (D77), in
+      `kyubi-media`, written from
+      [D841 and D850](docs/architecture.md#decision-records) and the
+      prose of [§153](docs/verification.md#153-the-decoding-process).
+      What they cover is in the row "The decoding process": each
+      decision over every input or at its edges, and that every size
+      `kyubi-media` makes for the sides kyubi asks for is a size the
+      core accepts. Done when they fail on bodies that refuse everything
+      and pass on the proved ones.
 
 - [ ] The tests of folders, moves of the keys, the lock and log files
       (ST-23 to ST-30, LK-1 to LK-6 and LE-1 to LE-10, components 20,
@@ -4515,9 +4649,7 @@ What is left:
       to all accounts in a room; the confirmation before moving a
       security-ordered setting toward its unsafe end; hiding deprecated
       settings; the settings text view and the Problems panel; and
-      writes off the UI thread. A file edited outside kyubi is seen only
-      at the next start until the watcher exists (the settings store
-      item below). Done when each is built or dropped from
+      writes off the UI thread. Done when each is built or dropped from
       configuration.md.
 
 - [ ] Settings per profile, account and room
@@ -4591,22 +4723,33 @@ What is left:
       ([configuration.md](docs/configuration.md#as-built-in-kyubi-settings);
       evidence in `crates/kyubi-settings/tests/`: `resolve.rs` with
       configuration.md's worked examples 1 to 6, `write.rs`,
-      `convert.rs`). Left: the watcher (the store records its own
-      writes' hashes for it); built-in profiles and conditional
-      defaults; and the actors' use of the store (the GUI's began
-      2026-12-01: the settings editor and account markers). Done when a
-      file edited outside kyubi re-resolves its contexts.
+      `convert.rs`). Built 2026-12-23: files edited outside kyubi are
+      read again as they are saved
+      ([D533](docs/architecture.md#decision-records), `tests/look.rs`).
+      Left: built-in profiles and conditional defaults; and the actors'
+      use of the store (the GUI's began 2026-12-01: the settings editor
+      and account markers). Done when each is built or dropped from
+      configuration.md.
+
+- [ ] Drop `notify-debouncer-full`: nothing uses it since 2026-12-26
+      ([D533](docs/architecture.md#decision-records)). It was left in
+      the manifests because other waiting branches change the same lines
+      of the lockfiles, and `watch.rs` names it with a bare `use` for
+      cargo's unused_dependencies lint. Done when that line is gone and
+      `Cargo.toml`, `kyubi-settings`' manifest, both lockfiles and
+      [docs/dependencies.md](docs/dependencies.md) no longer name it.
 
 - [ ] `kyubi config`: the parts left after the first subcommands. Built
       (M3, 2026-12-01): `check`, `path`, `defaults`, `schema` and
       `get <key> [--explain] [--profile <name>]`
-      ([configuration.md](docs/configuration.md#where-diagnostics-appear)).
-      Left: miette rendering of `check`; `defaults --format`
-      `jsonc|yaml|toml`; `get` for an account, room or space context,
-      which needs the account registry without opening the keyring;
-      `config convert`; and the machine policy directory, whose
-      locations are only proposed, so `kyubi` passes none to the store
-      yet. Done when each is built or dropped from configuration.md.
+      ([configuration.md](docs/configuration.md#where-diagnostics-appear));
+      since 2026-12-23 `defaults --format`, `convert`, and the keymap
+      file in `check`, `path` and `schema`. Left: miette rendering of
+      `check`; `get` for an account, room or space context, which needs
+      the account registry without opening the keyring; and the machine
+      policy directory, whose locations are only proposed, so `kyubi`
+      passes none to the store yet. Done when each is built or dropped
+      from configuration.md.
 
 - [ ] Settings registry and schemas: the parts left after the first
       registry. Built (M3, 2026-12-01): `#[derive(Setting)]` and
@@ -4614,12 +4757,12 @@ What is left:
       registry and the keys in `crates/kyubi-settings/src/groups.rs`,
       and `kyubi config schema`, which writes the four scope schemas
       from the core's `permits` answer, only those whose text changed
-      (`kyubi_settings::schema::write_schemas`). Left: the write at
-      startup, the keymap and theme schemas, conditional defaults,
-      runtime enums (`replace_subschema`), and the registry test that
-      inline code spans in descriptions name registered keys. Done when
-      kyubi writes the schemas at startup and an editor completes keys
-      from them.
+      (`kyubi_settings::schema::write_schemas`); since 2026-12-23 the
+      keymap's schema and the write at every start, checked with Tombi.
+      Left: the theme schema, conditional defaults, runtime enums
+      (`replace_subschema`), and the registry test that inline code
+      spans in descriptions name registered keys. Done when each is
+      built.
 
 - [ ] Tests for the key pool's rejected-token and own-decryption paths
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool),
@@ -5235,14 +5378,12 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
       - [Q341](docs/open-questions.md#for-the-user): four readings the
         navigator now follows, for the owner to confirm;
-      - which of several rows of one room a reveal selects. The shell
-        takes the first (`settle_reveal` in
-        `crates/kyubi-ui/src/workspace/navigator.rs`); it is a decision
-        over plain data and belongs in the core (D15), once the owner
-        has said which.
+      - which of several rows of one room a reveal selects is the core's
+        since 2026-12-25 (`kyubi_core::navigator::row_of`, NV-8): the
+        nearest to the selection, proposed in D453, for the owner to
+        confirm.
 
-      *Done when:* Q341 is answered or its readings confirmed, and the
-      core names the row a reveal selects.
+      *Done when:* Q341 is answered or its readings confirmed.
 
 - [ ] Reconcile the multi-account navigator with free split panels
       ([plan](docs/plans/navigator-and-splits.md),
@@ -5286,8 +5427,9 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       focused/hovered, add empty-split creation with an inline
       cross-account room picker plus `o` + hint group targeting and
       drag-and-drop split zones, add explicit `navigator::RevealFocused`
-      (`space n s`) with optional `navigator.sync = "follow_focus"`, and
-      keep named layout perspectives keyboard/palette-driven by default
+      (`space n s`) with optional `navigator.sync = "follow_focus"`
+      (built 2026-12-25 as `navigator.follow_open_room`, D453), and keep
+      named layout perspectives keyboard/palette-driven by default
       (titlebar pills opt-in). *Done when:* G2 mockup details (account
       overflow, rail expand toggle, preview promotion on draft/receipt
       focus) are confirmed (updating D38 and `ui-and-keyboard.md`),
@@ -5412,30 +5554,49 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       runtime plugins, or approves 3–5 motivating use cases and kicks
       off the Stage 1 WIT / `wasmi`-vs-`wasmtime` spike.
 
-- [ ] Optional hashed (or random) outbound attachment filenames
-      ([privacy-and-security.md](docs/privacy-and-security.md#file-names-bodies-and-generated-text),
-      [D15, D23](docs/architecture.md#decision-records)). *Problem:*
-      neutral outbound filenames (`image.png`, `image.jpg`) strip
-      original filename PII, but cause filename collisions when a
-      receiver saves multiple images from a room. *Intended outcome:*
-      add an optional switch beside metadata stripping (replacing or
-      extending `privacy.attachments.keep_filenames` with
-      `privacy.attachments.filename_mode` supporting `neutral`, `hash`,
-      `random` and `original`, default `neutral`, plus a per-send toggle
-      in `attachment_review.rs`). In `hash` mode, emit `<hex>.<ext>`
-      from a truncated lowercase hex digest (`blake3` 1.8.7 or `sha2`
-      0.11.1, both already locked) computed strictly over the
-      **processed output bytes** after stripping, orientation, re-encode
-      and any redaction — never the raw original bytes — keeping
-      `neutral` as the default because deterministic hashes make
-      duplicate sends linkable across rooms/accounts and fixed-length
-      hex names diverge from default `matrix-sdk` / Element filenames
-      (D23). *Done when:* `kyubi-core::attachment` (`AT-1`, `AT-2`) is
-      updated and proved so `hash`/`random` take shell-supplied bytes
-      and never read the original filename, emitting only
-      `[0-9a-f]{N}.<allow-listed-ext-or-bin>`, the setting and pre-send
-      review control ship with view tests, and a unit test checks the
-      digest reflects stripped output bytes rather than raw input bytes.
+- [ ] The proof of `clear_hidden` (component 96, WR-1 and WR-2) that a
+      random seed stops
+      ([verification-ledger.md](docs/verification-ledger.md),
+      "Attachment decisions (the ways of naming a file), verified").
+      *Problem:* under seed 7 its loop ran out of its resource limit at
+      31 million units, and under seven other seeds it took 1.6 to 3.1
+      million, so a new Verus release or an unrelated change can stop
+      the gate there. *Done when:* it verifies under the seeds 0 to 7
+      with less than 10 million units each, and the ledger says so.
+
+- [ ] The property test of the ways of naming a file (AT-42 to AT-46,
+      and AT-2, AT-4 and AT-7 with them;
+      [verification.md §17](docs/verification.md#17-attachment-decisions),
+      [D77, D583](docs/architecture.md#decision-records)). *Problem:*
+      `kyubi-media`'s `tests/attachment.rs` checks the four ways with
+      one set of bytes, and the shell's author wrote it, so nothing
+      checks that specification over many names apart from its author.
+      *Intended outcome:* tests by an agent of neither Verus role that
+      has read D583 and privacy-and-security.md's "Names that differ",
+      and not the specification functions: names compared with what the
+      standard library's formatting gives for random bytes and for the
+      first eight bytes of real SHA-256 digests, given whole, under
+      every sniffed type and none; every mode with each source there and
+      absent, where a name is missing exactly when the mode's own source
+      is; original names seeded with dates, languages and counters that
+      never reach `body`, `filename` or a permit in the other three
+      ways; a list of modes built through a `match` without a wildcard.
+      *Done when:* they pass on the proved bodies and section 17's row
+      in *Property tests in the shell* names them.
+
+- [ ] Naming the file of a long message as other uploads are named
+      ([D583, D670](docs/architecture.md#decision-records), component
+      17). *Problem:* such a file is called `message` with its extension
+      whatever `privacy.attachments.filename_mode` says. The name says
+      nothing of the user, but one who chose `random` or `hash` gets
+      neither. The core's names take their extension from the sniffed
+      type, so they would turn the `message.rs` of `/paste --as rs` into
+      `.txt`. *Intended outcome:* under `random` and `hash` the file
+      gets such a name with the extension it has now, and the event is
+      measured with that name; `neutral` and `original` stay as they
+      are. The extension is a new input of the core's `naming`, checked
+      as `/paste` checks it. *Done when:* the new clause is proved and a
+      test sends such a file in each of the four ways.
 
 - [ ] The privacy dashboard's third part
       ([plan](docs/plans/privacy-dashboard.md),
@@ -5655,25 +5816,33 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       steps of the workspace walk, and random keys pressed one by one
       against the same given to `vim::Press` (B560 to B563).
 
+- [ ] The user's keymap file: what is left of it
+      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#user-keymap-files),
+      [D531](docs/architecture.md#decision-records)). Built 2026-12-23:
+      the file with `when`, `os=` and `secondary-`, its schema, its
+      problems in the status bar and in `kyubi config check`, the
+      commands that open it and read it again, and a new read whenever
+      it is saved. Left: the conflict checker on the user's entries,
+      names for key groups, and an editor for keys in the settings view.
+      Done when each is built or dropped.
+
 - [ ] Configuration ergonomics: XDG directories, CLI path flags, TOML
       default, full schemas and Vim `:make` validation
       ([plan](docs/plans/configuration-ergonomics.md),
       [configuration.md](docs/configuration.md),
       [D9, D20, D26, D40](docs/architecture.md#decision-records)).
       *Problem:* `directories` 6.0.0 ignores `XDG_*` on macOS/Windows,
-      only `--data-root` exists for CLI path overrides,
-      `settings.new_file_format` defaults to `jsonc` (`main.rs:240`)
-      instead of `toml`, `keymap`/`theme`/`layout` schemas and startup
-      schema writes are missing, and `kyubi config check` validates only
-      the installed store rather than arbitrary files or stdin buffers
-      with editor-friendly paths. *Intended outcome:* honour `XDG_*`
+      only `--data-root` exists for CLI path overrides, the `theme` and
+      `layout` schemas are missing, and `kyubi config check` validates
+      only the installed store rather than arbitrary files or stdin
+      buffers with editor-friendly paths. (TOML as the default, the
+      keymap's schema and the write at a start are built since
+      2026-12-23, [D532](docs/architecture.md#decision-records).) *Intended outcome:* honour `XDG_*`
       environment variables cross-platform (evaluating `etcetera`
       0.11.0) and add `--config-dir`, `--data-dir`, `--cache-dir` and
       `--config <file>` flags with precedence proved in
-      `kyubi-core::dirs`; switch default `settings.new_file_format` and
-      `kyubi config defaults` to `toml`; auto-write all JSON Schemas
-      (including `keymap`, `theme`, `layout`) on registry hash change
-      with `--print`/`--out`; extend `kyubi config check [FILE...]`
+      `kyubi-core::dirs`; write the `theme` and `layout` schemas with the
+      others, with `--print`/`--out`; extend `kyubi config check [FILE...]`
       with `--kind`, `--lang`, `--stdin`, `--strict`, caller-relative
       paths, `--format compact|pretty|json` (`miette` 7.6.0 for
       `pretty`) and documented Vim `:make` / `errorformat` support.
@@ -5919,6 +6088,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       older images through the media browser's list (Q352), playback
       with Q354. *Done when* each of the five is one or the other.
 
+- [ ] Play videos and sounds in Kyubi
+      ([D851](docs/architecture.md#decision-records);
+      [plan](docs/plans/video-playback.md); Q1140 to Q1142). *Problem:*
+      a video or sound can be saved but not played. *Intended outcome:*
+      it plays in the media viewer while it loads, through FFmpeg's
+      libraries in a confined process of its own, with sound, by mouse
+      and by key. *Done when* a sent video plays in the real app on
+      Windows and Linux, one with a changed byte stops with a warning,
+      and a search of the disk finds nothing of either.
+
 - [ ] Video posters ([plan](docs/plans/media.md),
       [Q354](docs/open-questions.md#for-the-user)). *Problem:* a video
       row shows nothing of the video. *Intended outcome:* the sender's
@@ -6014,15 +6193,31 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] Received media keeps to the rules of
       [D841](docs/architecture.md#decision-records). *Problem:* pictures
-      are decoded in kyubi's main process, and nothing checks that no
-      part of them reaches the disk unencrypted. *Outcome:* sandboxed
-      processes, one for the pictures of each profile and a fresh one
-      for each video, landed for pictures first, and the proofs and
-      tests in the table of
+      are decoded in kyubi's main process. The disk rule is done since
+      2026-12-26 ([D638](docs/architecture.md#decision-records)).
+      *Outcome:* sandboxed processes, one for the pictures of each
+      profile and a fresh one for each video, landed for pictures first,
+      and the other proofs and tests in the table of
       [privacy-and-security.md](docs/privacy-and-security.md#received-media).
       *Done when* every row of that table is proved or tested, on
       Windows, Linux and macOS, and no decoder of received media runs in
       the main process.
+
+- [ ] Draw the SVG pictures people send
+      ([D930](docs/architecture.md#decision-records)). *Problem:* kyubi
+      decodes only JPEG, PNG, GIF and WebP, so an SVG picture is a file
+      to be opened in a browser, which runs its scripts. *Outcome:* it
+      is drawn in the timeline and the viewer like any other picture, by
+      resvg in the decoding process, within the record's limits, which
+      the core decides. It waits for that process
+      ([D841](docs/architecture.md#decision-records)) to be on `master`.
+      *Done when:* everyday SVGs with text and embedded pictures are
+      drawn on Windows, Linux and macOS; an SVG that names a local file
+      or an address shows nothing of it and asks for nothing; the
+      hostile files of
+      [the research](docs/research/2026-12-25-svg-and-mermaid.md) end as
+      a file card within the time limit, with the app still responsive;
+      and a fuzz target covers the drawing.
 
 ## Work from questions decided by recommendation
 
@@ -6199,15 +6394,6 @@ to a verified rule begins with the verus-specifier.
       server shows a clicked preview arriving after more than 60
       seconds.
 
-- [ ] The Windows check of who can read a directory is as strict as the
-      Unix one (Q159). *Problem:* ST-1 reads neither the owner of a
-      directory nor whether its entries are inherited, and looks at no
-      file in it, so a directory of another user can pass. *Outcome:*
-      the check refuses an owner outside ST-1's trustees and entries
-      that are not inheritable, and looks at each file and subdirectory
-      it is about to open. *Done when* ST-1 and ST-2 say so and are
-      proved, and a test on Windows shows each case refused.
-
 - [ ] Verification while an account is locked (Q258 (2) to (4)).
       *Problem:* a locked account, and one not started yet, are left out
       of the list of own accounts, so a request to one of them goes
@@ -6320,6 +6506,59 @@ to a verified rule begins with the verus-specifier.
       `actor_timelines::a_broadcast_replies_in_a_thread_and_writes_in_its_room`
       for what reaches the homeserver.
 
+- [x] The navigator stays on its room and can show the open one
+      (2026-12-25, B221 in [docs/bug-ledger.md](docs/bug-ledger.md),
+      [D824, D453](docs/architecture.md#decision-records)). The
+      selection stays on its room when the list changes, and goes to the
+      row that takes its place when the room leaves; an answer to an
+      invitation is still refused in that one case. With
+      `navigator.follow_open_room` on, the navigator goes to the room of
+      the focused panel once whenever that becomes another one. Verified
+      in `kyubi-core` (NV-8 to NV-13); tested in `kyubi-ui`'s
+      `workspace::view_tests::follow` and
+      `an_answer_never_goes_to_an_invitation_that_moved_in`.
+
+- [x] Another tab has the keys where the one before had them
+      ([D964](docs/architecture.md#decision-records)). Done 2026-12-26:
+      a click on a tab, the keys to one, the list of places and a close
+      keep the composer, the messages or the list at the side, with
+      Vim's Insert and Normal. Evidence: `kyubi-ui`'s
+      `workspace::tab_focus_tests`, and component 178 proved.
+
+- [x] A setting for what makes a preview a tab
+      ([D960](docs/architecture.md#decision-records)). Done 2026-12-25:
+      with `tabs.keep_previews = "when-asked"` only asking makes a tab,
+      and an unsent edit, unsaved room settings and a shown recovery key
+      wait for their next panel. Evidence: `kyubi-ui`'s
+      `workspace::one_place_tests`,
+      `view_tests::message_edit::an_edit_waits_in_its_room` and
+      `an_edit_left_on_its_way_ends_with_its_answer`, and
+      `view_tests::moderation::changes_wait_for_the_next_manage_view`
+      and `a_save_ends_in_the_next_manage_view`.
+
+- [x] Tests of taking a device's name away (DN-18 to DN-21), by an agent
+      that has not read the specification functions (D77), with expected
+      values from D545 and privacy-and-security.md. *Done 2026-12-26:*
+      `kyubi-matrix`'s `tests/typed_name.rs` has the random runs of the
+      dialog's steps, a removal driven to its end over all 256
+      combinations of what its reads find and how its requests end, and
+      which HTTP statuses count as an answer. D545 does not say how 1xx,
+      3xx, 401, 408 and 5xx other than 502, 503 and 504 count, so no
+      test there holds the core to a reading of them.
+      `tests/device_rename.rs`, by the author of the shell, has a
+      removal over mock homeservers that keep the name, drop it, refuse
+      the request without one, answer 429, or stand behind a proxy that
+      answers 403 or 502, with each request counted on the wire.
+
+- [x] Prove DN-18 to DN-21, taking a device's name away
+      ([D545](docs/architecture.md#decision-records),
+      [verification.md §5](docs/verification.md#5-device-name-generator)).
+      *Done 2026-12-26*: `device_name::typed` and its submodules verify,
+      with DN-14 to DN-16 as amended and the frozen spec unchanged; the
+      whole crate gives 9,328 verified and 0 errors under
+      `--no-cheating`, and `verus-api-check.py` 0 findings (ledger entry
+      "Taking a device's name away, verified").
+
 - [x] **The number on a room misses mentions from before the start.**
       The number is matrix-sdk's `num_unread_mentions`, which counts
       only messages the client has loaded, and the room list asks for
@@ -6370,6 +6609,12 @@ to a verified rule begins with the verus-specifier.
       (servers with and without the hybrid, P-256 alone, TLS 1.2 alone)
       and `kyubi-e2e`'s `tls` tests, which read the ClientHello of
       `direct`, `proxy` and `tor-external` clients.
+
+- [x] The mutation pass of component 119 (verification.md section 119,
+      [D84](docs/architecture.md#decision-records)), by neither Verus
+      role (2026-12-25). Evidence: the ledger entry "Reading a room, the
+      mutation pass": the 25 mutants that nobody had run are rejected,
+      and the entry says which of them only break the proof.
 
 - [x] The Unix startup check of file modes. *Done 2026-12-23* by the
       check of the data folders
@@ -6638,6 +6883,29 @@ to a verified rule begins with the verus-specifier.
       started from the desktop says why it ends on standard error only,
       until a second start hands over to the open window.
 
+- [x] The passphrase's property test (ST-4, ST-8, ST-9 and ST-18 to
+      ST-22), by neither Verus role (D77). Done 2026-12-23:
+      `kyubi-matrix`'s `tests/passphrase_props.rs`, 19 tests, from D392.
+      It found no start that loses or ignores a key, over every input
+      and over random histories of one data directory.
+
+- [x] The property tests of moderation, of joining and leaving a room,
+      and of the identity reset, by neither Verus role (D77). Done
+      2026-12-23 by three agents that had read the design and not the
+      specification functions: `moderation_props.rs` (MO-1 to MO-23, 22
+      tests, against ruma's power levels and server access lists),
+      `membership_props.rs` (JL-1 to JL-5, JL-7 and RL-24, 8 tests) and
+      `identity_reset_props.rs` (IR-1 to IR-11, IR-13 to IR-26, 16
+      tests, over every reachable stage) in `kyubi-matrix`'s tests. No
+      test shows a function doing other than its record says. They were
+      not run on the frozen specs' stubs: 178 mistakes were planted in
+      the functions' answers instead, always refusing and always
+      allowing among them, and all but two caught; those two concern a
+      space not joined that `m.direct` names, which the design did not
+      settle and now does, with a test. What the actors send is in
+      `moderation.rs` and `membership.rs`, and what the next sync brings
+      after a leave in `kyubi-e2e`'s `membership.rs`.
+
 - [x] Emoji in the composer and the other input fields (2026-12-23,
       [D640](docs/architecture.md#decision-records), B641). They are
       drawn in the face `appearance.emoji` names, with the caret, the
@@ -6647,6 +6915,16 @@ to a verified rule begins with the verus-specifier.
       and `emoji::faces::tests`, and on Windows
       `a_typed_emoji_is_drawn_from_the_setting_s_face` in
       `crates/kyubi/tests/faces.rs`.
+
+- [x] One device of a person can be blocked (2026-12-23,
+      [D444](docs/architecture.md#decision-records), Q740). The profile
+      view's *Block* button and `shift-b` ask first, for one account or
+      for all of the profile's that share a room with the person, and
+      the device gets no key from the next message on under every value
+      of `encryption.send_to`, for which `crates/matrix-sdk-crypto`
+      patches upstream. Evidence: `kyubi-matrix`'s `device_block` tests
+      with real keys and the four of `person` that block a device, and
+      `kyubi-ui`'s `view_tests::device_blocks`.
 
 - [x] Late answers that move the focus (2026-12-23, B301 and B801 in
       [docs/bug-ledger.md](docs/bug-ledger.md)). An answer opens a room,
@@ -6688,6 +6966,17 @@ to a verified rule begins with the verus-specifier.
       their bodies. Evidence: `kyubi-core` verifies with 0 errors, and
       `rank_named` over 5,000 names is measured in the ledger entry "How
       well a text fits what is typed, verified".
+
+- [x] Names of uploaded files that differ
+      ([D583](docs/architecture.md#decision-records), component 17).
+      Done 2026-12-23: `privacy.attachments.filename_mode` with
+      `neutral` (default), `random`, `hash` and `original` in place of
+      `keep_filenames`, and the same choice in the review dialog for
+      each send. The hash is SHA-256 over the bytes that are uploaded,
+      after stripping, turning and re-encoding. Proved: AT-42 to AT-46.
+      Tested: `kyubi-matrix`'s `attachments::a_hash_is_of_what_is_sent`
+      and `message_edits::a_file_is_sent_under_the_name_that_was_shown`,
+      `kyubi-ui`'s `attaching::a_file_is_named_by_keys_or_by_clicks`.
 
 - [x] The palette lists what a query names (B550, built 2026-12-23,
       [D550](docs/architecture.md#decision-records), component 122).

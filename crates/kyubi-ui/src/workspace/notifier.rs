@@ -52,7 +52,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Global, SharedString, Subscription, SystemNotification, Task, Window};
-use kyubi_core::layout::{AcctRef, OpenKind};
+use kyubi_core::layout::AcctRef;
 use kyubi_core::notify::{AccountCounts, DoNotDisturb, badge_total, dnd_holds};
 use kyubi_core::notify::{AccountNames, EventFacts, SharedEvent, Shown, TitleReader, posted_text};
 use kyubi_core::quiet::{Outcome, QuietAnswer, QuietFacts, Reason, decide_with_quiet};
@@ -481,7 +481,7 @@ impl Workspace {
             return;
         }
         self.for_a_notification(|this| {
-            this.open_room(target.account, target.room, OpenKind::Target, window, cx);
+            this.show_room(target.account, target.room, window, cx);
             // What the panel says of being put out is not one of its rows.
             if this.put_out_of(target.account, target.room).is_none() {
                 this.land_on(target, Way::Go, window, cx);
