@@ -64070,7 +64070,82 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: none yet; the audit follows.
+- **Spec review**: the audit, in the entry below.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: what section 168 lists under *Not proved*.
+
+- **Notes**: none.
+
+### 2026-12-26, The playing process, audited, revised and proved
+
+- **Component and properties**:
+  [168. The playing process](verification.md#168-the-playing-process),
+  PL-1 to PL-9, in `kyubi-core::playing`. PL-9 and the functions
+  `side_to_ask`, `given`, `gone` and `is_over` are new. Proved: all.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit `claude-fable-5-2` as the
+  verus-auditor, at `high`. The revision and its proofs
+  `claude-opus-5-6`, the session that builds the shell, at 8.
+
+- **Size**: counted without blank and comment lines, `playing.rs` has
+  793 lines: ten types, five constants, twelve functions and one private
+  helper, and nine lemmas, three of them inductions over a run of
+  messages.
+
+- **Effort**: one session after the audit, two focused runs: the first
+  stopped at a name in the body that hid a function's, the second gave
+  40 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named with each property in section 168.
+
+- **Mutants**: twelve, tried by the author on a copy in two runs; Verus
+  refused each, by a clause or lemma of its own. Slips, the body alone:
+  a picture asked for though the place is unknown; the place known after
+  a call-off; four bytes for a moment of sound; `is_over` asks for
+  another phase; `share` gives more than has arrived; the clock runs
+  while the process waits; it ends at once. Misreadings, body and
+  specification together: 2 MiB at once; a side of one pixel; a failed
+  jump ends the talk; the file's end told where it is not known; work
+  before a wait is free. No independent mutation pass was made.
+
+- **Second check**: `kyubi-player`'s tests with a process that lies and
+  with real files (`tests/it/hostile.rs`, `tests/it/files.rs`): their
+  expected results come from D851 and the plan.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the auditor found no way in which a hostile answer is
+  believed that D851 rules out. Its findings and the answers: (1) wrong:
+  a picture could be asked for with a side of one pixel, for which the
+  player makes two, so that an honest process was ended: accepted, 2
+  pixels at least, and `side_to_ask`. (2) Wrong: `share` told a caller
+  that asked for no bytes that the file ends: accepted, it waits. (3)
+  Weak: the plan has the core say when a silent process is ended, and
+  the shell did: accepted, PL-9 and `Patience`. (4) Weak: a question
+  could be called off while the process works, against the reading that
+  it waits: accepted, the talk knows whose turn it is. (5) Weak: the
+  shell could not see that a talk is over, and did not end a process
+  that said it can't go on: accepted, `is_over`. (6) Weak: `share` knows
+  nothing of a hash that did not match: left to the loading's component,
+  and said so under *Not proved*. (7) Doubt: after a question that was
+  called off the next picture could be asked for, though its place is
+  unknown: accepted, only a jump. (8) Doubt: D850 asks once more for a
+  picture whose process ended: not for a video, now a reading. (9)
+  Doubt: files over 512 MiB: Q1142, for the loading's component. The
+  revision was not audited again.
 
 - **Upgrade breakage**: none.
 

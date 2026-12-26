@@ -6997,3 +6997,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: both are listed with their reason.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, the tests of a lying player after its audit, code bug
+
+- **Check**: `kyubi-player`'s `hostile` tests, two of them.
+- **Change under test**: the core says when a talk with a player is over
+  (PL-3).
+- **What failed**: a file whose process was ended for silence answered
+  the next question with "called off" instead of "can't be played".
+- **Cause**: the core heard of messages alone, not of a process that was
+  gone, so the talk still waited.
+- **Bug**: none in the repository; the change was minutes old.
+- **Follow-up**: `Playing::gone`, in this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
