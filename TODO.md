@@ -2971,6 +2971,24 @@ What M6 built is under Done. What is left of the rules in
       packs". Done when it stands in `kyubi-matrix` and `kyubi-ui` and
       passes on the proved bodies.
 
+- [ ] The property test of bot buttons
+      ([verification.md](docs/verification.md#170-bot-buttons)), by
+      neither Verus role and by an agent that has not read
+      `bot_button`'s specification functions (D77). `placed`,
+      `address_opens`, `press`, `has_form`, `filled` and `reported` are
+      specified and have no check that does not come from the
+      specification. What it covers is in verification.md,
+      *Property tests in the shell*, "Bot buttons". Done when it stands
+      in `kyubi-matrix` and `kyubi-ui` and passes on the proved bodies.
+
+- [ ] The mutation pass of bot buttons, component 170
+      ([verification.md](docs/verification.md#170-bot-buttons), D84), by
+      an agent that is neither its specifier nor its prover, once the
+      bodies are proved. The ledger's entry "Bot buttons, not verified"
+      has the planned mutants. Done when each has run, with the pass's
+      own, and every misreading that Verus accepts has a second
+      statement that fails it.
+
 - [ ] The property test of merged reactions
       ([verification.md](docs/verification.md#132-reactions-of-one-meaning)),
       by neither Verus role and by an agent that has not read
