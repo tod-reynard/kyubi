@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The privacy dashboard's decisions (D590 to D593): what of the accounts of
+//! The privacy dashboard's decisions (D590 to D593, D982): what of the accounts of
 //! the window's profile is a finding, how serious it is and in which order it
 //! stands; whether a setting is less safe than its default and how that is
 //! undone; what a device's public name gives away; and what a dismissal
 //! covers.
 //!
 //! Component 126 of [verification.md](../../../docs/verification.md),
-//! properties PD-1 to PD-16.
+//! properties PD-1 to PD-19.
 //!
 //! No text and no identifier enters [`audit`]. An account, a device and a
 //! setting are their places in the shell's lists, and an address, a display
@@ -41,6 +41,7 @@ use self::order::lemma_audit_in_order;
 #[cfg(verus_only)]
 use self::places::{lemma_exactly_the_places, lemma_places};
 use self::walk::walk;
+use crate::address_facts::Sighting;
 use crate::device_name::Verdict;
 #[cfg(verus_only)]
 use crate::device_name::{
@@ -140,6 +141,13 @@ pub ghost enum FindingModel {
         places: int,
         /// How many carry only other data.
         others: int,
+    },
+    /// [`Finding::HomeNetwork`].
+    HomeNetwork {
+        /// The account.
+        account: int,
+        /// Whether the user marked the network.
+        marked: bool,
     },
     /// [`Finding::Relaxed`].
     Relaxed {
@@ -446,6 +454,15 @@ pub closed spec fn spec_pictures_at(facts: Facts, placed: bool, account: int) ->
     }
 }
 
+/// PD-17. That the account's homeserver saw it from the user's home network, or
+/// from one that is no VPN where a VPN is expected.
+pub closed spec fn spec_home_network_at(facts: Facts, account: int) -> Option<FindingModel> {
+    match facts.accounts@[account].sighting {
+        Some(sighting) => Some(FindingModel::HomeNetwork { account, marked: sighting is Home }),
+        None => None,
+    }
+}
+
 /// PD-5. The account's direct chats without encryption.
 pub closed spec fn spec_plain_chats_at(facts: Facts, account: int) -> Option<FindingModel> {
     let count = facts.accounts@[account].plain_chats;
@@ -537,16 +554,19 @@ pub closed spec fn spec_devices(facts: Facts) -> Seq<ListedModel> {
     some(Severity::High) + some(Severity::Medium) + some(Severity::Info)
 }
 
-/// PD-4, PD-6, PD-7. What the public profiles and what hangs on them give
-/// away, the most serious first.
+/// PD-4, PD-6, PD-7, PD-17. What the public profiles and what hangs on them
+/// give away, and where the user is seen, the most serious first.
 pub closed spec fn spec_profile(facts: Facts) -> Seq<ListedModel> {
     let n = facts.accounts@.len() as int;
     spec_collect(|a: int| spec_time_zone_at(facts, a), Severity::High, n) + spec_collect(
         |a: int| spec_pictures_at(facts, true, a),
         Severity::High,
         n,
-    ) + spec_collect(|a: int| spec_pictures_at(facts, false, a), Severity::Medium, n)
-        + spec_collect(|a: int| spec_bound_at(facts, a), Severity::Info, n)
+    ) + spec_collect(|a: int| spec_home_network_at(facts, a), Severity::High, n) + spec_collect(
+        |a: int| spec_pictures_at(facts, false, a),
+        Severity::Medium,
+        n,
+    ) + spec_collect(|a: int| spec_bound_at(facts, a), Severity::Info, n)
 }
 
 /// PD-5, PD-6, PD-7. What is less safe than it could be here, the most
@@ -579,6 +599,7 @@ pub closed spec fn spec_section(finding: FindingModel) -> Section {
         FindingModel::TimeZone { .. } => Section::Profile,
         FindingModel::Bound { .. } => Section::Profile,
         FindingModel::Pictures { .. } => Section::Profile,
+        FindingModel::HomeNetwork { .. } => Section::Profile,
         FindingModel::PlainChats { .. } => Section::Settings,
         FindingModel::Relaxed { .. } => Section::Settings,
     }
@@ -727,6 +748,17 @@ pub closed spec fn spec_is_found(facts: Facts, line: ListedModel) -> bool {
             &&& line.severity is High <==> places >= 1
             &&& line.severity is Medium <==> places == 0
         },
+        FindingModel::HomeNetwork { account, marked } => {
+            &&& 0 <= account < all
+            &&& facts.accounts@[account].sighting == Some(
+                if marked {
+                    Sighting::Home
+                } else {
+                    Sighting::Unexpected
+                },
+            )
+            &&& line.severity is High
+        },
         FindingModel::Relaxed { setting, accounts, room_accounts, in_rooms } => {
             let one = facts.settings@[setting];
             &&& 0 <= setting < facts.settings@.len()
@@ -783,7 +815,7 @@ pub closed spec fn spec_weight(severity: Severity) -> int {
 }
 
 /// PD-7. Where a finding's row stands in D590's table, among the rows of its
-/// section that can be as serious.
+/// section that can be as serious. What D982 added stands behind them (PD-17).
 pub closed spec fn spec_row(finding: FindingModel) -> int {
     match finding {
         FindingModel::Common { what: Shared::Address, .. } => 1,
@@ -798,6 +830,7 @@ pub closed spec fn spec_row(finding: FindingModel) -> int {
         FindingModel::PlainChats { .. } => 9,
         FindingModel::Relaxed { .. } => 10,
         FindingModel::KeyPool { .. } => 11,
+        FindingModel::HomeNetwork { .. } => 12,
     }
 }
 
@@ -814,6 +847,7 @@ pub closed spec fn spec_input_place(finding: FindingModel) -> int {
         FindingModel::Bound { account, .. } => account,
         FindingModel::PlainChats { account, .. } => account,
         FindingModel::Pictures { account, .. } => account,
+        FindingModel::HomeNetwork { account, .. } => account,
         FindingModel::Relaxed { setting, .. } => setting,
     }
 }
@@ -1152,6 +1186,7 @@ pub closed spec fn spec_kind(finding: FindingModel) -> Kind {
         FindingModel::Bound { .. } => Kind::Bound,
         FindingModel::PlainChats { .. } => Kind::PlainChats,
         FindingModel::Pictures { .. } => Kind::Pictures,
+        FindingModel::HomeNetwork { .. } => Kind::HomeNetwork,
         FindingModel::Relaxed { .. } => Kind::Relaxed,
     }
 }
@@ -1168,6 +1203,7 @@ pub closed spec fn spec_concerned(finding: FindingModel) -> Seq<int> {
         FindingModel::Bound { account, .. } => seq![account],
         FindingModel::PlainChats { account, .. } => seq![account],
         FindingModel::Pictures { account, .. } => seq![account],
+        FindingModel::HomeNetwork { account, .. } => seq![account],
         FindingModel::Relaxed { accounts, .. } => accounts,
     }
 }
@@ -1180,13 +1216,19 @@ pub closed spec fn spec_concerned_rooms(finding: FindingModel) -> Seq<int> {
     }
 }
 
-/// PD-11. The number whose growth brings a finding back.
+/// PD-11, PD-18. The number whose growth brings a finding back. That the user
+/// marked the network counts as one more than that it is only no known VPN.
 pub closed spec fn spec_growing(finding: FindingModel) -> int {
     match finding {
         FindingModel::Common { elsewhere, .. } => elsewhere,
         FindingModel::Bound { count, .. } => count,
         FindingModel::PlainChats { count, .. } => count,
         FindingModel::Pictures { places, .. } => places,
+        FindingModel::HomeNetwork { marked, .. } => if marked {
+            1
+        } else {
+            0
+        },
         FindingModel::Relaxed { in_rooms, .. } => in_rooms,
         _ => 0,
     }
@@ -1212,7 +1254,8 @@ pub closed spec fn spec_mark(line: ListedModel, ids: Seq<u64>, subject: u64) -> 
         Some(
             MarkModel {
                 kind: spec_kind(finding),
-                subject: if finding is Common || finding is Device || finding is Relaxed {
+                subject: if finding is Common || finding is Device || finding is Relaxed
+                    || finding is HomeNetwork {
                     subject
                 } else {
                     0
@@ -1262,6 +1305,29 @@ pub closed spec fn spec_covers(dismissed: MarkModel, now: MarkModel) -> bool {
     &&& now.name ==> dismissed.name
     &&& now.stale ==> dismissed.stale
     &&& now.unsigned ==> dismissed.unsigned
+}
+
+/// The marks of a list as the specification reads them.
+pub closed spec fn spec_marks(marks: Seq<Mark>) -> Seq<MarkModel> {
+    Seq::new(marks.len(), |i: int| marks[i]@)
+}
+
+/// PD-19. Whether two marks are of the same finding about the same thing for
+/// the same accounts, however it stands with it.
+pub closed spec fn spec_same_finding(a: MarkModel, b: MarkModel) -> bool {
+    &&& a.kind == b.kind
+    &&& a.subject == b.subject
+    &&& spec_among(a.accounts, b.accounts)
+    &&& spec_among(b.accounts, a.accounts)
+}
+
+/// PD-19. Whether a kept dismissal is over: it is of a network that a
+/// homeserver saw, the homeserver of each of its accounts has answered since,
+/// and the finding it was made for is not listed any more.
+pub closed spec fn spec_over(dismissed: MarkModel, now: Seq<MarkModel>, checked: Seq<u64>) -> bool {
+    &&& dismissed.kind is HomeNetwork
+    &&& spec_among(dismissed.accounts, checked)
+    &&& !exists|i: int| 0 <= i < now.len() && spec_same_finding(dismissed, #[trigger] now[i])
 }
 
 /// PD-13. Whether the line at `at` counts in the window bar: it is as serious
@@ -1336,6 +1402,10 @@ pub struct AccountFacts {
     pub others: u32,
     /// Whether its key pool is on.
     pub pool: bool,
+    /// Whether its homeserver last saw it from a network that is a finding
+    /// (D982), as [`sighting`](crate::address_facts::sighting) says. `None`
+    /// also when the homeserver was not asked, or gave no address.
+    pub sighting: Option<Sighting>,
 }
 
 /// What the accounts of other profiles have, without saying which of them.
@@ -1495,6 +1565,14 @@ pub enum Finding {
         /// How many carry only other data.
         others: u32,
     },
+    /// The account's homeserver saw it from where the user is.
+    HomeNetwork {
+        /// The account.
+        account: usize,
+        /// Whether the user marked the network as their home network. If not,
+        /// it is no known VPN or hosting network, where a VPN is expected.
+        marked: bool,
+    },
     /// A setting is less safe than its default.
     Relaxed {
         /// The setting.
@@ -1551,6 +1629,10 @@ impl View for Finding {
                 places: places as int,
                 others: others as int,
             },
+            Finding::HomeNetwork { account, marked } => FindingModel::HomeNetwork {
+                account: account as int,
+                marked,
+            },
             Finding::Relaxed {
                 setting,
                 accounts,
@@ -1590,7 +1672,8 @@ pub enum Section {
     Between,
     /// The accounts' devices.
     Devices,
-    /// The public profiles, bound addresses and pictures.
+    /// The public profiles, bound addresses, pictures, and where a homeserver
+    /// saw the user.
     Profile,
     /// Chats without encryption and settings.
     Settings,
@@ -1669,6 +1752,8 @@ pub enum Kind {
     PlainChats,
     /// [`Finding::Pictures`].
     Pictures,
+    /// [`Finding::HomeNetwork`].
+    HomeNetwork,
     /// [`Finding::Relaxed`].
     Relaxed,
 }
@@ -1681,8 +1766,9 @@ pub struct Mark {
     /// Which finding it is.
     pub kind: Kind,
     /// The shell's stable number for the setting, by its key, for the device,
-    /// by its ID and its name, or for the address, the display name or the
-    /// homeserver that accounts have in common. 0 for every other finding.
+    /// by its ID and its name, for the address, the display name or the
+    /// homeserver that accounts have in common, or for the network that a
+    /// homeserver saw. 0 for every other finding.
     pub subject: u64,
     /// The stable numbers of the accounts it is about.
     pub accounts: Vec<u64>,
@@ -1692,8 +1778,8 @@ pub struct Mark {
     pub severity: Severity,
     /// The number whose growth brings it back: accounts of other profiles that
     /// have the same in common, bound addresses, chats, pictures that say a
-    /// place, or rooms with a looser value. 0 for every other finding, those
-    /// of rooms among them.
+    /// place, or rooms with a looser value; and 1 for a network that the user
+    /// marked. 0 for every other finding, those of rooms among them.
     pub count: u32,
     /// For pictures, how many carry only other data.
     pub others: u32,
@@ -1742,6 +1828,8 @@ impl View for Mark {
 /// - PD-5: chats without encryption, and a setting that is looser than its
 ///   default for an account or in rooms.
 /// - PD-6: each is as serious as D590's table says.
+/// - PD-17: that a homeserver saw an account from the user's home network, or
+///   from no VPN where one is expected, one finding for each account.
 /// - PD-7: the list holds everything that is a finding, nothing else and
 ///   nothing twice, by section, the more serious first, then by the rows of
 ///   the table and the order of the shell's lists.
@@ -1792,14 +1880,16 @@ pub fn section(finding: &Finding) -> (part: Section)
         part is Between <==> finding is Common || finding is SharedRooms
             || finding is RoomsElsewhere || finding is KeyPool,
         part is Devices <==> finding is Device,
-        part is Profile <==> finding is TimeZone || finding is Bound || finding is Pictures,
+        part is Profile <==> finding is TimeZone || finding is Bound || finding is Pictures
+            || finding is HomeNetwork,
         part is Settings <==> finding is PlainChats || finding is Relaxed,
 {
     match finding {
         Finding::Common { .. }
         | Finding::SharedRooms { .. }
         | Finding::RoomsElsewhere { .. }
-        | Finding::KeyPool { .. } => Section::Between,
+        | Finding::KeyPool { .. }
+        | Finding::HomeNetwork { .. } => Section::Between,
         Finding::Device { .. } => Section::Devices,
         Finding::TimeZone { .. } | Finding::Bound { .. } | Finding::Pictures { .. } => {
             Section::Profile
@@ -2083,8 +2173,9 @@ fn number_of(place: usize, ids: &[u64]) -> (numbers: Option<Vec<u64>>)
 /// keeps, and what an earlier dismissal is held against. `ids` holds a stable
 /// number for each account, in the order of [`Facts::accounts`], and
 /// `subject` one for the setting, by its key, for the device, by its ID and
-/// its name, or for the address, the display name or the homeserver in common.
-/// It is not read for any other finding.
+/// its name, for the address, the display name or the homeserver in common, or
+/// for the network of [`Finding::HomeNetwork`], by its number. It is not read
+/// for any other finding.
 ///
 /// `None` when an account of the finding has no number in `ids`: such a
 /// finding cannot be dismissed, and nothing covers it.
@@ -2093,6 +2184,8 @@ fn number_of(place: usize, ids: &[u64]) -> (numbers: Option<Vec<u64>>)
 ///   what they have in common, how serious it is, a device's reasons, and the
 ///   number whose growth brings it back. The number of rooms that accounts
 ///   share is not one of those (D593), so it is not kept.
+/// - PD-18: for a network a homeserver saw it holds that network, and whether
+///   the user marked it.
 /// - PD-14: the function has no precondition and never panics.
 pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>)
     ensures
@@ -2117,6 +2210,7 @@ pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>)
             Finding::Bound { account, .. } => account < ids@.len(),
             Finding::PlainChats { account, .. } => account < ids@.len(),
             Finding::Pictures { account, .. } => account < ids@.len(),
+            Finding::HomeNetwork { account, .. } => account < ids@.len(),
         },
         // PD-11. What it holds, finding by finding.
         mark matches Some(m) ==> {
@@ -2189,6 +2283,15 @@ pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>)
                     &&& m.accounts@ == seq![ids@[account as int]]
                     &&& m.count == places && m.others == others
                     &&& no_reason && no_subject
+                },
+                Finding::HomeNetwork { account, marked } => {
+                    &&& m.kind is HomeNetwork
+                    &&& m.accounts@ == seq![ids@[account as int]]
+                    &&& m.subject == subject && m.room_accounts@.len() == 0
+                    &&& m.count == 1 <==> marked
+                    &&& m.count == 0 <==> !marked
+                    &&& m.others == 0
+                    &&& no_reason
                 },
                 Finding::Relaxed { accounts, room_accounts, in_rooms, .. } => {
                     &&& m.kind is Relaxed
@@ -2273,6 +2376,7 @@ pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>)
             mark.count = *places;
             mark.others = *others;
         },
+        Finding::HomeNetwork { .. } => return None,
         Finding::Relaxed { accounts, room_accounts, in_rooms, .. } => {
             mark.kind = Kind::Relaxed;
             mark.subject = subject;
@@ -2351,9 +2455,9 @@ fn among(these: &[u64], those: &[u64]) -> (all: bool)
 /// brings a finding back.
 ///
 /// - PD-12: it does exactly when it is the same finding, of the same setting,
-///   device, address, name or homeserver, and nothing got worse: no account
-///   joined, one of another profile included, no number grew, it is not more
-///   serious, and a device has no reason it did not have.
+///   device, address, name, homeserver or network, and nothing got worse: no
+///   account joined, one of another profile included, no number grew, it is
+///   not more serious, and a device has no reason it did not have.
 /// - PD-14: the function has no precondition and never panics.
 pub fn covers(dismissed: &Mark, now: &Mark) -> (covered: bool)
     ensures
@@ -2416,6 +2520,42 @@ pub fn is_dismissed(dismissals: &[Mark], now: Option<&Mark>) -> (dismissed: bool
         }
         i += 1;
     }
+    false
+}
+
+/// Decides whether a kept dismissal is over, so that the shell forgets it: the
+/// sighting it was made for is past (D982). `now` holds the marks of all the
+/// findings that [`audit`] lists now, dismissed ones among them, and `checked`
+/// the stable numbers of the accounts whose homeserver has answered since it was
+/// dismissed, with or without an address, and `now` is of these answers.
+///
+/// - PD-19: a dismissal of [`Finding::HomeNetwork`] is over when the homeserver
+///   of all its accounts has answered and none of the findings listed now is
+///   the same one, for the same accounts and network. When the network is seen
+///   again later, the finding is then a new one. No other dismissal is ever
+///   over by this, nor one for an account that was not checked.
+/// - PD-14: the function has no precondition and never panics.
+pub fn is_over(dismissed: &Mark, now: &[Mark], checked: &[u64]) -> (over: bool)
+    ensures
+        over == spec_over(dismissed@, spec_marks(now@), checked@),
+        // PD-19. What keeps a dismissal, one by one.
+        !(dismissed.kind is HomeNetwork) ==> !over,
+        forall|i: int|
+            0 <= i < dismissed.accounts@.len() && !checked@.contains(
+                #[trigger] dismissed.accounts@[i],
+            ) ==> !over,
+        forall|i: int|
+            0 <= i < now@.len() && (#[trigger] now@[i]).kind is HomeNetwork && now@[i].subject
+                == dismissed.subject && now@[i].accounts@.to_set() == dismissed.accounts@.to_set()
+                ==> !over,
+        // PD-19. And nothing else does.
+        dismissed.kind is HomeNetwork && dismissed.accounts@.to_set().subset_of(checked@.to_set())
+            && (forall|i: int|
+            0 <= i < now@.len() && (#[trigger] now@[i]).kind is HomeNetwork ==> now@[i].subject
+                != dismissed.subject || now@[i].accounts@.to_set() != dismissed.accounts@.to_set())
+            ==> over,
+{
+    let _ = (dismissed, now, checked);
     false
 }
 
@@ -2525,6 +2665,7 @@ pub closed spec fn spec_quiet(server: u64) -> AccountFacts {
         places: 0,
         others: 0,
         pool: false,
+        sighting: None,
     }
 }
 
@@ -2795,6 +2936,66 @@ pub proof fn lemma_pa4_profiles_in_values(facts: Facts)
 {
     reveal_with_fuel(spec_collect, 9);
     reveal_with_fuel(spec_places, 9);
+}
+
+/// PD-17, PD-6 and PD-7 in values, of four accounts. The homeserver saw the
+/// first from no VPN where one is expected, the second from a network the user
+/// marked, and nothing is known of the third. The fourth was seen from a marked
+/// network too, gives a time zone, and has pictures with a place, bound
+/// addresses and chats without encryption, which stand before and behind.
+pub proof fn lemma_pd17_home_networks_in_values(facts: Facts)
+    requires
+        facts.accounts@ == seq![
+            AccountFacts { sighting: Some(Sighting::Unexpected), ..spec_quiet(1) },
+            AccountFacts { sighting: Some(Sighting::Home), ..spec_quiet(2) },
+            spec_quiet(3),
+            AccountFacts {
+                sighting: Some(Sighting::Home),
+                timezone: true,
+                places: 1,
+                bound: 2,
+                plain_chats: 3,
+                ..spec_quiet(4)
+            },
+        ],
+        facts.elsewhere.servers@.len() == 0,
+        facts.elsewhere.addresses@.len() == 0,
+        facts.elsewhere.names@.len() == 0,
+        facts.rooms@.len() == 0,
+        facts.devices@.len() == 0,
+        facts.settings@.len() == 0,
+    ensures
+        spec_audit(facts) == seq![
+            ListedModel {
+                finding: FindingModel::TimeZone { account: 3 },
+                severity: Severity::High,
+            },
+            ListedModel {
+                finding: FindingModel::Pictures { account: 3, places: 1, others: 0 },
+                severity: Severity::High,
+            },
+            ListedModel {
+                finding: FindingModel::HomeNetwork { account: 0, marked: false },
+                severity: Severity::High,
+            },
+            ListedModel {
+                finding: FindingModel::HomeNetwork { account: 1, marked: true },
+                severity: Severity::High,
+            },
+            ListedModel {
+                finding: FindingModel::HomeNetwork { account: 3, marked: true },
+                severity: Severity::High,
+            },
+            ListedModel {
+                finding: FindingModel::Bound { account: 3, count: 2 },
+                severity: Severity::Info,
+            },
+            ListedModel {
+                finding: FindingModel::PlainChats { account: 3, count: 3 },
+                severity: Severity::Medium,
+            },
+        ],
+{
 }
 
 /// PD-5, PD-6 and PD-7 in values, of two accounts and five settings: one
@@ -3353,6 +3554,118 @@ pub proof fn lemma_pa12_devices_and_settings_come_back(one: u64, other: u64)
     let second = spec_ids(ids, seq![1int]);
     assert(first[0] == 10 && second[0] == 20);
     assert(first.contains(10) && second.contains(20) && !second.contains(10));
+}
+
+/// PD-18, from the finding to its dismissal. That a homeserver saw the first
+/// of two accounts from a network, by the shell's number `one` for it, was
+/// dismissed. It stays dismissed for that network, also when the user takes
+/// the mark off it; and it comes back when the network is another one, when
+/// the user marks it since then, and for the other account. A time zone's
+/// dismissal does not cover it, nor it a time zone.
+pub proof fn lemma_pd18_another_network_comes_back(one: u64, other: u64)
+    requires
+        one != other,
+    ensures
+        ({
+            let ids = seq![10u64, 20];
+            let seen = |account: int, marked: bool|
+                ListedModel {
+                    finding: FindingModel::HomeNetwork { account, marked },
+                    severity: Severity::High,
+                };
+            let zone = ListedModel {
+                finding: FindingModel::TimeZone { account: 0 },
+                severity: Severity::High,
+            };
+            let covers = |dismissed: ListedModel, now: ListedModel, network: u64|
+                spec_covers(spec_mark(dismissed, ids, one)->0, spec_mark(now, ids, network)->0);
+            &&& spec_mark(seen(0, true), ids, one) is Some
+            &&& covers(seen(0, true), seen(0, true), one)
+            &&& covers(seen(0, false), seen(0, false), one)
+            &&& covers(seen(0, true), seen(0, false), one)
+            &&& !covers(seen(0, false), seen(0, true), one)
+            &&& !covers(seen(0, true), seen(0, true), other)
+            &&& !covers(seen(0, false), seen(0, false), other)
+            &&& !covers(seen(0, true), seen(1, true), one)
+            &&& !covers(seen(0, true), zone, one)
+            &&& !covers(zone, seen(0, true), one)
+        }),
+{
+}
+
+/// PD-19 in values: which sightings keep the dismissal of one, by the shell's
+/// numbers `one` and `other` for two networks and 10 and 20 for two accounts.
+/// The account's own sighting of that network does, whether it is marked now
+/// or not. That of the other account does not, nor that of another network,
+/// nor another finding of the account. While the account's homeserver has not
+/// answered, whatever the other's did, the dismissal stays. And the dismissal
+/// of a time zone or of a device is never over.
+pub proof fn lemma_pd19_what_keeps_a_dismissal(one: u64, other: u64)
+    requires
+        one != other,
+    ensures
+        ({
+            let ids = seq![10u64, 20];
+            let mark = |finding: FindingModel, subject: u64|
+                spec_mark(ListedModel { finding, severity: Severity::High }, ids, subject)->0;
+            let seen = |account: int, marked: bool, network: u64|
+                mark(FindingModel::HomeNetwork { account, marked }, network);
+            let zone = mark(FindingModel::TimeZone { account: 0 }, 0);
+            let device = mark(
+                FindingModel::Device {
+                    device: 0,
+                    account: 0,
+                    name: true,
+                    stale: false,
+                    unsigned: false,
+                },
+                one,
+            );
+            let none = Seq::<MarkModel>::empty();
+            let kept = seen(0, false, one);
+            let both = seq![10u64, 20];
+            &&& spec_over(kept, none, seq![10u64]) && spec_over(kept, none, both)
+            &&& !spec_over(kept, none, Seq::empty()) && !spec_over(kept, none, seq![20u64])
+            &&& !spec_over(kept, seq![zone, kept], both)
+            &&& !spec_over(kept, seq![seen(0, true, one)], both)
+            &&& !spec_over(seen(0, true, one), seq![kept], both)
+            &&& spec_over(kept, seq![zone, seen(1, false, one)], both)
+            &&& spec_over(kept, seq![seen(0, false, other), device], both)
+            &&& !spec_over(zone, none, both) && !spec_over(device, none, both)
+        }),
+{
+}
+
+/// PD-19, the story it is for (D982). An account's homeserver saw it from the
+/// network `home` before there was a VPN. The finding was dismissed, and so was
+/// the account's time zone. A check that sees `home` again leaves both
+/// dismissals, and so does one that only another account's homeserver answers.
+/// Then a check sees the VPN, the finding is gone, and its dismissal goes with
+/// it, the time zone's not. When the VPN drops and `home` is seen again, the
+/// finding is not dismissed, where the dismissal would still have covered it.
+pub proof fn lemma_pd19_seen_at_home_again(home: u64, marked: bool)
+    ensures
+        ({
+            let ids = seq![10u64, 20];
+            let mark = |finding: FindingModel, subject: u64|
+                spec_mark(ListedModel { finding, severity: Severity::High }, ids, subject)->0;
+            let sighting = mark(FindingModel::HomeNetwork { account: 0, marked }, home);
+            let zone = mark(FindingModel::TimeZone { account: 0 }, 0);
+            // What a check leaves of the dismissals, and what they cover.
+            let after = |kept: Seq<MarkModel>, now: Seq<MarkModel>, checked: Seq<u64>|
+                kept.filter(|one: MarkModel| !spec_over(one, now, checked));
+            let is_dismissed = |kept: Seq<MarkModel>, now: MarkModel|
+                exists|i: int| 0 <= i < kept.len() && spec_covers(#[trigger] kept[i], now);
+            let kept = seq![sighting, zone];
+            let at_home = after(kept, seq![zone, sighting], seq![10u64, 20]);
+            let not_asked = after(at_home, seq![zone], seq![20u64]);
+            let over_vpn = after(not_asked, seq![zone], seq![10u64]);
+            &&& at_home == kept && not_asked == kept
+            &&& is_dismissed(not_asked, sighting) && is_dismissed(not_asked, zone)
+            &&& over_vpn == seq![zone]
+            &&& !is_dismissed(over_vpn, sighting) && is_dismissed(over_vpn, zone)
+        }),
+{
 }
 
 /// PD-11. An account without a stable number leaves the finding without a

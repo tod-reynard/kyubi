@@ -969,6 +969,27 @@ What M6 built is under Done. What is left of the rules in
       in `kyubi-ui`. What it covers is in the row. Done when it fails on
       the frozen spec's stub bodies and passes on the proved ones.
 
+- [ ] The tests of what an address says (AF-1 to AF-11, component 167,
+      and PD-17 to PD-19, component 126), by neither Verus role and by
+      somebody who has not read the specification functions of
+      `kyubi-core::address_facts` and `kyubi-core::privacy_audit` (D77),
+      written from
+      [D980 to D982](docs/architecture.md#decision-records), IANA's
+      registries and the format of a table in
+      [verification.md §167](docs/verification.md#167-what-an-address-says),
+      in `kyubi-ui`: both ends of every block of the registries and the
+      addresses beside them; random tables, whole, broken off and
+      damaged, asked through `look_up` in pairs with different values,
+      against a naive reader over a list of ranges, with IPv4 addresses
+      written both ways; every kind under every route and value of
+      `privacy.expect_vpn`; random runs of marks; and the dashboard's
+      finding, dismissed and seen again from another network, and again
+      from the first after a check that saw another, one that failed and
+      one of another account (`is_over`). The row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      is to be added with them. Done when they fail on the frozen spec's
+      stub bodies and pass on the proved ones.
+
 - [ ] The independent mutation pass over the components proved since
   2026-12-17 ([D84](docs/architecture.md#decision-records)). One item
   since 2026-12-23 in place of one for each component. Each component

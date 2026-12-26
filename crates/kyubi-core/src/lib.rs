@@ -158,6 +158,10 @@
 //! connects one that rests, when one pauses by itself, and which profiles never
 //! run at the same time ([`connect_when`]).
 //!
+//! For the address that a homeserver saw: whether a line on the internet can
+//! have it, what a table says of it, which word its network gets, and which
+//! networks the user marked as their home network ([`address_facts`]).
+//!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
@@ -193,6 +197,8 @@ pub mod account_state;
 pub mod action_answer;
 
 pub mod add_account;
+
+pub mod address_facts;
 
 pub mod announce;
 

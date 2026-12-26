@@ -494,6 +494,7 @@ pub(super) proof fn lemma_audit_holds_what_is_found(facts: Facts, line: ListedMo
             assert(placed(account) == spec_pictures_at(facts, true, account));
             assert(others(account) == spec_pictures_at(facts, false, account));
         },
+        FindingModel::HomeNetwork { .. } => {},
         FindingModel::Relaxed { setting, .. } => {
             if 0 <= setting < facts.settings@.len() {
                 lemma_relaxed_found(facts, line, setting);

@@ -146,6 +146,23 @@ pub(super) fn said(finding: &Finding, about: &About<'_>) -> Said {
             places,
             others,
         } => pictures(*account, *places, *others, about),
+        Finding::HomeNetwork { account, marked } => Said {
+            title: if *marked {
+                "Seen from your home network".to_owned()
+            } else {
+                "Seen from no known VPN".to_owned()
+            },
+            body: format!(
+                "The homeserver of {} last saw it from {}.",
+                (about.name)(*account),
+                if *marked {
+                    "a network that you marked as your home network"
+                } else {
+                    "a network that is not known to sell a VPN or hosting"
+                }
+            ),
+            seen_by: Some("the homeserver"),
+        },
         Finding::Relaxed {
             accounts,
             room_accounts,
