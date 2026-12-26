@@ -840,10 +840,11 @@ impl Workspace {
         self.status = None;
         if let Some(marking) = self.mark_rooms(account, vec![room], None, cx) {
             cx.spawn(async move |this, cx| {
-                if marking.await > 0 {
-                    return;
-                }
+                marking.await;
                 let _told = this.update(cx, |ws, cx| {
+                    if ws.inbox.is_unmarked((account, room)) {
+                        return;
+                    }
                     ws.status = Some("The room is marked read".into());
                     for panel in ws.panels_of(account, room) {
                         ws.went_to_first(panel, cx);

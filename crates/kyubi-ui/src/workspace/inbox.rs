@@ -68,7 +68,7 @@ type Place = (usize, RoomKey);
 /// One account's turn in "Mark all read": how long it waits once the one
 /// before is done, in milliseconds, what tells it to start where it waits
 /// at all, and the task that ends when it is done.
-type Turn = (u32, Option<oneshot::Sender<()>>, Task<usize>);
+type Turn = (u32, Option<oneshot::Sender<()>>, Task<()>);
 
 /// Said where the row to act on has left the list since it was drawn.
 const LEFT: &str = "Refused: the inbox no longer lists that";
@@ -249,6 +249,8 @@ pub(super) struct InboxUi {
     /// The rooms whose receipts are on their way, or wait for their
     /// account's turn.
     marking: HashSet<Place>,
+    /// The rooms whose last receipts did not go out.
+    unmarked: HashSet<Place>,
     /// Whether a "Mark all read" is under way.
     taking_turns: bool,
     /// The message to select in a timeline whose rows are not here yet.
@@ -275,6 +277,7 @@ impl Default for InboxUi {
             seen: Vec::new(),
             asking: None,
             marking: HashSet::new(),
+            unmarked: HashSet::new(),
             taking_turns: false,
             landing: None,
             scroll: UniformListScrollHandle::new(),
@@ -451,6 +454,11 @@ impl InboxUi {
         self.marking.contains(&at)
     }
 
+    /// Whether the last receipts of a room did not go out.
+    pub(super) fn is_unmarked(&self, at: Place) -> bool {
+        self.unmarked.contains(&at)
+    }
+
     /// What a message's row says.
     pub(super) fn text(&self, event: u64) -> Option<&NoteText> {
         self.texts.get(&event)
@@ -513,6 +521,7 @@ impl InboxUi {
     pub(super) fn forget_account(&mut self, account: usize) {
         self.read_up_to.retain(|((of, _), _), _| *of != account);
         self.activity.retain(|(of, _), _| *of != account);
+        self.unmarked.retain(|(of, _)| *of != account);
         self.marking.retain(|(of, _)| *of != account);
         self.landing.take_if(|((of, _), _)| *of == account);
         if let Some(rooms) = self.asking.as_mut() {
@@ -1114,14 +1123,14 @@ impl Workspace {
     /// Asks one account for the receipts of rooms of its own, and takes what
     /// they cover out of the inbox once they are out. With `turn` the
     /// account sends nothing until it is told. The task ends when the
-    /// account has done them all, with how many it could not do.
+    /// account has done them all.
     pub(super) fn mark_rooms(
         &mut self,
         account: usize,
         rooms: Vec<RoomKey>,
         turn: Option<oneshot::Receiver<()>>,
         cx: &mut Context<'_, Self>,
-    ) -> Option<Task<usize>> {
+    ) -> Option<Task<()>> {
         let rooms: Vec<RoomKey> = rooms
             .into_iter()
             .filter(|room| !self.inbox.is_marking((account, *room)))
@@ -1156,13 +1165,16 @@ impl Workspace {
                 failed += usize::from(marked.read.is_none());
                 let told = this.update(cx, |ws, cx| ws.room_marked(account, &marked, cx));
                 if told.is_err() {
-                    return failed;
+                    return;
                 }
             }
             // An actor that stopped answers nothing more.
             let _told = this.update(cx, |ws, cx| {
                 for room in &rooms {
-                    failed += usize::from(ws.inbox.marking.remove(&(account, *room)));
+                    if ws.inbox.marking.remove(&(account, *room)) {
+                        ws.inbox.unmarked.insert((account, *room));
+                        failed += 1;
+                    }
                 }
                 if failed > 0 {
                     let text = match failed {
@@ -1174,7 +1186,6 @@ impl Workspace {
                     cx.notify();
                 }
             });
-            failed
         }))
     }
 
@@ -1183,6 +1194,12 @@ impl Workspace {
     fn room_marked(&mut self, account: usize, marked: &Marked, cx: &mut Context<'_, Self>) {
         // Of an account removed meanwhile nothing is kept.
         if self.inbox.marking.remove(&(account, marked.room)) {
+            let place = (account, marked.room);
+            if marked.read.is_some() {
+                self.inbox.unmarked.remove(&place);
+            } else {
+                self.inbox.unmarked.insert(place);
+            }
             for (part, at) in marked.read.iter().flatten() {
                 self.inbox.read_up_to(account, marked.room, *part, *at);
             }
@@ -1302,7 +1319,7 @@ impl Workspace {
                     }
                     let _told = go.send(());
                 }
-                let _told_of = marking.await;
+                marking.await;
             }
             let _told = this.update(cx, |ws, cx| {
                 ws.inbox.taking_turns = false;
