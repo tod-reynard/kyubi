@@ -3045,6 +3045,39 @@ pub proof fn lemma_bo1_mentions_in_values()
     )) by (compute_only);
 }
 
+/// BO-1, in values: a mark that a mention holds closes no quotation.
+pub proof fn lemma_bo1_a_mark_in_a_mention_in_values()
+    ensures
+// `'o'b'`, where `o'b` is a mention.
+
+        spec_value_words(
+            seq![b'\'', b'o', b'\'', b'b', b'\''],
+            seq![Mention { start: 1, end: 4 }],
+            0,
+        ) == Ok::<Seq<Span>, BrokenWords>(seq![Span { start: 0, end: 5, holds: Holds::Mixed }]),
+        // `'s' b'`, where `s'` is a mention.
+        spec_value_words(
+            seq![b'\'', b's', b'\'', b' ', b'b', b'\''],
+            seq![Mention { start: 1, end: 3 }],
+            0,
+        ) == Ok::<Seq<Span>, BrokenWords>(seq![Span { start: 0, end: 6, holds: Holds::Mixed }]),
+{
+    assert(spec_words_on(
+        seq![b'\'', b'o', b'\'', b'b', b'\''],
+        seq![Mention { start: 1, end: 4 }],
+        0,
+        Seq::empty(),
+    ) == Ok::<Seq<Span>, BrokenWords>(seq![Span { start: 0, end: 5, holds: Holds::Mixed }]))
+        by (compute_only);
+    assert(spec_words_on(
+        seq![b'\'', b's', b'\'', b' ', b'b', b'\''],
+        seq![Mention { start: 1, end: 3 }],
+        0,
+        Seq::empty(),
+    ) == Ok::<Seq<Span>, BrokenWords>(seq![Span { start: 0, end: 6, holds: Holds::Mixed }]))
+        by (compute_only);
+}
+
 /// BO-2, in values: quotations without an end, one with something behind it,
 /// the first of two, an offset past the end, and an empty mention.
 pub proof fn lemma_bo2_broken_words_in_values()
@@ -3504,6 +3537,418 @@ pub proof fn lemma_bo7_marks_and_mentions_in_values()
         &&& spec_fit(seq![word, fixed], number) == Some(0int)
         &&& spec_fit(seq![Kind::User, Kind::Integer, word, Kind::Text], mixed) == Some(3int)
         &&& spec_fit(seq![Kind::User, Kind::Integer, Kind::ServerName, word], mixed) is None
+    })) by (compute_only);
+}
+
+/// BO-7, in values: the order of the kinds, whole. A word that could be all of
+/// them is a whole number, then a boolean, a user, a room alias, a room, an
+/// event, a server name and at last a text.
+pub proof fn lemma_bo7_the_order_in_values()
+    ensures
+        ({
+            let all = WordFacts {
+                integer: true,
+                boolean: true,
+                user: true,
+                room_alias: true,
+                room: true,
+                event: true,
+                server_name: true,
+                ..spec_some_word()
+            };
+            // All eight kinds, the last that counts listed first.
+            &&& spec_fit(
+                seq![
+                    Kind::Text,
+                    Kind::ServerName,
+                    Kind::Event,
+                    Kind::Room,
+                    Kind::RoomAlias,
+                    Kind::User,
+                    Kind::Boolean,
+                    Kind::Integer,
+                ],
+                all,
+            ) == Some(7int)
+            // Without the kind that won, again and again.
+            &&& spec_fit(
+                seq![
+                    Kind::Text,
+                    Kind::ServerName,
+                    Kind::Event,
+                    Kind::Room,
+                    Kind::RoomAlias,
+                    Kind::User,
+                    Kind::Boolean,
+                ],
+                all,
+            ) == Some(6int)
+            &&& spec_fit(
+                seq![
+                    Kind::Text,
+                    Kind::ServerName,
+                    Kind::Event,
+                    Kind::Room,
+                    Kind::RoomAlias,
+                    Kind::User,
+                ],
+                all,
+            ) == Some(5int)
+            &&& spec_fit(
+                seq![Kind::Text, Kind::ServerName, Kind::Event, Kind::Room, Kind::RoomAlias],
+                all,
+            ) == Some(4int)
+            &&& spec_fit(seq![Kind::Text, Kind::ServerName, Kind::Event, Kind::Room], all) == Some(
+                3int,
+            )
+            &&& spec_fit(seq![Kind::Text, Kind::ServerName, Kind::Event], all) == Some(2int)
+            &&& spec_fit(seq![Kind::Text, Kind::ServerName], all) == Some(1int)
+            &&& spec_fit(seq![Kind::Text], all) == Some(
+                0int,
+            )
+            // A fixed number and a fixed text are one kind: the first listed.
+            &&& spec_fit(
+                seq![
+                    Kind::Literal { equal: true, text: false },
+                    Kind::Literal { equal: true, text: true },
+                ],
+                all,
+            ) == Some(0int)
+        }),
+{
+    assert(({
+        let all = WordFacts {
+            integer: true,
+            boolean: true,
+            user: true,
+            room_alias: true,
+            room: true,
+            event: true,
+            server_name: true,
+            ..spec_some_word()
+        };
+        &&& spec_fit(
+            seq![
+                Kind::Text,
+                Kind::ServerName,
+                Kind::Event,
+                Kind::Room,
+                Kind::RoomAlias,
+                Kind::User,
+                Kind::Boolean,
+                Kind::Integer,
+            ],
+            all,
+        ) == Some(7int)
+        &&& spec_fit(
+            seq![
+                Kind::Text,
+                Kind::ServerName,
+                Kind::Event,
+                Kind::Room,
+                Kind::RoomAlias,
+                Kind::User,
+                Kind::Boolean,
+            ],
+            all,
+        ) == Some(6int)
+        &&& spec_fit(
+            seq![
+                Kind::Text,
+                Kind::ServerName,
+                Kind::Event,
+                Kind::Room,
+                Kind::RoomAlias,
+                Kind::User,
+            ],
+            all,
+        ) == Some(5int)
+        &&& spec_fit(
+            seq![Kind::Text, Kind::ServerName, Kind::Event, Kind::Room, Kind::RoomAlias],
+            all,
+        ) == Some(4int)
+        &&& spec_fit(seq![Kind::Text, Kind::ServerName, Kind::Event, Kind::Room], all) == Some(3int)
+        &&& spec_fit(seq![Kind::Text, Kind::ServerName, Kind::Event], all) == Some(2int)
+        &&& spec_fit(seq![Kind::Text, Kind::ServerName], all) == Some(1int)
+        &&& spec_fit(seq![Kind::Text], all) == Some(0int)
+        &&& spec_fit(
+            seq![
+                Kind::Literal { equal: true, text: false },
+                Kind::Literal { equal: true, text: true },
+            ],
+            all,
+        ) == Some(0int)
+    })) by (compute_only);
+}
+
+/// BO-7, in values: each fact is of one kind. A word of which one thing is
+/// known is of that kind, and of no other but a text.
+pub proof fn lemma_bo7_each_fact_is_of_one_kind_in_values()
+    ensures
+        ({
+            let none = spec_some_word();
+            let kinds = seq![
+                Kind::Integer,
+                Kind::Boolean,
+                Kind::User,
+                Kind::RoomAlias,
+                Kind::Room,
+                Kind::Event,
+                Kind::ServerName,
+            ];
+            // Among all kinds but a text.
+            &&& spec_fit(kinds, WordFacts { integer: true, ..none }) == Some(0int)
+            &&& spec_fit(kinds, WordFacts { boolean: true, ..none }) == Some(1int)
+            &&& spec_fit(kinds, WordFacts { user: true, ..none }) == Some(2int)
+            &&& spec_fit(kinds, WordFacts { room_alias: true, ..none }) == Some(3int)
+            &&& spec_fit(kinds, WordFacts { room: true, ..none }) == Some(4int)
+            &&& spec_fit(kinds, WordFacts { event: true, ..none }) == Some(5int)
+            &&& spec_fit(kinds, WordFacts { server_name: true, ..none }) == Some(
+                6int,
+            )
+            // Among all kinds but its own and a text.
+            &&& spec_fit(
+                seq![
+                    Kind::Boolean,
+                    Kind::User,
+                    Kind::RoomAlias,
+                    Kind::Room,
+                    Kind::Event,
+                    Kind::ServerName,
+                ],
+                WordFacts { integer: true, ..none },
+            ) is None
+            &&& spec_fit(
+                seq![
+                    Kind::Integer,
+                    Kind::User,
+                    Kind::RoomAlias,
+                    Kind::Room,
+                    Kind::Event,
+                    Kind::ServerName,
+                ],
+                WordFacts { boolean: true, ..none },
+            ) is None
+            &&& spec_fit(
+                seq![
+                    Kind::Integer,
+                    Kind::Boolean,
+                    Kind::RoomAlias,
+                    Kind::Room,
+                    Kind::Event,
+                    Kind::ServerName,
+                ],
+                WordFacts { user: true, ..none },
+            ) is None
+            &&& spec_fit(
+                seq![
+                    Kind::Integer,
+                    Kind::Boolean,
+                    Kind::User,
+                    Kind::Room,
+                    Kind::Event,
+                    Kind::ServerName,
+                ],
+                WordFacts { room_alias: true, ..none },
+            ) is None
+            &&& spec_fit(
+                seq![
+                    Kind::Integer,
+                    Kind::Boolean,
+                    Kind::User,
+                    Kind::RoomAlias,
+                    Kind::Event,
+                    Kind::ServerName,
+                ],
+                WordFacts { room: true, ..none },
+            ) is None
+            &&& spec_fit(
+                seq![
+                    Kind::Integer,
+                    Kind::Boolean,
+                    Kind::User,
+                    Kind::RoomAlias,
+                    Kind::Room,
+                    Kind::ServerName,
+                ],
+                WordFacts { event: true, ..none },
+            ) is None
+            &&& spec_fit(
+                seq![
+                    Kind::Integer,
+                    Kind::Boolean,
+                    Kind::User,
+                    Kind::RoomAlias,
+                    Kind::Room,
+                    Kind::Event,
+                ],
+                WordFacts { server_name: true, ..none },
+            ) is None
+        }),
+{
+    assert(({
+        let none = spec_some_word();
+        let kinds = seq![
+            Kind::Integer,
+            Kind::Boolean,
+            Kind::User,
+            Kind::RoomAlias,
+            Kind::Room,
+            Kind::Event,
+            Kind::ServerName,
+        ];
+        &&& spec_fit(kinds, WordFacts { integer: true, ..none }) == Some(0int)
+        &&& spec_fit(kinds, WordFacts { boolean: true, ..none }) == Some(1int)
+        &&& spec_fit(kinds, WordFacts { user: true, ..none }) == Some(2int)
+        &&& spec_fit(kinds, WordFacts { room_alias: true, ..none }) == Some(3int)
+        &&& spec_fit(kinds, WordFacts { room: true, ..none }) == Some(4int)
+        &&& spec_fit(kinds, WordFacts { event: true, ..none }) == Some(5int)
+        &&& spec_fit(kinds, WordFacts { server_name: true, ..none }) == Some(6int)
+        &&& spec_fit(
+            seq![
+                Kind::Boolean,
+                Kind::User,
+                Kind::RoomAlias,
+                Kind::Room,
+                Kind::Event,
+                Kind::ServerName,
+            ],
+            WordFacts { integer: true, ..none },
+        ) is None
+        &&& spec_fit(
+            seq![
+                Kind::Integer,
+                Kind::User,
+                Kind::RoomAlias,
+                Kind::Room,
+                Kind::Event,
+                Kind::ServerName,
+            ],
+            WordFacts { boolean: true, ..none },
+        ) is None
+        &&& spec_fit(
+            seq![
+                Kind::Integer,
+                Kind::Boolean,
+                Kind::RoomAlias,
+                Kind::Room,
+                Kind::Event,
+                Kind::ServerName,
+            ],
+            WordFacts { user: true, ..none },
+        ) is None
+        &&& spec_fit(
+            seq![
+                Kind::Integer,
+                Kind::Boolean,
+                Kind::User,
+                Kind::Room,
+                Kind::Event,
+                Kind::ServerName,
+            ],
+            WordFacts { room_alias: true, ..none },
+        ) is None
+        &&& spec_fit(
+            seq![
+                Kind::Integer,
+                Kind::Boolean,
+                Kind::User,
+                Kind::RoomAlias,
+                Kind::Event,
+                Kind::ServerName,
+            ],
+            WordFacts { room: true, ..none },
+        ) is None
+        &&& spec_fit(
+            seq![
+                Kind::Integer,
+                Kind::Boolean,
+                Kind::User,
+                Kind::RoomAlias,
+                Kind::Room,
+                Kind::ServerName,
+            ],
+            WordFacts { event: true, ..none },
+        ) is None
+        &&& spec_fit(
+            seq![
+                Kind::Integer,
+                Kind::Boolean,
+                Kind::User,
+                Kind::RoomAlias,
+                Kind::Room,
+                Kind::Event,
+            ],
+            WordFacts { server_name: true, ..none },
+        ) is None
+    })) by (compute_only);
+}
+
+/// BO-7, in values: what a word in quotation marks and a mention can still be,
+/// kind by kind.
+pub proof fn lemma_bo7_quoted_and_mentioned_in_values()
+    ensures
+        ({
+            let all = WordFacts {
+                integer: true,
+                boolean: true,
+                user: true,
+                room_alias: true,
+                room: true,
+                event: true,
+                server_name: true,
+                ..spec_some_word()
+            };
+            let quoted = WordFacts { quoted: true, ..all };
+            let mention = WordFacts { mentioned: true, ..all };
+            // In quotation marks, where the type has no text.
+            &&& spec_fit(seq![Kind::Integer], quoted) == Some(0int)
+            &&& spec_fit(seq![Kind::Boolean], quoted) == Some(0int)
+            &&& spec_fit(seq![Kind::User], quoted) == Some(0int)
+            &&& spec_fit(seq![Kind::RoomAlias], quoted) == Some(0int)
+            &&& spec_fit(seq![Kind::Room], quoted) == Some(0int)
+            &&& spec_fit(seq![Kind::Event], quoted) == Some(0int)
+            &&& spec_fit(seq![Kind::ServerName], quoted) == Some(
+                0int,
+            )
+            // A mention names a user, a room or an event, and can be sent as a text.
+            &&& spec_fit(seq![Kind::User], mention) == Some(0int)
+            &&& spec_fit(seq![Kind::RoomAlias], mention) == Some(0int)
+            &&& spec_fit(seq![Kind::Room], mention) == Some(0int)
+            &&& spec_fit(seq![Kind::Event], mention) == Some(0int)
+            &&& spec_fit(seq![Kind::Text], mention) == Some(
+                0int,
+            )
+            // And it is never what its text says.
+            &&& spec_fit(seq![Kind::Integer, Kind::Boolean, Kind::ServerName], mention) is None
+        }),
+{
+    assert(({
+        let all = WordFacts {
+            integer: true,
+            boolean: true,
+            user: true,
+            room_alias: true,
+            room: true,
+            event: true,
+            server_name: true,
+            ..spec_some_word()
+        };
+        let quoted = WordFacts { quoted: true, ..all };
+        let mention = WordFacts { mentioned: true, ..all };
+        &&& spec_fit(seq![Kind::Integer], quoted) == Some(0int)
+        &&& spec_fit(seq![Kind::Boolean], quoted) == Some(0int)
+        &&& spec_fit(seq![Kind::User], quoted) == Some(0int)
+        &&& spec_fit(seq![Kind::RoomAlias], quoted) == Some(0int)
+        &&& spec_fit(seq![Kind::Room], quoted) == Some(0int)
+        &&& spec_fit(seq![Kind::Event], quoted) == Some(0int)
+        &&& spec_fit(seq![Kind::ServerName], quoted) == Some(0int)
+        &&& spec_fit(seq![Kind::User], mention) == Some(0int)
+        &&& spec_fit(seq![Kind::RoomAlias], mention) == Some(0int)
+        &&& spec_fit(seq![Kind::Room], mention) == Some(0int)
+        &&& spec_fit(seq![Kind::Event], mention) == Some(0int)
+        &&& spec_fit(seq![Kind::Text], mention) == Some(0int)
+        &&& spec_fit(seq![Kind::Integer, Kind::Boolean, Kind::ServerName], mention) is None
     })) by (compute_only);
 }
 

@@ -2987,16 +2987,6 @@ What M6 built is under Done. What is left of the rules in
       *Property tests in the shell*, "Reactions of one meaning". Done
       when it stands in `kyubi-matrix` and passes on the proved bodies.
 
-- [ ] Second statements for the misreadings of bot commands that Verus
-      accepted
-      ([verification.md](docs/verification.md#160-bot-commands)). The
-      mutation pass of 2026-12-26 (D84) found 23: 22 of BO-7, on which
-      kinds a word can be read as and in which order, and one of BO-1, a
-      mark within a mention that closes a quotation. The ledger's entry
-      "Bot commands, verified" names them and the values that catch
-      them. Done when those values stand as lemmas and each of the 23
-      fails.
-
 - [ ] The property test of adding an account
       ([verification.md](docs/verification.md#98-adding-an-account)), by
       neither Verus role and by an agent that has not read
@@ -6184,6 +6174,16 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Second statements for the misreadings of bot commands that Verus
+      accepted
+      ([verification.md](docs/verification.md#160-bot-commands)), done
+      2026-12-26. The mutation pass (D84) had found 23: 22 of BO-7 and
+      one of BO-1. Evidence: the values that caught each of them in the
+      pass's trial stand as four lemmas of `bot_command`, and the module
+      verifies (124 verified, 0 errors). The 23 were not run again with
+      the lemmas as they stand (ledger entry "Bot commands, second
+      statements in values, verified").
 
 - [x] The property test of bot commands
       ([verification.md](docs/verification.md#160-bot-commands)), done

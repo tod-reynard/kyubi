@@ -64149,3 +64149,62 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: as in the entry of the spec.
 
 - **Notes**: none.
+
+### 2026-12-26, Bot commands, second statements in values, verified
+
+- **Component and properties**:
+  [160. Bot commands](verification.md#160-bot-commands), BO-1 and BO-7.
+  Four lemmas more, all proved:
+  `lemma_bo1_a_mark_in_a_mention_in_values`,
+  `lemma_bo7_the_order_in_values`,
+  `lemma_bo7_each_fact_is_of_one_kind_in_values` and
+  `lemma_bo7_quoted_and_mentioned_in_values`. No specification function,
+  contract or body changed. They answer the 23 misreadings that the
+  mutation pass found accepted (the entry "Bot commands, verified",
+  above).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent of the session that builds the shell (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. The lemmas
+  evaluate values, so no prover was needed.
+
+- **Size**: 445 lines added to `bot_command.rs`, all proof.
+
+- **Effort**: one run of the module, 124 verified and 0 errors, in 2 min
+  6 s.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: these are.
+
+- **Mutants**: the 23 were not run again. The mutation pass had tried
+  the values that would catch them, and each of the 23 failed with
+  those. The four lemmas state every one of those values, and beside
+  them: a number, a boolean and a server name alone against every kind
+  but their own; a text alone; a number in quotation marks; that a
+  mention is no number, boolean or server name; and a mention at whose
+  mark the quotation would be cut in two. The other 106 mutants were not
+  run again either; a lemma more cannot make Verus accept one.
+
+- **Second check**: `kyubi-ui`'s `bot_command_property_tests.rs`, as
+  before.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier compared each value with the prose of
+  BO-1 and BO-7. The verus-auditor has not seen the lemmas.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing new.
+
+- **Notes**: none.

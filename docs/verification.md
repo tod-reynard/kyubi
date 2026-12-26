@@ -38341,9 +38341,11 @@ audited a second time, and frozen a third time with what followed from
 nine more. Verified on 2026-12-26, BO-1 to BO-15, against the third
 freeze and with no assumption (ledger entry "Bot commands, verified").
 The third freeze has not been audited. Its mutants ran on 2026-12-26
-(D84): 23 misreadings were accepted, 22 of BO-7 and one of BO-1. Its
-property test is written (D77). It decides which command runs and what
-is sent to whom, so it belongs on the
+(D84): 23 misreadings were accepted, 22 of BO-7 and one of BO-1, and
+four lemmas in values were added against them the same day (ledger entry
+"Bot commands, second statements in values, verified"). Its property
+test is written (D77). It decides which command runs and what is sent to
+whom, so it belongs on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
 *Sketch (as frozen):*
@@ -38473,8 +38475,9 @@ is to do:
   that starts with a dash is a word. Second statements: `spec_parted` in
   the contract, in terms of the bytes;
   `lemma_bo1_any_text_can_be_a_word`, with `unquote`;
-  `lemma_bo1_no_character_is_cut`; and `lemma_bo1_words_in_values` and
-  `lemma_bo1_mentions_in_values`.
+  `lemma_bo1_no_character_is_cut`; and `lemma_bo1_words_in_values`,
+  `lemma_bo1_mentions_in_values` and, for a mark that a mention within a
+  quotation holds, `lemma_bo1_a_mark_in_a_mention_in_values`.
 - BO-2. Broken words. A quotation without an end, and one with something
   right behind it, are refused, the first from the left, with how many
   words stand before it. So are an offset past the end and mentions that
@@ -38517,8 +38520,12 @@ is to do:
   of a mention, or holds one with something beside it, is a text or
   nothing. None where nothing fits. Second statements: the quantified
   clauses of `fit` beside the walk of `spec_fit`; the literal clauses on
-  a fixed value, quotation marks, a mention and a mixed word; and
-  `lemma_bo7_variants_in_values`, for the order, and
+  a fixed value, quotation marks, a mention and a mixed word; and, in
+  values, `lemma_bo7_the_order_in_values`, the whole order on a word
+  with every fact, `lemma_bo7_each_fact_is_of_one_kind_in_values`, that
+  each fact makes a word one kind and no other,
+  `lemma_bo7_quoted_and_mentioned_in_values`, what a quoted word and a
+  mention can still be, `lemma_bo7_variants_in_values` and
   `lemma_bo7_marks_and_mentions_in_values`.
 - BO-8. Parameters. A command is hidden where two parameters have one
   key, a required one is of a type Kyubi does not know, or a default is
