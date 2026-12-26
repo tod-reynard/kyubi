@@ -12,14 +12,17 @@ use std::time::Duration;
 
 use gpui::{
     Action, App, Context, FontWeight, IntoElement, KeyBinding, ParentElement, Render, Role,
-    SharedString, Styled, Subscription, Task, Window, div, prelude::*, relative,
+    SharedString, Styled, Subscription, Task, WeakEntity, Window, div, prelude::*, relative,
 };
 use kyubi_core::keys::{EntryLabel, KeyGroup, PendingBinding, WhichKeyEntry};
 
+use crate::accounts::Text;
 use crate::assets::{Icon, icon};
 use crate::features::{PaletteOffer, palette_offer};
 use crate::palette::catalogue::words_for;
 use crate::theme::{Tokens, scaled};
+use crate::workspace::Workspace;
+use crate::workspace::buttons_actions::PressButton;
 use crate::workspace::key_tip::key_cap;
 
 /// The overlay's show delay, `keyboard.which_key_delay`'s proposed default.
@@ -40,6 +43,7 @@ const GROUPS: &[(&str, &str)] = &[
     ("space i", "Invite"),
     ("space b", "Sending to several rooms"),
     ("ctrl-w", "Window"),
+    ("b", "Buttons of the message"),
     ("g", "Go"),
 ];
 
@@ -47,6 +51,8 @@ const GROUPS: &[(&str, &str)] = &[
 struct Row {
     key: SharedString,
     label: SharedString,
+    /// The same for the accessibility tree.
+    said: SharedString,
     /// Whether the key is followed by others, which `label` names.
     more: bool,
 }
@@ -110,12 +116,19 @@ pub struct WhichKey {
     keys: SharedString,
     pending: Option<SharedString>,
     wait: Wait,
+    workspace: WeakEntity<Workspace>,
     _subscription: Subscription,
 }
 
 impl WhichKey {
-    /// Starts observing the window's pending input, to draw in `tokens`.
-    pub fn new(tokens: Tokens, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+    /// Starts observing the window's pending input, to draw in `tokens` what
+    /// the keys do in `workspace`.
+    pub fn new(
+        tokens: Tokens,
+        workspace: WeakEntity<Workspace>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let subscription = cx.observe_pending_input(window, |this: &mut Self, window, cx| {
             if window.pending_input_keystrokes().is_some() {
                 if matches!(this.wait, Wait::Idle) {
@@ -147,6 +160,7 @@ impl WhichKey {
             keys: SharedString::default(),
             pending: None,
             wait: Wait::Idle,
+            workspace,
             _subscription: subscription,
         }
     }
@@ -185,6 +199,16 @@ impl WhichKey {
             return;
         };
         let os = cx.platform_info().os;
+        // The buttons a bot put under the selected message are called by
+        // their names, and keys for more than there are left out (D921).
+        let buttons = self
+            .workspace
+            .upgrade()
+            .map_or_else(Vec::new, |workspace| workspace.read(cx).buttons_in_reach());
+        let nth = |action: &dyn Action| {
+            let press = action.as_any().downcast_ref::<PressButton>()?;
+            press.nth.checked_sub(1)
+        };
         let pending_text: Vec<String> = pending.iter().map(|k| k.unparse(os)).collect();
         // Only bindings whose action has a handler on the focused path: a
         // feature module's fragment is bound everywhere, and acts only
@@ -194,6 +218,7 @@ impl WhichKey {
             .possible_bindings_for_input(&pending)
             .into_iter()
             .filter(|b| window.is_action_available(b.action(), cx))
+            .filter(|b| nth(b.action()).is_none_or(|nth| nth < buttons.len().max(1)))
             .collect();
 
         // Conversion: keystrokes and actions become integers. Keystroke IDs
@@ -260,15 +285,23 @@ impl WhichKey {
                     let label = match e.label {
                         EntryLabel::Action(a) => candidates
                             .get(a as usize)
-                            .map_or_default(|b| words(b.action(), window, cx)),
+                            .map(KeyBinding::action)
+                            .map(|action| {
+                                let button = nth(action).and_then(|nth| buttons.get(nth));
+                                let named = button.cloned();
+                                named.unwrap_or_else(|| Text::from(words(action, window, cx)))
+                            })
+                            .unwrap_or_else(|| String::new().into()),
                         EntryLabel::Group(g) => registry
                             .get(g as usize)
-                            .map_or_default(|(_, n)| (*n).to_owned()),
-                        EntryLabel::Unnamed => format!("{} more keys", e.bindings),
+                            .map_or_default(|(_, n)| (*n).to_owned())
+                            .into(),
+                        EntryLabel::Unnamed => format!("{} more keys", e.bindings).into(),
                     };
                     Row {
                         key: key.into(),
-                        label: label.into(),
+                        label: label.drawn.into(),
+                        said: label.label.into(),
                         more: !matches!(e.label, EntryLabel::Action(_)),
                     }
                 })
@@ -353,7 +386,7 @@ fn entry(t: &Tokens, i: usize, row: &Row) -> impl IntoElement {
     div()
         .id(SharedString::from(format!("which-key-{i}")))
         .role(Role::ListItem)
-        .aria_label(format!("{}: {}", row.key, row.label))
+        .aria_label(format!("{}: {}", row.key, row.said))
         .w(scaled(ENTRY))
         .flex()
         .flex_row()

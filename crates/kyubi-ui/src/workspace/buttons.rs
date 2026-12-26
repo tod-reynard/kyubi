@@ -225,6 +225,16 @@ impl Workspace {
             .collect()
     }
 
+    /// What the buttons are called that the keys press now: those of the
+    /// focused panel's selected message.
+    pub(crate) fn buttons_in_reach(&self) -> Vec<Text> {
+        let Some((at, row)) = self.focused_message() else {
+            return Vec::new();
+        };
+        let named = self.button_names(at, row).into_iter();
+        named.map(|(_, name)| name).collect()
+    }
+
     /// What the account of `at` may do there. What only the homeserver's
     /// power levels say is left to the actor, which reads them.
     pub(super) fn may_press(&self, at: MessagesAt) -> Allowed {

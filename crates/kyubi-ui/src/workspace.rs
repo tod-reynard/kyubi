@@ -828,7 +828,9 @@ impl Workspace {
                 ))),
             ),
         };
-        let which_key = cx.new(|cx| WhichKey::new(Tokens::for_look(ThemeMode::Light), window, cx));
+        let this = cx.weak_entity();
+        let light = Tokens::for_look(ThemeMode::Light);
+        let which_key = cx.new(|cx| WhichKey::new(light, this, window, cx));
         let appearance = cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
             os_contrast::refresh(cx);
             this.apply_appearance(window, cx);

@@ -1504,11 +1504,11 @@ impl Workspace {
             select: Box::new(accounts::SelectRow { row: r.key.0 }),
         };
         let mut below = vec![body];
-        below.extend(self.render_row_thread(p, r));
         let buttons = self
             .messages_at(panel)
             .and_then(|at| self.render_buttons(at, r));
         below.extend(buttons);
+        below.extend(self.render_row_thread(p, r));
         below.extend(self.render_reactions("timeline", p, r));
         let row = self.row_frame(frame, below);
         let at = (p, account);

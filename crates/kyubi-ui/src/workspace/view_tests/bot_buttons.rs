@@ -849,3 +849,29 @@ fn a_long_text_leaves_its_answers_in_reach(cx: &mut TestAppContext) {
     w.click(".link.cancel");
     assert!(!w.question());
 }
+
+/// The hints behind `b` name the buttons that are there and no others, and
+/// say no user ID.
+#[gpui::test]
+fn the_hints_name_the_buttons(cx: &mut TestAppContext) {
+    let sign = json!({ "id": "sign", "icon": { "emoji": "@carol:hs.test" } });
+    let mut w = Window::new(cx, &json!([asks(), button("No", &command("no")), sign]));
+    let hints = |w: &mut Window<'_>| {
+        w.keys("b");
+        w.cx.executor()
+            .advance_clock(std::time::Duration::from_millis(400));
+        w.settle();
+        let hints =
+            w.cx.update(|_, cx| w.ws.read(cx).which_key.read(cx).hints());
+        w.keys("escape");
+        hints.expect("they are shown")
+    };
+    let shown = hints(&mut w);
+    let named: Vec<_> = shown.iter().map(|(key, name)| (&**key, &**name)).collect();
+    assert_eq!(named[..2], [("1", "Paint"), ("2", "No")]);
+    assert_eq!(named.len(), 3);
+    w.edited(&json!([]));
+    let shown = hints(&mut w);
+    let one = ("1".to_owned(), "Press a button of the message".to_owned());
+    assert_eq!(shown, [one]);
+}
