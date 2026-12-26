@@ -29,9 +29,9 @@ use super::privacy_words::{counted, severity_name};
 use super::{PanelKind, Workspace, labels};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
-use crate::assets::{Icon, MONO, icon};
+use crate::assets::{Icon, MONO};
 use crate::scroll::scrolled;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, mark_icon, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The widest the dashboard's lines are drawn, in design pixels.
@@ -95,7 +95,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .px(scaled(16.))
-            .pb(scaled(16.))
+            .pb(spaced(16.))
             .children(lines);
         div()
             .size_full()
@@ -184,11 +184,11 @@ impl Workspace {
         div()
             .flex_none()
             .px(scaled(9.))
-            .py(scaled(6.))
+            .py(spaced(6.))
             .flex()
             .flex_col()
             .gap(scaled(4.))
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .child(
                 div()
@@ -271,8 +271,8 @@ impl Workspace {
             .aria_label(title)
             .accessibility_id(format!("kyubi.panel.privacy_dashboard.{p}.heading.{name}"))
             .flex_none()
-            .pt(scaled(16.))
-            .pb(scaled(6.))
+            .pt(spaced(16.))
+            .pb(spaced(6.))
             .text_size(scaled(13.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(self.tokens.text)
@@ -294,7 +294,7 @@ impl Workspace {
             .flex()
             .flex_row()
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(if selected && focused {
                 t.focus_ring
             } else {
@@ -378,7 +378,7 @@ impl Workspace {
         let option = self
             .privacy_option(p, line, label.join(", "))
             .px(scaled(8.))
-            .py(scaled(6.))
+            .py(spaced(6.))
             .flex()
             .flex_row()
             .flex_wrap()
@@ -489,7 +489,7 @@ impl Workspace {
         let option = self
             .privacy_option(p, line, label)
             .px(scaled(10.))
-            .py(scaled(8.))
+            .py(spaced(8.))
             .flex()
             .flex_col()
             .gap(scaled(3.))
@@ -504,8 +504,8 @@ impl Workspace {
                         div()
                             .flex_none()
                             .px(scaled(5.))
-                            .rounded(scaled(4.))
-                            .border_1()
+                            .rounded(crate::theme::shape::Corner::Small(4.))
+                            .border(OUTLINE)
                             .border_color(ink)
                             .text_color(t.text)
                             .text_size(scaled(10.5))
@@ -595,7 +595,7 @@ impl Workspace {
                             .flex_none()
                             .max_w_full()
                             .px(scaled(10.))
-                            .py(scaled(8.))
+                            .py(spaced(8.))
                             .flex()
                             .flex_row()
                             .flex_wrap()
@@ -630,7 +630,7 @@ impl Workspace {
             .role(Role::Status)
             .aria_label(said)
             .flex_none()
-            .pt(scaled(20.))
+            .pt(spaced(20.))
             .text_size(scaled(13.))
             .text_color(self.tokens.text_muted)
             .child(said)
@@ -678,7 +678,7 @@ impl Workspace {
         div()
             .flex_none()
             .max_w(scaled(WIDTH))
-            .pt(scaled(14.))
+            .pt(spaced(14.))
             .flex()
             .flex_col()
             .items_start()
@@ -749,7 +749,13 @@ impl Workspace {
             .text_size(scaled(12.))
             .text_color(t.text)
             .hover(|d| d.bg(t.hover))
-            .child(icon(Icon::ShieldWarning, 15.).text_color(t.warning))
+            .child(mark_icon(
+                t,
+                Icon::ShieldWarning,
+                15.,
+                Mark::Careful,
+                &[t.background, t.hover],
+            ))
             .child(high.to_string())
             .into_any_element()
     }

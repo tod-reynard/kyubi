@@ -30,6 +30,12 @@ pub enum SchemaFile {
     Policy,
 }
 
+/// The directory of the schemas in the configuration directory.
+pub(crate) const SCHEMAS_DIR: &str = "schemas";
+
+/// The file name of a theme's schema under `<config>/schemas/` (D880).
+pub const THEME_SCHEMA: &str = "theme.schema.json";
+
 impl SchemaFile {
     /// The schema's file name under `<config>/schemas/`.
     pub fn file_name(self) -> &'static str {
@@ -640,10 +646,10 @@ pub enum WriteSchemasError {
     },
 }
 
-/// Writes the four scope schemas into `<config>/schemas/`, from the core's
-/// `permits` answer, rewriting only a file whose text changed so a watcher
-/// stays quiet (`kyubi config schema`). Returns each schema with whether its
-/// file was written.
+/// Writes the four scope schemas, from the core's `permits` answer, and the
+/// theme schema into `<config>/schemas/`, rewriting only a file whose text
+/// changed so a watcher stays quiet (`kyubi config schema`). Returns each
+/// schema's file name with whether its file was written.
 ///
 /// # Errors
 ///
@@ -652,11 +658,13 @@ pub enum WriteSchemasError {
 pub fn write_schemas(
     registry: &Registry,
     config: &std::path::Path,
-) -> Result<Vec<(SchemaFile, bool)>, WriteSchemasError> {
-    let io = |step: &'static str| move |source| WriteSchemasError::Io { step, source };
-    let dir = config.join("schemas");
-    std::fs::create_dir_all(&dir).map_err(io("directory creation"))?;
-    let mut written = Vec::new();
+) -> Result<Vec<(&'static str, bool)>, WriteSchemasError> {
+    let dir = config.join(SCHEMAS_DIR);
+    std::fs::create_dir_all(&dir).map_err(|source| WriteSchemasError::Io {
+        step: "directory creation",
+        source,
+    })?;
+    let mut schemas = Vec::new();
     for file in [
         SchemaFile::Application,
         SchemaFile::Profile,
@@ -664,23 +672,47 @@ pub fn write_schemas(
         SchemaFile::Policy,
     ] {
         let schema = scope_schema(registry, file, &crate::convert::file_permits)?;
-        let mut text =
-            serde_json::to_string_pretty(&schema).map_err(|source| SchemaError::Serialize {
-                key: "$schema",
-                source,
-            })?;
-        text.push('\n');
-        let path = dir.join(file.file_name());
-        let old = match std::fs::read_to_string(&path) {
-            Ok(old) => Some(old),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(io("file read")(e)),
-        };
-        let changed = old.as_deref() != Some(text.as_str());
-        if changed {
-            std::fs::write(&path, text).map_err(io("file write"))?;
-        }
-        written.push((file, changed));
+        schemas.push((file.file_name(), schema));
     }
-    Ok(written)
+    schemas.push((THEME_SCHEMA, crate::theme::theme_schema()));
+    schemas
+        .into_iter()
+        .map(|(name, schema)| Ok((name, write_schema(&dir.join(name), &schema)?)))
+        .collect()
+}
+
+/// Writes the theme schema alone, for the folder of the user's themes.
+///
+/// # Errors
+///
+/// As [`write_schemas`].
+pub fn write_theme_schema(config: &std::path::Path) -> Result<bool, WriteSchemasError> {
+    let dir = config.join(SCHEMAS_DIR);
+    std::fs::create_dir_all(&dir).map_err(|source| WriteSchemasError::Io {
+        step: "directory creation",
+        source,
+    })?;
+    write_schema(&dir.join(THEME_SCHEMA), &crate::theme::theme_schema())
+}
+
+/// Writes one schema where its file does not hold it yet, and says whether
+/// it did.
+fn write_schema(path: &std::path::Path, schema: &Value) -> Result<bool, WriteSchemasError> {
+    let io = |step: &'static str| move |source| WriteSchemasError::Io { step, source };
+    let mut text =
+        serde_json::to_string_pretty(schema).map_err(|source| SchemaError::Serialize {
+            key: "$schema",
+            source,
+        })?;
+    text.push('\n');
+    let old = match std::fs::read_to_string(path) {
+        Ok(old) => Some(old),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(io("file read")(e)),
+    };
+    let changed = old.as_deref() != Some(text.as_str());
+    if changed {
+        std::fs::write(path, text).map_err(io("file write"))?;
+    }
+    Ok(changed)
 }

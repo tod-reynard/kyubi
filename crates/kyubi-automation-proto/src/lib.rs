@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 75;
+pub const PROTOCOL_VERSION: u32 = 77;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -492,7 +492,7 @@ pub struct ViewerSnapshot {
     pub row: Option<String>,
     /// `loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or
     /// `failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`
-    /// in place of `shown` (protocol 75).
+    /// in place of `shown` (protocol 77).
     pub image: String,
     /// What a text file is shown as (D570, protocol 61): `text`, or for a
     /// Markdown file `document` or `source`
@@ -504,16 +504,16 @@ pub struct ViewerSnapshot {
     /// while a document is shown.
     #[serde(default)]
     pub line: Option<u32>,
-    /// Where a video is, in milliseconds (protocol 75).
+    /// Where a video is, in milliseconds (protocol 77).
     #[serde(default)]
     pub position_ms: Option<u64>,
-    /// How long it is, as far as it says so (protocol 75).
+    /// How long it is, as far as it says so (protocol 77).
     #[serde(default)]
     pub length_ms: Option<u64>,
-    /// How loud videos play, in hundredths (protocol 75).
+    /// How loud videos play, in hundredths (protocol 77).
     #[serde(default)]
     pub volume: Option<u8>,
-    /// Whether they are muted (protocol 75).
+    /// Whether they are muted (protocol 77).
     #[serde(default)]
     pub muted: Option<bool>,
     /// The scale in thousandths of a device pixel for each image pixel; none
@@ -793,6 +793,10 @@ pub enum PanelModel {
         /// A link's question, while it waits (protocol 18).
         #[serde(default)]
         link: Option<Box<LinkAskSnapshot>>,
+        /// What stands in place of the composer where the account was put out
+        /// of the room (D438, protocol 75).
+        #[serde(default)]
+        put_out: Option<PutOutSnapshot>,
         /// The poll dialog, while it is open (polls module).
         #[serde(default)]
         poll: Option<PollDraftSnapshot>,
@@ -974,6 +978,10 @@ pub enum PanelModel {
         /// The question a link asks before it opens, while it waits.
         #[serde(default)]
         link: Option<Box<LinkAskSnapshot>>,
+        /// What stands in place of the composer where the account was put out
+        /// of the room (D438, protocol 75).
+        #[serde(default)]
+        put_out: Option<PutOutSnapshot>,
     },
     /// A members view of (account, room): the members of one membership,
     /// in the core's order under the filter.
@@ -1306,22 +1314,53 @@ pub enum PanelModel {
         /// The selected entry's position in `entries`; none when it is empty.
         selected: Option<usize>,
     },
-    /// The inbox (D430): the unread rooms of every account of
-    /// the window, each with the messages that notified, and the
+    /// The inbox (D430, D433): the unread messages of every account of the
+    /// window that would have notified, under their rooms, and the
     /// invitations.
     Inbox {
-        /// `all`, `mentions`, `direct`, `threads` or `invites`.
+        /// The tab shown (D437): `notifications` or `invites`.
+        tab: String,
+        /// Which messages the first tab lists: `all`, `mentions`, `direct`
+        /// or `threads`.
         filter: String,
         /// Whether the messages already read are listed.
         show_read: bool,
-        /// How many rooms and invitations wait, whatever the filter.
+        /// How many messages and invitations wait, whatever the tab and the
+        /// filter.
         waiting: usize,
+        /// How many of them are invitations.
+        invites: usize,
+        /// How many rooms are still to be looked through for older unread
+        /// messages (D434).
+        to_look: usize,
         /// The rows, in order.
         rows: Vec<InboxRowSnapshot>,
         /// The selected row's position in `rows`.
         selected: Option<usize>,
         /// How many rooms the open question would mark read.
         asking: Option<usize>,
+        /// The question about an invitation, where one is open.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        leaving: Option<Box<LeavingSnapshot>>,
+    },
+    /// The theme editor (D889).
+    ThemeEditor {
+        /// The id of the theme that the tab's part comes from.
+        theme: String,
+        /// Whether that is the user's own.
+        own: bool,
+        /// `colours`, `shape`, `text` or `icons`.
+        tab: String,
+        /// The slider the keys move: `lightness`, `colourfulness` or `hue`.
+        slider: String,
+        /// `field`, `choices` or `name`, while one is open.
+        open: Option<String>,
+        /// Whether a click in the window selects the colour drawn there.
+        pointing: bool,
+        /// How many changes are not saved.
+        unsaved: usize,
+        /// The values of the tab, in order.
+        rows: Vec<ThemeRowSnapshot>,
     },
     /// The privacy dashboard (D590): what it counts and offers. No name,
     /// address or identifier is in it.
@@ -1473,6 +1512,23 @@ pub struct NewTabEntrySnapshot {
     pub name: String,
 }
 
+/// One value of the theme editor.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ThemeRowSnapshot {
+    /// What `theme_editor::Select` takes.
+    pub name: String,
+    /// What it is called.
+    pub title: String,
+    /// Its value as text.
+    pub value: String,
+    /// Whether it is changed and not saved.
+    pub changed: bool,
+    /// Whether it is a colour that is hard to read.
+    pub hard_to_read: bool,
+    /// Whether it is selected.
+    pub selected: bool,
+}
+
 /// One account of the privacy dashboard's table.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PrivacyAccountSnapshot {
@@ -1508,7 +1564,8 @@ pub struct PrivacyFindingSnapshot {
 /// One row of the inbox.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct InboxRowSnapshot {
-    /// `room`, `invitation` or `message`.
+    /// `room`, `invitation`, `message`, `put_out` for having been removed or
+    /// banned (protocol 75), `more` or `older`.
     pub kind: String,
     /// `acct:<n>`.
     pub account: String,
@@ -1522,7 +1579,7 @@ pub struct InboxRowSnapshot {
     /// The message's text, or the room's latest message where its line
     /// shows it, or a length marker.
     pub text: Option<String>,
-    /// A room's unread messages.
+    /// A room's unread messages, or how many more a row would show.
     pub unread: u64,
     /// Whether it mentions the account, or a room's unread messages do.
     pub mention: bool,
@@ -1667,6 +1724,24 @@ pub struct InCommonSnapshot {
     pub all: usize,
     /// `room:<k>`: those the page lists, in its order.
     pub listed: Vec<String>,
+}
+
+/// What a panel says of a room the account was removed from or banned from,
+/// without who did it or what they wrote.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PutOutSnapshot {
+    /// `removed`, `banned`, or `ended` where the homeserver does not say.
+    pub how: String,
+    /// Whether the ban was lifted since.
+    pub lifted: bool,
+    /// Whether it names who did it.
+    pub by: bool,
+    /// How many characters of the reason are shown.
+    pub reason_chars: usize,
+    /// Whether it offers to join again.
+    pub rejoins: bool,
+    /// Whether the account is joining again.
+    pub rejoining: bool,
 }
 
 /// The page of a room the account is not in, without who invited it or

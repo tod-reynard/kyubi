@@ -109,6 +109,7 @@ use super::pictures::Pictures;
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::previews::{PreviewAnswer, PreviewKey, PreviewWant, Previews};
+use super::put_out::{self, OutOf, PutOut};
 use super::quiet::{self, Mutes, Quiet, QuietCommand, Shown};
 use super::quotes::QuoteCommand;
 use super::reactions::{self, Reacted};
@@ -856,9 +857,22 @@ pub enum Command {
     Unread(UnreadCommand),
     /// Find what a Matrix link in a message names (`super::links`).
     Links(LinkCommand),
+    /// Load an open timeline back to an event the UI goes to
+    /// (`super::links`, D435).
+    Reach(links::Reach),
     /// Mute a room or the account for a while, or ask what notifies
     /// (`super::quiet`, D340, D342).
     Quiet(QuietCommand),
+    /// The user has seen that they were put out of these rooms
+    /// (`super::put_out`, D438).
+    PutOutSeen(Vec<RoomKey>),
+    /// Join a room again that the account was put out of (D438).
+    Rejoin {
+        /// The room.
+        room: RoomKey,
+        /// Answered with what came of it.
+        done: oneshot::Sender<room_membership::MembershipOutcome>,
+    },
     /// Create a room or a space the user named (`super::new_room`, D177).
     CreateRoom(CreateRoom),
     /// Accept or decline an invitation, leave a room or withdraw a request
@@ -866,6 +880,9 @@ pub enum Command {
     ChangeMembership(ChangeMembership),
     /// Mark rooms read without opening them (D431).
     MarkRead(MarkRead),
+    /// Look further back for unread messages of a room, for the inbox
+    /// (`super::look`, D434).
+    LookFurther(RoomKey),
     /// Read a room's invitation from the account's store
     /// (`super::membership::Invitation`).
     ReadInvitation {
@@ -1237,6 +1254,10 @@ pub enum AccountEvent {
     /// comes before the change's answer. An account started without a lookup
     /// route reports none.
     Levels(Vec<(RoomKey, RoomLevel)>),
+    /// Whether the account's own level is `mute` (D504), when that changed;
+    /// it is not until this says so. [`Self::Levels`] has what it does to
+    /// the joined rooms; this is for what has no level, an invitation.
+    AccountMuted(bool),
     /// What the setting of [`Command::WatchSpaceSetting`] is in each space
     /// the account has joined; a space not named here is no longer one. After
     /// a change of a space's settings it comes before the change's answer.
@@ -1271,12 +1292,24 @@ pub enum AccountEvent {
     },
     /// An event was deleted (`super::notify`, D430).
     Deleted(SharedEvent),
+    /// A message that waited before the session started, for the inbox
+    /// alone: no desktop notification is posted of it (`super::look`, D434).
+    Unread(Box<NotifyFacts>),
+    /// How the looks for such messages stand (`super::look`, D434).
+    Looks(super::look::LookEvent),
     /// What the inbox knows of rooms beside their entries, for each room
     /// the next [`AccountEvent::Rooms`] adds or changes (D430).
     Activity(Vec<(RoomKey, RoomActivity)>),
     /// The account's timed mutes, when it starts with any and when one
     /// changes (D340).
     Mutes(Mutes),
+    /// The rooms somebody removed the account from or banned it from, the
+    /// latest first, when it starts with any and when the list changes
+    /// (D438).
+    PutOut(Vec<OutOf>),
+    /// The latest of these, where a desktop notification is asked for. Its
+    /// `body` is empty: the window has the entry to say it from.
+    PutOutNotifies(Box<NotifyFacts>),
     /// A room's pinned-events list changed (features-and-mscs.md, Pinned
     /// events).
     Pins(PinEvent),
@@ -2210,6 +2243,7 @@ pub async fn start_prepared(
     // Desktop notifications: the handler is registered before sync starts,
     // so every flagged event reaches the core's session, which reports none
     // that arrives before the session's first completed sync (NT-10).
+    let (look_further, further) = mpsc::unbounded_channel();
     if let Some(ids) = options.notify.clone() {
         // The room list's states tell the core's session when a sync of
         // the session has completed (NT-10).
@@ -2228,6 +2262,8 @@ pub async fn start_prepared(
                 levels: levels.clone(),
                 threads: threads_active.clone(),
                 threading: options.threading,
+                quiet: Some(quiet.clone()),
+                further,
                 events: events.clone(),
             },
             list_states,
@@ -2239,6 +2275,36 @@ pub async fn start_prepared(
     let list_states = sync.room_list_service().state();
     let (heard, listens) = Heard::listen(&client, list_states);
     tasks.push(tokio::spawn(listens.instrument(span.clone())));
+
+    // Who removed the account from a room is heard of from the first sync
+    // on, against what the store had before it (D438).
+    let put_out = match options.notify.clone() {
+        Some(ids) => {
+            let parts = put_out::Parts {
+                client: client.clone(),
+                acct,
+                keys: keys.clone(),
+                ids,
+                own_users: options.own_users.clone(),
+                lookups: options.room_settings.clone(),
+                levels: levels.clone(),
+                quiet: quiet.clone(),
+                events: events.clone(),
+                key: Arc::clone(&thread_key),
+            };
+            Some(PutOut::start(parts).await)
+        }
+        None => None,
+    };
+    if let Some(put_out) = put_out.clone() {
+        let list_states = sync
+            .room_list_service()
+            .state()
+            .map(|state| notify::list_state(&state));
+        tasks.push(tokio::spawn(
+            put_out.follow(list_states).instrument(span.clone()),
+        ));
+    }
 
     let (settled, settling) = crypto::Settled::after_start(client.clone());
     tasks.push(tokio::spawn(settling.instrument(span.clone())));
@@ -2448,7 +2514,9 @@ pub async fn start_prepared(
             receipts,
             heard,
             marks,
+            look_further,
             quiet,
+            put_out,
             send_checks,
             held,
             read_only,
@@ -2592,8 +2660,13 @@ struct Actor {
     heard: Heard,
     /// What a room is marked read with (D431).
     marks: MarkReader,
+    /// Where the rooms to look further back through go (D434).
+    look_further: mpsc::UnboundedSender<RoomKey>,
     /// The mutes, and what "Does this notify?" is answered from.
     quiet: Quiet,
+    /// The rooms the account was put out of; `None` where the account
+    /// reports no notifications.
+    put_out: Option<PutOut>,
     /// The send-as check's state.
     send_checks: SendChecks,
     /// What holds back each room's sends (D251).
@@ -3535,6 +3608,10 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     let _gone = done.send(answer);
                 }
             },
+            Command::LookFurther(room) => {
+                // Where nothing notifies, nothing is looked for.
+                let _asked = actor.look_further.send(room);
+            }
             Command::Exposure(command) => actor.exposure(command),
             Command::RenameDevice(command) => {
                 let _busy = actor.busy.raise();
@@ -3582,6 +3659,12 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 }
             }
             Command::Quiet(command) => actor.quiet(command).await,
+            Command::Rejoin { room, done } => actor.rejoin(room, done),
+            Command::PutOutSeen(rooms) => {
+                if let Some(put_out) = &actor.put_out {
+                    put_out.seen(&rooms).await;
+                }
+            }
             Command::Receipts(command) => {
                 let timelines = &actor.timelines;
                 let threads = &actor.threads;
@@ -3618,6 +3701,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 )
                 .await;
             }
+            Command::Reach(command) => actor.reach(command),
             Command::CreateRoom(command) => {
                 let _busy = actor.busy.raise();
                 new_room::create(&actor.client, &actor.keys, command).await;
@@ -4174,6 +4258,21 @@ impl Actor {
         self.tasks.push(tokio::spawn(
             async move {
                 room_membership::run(&client, &keys, command).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`Command::Rejoin`], on a task of its own as the asks above are.
+    fn rejoin(&mut self, room: RoomKey, done: oneshot::Sender<room_membership::MembershipOutcome>) {
+        let client = self.client.clone();
+        let keys = self.keys.clone();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                room_membership::rejoin(&client, &keys, room, done).await;
                 drop(busy);
             }
             .in_current_span(),
@@ -4788,6 +4887,60 @@ impl Actor {
                 };
                 drop(busy);
                 let _answered = done.send(answer);
+            }
+            .in_current_span(),
+        ));
+    }
+
+    /// [`Command::Reach`], on a task of its own that the actor keeps, so a
+    /// `Stop` ends it.
+    fn reach(&mut self, command: links::Reach) {
+        use links::LinkedEvent as Answer;
+
+        let links::Reach {
+            room,
+            thread,
+            event,
+            done,
+        } = command;
+        let named = self
+            .marks
+            .ids
+            .as_ref()
+            .and_then(|ids| ids.event_id(event))
+            .filter(|(id, _)| self.keys.room_id(room).as_ref() == Some(id));
+        let Some((_, event)) = named else {
+            let _answered = done.send(None);
+            return;
+        };
+        let number = self.links.number(room, event.clone());
+        let open = match thread {
+            Some(thread) => self.threads.open_timeline(room, thread),
+            None => self
+                .timelines
+                .get(&room)
+                .map(|open| (Arc::clone(&open.timeline), open.generation)),
+        };
+        let Some((timeline, generation)) = open else {
+            let _answered = done.send(Some(Answer::NotLoaded(number)));
+            return;
+        };
+        let keys = self.keys.clone();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                let item = links::reach(&timeline, &event, PAGE, &done).await;
+                log_events::ended!(
+                    item.is_some(), debug | warn,
+                    name: log_events::ACCOUNT_EVENT_REACHED,
+                    found = item.is_some()
+                );
+                let answer = item.map_or(Answer::NotLoaded(number), |item| {
+                    Answer::Row(keys.row(room, generation, &item))
+                });
+                drop(busy);
+                let _answered = done.send(Some(answer));
             }
             .in_current_span(),
         ));

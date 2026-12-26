@@ -19,11 +19,11 @@ use kyubi_matrix::account::moderation::Answer;
 use super::acting::{Acting, Stage, Target, actions, answer_text, counted, role_words};
 use super::navigator_view::id_text;
 use super::questions::Answer as Button;
-use super::{Workspace, id_draw};
+use super::{Workspace, id_draw, reason_field};
 use crate::a11y::{self, Pressable as _};
 use crate::assets::MONO;
 use crate::scroll::scroll_bar;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, spaced};
 
 /// How high one line of the list of people is, in design pixels.
 const LINE: f32 = 24.;
@@ -58,6 +58,14 @@ const fn about(act: Act) -> Option<&'static str> {
         Act::Remove => Some("They can come back if the room lets them in."),
         Act::Ban => Some("They cannot come back until the ban is lifted."),
         Act::Invite | Act::Unban | Act::SetLevel(_) => None,
+    }
+}
+
+/// What stands above the field for a reason.
+const fn reason_label(act: Act) -> &'static str {
+    match act {
+        Act::Remove | Act::Ban => reason_field::REMOVAL_LABEL,
+        Act::Invite | Act::Unban | Act::SetLevel(_) => reason_field::LABEL,
     }
 }
 
@@ -173,9 +181,9 @@ impl Workspace {
                 .flex_none()
                 .my(scaled(6.))
                 .px(scaled(12.))
-                .py(scaled(10.))
+                .py(spaced(10.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.border)
                 .bg(t.overlay)
                 .flex()
@@ -225,7 +233,7 @@ impl Workspace {
                             Stage::Finished => question.retries(),
                         })
                     .then(|| {
-                        self.add_field(super::reason_field::LABEL, "ActingField", &question.reason)
+                        self.add_field(reason_label(question.act), "ActingField", &question.reason)
                     }),
                 )
                 .child(self.render_acting_buttons(p, &base, question))
@@ -402,7 +410,7 @@ impl Workspace {
                 )
                 .cursor_pointer()
                 .px(scaled(9.))
-                .py(scaled(4.))
+                .py(spaced(4.))
                 .rounded(RADIUS_CONTROL)
                 .text_size(scaled(12.5))
                 .text_color(if chosen { t.text } else { t.text_muted })
@@ -438,7 +446,7 @@ impl Workspace {
                         .role(Role::Paragraph)
                         .aria_label(text.clone())
                         .accessibility_id(format!("{base}.now"))
-                        .py(scaled(4.))
+                        .py(spaced(4.))
                         .text_size(scaled(12.5))
                         .text_color(t.text_muted)
                         .child(text)
@@ -492,11 +500,16 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(scaled(3.))
-            .border_1()
+            .rounded(RADIUS_SMALL)
+            .border(OUTLINE)
             .border_color(if on { t.accent } else { t.border })
             .when(on, |d| {
-                d.child(div().size(scaled(8.)).rounded(scaled(1.5)).bg(t.accent))
+                d.child(
+                    div()
+                        .size(scaled(8.))
+                        .rounded(crate::theme::shape::Corner::Small(1.5))
+                        .bg(t.accent),
+                )
             });
         div()
             .id(SharedString::from(id.clone()))
@@ -529,7 +542,7 @@ impl Workspace {
                 .role(Role::Status)
                 .aria_label(text.clone())
                 .accessibility_id(format!("{base}.status"))
-                .py(scaled(5.))
+                .py(spaced(5.))
                 .text_size(scaled(12.5))
                 .text_color(self.tokens.text_muted)
                 .child(text)

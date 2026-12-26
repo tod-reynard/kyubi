@@ -70,6 +70,7 @@ const SETTINGS: &str = "Settings";
 const LOG: &str = "Log";
 const INBOX: &str = "Inbox";
 const PRIVACY: &str = "Privacy";
+const THEME: &str = "Theme";
 const SEARCH: &str = "Search";
 /// The group whose first row the modules' entries stand before.
 pub(super) const LAYOUT: &str = "Layout";
@@ -85,13 +86,16 @@ const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
 const IN_MANAGE: &str = "Manage";
 /// Where a room the account is not in is shown or selected.
-const NOT_JOINED: &str = "Invitation || Navigator";
+const NOT_JOINED: &str = "Invitation || Navigator || Invites";
+/// Where a room the account was put out of is shown or selected (D438).
+const WAS_PUT_OUT: &str = "Timeline || ThreadPanel || Notifications";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
 const IN_DEVICES: &str = "AccountManager && devices";
 const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
 const IN_PRIVACY: &str = "PrivacyDashboard";
+const IN_THEME: &str = "ThemeEditor";
 const IN_SEARCH: &str = "MessageSearch";
 const IN_ROOM_INFO: &str = "RoomInfo";
 const IN_PERSON: &str = "Person";
@@ -280,6 +284,35 @@ pub(crate) const ROWS: &[Row] = &[
     each(ROOM, ANYWHERE, "notifications::SetLevel", set_level),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
     each(APP, ANYWHERE, "appearance::SetContrast", contrasts),
+    each(APP, ANYWHERE, "appearance::SelectTheme", themes),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::UseKyubiTheme",
+        "Use Kyubi's own theme",
+        "colours look reset default",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::RemoveOwnColours",
+        "Remove your own colours",
+        "theme look reset custom",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::OpenThemesFolder",
+        "Open the folder of your themes",
+        "colours look file add install",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::ReloadThemes",
+        "Read your themes again",
+        "reload refresh colours look file",
+    ),
     found_by(
         APP,
         ANYWHERE,
@@ -333,13 +366,13 @@ pub(crate) const ROWS: &[Row] = &[
         INBOX,
         IN_INBOX,
         "notifications::WriteSelected",
-        "Open the selected room and write in it",
+        "Open the selected message or room and write there",
     ),
     one(
         INBOX,
         IN_INBOX,
         "notifications::PreviewSelected",
-        "Show the selected room and stay in the inbox",
+        "Show the selected message or room and stay in the inbox",
     ),
     each(
         INBOX,
@@ -365,6 +398,19 @@ pub(crate) const ROWS: &[Row] = &[
         "notifications::ToggleRead",
         "Show or hide the messages already read",
     ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::ShowMore",
+        "Show all messages of the selected room, or fewer",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::LookFurther",
+        "Look for older unread messages of the selected room",
+    ),
+    each(GO, ANYWHERE, "notifications::SetTab", inbox_tabs),
     each(INBOX, IN_INBOX, "notifications::SetFilter", inbox_filters),
     found_by(
         GO,
@@ -372,6 +418,62 @@ pub(crate) const ROWS: &[Row] = &[
         "privacy::OpenDashboard",
         "Open the privacy dashboard",
         "security audit exposure findings sessions address",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "theme_editor::Open",
+        "Edit the theme",
+        "editor colours colors fonts icons corners shape appearance",
+    ),
+    each(THEME, IN_THEME, "theme_editor::ShowTab", theme_tabs),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Edit",
+        "Type or choose the selected value",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Fix",
+        "Make the selected colour readable",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::PointAt",
+        "Point at a colour in the window",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Reset",
+        "Take back the change of the selected value",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::UndoAll",
+        "Take back every change that is not saved",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::Save",
+        "Save the changes in your own theme",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::SaveAsNew",
+        "Save the changes as a new theme",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::PutAside",
+        "Put your own copy of the theme aside",
     ),
     each(PRIVACY, IN_PRIVACY, "privacy::Fix", fix_findings),
     one(
@@ -785,6 +887,13 @@ pub(crate) const ROWS: &[Row] = &[
         "room::AcceptInvitation",
         "Accept the invitation",
         "join room",
+    ),
+    found_by(
+        ROOM,
+        WAS_PUT_OUT,
+        "room::JoinAgain",
+        "Join the room again",
+        "rejoin removed kicked",
     ),
     found_by(
         ROOM,
@@ -1673,6 +1782,7 @@ const BY_KEYS: &[(&str, &str)] = &[
     ("navigator::ToggleRows", "Show or hide the latest messages"),
     ("privacy::SelectFirst", "Go to the first finding"),
     ("settings_editor::SelectFirst", "Go to the first setting"),
+    ("theme_editor::SelectFirst", "Go to the first value"),
     ("source::ScrollToTop", "Go to the top"),
     ("media_viewer::Top", "Go to the top"),
     ("tab_group::FocusDown", "Go to the group below"),
@@ -1876,6 +1986,18 @@ fn set_level(offer: &Offer) -> Vec<Filled> {
     .collect()
 }
 
+fn themes(offer: &Offer) -> Vec<Filled> {
+    let themes = offer.themes.iter().cloned();
+    themes
+        .map(|(theme, name)| {
+            filled(
+                appearance::SelectTheme { theme },
+                format!("Use the theme {name}"),
+            )
+        })
+        .collect()
+}
+
 fn theme_modes(_: &Offer) -> Vec<Filled> {
     use appearance::{Mode, SetMode};
     [
@@ -1899,14 +2021,24 @@ fn split_from_inbox(_: &Offer) -> Vec<Filled> {
     .collect()
 }
 
+fn inbox_tabs(_: &Offer) -> Vec<Filled> {
+    use crate::notify::actions::{SetTab, TabArg};
+    [
+        (TabArg::Notifications, "Show the inbox's notifications"),
+        (TabArg::Invites, "Show the invitations in the inbox"),
+    ]
+    .into_iter()
+    .map(|(tab, title)| filled(SetTab { tab }, title))
+    .collect()
+}
+
 fn inbox_filters(_: &Offer) -> Vec<Filled> {
     use crate::notify::actions::{FilterArg, SetFilter};
     [
-        (FilterArg::All, "List everything in the inbox"),
+        (FilterArg::All, "List every message in the inbox"),
         (FilterArg::Mentions, "List only mentions in the inbox"),
         (FilterArg::Direct, "List only direct messages in the inbox"),
         (FilterArg::Threads, "List only thread replies in the inbox"),
-        (FilterArg::Invites, "List only invitations in the inbox"),
     ]
     .into_iter()
     .map(|(filter, title)| filled(SetFilter { filter }, title))
@@ -1925,6 +2057,19 @@ fn fix_findings(_: &Offer) -> Vec<Filled> {
     ]
     .into_iter()
     .map(|(way, title)| filled(Fix { finding: None, way }, title))
+    .collect()
+}
+
+fn theme_tabs(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::theme_editor_actions::{ShowTab, TabArg};
+    [
+        (TabArg::Colours, "Show the theme's colours"),
+        (TabArg::Shape, "Show the theme's shape"),
+        (TabArg::Text, "Show the theme's fonts"),
+        (TabArg::Icons, "Show the theme's icons"),
+    ]
+    .into_iter()
+    .map(|(tab, title)| filled(ShowTab { tab }, title))
     .collect()
 }
 

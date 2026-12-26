@@ -61,7 +61,7 @@ use crate::clipboard;
 use crate::scroll::scrolled;
 use crate::snapshot::ModelSnap;
 use crate::syntax::{Syntax, pretty_json};
-use crate::theme::scaled;
+use crate::theme::{OUTLINE, scaled, shape::Depth as _, spaced};
 
 /// The source panel's view name, in snapshots and accessibility IDs.
 pub(super) const SOURCE_VIEW: &str = "source";
@@ -614,9 +614,10 @@ impl Workspace {
             .items_center()
             .gap(scaled(6.))
             .px(scaled(9.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .rounded(crate::theme::RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
+            .stands_out(false)
             .border_color(t.border)
             .bg(t.surface_raised)
             .hover(|d| d.bg(t.hover))

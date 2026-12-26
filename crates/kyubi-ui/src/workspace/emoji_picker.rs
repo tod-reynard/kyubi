@@ -45,7 +45,9 @@ use crate::assets::{Icon, icon};
 use crate::emoji_table::{self, TONES};
 use crate::live_region;
 use crate::snapshot::EmojiPickerSnap;
-use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
+use crate::theme::{
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled, shape::Depth as _, spaced,
+};
 
 /// The picker's actions.
 pub mod actions {
@@ -710,7 +712,7 @@ impl EmojiPicker {
                 .aria_label(heading.clone())
                 .h(scaled(CELL))
                 .px(scaled(6.))
-                .pb(scaled(4.))
+                .pb(spaced(4.))
                 .flex()
                 .items_end()
                 .text_size(scaled(11.5))
@@ -831,7 +833,7 @@ impl EmojiPicker {
             .items_center()
             .gap(scaled(8.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.accent)
             .child(icon(Icon::Search, 14.).text_color(t.text_muted))
             .child(div().flex_1().child(Input::new(&self.filter)))
@@ -1031,7 +1033,7 @@ impl EmojiPicker {
             .flex_row()
             .items_center()
             .gap(scaled(10.))
-            .border_t_1()
+            .border_t(OUTLINE)
             .border_color(t.divider)
             .map(|d| match selected {
                 // The rest is spoken as the choice moves.
@@ -1183,11 +1185,11 @@ impl Render for EmojiPicker {
             .flex_col()
             .gap(scaled(6.))
             .rounded(RADIUS_OVERLAY)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .bg(t.overlay)
             .text_color(t.text)
-            .shadow_lg()
+            .floats()
             .children(sides)
             .child(
                 div()

@@ -4990,6 +4990,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "wayland-client",
  "zbus 5.19.0",
  "zeroize",
 ]
@@ -5320,6 +5321,7 @@ dependencies = [
  "notify",
  "notify-debouncer-full",
  "proptest",
+ "roxmltree 0.21.2",
  "schemars",
  "serde",
  "serde-saphyr 2.2.0",

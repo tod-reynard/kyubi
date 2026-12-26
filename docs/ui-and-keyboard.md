@@ -1680,6 +1680,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
 | Notifications, titled "Inbox" | `Notifications` | none; the accounts of the window's profile | each account's room list for the counts, and the events its push rules flagged while kyubi ran ([The inbox](#the-inbox), D430) | `kyubi-ui` (built 2026-12-22) | yes; opens the room at the event |
 | Privacy dashboard, titled "Privacy" | `PrivacyDashboard` | none; the accounts of the window's profile | the settings store, the account registry, the room lists, each account's own store of devices, and what its homeserver answered when the user asked ([The privacy dashboard](#the-privacy-dashboard), D590) | `kyubi-ui` (built 2026-12-23) | |
+| Theme editor, titled "Theme" | `ThemeEditor` | none | the themes that were read, the settings store and the draft ([The theme editor](#the-theme-editor), D889) | `kyubi-ui` (built 2026-12-26) | |
 | Start (the start panel) | `Start` | none | the window's jump list for recent contexts, the keymap for the main keys; the centre's empty state ([Panel chrome and empty states](#panel-chrome-and-empty-states)) | `kyubi-ui` | |
 | New tab (the new-tab panel) | `NewTab`, its filter under `Palette mode=new_tab` | none | every account's room list in the window's profile, and the views that open in a tab; what is chosen opens in its place (`open_in_place`, [D112](architecture.md#decision-records)) | `kyubi-ui` | no: it opens nothing elsewhere |
 
@@ -1966,14 +1967,21 @@ again, since the keys move while no account runs.
 ### The inbox
 
 The view `Notifications`, titled "Inbox"
-([D430, D431](architecture.md#decision-records)). It answers "what did I
-miss" over every account of the window's profile. `space o n`,
-`secondary-shift-m` and the palette open it as a tab of the bottom dock,
-and the button in the [status bar](#the-status-bar) shows it there and
-puts it away again.
+([D430 to D437](architecture.md#decision-records)). It answers "what did
+I miss" over every account of the window's profile: it lists the
+messages that would have notified, and each opens where it stands.
+`space o n`, `secondary-shift-m` and the palette open it as a tab of the
+bottom dock, and the button in the [status bar](#the-status-bar) shows
+it there and puts it away again.
 
-- **The head** holds the filters (All, Mentions, Direct, Threads,
-  Invites), "Show read" and "Mark all read".
+- **The tabs** are Notifications and Invites (D437), each with the
+  number that waits on it where any does. Each comes back as it was
+  left, with its filter and its selected row. Requests, for people who
+  ask to join, comes with knocking.
+- **The head** of Notifications also holds the filters (All, Mentions,
+  Direct, Threads), "Show read" and "Mark all read", on a line of their
+  own where the panel is narrow. "All" is every message that would have
+  notified, by what its room is set to notify of.
 - **A group** is one (account, room). Its line shows the account's
   marker, the room's avatar and name, `@` with the number of unread
   mentions, the number of unread messages, and a button that marks it
@@ -1985,30 +1993,71 @@ puts it away again.
   has the mention's colour at its edge. A message with a spoiler shows
   no text, as in a notification, and one whose key had not come says
   that it is encrypted.
-- **An invitation** is a line of its own that opens its page (D280).
-- **Order.** Invitations, then rooms with an unread mention, then the
-  other unread rooms, then those listed only for read messages; the
-  latest first in each.
-- **A click** opens the room, at the message when a message was clicked,
-  and leaves it ready to type in, as a click in the navigator does. A
-  right click opens a menu with open, open in a split, mark read, mute
-  and "Does this room notify?".
+- **"Show 12 more"** stands under the fifth message of a room that has
+  more, and shows them all. Used again, it shows five. `e` does the same
+  for the selected row's room.
+- **"There may be older unread messages"** stands last under a room that
+  was not looked through back to where the user stopped reading (D434),
+  and looks further back when used; `o` does so for the selected row's
+  room. It goes once the room was read past that point. It also stands
+  under a room whose mute has just ended, if messages may have waited
+  there since before kyubi started.
+- **An invitation** is a line on the Invites tab, the latest first. It
+  opens its page (D280), and has buttons to accept and to decline; `a`
+  and `d` do so for the selected one, and `shift-d` declines it with a
+  reason (D463). Its second line says who sent it, by name and user ID,
+  what this device knows of them in short (D282), and the start of the
+  reason they gave. The app reads that from the account's own store
+  while the tab is on screen, one invitation after another in each
+  account. Where several accounts are live, the row says in bold which
+  one is invited. If the list has moved under the selection since it was
+  drawn, the answer is refused. Invitations of a muted account, and to a
+  muted room, are listed and not counted.
+- **Being removed from a room, or banned from it** (D438) is a line
+  under the room's heading, drawn as a mention and counted as one: who
+  did it, the reason in quotes or that none was given, and when. It
+  stays after the room has left the navigator and after a restart. Where
+  the homeserver does not say who or why, the line says that. In a muted
+  room it is listed and raises no desktop notification.
+- **Order.** Rooms with an unread mention, then the other rooms with
+  unread messages, then those listed only for read messages; the latest
+  first in each, by the newest message listed, and in a room the newest
+  message first.
+- **A click** on a message opens it: in its room's timeline, or in its
+  thread for a reply that stands there alone, selected and in view, and
+  ready to type in, as a click in the navigator does (D435). A click on
+  a heading opens the newest mention under it, or else its newest
+  message. A right click opens a menu with open, open in a split, mark
+  read, mute and "Does this room notify?".
 - **Muting** (`space q m`) and "Why?" (`space q w`) are about the
-  selected row's room. An invitation's room cannot be muted: it is not
-  joined yet, and the status line says so.
+  selected row's room. The room of an invitation cannot be muted: it is
+  not joined yet, and the status line says so.
+- **A room one is out of** opens from its line with a bar in place of
+  the message field, which says the same with the reason in full, and
+  when. Looking at it marks the line read, and so does "Mark read";
+  neither sends anything. "Join again" (`room::JoinAgain`, `space i j`)
+  is on the bar, in the row's right-click menu and in the palette. After
+  a ban it is offered only once the ban was lifted. A panel that already
+  shows the room gets the bar at once, and keeps the messages it has.
 - **When a row leaves**, because its room was read here or elsewhere,
   the selection goes to the row that takes its place, so `shift-r` again
   and again goes through the list.
-- **Nothing unread** says "You're all caught up".
+- **Nothing unread** says "You're all caught up", or "No unread
+  messages" where an invitation waits. While an account is still looking
+  for what waited before the start (D434), it says "Looking for older
+  unread messages" in its place (**proposed**).
+- **The button in the status line** has the sum of the tabs' numbers.
 
-*Built (2026-12-22)* in `workspace/inbox.rs` and
-`workspace/inbox_view.rs`; what each account reports is in
+*Built (2026-12-22, by single messages 2026-12-23)* in
+`workspace/inbox.rs` and `workspace/inbox_view.rs`, with being put out
+of a room (2026-12-26) in `workspace/put_out.rs`; what each account
+reports is in
 [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts).
-A message is selected in its room's timeline once the timeline's rows
-are there; a reply that stands in its thread alone opens the thread, and
-one older than what the timeline holds an event panel (D68), but neither
-from a preview. What is left is in [TODO.md](../TODO.md) ("The inbox:
-what is left").
+The way to a message is `workspace/landing.rs`, for the inbox and for a
+desktop notification: the timeline is loaded back to it, at most 10
+pages, then an event panel opens on it (D68). A preview opens nothing
+beside the room, and says so where the message is too far back. What is
+left is in [TODO.md](../TODO.md) ("The inbox: what is left").
 
 ### The privacy dashboard
 
@@ -2060,6 +2109,39 @@ comes from `kyubi-matrix`'s `account/exposure.rs` and
 `account/linked.rs`. Addresses, names of devices and bound addresses are
 drawn and in no label or snapshot. The findings themselves are the
 core's ([verification.md §126](verification.md#126-the-privacy-audit)).
+
+### The theme editor
+
+The view `ThemeEditor`, titled "Theme"
+([D889](architecture.md#decision-records)). It changes the colours, the
+shape, the fonts and the icons of the theme in use, and stands in the
+right dock beside what it changes. "Edit the theme" in the palette and
+beside the theme in the settings, the new-tab panel and, with Vim keys,
+`space o t` open it.
+
+- **The head** has every theme with four of its colours, "Light", "Dark"
+  and "High contrast", and "Point at a colour". Choosing there is saved
+  at once.
+- **Four tabs** hold the values: Colours, Shape, Text and Icons. The
+  first line of each says which theme the part comes from.
+- **A colour** opens into three sliders, for lightness, colourfulness
+  and hue, and a field for its text. Below stands its lowest contrast
+  and the one it needs. "Fix it" makes it readable with the least change
+  (D883).
+- **Every change is drawn at once** and is in no file. The foot counts
+  the changes and says where saving puts them: in a copy of the user's
+  own for a theme that comes with Kyubi. "Undo all" drops them.
+- **Point at a colour** frames what the pointer is on and names its
+  colour. A click selects that colour and does nothing else. `escape` or
+  the button ends it.
+- **"Put your copy aside"** goes back to the theme that comes with Kyubi
+  and keeps the files in `themes/.aside`.
+
+*Built (2026-12-26)* in `workspace/theme_editor.rs`,
+`theme_editor_view.rs` and `pointing.rs`; what is written is
+`kyubi_settings::theme::save_theme`'s. An element says which colour it
+is drawn in with `.shows(Token::…)` (`pointing.rs`); the large surfaces,
+the rows, marks and badges do, and the rest is found in the list.
 
 ## The keyboard model
 
@@ -2301,6 +2383,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `secondary-,` | `workspace::OpenSettings`, the window's settings ([SettingsEditor](#settingseditor)) | |
 | `space o r` / `o s` / `o k` / `o a` | open the navigator (D38; the room list before M3) / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the navigator wherever it is | yes |
 | `secondary-shift-y`, with Vim keys `space o y` too | open the privacy dashboard, or focus it where it is (`privacy::OpenDashboard`, D590, D598); the chord works in text too | yes |
+| `space o t`, with Vim keys; the palette | open the theme editor in the right dock, or focus it where it is (`theme_editor::Open`, D889) | yes |
 | `space o n` | open the inbox in the bottom dock, or focus it where it is (`notifications::OpenInbox`, D430) | yes |
 | `space n n` | open the next unread room of any account, mentions first (`notifications::OpenNextUnread`, D430) | yes |
 | none; the palette | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | |
@@ -2656,14 +2739,15 @@ when a space is left goes to each room left with it.
 
 | Keys | Where | Action | Not in text |
 |---|---|---|---|
-| `a`, `secondary-enter` | the invitation's page | accept (`room::AcceptInvitation`) | yes |
-| `d`, `secondary-backspace` | the invitation's page | decline (`room::DeclineInvitation`) | yes |
-| `shift-d`, `secondary-shift-backspace` | the invitation's page | decline with a reason (`room::DeclineWithReason`) | yes |
+| `a`, `secondary-enter` | the invitation's page, the inbox | accept (`room::AcceptInvitation`) | yes |
+| `d`, `secondary-backspace` | the invitation's page, the inbox | decline (`room::DeclineInvitation`) | yes |
+| `shift-d`, `secondary-shift-backspace` | the invitation's page, the inbox | decline with a reason (`room::DeclineWithReason`) | yes |
 | `space i shift-d` | the page, the navigator | the same | yes |
 | `u`, `shift-u` | the invitation's page | show the sender's [profile](#profile) as a tab / in a split of its own | yes |
 | `j`, `k`, `g g`, `shift-g`; `down`, `up`, `home`, `end` | the invitation's page | scroll it | yes |
 | `space i a` / `space i d` / `space i c` | the page, the navigator | accept / decline / withdraw a request to join (`room::WithdrawRequest`) | yes |
 | `space i l` | a timeline, the navigator | ask to leave the room (`room::Leave`) | yes |
+| `space i j` | a timeline, the inbox | join a room again that one was removed from (`room::JoinAgain`, D438) | yes |
 | `space i s` | the navigator | ask to leave the space it shows (`room::LeaveSpace`) | yes |
 | `y`, `secondary-enter` | the question | leave (`leave_room::Confirm`) | yes |
 | `n`, `escape` | the question | stay (`leave_room::Cancel`) | yes |
@@ -2955,8 +3039,13 @@ The inbox ([The inbox](#the-inbox), D430), beside the keys of
 | `v` / `s` | open it in a split to the right or below (`notifications::SplitSelected {direction}`) |
 | `shift-r` | mark the row's room read, through its own account (`notifications::MarkRead`, D431) |
 | `shift-a` | mark every unread room the filter shows as read, after a question (`notifications::MarkAllRead`, D431) |
-| `]` / `[` | the next or previous filter (`notifications::NextFilter`, `PrevFilter`; `notifications::SetFilter {filter}`) |
-| `r` | show or hide the messages already read (`notifications::ToggleRead`) |
+| `e` | list all messages of the row's room, or the newest five again (`notifications::ShowMore`) |
+| `o` | look further back for older unread messages of the row's room (`notifications::LookFurther`, D434) |
+| `]` / `[` | the next or previous tab, and round (`notifications::NextTab`, `PrevTab`; `notifications::SetTab {tab}`, which also opens the inbox; D437) |
+| `}` / `{` | on the Notifications tab, the next or previous filter, and round (`notifications::NextFilter`, `PrevFilter`; `notifications::SetFilter {filter}`, which also shows that tab) |
+| `a`, `secondary-enter` / `d`, `secondary-backspace` | on the Invites tab, accept or decline the selected invitation (`room::AcceptInvitation`, `DeclineInvitation`, D280) |
+| `shift-d`, `secondary-shift-backspace` | on the Invites tab, decline the selected invitation with a reason, after a question under the tabs (`room::DeclineWithReason`, D463) |
+| `r` | on the Notifications tab, show or hide the messages already read (`notifications::ToggleRead`) |
 
 #### PrivacyDashboard
 
@@ -2976,6 +3065,26 @@ account as an argument too, for the palette and `kyubi-ctl`.
 | `v` | show or hide the addresses (`privacy::ToggleAddresses`) |
 | `d` | show or hide the dismissed findings (`privacy::ToggleDismissed`) |
 | `]` / `[` | the next or previous severity (`privacy::NextFilter`, `PrevFilter`; `privacy::SetFilter {severity}`, `privacy::ShowAccount {account}`) |
+
+#### ThemeEditor
+
+The theme editor ([The theme editor](#the-theme-editor), D889).
+
+| Keys | Action |
+|---|---|
+| `j` / `k`, `down` / `up` | select the next or previous value (`theme_editor::SelectNext`, `SelectPrev`; `theme_editor::Select {row}`) |
+| `g g` / `shift-g`, `home` / `end` | select the first or last value (`theme_editor::SelectFirst`, `SelectLast`) |
+| `h` / `l`, `left` / `right` | one step down or up: the slider, a number, a switch, or the choice before or after (`theme_editor::Adjust {by}`; `theme_editor::Slide {to, slider}`) |
+| `shift-h` / `shift-l`, `shift-left` / `shift-right` | ten steps |
+| `s` / `shift-s`, `shift-down` / `shift-up` | the next or previous slider of the colour (`theme_editor::NextSlider`, `PrevSlider`) |
+| `]` / `[`, `pagedown` / `pageup` | the next or previous tab (`theme_editor::NextTab`, `PrevTab`; `theme_editor::ShowTab {tab}`) |
+| `enter`, `e` | type the value, or choose it from its list; in the field or list, `enter` takes it and `escape` doesn't (`theme_editor::Edit`, `Apply`, `Cancel`; `theme_editor::Set {row, value}`) |
+| `f` | make the colour readable (`theme_editor::Fix`) |
+| `x`, `delete` | take back the change of the value (`theme_editor::Reset`) |
+| `u` | take back every change that is not saved (`theme_editor::UndoAll`) |
+| `p` | point at a colour in the window; `escape` ends it (`theme_editor::PointAt`) |
+| `secondary-s` | save (`theme_editor::Save`) |
+| none; the palette | save as a new theme, or put the user's own copy aside (`theme_editor::SaveAsNew`, `PutAside`) |
 
 #### RoomList
 
@@ -5536,7 +5645,7 @@ viewer.
   `.volume`) that read out the time and the volume. The snapshot's
   viewer says `ready`, `playing`, `paused`, `waiting`, `done` or
   `cut_short`, with `position_ms`, `length_ms`, `volume` and `muted`
-  (automation protocol 75).
+  (automation protocol 77).
 
 Not built for the viewer as a whole: animations, subtitles, a choice of
 the sound track, playing faster, a room's media apart from its messages,
@@ -6704,16 +6813,14 @@ R3: light and dark themes, following the system by default.
 
 ### Appearance setting
 
-`mode` is read since 2026-12-16, when a window opens and after every
-settings write; `light_theme` and `dark_theme` are **proposed** with the
-theme files (the settings' definitions belong to
-[configuration.md](configuration.md)):
+`mode` is read when a window opens and after every settings write. It
+says which of the theme's schemes is drawn; `theme` says which theme
+([configuration.md](configuration.md)):
 
 ```toml
 [appearance]
 mode = "system"          # "system" | "light" | "dark"; default "system"
-light_theme = "kyubi-light"
-dark_theme = "kyubi-dark"
+theme = "kyubi"          # a bundled theme or a folder of <config>/themes
 ```
 
 The default is `system`, so R3 holds with no configuration.
@@ -6816,48 +6923,143 @@ pixel. The display's own scale factor applies on top.
 
 ### Theme files and tokens
 
-**Proposed.** A kyubi theme is a set of semantic tokens for one mode.
-Files live in `<config>/themes/<name>.{jsonc|yaml|toml}`, are validated
-against a generated `<config>/schemas/theme.schema.json`, and are
-hot-reloaded through `kyubi-settings`' watcher. At load, kyubi maps its
-tokens onto gpui-component's `Theme` colours, so gpui-component widgets
-and kyubi's own elements share one palette. gpui-component's JSON
-`ThemeRegistry` is not exposed to users; it accepts only JSON, and
-kyubi's themes follow R7's three formats.
+*Built 2026-12-25 for colours, and 2026-12-26 for shape, icons, fonts by
+name and the window*
+([D880 to D888, D1000 to D1002](architecture.md#decision-records)); font
+files and pictures are planned in
+[plans/runtime-theming.md](plans/runtime-theming.md).
+
+A theme is a folder with a `theme.toml`, `theme.jsonc` or `theme.yaml`:
+Kyubi's own are in `crates/kyubi-ui/assets/themes/`, the user's in
+`<config>/themes/<id>/`. The folder's name is the theme's ID, up to 32
+lowercase letters, digits, `-` and `_`. A user's folder with the ID of a
+bundled theme is used in its place. The file has:
+
+| Part | What it holds |
+|---|---|
+| `name`, `description`, `author`, `licence` | What the pickers show |
+| `extends` | The theme that gives every value this one leaves out; Kyubi's own where it names none |
+| `[palette]` | Colours by name, which the schemes may use |
+| `[light]`, `[dark]`, `[light_high_contrast]`, `[dark_high_contrast]` | The tokens below for each scheme, and `identity`, 1 to 24 colours for people, rooms and spaces |
+| `[identity]` | How the identity colours grow into more: `grow`, `lightness_band`, `chroma_band`, `gap`, in OKLab |
+| `[shape]` | `corners`, `spacing`, `gaps`, `lines`, `shadows`, `raised`, `focus_border`, as the settings `appearance.shape.*` and `appearance.focus_border` have them |
+| `[fonts]` | `interface` and `code`, each the name of a font on the system |
+| `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
+| `[window]` | `effect`, `opacity`, `system_accent`, `grain`, as the settings `appearance.window.*` have them |
+| `icons/<name>.svg`, beside the file | Icons in the place of Kyubi's own, by the names of the files in `crates/kyubi-ui/assets/icons` |
+
+A colour is `"#rrggbb"`, `"#rgb"`, `"oklch(L C H)"` or a name from the
+palette. An OKLCH colour a screen cannot show loses chroma until it can.
 
 | Token group | Tokens |
 |---|---|
 | Surfaces | `background`, `surface`, `surface_raised`, `overlay`, `border`, `divider` |
 | Text | `text`, `text_muted`, `text_disabled`, `link`, `code_background` |
 | State | `accent`, `on_accent` (text on `accent` and `highlight_badge`; D91), `focus_ring`, `selection`, `hover`, `danger`, `warning`, `success` |
-| Matrix | `mention_highlight`, `unread_badge`, `highlight_badge`, `own_message`, `spoiler`, `shield_warning`, `shield_error` |
-| Hashed | `anchors`: the identity palette's few anchors, which `[hashed.expansion]` (`allowed`, `lightness_band`, `chroma_band`, `gap`, in OKLab) lets the core grow from; a seed picks one of the palette's colours for everything that names a person, room or space ([Hashed colours](#hashed-colours); D116, D117, D120; a list of 24 `hashed_colors` until 2026-12-20, `user_colors` until 2026-12-18, D106) |
+| Matrix | `mention_highlight`, `unread_badge`, `highlight_badge`, `own_message`, `spoiler` |
 | Hints | `hint_label_background`, `hint_label_text` |
 
-Built-in themes: `kyubi-light`, `kyubi-dark`,
-`kyubi-high-contrast-light` and `kyubi-high-contrast-dark` (canonical
-TOMLs in [design/themes/](design/themes/)). The first two are built
-(2026-12-16), in `crates/kyubi-ui/src/theme.rs`, with the values of
-[Suzuri](design-language.md#colour-and-type) (D91, D98), and the
-high-contrast two since 2026-12-22 (D400); theme files are not. A theme
-validator, run on load and in CI for the built-ins, checks text tokens
-against their surfaces for 4.5:1 contrast and `focus_ring`, `border` and
-`accent` for 3:1 (WCAG 2.2 SC 1.4.3 and 1.4.11). There are no account
-colours to check: an account is in its identity colour or neutral
-(D140), and the built-in themes' identity colours are checked by a test
-(Hashed colours, below). Failures are diagnostics; the theme still
-loads. The contrast check is a `kyubi-core` function over 8-bit colour
-channels (D15). It uses an integer table for sRGB linearization, so it
-needs no floating point. It is specified since 2026-12-07 as component
-37 of [verification.md](verification.md#37-theme-contrast), and a test
-runs it over the built-in themes since 2026-12-16 (all four since
-2026-12-22): the only pairs it finds are those of `text_disabled`, which
-WCAG asks nothing of and the design keeps faint. The same test file
-holds every identity colour, grown or not, to 4.5:1 on each background a
-message can have, and to 7:1 in the high-contrast themes, whose text
-tokens it holds to 7:1 too. Which pairs of tokens it holds to which
-ratio, where the sentence above leaves that open, is
-[Q177](open-questions.md#for-the-user).
+**Which value wins.** For each token: the user's own colour
+(`appearance.custom.<scheme>.<token>`), then the theme the part is taken
+from (`appearance.from.light_colours` or `.dark_colours`, where set)
+with what that extends, then the chosen theme (`appearance.theme`) with
+what that extends, then Kyubi's own. So the light colours of one theme
+go with the dark ones of another. What a theme gives of shape, fonts and
+icons takes the place of a setting's default, so the user's own setting
+wins over it, and `appearance.from.shape`, `.fonts`, `.icons` and
+`.window` take each from another theme (D886).
+
+**A see-through window.** `effect` is `solid`, `wallpaper` (Mica on
+Windows 11), `blur` or `glass` (a blur until Kyubi draws Liquid Glass).
+It shows through the window bar, the navigator and the status bar, and
+never through messages. Kyubi covers as much of it as text needs to be
+read over any colour, however low the `opacity`, until the user turns
+`appearance.window.keep_readable` off. The window is solid in high
+contrast, where the system's own transparency is off, and where the
+system can't blur: on X11, and on a Wayland compositor without
+`ext-background-effect-v1` or KDE's older protocol. With gaps between
+panels the navigator is solid too (D884, D1000). Text is drawn without
+subpixel smoothing in such a window, which `gpui` 0.3.0 decides.
+
+**A mistake costs one value.** A colour that cannot be read, a token
+that does not exist or a cycle of `extends` is told in the status bar
+when the theme is chosen or read again, the first one with its line and
+the number of the others, and the next value in the line above is used.
+A file that cannot be parsed after an edit leaves its last good version
+in use until Kyubi closes. A file has at most 256 KiB, and at most 256
+of the user's themes are read.
+
+**No theme can hide a warning (D885).** The marks for encryption and
+verification are in Kyubi's own colours whatever the theme. The core
+(`kyubi_core::theme_lookup`, component 156 of
+[verification.md](verification.md))
+moves each lighter or darker until it has 4.5:1 on what it is drawn on,
+7:1 in high contrast. Where a mark is drawn on several surfaces and no
+colour serves all of them, it gets a small ground of its own. The lock,
+the shield and the key are Kyubi's own drawings too, and Matrix IDs keep
+Kyubi's code face, whatever font is chosen (D887, D888).
+
+**Shape for new views.** Take corners from `RADIUS_CONTROL`,
+`RADIUS_OVERLAY`, `RADIUS_SMALL`, `PILL` or `Corner::Small(n)`, outlines
+from `OUTLINE`, the padding above and below a row's text from
+`spaced(n)`, the shadow of what lies over the window from `.floats()`,
+and a button's raised edge from `.stands_out(false)`, all in
+`kyubi_ui::theme`. A number of pixels in a view stays as it is in every
+theme.
+
+**Contrast.** The bundled themes are held to it by tests: text has 4.5:1
+on every surface it is drawn on, `accent`, `focus_ring` and `border` 3:1
+(WCAG 2.2 SC 1.4.3 and 1.4.11), and every identity colour, grown or not,
+4.5:1 on each background a message can have. In high contrast text and
+identity colours have 7:1. `text_disabled` is exempt, as in WCAG. A
+user's theme loads whatever its contrast, and the status bar names the
+first pair that has too little and how many more there are. The check
+([verification.md, component 37](verification.md#37-theme-contrast))
+uses an integer table and no floating point. Whether it holds a user's
+theme to the right pairs of tokens is
+[Q177](open-questions.md#for-the-user). The theme editor shows each
+finding beside its colour.
+
+**A high-contrast scheme that a theme leaves out** is made from its
+ordinary one of the same brightness
+([D1003](architecture.md#decision-records)), with 7:1 for everything
+that is read, `text_disabled` at 4.5:1 and the theme's hues. So a theme
+needs no more than `[light]` and `[dark]`.
+
+**Bundled:**
+
+| Theme | What it is |
+|---|---|
+| Kyubi | The default |
+| Catppuccin (Latte and Mocha), Dracula (with Alucard), Gruvbox, Nord, Rosé Pine (with Dawn), Solarized, Tokyo Night | Ports of editor themes |
+| Iron 98 | Grey, square and with raised edges, as desktops were in 1998 |
+| Terminal | Green phosphor, square, dense, in one width of letters |
+| System | The system's accent colour, and the wallpaper behind the navigator |
+| Washi | Warm paper with its grain |
+| Clear Sight | 7:1 in the ordinary schemes too, thick lines, more room, and blue for what went well with orange-red for what failed |
+| Dusk | Low glare, without white or black |
+| Aizome | Indigo and persimmon, opposite hues |
+| Tideline | Neighbouring hues, from moss to deep water |
+| Trine | Three hues a third of the circle apart, on grey |
+| Sumi | Greys |
+
+A port uses its original's colours where they have the contrast above,
+and otherwise the same hue, lighter or darker: Nord and Solarized set
+most of their text below 4.5:1.
+
+| Do this | With |
+|---|---|
+| Choose a theme | "Theme: …" in the palette, or `appearance.theme` in the settings, which lists every theme found |
+| Go back to Kyubi's | "Use Kyubi's own theme"; own colours stay |
+| Drop own colours | "Remove your own colours" |
+| Change one and see it at once | "Edit the theme" ([The theme editor](#the-theme-editor)) |
+| Make or change one by hand | "Open the folder of your themes", which also writes `schemas/theme.schema.json` for completion in an editor |
+| See an edit | "Read your themes again" (reading a theme when its file is saved is open in `TODO.md`) |
+
+At load the tokens are mapped onto gpui-component's `Theme`, so its
+widgets and Kyubi's own elements share one palette. gpui-component's
+JSON `ThemeRegistry` is not exposed: it accepts only JSON, and a theme
+may be in any of R7's three formats.
 
 ### High contrast
 
@@ -7080,14 +7282,13 @@ OKLab); `kyubi_core::palette::expand_palette` grows it once per theme
 and switch, to 76 colours in `kyubi-light`, 80 in `kyubi-dark` and 57
 and 64 in the high-contrast light and dark themes, where
 `appearance.expand_palette` is on (the default); off, the anchors are
-the palette. `kyubi_core::identity::identity_colour` picks a seed's
+the palette. A theme file gives the anchors as `identity` and the bounds
+as `[identity]`. `kyubi_core::identity::identity_colour` picks a seed's
 colour: the nearest point, hue counting most, in a grown palette, and
 the nearest hue in the anchors alone. The core also decides whether an
 element takes its colour (`element_paint`) and the focused group's frame
 (`focus_frame`), which the shell draws. Own accounts keep their identity
-colour in the account rail; no account is assigned one (D120). The theme
-files in [design/themes](design/themes/) carry the anchors and a
-`[hashed.expansion]` table; nothing reads them yet.
+colour in the account rail; no account is assigned one (D120).
 
 Since 2026-12-18 ([D106](architecture.md#decision-records)) the list is
 `hashed_colors`, named for what it is, where it was `user_colors`, and
@@ -7095,10 +7296,7 @@ the same choice colours the fallback avatars of rooms and spaces, by a
 seed made the same way from the room ID, in the navigator, the space
 rail and a room's panel. The profile switcher takes its colour from it
 too, by a seed made from the profile's name
-([Profiles in the window](#profiles-in-the-window)). Nothing reads theme
-files yet; the loader, when it comes, reads a file that still says
-`[users].user_colors` with a diagnostic naming the new key (open in
-`TODO.md`, Design language).
+([Profiles in the window](#profiles-in-the-window)).
 
 - **Stable input without leaking MXIDs to views.** Hash the sender's
   MXID (`@localpart:server`), not their mutable display name, so a
@@ -7127,11 +7325,11 @@ files yet; the loader, when it comes, reads a file that still says
   checked by a test, with the core's `meets` (BC-1), for 4.5:1 text
   contrast against each background a message can have (WCAG 2.2 SC
   1.4.3). Fallback avatar initials are drawn in `background`. Under
-  high-contrast themes, sender names fall back to `text` unless every
-  entry meets 7:1, which every entry of the built-in two does, grown or
-  not (tested, 2026-12-22); the fallback comes with theme files. Colour
-  is never the only identity cue (WCAG 2.2 SC 1.4.1). (The advice to
-  keep `hashed_colors` apart from `account_1` … `account_8` went with
+  high-contrast themes every entry of the bundled ones meets 7:1, grown
+  or not (tested, 2026-12-22, for all bundled themes since 2026-12-25).
+  Names in a user's theme do not fall back to `text` yet (`TODO.md`).
+  Colour is never the only identity cue (WCAG 2.2 SC 1.4.1). (The advice
+  to keep `hashed_colors` apart from `account_1` … `account_8` went with
   those tokens, D140.)
 
 ## Accessibility

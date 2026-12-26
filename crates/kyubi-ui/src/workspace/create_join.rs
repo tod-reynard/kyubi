@@ -47,7 +47,7 @@ use super::staged::InPlace as _;
 use super::{Workspace, id_draw, move_in};
 use crate::a11y::{self, Pressable as _};
 use crate::scroll::scrolled;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{RADIUS_CONTROL, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The dialog's actions, and the one that opens it.
@@ -771,7 +771,7 @@ impl Workspace {
             )
             .cursor_pointer()
             .px(scaled(8.))
-            .py(scaled(4.))
+            .py(spaced(4.))
             .rounded(RADIUS_CONTROL)
             .text_size(scaled(12.))
             .text_color(if chosen { t.text } else { t.text_muted })

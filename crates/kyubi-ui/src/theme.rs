@@ -1,33 +1,47 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! kyubi's four built-in themes, `kyubi-light`, `kyubi-dark` and the
-//! high-contrast one of each (D400), as colour tokens with the values of
-//! the Suzuri design language
-//! ([design-language.md](../../docs/design-language.md)). Whether a light
-//! or a dark one applies is the core's answer (AP-1), and
-//! `appearance.contrast` says which of its two; theme files come later
-//! ([ui-and-keyboard.md](../../docs/ui-and-keyboard.md#theme-files-and-tokens)).
+//! The colours a window is drawn in. Whether the light or the dark scheme
+//! of the theme applies is the core's answer (AP-1), and
+//! `appearance.contrast` says which of its two (D400). The themes
+//! themselves, Kyubi's own among them, are files that [`library`] reads
+//! (D880; [ui-and-keyboard.md](../../docs/ui-and-keyboard.md#theme-files-and-tokens)).
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use gpui::{App, Hsla, Pixels, Rems, Rgba, Window, WindowAppearance, px, rems, rgb};
+use gpui::{
+    AnyElement, App, Hsla, IntoElement as _, ParentElement as _, Pixels, Rems, Rgba, Styled as _,
+    Window, WindowAppearance, div, px, rems, rgb,
+};
 use kyubi_core::appearance::{self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode};
 use kyubi_core::identity::{Palette, identity_colour};
 use kyubi_core::palette::{Expansion, expand_palette};
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::theme::ThemeColours;
+use kyubi_core::theme_lookup::{Contrast, mark_colour};
+use kyubi_settings::Setting;
 use kyubi_settings::groups::{self, Zoom};
+use kyubi_settings::store::ContextStack;
+use kyubi_settings::theme::{Colour, Token};
 
-use crate::assets::{MONO, SANS};
-use crate::os_contrast;
+use crate::assets::{Icon, MONO, icon};
+use crate::settings::SettingsGlobal;
+use crate::{os_contrast, os_window};
 
-/// The corner radius of a control: a button, an input, a list row.
-pub const RADIUS_CONTROL: Rems = scaled(5.);
-/// The corner radius of an account's avatar in the account strip.
-pub const RADIUS_ACCOUNT: Rems = scaled(7.);
-/// The corner radius of a floating sheet: the palette, a popover.
-pub const RADIUS_OVERLAY: Rems = scaled(8.);
+pub mod draft;
+pub(crate) mod fonts;
+pub mod library;
+pub mod shape;
+mod stronger;
+pub mod verdict;
+pub(crate) mod window;
+
+use draft::Draft;
+use library::{Colours, Fault, KYUBI, Wish};
+pub(crate) use shape::{
+    OUTLINE, PILL, RADIUS_ACCOUNT, RADIUS_CONTROL, RADIUS_OVERLAY, RADIUS_SMALL, row_height, spaced,
+};
+use window::Made;
 
 /// The size of the workspace's text, a message's body among it, in design
 /// pixels.
@@ -52,8 +66,8 @@ pub fn text_size(zoom: Zoom) -> Pixels {
     px(TEXT_SIZE * percent / 100.)
 }
 
-/// Which built-in theme is drawn: light or dark, and whether it is the
-/// high-contrast one of the two (D400).
+/// Which of a theme's four schemes is drawn: light or dark, and whether it
+/// is the high-contrast one of the two (D400).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Look {
     /// Light or dark.
@@ -86,6 +100,178 @@ impl Look {
             high_contrast: appearance::use_high_contrast(contrast, os_contrast::now(cx)),
         }
     }
+}
+
+/// What a profile's settings say about how its window looks.
+#[derive(Default)]
+pub(crate) struct Wanted {
+    /// `appearance.*`.
+    pub(crate) appearance: groups::Appearance,
+    /// `appearance.from.*`.
+    from: groups::AppearanceFrom,
+    /// `appearance.custom.*`.
+    custom: groups::AppearanceCustom,
+    /// `appearance.shape.*`.
+    pub(crate) shape: groups::AppearanceShape,
+    /// `appearance.fonts.*`.
+    pub(crate) fonts: groups::AppearanceFonts,
+    /// `appearance.window.*`.
+    pub(crate) window: groups::AppearanceWindow,
+    /// What the theme editor changed, which is in all of the above but the
+    /// colours (D889).
+    draft: Draft,
+}
+
+impl Wanted {
+    /// The settings of the window that shows `profile`, each group its
+    /// default where it cannot be read.
+    pub(crate) fn of(profile: &str, cx: &App) -> Self {
+        Self::drawn(profile, &Draft::default(), cx)
+    }
+
+    /// As [`Wanted::of`], with what the theme editor changed over them.
+    pub(crate) fn drawn(profile: &str, draft: &Draft, cx: &App) -> Self {
+        let context = kyubi_settings::store::Context::Window { profile };
+        let settings = cx.try_global::<SettingsGlobal>();
+        let Some(stack) = settings.and_then(|s| s.0.stack(&context).ok()) else {
+            return Self::default();
+        };
+        Self {
+            appearance: changed(&stack, draft),
+            from: stack.group().unwrap_or_default(),
+            custom: stack.group().unwrap_or_default(),
+            shape: changed(&stack, draft),
+            fonts: changed(&stack, draft),
+            window: changed(&stack, draft),
+            draft: draft.clone(),
+        }
+    }
+
+    /// As [`Wanted::drawn`], after the settings the profile's themes give
+    /// took the place of the defaults (D886), and what is wrong with those
+    /// themes.
+    pub(crate) fn with_theme(profile: &str, draft: &Draft, cx: &mut App) -> (Self, Vec<Fault>) {
+        let wanted = Self::drawn(profile, draft, cx);
+        if !cx.has_global::<SettingsGlobal>() {
+            return (wanted, Vec::new());
+        }
+        let library = library::of_config(cx.global::<SettingsGlobal>().0.config_dir());
+        let (values, faults) = library.settings(wanted.appearance.theme.as_str(), &wanted.from);
+        let icons = library.icons(wanted.appearance.theme.as_str(), &wanted.from);
+        crate::assets::set_theme_icons(&icons);
+        // Observers of the settings hear of a change, and only of one.
+        if !cx
+            .global::<SettingsGlobal>()
+            .0
+            .has_theme_values(profile, &values)
+        {
+            cx.global_mut::<SettingsGlobal>()
+                .0
+                .set_theme_values(profile, values);
+            return (Self::drawn(profile, draft, cx), faults);
+        }
+        (wanted, faults)
+    }
+
+    /// The look they ask for in `window`, its colours, and what is wrong with
+    /// the themes they name (D880, D881). The user's own themes are read the
+    /// first time. While a colour is `moving`, the identity palette is not
+    /// grown again.
+    pub(crate) fn colours(
+        &self,
+        moving: bool,
+        window: &Window,
+        cx: &App,
+    ) -> (Look, Tokens, Vec<Fault>) {
+        let look = Look::wanted(&self.appearance, window, cx);
+        let library = cx
+            .try_global::<SettingsGlobal>()
+            .map_or_else(library::library, |s| library::of_config(s.0.config_dir()));
+        let wish = Wish::of(&self.appearance, &self.from, &self.custom).with_draft(&self.draft);
+        let (colours, faults) = library.colours(&wish, look);
+        let growing = match self.appearance.expand_palette {
+            true if moving => Growing::Later,
+            expand => expand.into(),
+        };
+        let kind = library::scheme_of(look);
+        let own_accent = wish.sets(kind, Token::Accent);
+        let tokens = Tokens::of(&colours, look, growing).made_as(
+            &self.window,
+            own_accent,
+            os_window::now(cx),
+        );
+        (look, tokens, faults)
+    }
+
+    /// The colour of `token` in `look`.
+    pub(crate) fn colour(&self, look: Look, token: Token, cx: &App) -> Colour {
+        let library = cx
+            .try_global::<SettingsGlobal>()
+            .map_or_else(library::library, |s| library::of_config(s.0.config_dir()));
+        let wish = Wish::of(&self.appearance, &self.from, &self.custom).with_draft(&self.draft);
+        library.colours(&wish, look).0.of(token).into()
+    }
+
+    /// The settings that take a part from a theme by name, with that name.
+    fn parts(&self) -> [(&'static str, Option<&str>); 6] {
+        [
+            (
+                "appearance.from.light_colours",
+                self.from.light_colours.theme(),
+            ),
+            (
+                "appearance.from.dark_colours",
+                self.from.dark_colours.theme(),
+            ),
+            ("appearance.from.shape", self.from.shape.theme()),
+            ("appearance.from.fonts", self.from.fonts.theme()),
+            ("appearance.from.icons", self.from.icons.theme()),
+            ("appearance.from.window", self.from.window.theme()),
+        ]
+    }
+
+    /// The theme that the part of the setting `key` comes from: the one it
+    /// names, or the chosen one.
+    pub(crate) fn theme_of(&self, key: &str) -> &str {
+        let from = self.parts().into_iter().find(|(part, _)| *part == key);
+        from.and_then(|(_, theme)| theme)
+            .unwrap_or(self.appearance.theme.as_str())
+    }
+
+    /// Whether the setting `key` names a theme.
+    pub(crate) fn takes_from_another(&self, key: &str) -> bool {
+        self.parts()
+            .into_iter()
+            .any(|(part, theme)| part == key && theme.is_some())
+    }
+
+    /// The settings that take a part from the theme `id`.
+    pub(crate) fn taken_from(&self, id: &str) -> impl Iterator<Item = &'static str> {
+        let parts = self.parts().into_iter();
+        parts.filter_map(move |(key, theme)| (theme == Some(id)).then_some(key))
+    }
+
+    /// Whether the user has colours of their own.
+    pub(crate) fn has_own_colours(&self) -> bool {
+        self.custom != groups::AppearanceCustom::default()
+    }
+
+    /// Whether the colours are Kyubi's own theme's and no other's.
+    pub(crate) fn is_kyubis(&self) -> bool {
+        self.appearance.theme.as_str() == KYUBI && self.from == groups::AppearanceFrom::default()
+    }
+}
+
+/// A group of settings with what the theme editor changed in it.
+fn changed<T: Setting>(stack: &ContextStack<'_>, draft: &Draft) -> T {
+    if !draft.has_settings() {
+        return stack.group().unwrap_or_default();
+    }
+    T::from_values(&mut |key| {
+        let changed = draft.setting(key).cloned();
+        changed.or_else(|| Some(stack.get(key).ok()?.value))
+    })
+    .unwrap_or_default()
 }
 
 /// The theme of ordinary contrast.
@@ -164,6 +350,24 @@ pub struct Tokens {
     /// colours by a seed, for everything that names a person, a room or a
     /// space.
     pub identity: Arc<IdentityPalette>,
+    /// Kyubi's own colours for its security marks, by [`Mark`], before they
+    /// are made readable where they are drawn ([`Tokens::mark`]).
+    marks: [Rgb; 3],
+    /// What the window is made of (D884).
+    pub(crate) made: Made,
+}
+
+/// A mark about encryption or another person's identity. Its colour is
+/// Kyubi's own in every theme, so that no theme can make an unencrypted
+/// room look encrypted (D882, D885).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// Encrypted, verified.
+    Safe,
+    /// Not encrypted, not verified, or something to look at.
+    Careful,
+    /// Broken: an identity that changed, a message that cannot be trusted.
+    Broken,
 }
 
 /// A theme's identity palette: its colours, the anchors first, and the
@@ -177,266 +381,106 @@ pub struct IdentityPalette {
     palette: Palette,
 }
 
-/// How the built-in themes bound their palettes' growth (D117, D120): an
-/// added colour lies within 0.07 of the anchors' Oklab lightness and 0.05 of
-/// their chroma at its hue, and at least 0.04 from every other colour.
-pub const EXPANSION: Expansion = Expansion {
-    allowed: true,
-    lightness_band: 70_000,
-    chroma_band: 50_000,
-    gap: 40_000,
-};
-
-/// A built-in theme's values, each `0xRRGGBB`.
-struct Values {
-    surfaces: [u32; 4],
-    lines: [u32; 2],
-    text: [u32; 5],
-    state: [u32; 8],
-    matrix: [u32; 5],
-    hints: [u32; 2],
-    /// The identity palette's anchors (D116): eight hues 45 degrees apart,
-    /// every third of Suzuri's 24 `hashed_colors`.
-    anchors: [u32; 8],
-}
-
-/// `kyubi-light`.
-const LIGHT: Values = Values {
-    surfaces: [0x00e7_ecec, 0x00f7_f9f9, 0x00ff_ffff, 0x00ff_ffff],
-    lines: [0x006f_7c81, 0x00d3_dcdc],
-    text: [
-        0x0015_1a1c,
-        0x004b_585e,
-        0x0084_9297,
-        0x000d_6a6d,
-        0x00ed_f2f2,
-    ],
-    state: [
-        0x00ba_450b,
-        0x00ff_ffff,
-        0x00ba_450b,
-        0x00d5_ecec,
-        0x00e6_ecec,
-        0x00b8_1d2b,
-        0x0080_5500,
-        0x0017_6c40,
-    ],
-    matrix: [
-        0x00fb_e7d6,
-        0x00dc_e4e5,
-        0x00ba_450b,
-        0x00f0_f4f4,
-        0x00c8_d3d5,
-    ],
-    hints: [0x001d_130d, 0x00fd_e6c4],
-    anchors: [
-        0x009c_3535,
-        0x0075_5902,
-        0x003b_6e09,
-        0x0012_702a,
-        0x0000_6b6b,
-        0x003d_58a8,
-        0x0070_4699,
-        0x008c_3b78,
-    ],
-};
-
-/// `kyubi-dark`.
-const DARK: Values = Values {
-    surfaces: [0x0011_1415, 0x0017_1b1d, 0x001f_2427, 0x0025_2b2e],
-    lines: [0x0071_7e84, 0x0029_3034],
-    text: [
-        0x00ed_f1f1,
-        0x009c_aab0,
-        0x005f_6c72,
-        0x005b_c7c5,
-        0x0013_1719,
-    ],
-    state: [
-        0x00ea_742e,
-        0x001a_0b03,
-        0x00ff_9552,
-        0x001b_3336,
-        0x0021_272b,
-        0x00ff_7e85,
-        0x00e8_b944,
-        0x0053_ca8a,
-    ],
-    matrix: [
-        0x0036_2216,
-        0x002d_363a,
-        0x00ea_742e,
-        0x001b_2023,
-        0x0031_3b40,
-    ],
-    hints: [0x00fd_e6c4, 0x001e_120a],
-    anchors: [
-        0x00ed_8a8a,
-        0x00c9_a740,
-        0x008f_ba65,
-        0x006d_c282,
-        0x0008_c2c2,
-        0x008c_a7fa,
-        0x00be_95e8,
-        0x00db_8cc8,
-    ],
-};
-
-/// `kyubi-high-contrast-light`.
-const HIGH_CONTRAST_LIGHT: Values = Values {
-    surfaces: [0x00eb_f0f0, 0x00ff_ffff, 0x00ff_ffff, 0x00ff_ffff],
-    lines: [0x004c_585d, 0x00b0_bdc2],
-    text: [
-        0x0008_0b0c,
-        0x002f_3b40,
-        0x0057_656b,
-        0x0005_474a,
-        0x00e9_efef,
-    ],
-    state: [
-        0x008f_2f03,
-        0x00ff_ffff,
-        0x008f_2f03,
-        0x00d3_ecec,
-        0x00e2_eaea,
-        0x0087_0b18,
-        0x0057_3700,
-        0x0009_4a29,
-    ],
-    matrix: [
-        0x00fd_e6d2,
-        0x00dc_e5e6,
-        0x008f_2f03,
-        0x00f2_f6f6,
-        0x00b7_c4c7,
-    ],
-    hints: [0x0008_0b0c, 0x00ff_f0ce],
-    anchors: [
-        0x0075_1e1e,
-        0x0054_3f00,
-        0x0028_4f00,
-        0x0000_5214,
-        0x0000_4c4c,
-        0x0024_3c82,
-        0x0051_2d75,
-        0x0069_2157,
-    ],
-};
-
-/// `kyubi-high-contrast-dark`.
-const HIGH_CONTRAST_DARK: Values = Values {
-    surfaces: [0x0007_090a, 0x000d_1011, 0x0015_1a1c, 0x001a_2023],
-    lines: [0x009c_aab0, 0x0036_4045],
-    text: [
-        0x00ff_ffff,
-        0x00c9_d6db,
-        0x0089_989f,
-        0x007c_e8e6,
-        0x000a_0d0e,
-    ],
-    state: [
-        0x00ff_934a,
-        0x0007_090a,
-        0x00ff_b378,
-        0x0012_3438,
-        0x001a_2225,
-        0x00ff_a5ab,
-        0x00ff_d56b,
-        0x007c_e8ae,
-    ],
-    matrix: [
-        0x0036_1d0b,
-        0x0022_2c30,
-        0x00ff_934a,
-        0x0012_1719,
-        0x002b_363b,
-    ],
-    hints: [0x00ff_e8b8, 0x0007_090a],
-    anchors: [
-        0x00ff_b2b2,
-        0x00e6_c86e,
-        0x00b2_db88,
-        0x0090_e0a4,
-        0x005f_e3e3,
-        0x00b8_c9ff,
-        0x00db_b8ff,
-        0x00fc_ace8,
-    ],
-};
-
 impl Tokens {
-    /// The tokens of the theme `look` names, with its identity palette grown
-    /// (`appearance.expand_palette`'s default).
+    /// The tokens of Kyubi's own theme in `look`, with its identity palette
+    /// grown (`appearance.expand_palette`'s default).
     pub fn for_look(look: impl Into<Look>) -> Self {
         Self::with_expansion(look, true)
     }
 
-    /// The tokens of the theme `look` names, with its identity palette grown
-    /// from its anchors when `expand` is on and the theme allows it.
+    /// The tokens of Kyubi's own theme in `look`, with its identity palette
+    /// grown from its anchors when `expand` is on.
     pub fn with_expansion(look: impl Into<Look>, expand: bool) -> Self {
         let look = look.into();
-        let v = match (look.mode, look.high_contrast) {
-            (ThemeMode::Light, false) => &LIGHT,
-            (ThemeMode::Dark, false) => &DARK,
-            (ThemeMode::Light, true) => &HIGH_CONTRAST_LIGHT,
-            (ThemeMode::Dark, true) => &HIGH_CONTRAST_DARK,
-        };
-        let hsla = |hex: u32| Hsla::from(rgb(hex));
-        let [background, surface, surface_raised, overlay] = v.surfaces.map(hsla);
-        let [border, divider] = v.lines.map(hsla);
-        let [text, text_muted, text_disabled, link, code_background] = v.text.map(hsla);
-        let [
-            accent,
-            on_accent,
-            focus_ring,
-            selection,
-            hover,
-            danger,
-            warning,
-            success,
-        ] = v.state.map(hsla);
-        let [
-            mention_highlight,
-            unread_badge,
-            highlight_badge,
-            own_message,
-            spoiler,
-        ] = v.matrix.map(hsla);
-        let [hint_label_background, hint_label_text] = v.hints.map(hsla);
+        let (colours, _) = library::bundled().colours(&Wish::only(KYUBI), look);
+        Self::of(&colours, look, expand)
+    }
+
+    /// `colours` as the interface draws them, with the identity palette grown
+    /// from its anchors as `growing` says, where the theme allows it.
+    pub(crate) fn of(colours: &Colours, look: Look, growing: impl Into<Growing>) -> Self {
+        let of = |token| drawn(colours.of(token));
         let mut tokens = Self {
             high_contrast: look.high_contrast,
-            background,
-            surface,
-            surface_raised,
-            overlay,
-            border,
-            divider,
-            text,
-            text_muted,
-            text_disabled,
-            link,
-            code_background,
-            accent,
-            on_accent,
-            focus_ring,
-            selection,
-            hover,
-            danger,
-            warning,
-            success,
-            mention_highlight,
-            unread_badge,
-            highlight_badge,
-            own_message,
-            spoiler,
-            hint_label_background,
-            hint_label_text,
+            background: of(Token::Background),
+            surface: of(Token::Surface),
+            surface_raised: of(Token::SurfaceRaised),
+            overlay: of(Token::Overlay),
+            border: of(Token::Border),
+            divider: of(Token::Divider),
+            text: of(Token::Text),
+            text_muted: of(Token::TextMuted),
+            text_disabled: of(Token::TextDisabled),
+            link: of(Token::Link),
+            code_background: of(Token::CodeBackground),
+            accent: of(Token::Accent),
+            on_accent: of(Token::OnAccent),
+            focus_ring: of(Token::FocusRing),
+            selection: of(Token::Selection),
+            hover: of(Token::Hover),
+            danger: of(Token::Danger),
+            warning: of(Token::Warning),
+            success: of(Token::Success),
+            mention_highlight: of(Token::MentionHighlight),
+            unread_badge: of(Token::UnreadBadge),
+            highlight_badge: of(Token::HighlightBadge),
+            own_message: of(Token::OwnMessage),
+            spoiler: of(Token::Spoiler),
+            hint_label_background: of(Token::HintLabelBackground),
+            hint_label_text: of(Token::HintLabelText),
             identity: Arc::new(IdentityPalette::of(Vec::new())),
+            marks: colours.marks.map(Rgb::from),
+            made: Made::SOLID,
         };
-        tokens.identity = grown(look, expand, || {
-            IdentityPalette::grown(&v.anchors.map(hex_rgb), &tokens.contrast_colours(), expand)
-        });
+        tokens.identity = grown(colours, growing.into(), &tokens.contrast_colours());
         tokens
+    }
+
+    /// The colour a theme file names `token`.
+    pub const fn colour(&self, token: Token) -> Hsla {
+        match token {
+            Token::Background => self.background,
+            Token::Surface => self.surface,
+            Token::SurfaceRaised => self.surface_raised,
+            Token::Overlay => self.overlay,
+            Token::Border => self.border,
+            Token::Divider => self.divider,
+            Token::Text => self.text,
+            Token::TextMuted => self.text_muted,
+            Token::TextDisabled => self.text_disabled,
+            Token::Link => self.link,
+            Token::CodeBackground => self.code_background,
+            Token::Accent => self.accent,
+            Token::OnAccent => self.on_accent,
+            Token::FocusRing => self.focus_ring,
+            Token::Selection => self.selection,
+            Token::Hover => self.hover,
+            Token::Danger => self.danger,
+            Token::Warning => self.warning,
+            Token::Success => self.success,
+            Token::MentionHighlight => self.mention_highlight,
+            Token::UnreadBadge => self.unread_badge,
+            Token::HighlightBadge => self.highlight_badge,
+            Token::OwnMessage => self.own_message,
+            Token::Spoiler => self.spoiler,
+            Token::HintLabelBackground => self.hint_label_background,
+            Token::HintLabelText => self.hint_label_text,
+        }
+    }
+
+    /// The colour of a security mark drawn on `on`, which is opaque: Kyubi's
+    /// own, made readable there by the core (TK-10, D885).
+    pub fn mark(&self, mark: Mark, on: Hsla) -> Hsla {
+        let [safe, careful, broken] = self.marks;
+        let own = match mark {
+            Mark::Safe => safe,
+            Mark::Careful => careful,
+            Mark::Broken => broken,
+        };
+        let ink = mark_colour(own, to_rgb(on), self.high_contrast);
+        // Once more where something shows through what it is on.
+        let through = self.read_over(ink, &[on], Contrast::FourAndAHalf);
+        drawn(through.unwrap_or(ink))
     }
 
     /// `colour` at `share` of its strength, for what is drawn faint beside
@@ -453,6 +497,44 @@ impl Tokens {
     /// high-contrast theme. A test holds every faded element to it.
     pub const fn fade(&self, share: f32) -> f32 {
         if self.high_contrast { 1. } else { share }
+    }
+
+    /// The colour of a security mark that is drawn on each of `backs`, such
+    /// as a row that can be selected or pointed at, and the ground it needs
+    /// where no colour can be read on all of them: the first of `backs`.
+    pub fn mark_over(&self, mark: Mark, backs: &[Hsla]) -> (Hsla, Option<Hsla>) {
+        let first = backs.first().copied().unwrap_or(self.surface);
+        let ink = self.mark(mark, first);
+        let need = if self.high_contrast {
+            Contrast::Seven
+        } else {
+            Contrast::FourAndAHalf
+        };
+        match self.read_over(to_rgb(ink), backs, need) {
+            Some(ink) => (drawn(ink), None),
+            None => (ink, Some(first)),
+        }
+    }
+
+    /// The surfaces a panel, a card or a sheet has.
+    pub const fn grounds(&self) -> [Hsla; 4] {
+        [
+            self.surface,
+            self.background,
+            self.surface_raised,
+            self.overlay,
+        ]
+    }
+
+    /// The surfaces a row of a list or a timeline has.
+    pub const fn row_grounds(&self) -> [Hsla; 5] {
+        [
+            self.surface,
+            self.selection,
+            self.hover,
+            self.mention_highlight,
+            self.own_message,
+        ]
     }
 
     /// The colours the contrast validator and the palette's growth read.
@@ -491,50 +573,135 @@ impl IdentityPalette {
         Self::made(colours, anchors)
     }
 
-    /// The palette the core grows from `anchors` on the theme's surfaces,
-    /// within the built-in themes' bounds, when `expand` is on (PX-1 to
-    /// PX-8).
-    fn grown(anchors: &[Rgb], theme: &ThemeColours, expand: bool) -> Self {
-        Self::made(
-            expand_palette(anchors, theme, EXPANSION, expand),
-            anchors.len(),
-        )
-    }
-
     fn made(colours: Vec<Rgb>, anchors: usize) -> Self {
-        let drawn = colours
-            .iter()
-            .map(|c| Hsla::from(rgb(rgb_hex(*c))))
-            .collect();
         Self {
-            colours: drawn,
+            colours: colours.iter().copied().map(drawn).collect(),
             anchors,
             palette: Palette::new(colours, anchors),
         }
     }
 }
 
-/// A built-in theme's identity palette, grown once per process for each
-/// theme and switch: the growth walks the sRGB grid, which a theme change or
-/// a new view should not pay again.
-fn grown(look: Look, expand: bool, make: impl FnOnce() -> IdentityPalette) -> Arc<IdentityPalette> {
-    type Cell = OnceLock<Arc<IdentityPalette>>;
-    // By light and dark, then contrast, then the switch.
-    static LIGHT: [[Cell; 2]; 2] = [const { [const { OnceLock::new() }; 2] }; 2];
-    static DARK: [[Cell; 2]; 2] = [const { [const { OnceLock::new() }; 2] }; 2];
-    let [normal, high] = match look.mode {
-        ThemeMode::Light => &LIGHT,
-        ThemeMode::Dark => &DARK,
-    };
-    let [anchors, grown] = if look.high_contrast { high } else { normal };
-    let cell = if expand { grown } else { anchors };
-    Arc::clone(cell.get_or_init(|| Arc::new(make())))
+/// Whether the identity palette is grown from its anchors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Growing {
+    /// It stays the anchors.
+    No,
+    /// It is grown.
+    Now,
+    /// It is grown later, because the surfaces are being changed: until then
+    /// the palette of before is drawn. Growing takes about 60 ms, measured
+    /// 2026-12-26 in a release build, too long for each step of a slider.
+    Later,
 }
 
-/// A colour `0xRRGGBB` as the core reads it.
-const fn hex_rgb(hex: u32) -> Rgb {
-    let [_, red, green, blue] = hex.to_be_bytes();
-    Rgb { red, green, blue }
+impl From<bool> for Growing {
+    fn from(expand: bool) -> Self {
+        if expand { Self::Now } else { Self::No }
+    }
+}
+
+/// The most identity palettes that are kept: a few themes, each light and
+/// dark.
+const KEPT_PALETTES: usize = 16;
+
+/// What an identity palette is grown from.
+#[derive(Clone, PartialEq, Eq)]
+struct Soil {
+    anchors: Vec<Colour>,
+    bounds: Option<[u32; 3]>,
+    surfaces: [[u8; 3]; 4],
+}
+
+/// The identity palette the core grows from a theme's anchors on its
+/// surfaces, within the theme's bounds, when `growing` says so (PX-1 to
+/// PX-8). The growth walks the sRGB grid, so the last few palettes are kept:
+/// a change between light and dark or a new view does not pay for it again.
+fn grown(colours: &Colours, growing: Growing, theme: &ThemeColours) -> Arc<IdentityPalette> {
+    static KEPT: Mutex<Vec<(Soil, Arc<IdentityPalette>)>> = Mutex::new(Vec::new());
+    let expand = growing != Growing::No;
+    let surfaces = [
+        &theme.background,
+        &theme.surface,
+        &theme.surface_raised,
+        &theme.overlay,
+    ];
+    let soil = Soil {
+        anchors: colours.identity.clone(),
+        bounds: (colours.grow && expand).then_some(colours.bounds),
+        surfaces: surfaces.map(|c| [c.red, c.green, c.blue]),
+    };
+    {
+        let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+        let same = kept.iter().position(|(from, _)| *from == soil);
+        let last = (growing == Growing::Later).then(|| kept.len().checked_sub(1));
+        if let Some(at) = same.or(last.flatten()) {
+            // The one drawn last is the last to go.
+            let found = kept.remove(at);
+            let palette = Arc::clone(&found.1);
+            kept.push(found);
+            return palette;
+        }
+    }
+    let [lightness_band, chroma_band, gap] = colours.bounds;
+    let bounds = Expansion {
+        allowed: colours.grow,
+        lightness_band,
+        chroma_band,
+        gap,
+    };
+    let anchors: Vec<Rgb> = colours.identity.iter().copied().map(Rgb::from).collect();
+    let palette = Arc::new(IdentityPalette::made(
+        expand_palette(&anchors, theme, bounds, expand),
+        anchors.len(),
+    ));
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if kept.len() >= KEPT_PALETTES {
+        kept.remove(0);
+    }
+    kept.push((soil, Arc::clone(&palette)));
+    palette
+}
+
+/// The icon of a security mark, `size` pixels wide, on whichever of `backs`
+/// it is drawn, on a ground of its own where no colour can be read on all.
+pub(crate) fn mark_icon(
+    t: &Tokens,
+    which: Icon,
+    size: f32,
+    mark: Mark,
+    backs: &[Hsla],
+) -> AnyElement {
+    let (ink, ground) = t.mark_over(mark, backs);
+    let mark = icon(which, size).text_color(ink);
+    match ground {
+        Some(ground) => div()
+            .flex_none()
+            .p(scaled(1.))
+            .rounded(RADIUS_CONTROL)
+            .bg(ground)
+            .child(mark)
+            .into_any_element(),
+        None => mark.into_any_element(),
+    }
+}
+
+/// A colour of the core as it is drawn.
+pub(crate) fn drawn(colour: Rgb) -> Hsla {
+    Hsla::from(rgb(rgb_hex(colour)))
+}
+
+/// `top` at `share` of its strength over the opaque `base`, as one opaque
+/// colour: what a mark on a tinted ground is drawn on.
+pub fn tinted(base: Hsla, top: Hsla, share: f32) -> Hsla {
+    let (base, top): (Rgba, Rgba) = (base.into(), top.into());
+    let mix = |b: f32, t: f32| (t - b).mul_add(share, b);
+    Hsla::from(Rgba {
+        r: mix(base.r, top.r),
+        g: mix(base.g, top.g),
+        b: mix(base.b, top.b),
+        a: 1.,
+    })
 }
 
 /// A colour as `0xRRGGBB`.
@@ -563,20 +730,27 @@ pub fn to_rgb(colour: Hsla) -> Rgb {
 }
 
 /// Draws gpui-component's own widgets (inputs, the palette's list, the
-/// title bar) in the tokens of `look` and kyubi's typefaces, at `zoom` percent.
+/// title bar) in `t`, the tokens of a look of `mode`, and kyubi's typefaces,
+/// at `zoom` percent.
 ///
 /// The theme's text size is what gpui-component's `Root` gives each window
 /// as its `rem` at every frame, so setting it here is what zooms the whole
 /// interface (D170).
-pub fn apply_to_components(look: Look, zoom: Zoom, window: &mut Window, cx: &mut App) {
-    let component_mode = match look.mode {
+pub fn apply_to_components(
+    t: &Tokens,
+    mode: ThemeMode,
+    zoom: Zoom,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let component_mode = match mode {
         ThemeMode::Light => gpui_component::ThemeMode::Light,
         ThemeMode::Dark => gpui_component::ThemeMode::Dark,
     };
+    shape::set_dark(mode == ThemeMode::Dark);
     gpui_component::Theme::change(component_mode, Some(window), cx);
-    let t = Tokens::for_look(look);
     gpui_component::Theme::update(cx, |theme| {
-        theme.font_family = SANS.into();
+        theme.font_family = fonts::interface();
         theme.mono_font_family = MONO.into();
         let text = text_size(zoom);
         theme.font_size = text;
@@ -626,6 +800,16 @@ pub fn apply_to_components(look: Look, zoom: Zoom, window: &mut Window, cx: &mut
         c.scrollbar_thumb = t.faint(t.border, 0.45);
         c.scrollbar_thumb_hover = t.faint(t.border, 0.8);
         c.window_border = t.divider;
+        // The library's `Root` paints this over the whole window, below
+        // everything of Kyubi's, and nothing would show through it (B913).
+        // The workspace paints every ground itself.
+        // Set either way, or a ground once clear would stay so.
+        let ground = if t.made.is_through() {
+            gpui::transparent_black()
+        } else {
+            t.surface
+        };
+        theme.tokens.background = gpui_component::ThemeToken::new(t.surface, ground.into());
     });
 }
 
@@ -634,6 +818,10 @@ pub fn apply_to_components(look: Look, zoom: Zoom, window: &mut Window, cx: &mut
 #[cfg(test)]
 mod separation_tests;
 
+/// The themes there are, what they have to have, and how they are chosen.
+#[cfg(test)]
+mod library_tests;
+
 #[cfg(test)]
 mod tests {
     use kyubi_core::appearance::ThemeMode;
@@ -641,9 +829,10 @@ mod tests {
 
     use kyubi_core::rich_text::Rgb;
 
+    use super::library::{Wish, bundled};
     use super::{Look, Tokens, to_rgb};
 
-    /// The four built-in themes.
+    /// The four schemes of a theme.
     const LOOKS: [Look; 4] = [
         look(ThemeMode::Light, false),
         look(ThemeMode::Dark, false),
@@ -655,6 +844,21 @@ mod tests {
         Look {
             mode,
             high_contrast,
+        }
+    }
+
+    /// Each bundled theme in each look, with a function that gives its tokens
+    /// with the identity palette grown or not.
+    fn every_theme(test: impl Fn(&str, Look, &dyn Fn(bool) -> Tokens)) {
+        let library = bundled();
+        for theme in library.listed() {
+            for look in LOOKS {
+                let (colours, faults) = library.colours(&Wish::only(&theme.id), look);
+                assert!(faults.is_empty(), "{}", theme.id);
+                test(&theme.id, look, &|expand| {
+                    Tokens::of(&colours, look, expand)
+                });
+            }
         }
     }
 
@@ -680,14 +884,14 @@ mod tests {
     /// asks nothing of (SC 1.4.3) and which the language keeps faint.
     #[test]
     fn the_built_in_themes_have_their_contrast() {
-        for look in LOOKS {
-            let found = contrast_findings(&Tokens::for_look(look).contrast_colours());
+        every_theme(|name, look, tokens| {
+            let found = contrast_findings(&tokens(false).contrast_colours());
             assert!(
                 found.iter().all(|f| f.fore == Token::TextDisabled),
-                "{} pairs lack their contrast",
+                "{name}, {look:?}: {} pairs lack their contrast",
                 found.len()
             );
-        }
+        });
     }
 
     /// What the validator does not check: every identity colour, grown or
@@ -698,9 +902,9 @@ mod tests {
     /// D120); this checks 4.5:1 on all eight backgrounds.
     #[test]
     fn names_and_filled_controls_can_be_read() {
-        for look in LOOKS {
+        every_theme(|theme, look, tokens| {
             for expand in [false, true] {
-                let t = Tokens::with_expansion(look, expand);
+                let t = tokens(expand);
                 for (at, user) in t.identity.colours.iter().enumerate() {
                     for (on, back) in [
                         ("background", t.background),
@@ -714,12 +918,12 @@ mod tests {
                     ] {
                         assert!(
                             meets(to_rgb(*user), to_rgb(back), Need::Text),
-                            "identity colour {at} on {on}, expanded {expand}"
+                            "{theme}, {look:?}: identity colour {at} on {on}, expanded {expand}"
                         );
                     }
                 }
             }
-            let t = Tokens::for_look(look);
+            let t = tokens(false);
             for (name, fore, back) in [
                 ("accent", t.on_accent, t.accent),
                 ("mentions", t.on_accent, t.highlight_badge),
@@ -730,20 +934,28 @@ mod tests {
                 ("warning", t.warning, t.surface),
                 ("success", t.success, t.surface),
             ] {
-                assert!(meets(to_rgb(fore), to_rgb(back), Need::Text), "{name}");
+                assert!(
+                    meets(to_rgb(fore), to_rgb(back), Need::Text),
+                    "{theme}, {look:?}: {name}"
+                );
             }
-        }
+        });
     }
 
     /// The high-contrast themes hold what is read to 7:1 (WCAG 2.2 SC
     /// 1.4.6): every identity colour, grown or not, on every background a
     /// message has, so a sender's name keeps its colour under them
     /// (ui-and-keyboard.md, Hashed colours), and the text tokens where they
-    /// are drawn. A control's outline has 4.5:1 on the same backgrounds.
+    /// are drawn. A control's outline has 4.5:1 on the same backgrounds. A
+    /// made scheme (D1003) stands right at the bound by the core's integer
+    /// table (HS-7), so a hundredth by the formula is left open.
     #[test]
     fn the_high_contrast_themes_hold_text_to_seven() {
-        for look in LOOKS.into_iter().filter(|look| look.high_contrast) {
-            let t = Tokens::for_look(look);
+        every_theme(|theme, look, tokens| {
+            if !look.high_contrast {
+                return;
+            }
+            let t = tokens(true);
             let backs = [
                 ("background", t.background),
                 ("surface", t.surface),
@@ -754,18 +966,24 @@ mod tests {
                 ("own", t.own_message),
                 ("hover", t.hover),
             ];
-            let anchors = Tokens::with_expansion(look, false);
+            let anchors = tokens(false);
             let names = t.identity.colours.iter().chain(&anchors.identity.colours);
             let text = [t.text, t.text_muted, t.link, t.danger, t.warning, t.success];
             for (at, fore) in text.iter().chain(names).enumerate() {
                 for (on, back) in backs {
                     let got = ratio(to_rgb(*fore), to_rgb(back));
-                    assert!(got >= 7., "{look:?}: colour {at} on {on} has {got:.2}");
+                    assert!(
+                        got >= 6.99,
+                        "{theme}, {look:?}: colour {at} on {on} has {got:.2}"
+                    );
                 }
             }
             for (on, back) in backs {
                 let got = ratio(to_rgb(t.border), to_rgb(back));
-                assert!(got >= 4.5, "{look:?}: the border on {on} has {got:.2}");
+                assert!(
+                    got >= 4.49,
+                    "{theme}, {look:?}: the border on {on} has {got:.2}"
+                );
             }
             for (name, fore, back) in [
                 ("accent", t.on_accent, t.accent),
@@ -777,68 +995,9 @@ mod tests {
                 ("hint", t.hint_label_text, t.hint_label_background),
             ] {
                 let got = ratio(to_rgb(fore), to_rgb(back));
-                assert!(got >= 7., "{look:?}: {name} has {got:.2}");
+                assert!(got >= 6.99, "{theme}, {look:?}: {name} has {got:.2}");
             }
-        }
-    }
-
-    /// The built-in themes are the design's: each value of the tokens is
-    /// the one its canonical file gives.
-    #[test]
-    fn the_themes_are_those_of_the_design() {
-        for (look, file) in LOOKS.into_iter().zip([
-            include_str!("../../../docs/design/themes/kyubi-light.toml"),
-            include_str!("../../../docs/design/themes/kyubi-dark.toml"),
-            include_str!("../../../docs/design/themes/kyubi-high-contrast-light.toml"),
-            include_str!("../../../docs/design/themes/kyubi-high-contrast-dark.toml"),
-        ]) {
-            let t = Tokens::with_expansion(look, false);
-            let value = |name: &str| {
-                let line = file
-                    .lines()
-                    .find(|l| l.split('=').next().is_some_and(|key| key.trim() == name));
-                line.and_then(|l| l.split('"').nth(1))
-                    .map(str::to_ascii_lowercase)
-            };
-            for (name, drawn) in [
-                ("background", t.background),
-                ("surface", t.surface),
-                ("surface_raised", t.surface_raised),
-                ("overlay", t.overlay),
-                ("border", t.border),
-                ("divider", t.divider),
-                ("text", t.text),
-                ("text_muted", t.text_muted),
-                ("text_disabled", t.text_disabled),
-                ("link", t.link),
-                ("code_background", t.code_background),
-                ("accent", t.accent),
-                ("on_accent", t.on_accent),
-                ("focus_ring", t.focus_ring),
-                ("selection", t.selection),
-                ("hover", t.hover),
-                ("danger", t.danger),
-                ("warning", t.warning),
-                ("success", t.success),
-                ("mention_highlight", t.mention_highlight),
-                ("unread_badge", t.unread_badge),
-                ("highlight_badge", t.highlight_badge),
-                ("own_message", t.own_message),
-                ("spoiler", t.spoiler),
-                ("hint_label_background", t.hint_label_background),
-                ("hint_label_text", t.hint_label_text),
-            ] {
-                let drawn = format!("#{:06x}", super::rgb_hex(to_rgb(drawn)));
-                assert_eq!(value(name), Some(drawn), "{look:?}: {name}");
-            }
-            for colour in &t.identity.colours {
-                let drawn = format!("\"#{:06x}\"", super::rgb_hex(to_rgb(*colour)));
-                assert!(
-                    file.to_ascii_lowercase().contains(&drawn),
-                    "{look:?}: the anchor {drawn}"
-                );
-            }
-        }
+        });
     }
 
     /// Unexpanded, the anchors are the palette and a seed takes the nearest

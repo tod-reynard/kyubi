@@ -35,7 +35,9 @@ use crate::actions::{self, RegionArg, Side};
 use crate::assets::{Icon, icon};
 use crate::features::{self, PaletteOffer};
 use crate::live_region;
-use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
+use crate::theme::{
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, row_height, scaled, shape::Depth as _, spaced,
+};
 use crate::workspace::Workspace;
 use crate::workspace::forward::{Tick, actions as forward};
 use crate::workspace::key_tip::key_cap;
@@ -43,7 +45,9 @@ use crate::workspace::switcher::{Destination, How, Places};
 use catalogue::Row;
 
 /// The height of an entry, at the interface's own size.
-const ROW_HEIGHT: f32 = 28.;
+fn entry_height() -> f32 {
+    row_height(28., 18.)
+}
 
 /// How many entries are in view at once; the list scrolls to the others.
 const IN_VIEW: f32 = 12.;
@@ -219,6 +223,8 @@ pub struct Offer {
     pub profiles: Vec<(String, String)>,
     /// The layouts the profile saved, by name (D480).
     pub layouts: Vec<String>,
+    /// The themes that are not chosen, by id and by what they are called.
+    pub themes: Vec<(String, String)>,
     /// Whether a layout was replaced, which can come back.
     pub replaced: bool,
     /// The places it lists; empty for the actions and the reactions.
@@ -299,6 +305,7 @@ impl Offer {
             listing: Listing::Actions,
             query: None,
             layouts: Vec::new(),
+            themes: vec![("kyubi".to_owned(), "Kyubi".to_owned())],
             replaced: true,
             places: Places::default(),
             accounts: Vec::new(),
@@ -813,7 +820,7 @@ impl Palette {
                 });
             })
             .w_full()
-            .h(scaled(ROW_HEIGHT))
+            .h(scaled(entry_height()))
             .flex()
             .flex_row()
             .items_center()
@@ -932,9 +939,9 @@ impl Palette {
             .gap_x(scaled(14.))
             .gap_y(scaled(4.))
             .px(scaled(9.))
-            .pt(scaled(6.))
-            .pb(scaled(2.))
-            .border_t_1()
+            .pt(spaced(6.))
+            .pb(spaced(2.))
+            .border_t(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(11.))
             .text_color(t.text_muted)
@@ -1045,7 +1052,7 @@ impl Render for Palette {
         // Its own height rather than `ListSizingBehavior::Infer` under a
         // maximum: a box around an inferred list is as tall as every entry
         // (B116). It gives way in a window too short for it.
-        .h(scaled(ROW_HEIGHT * in_view))
+        .h(scaled(entry_height() * in_view))
         .min_h_0();
         // Said rather than leaving the list empty.
         let nothing = (listed == 0).then(|| {
@@ -1054,7 +1061,7 @@ impl Render for Palette {
                 .role(Role::Status)
                 .aria_label(NOTHING)
                 .px(scaled(9.))
-                .py(scaled(5.))
+                .py(spaced(5.))
                 .text_color(t.text_muted)
                 .child(NOTHING)
         });
@@ -1102,10 +1109,10 @@ impl Render for Palette {
             .gap(scaled(6.))
             .p(scaled(7.))
             .bg(t.overlay)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .rounded(RADIUS_OVERLAY)
-            .shadow_lg()
+            .floats()
             .occlude()
             // A press outside closes the palette, as `escape` does, and then
             // acts where it fell. Left open, the palette would hold the keys
@@ -1166,7 +1173,7 @@ impl Render for Palette {
                     .flex_row()
                     .items_center()
                     .gap(scaled(9.))
-                    .border_b_1()
+                    .border_b(OUTLINE)
                     .border_color(t.divider)
                     .child(icon(Icon::Search, 14.).text_color(t.text_muted))
                     .child(div().flex_1().child(Input::new(&self.input))),

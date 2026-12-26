@@ -786,7 +786,13 @@ tooltip with its key alone. The bundled faces are
 window. A row's parts that depend on its width, such as its buttons, ask
 a `container_query`.
 
-Kyubi's theme tokens are mapped onto gpui-component's `Theme` at load
+Themes are read by `kyubi_settings::theme` (files, schema, colours) and
+`kyubi_ui::theme::library` (bundled and user themes, `extends`, faults).
+A view takes its colours from `Tokens` and never writes one itself. A
+mark that says something about encryption or verification is drawn by
+`theme::mark_icon`, or takes its ink from `theme::mark_over` with every
+surface it can lie on (D885). The tokens are mapped onto
+gpui-component's `Theme` at load
 ([Theme files and tokens](../ui-and-keyboard.md#theme-files-and-tokens)).
 gpui-component's `ThemeRegistry` is not exposed to users, because it
 reads only JSON and kyubi's theme files are JSONC, YAML or TOML through

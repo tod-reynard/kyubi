@@ -6041,7 +6041,7 @@ Reason: the owner's choice, made from pictures at the sizes kyubi draws.
 COLRv1 and bitmap fonts would keep Noto's shading, but GPUI 0.3.0 draws
 neither on Windows.
 
-### D220. Features that wait land in one CI run (accepted; its last day amended by D229 on 2026-12-23)
+### D220. Features that wait land in one CI run (accepted; its last day amended by D229 on 2026-12-23, and its six features a run by D335 on 2026-12-25)
 
 On 2026-12-22 about ten finished branches waited, landings went one at a
 time, and one took 25 to 43 minutes. The owner asked for as much work as
@@ -7781,6 +7781,63 @@ making one fan-out, which leaves blank rows for as long as the user
 drags and needs a rule for when a gesture ends; and a timer for each
 account alone, which spreads the requests and rules nothing out.
 
+### D335. A landing run takes twelve features at most (proposed)
+
+It amends [D220](#decision-records), which said six and called that a
+guess. On 2026-12-25 more than 40 requests waited, a run that passes
+took about an hour whatever it held, and the owner asked whether to
+raise the limit. Twelve is Claude's choice.
+
+- **What it gains depends on how often a feature is broken.** 400
+  simulated queues of 44 features under D220's rules, with 65 minutes
+  for a run that passes and 25 for one that fails (a mean of what the
+  runs of 2026-12-23 and 2026-12-25 took, estimated), were done after 9
+  hours with six and 4 with twelve if none is broken, 11 and 9 if one in
+  fifty is, and 14 with either if one in twenty is. At one in twelve,
+  twelve was no slower than six. 16 and 24 gained little over twelve
+  where any was broken.
+- **What a failure costs.** A culprit in a full batch is alone after at
+  most four runs that failed, of 12, 6, 3 and 2 features, and fails
+  alone in the fifth. With six it was one run fewer.
+- **A long queue is merged in time.** Going through the 42 requests that
+  waited on 2026-12-26, to fill a batch of twelve, took five minutes. 28
+  of the 40 it tried did not merge, with the run ahead or with the batch
+  before them. A script tries them while the run ahead is checked, but
+  whenever a request came or went it tried the rest again, and one that
+  was still merging when the lock came free lost it to another. Now a
+  request that conflicts with the run ahead by itself is not tried again
+  on it (85 seconds after such a change), and once the lock is free a
+  script merges for a minute and starts with what it has.
+- **The free lock is taken in seconds.** With 50 requests it took a
+  script some 15 seconds to read them and ask about earlier runs, and
+  GitHub often deleted the old lock before its push, which made it start
+  over while another took the lock. It now reads all requests with one
+  command, and takes a lock deleted meanwhile with the commit it has.
+
+A script takes the number from its own checkout. One that waited before
+this landed starts runs of six until its branch has merged master and it
+is started again; the request keeps its place.
+
+### D336. A repair that unblocks landings goes first in line (proposed)
+
+It amends the order of [D220](#decision-records), which is the oldest
+first. On 2026-12-26 flaky tests, and two proofs near the solver's
+limit, stopped run after run whose features had nothing to do with them.
+Each repair joined the end of a line of more than 40, behind features
+that would fail without it.
+
+A request whose message has, among its trailers, the line
+`Unblocks-Landings:` and what it repairs goes before all the others that
+wait, after the request of the script that starts the run. It is for a
+repair of a test, a check or a proof on master that fails runs which did
+not break it, and for nothing else: no feature, and no repair of a
+feature that still waits. The line lands with the message, so master
+shows who went ahead and why. A marked request is halved and left alone
+like any other when its run fails, so a bad one doesn't hold the line.
+
+Rejected: an earlier date on the request, which goes ahead too, but
+would stand on master as a false one.
+
 ### D350. A room, an account or a profile can be read-only (proposed)
 
 Built on 2026-12-22 as one of the ideas of that day's list; the owner
@@ -9474,6 +9531,195 @@ notification and were not in the inbox (B376).
   leaves that off (D175), since it asks in rooms that missed nothing
   too.
 
+### D433. The inbox lists messages, by what would have notified (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for three changes to the inbox of
+[D430](#decision-records): it lists the single messages that would have
+notified, and not just rooms; opening one goes to that message; and
+"All" follows what each room is set to notify of. This record replaces
+D430's rules on what a group is and when a room has one. The rest of
+D430 and all of D431 stay.
+
+- **A row is a message.** A room's own line is the heading of its
+  messages. A room has one only where it has a message to list, an
+  invitation, or messages not looked through yet
+  ([D434](#decision-records)). A room that is unread only by messages
+  that would not have notified is not in the inbox: the navigator marks
+  it.
+- **"All" is everything that would have notified**, in whatever room. It
+  is the notification decision's own answer, without what only holds a
+  desktop notification back ("do not disturb", quiet hours,
+  `notifications.enabled`). So a room that notifies of mentions alone
+  lists its mentions, and one that notifies of every message lists every
+  message. The inbox has no setting of its own for this. When the room
+  is set to notify of less, what no longer notifies leaves the inbox. Of
+  a room set to mentions alone, what stays is a mention, a message that
+  a push rule of the user's own on its words lets through, and a reply
+  that `threads.notify` lets through, as decided when the message was
+  heard (**proposed**).
+- **Five messages, then the rest on demand** (**proposed**). Under a
+  heading stand the newest five messages the filter wants, and where
+  there are more, a row that says how many and shows them.
+- **Newest first by the messages' own times**, since messages found
+  after a start arrive later than newer ones. A room stands by its
+  newest listed message, and by its own latest activity only where it
+  lists none (**proposed**): other activity in it is no news here.
+- **Of the 500 kept, the read ones go first** (**proposed**). When one
+  more arrives, the oldest read message goes, and an unread one only
+  where none is read.
+- **What reads a message** is a read receipt of the account's that
+  covers it, or something later that it sent in the same place, from any
+  device: a message, a sticker, a poll, a reaction. Joining the room
+  reads what was said before, the invitation with it. Another state
+  event of its own, such as the change of its profile that a client
+  sends to every room, reads nothing, and neither does a message or a
+  reaction that the account has deleted: which thread it stood in is
+  gone with its content (**proposed**). The SDK's counts have no say.
+  D430 compared a message with the number of notifying ones, which holds
+  only where the inbox and the SDK agree on what notifies, and only for
+  what the SDK has in memory.
+- **"Mark all read"** covers the rooms the inbox shows, as in D431, and
+  so no longer a room that is unread by other messages alone.
+- **The number on the button** is that of the unread messages held, with
+  the invitations. A room of which nothing is known but that older
+  messages may wait counts nothing, since nobody knows how many
+  (**proposed**). For the same reason "next unread" does not go to such
+  a room for that alone.
+- **A heading opens a message too**: the newest unread mention under it,
+  or else its newest message. Only where no message is held does it open
+  the room alone.
+
+Reason: "you were mentioned in this room" leaves the user to look for
+the mention by hand, which is the work an inbox should save.
+
+### D434. After a start the account looks for the messages that wait (accepted; the numbers are proposed)
+
+2026-12-23. The first sync of a session brings each room's newest event
+and its counts. So after a start the inbox knew that a room had a
+mention and not which message it was, and listed the room alone. This
+answers [Q730](open-questions.md#for-the-user): what waits is looked up
+again, and nothing new is written to disk.
+
+- **When.** Once, after the first completed sync of an account's
+  session: when the room list has gone on from the first few rooms to
+  the long list, and before it waits for news. That list holds the
+  latest 120 rooms then, and the rooms further down are taken as the
+  last session left them (**proposed**). What arrives later is heard as
+  before, a cut sync included ([D432](#decision-records)).
+- **Which rooms.** The joined rooms, not muted, that may hold a message
+  that notifies and is unread. For a room that is not encrypted the
+  homeserver's counts say so, as far as they are counts of what notifies
+  at the room's level ([D500](#decision-records)). What it counts goes
+  by its own push rules, which by default count every message, while
+  most rooms notify of mentions alone. At `all`, where the homeserver
+  lets every message through too, its count of what notifies is right;
+  one too high only makes the look longer. At `mentions` and `quiet` its
+  count of the mentions is right, where nothing else that notifies can
+  be among what it counts. Something else can be where a rule notifies
+  without a highlight, as the keywords do that Element Web makes unless
+  it is told otherwise
+  ([source](https://github.com/element-hq/element-web/blob/develop/apps/web/src/notifications/PushRuleVectorState.ts),
+  read 2026-12-23), where `threads.notify` lets replies through that
+  mention nobody, and where the homeserver counts no ordinary message.
+  There the counts say nothing once more is counted than are mentions
+  (**proposed**). They say nothing either where another client set the
+  room to less on the homeserver than its level here, where it is not
+  known what the homeserver counts there, where something that notifies
+  here is not counted at all, and in an encrypted room, where the
+  homeserver cannot see a mention. Where the counts say nothing, the
+  room is looked at unless its newest event says that nothing waits: it
+  bears the account's receipt, or is the account's own (D433), and the
+  same event would end the look. The account's own reply in a thread
+  does not say so, nor does a receipt for a thread alone. A room whose
+  newest event is not known is looked at. So it is, too, for every room
+  where the homeserver counts nothing in any room of the account:
+  Synapse sends 0 for every room under simplified sliding sync
+  ([source](https://github.com/element-hq/synapse/blob/develop/synapse/handlers/sliding_sync/__init__.py),
+  read 2026-12-23). Whether it counts at all is judged by its counts in
+  every room, also of messages that do not notify here. So in an account
+  with a keyword that does not highlight the busy unread rooms at
+  `mentions` are looked through, within the limits below; in one without
+  they are passed over while no mention is counted. Rooms for which the
+  homeserver counts a mention come first, then the others, the latest
+  first in each, and at most 50. A muted room, for a while (D340) or by
+  its level, is not looked at, but remembered as one of which older
+  messages may wait (**proposed**): it is not in the inbox while it is
+  muted, and says so there once it no longer is. A room muted by its
+  level is remembered by its newest event alone, whatever is counted
+  there. So taking many rooms off `mute` at once can list many of them
+  so, though nothing in them would notify at their new level; one press
+  or one receipt each takes the line away (**proposed**).
+- **How.** From the newest event back through the account's event cache:
+  first what is on disk, then `GET /rooms/{roomId}/messages`, the
+  request that scrolling up makes. One request at a time in each
+  account, after those of D432, 30 events each, and 3 for one room. A
+  page that the cache reads from the disk instead counts as one, since
+  the SDK does not tell the two apart before it answers.
+- **Where it ends.** At the account's receipt, at the latest event that
+  it sent (D433), at the room's start, or once as many messages are
+  found as the homeserver counted when the room was chosen, those that
+  came since left out: messages that notify against a count of those,
+  and mentions against a count of the mentions, so that no other message
+  that is found ends the look before the mention. A reply in a thread is
+  read by a receipt for its thread or for the whole room, not by one for
+  the main timeline. Where the counts say nothing, for whichever of the
+  reasons above, the look ends at the receipt for the main timeline, so
+  an older unread reply in a thread is not found there: to look for it
+  would take every request in every such room. That holds for a mention
+  in a thread too, also where the homeserver counted it: a count that
+  says nothing is not used at all, but for the order of the rooms
+  (**proposed**). So a mention in a thread can be passed over in a room
+  whose main timeline is read, and nothing says so. For an account whose
+  client does not keep threads apart, the receipt for the main timeline
+  is one for the whole room. A request that fails ends the look at its
+  room as if none were left (**proposed**). So does a count that is
+  never reached, which happens where the homeserver counts what kyubi
+  does not report, a reply in a thread that the user does not follow for
+  one; the user is then offered a look that may find nothing.
+- **What is found** is decided like any other message (D433) and goes to
+  the inbox alone. No desktop notification is posted of it: what was
+  sent before the start is reported to nobody (NT-16). One whose key is
+  not here waits for it as a new message does
+  ([D500](#decision-records)), and so does a listed message without its
+  text; the inbox alone hears of either once it is decrypted.
+- **Where it ends early**, after the 3 requests or for a room past the
+  50, the inbox says under the room's heading that there are older
+  unread messages, with a button that looks further back, 10 requests at
+  a time (**proposed**). It is the user's act, and says so nowhere else.
+  A receipt for the whole room or its main timeline that comes later
+  takes the line away, where it names a message no older than the look
+  went back (**proposed**). A reply in a thread that was never looked
+  for is then not offered any more.
+- **While rooms are still to be looked at**, the inbox says that, and
+  not that nothing is unread (**proposed**).
+- **What it shows the server.** That the client asked for older messages
+  of its unread rooms after a start. matrix-sdk does the same by itself
+  where automatic back-pagination is on. `GET /notifications` would take
+  one request, but it does not know mentions in encrypted rooms, and it
+  would be the only request of its kind that kyubi makes (D23).
+
+### D435. A message is opened where it stands (accepted; the choices listed as proposed are proposed)
+
+2026-12-23. One path, for a message of the inbox, a room's heading and a
+desktop notification.
+
+- **In the room's timeline.** The room opens and the message is
+  selected. Where the timeline has not loaded it, older rows are loaded
+  until it has, at most 10 pages (**proposed**), and then an event panel
+  opens on it (D68), as for a link.
+- **In its thread.** A reply that the room's timeline does not show
+  opens its thread, and is selected there, by the same rule.
+- **From a preview** nothing but the preview opens. A reply in a thread
+  selects its thread's first message.
+- **The receipt waits.** A room opens at its newest message, and the
+  receipt follows what is drawn. So that opening one of three mentions
+  does not mark all three read, the room sends no receipt while the way
+  to the message is under way. After that the usual rule holds: the
+  receipt goes out once the newest message is drawn.
+- **If the user goes elsewhere meanwhile**, nothing is opened or
+  selected, nothing more is loaded, and the room sends receipts as usual
+  again.
+
 ### D436. The status bar's inbox and log buttons show their view and put it away again (accepted; the choices listed as proposed are proposed)
 
 The owner asked for both on 2026-12-23: a click on the inbox in the
@@ -9505,6 +9751,125 @@ gets a button that does the same.
 - **The core decides** what a press does
   (`kyubi_core::status_bar::view_press`,
   [verification.md §109](verification.md#109-the-status-bar)).
+
+### D437. The inbox has tabs: notifications and invitations, and later requests to join (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-23 for the inbox to be split into the tabs
+"Notifications", "Invites" and "Requests", as another client has them,
+with requests to join answered in the last one. This record replaces the
+place that [D430](#decision-records) and [D433](#decision-records) give
+to invitations.
+
+- **A tab for each kind of thing that waits.** Messages want to be read,
+  invitations and requests want an answer. In one list the few that want
+  an answer drown in the many that do not, or push them down.
+- **Notifications** holds what D433 lists, with its filters, "Show read"
+  and "Mark all read", which are drawn on this tab alone. Invitations
+  are no longer under "All", and the filter "Invites" is gone: it is the
+  tab.
+- **Invites** lists the invitations of the profile's accounts, the
+  latest first. Two accounts invited to one room have a row each, since
+  each answers for itself. Those of a muted account, and to a room that
+  is muted itself, are listed too, but not counted: the tab would
+  otherwise say that there is none (**proposed**). "Latest" is by when
+  this device first heard of an invitation, since most homeservers give
+  it no time of its own.
+- **Requests** comes with the list of people who ask to join a room the
+  user can let them into. Until then the tab is not drawn: an empty one
+  would say that nobody asks.
+- **Each tab says how many wait on it**, and says nothing where none do.
+  The button in the status bar has their sum, and is marked as a mention
+  only for one.
+- **The tab stays** where the user left it, for as long as the window is
+  open, and so do the filter and each tab's selected row (**proposed**).
+  A tab is not changed on its own when something arrives: the number
+  says so.
+- **Keys** (**proposed**): `]` and `[` step through the tabs, the keys
+  the navigator has for its own, and `}` and `{` through the filters,
+  which had `]` and `[` until now. Both go round, unlike the
+  navigator's: they are few, and one key then reaches each. Each tab has
+  an entry in the palette. Choosing a filter by name shows the
+  Notifications tab with it; a step through the filters, or "Show read",
+  does nothing on another tab, which has neither. The core decides it
+  all in one step over the tab, the filter and "Show read".
+
+### D438. Being removed or banned from a room is told, with who and why (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 that a client say when one has been kicked
+or banned, and why: many say nothing, so the reason a moderator gives is
+read by everyone but the person it is for. The suggestion was the inbox,
+treated like a mention.
+
+- **An entry in the inbox.** Under the room's heading stands who removed
+  or banned the account, the reason or that none was given, and when. It
+  counts as an unread mention: it is under "All" and "Mentions", in the
+  tab's number and the status bar's, and "next unread" goes to it. It
+  stays when the room has left the navigator and over a restart, at most
+  100 of them in an account, one a room, the latest.
+- **A desktop notification**, as for a mention, by the same settings:
+  "do not disturb", quiet hours, what a notification may show, and the
+  account's mute.
+- **A muted room gets the entry and no notification** (**proposed**). A
+  mute says that the talk there may wait, and not that the user wants to
+  miss that they are out. The entries of a muted account wait until it
+  is no longer muted, as all of its messages do.
+- **The room says it too.** A panel that shows the room keeps the
+  messages it has, and in place of the message field stands what the
+  entry says. Before, the field stayed and every message sent failed.
+  "Join again" is offered after a removal, not after a ban
+  (**proposed**). Whether the room lets the account in is the
+  homeserver's to say, and nothing is joined without the user's press.
+- **Reading it is local.** Opening the entry or looking at the room's
+  panel marks it read, and so do "Mark read", "Mark all read" and
+  joining the room again. No receipt goes out: a homeserver takes none
+  for a room the account is not in. So another device of the user's
+  shows it once more.
+- **What is not told.** Leaving by oneself, from any device, and what
+  another account of the same profile did, since the user knows. Either
+  takes an older entry of the room out. An invitation that is taken back
+  and a request to join that is turned down have their own words
+  ([D280, D741](#decision-records)). Nor is a ban from a room that the
+  client does not know: a homeserver may send a new sign-in every old
+  one, and moderation bots ban people from many rooms at once that they
+  were never in (**proposed**). Which of these a change of membership
+  is, is the core's (`kyubi_core::inbox::removal`, IB-26 to IB-29).
+- **A ban that is lifted** is no news of its own (**proposed**): the
+  entry and the panel say that the ban was lifted since, and offer to
+  join again.
+- **What happened while kyubi was closed** raises no desktop
+  notification, like any message from before the start (NT-16). Synapse
+  sends a room one was removed from to a new connection too
+  ([source](https://github.com/element-hq/synapse/blob/develop/synapse/handlers/sliding_sync/room_lists.py),
+  read 2026-12-25). Tuwunel says nothing of it, and the room stood in
+  the navigator as if one were in it (tried on 2026-12-25). So once a
+  connection's first sync is through, kyubi asks the account's own
+  homeserver which rooms it is in (`GET /joined_rooms`), and for each
+  that its own store has as joined and the homeserver does not name, the
+  account's own membership event there
+  (`GET /rooms/{roomId}/state/m.room.member/{userId}?format=event`). The
+  specification answers that for a room one has left, with who, why and
+  when. At most once a minute, and at most 50 rooms each time, one after
+  another (**proposed**); a connection is asked about again only where
+  there was no answer or more rooms were missing. The answer is noted in
+  the client's store, so the room leaves the navigator. Where the
+  homeserver refuses to say, or names nobody, the entry says that the
+  account is no longer in the room, and that it is not known why. With a
+  homeserver that does not know `format=event`, new in v1.16 of the
+  specification, that includes rooms left from another device meanwhile.
+- **Kept on this computer**, sealed with the account's store key, as the
+  timed mutes are: the rooms, who, the reason, when, and whether it was
+  read. Neither a log nor a snapshot carries any of it.
+- **What others wrote is untrusted**: the name and the reason are plain
+  text, cut as an invitation's are (JL-8).
+- **Before one removes or bans** somebody, the question's field says
+  that the person can read the reason, and that not every app shows it
+  to them (**proposed**).
+- **What the homeserver sees.** The two requests above, which matrix-sdk
+  does not make by itself. They say that a client checked its rooms
+  after connecting, which any client may.
+
+Reason: a room that vanishes without a word leaves the user to guess
+between a fault, a room that was closed, and a decision about them.
 
 ### D440. The person panel (accepted; the choices listed as proposed are proposed; the name and the role in the room superseded by D443 on 2026-12-23)
 
@@ -13971,3 +14336,357 @@ from no selection `Prev` goes to the newest row on screen (TL-18), and
 Reason: the owner's choice for `ctrl-up`. For `escape`, a selection that
 jumps out of sight is what they called annoying, and one that scrolls
 away from what is being read would be as well.
+
+### D880. A theme is a directory, and the user's own values win over it (accepted; the names of the settings are proposed)
+
+The owner's request and answer of 2026-12-25. It replaces the form of
+theme files that [runtime-theming.md](plans/runtime-theming.md) proposed
+until then: one file for one mode, chosen by `light_theme` and
+`dark_theme`.
+
+- **A theme is a directory** `<config>/themes/<id>/` with one
+  `theme.toml`, `theme.jsonc` or `theme.yaml`, and the files it brings,
+  such as fonts, icons and images. A generated JSON Schema gives
+  completion and marks mistakes.
+- **One theme holds four colour schemes**: `light`, `dark`,
+  `light_high_contrast` and `dark_high_contrast`. `appearance.mode` and
+  `appearance.contrast` choose among them as before (D400).
+- **Each value is looked up on its own**: first the user's own value
+  (`appearance.custom`), then the theme that part is taken from
+  (`appearance.from`), then the chosen theme (`appearance.theme`), and
+  last Kyubi's own theme, which has every value. A theme may extend
+  another (D881).
+- **Mode, contrast and zoom are the user's alone.** No theme sets them.
+- **Saving a bundled theme writes a copy** with the same id in the
+  user's directory. It holds what the user changed and extends the
+  bundled theme, and is used in its place.
+- **Kyubi's own colours are a theme like the others**, in the same
+  format, and are bundled in the program.
+
+Reason: the owner wants one theme to give the whole look, in light and
+dark, and to mix parts of several. Looking up single values makes a
+small theme possible, and lets a corrected bundled theme reach a user
+who changed one colour of it.
+
+### D881. How the themes that give a value are found (accepted)
+
+- **An id names the user's own theme before the bundled one.** Only
+  inside the user's own theme `x` does `extends = "x"` name the bundled
+  `x`, since a theme cannot extend itself.
+- **A theme extends at most one other, and a chain has at most eight
+  themes.** At a missing theme, a circle or a ninth theme the chain
+  stops. What was found up to there is used, and the user is told.
+- **The order of the themes** for a part is: the theme it is taken from,
+  with what that extends; then the chosen theme, with what that extends;
+  then Kyubi's bundled theme. A theme that comes up twice counts where
+  it comes first.
+- **For each value the first theme that sets it wins.**
+
+Reason: every answer is a whole look, whatever is wrong with a file, so
+a mistake in a theme never leaves a window without colours. Eight is
+more than any theme needs, and keeps reading them bounded.
+
+### D882. A theme is a stranger's file and is held within limits (accepted)
+
+- **No code, no shaders and no network.** A theme holds values and
+  files. A web address in it is an error, and a path in it stays inside
+  its directory.
+- **The colours of security marks are Kyubi's.** A lock, a shield, a key
+  and a warning about encryption take their icon and their colour from
+  Kyubi's own theme in the same scheme. Where that colour lacks contrast
+  on the theme's surfaces, the core moves it towards white or black
+  until it has it (D883).
+- **Matrix identifiers keep Kyubi's code face** (D123) unless the user
+  chooses another. A theme cannot.
+- **Sizes and opacities have bounds**, and images and fonts a theme
+  brings are read only in the locked-down process (D841).
+
+Reason: themes are passed around in chat rooms. One that hides an
+unencrypted room, or that draws two different user IDs alike, would be
+an attack that looks like a taste.
+
+### D883. A colour is made readable by mixing in white or black (accepted)
+
+Where Kyubi has to change a colour so that it can be read, the core
+mixes white or black into it, in steps of 1/255 in sRGB, and takes the
+fewest steps that give it the contrast asked for on every surface it is
+drawn on. With as many steps either way it takes white. A colour that
+has the contrast is not changed. Where neither way reaches it, the
+answer says so, and the caller draws the theme's text colour instead.
+
+It is used for the security marks (D882), and later for the system's
+accent colour, for high-contrast schemes a theme leaves out and for the
+theme editor's "Fix it".
+
+Reason: mixing in white or black keeps the HSV hue but for rounding, so
+a red stays a red, and needs only whole numbers, so it can be proved.
+
+### D884. See-through windows are for themes that ask for them (accepted)
+
+- **A theme names an effect, not a system's feature**: `solid`,
+  `wallpaper` (Mica), `blur` (acrylic, the blur of macOS and of Wayland)
+  or `glass` (Liquid Glass, later). Each system draws the nearest it
+  has, and a solid window where it has none.
+- **No bundled theme but those made to show it is see-through**, since
+  `gpui` 0.3.0 turns subpixel text off for the whole of a window that is
+  not opaque (`should_use_subpixel_rendering` in its `src/window.rs`,
+  read 2026-12-25).
+- **Only the window bar, the navigator and the status bar are
+  see-through**, and the window is solid in high contrast and where the
+  system's transparency is off. How much of the theme's colour covers
+  what is behind them is D1000's.
+
+Reason: messages have to be read, and what lies behind a window is never
+under a theme's control.
+
+### D885. Security marks are no values of a theme, and Kyubi's theme is always the last (accepted)
+
+Settles Q1170 and Q1171, which came up with the spec of the lookup, and
+fills in D881 to D883.
+
+- **A mark's colour cannot be set.** The colours of the security marks
+  (safe, careful, broken) are not among the values that a theme or
+  `appearance.custom` holds. They are `success`, `warning` and `danger`
+  of Kyubi's bundled theme in the same scheme, whatever the interface
+  uses for those. A theme's own `danger` still colours an ordinary
+  error.
+- **A mark is made readable on the one surface it is drawn on**, at
+  4.5:1, which one of white and black always has on a single surface. In
+  high contrast it is made to have 7:1, or where no mix has that, 4.5:1.
+  So a mark always has a colour, and never needs D883's way out.
+- **Over several surfaces it takes one colour that serves them all**,
+  such as a row's icon that can lie on the hovered and the chosen row.
+  Where no colour does, the mark gets a small ground of its own in the
+  row's surface and is made readable on that.
+- **A mark is told by its icon and its words, never by colour alone.**
+  On a mid-grey surface the three marks can be moved so far towards
+  white or black that they look the same.
+- **Kyubi's bundled theme is found by the core**, by its name among the
+  bundled themes. A folder that calls itself `kyubi` is the user's own
+  theme of that name and never counts as the last one.
+- **A theme that extends another brings all of it.** Where a part is
+  taken from a theme that extends `kyubi`, Kyubi's values come before
+  the chosen theme's (D881). A theme that means no more than "the rest
+  is Kyubi's" therefore extends nothing. The bundled themes do so.
+
+Reason: which values a theme may not touch is safest as values it has no
+name for, and a lock that a badly chosen surface can hide is the attack
+that D882 rules out.
+
+### D886. What a theme says of shape is a value for a setting (accepted; the choices listed as proposed are proposed)
+
+Fills in D880 for everything in a theme that is not a colour.
+
+- **A theme gives settings, from a fixed list.** `[shape]` holds
+  `corners`, `spacing`, `gaps`, `lines`, `shadows`, `raised` and
+  `focus_border`, `[fonts]` holds `interface` and `code`, and `[icons]`
+  holds `lines` and `emoji`. Each stands for one setting under
+  `appearance` (`kyubi_settings::theme::Given`). No other setting can be
+  named, so a theme never touches the network, privacy, notifications or
+  keys.
+- **The theme's value takes the place of the default.** Every layer of
+  settings lies above it: the user's files, the session and a policy.
+  The settings editor says "From the theme" beside such a value, and
+  resetting the setting goes back to it.
+- **The bounds are the setting's own.** One check serves both, so a
+  theme can set nothing that the user could not.
+- **Per part, from another theme**: `appearance.from.shape`, `.fonts`
+  and `.icons`, beside the colours'.
+- **Spacing changes heights alone** (**proposed**), from 70% to 150%.
+  Widths stay, so that a name isn't cut because of a theme.
+- **Gaps turn panels into cards** (**proposed**): each group of tabs and
+  each dock has its own corners, and the gap is the divider that is
+  dragged. A maximized window has no gap at the screen's edges, where a
+  pointer finds things without aiming (D812).
+- **Pictures keep telling people from rooms** (**proposed**). People are
+  round in every theme. A room's corners follow the theme up to 30% of
+  its size, so that it never looks like a person.
+
+Reason: a user who wants less rounding shouldn't have to know whether
+the default or the theme rounds, and a second kind of value would need
+its own files, editor and rules for who wins.
+
+### D887. The icons a theme brings are read by Kyubi and written anew (accepted)
+
+- **`icons/<name>.svg`** in the theme's directory takes the place of the
+  bundled icon of that name. The names are those of the files in
+  `crates/kyubi-ui/assets/icons`, such as `search`.
+- **Kyubi reads the file itself** and hands on an SVG that it wrote from
+  what it read: lines, circles, rectangles, paths and groups, their
+  widths and opacities. Anything else refuses the icon, among it styles,
+  text, links to files or addresses, transforms, entities and exponents.
+  A file has at most 16 KiB, 64 shapes and 4,000 numbers, none above
+  4,096. The library that draws SVG therefore never sees a stranger's
+  text, which is what D930 found it unfit for.
+- **One colour.** An icon takes the colour of the text it stands with,
+  as Lucide's do, and its lines follow `appearance.icon_stroke`.
+- **The marks stay Kyubi's** (D885): the lock, the shield, the key and
+  Kyubi's own mark can't be replaced. A theme that tries is told so.
+
+Reason: an icon needs a small, plain part of SVG, small enough to read
+strictly in the main process. Received pictures still go to the
+locked-down one (D841).
+
+### D888. Fonts are chosen by name, and identifiers keep Kyubi's face (accepted; the choices listed as proposed are proposed)
+
+- **`appearance.fonts.interface` and `.code`** name a family that Kyubi
+  brings or the system has, however it is cased. Code is that in
+  messages and in text files.
+- **A font that isn't there is named** in the status bar, and Kyubi's
+  own stands in for it. A name that is on one system and not on another
+  is ordinary for a theme that is shared.
+- **Matrix identifiers, keys and times keep Kyubi's own face** (D123),
+  whatever either setting says. This narrows D882, which let the user
+  change it: one that draws two IDs alike is a trap for the user too.
+- **Font files that a theme brings wait** for the locked-down process
+  (D850), which has to clean them first.
+- **A list of more than 12 values has a field to find one** in the
+  settings editor (**proposed**). A system has hundreds of fonts. The
+  matches are ordered as every search orders them (D551).
+
+Reason: a font by name is one the user installed, so it needs no new
+trust, and it covers most of what is asked of a theme or a reader with
+dyslexia.
+
+### D889. The theme editor draws a draft, and saving writes the user's own theme (accepted; the choices listed as proposed are proposed)
+
+- **A change is a draft.** It is drawn at once in the whole window, over
+  the user's own values too, and is in no file until it is saved. It
+  outlives the panel, and not the window. It stays while another theme
+  is chosen, and is marked as changed there.
+- **Saving writes into the theme that the part comes from.** For a theme
+  that comes with Kyubi this makes the user's own one of the same name,
+  which extends it, holds only what was changed and is used in its place
+  (D880). For the user's own it changes those lines alone and leaves the
+  comments and the order of the file. "Save as a new theme" extends
+  instead, and uses the new theme.
+- **The user's own setting for a saved value goes**, in the
+  application's and the profile's file: it would win over the theme
+  (D880) and hide what was just saved. Others stay. A value that the
+  machine's policy or the environment holds can't be changed in the
+  editor.
+- **What no theme can say is saved at once**, as everywhere else: which
+  theme is chosen, light or dark, the contrast, and which theme a part
+  comes from.
+- **Putting a copy aside** moves its folder to `themes/.aside`. Nothing
+  the user made is deleted.
+- **The editor stays readable.** It draws its own text and edges in
+  colours made readable on its surfaces (D883), whatever is chosen.
+- **A colour has three sliders** (**proposed**): lightness,
+  colourfulness and hue in OKLCH, in which a step looks alike in every
+  colour. A colour that the screen can't show becomes the nearest it
+  can.
+- **It opens in the right dock** (**proposed**), beside what it changes.
+- **Pointing at a colour** (**proposed**) frames what is drawn in it and
+  names it. The click reaches nothing else in the window.
+
+Reason: a theme is judged by looking at one's own rooms, so changes have
+to show at once, and trying must cost nothing. A copy that holds the
+changes alone takes what Kyubi later mends in the original.
+
+### D1000. How see-through a part of the window is, is decided by what has to be read on it (accepted; the choices listed as proposed are proposed)
+
+Fills in D884 and settles Q1172.
+
+- **Text is read whatever is behind the window.** Text, secondary text,
+  links and errors keep 4.5:1 on the window bar, the navigator and the
+  status bar over every colour that can be behind them, and not only
+  over black and white: a grey can hide what both of those show. Where
+  the wanted opacity is too low for that, more of the theme's colour
+  covers what is behind, up to all of it. That is the core's answer
+  (component 171, `kyubi_core::see_through`). In Kyubi's own colours at
+  least 83 to 93 percent are covered.
+- **The user can turn that off** with `appearance.window.keep_readable`,
+  and then the opacity is what they or the theme say, from 30 percent. A
+  theme can't turn it off.
+- **A security mark is readable either way.** It takes the nearest
+  colour that has 4.5:1 there over everything that can be behind it, and
+  where there is none, a small solid ground of its own (D885). So a mark
+  is never the reason that a window is solid.
+- **`wallpaper` becomes the blur where the system has no Mica**, `blur`
+  and `glass` never become Mica, and all of them become solid where the
+  system draws none. The window is also solid in high contrast and where
+  the system's transparency is off or can't be read. Linux has no such
+  setting, so there the theme or the user decides.
+- **With gaps between panels only the two bars are see-through**
+  (**proposed**). The gap's colour covers the corners of the panels
+  (D886), which only works in one solid colour.
+- **A dock that lies over the centre is solid**, the navigator in it
+  too, or the messages under it would show through.
+
+Reason: the desktop behind a window is the one surface that neither the
+theme nor Kyubi knows, so what is promised about it has to hold for
+every colour.
+
+### D1001. The system's accent colour is a choice, and is made readable (accepted)
+
+- **`appearance.window.system_accent`, which a theme can give, takes the
+  accent colour of the system's settings**: `UISettings` on Windows,
+  `controlAccentColor` on macOS and the settings portal on Linux. Off by
+  default. Where the system has none, the theme's stays.
+- **It colours the accent, the focus ring and links**, each as the
+  nearest colour that has 3:1, for links 4.5:1, on all four surfaces.
+  Text on the accent is made readable in turn. Where that can't be done
+  the theme's accent stays.
+- **The user's own accent colour wins over it**, in `appearance.custom`
+  and in the theme editor. High contrast keeps the scheme's own.
+- **The colour leaves the computer nowhere**: it is no part of a log
+  line or a report.
+
+Reason: it is the one colour a user has already chosen for everything on
+their computer, and it was never chosen to be read on Kyubi's surfaces.
+
+### D1002. A grain lies under the content and gives way to the text (accepted; the choices listed as proposed are proposed)
+
+- **`appearance.window.grain`, which a theme can give, is a fine noise**
+  of black and white specks on a panel's surface, from 0 to 20 percent
+  strong. It lies under what is in the panel: never on pictures, text or
+  marks.
+- **To the core a grain is a colour that shows through the surface**
+  (D1000), so with `keep_readable` it is never so strong that a speck
+  hides text. High contrast has none.
+- **Kyubi makes it itself**, as one tile of 256 by 256 device pixels
+  that is laid out on one grid for the whole window (**proposed**). A
+  theme brings no picture for it.
+
+Reason: `gpui` 0.3.0 draws neither noise nor tiles, and a tile that is
+always the same costs a few quads a frame.
+
+### D1003. A high-contrast scheme that a theme leaves out is made from its ordinary one (accepted; the shares and the marks of rows are proposed)
+
+- **Which value counts** stays as in D881: the user's own, then the
+  high-contrast schemes of the theme and of what it extends. Where one
+  of those themes sets the ordinary scheme of the same brightness, a
+  value that no high-contrast scheme of theirs has comes from that one,
+  made stronger. Otherwise it comes from Kyubi's own high-contrast
+  scheme.
+- **The whole ordinary scheme is made stronger at once**, with Kyubi's
+  ordinary values where the themes set none, so that all of it fits
+  together.
+- **Made stronger** means: every ground is mixed two thirds of the way
+  to white in a light scheme and to black in a dark one (**proposed**).
+  Text and names are then moved by the fewest steps to 7:1 on every
+  ground, the lines of controls to 4.5:1, and so are the text of what is
+  unavailable and the lines between rows. What is filled with a colour
+  has 7:1 on every ground, and its text 7:1 on it. A theme's hues stay
+  where they were.
+- **Rows are marked anew** (**proposed**). Two grounds come closer
+  together by that mix. So what goes into it is not the theme's ground
+  of a selected row but the middle between its surface and its accent
+  colour, for a mention between surface and warning, and for a row under
+  the pointer, an unread badge and a hidden spoiler between surface and
+  border. In the bundled themes a selected row then has 1.15:1 to 1.44:1
+  to its surface, about what Kyubi's own high-contrast schemes have.
+  Taking the accent whole would mark rows more strongly, but would push
+  all text so far that text and muted text become one colour and red
+  turns pink.
+- **It always works**, whatever colours the theme has, which the core
+  proves (component 172). So no theme can leave someone who needs
+  contrast without it, and a theme's author has to write two schemes
+  instead of four. A high-contrast scheme that a theme has only in part
+  is its author's to check, as is a colour of the user's own; what falls
+  short of 4.5:1 is named, as in any scheme (BC-1).
+
+Reason: until now a theme without such a scheme lost all of its look
+where the system asks for contrast. WCAG 2.2's 7:1 (SC 1.4.6) is what
+Kyubi's own high-contrast schemes hold (D400).

@@ -35,7 +35,7 @@ use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::device_px::preview_size;
 use crate::picture::{Cut, Picture, pictured_later};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled};
 
 /// The longest a preview is drawn on either side, in design pixels.
 const MOST: f32 = 320.;
@@ -443,7 +443,7 @@ impl Workspace {
                 .right(scaled(6.))
                 .bottom(scaled(6.))
                 .px(scaled(5.))
-                .rounded(scaled(3.))
+                .rounded(RADIUS_SMALL)
                 .bg(t.overlay)
                 .text_size(scaled(11.5))
                 .child(super::player_page::clock(ms.saturating_mul(1000)))
@@ -526,7 +526,7 @@ impl Workspace {
             .justify_center()
             .overflow_hidden()
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .bg(t.surface_raised)
             .text_color(t.text_muted)

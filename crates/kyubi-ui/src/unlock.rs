@@ -41,8 +41,7 @@ use zeroize::Zeroizing;
 
 use crate::a11y::Pressable as _;
 use crate::os_contrast::SystemContrast;
-use crate::settings::SettingsGlobal;
-use crate::theme::{Look, RADIUS_CONTROL, Tokens, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, Tokens, Wanted, scaled, shape::Depth as _, spaced};
 
 /// The window's actions.
 pub mod actions {
@@ -687,9 +686,10 @@ impl Unlock {
             .cursor_pointer()
             .flex_none()
             .px(scaled(12.))
-            .py(scaled(5.))
+            .py(spaced(5.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
+            .stands_out(false)
             .border_color(if strong { t.accent } else { t.border })
             .bg(t.surface_raised)
             .when(strong, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
@@ -724,7 +724,7 @@ impl Unlock {
                     .flex()
                     .items_center()
                     .rounded(RADIUS_CONTROL)
-                    .border_1()
+                    .border(OUTLINE)
                     .border_color(if focused { t.accent } else { t.border })
                     .bg(t.background)
                     .child(
@@ -877,21 +877,16 @@ fn masked_field(
 
 /// The colours the settings ask for, applied to the window with its zoom.
 fn look(window: &mut Window, cx: &mut App) -> Tokens {
-    let setting = cx
-        .try_global::<SettingsGlobal>()
-        .and_then(|settings| {
-            settings
-                .0
-                .stack(&kyubi_settings::store::Context::Window {
-                    profile: kyubi_core::settings::DEFAULT_PROFILE,
-                })
-                .ok()
-        })
-        .and_then(|stack| stack.group::<kyubi_settings::groups::Appearance>().ok())
-        .unwrap_or_default();
-    let look = Look::wanted(&setting, window, cx);
-    crate::theme::apply_to_components(look, setting.zoom, window, cx);
-    Tokens::with_expansion(look, setting.expand_palette)
+    let (wanted, _) = Wanted::with_theme(
+        kyubi_core::settings::DEFAULT_PROFILE,
+        &crate::theme::draft::Draft::default(),
+        cx,
+    );
+    crate::theme::shape::set(&wanted.shape);
+    crate::theme::fonts::set(&wanted.fonts, cx);
+    let (look, tokens, _) = wanted.colours(false, window, cx);
+    crate::theme::apply_to_components(&tokens, look.mode, wanted.appearance.zoom, window, cx);
+    tokens
 }
 
 impl Render for Unlock {

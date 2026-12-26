@@ -27,6 +27,7 @@ use super::context_menu::{APP_MENU, HasMenu as _, side_of};
 use super::identity::{Element, quiet_frame};
 use super::key_tip::{Words, key_cap};
 use super::navigator_view::{id_text, id_tip};
+use super::pointing::Shows as _;
 use super::status_bar::at_click;
 use super::window_buttons::{End, window_buttons};
 use super::{PanelKind, SettingsOf, Workspace, node_name, region_name};
@@ -36,8 +37,9 @@ use crate::actions::panel::What;
 use crate::actions::{self, Side};
 use crate::assets::{Icon, icon};
 use crate::scroll::strip;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, scaled, shape, spaced};
 use crate::views::ViewKind;
+use kyubi_settings::theme::Token;
 
 /// The height of the window bar.
 const WINDOW_BAR: f32 = 36.;
@@ -114,7 +116,8 @@ impl gpui::RenderOnce for ElsewhereDot {
                     .right(scaled(-2.))
                     .size(scaled(7.))
                     .rounded_full()
-                    .bg(self.tokens.highlight_badge),
+                    .bg(self.tokens.highlight_badge)
+                    .shows(Token::HighlightBadge),
             )
         })
     }
@@ -164,7 +167,7 @@ impl Workspace {
             .justify_center()
             .rounded(RADIUS_CONTROL)
             .text_color(if on { t.text } else { t.text_muted })
-            .when(on, |d| d.bg(t.selection))
+            .when(on, |d| d.bg(t.selection).shows(Token::Selection))
             .when(!on, |d| d.hover(|d| d.bg(t.hover)))
             .child(icon(which, 15.).text_color(if on { t.text } else { t.text_muted }))
     }
@@ -322,7 +325,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .bg(t.surface)
             .text_size(scaled(12.))
@@ -368,7 +371,7 @@ impl Workspace {
             // On macOS the bar keeps room for the system's own buttons.
             .when(cfg!(not(target_os = "macos")), |bar| bar.pl(scaled(12.)))
             .children(own_left)
-            .bg(t.background)
+            .bg(t.through(t.background))
             .text_color(t.text)
             .child(
                 div()
@@ -475,7 +478,7 @@ impl Workspace {
             // it was.
             .mx(scaled(-4.))
             .px(scaled(4.))
-            .py(scaled(3.))
+            .py(spaced(3.))
             .rounded(RADIUS_CONTROL)
             .hover(|d| d.bg(t.hover))
             .when(named, |d| {
@@ -801,7 +804,7 @@ impl Workspace {
             .items_center()
             .gap(scaled(3.))
             .bg(t.surface)
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .debug_selector(|| format!("header-{p}"))
             .child(grip)
@@ -922,12 +925,13 @@ impl Workspace {
                 .flex_row()
                 .items_center()
                 .gap(scaled(7.))
-                .border_r_1()
+                .border_r(OUTLINE)
                 .border_color(t.divider)
                 .text_size(scaled(12.5))
                 .map(|d| {
                     if shown {
                         d.bg(t.surface)
+                            .shows(Token::Surface)
                             .text_color(t.text)
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(
@@ -996,7 +1000,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(scaled(3.))
+                        .rounded(RADIUS_SMALL)
                         .hover(|d| d.bg(t.surface_raised))
                         .child(icon(Icon::Close, 10.).text_color(t.text_muted))
                 }))
@@ -1025,7 +1029,7 @@ impl Workspace {
             .flex_row()
             .h(scaled(TAB_BAR))
             .bg(t.background)
-            .border_b_1()
+            .border_b(OUTLINE)
             .border_color(t.divider)
             .child(strip(
                 format!("tabs-{}-strip", node_name(id)),
@@ -1074,7 +1078,7 @@ impl Workspace {
             .mx(scaled(6.))
             .px(scaled(6.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.divider)
             .text_size(scaled(11.5))
             .text_color(t.text_muted)
@@ -1131,7 +1135,7 @@ impl Workspace {
                 if flat {
                     d.flex_row().px(scaled(10.))
                 } else {
-                    d.flex_col().py(scaled(8.))
+                    d.flex_col().py(spaced(8.))
                 }
             })
             .children(self.tab_avatars(panel, false, t.background))
@@ -1172,6 +1176,8 @@ impl Workspace {
             .and_then(|(account, room)| self.room_seed(account, room));
         let t = &self.tokens;
         match self.group_look(id, room) {
+            // A card needs an edge.
+            Frame::Clear | Frame::Dimmed if shape::gap().is_some() => t.divider,
             Frame::Clear | Frame::Dimmed => transparent_black(),
             Frame::Accent => quiet_frame(t, t.accent),
             Frame::Neutral => quiet_frame(t, t.text),

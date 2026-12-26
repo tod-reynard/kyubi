@@ -272,7 +272,7 @@ impl Workspace {
             .flex_col()
             .bg(t.background)
             .text_color(t.text)
-            .font_family(crate::assets::SANS)
+            .font_family(crate::theme::fonts::interface())
             .emoji_faces()
             .text_size(crate::theme::scaled(crate::theme::TEXT))
             .child(self.render_window_bar(window, cx))

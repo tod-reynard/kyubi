@@ -40,7 +40,7 @@ use super::account_page::actions as account;
 use super::reroute::For;
 use super::{PanelKind, Workspace};
 use crate::settings::SettingsGlobal;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
 use crate::views::ViewKind;
 use crate::waking::{Asked, Look, after_waking};
 
@@ -572,9 +572,9 @@ impl Workspace {
                 .flex_none()
                 .m(scaled(6.))
                 .px(scaled(11.))
-                .py(scaled(6.))
+                .py(spaced(6.))
                 .rounded(RADIUS_CONTROL)
-                .border_1()
+                .border(OUTLINE)
                 .border_color(t.divider)
                 .flex()
                 .flex_row()

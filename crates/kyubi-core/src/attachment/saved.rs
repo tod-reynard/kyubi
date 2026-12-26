@@ -2037,6 +2037,7 @@ pub proof fn lemma_at37_no_listed_extension_is_interpreted(mime: Option<MimeKey>
 /// for what was sniffed, the saved name has that extension, as it was
 /// written, and nothing after it; where the name begins with a full stop, it
 /// is the cut name and the type's own extension after it (AT-36).
+#[verifier::spinoff_prover]
 pub proof fn lemma_at38_a_cut_keeps_the_extension(sniffed: Sniffed, offered: Seq<char>)
     ensures
         ({
@@ -5088,11 +5089,6 @@ proof fn lemma_neutral(sniffed: Sniffed)
 
 /// The characters of a cut name are characters of the name: when every
 /// character of the name stays, every one of the cut name does.
-///
-/// In a solver of its own (rule 5 of the proof rules in verification.md):
-/// on 2026-12-26 it ran out of the default rlimit once the player
-/// (component 168) was merged beside newer work, with no line of it
-/// changed.
 #[verifier::spinoff_prover]
 proof fn lemma_cut_chars(name: Seq<char>)
     requires

@@ -429,6 +429,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_ROWS: &str = "SettingsEditor && !Input && !choosing && !resetting";
     const SET_CHOICES: &str = "SettingsEditor && choosing && !Input";
     const SET_VALUE: &str = "SettingsValue > Input";
+    const SET_FIND: &str = "SettingsFind > Input";
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
     const COMPLETING: &str = "(Composer && completing) > Input";
@@ -1282,7 +1283,21 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::room_commands_actions as rooms;
         const ASKING: &str = "LeavingRoom && !Input";
         const ROOMS: &str = "RoomsQuestion && !Input";
-        rows.extend([NAV, PAGE].into_iter().flat_map(|at| {
+        // The inbox's tab of invitations (D437).
+        const INVITES: &str = "Invites && !Input";
+        rows.extend([
+            bare("a", room::AcceptInvitation, INVITES),
+            all("secondary-enter", room::AcceptInvitation, INVITES),
+            bare("d", room::DeclineInvitation, INVITES),
+            all("secondary-backspace", room::DeclineInvitation, INVITES),
+            bare("shift-d", room::DeclineWithReason, INVITES),
+            all(
+                "secondary-shift-backspace",
+                room::DeclineWithReason,
+                INVITES,
+            ),
+        ]);
+        rows.extend([NAV, PAGE, INVITES].into_iter().flat_map(|at| {
             [
                 vim("space i a", room::AcceptInvitation, at),
                 vim("space i d", room::DeclineInvitation, at),
@@ -1307,6 +1322,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("end", source::ScrollToBottom, PAGE),
             vim("space i l", room::Leave, NAV),
             vim("space i l", room::Leave, TL),
+            vim("space i j", room::JoinAgain, TL),
+            vim("space i j", room::JoinAgain, "Notifications && !Input"),
             vim("space i s", room::LeaveSpace, NAV),
             bare("y", room::leave_question::Confirm, ASKING),
             all("secondary-enter", room::leave_question::Confirm, ASKING),
@@ -1715,6 +1732,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", settings_editor::Cancel, SET_CHOICES),
         all("enter", settings_editor::Apply, SET_VALUE),
         all("escape", settings_editor::Cancel, SET_VALUE),
+        all("down", settings_editor::SelectNext, SET_FIND),
+        all("up", settings_editor::SelectPrev, SET_FIND),
+        all("enter", settings_editor::Apply, SET_FIND),
+        all("escape", settings_editor::Cancel, SET_FIND),
         all("enter", settings_editor::LeaveSearch, SET_SEARCH),
         all("down", settings_editor::LeaveSearch, SET_SEARCH),
         all("escape", settings_editor::ClearSearch, SET_SEARCH),
@@ -1773,9 +1794,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             ),
             bare("shift-r", inbox::MarkRead::default(), IN),
             bare("shift-a", inbox::MarkAllRead, IN),
-            bare("]", inbox::NextFilter, IN),
-            bare("[", inbox::PrevFilter, IN),
+            bare("]", inbox::NextTab, IN),
+            bare("[", inbox::PrevTab, IN),
+            bare("}", inbox::NextFilter, IN),
+            bare("{", inbox::PrevFilter, IN),
             bare("r", inbox::ToggleRead, IN),
+            bare("e", inbox::ShowMore::default(), IN),
+            bare("o", inbox::LookFurther::default(), IN),
             all("enter", inbox::ConfirmMarkAll, ASKING),
             all("escape", inbox::CancelMarkAll, ASKING),
         ]);
@@ -1810,6 +1835,61 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("d", privacy::ToggleDismissed, IN),
             bare("]", privacy::NextFilter, IN),
             bare("[", privacy::PrevFilter, IN),
+        ]);
+    }
+    // The theme editor (D889).
+    {
+        use crate::workspace::theme_editor_actions as theme;
+        const IN: &str = "ThemeEditor && !Input";
+        const ROWS: &str = "ThemeEditor && !Input && !choosing";
+        const CHOICES: &str = "ThemeEditor && choosing && !Input";
+        const POINTING: &str = "ThemeEditor && pointing && !Input";
+        const TYPED: &str = "ThemeField > Input";
+        const FIND: &str = "ThemeFind > Input";
+        let by = |by| theme::Adjust { by };
+        rows.extend([
+            vim("space o t", theme::Open, WS),
+            bare("j", theme::SelectNext, IN),
+            all("down", theme::SelectNext, IN),
+            bare("k", theme::SelectPrev, IN),
+            all("up", theme::SelectPrev, IN),
+            bare("g g", theme::SelectFirst, IN),
+            all("home", theme::SelectFirst, IN),
+            bare("shift-g", theme::SelectLast, IN),
+            all("end", theme::SelectLast, IN),
+            bare("h", by(-1), ROWS),
+            all("left", by(-1), ROWS),
+            bare("l", by(1), ROWS),
+            all("right", by(1), ROWS),
+            bare("shift-h", by(-10), ROWS),
+            all("shift-left", by(-10), ROWS),
+            bare("shift-l", by(10), ROWS),
+            all("shift-right", by(10), ROWS),
+            bare("s", theme::NextSlider, ROWS),
+            all("shift-down", theme::NextSlider, ROWS),
+            bare("shift-s", theme::PrevSlider, ROWS),
+            all("shift-up", theme::PrevSlider, ROWS),
+            bare("]", theme::NextTab, ROWS),
+            all("pagedown", theme::NextTab, ROWS),
+            bare("[", theme::PrevTab, ROWS),
+            all("pageup", theme::PrevTab, ROWS),
+            all("enter", theme::Edit, ROWS),
+            bare("e", theme::Edit, ROWS),
+            bare("x", theme::Reset, ROWS),
+            all("delete", theme::Reset, ROWS),
+            bare("f", theme::Fix, ROWS),
+            bare("u", theme::UndoAll, ROWS),
+            bare("p", theme::PointAt, ROWS),
+            all("secondary-s", theme::Save, ROWS),
+            all("escape", theme::Cancel, POINTING),
+            all("enter", theme::Apply, CHOICES),
+            all("escape", theme::Cancel, CHOICES),
+            all("enter", theme::Apply, TYPED),
+            all("escape", theme::Cancel, TYPED),
+            all("down", theme::SelectNext, FIND),
+            all("up", theme::SelectPrev, FIND),
+            all("enter", theme::Apply, FIND),
+            all("escape", theme::Cancel, FIND),
         ]);
     }
     // Timed mutes, and why something notified (D340, D342), with the

@@ -549,7 +549,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       them on 2026-12-21 and chose Lucide as the default on 2026-12-22.
       `appearance.emoji` switches the emoji face; icons have one set,
       whose thickness `appearance.icon_stroke` sets
-      ([D600](docs/architecture.md#decision-records)).
+      ([D600](docs/architecture.md#decision-records)). Since 2026-12-26
+      a theme can bring icons of its own (D887), so a second set could
+      be a bundled theme.
       [The research](docs/research/2026-12-21-emoji-and-icon-sets.md)
       names the sets with a free licence, Phosphor (six weights) and
       Tabler among them. Done when the owner has said whether kyubi gets
@@ -801,32 +803,41 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `declining_twice_does_not_break_the_sync` still passes.
 
 - [ ] The inbox: what is left
-  ([D430, D431](docs/architecture.md#decision-records), built
-  2026-12-22). Each of these is missing, not broken; done when each is
-  built or refused with its reason in the design documents.
-  - The counts of a room's threads. matrix-sdk 0.20.1 lists a room's
-    threads only after a request, so a room unread only in a thread is
-    not listed after a restart.
-  - A message edited after it arrived keeps its first text in the inbox,
-    and one whose key comes later goes on saying that it is encrypted,
-    unless another account of the window could read it.
-  - A mention from before the start counts in its room's line, but the
-    message itself is not listed
-    ([Q730](docs/open-questions.md#for-the-user)).
-  - A reply in a thread opens the thread, but not at the reply.
-  - A desktop notification opens the room, not the message in it, though
-    the inbox can now do that.
+  ([D430 to D438](docs/architecture.md#decision-records), built
+  2026-12-22 and 2026-12-23). Each of these is missing, not broken; done
+  when each is built or refused with its reason in the design documents.
+  - An unread reply in a thread from before the start, a mention too, in
+    a room whose main timeline is read and whose counts say nothing: the
+    look ends at the receipt there, or is not made
+    ([D434](docs/architecture.md#decision-records)). That is every
+    encrypted room, and one that is not encrypted where the homeserver
+    does not count or what it counts does not fit the room's level
+    ([IB-15](docs/verification.md#110-the-inbox)). matrix-sdk 0.20.1
+    lists a room's threads only after a request.
+  - A message edited after it arrived keeps its first text in the inbox.
+  - "Next unread" opens the room, not its first unread message.
   - People who ask to join a room the user moderates are not listed.
+    They get the tab "Requests"
+    ([D437](docs/architecture.md#decision-records)) once knocking brings
+    the list of them.
   - "Did this notify?" (D342) does not answer for a message selected in
     the inbox.
-  - `kyubi_core::inbox::room_done` has no caller since a room marked
-    read is taken out by what its receipts covered. Take it and IB-3's
-    clause for it out, or give it a use.
+  - A ban that is lifted while kyubi is closed is not heard of where the
+    homeserver does not send the room again (Tuwunel, tried 2026-12-26):
+    the entry still says banned, and "Join again" stays away. An
+    invitation, or a join by address, gets the user back in
+    ([D438](docs/architecture.md#decision-records)).
+  - Being removed or banned is told in whichever words the homeserver
+    gives. Rooms left from another device while kyubi was closed are
+    told as "no longer in this room" by a homeserver that does not know
+    `format=event` (specification v1.16)
+    ([D438](docs/architecture.md#decision-records)).
   - The test of `kyubi_core::inbox` that does not come from its
     specification, by neither Verus role
     ([D77](docs/architecture.md#decision-records)); what it covers is in
     [verification.md](docs/verification.md#property-tests-in-the-shell),
-    the row "The inbox".
+    the row "The inbox", which since 2026-12-26 also asks for IB-26 to
+    IB-29 ([D438](docs/architecture.md#decision-records)).
 
 ## Accessibility
 
@@ -1365,9 +1376,9 @@ What M6 built is under Done. What is left of the rules in
 - [ ] What an invitation's page still leaves out
       ([D282](docs/architecture.md#decision-records)): the rooms the
       sender shares with the profile's other accounts, once the profile
-      view has them (D442), each marked with its account; and the same
-      facts in short in the inbox's list of invitations, with their
-      answers. Done when both use the page's own functions.
+      view has them (D442), each marked with its account. Done when they
+      stand there by the page's own functions. The inbox's list of
+      invitations has the facts in short since 2026-12-23.
 
 - [ ] The tests of moderation (MO-1 to MO-23;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -2629,14 +2640,6 @@ What M6 built is under Done. What is left of the rules in
       Done when a module's renderer draws an edited custom event and a
       reaction row through them.
 
-- [ ] Theme contrast in the user theme loader (BC-1 to BC-5,
-      [verification.md §37](docs/verification.md#37-theme-contrast)).
-      The check is proved and run over the four built-in themes; there
-      is no loader of a user's theme yet. Done when that loader asks
-      `contrast_findings` and shows its findings as diagnostics while it
-      still loads the theme. [Q177](docs/open-questions.md#for-the-user)
-      may change the pairs.
-
 - [ ] The keymap's conflict findings (KT-12 to KT-18,
       [verification.md §15](docs/verification.md#15-keyboard-tools)):
       proved, with no caller. Left is the checker of
@@ -3258,21 +3261,6 @@ What M6 built is under Done. What is left of the rules in
       do not, and offers to set the latter at once. Done when a view
       test covers a space with both kinds.
 
-- [ ] **The number on a room misses mentions from before the start.**
-      The number is matrix-sdk's `num_unread_mentions`, which counts
-      only messages the client has loaded, and the room list asks for
-      each room's newest one alone. A room with two unread mentions
-      showed 1 right after signing in, where the homeserver said 2
-      (2026-12-23, in the running app); had the newest message been no
-      mention, it would show a dot alone. D432 fills such gaps only
-      after a session's first sync. Intended outcome: the number is
-      right without opening the room, for encrypted rooms as far as the
-      messages can be read. Proposed: the homeserver's `highlight_count`
-      where it is higher and the room is not encrypted, decided in
-      `levels`, unless the account has read further than the homeserver
-      knows. Done when a mock-server test with a cut-short first sync
-      shows the full number, and reading the room takes it away at once.
-
 - [ ] **The property test of the notification levels** (NL-1 to NL-7,
       [verification.md §117](docs/verification.md#117-notification-levels)),
       by neither Verus role (D77), from D500 to D502 without reading
@@ -3437,6 +3425,58 @@ What M6 built is under Done. What is left of the rules in
       Verus role (D77), and the mutants the ledger entry "Where a closed
       panel goes, not verified" plans. Done when both have run with each
       survivor fixed or explained.
+
+- [ ] The property test of the theme lookup, component 156 (TK-1 to
+      TK-10;
+      [verification.md §156](docs/verification.md#156-theme-lookup),
+      [D881, D883, D885](docs/architecture.md#decision-records)), and
+      its independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The component is
+      verified since 2026-12-25 (ledger entry "Theme lookup, verified").
+      Left: the test that the row "Theme lookup" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, in `kyubi-ui`, by neither Verus role and by somebody
+      who has not read the specification functions (D77), and the
+      mutants that the ledger entries "Theme lookup, not verified" and
+      "Theme lookup amended after its audit, not verified" plan. The
+      loader's own test holds that no theme, no `appearance.custom` and
+      no theme of the user's own called `kyubi` changes the colour of a
+      security mark (D885). A grey on one grey never takes as many steps
+      towards white as towards black, so the test of a tie needs colours
+      that are not grey. Done when the test fails on the stubs of
+      `36ed1b37` and passes on the proved bodies, and each surviving
+      mutant is fixed or explained.
+
+- [ ] The property test of see-through surfaces, component 171 (TW-1 to
+      TW-8;
+      [verification.md §171](docs/verification.md#171-see-through-surfaces),
+      [D883, D884, D1000](docs/architecture.md#decision-records)), and
+      its independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The component is
+      verified since 2026-12-26. Left: the test that the row
+      "See-through surfaces" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, by neither Verus role and by somebody who has not read
+      the specification functions (D77), and the mutants its ledger
+      entries plan. Done when the test fails on the stubs of `d484f439`
+      and passes on the proved bodies, and each surviving mutant is
+      fixed or explained.
+
+- [ ] The property test of strengthened colour schemes, component 172
+      (HC-1 to HC-7;
+      [verification.md §172](docs/verification.md#172-strengthened-colour-schemes),
+      [D1003](docs/architecture.md#decision-records)), and its
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The component is
+      specified since 2026-12-26 and not proved yet. Left: the test that
+      the row "Strengthened colour schemes" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, by neither Verus role and by somebody who has not read
+      the specification functions (D77), and the mutants that the ledger
+      entry "Strengthened colour schemes, not verified" plans. Done when
+      the test fails on the stub of the frozen specification and passes
+      on the proved body, and each surviving mutant is fixed or
+      explained.
 
 - [ ] One layout edit for a panel that goes back to its dock
       ([D780](docs/architecture.md#decision-records)). The shell moves
@@ -5386,35 +5426,35 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       a compile/dependency test blocks `kyubi-i18n` from `kyubi-matrix`,
       and a11y tests pin `en`.
 
-- [ ] Runtime declarative theming beyond colours
-      ([plan](docs/plans/runtime-theming.md),
-      [design/themes/](docs/design/themes/),
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#theme-files-and-tokens),
-      [Q177](docs/open-questions.md#for-the-user)). *Problem:* the
-      existing theme table covers only semantic colours, while themes
-      should safely customise widget geometry and material at runtime
-      (rounded/squared/folder/pill tabs, flat vs faux-3D bevels, drop
-      shadows, 2-stop gradients, borders, panel gaps, density) from
-      TOML/JSONC/YAML files without code execution or network access.
-      *Intended outcome:* a three-layer versioned theme schema
-      (palette/semantic fills, global geometry/bevel/shadow/density/type
-      tokens, and curated `[widgets.*]` recipes) built on `gpui-pre`
-      0.3.14's native primitives — including GPU-rendered `inset: true`
-      `BoxShadow`s (`shaders.wgsl:1123` / `shaders.hlsl:996`) for
-      faux-3D bevels without per-side border colours — mapping into both
-      Kyubi's `WidgetKit` and `gpui-component` 0.11.0's
-      `SemanticThemeConfig`, with hot reload, cycle-checked `inherits`,
-      `theme.schema.json`, verified bounds clamping and anti-spoofing
-      opacity minimums (so themes cannot hide encryption shields,
-      key-pool badges or account markers), gradient-endpoint contrast
-      checks, and `theme::ResetToBuiltIn`. *Done when:* the three-layer
-      schema loads TOML/YAML/JSONC themes at runtime with verified core
-      clamping and contrast checks, at least two visually distinct
-      themes (flat and bevelled/compact) render cleanly in screenshot
-      tests, and invalid theme files fall back safely with diagnostics,
-      among them one that still names the palette `[users].user_colors`,
-      which loads with a diagnostic naming `[hashed].hashed_colors`
-      ([D106](docs/architecture.md#decision-records)).
+- [ ] Themes ([plan](docs/plans/runtime-theming.md),
+      [D880 to D889, D1000 to D1003](docs/architecture.md#decision-records)).
+      *Problem:* Kyubi has one look, its four colour schemes are
+      constants, and corners, spacing and fonts are too.
+      *Intended outcome:* theme directories with colours, shape, fonts,
+      icons and a window material, the user's own values over them,
+      parts of several themes combined, a theme editor, and the bundled
+      themes the plan lists. *Done when:* the five steps of the plan
+      have landed: colours; shape, fonts and icons; the editor;
+      see-through windows, accent colour, grain and images; the
+      remaining themes and high-contrast schemes made from the others.
+      *Built 2026-12-25:* the first step, colours: theme folders, the
+      schema, the user's own colours, `appearance.theme`, the palette's
+      entries, and Catppuccin, Gruvbox, Nord and Solarized. Left of it:
+      a theme is read again when its file is saved, by the watcher of
+      D530 (until then `appearance::ReloadThemes`); `kyubi config check`
+      reads the user's themes too; and names in a user's high-contrast
+      scheme fall back to `text` where its identity colours have less
+      than 7:1. *Built 2026-12-26:* shape, icons and fonts by name (D886
+      to D888). Left of the second step: font files that a theme brings,
+      once the locked-down process (D850) is there to clean them.
+      *Built 2026-12-26:* the theme editor (D889). Left of the third
+      step: `.shows(..)` on more of what is drawn, so that pointing
+      finds every colour (links in messages, names of buttons, the focus
+      ring). *Built 2026-12-26:* see-through bars and navigator, the
+      system's accent colour and grain (D1000 to D1002). Left of the
+      fourth step: background images. *Built 2026-12-26:* the other
+      thirteen themes, and high-contrast schemes made from ordinary ones
+      (D1003).
 
 - [ ] Exploratory: sandboxed plugin / extension system ("maybe")
       ([plan](docs/plans/plugin-system.md),
@@ -6288,6 +6328,34 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] **The number on a room misses mentions from before the start.**
+      The number is matrix-sdk's `num_unread_mentions`, which counts
+      only messages the client has loaded, and the room list asks for
+      each room's newest one alone. A room with two unread mentions
+      showed 1 right after signing in, where the homeserver said 2
+      (2026-12-23, in the running app); had the newest message been no
+      mention, it would show a dot alone. D432 fills such gaps only
+      after a session's first sync. Intended outcome: the number is
+      right without opening the room, for encrypted rooms as far as the
+      messages can be read. *Done 2026-12-23* with the look for older
+      messages ([D434](docs/architecture.md#decision-records)): it loads
+      through the event cache, whose events the SDK counts. The limits
+      are its own: the latest 50 rooms that may hold one, about 90
+      events back in each until the user asks for more. The homeserver's
+      `highlight_count` is no help, since Synapse sends 0 for it under
+      simplified sliding sync. Test: `kyubi-matrix`, `looks.rs`,
+      `it_finds_what_the_homeserver_counted`, and in the running app.
+
+- [x] Theme contrast in the user theme loader (BC-1 to BC-5,
+      [verification.md §37](docs/verification.md#37-theme-contrast)).
+      Done 2026-12-25 with the first step of themes (D880):
+      `kyubi_ui::theme::library` asks `contrast_findings` for each
+      scheme a user's theme sets, and choosing or reading that theme
+      names the first finding and the number of the others in the status
+      bar; the theme loads all the same. Test: `theme::library_tests`,
+      the theme "fog". [Q177](docs/open-questions.md#for-the-user) may
+      change the pairs.
 
 - [x] A mention in a message to several rooms stays one (2026-12-25,
       [D236](docs/architecture.md#decision-records), as Q407 was

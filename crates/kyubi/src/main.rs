@@ -41,6 +41,7 @@ mod start_again;
 mod start_rules_tests;
 mod vault;
 mod wakes;
+mod window_looks;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
@@ -1228,6 +1229,7 @@ fn main() -> ExitCode {
         kyubi_ui::init(cx, delivery, keys);
         gpui_tokio::init_from_handle(cx, handle.clone());
         contrast::watch(cx);
+        window_looks::watch(cx);
         // Quitting ends the process on macOS (`terminate:`), and what follows
         // `run` below never happens there: the log is closed here.
         if cfg!(target_os = "macos") {

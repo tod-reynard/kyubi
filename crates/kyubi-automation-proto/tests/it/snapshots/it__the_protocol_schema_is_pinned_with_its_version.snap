@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 75,
+  "protocol_version": 77,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1097,6 +1097,18 @@ expression: schema
                 ],
                 "default": null
               },
+              "put_out": {
+                "description": "What stands in place of the composer where the account was put out\nof the room (D438, protocol 75).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PutOutSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "poll": {
                 "description": "The poll dialog, while it is open (polls module).",
                 "anyOf": [
@@ -1611,6 +1623,18 @@ expression: schema
                 "anyOf": [
                   {
                     "$ref": "#/$defs/LinkAskSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "put_out": {
+                "description": "What stands in place of the composer where the account was put out\nof the room (D438, protocol 75).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PutOutSnapshot"
                   },
                   {
                     "type": "null"
@@ -2623,15 +2647,19 @@ expression: schema
             ]
           },
           {
-            "description": "The inbox (D430): the unread rooms of every account of\nthe window, each with the messages that notified, and the\ninvitations.",
+            "description": "The inbox (D430, D433): the unread messages of every account of the\nwindow that would have notified, under their rooms, and the\ninvitations.",
             "type": "object",
             "properties": {
               "kind": {
                 "type": "string",
                 "const": "inbox"
               },
+              "tab": {
+                "description": "The tab shown (D437): `notifications` or `invites`.",
+                "type": "string"
+              },
               "filter": {
-                "description": "`all`, `mentions`, `direct`, `threads` or `invites`.",
+                "description": "Which messages the first tab lists: `all`, `mentions`, `direct`\nor `threads`.",
                 "type": "string"
               },
               "show_read": {
@@ -2639,7 +2667,19 @@ expression: schema
                 "type": "boolean"
               },
               "waiting": {
-                "description": "How many rooms and invitations wait, whatever the filter.",
+                "description": "How many messages and invitations wait, whatever the tab and the\nfilter.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "invites": {
+                "description": "How many of them are invitations.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "to_look": {
+                "description": "How many rooms are still to be looked through for older unread\nmessages (D434).",
                 "type": "integer",
                 "format": "uint",
                 "minimum": 0
@@ -2668,13 +2708,87 @@ expression: schema
                 ],
                 "format": "uint",
                 "minimum": 0
+              },
+              "leaving": {
+                "description": "The question about an invitation, where one is open.",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LeavingSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "kind",
+              "tab",
               "filter",
               "show_read",
               "waiting",
+              "invites",
+              "to_look",
+              "rows"
+            ]
+          },
+          {
+            "description": "The theme editor (D889).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "theme_editor"
+              },
+              "theme": {
+                "description": "The id of the theme that the tab's part comes from.",
+                "type": "string"
+              },
+              "own": {
+                "description": "Whether that is the user's own.",
+                "type": "boolean"
+              },
+              "tab": {
+                "description": "`colours`, `shape`, `text` or `icons`.",
+                "type": "string"
+              },
+              "slider": {
+                "description": "The slider the keys move: `lightness`, `colourfulness` or `hue`.",
+                "type": "string"
+              },
+              "open": {
+                "description": "`field`, `choices` or `name`, while one is open.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pointing": {
+                "description": "Whether a click in the window selects the colour drawn there.",
+                "type": "boolean"
+              },
+              "unsaved": {
+                "description": "How many changes are not saved.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "rows": {
+                "description": "The values of the tab, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ThemeRowSnapshot"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "theme",
+              "own",
+              "tab",
+              "slider",
+              "pointing",
+              "unsaved",
               "rows"
             ]
           },
@@ -3905,6 +4019,46 @@ expression: schema
           "ask",
           "bypasses_proxy",
           "text"
+        ]
+      },
+      "PutOutSnapshot": {
+        "description": "What a panel says of a room the account was removed from or banned from,\nwithout who did it or what they wrote.",
+        "type": "object",
+        "properties": {
+          "how": {
+            "description": "`removed`, `banned`, or `ended` where the homeserver does not say.",
+            "type": "string"
+          },
+          "lifted": {
+            "description": "Whether the ban was lifted since.",
+            "type": "boolean"
+          },
+          "by": {
+            "description": "Whether it names who did it.",
+            "type": "boolean"
+          },
+          "reason_chars": {
+            "description": "How many characters of the reason are shown.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "rejoins": {
+            "description": "Whether it offers to join again.",
+            "type": "boolean"
+          },
+          "rejoining": {
+            "description": "Whether the account is joining again.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "how",
+          "lifted",
+          "by",
+          "reason_chars",
+          "rejoins",
+          "rejoining"
         ]
       },
       "PollDraftSnapshot": {
@@ -5418,7 +5572,7 @@ expression: schema
         "type": "object",
         "properties": {
           "kind": {
-            "description": "`room`, `invitation` or `message`.",
+            "description": "`room`, `invitation`, `message`, `put_out` for having been removed or\nbanned (protocol 75), `more` or `older`.",
             "type": "string"
           },
           "account": {
@@ -5450,7 +5604,7 @@ expression: schema
             ]
           },
           "unread": {
-            "description": "A room's unread messages.",
+            "description": "A room's unread messages, or how many more a row would show.",
             "type": "integer",
             "format": "uint64",
             "minimum": 0
@@ -5477,6 +5631,44 @@ expression: schema
           "mention",
           "thread",
           "read"
+        ]
+      },
+      "ThemeRowSnapshot": {
+        "description": "One value of the theme editor.",
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "What `theme_editor::Select` takes.",
+            "type": "string"
+          },
+          "title": {
+            "description": "What it is called.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its value as text.",
+            "type": "string"
+          },
+          "changed": {
+            "description": "Whether it is changed and not saved.",
+            "type": "boolean"
+          },
+          "hard_to_read": {
+            "description": "Whether it is a colour that is hard to read.",
+            "type": "boolean"
+          },
+          "selected": {
+            "description": "Whether it is selected.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "value",
+          "changed",
+          "hard_to_read",
+          "selected"
         ]
       },
       "PrivacyAccountSnapshot": {
@@ -5898,7 +6090,7 @@ expression: schema
             ]
           },
           "image": {
-            "description": "`loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or\n`failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`\nin place of `shown` (protocol 75).",
+            "description": "`loading`, `shown`, `too_large`, `held`, `not_text` (protocol 61) or\n`failed`; of a video `ready`, `playing`, `paused`, `waiting` or `done`\nin place of `shown` (protocol 77).",
             "type": "string"
           },
           "text": {
@@ -5920,7 +6112,7 @@ expression: schema
             "default": null
           },
           "position_ms": {
-            "description": "Where a video is, in milliseconds (protocol 75).",
+            "description": "Where a video is, in milliseconds (protocol 77).",
             "type": [
               "integer",
               "null"
@@ -5930,7 +6122,7 @@ expression: schema
             "default": null
           },
           "length_ms": {
-            "description": "How long it is, as far as it says so (protocol 75).",
+            "description": "How long it is, as far as it says so (protocol 77).",
             "type": [
               "integer",
               "null"
@@ -5940,7 +6132,7 @@ expression: schema
             "default": null
           },
           "volume": {
-            "description": "How loud videos play, in hundredths (protocol 75).",
+            "description": "How loud videos play, in hundredths (protocol 77).",
             "type": [
               "integer",
               "null"
@@ -5951,7 +6143,7 @@ expression: schema
             "default": null
           },
           "muted": {
-            "description": "Whether they are muted (protocol 75).",
+            "description": "Whether they are muted (protocol 77).",
             "type": [
               "boolean",
               "null"

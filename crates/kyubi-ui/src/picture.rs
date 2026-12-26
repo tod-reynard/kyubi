@@ -32,6 +32,7 @@ use kyubi_decoder::{Decoder, Kind, NotDecoded};
 
 use crate::device_px::{device_span, thumbnail_size};
 use crate::theme::scaled;
+use crate::theme::shape::Corner;
 
 /// How many sizes of one picture are kept: a window moved to a display of
 /// another scale, a zoom, or a picture drawn at two sizes at once (the rail
@@ -181,7 +182,7 @@ pub(crate) enum Cut {
     /// Square corners.
     Square,
     /// Corners rounded by this radius.
-    Rounded(Rems),
+    Rounded(Corner),
     /// Round: corners of half the shorter side.
     Round,
 }

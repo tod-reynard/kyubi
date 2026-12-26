@@ -324,6 +324,9 @@ pub enum ModelSnap {
         /// The invitation the panel shows in the place of its rows, or the
         /// account's request to join (D280).
         invitation: Option<Box<crate::workspace::InvitationSnap>>,
+        /// What stands in place of the message field where the account was
+        /// put out of the room (D438).
+        put_out: Option<crate::workspace::PutOutSnap>,
         /// The question before the room is left, while it waits.
         leaving: Option<Box<crate::workspace::LeavingSnap>>,
         /// The member sidebar, while it is shown: the `Members` model of
@@ -444,6 +447,9 @@ pub enum ModelSnap {
         /// Whether the room is read-only for the account, so that a notice
         /// stands in place of the composer (D350).
         read_only: bool,
+        /// What stands there where the account was put out of the room
+        /// (D438).
+        put_out: Option<crate::workspace::PutOutSnap>,
         /// The question before text copied as another account is pasted,
         /// while it waits (D351).
         paste: Option<String>,
@@ -716,6 +722,8 @@ pub enum ModelSnap {
     Inbox(crate::workspace::InboxSnap),
     /// The privacy dashboard (D590).
     Privacy(crate::workspace::PrivacySnap),
+    /// The theme editor.
+    ThemeEditor(crate::workspace::ThemeEditorSnap),
     /// A source panel: which row of which room it shows and how the row
     /// was encrypted. Never the row's JSON, which holds Matrix
     /// identifiers.

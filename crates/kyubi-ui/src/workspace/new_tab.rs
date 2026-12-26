@@ -34,7 +34,7 @@ use crate::assets::{Icon, icon};
 use crate::live_region;
 use crate::scroll::scrolled;
 use crate::snapshot::{ModelSnap, NewTabEntrySnap};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{RADIUS_CONTROL, scaled, spaced};
 use crate::views::ViewKind;
 
 /// What the filter field says while it is empty.
@@ -471,7 +471,7 @@ impl Workspace {
                 .role(Role::Paragraph)
                 .aria_label("Nothing matches")
                 .px(scaled(9.))
-                .py(scaled(6.))
+                .py(spaced(6.))
                 .text_color(t.text_muted)
                 .child("Nothing matches")
         });

@@ -716,8 +716,10 @@ Each sanctioned function carries
   opener, which asks `kyubi-core` whether the account's network policy
   allows leaving through the browser. Built 2026-12-07:
   `kyubi_ui::workspace::link_opener::open_in_browser` calls `open_url`
-  only on the core's `Confirm` (`link_action_for`), and nothing calls
-  `open_with_system` ([D6](../architecture.md#decision-records),
+  only on the core's `Confirm` (`link_action_for`). `open_with_system`
+  is called once, by `workspace::commands::show_folder`, with the folder
+  of the user's themes, which Kyubi made (2026-12-25)
+  ([D6](../architecture.md#decision-records),
   [D16](../architecture.md#decision-records)).
 - **Leaving a room** (D281, 2026-12-22): `Room::leave`, which follows
   the `predecessor` a room's creator wrote and leaves those rooms too,

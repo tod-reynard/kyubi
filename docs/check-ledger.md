@@ -4914,6 +4914,29 @@ Backfilled on 2026-12-19 (issue 2).
   denies warnings too.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, `edit_account::require_tor_reaches_an_account_that_restarts`, flake
+
+- **Check**: integration test of `kyubi-matrix`, in the cloud container,
+  with the whole suite at three tests at a time.
+- **Change under test**: the inbox by messages (D433 to D437), merged
+  with the privacy dashboard and a restart of Tor (D590 to D593). The
+  test came with D540 and none of the three changes it.
+- **What failed**: it was still running after 16 minutes, the last of
+  745 tests. The program held 3 GB by then. Two threads of an account's
+  runtime were busy, and the test's own thread slept.
+- **Cause**: not known. No stack was taken of the hung run, and it did
+  not come again: 100 runs by itself, 185 of its module and two of the
+  whole suite ended, all beside other work. The mock server answers each
+  sync at once and keeps every request, which explains the two threads
+  and the memory once a test hangs, but not the hang. A `wiremock`
+  server dropped in a poll whose budget is used up, as in the entries
+  around this one, would have kept the test's thread busy.
+- **Bug**: none found.
+- **Follow-up**: none. The next one that sees it takes a stack
+  (`gdb -p <pid> -batch -ex 'thread apply all bt'`) before it stops the
+  program.
+- **Model**: not looked up.
+
 ### 2026-12-23, two tests over a mock server that never end, wrong check
 
 - **Check**: `kyubi-matrix`'s `downloads::a_row_names_its_file`, once in
@@ -6658,6 +6681,65 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: none; whoever sees it again should look at its wait.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, `cargo doc` on the search after a start, slip
+
+- **Check**: `just clippy` in the landing run, whose second half builds
+  the documentation with warnings as errors.
+- **Change under test**: the inbox by messages (D433 to D437).
+- **What failed**: "public documentation for `look` links to private
+  item", four times, in the module's own introduction.
+- **Cause**: the module is public and what it links to is not. The
+  change had been linted with `cargo clippy` alone, which says nothing
+  of links.
+- **Bug**: none.
+- **Follow-up**: the four are names in code font now, in this entry's
+  commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, the accessibility contract on a question in the inbox, slip
+
+- **Check**: a new view test of declining an invitation with a reason in
+  the inbox (D437, D463), whose frames the accessibility contract
+  judges.
+- **Change under test**: the inbox draws the question about the selected
+  invitation above its list.
+- **What failed**: "the focus on TextInput "Reason" says nothing of the
+  selected ListBoxOption".
+- **Cause**: the row stayed marked as selected while the question had
+  the keys, though they no longer move or act on it.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: no row is drawn as selected while the question is open,
+  in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `what_can_be_gone_to_is_offered_by_name`, slip
+
+- **Check**: `kyubi-ui`'s palette tests, all of the crate's unit tests
+  in a cloud container.
+- **Change under test**: the palette's two entries for the inbox's tabs
+  (D437).
+- **What failed**: the entries that start with "Show the" were two more
+  than the test lists.
+- **Cause**: only the tests of the inbox had been run since the entries
+  were added.
+- **Bug**: none.
+- **Follow-up**: the test lists them, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `inventory_rows_name_code_that_exists` on the inbox, slip
+
+- **Check**: `kyubi-e2e`'s inventory tests, in a cloud container before
+  a landing.
+- **Change under test**: the look for older unread messages (D434), and
+  its place in the table of what leaves the machine.
+- **What failed**: "row 1: `kyubi_matrix::account::look::Looks::step`
+  resolves to a readable file".
+- **Cause**: the row named a method by its type, and the test reads a
+  path as modules and one function.
+- **Bug**: none.
+- **Follow-up**: the row names `look::step`, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, clippy `if_not_else` in the proof of the key badges, slip
 
 - **Check**: `cargo clippy -p kyubi-core --all-targets`, in the cloud
@@ -6930,6 +7012,21 @@ Backfilled on 2026-12-19 (issue 2).
   features that add a view land in any order.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-23, a proof of text files fails beside the inbox's, fragile proof
+
+- **Check**: Verus over `kyubi-core`, on this branch merged with the
+  features about to land before it.
+- **Change under test**: the inbox by messages and tabs (component 110,
+  D433 to D437).
+- **What failed**: the postcondition of `lemma_card_beside_rows`
+  (component 124, TF-18), which the change does not touch and which held
+  without it.
+- **Cause**: the lemma left two steps to the solver, and it found them
+  or not by what else the crate declares.
+- **Bug**: none.
+- **Follow-up**: the steps are asserts, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `kyubi-tor`'s `every_event_is_named_and_pinned`, slip
 
 - **Check**: the tests of the `tor/` workspace in the `test` job of a
@@ -6953,6 +7050,39 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test expects the new sentence, in this entry's
   commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-23, `a_list_of_invitations_reads_one_after_another`, slip
+
+- **Check**: `kyubi-ui`'s unit tests in a cloud container.
+- **Change under test**: the inbox reads the invitations it lists while
+  its tab is on screen (D437, D282).
+- **What failed**: the test asked for the list by calling
+  `list_invitations` itself, and nothing was read.
+- **Cause**: each frame now says whether the list is on screen, which
+  took back what the test had asked for.
+- **Bug**: none.
+- **Follow-up**: the test opens the inbox's tab, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, a tour of the planted texts opens another room on Windows, wrong check
+
+- **Check**: `kyubi-automation`'s
+  `no_reply_carries_planted_text_without_its_permit`, in a landing's run
+  of the tests on Windows.
+- **Change under test**: the `space` keys that belong to the Vim keys
+  alone (D564), with five other features. None of them is the cause.
+- **What failed**: a module's text and the draft were never seen. The
+  same code then failed in 13 of 24 runs on a Windows runner, four at a
+  time, and in none of 25 on Linux under load.
+- **Cause**: the tour tried once to open its room, before the navigator
+  had the account's space. `navigator::ShowNthSpace` was refused, and
+  `navigator::OpenNthRoom` then opened the first room outside spaces, an
+  invitation, or none. Nothing opened the room again before the texts
+  were looked for.
+- **Bug**: none.
+- **Follow-up**: the tour opens no room without the space, and tries for
+  up to ten seconds, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-25, the format check of whom a message notifies, slip
@@ -7131,6 +7261,36 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both are mended, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, the list of permitted system calls with the themes' folder, slip
+
+- **Check**: `inventory::every_lint_exception_is_a_sanctioned_site`, run
+  in a cloud container before landing.
+- **Change under test**: the first step of themes (D880 to D885).
+- **What failed**: the command that shows the folder of the user's
+  themes calls `App::open_with_system` under an `#[expect]`, which was
+  in `rust.md` and not in the test's list.
+- **Cause**: the list was not known to the author. The call opens a
+  local folder that Kyubi made and no address, so it cannot leave Tor.
+- **Bug**: none.
+- **Follow-up**: the site is listed, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the accessibility contract and the list of actions with the theme editor, slip
+
+- **Check**: the accessibility contract in the editor's view tests, and
+  `every_kyubi_action_is_documented_buildable_and_reachable`.
+- **Change under test**: the theme editor (D889).
+- **What failed**: while its field had the keys, nothing said which
+  value is being typed. The second slider of a colour could not be
+  reached by key with the `standard` preset, which takes no bare
+  letters, and two actions of the mouse named no keys that do the same.
+- **Cause**: slips. The view is new and had not landed.
+- **Bug**: none.
+- **Follow-up**: the field names its value and a live region says it,
+  `shift-down` and `shift-up` go through the sliders, and the two
+  actions are listed, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-25, two lists do not know the decoding process, wrong check
 
 - **Check**: `inventory::every_place_that_writes_a_file_is_listed`, on
@@ -7203,6 +7363,25 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: fixed in this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-26, the random walk on the theme editor's frame, slip
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` in a
+  cloud container, on the branch merged with master.
+- **Change under test**: the theme editor (D889).
+- **What failed**: "border(s) painted over a fill that overhangs their
+  element", after a move of the pointer and `theme_editor::PointAt`.
+- **Cause**: the check takes a border around a thing for that thing's
+  own, which GPUI paints after what the thing holds. The frame lies over
+  a thing of the same bounds, also over the whole window, where
+  `paint::overlay_mark` does not help. The name on the frame can be
+  wider than it, and at the window's right edge it was cut off.
+- **Bug**: the name that is cut off, in this entry's own change before
+  it landed.
+- **Follow-up**: the frame is four bars, the name carries the mark and
+  stands in the corner nearer the middle of the window, and the
+  pointing's own test asks for the paint order.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-26, `an_unused_account_pauses_by_itself` missed the last second, wrong check
 
 - **Check**: `kyubi-ui`'s unit tests with 50 rounds each, in the landing
@@ -7220,6 +7399,111 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test looks after the last second too. 1,200 rounds
   pass, where three tries before had failed within 200.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-25, two tests of `quotes::` on a slow Windows machine, wrong check
+
+- **Check**: `quotes::an_ignored_sender_is_not_shown` and
+  `quotes::the_homeserver_is_asked_once_when_the_turn_comes` in
+  `kyubi-matrix`, unit, the job `test (windows-2025)` of CI run
+  51849835549.
+- **Change under test**: a landing run of several features (75d433f6).
+  None of them changed the quotes. One opens a room without asking the
+  homeserver, which leaves the row more to come after the opening.
+- **What failed**: "the row is listed".
+- **Cause**: the tests took the actor as done once it said nothing for
+  750 ms, and looked at the rows then. On that machine they took 11 and
+  17 seconds, and the rows came later. With 2 ms in place of the 750, 9
+  of the 17 tests failed on the development machine, these two in the
+  same line. They now wait for the rows and for what a quote shows, and
+  pass 12 times out of 12 with 2 ms and three runs at once.
+- **Bug**: none.
+- **Follow-up**: this entry's commit. That run showed another mistake:
+  the tests' account applied a batch with a reset to an empty list,
+  though changes to the rows before may stand ahead of it.
+- **Model**: Claude Opus 5.6, Claude Code.
+
+### 2026-12-25, `texts::loads_end_with_the_account_and_with_their_asker`, wrong check
+
+- **Check**: that test in `kyubi-matrix`, unit, in a full run on a
+  developer's machine; 24 runs of it alone passed.
+- **Change under test**: none that it reaches.
+- **What failed**: that one load is under way.
+- **Cause**: the load asks a homeserver that answers at once, so on a
+  busy machine it was over before the test looked. The answer is now
+  held back for longer than the test may take, and the test looks once
+  the homeserver was asked.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6, Claude Code.
+
+### 2026-12-26, Verus rlimit on `lemma_cut_chars` beside the inbox, flaky check
+
+- **Check**: the `verify` job of a landing's run, `kyubi-core`'s
+  `attachment::saved`.
+- **Change under test**: the inbox by single messages (D433 to D437) and
+  long messages as files (D670) together. Neither changes the module.
+- **What failed**: "function body check: resource limit (rlimit)
+  exceeded" in `lemma_cut_chars`. With that lemma in a solver of its
+  own, `lemma_at38_a_cut_keeps_the_extension` failed in the same way. It
+  failed each time on the two changes together, in a cloud container
+  too.
+- **Cause**: both proofs stand near the default limit, and what the
+  solver has seen before them changes with the crate's other modules.
+- **Bug**: none.
+- **Follow-up**: `#[verifier::spinoff_prover]` on both. The limit and
+  every contract stay as they were.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `jumps::back_and_forward_follow_the_rooms_looked_at`, wrong check
+
+- **Check**: the property test of `kyubi-ui`'s `layout_props`, in a
+  cloud container, on the merge of the inbox by single messages with
+  what a landing was checking.
+- **Change under test**: neither side touches the layout. The random
+  steps met it by chance.
+- **What failed**: "index out of bounds: the len is 0", in the test's
+  own `check_jump`, after `Focus(19)`, `Move(56)`, `CloseOthers`,
+  `Look(20)`, `Move(109)`, `Open(20)`, `Open(21)`, `Jump(true)`.
+- **Cause**: the last panel of the centre goes to a dock and takes the
+  focus with it. The layout puts an empty group in the centre, which
+  nobody has looked at, so the test's list of groups by last focus did
+  not hold it.
+- **Bug**: none. The jump opens its room in that empty group, as D205
+  has it.
+- **Follow-up**: with no such group the test takes the centre's first.
+  Its first repair counted all groups not looked at, and failed the next
+  run: a preview that stands in one is not replaced (LT-35).
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, `a_wait_that_slept_ends_a_random_time_after_waking` drew no time, wrong check
+
+- **Check**: `kyubi-ui`'s unit tests with 50 rounds each, in the landing
+  of 39045410, on Windows.
+- **Change under test**: six features, none of which touches profiles
+  that never run together.
+- **What failed**: the profile no longer waited right after the computer
+  woke, in the round with seed 16.
+- **Cause**: the time a profile waits after waking is drawn from 0 to
+  5,000 milliseconds, and the test takes it for more than none. The draw
+  is the operating system's, so the seed does not repeat it: one round
+  in 5,001 fails, which stops about one landing in 50.
+- **Bug**: none.
+- **Follow-up**: the test gives the draw itself. With a draw of 0 it
+  fails as CI did.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, the packages of the first landing, bug
+
+- **Check**: `packages.yml` run 51817210443, on master.
+- **Change under test**: the packages (D800), after their landing.
+- **What failed**: the fetch of the version tags, without a message.
+- **Cause**: `git fetch --depth 1` with a pattern that matches nothing
+  fails, and without `--depth` it does not. The line was written after
+  the workflow's last trial and not tried again.
+- **Bug**: B815.
+- **Follow-up**: the fetch waits for a tag to exist; the whole workflow
+  was run again on the programs of master before this landed.
+- **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-23, clippy on the check of older pictures, slip
 
@@ -7290,39 +7574,6 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `tests/file_facts.rs` syncs through one helper, which
   runs unconstrained, as `tests/pins.rs` does.
 - **Model**: Claude Opus 5.6 in Claude Code.
-
-### 2026-12-26, a tour of the planted texts opens another room on Windows, wrong check
-
-- **Check**: `kyubi-automation`'s
-  `no_reply_carries_planted_text_without_its_permit`, in a landing's run
-  of the tests on Windows.
-- **Change under test**: the `space` keys that belong to the Vim keys
-  alone (D564), with five other features. None of them is the cause.
-- **What failed**: a module's text and the draft were never seen. The
-  same code then failed in 13 of 24 runs on a Windows runner, four at a
-  time, and in none of 25 on Linux under load.
-- **Cause**: the tour tried once to open its room, before the navigator
-  had the account's space. `navigator::ShowNthSpace` was refused, and
-  `navigator::OpenNthRoom` then opened the first room outside spaces, an
-  invitation, or none. Nothing opened the room again before the texts
-  were looked for.
-- **Bug**: none.
-- **Follow-up**: the tour opens no room without the space, and tries for
-  up to ten seconds, in this entry's commit.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-25, the packages of the first landing, bug
-
-- **Check**: `packages.yml` run 51817210443, on master.
-- **Change under test**: the packages (D800), after their landing.
-- **What failed**: the fetch of the version tags, without a message.
-- **Cause**: `git fetch --depth 1` with a pattern that matches nothing
-  fails, and without `--depth` it does not. The line was written after
-  the workflow's last trial and not tried again.
-- **Bug**: B815.
-- **Follow-up**: the fetch waits for a tag to exist; the whole workflow
-  was run again on the programs of master before this landed.
-- **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-26, the tests of a lying player after its audit, code bug
 

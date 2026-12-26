@@ -26,6 +26,7 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use gpui_base::ElementExt as _;
+use kyubi_core::inbox::removal::rejoins;
 use kyubi_core::layout::{NodeView, Region, Visibility};
 use kyubi_core::moderation::Act;
 use kyubi_core::room_sidebar::SidebarList;
@@ -55,7 +56,9 @@ use crate::accounts::{self, navigator};
 use crate::actions::{self as workspace_actions, RegionArg, Side, panel};
 use crate::assets::MONO;
 use crate::features::{self, PaletteOffer};
-use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
+use crate::theme::{
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled, shape::Depth as _, spaced,
+};
 use crate::views::ViewKind;
 
 /// The context menu's actions (D25).
@@ -513,10 +516,12 @@ impl Workspace {
     /// The inbox's selected row.
     fn selected_in_inbox(&self) -> Option<Subject> {
         Some(match self.inbox_line()? {
-            Line::Room { at, .. } => Subject::Inbox {
-                room: self.interned_context(at.0, at.1),
-                message: None,
-            },
+            Line::Room { at, .. } | Line::More { at, .. } | Line::Older { at, .. } => {
+                Subject::Inbox {
+                    room: self.interned_context(at.0, at.1),
+                    message: None,
+                }
+            }
             Line::Note { event, .. } => Subject::Inbox {
                 room: None,
                 message: Some(event),
@@ -597,7 +602,7 @@ impl Workspace {
             Subject::Inbox { room, message } => {
                 self.focus_view(ViewKind::Notifications, window, cx);
                 if self.status.is_none() {
-                    self.select_inbox_row(*room, *message, cx);
+                    self.select_inbox_row(*room, *message, None, cx);
                 }
             }
             Subject::Composer { panel } => {
@@ -1092,7 +1097,7 @@ impl Workspace {
     fn inbox_items(&self, items: &mut Items, room: Option<u64>, message: Option<u64>) {
         use crate::notify::actions::{MarkRead, SplitArg, SplitSelected, WriteSelected};
         let Some(line) = self
-            .inbox_place(room, message)
+            .inbox_place(room, message, None)
             .and_then(|at| self.inbox.lines.get(at).copied())
         else {
             return;
@@ -1105,9 +1110,15 @@ impl Workspace {
             items.line();
             items.on_chosen("mark_read", "Mark the room read", MarkRead::default());
         }
-        if !line.is_invitation() {
-            items.line();
-            let (account, room) = line.place();
+        items.line();
+        let (account, room) = line.place();
+        if line.is_invitation() {
+            self.membership_items(items, account, room);
+        } else if let Some(out) = self.put_out_of(account, room) {
+            if rejoins(&out.removal) {
+                items.on_chosen("join_again", "Join again", membership::JoinAgain);
+            }
+        } else {
             self.quiet_items(items, account, room);
         }
     }
@@ -1720,7 +1731,7 @@ impl ContextMenu {
                 .aria_position_in_set(ix + 1)
                 .aria_size_of_set(self.items.len())
                 .px(scaled(9.))
-                .py(scaled(4.))
+                .py(spaced(4.))
                 .text_size(scaled(12.5))
                 .text_color(t.text_muted)
                 .truncate()
@@ -1772,7 +1783,7 @@ impl ContextMenu {
             .items_center()
             .gap(scaled(20.))
             .px(scaled(9.))
-            .py(scaled(4.))
+            .py(spaced(4.))
             .rounded(RADIUS_CONTROL)
             .text_size(scaled(12.5))
             .text_color(t.text)
@@ -1827,10 +1838,10 @@ impl Render for ContextMenu {
             .flex_col()
             .p(scaled(5.))
             .bg(t.overlay)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .rounded(RADIUS_OVERLAY)
-            .shadow_lg()
+            .floats()
             // A press outside closes the menu and then acts where it fell,
             // as it does for the palette (B70).
             .on_mouse_down_out(cx.listener(|this, _, w, cx| this.close(w, cx)))

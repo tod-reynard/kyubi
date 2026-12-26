@@ -21,6 +21,9 @@ zeroize.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
+  "UI",
+  "UI_ViewManagement",
+  "Wdk_System_SystemServices",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_NetworkManagement_IpHelper",
@@ -49,11 +52,20 @@ windows = { workspace = true, features = [
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
-# "Increase contrast" (D401), and the screen's lock and sleep (D636),
-# and the Dock's icon (D832).
+# "Increase contrast" (D401), "Reduce transparency" and the accent colour
+# (D1001), the screen's lock and sleep (D636), and the Dock's icon (D832).
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true
-objc2-app-kit = { workspace = true, features = ["NSAccessibility", "NSApplication", "NSDockTile", "NSResponder", "NSWorkspace"] }
+objc2-app-kit = { workspace = true, features = [
+  "NSAccessibility",
+  "NSApplication",
+  "NSColor",
+  "NSColorSpace",
+  "NSDockTile",
+  "NSResponder",
+  "NSWorkspace",
+  "objc2-core-foundation",
+] }
 objc2-foundation = { workspace = true, features = [
   "NSDistributedNotificationCenter",
   "NSNotification",

@@ -235,7 +235,8 @@ html[data-theme="hc-light"] {
 }
 
 /* ==========================================================================
-   LAYER 2 & 3 DECLARATIVE STYLE RECIPES (docs/plans/runtime-theming.md)
+   SHAPE OF THE THEMES (docs/plans/runtime-theming.md). The theme editor sets
+   what the user changes as inline properties over these.
    ========================================================================== */
 :root {
   --font-sans: 'Source Sans 3', 'Segoe UI Variable Text', 'Segoe UI', 'SF Pro Text', system-ui, -apple-system, sans-serif;
@@ -1913,6 +1914,8 @@ html[data-style="iron98"] .tab-group.focused .panel-header .icon-btn,
 html[data-style="iron98"] .tab-group.focused .panel-header .ph-crumb {
   color: #FFFFFF;
 }
+html[data-style="iron98"] .tab-group.focused .panel-header .ph-title { color: var(--focus-header-fg) !important; }
+html[data-style="iron98"] .tab-group.focused .panel-header .enc-badge { background: var(--surface); }
 html[data-style="iron98"] .tab-group.focused .panel-header .btn {
   background: #D4D0C8;
   color: #111111;
@@ -2051,16 +2054,6 @@ html[data-style="cards"] .msg-row {
 html[data-style="cards"] .msg-row.selected { background: var(--selection); border-color: var(--link); }
 html[data-style="cards"] .msg-row.mention { background: var(--mention-bg); border-color: var(--accent-line); }
 
-html[data-style="irc"] .user-swatch-strip {
-  display: grid;
-  grid-template-columns: repeat(24, minmax(0, 1fr));
-  gap: 2px;
-  margin-top: 7px;
-  padding: 4px;
-  background: var(--code-bg);
-  border: 1px solid var(--divider);
-  border-radius: var(--r-control);
-}
 .user-swatch-cell {
   height: 18px;
   border-radius: 3px;
@@ -3849,6 +3842,57 @@ input[type="range"] {
 .tr-model-tbl th, .tr-model-tbl td { padding: 4.5px 6px; border-bottom: 1px solid var(--divider); text-align: left; }
 .tr-model-tbl th { font-size: 10.2px; color: var(--text-muted); font-weight: 600; }
 
+/* ==========================================================================
+   THEME EDITOR (docs/plans/runtime-theming.md, D880 to D884)
+   ========================================================================== */
+#right-dock.te { --text: var(--te-text); --text-muted: var(--te-muted); color: var(--text); width: 432px; }
+.te-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 11px; }
+.te-head, .te-foot { display: flex; align-items: center; gap: 7px; padding: 0 12px; min-height: 41px; flex-shrink: 0; }
+.te-head { border-bottom: 1px solid var(--divider); }
+.te-foot { border-top: 1px solid var(--divider); }
+.te-foot > span { flex: 1; font-size: 11.6px; line-height: 1.35; color: var(--text-muted); }
+.te .btn { border-color: var(--border); }
+.te .btn.on { background: var(--selection); border-color: var(--link); }
+.te .btn:disabled { opacity: 0.5; cursor: default; }
+.te-themes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.te-theme { padding: 5px; min-width: 0; text-align: left; border: 1px solid var(--divider); border-radius: var(--r-control); background: var(--surface-raised); box-shadow: var(--bevel-raised); }
+.te-theme.on { border-color: var(--link); background: var(--selection); }
+.te-theme > span:first-child { display: flex; height: 18px; border-radius: 3px; overflow: hidden; }
+.te-theme > span:last-child { display: block; margin-top: 4px; font-size: 11.6px; }
+.te-line { display: flex; align-items: center; gap: 8px; }
+.te-line > span:first-child { flex: 1; }
+.te-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--divider); }
+.te-tabs button { padding: 6px 10px; }
+.te-tabs button.on { font-weight: 650; box-shadow: inset 0 -2px 0 var(--link); }
+.te select { height: 27px; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface-raised); box-shadow: var(--bevel-sunken); }
+.te select option { background: var(--overlay); color: var(--text); }
+.te input[type=range] { width: 100%; margin: 0; height: 20px; accent-color: var(--accent); }
+.te input[type=checkbox] { accent-color: var(--accent); }
+.te-colour { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 29px; padding: 0 8px; text-align: left; border-radius: var(--r-control); }
+.te-colour:hover { background: var(--hover); }
+.te-colour > i { width: 20px; height: 20px; flex: none; border: 1px solid var(--border); border-radius: var(--r-control); }
+.te-colour > b { font-size: 11.4px; font-weight: 600; }
+.te-colour > .mono { width: 60px; font-size: 11.6px; }
+.te-open { border-radius: var(--r-control); background: var(--surface-raised); }
+.te-lch { display: grid; grid-template-columns: 86px 1fr 34px; gap: 3px 8px; align-items: center; padding: 3px 9px 9px; }
+.te-lch > p { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 3px 0 0; }
+.te-lch > p > span { flex: 1; }
+.te-slider { display: grid; grid-template-columns: 138px 1fr 42px; gap: 9px; align-items: center; }
+.te-note { padding: 8px 10px; border-radius: var(--r-control); background: var(--code-bg); color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+html.te-pick #app-window :is(#titlebar, #left-dock, .space-rail, .tab-group, .msg-row.mention, .msg-row.selected, .room-row.active, .composer-bar, .btn-primary, #statusbar):hover { outline: 2px dashed var(--focus-ring); outline-offset: -2px; }
+html.te-pick #app-window { cursor: crosshair; }
+#app-window svg[stroke-width="1.5"] { stroke-width: var(--te-stroke, 1.5); }
+/* Security marks keep Kyubi's own colour in every theme (D882). */
+.enc-badge:not(.unenc) { color: var(--shield-ok, var(--success)); }
+/* See-through windows (D884): only the window bar, the navigator and the status bar. */
+html.see-through #app-window { background: none; isolation: isolate; }
+html.see-through #app-window::before { content: ''; position: absolute; inset: -40px; z-index: -1; background: var(--te-wall); filter: blur(var(--te-blur)); }
+html.see-through #workspace-body { background: color-mix(in srgb, var(--bg) var(--te-thru), transparent); }
+html.see-through :is(#titlebar, #statusbar) { background: color-mix(in srgb, var(--bg) var(--te-thru), transparent); }
+html.see-through #left-dock { background: color-mix(in srgb, var(--surface) var(--te-thru), transparent); }
+html.see-through #left-dock :is(.space-rail, .acct-strip) { background: transparent; }
+#app-window::after { content: ''; position: absolute; inset: 0; z-index: 50; pointer-events: none; opacity: var(--te-grain, 0); mix-blend-mode: var(--te-grain-mode, screen); background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
@@ -3862,18 +3906,13 @@ input[type="range"] {
     <div class="pb-group" id="pb-scenes"></div>
     <div class="pb-spacer"></div>
     <button class="pb-btn" id="pb-hc" data-act="toggle-hc-panel" title="Choose which elements take the colour hashed from their account, room or space ID">Identity colours</button>
-    <select class="pb-select" id="pb-theme" aria-label="Colour theme">
-      <option value="dark">kyubi-dark</option>
-      <option value="light">kyubi-light</option>
-      <option value="hc-dark">kyubi-high-contrast-dark</option>
-      <option value="hc-light">kyubi-high-contrast-light</option>
+    <select class="pb-select" id="pb-theme" aria-label="Colour scheme">
+      <option value="dark">Dark</option>
+      <option value="light">Light</option>
+      <option value="hc-dark">Dark, high contrast</option>
+      <option value="hc-light">Light, high contrast</option>
     </select>
-    <select class="pb-select" id="pb-style" aria-label="Runtime style recipe">
-      <option value="flush">Style: Flush (default)</option>
-      <option value="cards">Style: Floating Cards</option>
-      <option value="iron98">Style: Iron 98 (bevel)</option>
-      <option value="irc">Style: Compact IRC</option>
-    </select>
+    <select class="pb-select" id="pb-look" aria-label="Theme"></select>
     <select class="pb-select" id="pb-overlay" aria-label="Keyboard overlay">
       <option value="none">Overlay: None</option>
       <option value="palette">Command palette</option>
@@ -4243,20 +4282,10 @@ const THEME_USER_PALETTES = {
       '#512D75', '#5A296B', '#632663', '#692157', '#701F48', '#751C32',
     ],
   },
-  iron98: {
-    bg: '#B8B5AD', text: '#111111', minLabel: '4.77:1', grade: 'AA',
-    colors: [
-      '#781D1D', '#752105', '#663300', '#543F00', '#454500', '#374A00',
-      '#264C00', '#144F00', '#024F02', '#004F14', '#004F28', '#004C39',
-      '#004C4C', '#004961', '#004182', '#223B85', '#373782', '#45327D',
-      '#512B78', '#5C276E', '#632463', '#6B2058', '#701D47', '#751A31',
-    ],
-  },
 };
 
 function activeUserPalette() {
-  const key = state.style === 'iron98' ? 'iron98' : state.theme;
-  const base = THEME_USER_PALETTES[key] || THEME_USER_PALETTES.dark;
+  const base = identityBase(THEME_USER_PALETTES[state.theme] || THEME_USER_PALETTES.dark);
   return derivedPalette(base, state.hcPalette || 'max');
 }
 
@@ -4454,7 +4483,7 @@ function withCoords(base, colors, spread) {
 }
 const DERIVED_PALETTES = {};
 function derivedPalette(base, mode) {
-  const key = `${base.bg}:${mode}:${minGap()}`;
+  const key = `${base.bg}:${base.colors[0]}:${mode}:${minGap()}`;
   if (DERIVED_PALETTES[key]) return DERIVED_PALETTES[key];
   const anchors = themeAnchors(base);
   if (mode === 'anchors') return (DERIVED_PALETTES[key] = { ...base, colors: anchors });
@@ -4787,7 +4816,8 @@ const state = {
   hcGap: '0.04',
   focusStyle: 'room',
   theme: 'dark',
-  style: 'flush',
+  look: 'kyubi', // the chosen theme; `theme` above is the colour scheme
+  te: { tab: 'colours', sel: 'accent', from: {}, col: {}, shp: {}, picking: false, saved: false },
   overlay: 'none',
   locale: 'en',
   frameless: false,
@@ -5157,6 +5187,15 @@ function applyScenePreset(scene, opts = {}) {
     state.browsedSpaces = ['wrk:core'];
     state.expandedThreads = { 'wrk:rust-verus': true, 'wrk:gpui-dev': true, 'tor:field-notes': true };
     state.policyMenuOpen = true;
+  } else if (scene === 'theming') {
+    state.perspective = 2;
+    state.railMode = 'narrow';
+    state.browsedAccts = ['wrk'];
+    state.browsedSpaces = ['wrk:core'];
+    state.layout = makeGroup('g1', [{ key: 'wrk:rust-verus', preview: false }]);
+    state.focusedGroup = 'g1';
+    state.targetGroup = 'g1';
+    state.expandedThreads = {};
   } else if (scene === 'tasks') {
     state.perspective = 1;
     state.browsedAccts = ['wrk'];
@@ -5217,8 +5256,8 @@ function hydrateFromQuery() {
 
   const theme = q.get('theme');
   if (['dark', 'light', 'hc-dark', 'hc-light'].includes(theme)) state.theme = theme;
-  const style = q.get('style');
-  if (['flush', 'cards', 'iron98', 'irc'].includes(style)) state.style = style;
+  if (THEMES[q.get('look')]) state.look = q.get('look');
+  if (TE_TABS[q.get('tab')]) state.te.tab = q.get('tab');
   const overlay = q.get('overlay');
   if (['none', 'palette', 'switcher', 'whichkey', 'hints'].includes(overlay)) state.overlay = overlay;
   const locale = q.get('locale');
@@ -5307,7 +5346,9 @@ function renderProposalBar() {
     `<button class="pb-btn ${state.scene === s.id ? 'active' : ''}" data-pb-scene="${s.id}">${esc(s.label)}</button>`
   ).join('');
   document.getElementById('pb-theme').value = state.theme;
-  document.getElementById('pb-style').value = state.style;
+  const looks = document.getElementById('pb-look');
+  if (!looks.options.length) looks.innerHTML = Object.entries(THEMES).map(([id, t]) => `<option value="${id}">Theme: ${esc(t.name)}</option>`).join('');
+  looks.value = state.look;
   document.getElementById('pb-overlay').value = state.overlay;
 }
 
@@ -5334,7 +5375,7 @@ function renderTitlebar() {
         <button class="icon-btn ${(state.scene === 'ai' || state.aiDockOpen) ? 'active' : ''}" data-act="toggle-ai-dock" title="Toggle AI agent right dock (P-r / space o a)">${IC.sparkle}</button>
         <button class="icon-btn ${state.scene === 'privacy' ? 'active' : 'alert'}" data-pb-scene="privacy" title="Privacy dashboard (space p d)">${IC.shield}<span class="mono" style="font-size:10px;font-weight:700;">2</span></button>
         <button class="icon-btn ${state.scene === 'vpn' ? 'active' : ''}" data-pb-scene="vpn" title="VPN SOCKS5 proxy pools">${IC.route}</button>
-        <button class="icon-btn ${state.scene === 'theming' ? 'active' : ''}" data-pb-scene="theming" title="Runtime declarative themes">${IC.palette}</button>
+        <button class="icon-btn ${state.scene === 'theming' ? 'active' : ''}" data-pb-scene="theming" title="Theme editor">${IC.palette}</button>
         <button class="icon-btn ${state.scene === 'i18n' ? 'active' : ''}" data-pb-scene="i18n" title="Language &amp; localisation">${IC.globe}</button>
         <button class="icon-btn ${state.scene === 'plugins' ? 'active' : ''}" data-pb-scene="plugins" title="Plugins (exploratory)">${IC.puzzle}</button>
       </div>
@@ -7079,141 +7120,342 @@ function renderVpnScene() {
 }
 
 /* ==========================================================================
-   SCENE: RUNTIME DECLARATIVE THEMING STUDIO (runtime-theming.md)
+   SCENE: THEME EDITOR (docs/plans/runtime-theming.md)
+   The editor sits in the right dock beside the live interface. Each scheme
+   holds the 20 colours named in TE_KEYS; the high-contrast schemes of every
+   theme but Kyubi's are made from the ordinary ones here.
    ========================================================================== */
-function renderThemingScene() {
-  const stage = document.getElementById('centre-stage');
-  stage.className = 'is-split';
+const TE_KEYS = {
+  bg: '--bg', surface: '--surface', raised: '--surface-raised', overlay: '--overlay', border: '--border', divider: '--divider',
+  text: '--text', muted: '--text-muted', link: '--link', code: '--code-bg', accent: '--accent', onaccent: '--on-accent',
+  focus: '--focus-ring', sel: '--selection', hover: '--hover', danger: '--danger', warn: '--warning', ok: '--success',
+  mention: '--mention-bg', own: '--own-msg',
+};
+const teScheme = (list) => Object.fromEntries(list.split(' ').map((v, i) => [Object.keys(TE_KEYS)[i], '#' + v]));
+/* `rules` names the shape's style rules at the top of this file. */
+const THEMES = {
+  kyubi: {
+    name: 'Kyubi', rules: 'flush', font: 'source', ik: 1.5, win: 'solid', sys: false, grain: 0,
+    shape: { corner: 5, gap: 0, space: 100, shadow: 0, bevel: false },
+    dark: teScheme('111415 171B1D 1F2427 252B2E 717E84 293034 EDF1F1 9CAAB0 5BC7C5 131719 EA742E 1A0B03 FF9552 1B3336 21272B FF7E85 E8B944 53CA8A 362216 1B2023'),
+    light: teScheme('E7ECEC F7F9F9 FFFFFF FFFFFF 6F7C81 D3DCDC 151A1C 4B585E 0D6A6D EDF2F2 BA450B FFFFFF BA450B D5ECEC E6ECEC B81D2B 805500 176C40 FBE7D6 F0F4F4'),
+    'hc-dark': teScheme('07090A 0D1011 151A1C 1A2023 9CAAB0 364045 FFFFFF C9D6DB 7CE8E6 0A0D0E FF934A 07090A FFB378 123438 1A2225 FFA5AB FFD56B 7CE8AE 361D0B 121719'),
+    'hc-light': teScheme('EBF0F0 FFFFFF FFFFFF FFFFFF 4C585D B0BDC2 080B0C 2F3B40 05474A E9EFEF 8F2F03 FFFFFF 8F2F03 D3ECEC E2EAEA 870B18 573700 094A29 FDE6D2 F2F6F6'),
+  },
+  gruvbox: {
+    name: 'Gruvbox', rules: 'flush', font: 'source', ik: 1.5, win: 'solid', sys: false, grain: 0,
+    shape: { corner: 3, gap: 0, space: 95, shadow: 0, bevel: false },
+    dark: teScheme('1D2021 282828 32302F 3C3836 A89984 45403D EBDBB2 BDAE93 8EC07C 1D2021 FE8019 1D2021 FABD2F 3B4439 32302F FB7F6F FABD2F B8BB26 4A3420 2E2C2B'),
+    light: teScheme('EBDBB2 FBF1C7 FFF8DC FFF8DC 7C6F64 D5C4A1 3C3836 5E544C 076678 F2E5BC AF3A03 FFF8DC AF3A03 DCE3C4 F2E5BC 9D0006 7A5200 5C5A05 F6D9A8 F5EAC0'),
+  },
+  aizome: {
+    name: 'Aizome', rules: 'cards', font: 'zen', ik: 1.2, win: 'solid', sys: false, grain: 9,
+    shape: { corner: 10, gap: 8, space: 108, shadow: 8, bevel: false },
+    dark: teScheme('0D1428 131C36 1A2545 212E54 7C8CB8 2A3763 E8EDFA A7B4D8 9DB8FF 0F172E F2A15F 1D1004 FFB67F 26386E 1B2749 FF9AA0 EFC36A 7FD3AE 3A2C3A 172140'),
+    light: teScheme('DDE4F4 F3F6FD FFFFFF FFFFFF 61709C C3CEE8 131C36 45527A 27469E E6ECF9 9A4B0C FFFFFF 9A4B0C CBD8F7 E3EAF9 AE1E34 7A5200 146647 FAE3CF E9EFFB'),
+  },
+  iron: {
+    name: 'Iron 98', rules: 'iron98', font: 'system', ik: 1.7, win: 'solid', sys: false, grain: 0,
+    shape: { corner: 0, gap: 4, space: 92, shadow: 0, bevel: true },
+    dark: teScheme('2B2B2E 3A3A3E 46464B 46464B 9A9AA2 1C1C1E F1F1F1 C2C2C8 9CC4FF 2B2B2E 9DB8F0 0B1430 9DB8F0 2F4270 4B4B51 FFA0A0 F0C860 86D69A 4C4431 404045'),
+    light: teScheme('B8B5AD D4D0C8 DFDBD2 D4D0C8 404040 808080 111111 3A3A3A 003399 EAE7DF 0A246A FFFFFF 0A246A C7D8EE E4E0D8 8E0F1B 6A4400 0E5E32 F3E5BF DDD9D0'),
+  },
+  terminal: {
+    name: 'Terminal', rules: 'irc', font: 'mono', ik: 1.2, win: 'solid', sys: false, grain: 0,
+    shape: { corner: 0, gap: 0, space: 72, shadow: 0, bevel: false },
+    dark: teScheme('000000 050805 0B110B 0F170F 5F8F66 16301A B9F5C1 7FBF8A FFC65C 0B110B FFC65C 1A1000 FFC65C 123A1B 0D1A0F FF8F85 FFC65C 6BE587 2E2406 081008'),
+    light: teScheme('E3E8DD F4F7EF FFFFFF FFFFFF 55705A C3CFBF 10220F 3D5540 7A4A00 E9EFE3 7A4A00 FFFFFF 7A4A00 CFE3CD E6EDE0 9B1C1C 7A4A00 1B6230 F4E3BF ECF2E6'),
+  },
+  system: {
+    name: 'System', rules: 'cards', font: 'system', ik: 1.3, win: 'wallpaper', sys: true, grain: 0,
+    shape: { corner: 8, gap: 8, space: 104, shadow: 6, bevel: false },
+    dark: teScheme('1C2027 22262E 2B303A 2F3540 818A99 363D49 F3F5F8 B1BAC8 7CC0FF 1D2128 7CC0FF 06203A 7CC0FF 263F5C 2B313B FF9A9A F2C661 7BD6A0 3B3524 272C35'),
+    light: teScheme('E8EDF5 FBFCFE FFFFFF FFFFFF 6A7484 D8DFEA 17202C 4C5767 005A9E EFF3F9 005A9E FFFFFF 005A9E D3E6F8 EAF0F8 B01E2E 7A5200 17683F FBEBCB F3F7FC'),
+  },
+  clear: {
+    name: 'Clear Sight', rules: 'flush', font: 'atkinson', ik: 2, win: 'solid', sys: false, grain: 0,
+    shape: { corner: 6, gap: 0, space: 136, shadow: 0, bevel: false },
+    dark: teScheme('0A0E14 101620 1A2230 1F2939 A9B8CC 3A475A FFFFFF D3DCE8 8CC8FF 0A0E14 FFB84D 1D1000 FFD08A 1B3E63 1C2635 FFA98A FFD45C 7FC4FF 43310F 151D29'),
+    light: teScheme('E9EEF5 FFFFFF FFFFFF FFFFFF 46536A B5C1D2 05080D 2C3746 003F87 EEF2F8 8A3C00 FFFFFF 8A3C00 CCE1F8 E3EBF5 8F1D00 6A4300 003F87 FFE6C7 F3F7FC'),
+  },
+};
+/* The two bundled faces are real here; the others show where they are installed. */
+const TE_FONTS = {
+  source: ['Source Sans 3 (in Kyubi)', "'Source Sans 3', 'Segoe UI', system-ui, sans-serif"],
+  mono: ['Source Code Pro (in Kyubi)', "'Source Code Pro', Consolas, monospace"],
+  atkinson: ['Atkinson Hyperlegible (in the theme)', "'Atkinson Hyperlegible Next', 'Atkinson Hyperlegible', Verdana, sans-serif"],
+  zen: ['Zen Kaku Gothic (in the theme)', "'Zen Kaku Gothic New', 'Segoe UI', system-ui, sans-serif"],
+  system: ["The system's own font", 'system-ui, sans-serif'],
+};
+const TE_TABS = { colours: ['Colours', 'colours'], shape: ['Shape', 'shape'], text: ['Text', 'fonts'], icons: ['Icons', 'icons'], window: ['Window', 'window look'] };
+/* A colour's name for the user, and the contrast it needs; 0 for a background. */
+const TE_TOKENS = [
+  ['accent', 'Accent', 3], ['text', 'Text', 4.5], ['muted', 'Quiet text', 4.5], ['link', 'Links', 4.5],
+  ['bg', 'Window bar and rails', 0], ['surface', 'Rooms and lists', 0], ['raised', 'Buttons and message box', 0],
+  ['sel', 'Selected row', 0], ['mention', 'Messages that mention you', 0], ['border', 'Edges of controls', 3],
+  ['danger', 'Errors', 4.5], ['ok', 'All is well', 4.5],
+];
+const TE_WINDOWS = {
+  solid: ['Solid', 'Looks the same on every system.'],
+  wallpaper: ['Wallpaper', 'Tints the window with your wallpaper. Windows 11 calls it Mica. macOS and Linux have no such thing, so they get Blur.'],
+  blur: ['Blur', 'Shows what is behind the window, blurred. Works on Windows, macOS, and Linux with Plasma, GNOME 51 or niri. Elsewhere the window is solid.'],
+  glass: ['Glass', 'Blur at first. Liquid Glass on macOS 26 comes later.'],
+};
 
-  const tomlSnippets = {
-    flush: `schema_version = 1\nname = "kyubi-dark"\nmode = "dark"\n\n[surfaces]\nbackground = "#111415"\nsurface = "#171B1D"\naccent = "#EA742E"\nlink = "#5BC7C5"\n\n[users]\nuser_colors = ["#ED8A8A", "#ED8D6D", …] # 24 hues\n\n[widgets.panel]\nvariant = "flush"\nfocus_style = "frame"`,
-    cards: `schema_version = 1\nname = "suzuri-floating-cards"\ninherits = "kyubi-dark"\n\n[radii]\npanel = 10\ntab = [7, 7, 0, 0]\ncontrol = 7\nbadge = 999\n\n[density]\npanel_gap = 8\n\n[widgets.panel]\nvariant = "card"\n\n[widgets.message]\nvariant = "bubbles"`,
-    iron98: `schema_version = 1\nname = "iron-98"\ninherits = "kyubi-light"\n\n[borders]\nbevel = "raised"  # paired 0-blur inset shadows\n\n[radii]\npanel = 0\ntab = [2, 2, 0, 0]\ncontrol = 0\n\n[widgets.panel.header_focused]\nfill = { gradient = 90, from = "#0A246A", to = "#A6CAF0" }\ntext = "#FFFFFF"\n\n[widgets.button.active]\nbevel = "sunken"\nshift_y = 1`,
-    irc: `schema_version = 1\nname = "compact-irc"\ninherits = "kyubi-dark"\n\n[density]\npanel_gap = 0\nrow_pad_y = 2\ntab_height = 26\ncomposer_height = 34\n\n[widgets.message]\nvariant = "irc_compact"\nshow_avatars = false\ntimestamp_position = "inline"`,
-  };
+const teDark = () => state.theme.endsWith('dark');
+const teHc = () => state.theme.startsWith('hc');
+/* The theme a part is taken from. */
+const tePart = (part) => THEMES[state.te.from[part] ?? state.look];
+const teShape = () => ({ ...tePart('shape').shape, ...state.te.shp });
+const teOwn = (key, part) => state.te.shp[key] ?? tePart(part)[key];
 
-  const previewRoom = ROOMS['wrk:rust-verus'];
-  const uPal = activeUserPalette();
-
-  stage.innerHTML = `
-    <section class="tab-group focused" style="--panel-c:var(--accent);flex:1.15;">
-      <div class="panel-header">
-        <div class="ph-title-wrap">
-          <span class="ph-title">Runtime theme studio</span>
-          <span class="ph-sub">Declarative TOML / JSONC / YAML · zero code or shaders</span>
-        </div>
-        <button class="btn btn-sm" data-act="reset-theme" title="Rescue action: theme::ResetToBuiltIn">Reset to built-in</button>
-      </div>
-      <div class="view-scroll">
-        <div class="sec-block">
-          <div class="sec-head">
-            <h3>Built-in colour modes (Layer 1)</h3>
-            <span>WCAG 2.2 AA (4.5 / 3.0) &amp; AAA (7.0 / 4.5)</span>
-          </div>
-          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px;">
-            ${[
-              ['dark', 'kyubi-dark', '#111415', '#171B1D', '#EA742E', '#5BC7C5'],
-              ['light', 'kyubi-light', '#E7ECEC', '#F7F9F9', '#BA450B', '#0D6A6D'],
-              ['hc-dark', 'HC dark (AAA)', '#07090A', '#0D1011', '#FF934A', '#7CE8E6'],
-              ['hc-light', 'HC light (AAA)', '#EBF0F0', '#FFFFFF', '#8F2F03', '#05474A'],
-            ].map(([id, lbl, c1, c2, c3, c4]) => `
-              <button class="opt-tile ${state.theme === id && state.style !== 'iron98' ? 'active' : ''}" data-pick-theme="${id}">
-                <div style="display:flex;height:14px;border-radius:3px;overflow:hidden;border:1px solid var(--divider);margin-bottom:6px;">
-                  <span style="flex:1;background:${c1};"></span>
-                  <span style="flex:1;background:${c2};"></span>
-                  <span style="flex:0.7;background:${c3};"></span>
-                  <span style="flex:0.7;background:${c4};"></span>
-                </div>
-                <div style="font-size:11.6px;font-weight:650;">${esc(lbl)}</div>
-              </button>
-            `).join('')}
-          </div>
-          <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:10px;font-size:11.2px;color:var(--text-muted);">
-            <span><strong style="color:var(--text);">User colours</strong> (<span class="mono">user_colors</span> · 24 hues, 15° steps) — nearest swatch from MXID hash</span>
-            <span class="mono">min ${esc(uPal.minLabel)} (${esc(uPal.grade)})</span>
-          </div>
-          <div class="user-swatch-strip" aria-label="24 theme user colours">
-            ${uPal.colors.map((hx, idx) => {
-              const ink = pickAvatarInk(hx, uPal.bg, uPal.text);
-              return `<span class="user-swatch-cell" style="background:${hx};color:${ink};" title="${idx * 15}° · ${hx}">A</span>`;
-            }).join('')}
-          </div>
-        </div>
-
-        <div class="sec-block">
-          <div class="sec-head">
-            <h3>Structural geometry &amp; widget recipes (Layers 2 &amp; 3)</h3>
-            <span>Click any recipe to transform this live window</span>
-          </div>
-          <div class="grid-2" style="margin-top:8px;">
-            ${[
-              ['flush', 'Flush inkstone (default)', '0 px panels, 1 px seams, flat-log timeline'],
-              ['cards', 'Floating cards', '8 px panel_gap, 10 px radii, message bubbles'],
-              ['iron98', 'Iron 98 (faux-3D bevel)', 'GPUI inset: true shadows, folder tabs, 2-stop gradient bar'],
-              ['irc', 'Compact IRC', 'Dense 2 px row padding, inline rows, no avatars'],
-            ].map(([id, title, desc]) => `
-              <button class="opt-tile ${state.style === id ? 'active' : ''}" data-pick-style="${id}">
-                <div class="opt-tile-title"><span>${esc(title)}</span><span>${state.style === id ? '◉' : '○'}</span></div>
-                <div class="opt-tile-sub">${esc(desc)}</div>
-              </button>
-            `).join('')}
-          </div>
-        </div>
-
-        <div class="grid-2">
-          <div>
-            <div class="sec-head"><h3>Active theme file</h3><span class="mono">hot-reloaded</span></div>
-            <pre class="code-block" style="margin-top:8px;font-size:10.9px;">${esc(tomlSnippets[state.style])}</pre>
-          </div>
-          <div>
-            <div class="sec-head"><h3>Contrast &amp; anti-spoofing validator</h3><span>Contrast audit</span></div>
-            <table class="data-table" style="margin-top:4px;font-size:11.3px;">
-              <thead><tr><th>Pair / stop</th><th>Ratio</th><th>Result</th></tr></thead>
-              <tbody>
-                <tr><td class="mono">text / unread_badge</td><td class="mono">10.85:1</td><td><span class="st-tag st-ok">AAA</span></td></tr>
-                <tr><td class="mono">text_muted / surface</td><td class="mono">5.17:1+</td><td><span class="st-tag st-ok">AA</span></td></tr>
-                <tr><td class="mono">link / unread_badge</td><td class="mono">6.13:1</td><td><span class="st-tag st-ok">AA</span></td></tr>
-                <tr><td class="mono">on_accent / accent</td><td class="mono">6.44:1</td><td><span class="st-tag st-ok">AA</span></td></tr>
-                <tr><td class="mono">user_colors (24)</td><td class="mono">${esc(uPal.minLabel)}+</td><td><span class="st-tag st-ok">${esc(uPal.grade)}</span></td></tr>
-                <tr><td class="mono">iron98 stop[0] #0A246A</td><td class="mono">14.25:1</td><td><span class="st-tag st-ok">AAA</span></td></tr>
-                <tr><td class="mono">iron98 stop[1] #A6CAF0</td><td class="mono">1.70:1</td><td><span class="st-tag st-warn">Warn</span></td></tr>
-              </tbody>
-            </table>
-            <div style="margin-top:8px;padding:7px 9px;background:var(--code-bg);border:1px solid var(--divider);border-radius:var(--r-control);font-size:10.9px;color:var(--text-muted);line-height:1.4;">
-              <strong style="color:var(--text);">Hard-clamped anti-spoofing slots:</strong> <span class="mono">shield_warning</span>, <span class="mono">shield_error</span>, <span class="mono">focus_ring</span>, E2EE locks, key-pool badges and account markers enforce alpha <span class="mono">&gt;= 0.85</span>. Bounds: file <span class="mono">&lt;= 512 KiB</span>, <span class="mono">inherits &lt;= 8</span> (cycle-free), <span class="mono">panel_gap &lt;= 24 px</span>.
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="tab-group" style="--panel-c:var(--text-muted);flex:0.85;">
-      <div class="group-tabs">
-        <div class="g-tab active" style="--tab-c:var(--text-muted);">${roomAvatar(previewRoom, 16)}<span>Rust &amp; Verus</span></div>
-        <div class="g-tab preview" style="--tab-c:var(--text-muted);">${roomAvatar(ROOMS['tor:sora-dm'], 16)}<span class="g-tab-title">Sora</span></div>
-      </div>
-      <div class="panel-header">
-        <div class="ph-title-wrap">
-          ${roomAvatar(previewRoom, 22)}
-          <span class="ph-title">Rust &amp; Verus</span>
-          <span class="ph-sub">Live theme preview</span>
-        </div>
-        <span class="enc-badge">${IC.lock} Encrypted</span>
-      </div>
-      <div class="timeline-scroll">
-        ${renderMessagesHtml(previewRoom.messages.slice(0, 3), T())}
-      </div>
-      <div class="composer-wrap">
-        <div class="composer-bar">
-          ${acctAvatar(acctById('wrk'), 20)}
-          <span style="color:var(--success);display:inline-flex;">${IC.lock}</span>
-          <input class="composer-input" type="text" placeholder="${esc(T().sendEnc(acctById('wrk').mxid, roomComposerTarget(previewRoom)))}" readonly>
-          <button class="btn btn-sm">Send</button>
-        </div>
-      </div>
-    </section>
-  `;
+function lchOf(hex) {
+  const [L, a, b] = hexToOklab(hex);
+  return [L, Math.hypot(a, b), (Math.atan2(b, a) * 180 / Math.PI + 360) % 360];
 }
+/* The nearest colour sRGB has: chroma falls until it fits. */
+function lchToHex(L, C, H) {
+  for (let c = C; ; c -= 0.004) {
+    const a = Math.max(c, 0) * Math.cos(H * Math.PI / 180), b = Math.max(c, 0) * Math.sin(H * Math.PI / 180);
+    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+    const v = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+    if (c > 0 && !v.every(x => x > -0.001 && x < 1.001)) continue;
+    return '#' + v.map(x => { const t = Math.min(1, Math.max(0, x)); return Math.round(255 * (t <= 0.0031308 ? 12.92 * t : 1.055 * t ** (1 / 2.4) - 0.055)).toString(16).padStart(2, '0'); }).join('').toUpperCase();
+  }
+}
+/* D883: the least white or black, in steps of 1/255, that has the contrast on every surface. */
+function readable(hex, backs, need) {
+  const good = c => backs.every(b => contrastRatio(c, b) >= need);
+  const rgb = hexToRgbTuple(hex);
+  for (let n = 0; n < 256; n++) for (const pole of [255, 0]) {
+    const c = '#' + rgb.map(v => Math.floor(((255 - n) * v + n * pole + 127) / 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+    if (good(c)) return c;
+  }
+  return null;
+}
+const teBacks = c => [c.bg, c.surface, c.raised, c.sel, c.mention];
+
+/* The colours drawn: the user's over the theme's. */
+function teColours() {
+  const theme = tePart('colours'), dark = teDark();
+  let c = theme[state.theme];
+  if (!c) {
+    c = { ...theme[dark ? 'dark' : 'light'] };
+    if (dark) {
+      const deep = (k, L) => { const [, C, H] = lchOf(c[k]); return lchToHex(L, C * 0.6, H); };
+      Object.assign(c, { bg: '#050607', surface: deep('surface', 0.17), raised: deep('raised', 0.22), overlay: deep('overlay', 0.24), sel: deep('sel', 0.3), mention: deep('mention', 0.27), text: '#FFFFFF' });
+      c.own = c.raised;
+    } else Object.assign(c, { surface: '#FFFFFF', raised: '#FFFFFF', overlay: '#FFFFFF', text: '#000000' });
+    for (const k of ['muted', 'link', 'accent', 'danger', 'warn', 'ok', 'focus', 'border']) c[k] = readable(c[k], teBacks(c), 7) || c.text;
+    c.onaccent = dark ? '#000000' : '#FFFFFF';
+  }
+  c = { ...c };
+  if (teOwn('sys', 'window')) {
+    c.accent = readable(dark ? '#E39BD8' : '#8A2F7C', teBacks(c), teHc() ? 7 : 4.5) || c.text;
+    c.focus = c.accent;
+    c.onaccent = dark ? '#2B0A26' : '#FFFFFF';
+  }
+  return Object.assign(c, state.te.col[state.theme]);
+}
+const teChanged = () => state.te.col[state.theme] || {};
+const teCount = () => Object.values(state.te.col).reduce((n, x) => n + Object.keys(x).length, 0) + Object.keys(state.te.shp).length + Object.keys(state.te.from).length;
+
+/* The identity colours on the theme's surfaces: Kyubi's anchors, made readable there. */
+function identityBase(base) {
+  if (state.look === 'kyubi' && !teCount()) return base;
+  const c = teColours();
+  const seen = teBacks(c), need = teHc() ? 7 : 4.5;
+  return { ...base, bg: c.bg, text: c.text, minLabel: `${need}:1`, grade: teHc() ? 'AAA' : 'AA', colors: base.colors.map(x => readable(x, seen, need) || c.text) };
+}
+
+const TE_SET = new Set();
+function applyLook() {
+  const root = document.documentElement, css = root.style;
+  TE_SET.forEach(k => css.removeProperty(k));
+  TE_SET.clear();
+  const set = (k, v) => { css.setProperty(k, v); TE_SET.add(k); };
+  root.dataset.style = tePart('shape').rules;
+  root.classList.toggle('te-pick', state.scene === 'theming' && state.te.picking);
+  const c = teColours(), dark = teDark(), need = teHc() ? 7 : 4.5;
+  // The editor corrects its own text, so that a bad choice can be taken back.
+  const own = [c.bg, c.surface, c.raised, c.sel, c.code];
+  const safe = readable(c.text, own, need) || (dark ? '#FFFFFF' : '#000000');
+  set('--te-text', safe);
+  set('--te-muted', readable(c.muted, own, need) || safe);
+  root.classList.remove('see-through');
+  if (state.look === 'kyubi' && !teCount()) return;
+
+  for (const [k, name] of Object.entries(TE_KEYS)) set(name, c[k]);
+  const wash = (name, k, a) => set(name, `color-mix(in srgb, ${c[k]} ${a}%, transparent)`);
+  for (const [name, k] of [['danger', 'danger'], ['warning', 'warn'], ['success', 'ok'], ['accent', 'accent']]) { wash(`--${name}-wash`, k, 12); wash(`--${name}-line`, k, 36); }
+  wash('--link-wash', 'link', 12);
+  set('--text-disabled', `color-mix(in srgb, ${c.muted} 65%, ${c.surface})`);
+  set('--unread-badge', c.overlay);
+  set('--highlight-badge', c.accent);
+  set('--spoiler', c.divider);
+  const marks = THEMES.kyubi[state.theme];
+  for (const [name, k] of [['--shield-ok', 'ok'], ['--shield-warning', 'warn'], ['--shield-error', 'danger']]) set(name, readable(marks[k], [c.surface], teHc() ? 7 : 4.5) || safe);
+
+  const sh = teShape(), r = sh.corner, u = sh.space / 100;
+  set('--r-control', `${r}px`);
+  set('--r-input', `${r && r + 1}px`);
+  set('--r-overlay', `${r && r + 3}px`);
+  set('--r-space', `${r && r + 3}px`);
+  set('--r-acct', `${r && r + 2}px`);
+  set('--r-badge', `${Math.max(0, r - 1)}px`);
+  set('--r-panel', `${sh.gap ? r : 0}px`);
+  set('--r-user', r || !sh.bevel ? '999px' : '2px');
+  set('--panel-gap', `${sh.gap}px`);
+  set('--row-py', `${(4.5 * u).toFixed(1)}px`);
+  set('--msg-py', `${(5 * u).toFixed(1)}px`);
+  set('--shadow-panel', sh.shadow ? `0 2px ${sh.shadow * 2}px rgba(0, 0, 0, ${dark ? 0.4 : 0.16})` : '0 0 0 transparent');
+  const [hi, lo] = dark ? ['#6A6A70', '#141416'] : ['#FFFFFF', '#404040'], flat = '0 0 0 transparent';
+  set('--bevel-raised', sh.bevel ? `inset 1px 1px 0 ${hi}, inset -1px -1px 0 ${lo}` : flat);
+  set('--bevel-sunken', sh.bevel ? `inset 1px 1px 0 ${lo}, inset -1px -1px 0 ${hi}` : flat);
+  if (root.dataset.style === 'iron98') set('--focus-header-bg', 'linear-gradient(90deg, #0A246A, #2F55A8)');
+  const font = teOwn('font', 'text');
+  set('--font-sans', TE_FONTS[font][1]);
+  if (font === 'atkinson') set('--base-size', '15px');
+
+  set('--te-stroke', teOwn('ik', 'icons'));
+
+  // Solid in high contrast (D884).
+  const win = teHc() ? 'solid' : teOwn('win', 'window');
+  root.classList.toggle('see-through', win !== 'solid');
+  set('--te-thru', { wallpaper: '80%', blur: '66%' }[win] || '50%');
+  set('--te-blur', win === 'glass' ? '6px' : '26px');
+  set('--te-wall', dark
+    ? 'radial-gradient(520px 420px at 6% 22%, #E0629B, transparent 70%), radial-gradient(640px 520px at 22% 92%, #3E7BE8, transparent 70%), radial-gradient(700px 300px at 70% 0%, #F0A04B, transparent 72%), #2B3A78'
+    : 'radial-gradient(520px 420px at 6% 22%, #F48BB8, transparent 70%), radial-gradient(640px 520px at 22% 92%, #6EA8FF, transparent 70%), radial-gradient(700px 300px at 70% 0%, #FFC37D, transparent 72%), #B9C8FF');
+  set('--te-grain', teHc() ? 0 : teOwn('grain', 'window') / 100);
+  set('--te-grain-mode', dark ? 'screen' : 'multiply');
+}
+
+/* The contrast a colour has where it is lowest, and what it needs. */
+function teContrast(c, key, need) {
+  const want = need && teHc() ? 7 : need;
+  return { want, worst: Math.min(...[c.bg, c.surface, c.raised, c.overlay].map(b => contrastRatio(c[key], b))) };
+}
+function teVerdict(c) {
+  const { want, worst } = teContrast(c, state.te.sel, TE_TOKENS.find(t => t[0] === state.te.sel)[2]);
+  return want ? `Contrast ${worst.toFixed(1)} to 1 where it is lowest. It needs ${want}.` : 'A background. Text on it is checked under Text.';
+}
+const teSliders = () => {
+  const sh = teShape();
+  return {
+    shape: [['corner', 'Round corners', sh.corner, 0, 16, 1, ''], ['space', 'Room between rows', sh.space, 70, 150, 2, '%'], ['gap', 'Gap between panels', sh.gap, 0, 14, 1, ''], ['shadow', 'Shadows', sh.shadow, 0, 16, 1, '']],
+    icons: [['ik', 'Thickness of lines', teOwn('ik', 'icons'), 0.8, 2.6, 0.1, '']],
+    window: [['grain', 'Grain', teOwn('grain', 'window'), 0, 25, 1, '%']],
+  }[state.te.tab] || [];
+};
+
+function renderThemeEditor(dock) {
+  const held = document.activeElement?.dataset?.te, scrolled = dock.querySelector('.te-body')?.scrollTop || 0;
+  const te = state.te, c = teColours(), theme = THEMES[state.look], n = teCount(), changed = teChanged();
+  const [, partWord] = TE_TABS[te.tab];
+  const btn = (id, label, on, more = '') => `<button class="btn btn-sm ${on ? 'on' : ''}" data-te="${id}" aria-pressed="${!!on}" ${more}>${label}</button>`;
+
+  const colours = () => TE_TOKENS.map(([k, name, need]) => {
+    const { want, worst } = teContrast(c, k, need), open = te.sel === k, bad = want && worst < want;
+    const lch = lchOf(c[k]);
+    return `
+      <div class="${open ? 'te-open' : ''}">
+        <button class="te-colour" data-te="sel:${k}" aria-expanded="${open}"><i style="background:${c[k]}"></i><span style="flex:1">${name}</span><b>${bad ? 'hard to read' : changed[k] ? 'changed' : ''}</b><span class="mono">${c[k]}</span></button>
+        ${open ? `<div class="te-lch">
+          ${[['L', 'Lightness', 100, lch[0] * 100], ['C', 'Colourfulness', 30, lch[1] * 100], ['H', 'Hue', 360, lch[2]]].map(([id, label, max, v]) => `<label for="te-${id}">${label}</label><input id="te-${id}" data-te="lch:${id}" type="range" min="0" max="${max}" value="${Math.round(v)}"><span class="mono">${Math.round(v)}</span>`).join('')}
+          <p><span id="te-verdict">${teVerdict(c)}</span>${bad ? btn('fix', 'Fix it') : ''}${changed[k] ? btn('reset', 'Reset') : ''}</p>
+        </div>` : ''}
+      </div>`;
+  }).join('');
+
+  const more = {
+    colours,
+    shape: () => `<label class="te-line"><input type="checkbox" data-te="bevel" ${teShape().bevel ? 'checked' : ''}> <span>Raised edges on buttons and fields</span></label>`,
+    text: () => `
+      <label class="te-line"><span>Interface font</span><select data-te="font" style="width:236px">${Object.entries(TE_FONTS).map(([id, [name]]) => `<option value="${id}" ${teOwn('font', 'text') === id ? 'selected' : ''}>${name}</option>`).join('')}</select></label>
+      <div class="te-note">User IDs, room addresses and server names stay in Kyubi's own code font whatever the theme says, so that a look-alike still shows. You can change that font yourself in the settings.</div>`,
+    icons: () => `<div class="te-note">A theme can bring its own icons. Any it leaves out come from Kyubi's set. The lock, shield and key always come from Kyubi, so no theme can make an unencrypted room look encrypted.</div>`,
+    window: () => `
+      <div class="te-line">${Object.entries(TE_WINDOWS).map(([id, [name]]) => btn(`win:${id}`, name, teOwn('win', 'window') === id)).join('')}</div>
+      <div class="te-note">${teHc() ? 'In high contrast the window is always solid.' : TE_WINDOWS[teOwn('win', 'window')][1]}</div>
+      <label class="te-line"><input type="checkbox" data-te="sys" ${teOwn('sys', 'window') ? 'checked' : ''}> <span>Use the system's accent colour</span></label>`,
+  }[te.tab];
+
+  dock.className = 'te';
+  dock.setAttribute('aria-label', 'Theme editor');
+  dock.innerHTML = `
+    <div class="te-head"><strong>Theme</strong><span style="color:var(--text-muted);flex:1">${esc(theme.name)}</span>${btn('pick', 'Point at a colour', te.picking)}</div>
+    <div class="te-body">
+      <div class="te-themes">${Object.entries(THEMES).map(([id, t]) => {
+        const p = t[teDark() ? 'dark' : 'light'];
+        return `<button class="te-theme ${id === state.look ? 'on' : ''}" data-te="look:${id}" aria-pressed="${id === state.look}"><span>${[p.bg, p.surface, p.accent, p.link].map(x => `<span style="flex:1;background:${x}"></span>`).join('')}</span><span class="truncate">${esc(t.name)}</span></button>`;
+      }).join('')}</div>
+      <div class="te-line">${btn('mode:light', 'Light', !teDark())}${btn('mode:dark', 'Dark', teDark())}<label style="display:flex;align-items:center;gap:6px;margin-left:auto"><input type="checkbox" data-te="hc" ${teHc() ? 'checked' : ''}> High contrast</label></div>
+      <div class="te-tabs">${Object.entries(TE_TABS).map(([id, [name]]) => `<button class="${id === te.tab ? 'on' : ''}" data-te="tab:${id}" aria-pressed="${id === te.tab}">${name}</button>`).join('')}</div>
+      <label class="te-line"><span>Take ${partWord} from</span><select data-te="from" style="width:190px">${Object.entries(THEMES).map(([id, t]) => `<option value="${id}" ${id === (te.from[te.tab] ?? state.look) ? 'selected' : ''}>${esc(t.name)}${id === state.look ? ' (this theme)' : ''}</option>`).join('')}</select></label>
+      ${teSliders().map(([k, name, v, min, max, step, unit]) => `<label class="te-slider"><span>${name}</span><input type="range" data-te="shp:${k}" data-unit="${unit}" min="${min}" max="${max}" step="${step}" value="${v}"><span class="mono">${v}${unit}</span></label>`).join('')}
+      <div style="display:flex;flex-direction:column;gap:${te.tab === 'colours' ? 1 : 10}px">${more()}</div>
+    </div>
+    <div class="te-foot"><span>${te.saved ? `Saved as your own ${esc(theme.name)}. It is used in place of the built-in one.` : n ? `${n} ${n === 1 ? 'change' : 'changes'}. Saving makes your own copy of ${esc(theme.name)}.` : 'Built into Kyubi. Changes show at once.'}</span>
+      <button class="btn btn-sm" data-te="undo" ${n && !te.saved ? '' : 'disabled'}>Undo all</button><button class="btn btn-sm btn-primary" data-te="save" ${n && !te.saved ? '' : 'disabled'}>Save</button></div>`;
+  dock.querySelector('.te-body').scrollTop = scrolled;
+  if (held) dock.querySelector(`[data-te="${held}"]`)?.focus();
+}
+
+function teChoose(id) {
+  state.look = id;
+  Object.assign(state.te, { from: {}, col: {}, shp: {}, saved: false });
+  render();
+}
+function teSetColour(hex) {
+  state.te.col[state.theme] = { ...teChanged(), [state.te.sel]: hex };
+  state.te.saved = false;
+}
+function teClick(el) {
+  const te = state.te, [what, value] = el.dataset.te.split(':');
+  if (el.matches('input, select')) return;
+  if (what === 'look') { teChoose(value); return; }
+  if (what === 'mode') state.theme = (teHc() ? 'hc-' : '') + value;
+  else if (what === 'tab') te.tab = value;
+  else if (what === 'sel') te.sel = value;
+  else if (what === 'pick') te.picking = !te.picking;
+  else if (what === 'win') { te.shp.win = value; te.saved = false; }
+  else if (what === 'fix') {
+    const c = teColours(), { want } = teContrast(c, te.sel, TE_TOKENS.find(t => t[0] === te.sel)[2]);
+    teSetColour(readable(c[te.sel], [c.bg, c.surface, c.raised, c.overlay], want) || c.text);
+  } else if (what === 'reset') { delete te.col[state.theme][te.sel]; te.saved = false; }
+  else if (what === 'undo') Object.assign(te, { from: {}, col: {}, shp: {}, saved: false });
+  else if (what === 'save') te.saved = true;
+  render();
+}
+/* A field of the editor. While a slider moves only the colours follow; the rest is drawn at its end. */
+function teChange(el, done) {
+  const te = state.te, [what, value] = el.dataset.te.split(':');
+  if (what === 'lch') {
+    const [L, C, H] = ['L', 'C', 'H'].map(k => Number(document.getElementById(`te-${k}`).value));
+    teSetColour(lchToHex(L / 100, C / 100, H));
+  } else if (what === 'shp') { te.shp[value] = Number(el.value); te.saved = false; }
+  else if (what === 'bevel' || what === 'sys') { te.shp[what] = el.checked; te.saved = false; }
+  else if (what === 'font') { te.shp.font = el.value; te.saved = false; }
+  else if (what === 'hc') state.theme = (el.checked ? 'hc-' : '') + (teDark() ? 'dark' : 'light');
+  else if (what === 'from') { if (el.value === state.look) delete te.from[te.tab]; else te.from[te.tab] = el.value; te.saved = false; }
+  if (done) { render(); return; }
+  applyLook();
+  const shown = el.nextElementSibling;
+  if (shown) shown.textContent = el.value + (el.dataset.unit || '');
+  const verdict = document.getElementById('te-verdict');
+  if (verdict) verdict.textContent = teVerdict(teColours());
+}
+/* "Point at a colour": a click in the interface opens the colour it is drawn with. */
+document.addEventListener('click', (e) => {
+  if (state.scene !== 'theming' || !state.te.picking || !e.target.closest('#app-window') || e.target.closest('#right-dock')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const hit = [['.msg-row.mention', 'mention'], ['.msg-row.selected, .room-row.active', 'sel'], ['.btn-primary', 'accent'], ['.btn, .composer-bar', 'raised'], ['#titlebar, #statusbar, .space-rail, .acct-strip', 'bg'], ['#left-dock, .tab-group', 'surface']].find(([where]) => e.target.closest(where));
+  if (!hit) return;
+  Object.assign(state.te, { sel: hit[1], tab: 'colours', picking: false });
+  render();
+}, true);
 
 /* ==========================================================================
    SCENE: I18N & L10N (Project Fluent + ICU4X + Wire Barrier)
@@ -7718,6 +7960,8 @@ emit_sealed_table("Hate-speech candidates", flagged)</pre>
 
 function renderRightAiDock() {
   const dock = document.getElementById('right-dock');
+  if (state.scene === 'theming') { renderThemeEditor(dock); return; }
+  dock.setAttribute('aria-label', 'AI agent dock');
   const shouldShow = (state.scene === 'ai' && state.aiView === 'chat' && state.aiPlacement === 'dock')
     || (state.scene !== 'ai' && state.aiDockOpen);
   if (!shouldShow) {
@@ -8667,7 +8911,7 @@ function renderStatusbar() {
           <span>${esc(a.statusText)}</span>
         </span>
       `).join('')}
-      <span class="mono" style="color:var(--text-muted);">${state.style === 'iron98' ? 'iron-98' : 'kyubi-' + state.theme}</span>
+      <span class="mono" style="color:var(--text-muted);">${esc(THEMES[state.look].name)}</span>
     </div>
   `;
 }
@@ -8757,9 +9001,9 @@ function renderOverlays() {
       ['Reveal focused room in navigator', 'navigator::RevealFocused', 'space n r', null],
       ['Edit attachment redactions', 'attachment_review::EditRedactions', 'e', 'redact'],
       ['Re-roll VPN proxy pool exit', 'network::RerollProxyExit', '—', 'vpn'],
-      ['Select runtime declarative theme', 'appearance::SelectTheme', '—', 'theming'],
+      ['Choose a theme', 'appearance::SelectTheme', '—', 'theming'],
       ['Switch UI language (Fluent)', 'appearance::SetLanguage', '—', 'i18n'],
-      ['Reset theme to built-in (rescue)', 'theme::ResetToBuiltIn', '—', null],
+      ['Use Kyubi\'s own theme', 'appearance::UseKyubiTheme', '—', null],
     ];
     root.innerHTML = `
       <div class="modal-scrim" data-close-overlay="1">
@@ -8863,13 +9107,13 @@ function renderOverlays() {
    ========================================================================== */
 function render() {
   document.documentElement.dataset.theme = state.theme;
-  document.documentElement.dataset.style = state.style;
+  applyLook();
 
   renderProposalBar();
   renderTitlebar();
   renderLeftDock();
 
-  if (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'video' || state.scene === 'redact' || (state.scene === 'ai' && state.aiView === 'chat')) {
+  if (state.scene === 'single' || state.scene === 'split' || state.scene === 'tasks' || state.scene === 'video' || state.scene === 'redact' || state.scene === 'theming' || (state.scene === 'ai' && state.aiView === 'chat')) {
     renderSplitWorkspace();
   } else if (state.scene === 'ai' && state.aiView === 'setup') {
     renderAiSetupScene();
@@ -8879,8 +9123,6 @@ function render() {
     renderPrivacyScene();
   } else if (state.scene === 'vpn') {
     renderVpnScene();
-  } else if (state.scene === 'theming') {
-    renderThemingScene();
   } else if (state.scene === 'i18n') {
     renderI18nScene();
   } else if (state.scene === 'translate' && state.trView === 'timeline') {
@@ -8906,7 +9148,7 @@ function render() {
 
 function openRoomInTarget(roomKey, keepOpen) {
   if (!ROOMS[roomKey]) return;
-  if (state.scene !== 'single' && state.scene !== 'split' && state.scene !== 'tasks') {
+  if (state.scene !== 'single' && state.scene !== 'split' && state.scene !== 'tasks' && state.scene !== 'theming') {
     state.scene = 'single';
   }
   const gs = allGroups();
@@ -9099,7 +9341,7 @@ function sendComposer(spec) {
 }
 
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-pb-scene],[data-open-overlay],[data-close-overlay],[data-act],[data-acct-chip],[data-space-btn],[data-open-room],[data-split-room-row],[data-split-room-col],[data-split-group-right],[data-split-group-down],[data-close-group],[data-toggle-th],[data-toggle-sub],[data-open-thread],[data-focus-tab],[data-close-tab],[data-set-target],[data-toggle-members],[data-promote-tab],[data-fill-empty],[data-focus-group],[data-csend],[data-task-filter],[data-task-acct],[data-toggle-tpause],[data-inbox-tab],[data-set-pol],[data-sel-rf],[data-toggle-rf],[data-fname-mode],[data-priv-acct],[data-priv-sev],[data-vpn-pol],[data-vpn-rot],[data-reroll-row],[data-pick-theme],[data-pick-style],[data-pick-locale],[data-toggle-cap],[data-ai-place],[data-ai-scenario],[data-ai-pick-provider],[data-ai-switch],[data-ai-perm],[data-tr-toggle-msg],[data-tr-pick-engine],[data-tr-switch],[data-tr-display],[data-tr-set-outgoing],[data-video-state],[data-video-bar]');
+  const el = e.target.closest('[data-te],[data-pb-scene],[data-open-overlay],[data-close-overlay],[data-act],[data-acct-chip],[data-space-btn],[data-open-room],[data-split-room-row],[data-split-room-col],[data-split-group-right],[data-split-group-down],[data-close-group],[data-toggle-th],[data-toggle-sub],[data-open-thread],[data-focus-tab],[data-close-tab],[data-set-target],[data-toggle-members],[data-promote-tab],[data-fill-empty],[data-focus-group],[data-csend],[data-task-filter],[data-task-acct],[data-toggle-tpause],[data-inbox-tab],[data-set-pol],[data-sel-rf],[data-toggle-rf],[data-fname-mode],[data-priv-acct],[data-priv-sev],[data-vpn-pol],[data-vpn-rot],[data-reroll-row],[data-pick-theme],[data-pick-style],[data-pick-locale],[data-toggle-cap],[data-ai-place],[data-ai-scenario],[data-ai-pick-provider],[data-ai-switch],[data-ai-perm],[data-tr-toggle-msg],[data-tr-pick-engine],[data-tr-switch],[data-tr-display],[data-tr-set-outgoing],[data-video-state],[data-video-bar]');
   if (!el) return;
 
   if (el.dataset.videoState) { setVideo(el.dataset.videoState); render(); return; }
@@ -9297,13 +9539,7 @@ document.addEventListener('click', (e) => {
     render();
     return;
   }
-  if (el.dataset.pickTheme) {
-    state.theme = el.dataset.pickTheme;
-    if (state.style === 'iron98') state.style = 'flush';
-    render();
-    return;
-  }
-  if (el.dataset.pickStyle) { state.style = el.dataset.pickStyle; render(); return; }
+  if (el.dataset.te) { teClick(el); return; }
   if (el.dataset.pickLocale) { state.locale = el.dataset.pickLocale; render(); return; }
   if (el.dataset.toggleCap) { state.plugCaps[el.dataset.toggleCap] = !state.plugCaps[el.dataset.toggleCap]; render(); return; }
   if (el.dataset.aiPlace) {
@@ -9463,7 +9699,7 @@ document.addEventListener('click', (e) => {
     state.vpnRelayOffline = false;
     render();
   }
-  else if (act === 'reset-theme') { state.theme = 'dark'; state.style = 'flush'; render(); }
+  else if (act === 'reset-theme') { teChoose('kyubi'); }
   else if (act === 'toggle-bidi') { state.bidiIsolates = !state.bidiIsolates; render(); }
   else if (act === 'approve-plug-hash') { state.plugHashApproved = true; render(); }
   else if (act === 'toggle-ai-dock') {
@@ -9775,6 +10011,7 @@ document.addEventListener('pointerup', () => {
 });
 
 document.addEventListener('input', (e) => {
+  if (e.target.dataset.te && e.target.type === 'range') { teChange(e.target, false); return; }
   if (e.target.id === 'room-filter-input') {
     state.filterText = e.target.value;
     const pos = e.target.selectionStart;
@@ -9812,8 +10049,9 @@ document.addEventListener('change', (e) => {
   if (e.target.dataset && e.target.dataset.hcGap) { state.hcGap = e.target.dataset.hcGap; render(); return; }
   if (e.target.dataset && e.target.dataset.hcPalette) { state.hcPalette = e.target.dataset.hcPalette; render(); return; }
   if (e.target.dataset && e.target.dataset.focusStyle) { state.focusStyle = e.target.dataset.focusStyle; render(); return; }
-  if (e.target.id === 'pb-theme') { state.theme = e.target.value; if (state.style === 'iron98') state.style = 'flush'; render(); }
-  else if (e.target.id === 'pb-style') { state.style = e.target.value; render(); }
+  if (e.target.id === 'pb-theme') { state.theme = e.target.value; render(); }
+  else if (e.target.id === 'pb-look') { teChoose(e.target.value); }
+  else if (e.target.dataset.te) { teChange(e.target, true); }
   else if (e.target.id === 'pb-overlay') { state.overlay = e.target.value; render(); }
   else if (e.target.dataset.styleRf) {
     const f = state.redactFindings.find(x => x.id === e.target.dataset.styleRf);

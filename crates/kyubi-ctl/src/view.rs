@@ -363,6 +363,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             send_as,
             long_message,
             read_only,
+            put_out,
             paste,
             link,
             poll,
@@ -379,6 +380,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("room", room.clone())
                 .attr("draft", format!("{draft_chars} chars"))
                 .flag("read-only", *read_only)
+                .attr_opt("put-out", put_out.as_ref().map(|out| out.how.clone()))
                 .attr_opt("typing", (*typing > 0).then(|| typing.to_string()))
                 .attr_opt("editing", editing.clone())
                 .attr_opt("selected", selected.clone())
@@ -700,6 +702,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             send_as,
             long_message,
             read_only,
+            put_out,
             paste,
             link,
         } => {
@@ -710,6 +713,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("draft", format!("{draft_chars} chars"))
                 .attr_opt("editing", editing.clone())
                 .flag("read-only", *read_only)
+                .attr_opt("put-out", put_out.as_ref().map(|out| out.how.clone()))
                 .attr_opt("selected", selected.clone())
                 .attr("mark", mark.clone())
                 .attr("count", count.to_string())
@@ -1234,12 +1238,16 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             .attr("shield", shield.clone())
             .attr_opt("shield_code", shield_code.clone()),
         PanelModel::Inbox {
+            tab,
             filter,
             show_read,
             waiting,
+            invites,
+            to_look,
             rows,
             selected,
             asking,
+            leaving,
         } => {
             let mut list = Node::new("listbox", "inbox rows");
             for (at, row) in rows.iter().enumerate() {
@@ -1258,15 +1266,52 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 );
             }
             let mut panel = panel
+                .attr("tab", tab.clone())
                 .attr("filter", filter.clone())
                 .flag("show_read", *show_read)
                 .attr("waiting", waiting.to_string())
+                .attr("invites", invites.to_string())
+                .attr_opt("to_look", (*to_look > 0).then(|| to_look.to_string()))
                 .child(list);
             if let Some(rooms) = asking {
                 panel = panel
                     .child(Node::new("dialog", "mark all read").attr("rooms", rooms.to_string()));
             }
+            if let Some(question) = leaving {
+                panel = panel.child(leaving_node(question));
+            }
             panel
+        }
+        PanelModel::ThemeEditor {
+            theme,
+            own,
+            tab,
+            slider,
+            open,
+            pointing,
+            unsaved,
+            rows,
+        } => {
+            let mut list = Node::new("listbox", "the theme's values");
+            for row in rows {
+                list = list.child(
+                    Node::new("option", row.title.clone())
+                        .flag("selected", row.selected)
+                        .attr("value", row.name.clone())
+                        .attr("is", row.value.clone())
+                        .flag("changed", row.changed)
+                        .flag("hard_to_read", row.hard_to_read),
+                );
+            }
+            panel
+                .attr("theme", theme.clone())
+                .flag("own", *own)
+                .attr("tab", tab.clone())
+                .attr("slider", slider.clone())
+                .attr_opt("open", open.clone())
+                .flag("pointing", *pointing)
+                .attr("unsaved", unsaved.to_string())
+                .child(list)
         }
         PanelModel::Privacy {
             severity,

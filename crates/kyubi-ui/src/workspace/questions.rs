@@ -17,7 +17,7 @@ use super::timeline_view::click_all;
 use crate::a11y::{Pressable as _, shortcut};
 use crate::accounts::{self, AccountModel, Text};
 use crate::assets::{Icon, icon};
-use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, shape::Depth as _, spaced};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, ClickEvent, Div, InteractiveElement as _, IntoElement as _,
@@ -292,9 +292,9 @@ impl Workspace {
             .accessibility_id(id.to_owned())
             .my(scaled(6.))
             .px(scaled(12.))
-            .py(scaled(10.))
+            .py(spaced(10.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.border)
             .bg(t.overlay)
             .flex()
@@ -384,9 +384,10 @@ impl Workspace {
             .items_center()
             .gap(scaled(7.))
             .px(scaled(12.))
-            .py(scaled(5.))
+            .py(spaced(5.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
+            .stands_out(false)
             .border_color(if answer.strong { t.accent } else { t.divider })
             .bg(t.surface_raised)
             .hover(move |d| {
@@ -446,8 +447,8 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(scaled(4.))
-            .border_1()
+            .rounded(crate::theme::shape::Corner::Small(4.))
+            .border(OUTLINE)
             .border_color(if on { t.link } else { t.border })
             .bg(if on { t.link } else { t.background })
             .children(on.then(|| icon(Icon::Check, 11.).text_color(t.background)))

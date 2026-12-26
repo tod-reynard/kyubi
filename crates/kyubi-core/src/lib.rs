@@ -345,6 +345,8 @@ pub mod saved_layouts;
 
 pub mod sealed_settings;
 
+pub mod see_through;
+
 pub mod send;
 
 pub mod send_queue;
@@ -361,6 +363,8 @@ pub mod status_bar;
 
 pub mod storage;
 
+pub mod strong_scheme;
+
 pub mod switch;
 
 pub mod switcher;
@@ -372,6 +376,8 @@ pub mod text_file;
 pub mod taskbar;
 
 pub mod theme;
+
+pub mod theme_lookup;
 
 pub mod thread_rules;
 
