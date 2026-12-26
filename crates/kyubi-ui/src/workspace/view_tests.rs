@@ -2013,10 +2013,10 @@ mod focused;
 /// (`view_tests/late_answers.rs`).
 mod late_answers;
 
-/// The Features view (`view_tests/features.rs`).
+/// The Labs view (`view_tests/features.rs`).
 mod features;
 
-/// What is left of a feature module that is switched off (D650).
+/// What is left of a feature module that is not active.
 mod switches;
 
 /// The inbox (`view_tests/inbox.rs`, D430).

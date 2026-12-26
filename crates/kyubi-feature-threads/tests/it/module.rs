@@ -12,7 +12,7 @@ use kyubi_core::gate::{GateReason, ServerTier};
 use kyubi_feature_api::FeatureModule as _;
 use kyubi_feature_api::gate::{DestinationClass, TransportNeeds};
 use kyubi_feature_api::registry::{ModuleEntry, Modules};
-use kyubi_feature_threads::{ID, Notify, THREADS_FLAG, ThreadSettings, Threads};
+use kyubi_feature_threads::{ID, Notify, ThreadSettings, Threads};
 use kyubi_matrix::account::facts::ServerFactsData;
 use kyubi_settings::Setting as _;
 
@@ -99,7 +99,8 @@ fn the_module_is_registered() {
     let modules = Modules::collect();
     let found: Vec<_> = modules.modules().iter().filter(|m| m.id == ID).collect();
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].flag_key.as_deref(), Some("features.threads"));
+    // Kyubi supports threads, so nothing turns them off (D651).
+    assert_eq!(found[0].flag_key, None);
     assert_eq!(Threads.info().mscs, &[3440, 3771, 3773, 4306, 4308]);
 }
 
@@ -164,16 +165,13 @@ fn every_action_and_binding_is_in_the_threads_namespace() {
     );
 }
 
-/// The settings `kyubi_matrix::account::Threading` reads when an account's
-/// client is built are the module's flag and `threads.subscriptions`, each
-/// a setting the module registers: the settings editor says a change to
-/// them takes effect at the account's next start.
+/// The setting `kyubi_matrix::account::Threading` reads when an account's
+/// client is built is `threads.subscriptions`, which the module registers:
+/// the settings editor says a change to it takes effect at the account's
+/// next start.
 #[test]
-fn the_flag_and_subscriptions_take_effect_at_the_next_start() {
-    assert_eq!(
-        Threads.start_settings(),
-        ["features.threads", "threads.subscriptions"]
-    );
+fn subscriptions_take_effect_at_the_next_start() {
+    assert_eq!(Threads.start_settings(), ["threads.subscriptions"]);
     for key in Threads.start_settings() {
         assert!(
             Threads
@@ -185,23 +183,11 @@ fn the_flag_and_subscriptions_take_effect_at_the_next_start() {
     }
 }
 
-/// The flag: `features.threads`, on by default, `replace`, account scope; the
-/// module's own settings under `threads.`, with their defaults:
+/// The module's own settings under `threads.`, with their defaults:
 /// subscriptions on (D49), threads opening in a split, and replies
 /// notifying for subscribed threads.
 #[test]
-fn the_flag_and_settings_have_their_defaults() {
-    let meta = THREADS_FLAG.metas.first().expect("one setting");
-    assert_eq!(meta.key, "features.threads");
-    assert_eq!(
-        (meta.default_value)().expect("default"),
-        serde_json::Value::Bool(true)
-    );
-    // Hiding replies is decided for the whole account, so off can be kept no
-    // narrower (D650).
-    assert_eq!(meta.max_scope, kyubi_settings::Scope::Account);
-    assert_eq!(meta.merge, kyubi_settings::MergeKind::Replace);
-    assert_eq!(THREADS_FLAG.feature, Some("threads"));
+fn the_settings_have_their_defaults() {
     let group = ThreadSettings::GROUP;
     assert_eq!(group.feature, Some("threads"));
     let keys: Vec<&str> = group.metas.iter().map(|m| m.key).collect();
@@ -241,7 +227,7 @@ fn the_flag_and_settings_have_their_defaults() {
         kyubi_settings::Scope::Account
     );
     assert_eq!(scope("threads.notify"), kyubi_settings::Scope::Room);
-    assert_eq!(Threads.settings().len(), 2);
+    assert_eq!(Threads.settings().len(), 1);
 }
 
 /// `threads.notify` converts one to one into the core's `ThreadNotify`.

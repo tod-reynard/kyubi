@@ -170,18 +170,19 @@ mod tests {
         }
     }
 
-    /// D650. Only what Kyubi is whole without has a switch: a new module
-    /// without one is a decision, made by adding it here. Each switch's
-    /// description says what off means, and a module that draws events names
-    /// them, for the row that stands in their place while it is off.
+    /// D651. A module has a switch while it is an experiment, and only then.
+    /// The switch is off by default and its description says what off means.
+    /// A module that draws events names them, for the row that stands in
+    /// their place where it is not active.
     #[test]
-    fn a_switch_says_what_off_means_and_basic_parts_have_none() {
+    fn only_an_experiment_has_a_switch_and_it_is_off() {
         let modules = super::Modules::collect();
-        let mut without = Vec::new();
+        let experiments = modules.experimental();
         for entry in modules.modules() {
             let id = entry.id.as_str();
+            let experiment = experiments.contains(&id);
+            assert_eq!(entry.flag_key.is_some(), experiment, "{id}");
             let Some(key) = &entry.flag_key else {
-                without.push(id);
                 continue;
             };
             let mut metas = entry.module.settings().iter().flat_map(|g| g.metas);
@@ -191,8 +192,9 @@ mod tests {
                 says.contains("When off"),
                 "{key} says what off means: {says}"
             );
+            let default = (flag.default_value)().expect("a default");
+            assert_eq!(default, serde_json::Value::Bool(false), "{key}");
         }
-        assert_eq!(without, ["spaces"]);
         for renderer in modules.renderers() {
             let drawn_by = modules.get(renderer.module.as_str()).expect("its module");
             let id = drawn_by.id.as_str();

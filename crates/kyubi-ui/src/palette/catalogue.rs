@@ -464,7 +464,13 @@ pub(crate) const ROWS: &[Row] = &[
         "Show or hide the log",
     ),
     each(APP, ANYWHERE, "status_bar::Toggle", status_parts),
-    one(APP, ANYWHERE, "features::Open", "See which features are on"),
+    found_by(
+        APP,
+        ANYWHERE,
+        "features::Open",
+        "Open Labs",
+        "features experiments experimental see which are on server supports",
+    ),
     one(
         APP,
         ANYWHERE,

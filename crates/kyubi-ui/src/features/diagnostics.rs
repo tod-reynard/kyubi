@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The Features view: for each account, every linked module with its
-//! account-level resolution, the `GateReason` in words, and the status
+//! The Labs view: for each account, the experiments, which have a switch
+//! (D651), and then what depends on the server alone: every linked module
+//! with its account-level resolution, the `GateReason` in words, and the status
 //! word each of its services reported last
 //! ([features-and-mscs.md, The gate](../../../docs/features-and-mscs.md#the-gate)).
 //!
@@ -52,7 +53,7 @@ pub fn reason_text(id: &str, resolution: Option<Resolution>) -> (&'static str, S
     };
     let (on, why) = match reason {
         GateReason::Flag => {
-            return ("Off", format!("Turned off in the settings (features.{id})"));
+            return ("Off", format!("Turned off in the settings (labs.{id})"));
         }
         GateReason::NetworkPolicy => ("Off", "It cannot go over this account's connection"),
         GateReason::Server => ("Off", "The server does not support it"),
@@ -89,17 +90,37 @@ const NAMES: f32 = 150.;
 /// How wide the word for a module's state stands.
 const STATES: f32 = 62.;
 
+/// What stands in the place of an account's experiments where this Kyubi
+/// has none.
+const NO_EXPERIMENTS: &str = "This version of Kyubi has no experiments.";
+
 /// Draws the view: a heading, then for each account a list of its
-/// modules, each with whether it is on, why, and its services' statuses.
+/// experiments and a list of its other modules, each module with whether it
+/// is on, why, and its services' statuses.
 pub fn render(accounts: &[AccountLines<'_>], panel: u64, t: &Tokens) -> AnyElement {
     let p = panel;
     let groups = accounts.iter().map(|a| {
         let n = a.account;
-        let count = a.lines.len();
-        let items = a.lines.iter().enumerate().map(|(i, line)| {
-            render_line(line, (p, n, i), count, t)
-                .when(i > 0, |d| d.border_t_1().border_color(t.divider))
-        });
+        let (experiments, others): (Vec<_>, Vec<_>) = a.lines.iter().partition(|l| l.switch);
+        let list = |name: &'static str, said: String, lines: Vec<&FeatureLine>| {
+            let count = lines.len();
+            let items = lines.into_iter().enumerate().map(move |(i, line)| {
+                render_line(line, (p, n, i), count, t)
+                    .when(i > 0, |d| d.border_t_1().border_color(t.divider))
+            });
+            div()
+                .id(SharedString::from(format!("features-{name}-{p}-{n}")))
+                .role(Role::List)
+                .aria_label(said)
+                .accessibility_id(format!("kyubi.panel.features.{p}.account.{n}.{name}"))
+                .flex()
+                .flex_col()
+                .rounded(RADIUS_CONTROL)
+                .border_1()
+                .border_color(t.divider)
+                .bg(t.surface_raised)
+                .children(items)
+        };
         div()
             .flex()
             .flex_col()
@@ -115,20 +136,28 @@ pub fn render(accounts: &[AccountLines<'_>], panel: u64, t: &Tokens) -> AnyEleme
                         a.drawn_is_id,
                     )),
             )
-            .child(
+            .child(if experiments.is_empty() {
                 div()
-                    .id(SharedString::from(format!("features-list-{p}-{n}")))
-                    .role(Role::List)
-                    .aria_label(format!("Features of {}", a.label))
-                    .accessibility_id(format!("kyubi.panel.features.{p}.account.{n}"))
-                    .flex()
-                    .flex_col()
-                    .rounded(RADIUS_CONTROL)
-                    .border_1()
-                    .border_color(t.divider)
-                    .bg(t.surface_raised)
-                    .children(items),
-            )
+                    .text_color(t.text_muted)
+                    .child(NO_EXPERIMENTS)
+                    .into_any_element()
+            } else {
+                let said = format!("Experiments of {}", a.label);
+                list("experiments", said, experiments).into_any_element()
+            })
+            .when(!others.is_empty(), |d| {
+                d.child(
+                    div()
+                        .pt(scaled(6.))
+                        .text_color(t.text_muted)
+                        .child("Finished features. Whether they work depends on the server."),
+                )
+                .child(list(
+                    "finished",
+                    format!("Features of {}", a.label),
+                    others,
+                ))
+            })
     });
     div()
         .flex()
@@ -145,22 +174,23 @@ pub fn render(accounts: &[AccountLines<'_>], panel: u64, t: &Tokens) -> AnyEleme
                     div()
                         .id(SharedString::from(format!("features-heading-{p}")))
                         .role(Role::Heading)
-                        .aria_label("Features")
+                        .aria_label("Labs")
                         .text_size(scaled(17.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("Features"),
+                        .child("Labs"),
                 )
                 .child(
                     div()
                         .text_color(t.text_muted)
-                        .child("What each account can use depends on its server."),
+                        .child("Support for proposals that may still change. An experiment is off until you turn it on in the settings."),
                 ),
         )
         .children(groups)
         .into_any_element()
 }
 
-/// The row of `line`, the `i`th of `count` of account `n` in panel `p`.
+/// The row of `line`, the `i`th of its list of `count`, of account `n` in
+/// panel `p`.
 fn render_line(
     line: &FeatureLine,
     (p, n, i): (u64, usize, usize),
@@ -180,7 +210,10 @@ fn render_line(
         .collect();
     let on = line.resolution.is_some_and(|r| r.active);
     div()
-        .id(SharedString::from(format!("feature-{p}-{n}-{i}")))
+        .id(SharedString::from(format!(
+            "feature-{p}-{n}-{}",
+            line.module
+        )))
         .role(Role::ListItem)
         .aria_label(said.join(", "))
         .aria_position_in_set(i + 1)

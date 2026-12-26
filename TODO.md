@@ -3997,16 +3997,15 @@ registries, flag macro, widget-kit trait), the freeze in
 ([features-and-mscs.md](docs/features-and-mscs.md#the-featuremodule-trait)).
 What is left:
 
-- [ ] An open thread panel when threads are switched off. Turning
-      `features.threads` off closes nothing: a thread panel that is open
-      stays, can still send a reply into its thread, and its module's
-      keys do nothing. The switch's rule wants all of it gone at once
-      ([D650](docs/architecture.md#decision-records)), and
-      features-and-mscs.md says so as an exception. Such a panel could
-      become the placeholder a restored layout shows ("Threads are
-      off"), with its draft kept. Done when a thread panel open at the
-      change shows that, sends nothing, and comes back with its draft
-      when threads are on again, by a view test.
+- [ ] The setting that turns on a finished module which reaches a third
+      party. Such a module is off until the user turns it on (D16) and
+      is no experiment, so its key is `<id>.enabled` and not `labs.<id>`
+      ([D651](docs/architecture.md#decision-records)). The registry and
+      the startup check know only `labs.<id>` as a module's flag, and no
+      module needs the other yet; `kyubi-core` already pins
+      `calls.enabled`. Done when the first such module (calls, GIF
+      search) is linked, its key is what the gate reads as its flag, and
+      a test shows that it starts off.
 
 - [ ] A capability at its spec default reads as not advertised.
       `kyubi_matrix::account::facts::server_facts` reads the keys a
@@ -4044,13 +4043,12 @@ What is left:
       the selection with meaningful `ensures`, and `timeline_list.rs`
       calls it.
 
-- [ ] The rest of the module UI. The Features view, the "Experimental"
-      group, the source panel and the fallback's sanitized text are
-      built and tested. Left: the fallback draws the sanitizer's text
-      without its formatting or links; a thread panel reveals no
-      spoiler; and a row the fallback stands in for after a failed parse
-      offers no reveal. Done when each has its view test or is recorded
-      as declined.
+- [ ] The rest of the module UI. The Labs view, its settings group, the
+      source panel and the fallback's sanitized text are built and
+      tested. Left: the fallback draws the sanitizer's text without its
+      formatting or links; a thread panel reveals no spoiler; and a row
+      the fallback stands in for after a failed parse offers no reveal.
+      Done when each has its view test or is recorded as declined.
 
 - [ ] Which rows take `timeline::ToggleSpoilers`. The rule is proved
       (`kyubi_core::renderer`'s `spoiler_text` and `toggle_taken`, RN-14
@@ -10498,10 +10496,10 @@ to a verified rule begins with the verus-specifier.
       S-wire3, 2026-12-05). `kyubi_core::registry::check_declaration`
       (RG-9, RG-10) is asked for every linked module at startup:
       `kyubi_feature_api::declaration::declaration_of` converts a
-      module's `Gate` and its `features.<id>` flag's metadata (the
-      switch is `ModuleFlag` when it names the module's own flag key; a
-      module with no flag reads as on by default and `replace`, which is
-      the core's `flag_as_read` since 2026-12-05, RG-12), and
+      module's `Gate` and its `labs.<id>` flag's metadata (the switch is
+      `ModuleFlag` when it names the module's own flag key; a module
+      with no flag reads as on by default and `replace`, which is the
+      core's `flag_as_read` since 2026-12-05, RG-12), and
       `Modules::check_declarations`, which `kyubi`'s `features::modules`
       calls before the duplicate check, refuses to start naming each
       faulty module and its broken rules. The five modules on master are
@@ -11690,8 +11688,9 @@ to a verified rule begins with the verus-specifier.
   - Whether `features.reporting` may be turned off at all was
     [Q151](docs/open-questions.md#for-the-user) (2026-12-06), answered
     by the owner the same day: the flag stays an ordinary module flag,
-    as built (on by default, merge kind `replace`, so a user or a space
-    layer can turn it off). Nothing is left of it.
+    as built; and anew on 2026-12-26: no finished feature has a switch
+    ([D651](docs/architecture.md#decision-records)). Nothing is left of
+    it.
   - A T1b test that reports from a timeline panel through `kyubi-ctl`
     (the navigator's is built, above). The dialog's view test is built
     (2026-12-06, M6 S5a):

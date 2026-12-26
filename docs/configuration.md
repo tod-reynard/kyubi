@@ -464,12 +464,12 @@ form the third policy source (proposed). Its rules are compiled in, and
 | Rule | Fact | Value | Applies to |
 |---|---|---|---|
 | Tor is required on Tails and Whonix | Tails or Whonix found, and `network.tor.detect_environment` resolves to `true` | `network.require_tor = true` | every context |
-| No calls over Tor or a proxy | the account's network policy is `tor` or `tor-external`, and, by [D48](architecture.md#decision-records), `proxy` (the core's `derived_policy`, SR-15, since 2026-12-05) | `features.calls = false` | every context of that account |
+| No calls over Tor or a proxy | the account's network policy is `tor` or `tor-external`, and, by [D48](architecture.md#decision-records), `proxy` (the core's `derived_policy`, SR-15, since 2026-12-05) | `calls.enabled = false` | every context of that account |
 
 - Each value is the safe end of its setting's
   [safety order](#safety-orders), so pinning it can never make a result
   less safe than the layers below would. `network.require_tor` is
-  `tighten-only`, ordered `true` ⊑ `false`. `features.calls` is
+  `tighten-only`, ordered `true` ⊑ `false`. `calls.enabled` is
   `tighten-only` with `safe = false`, as
   [features-and-mscs.md](features-and-mscs.md) requires of modules that
   publish data about the user. A registry test checks that every rule
@@ -496,8 +496,8 @@ preselects `tor-external` for a new account instead of the value of
 unchanged. Calls are never offered to `proxy` accounts
 ([D48](architecture.md#decision-records), from
 [Q19](open-questions.md#for-the-user)); the derived policy value that
-pins `features.calls` for Tor accounts pins it for them too (SR-15,
-since 2026-12-05).
+pins `calls.enabled` for Tor accounts pins it for them too (SR-15, since
+2026-12-05).
 
 ### Max scope
 
@@ -948,8 +948,8 @@ Worked examples:
 4. The machine policy says `key_pool.enabled = false`. Every other layer
    is irrelevant and the result is `false`.
 5. Account A uses `tor`. The user's application file sets
-   `features.calls = true`. The derived policy values hold
-   `features.calls = false` for A's contexts, so calls stay off in every
+   `calls.enabled = true`. The derived policy values hold
+   `calls.enabled = false` for A's contexts, so calls stay off in every
    room seen through A. For account B, which uses `direct`, the
    application value applies.
 6. A set of `acct-id`s has `nonempty_scopes = [space, room]`. (The first
@@ -1017,9 +1017,23 @@ registry test:
 - An inline code span in a description that names a registered key, such
   as `` `privacy.receipts.public` ``, becomes a link in the UI. A test
   fails on spans that look like keys but are not registered.
-- A deprecated key with `renamed_to` is still read and mapped to the new
-  key, with a warning whose quick fix renames the key in the file
-  through the lossless editor.
+- A key that was [renamed](#a-renamed-key) still counts, with a warning.
+- *Not built:* a deprecated key with `renamed_to` is still read and
+  mapped to the new key, with a warning whose quick fix renames the key
+  in the file through the lossless editor.
+
+### A renamed key
+
+A setting that gets a new key keeps the values that files hold under the
+former one (built 2026-12-26 for `features.bots`, which is `labs.bots`
+since [D651](architecture.md#decision-records)). The list is `RENAMED`
+in `kyubi-settings`' `registry.rs`. The reader takes the former key for
+the setting's own wherever it stands and however it is written, flat or
+nested, and gives the file a `renamed` warning that names the new key. A
+change of the setting changes that line, and a reset removes it, so the
+former key never brings an old value back. A section that holds both
+keys gives the setting twice, and none of them is used, as for any other
+[duplicate](#what-cannot-be-read).
 
 ## The derive and the registry
 
@@ -1139,20 +1153,18 @@ now. For `network.*`, `privacy.*`, `notifications.*`, `appearance.*`,
 define, under the canonical names those documents use. Some keys are
 named here first and the sibling documents are to adopt them:
 
-- `features.gifs`, `features.widgets`, `features.integration_manager`
-  and `location.map_tiles`, reserved for
+- `gifs.enabled`, `widgets.enabled`, `integration_manager.enabled` and
+  `location.map_tiles`, reserved for
   [third-party egress](#third-party-egress-keys) paths that are not in
-  the first release. A module's switch is its `features.<id>` flag (see
-  the naming convention below), so the widget and integration-manager
-  switches are flags.
+  the first release.
 
 `accounts.marker_color`, which was here with its `auto` default, was
 removed on 2026-12-21 ([D140](architecture.md#decision-records)): an
 account's colour is its identity colour or neutral. A file that still
 sets it gets the reader's `unknown-key` warning.
 
-The other groups show examples only. `features.*` follows the module IDs
-of [features-and-mscs.md](features-and-mscs.md). "Ordered" means
+The other groups show examples only. `labs.*` follows the module IDs of
+[features-and-mscs.md](features-and-mscs.md). "Ordered" means
 security-ordered, with the safe end first.
 
 | Key | Values (default in bold) | Max scope | Merge | Notes |
@@ -1276,16 +1288,11 @@ security-ordered, with the safe end first.
 | `encryption.dehydrated_device` | **`false`**, `true` | account | replace | |
 | `encryption.backup_download` | **`once`**, `once-and-per-message` | account | replace | ordered `once` ⊑ `once-and-per-message`; tag `security`. Fixed when the account's client is built, so a change applies at the account's next start. `once` downloads the whole key backup once after recovery; `once-and-per-message` also fetches a missing key per message, a request at the moment the account shows the message, which D46 accepts only when the user turns it on ([D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#backups-and-their-download)) |
 | `key_pool.enabled` | **`true`**, `false` | profile | replace | ordered `false` ⊑ `true`: off is the safe end; tag `security`. The local key pool: another signed-in account of the profile decrypts what an account cannot ([D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)). Editable in the settings editor; a policy file may lock it. It replaces the `key_share.*` keys of D12's copy, withdrawn by D46 on 2026-12-02: `key_share.allowed`, `key_share.share_with` and `key_share.link_acknowledged`. Registered in `kyubi-settings` (`src/groups.rs`) since 2026-12-02, when `key_share.share_with` was removed |
-| `features.<id>` | bool, default from the module's maturity | room | replace, or tighten-only for modules that publish data about the user | the gate's *flag* check. A module that contacts any host other than the account's own homeserver has its flag off whatever its maturity, because the first requirement of [D16](architecture.md#decision-records)'s third-party egress review is "off by default" (decided); such a flag is `tighten-only` (proposed, [features-and-mscs.md](features-and-mscs.md#flag-tier)) |
-| `features.threads` | **`true`**, `false` | account | replace | the threads module's flag; for an account at the narrowest since 2026-12-23 ([D650](architecture.md#decision-records)) |
-| `features.polls` | **`true`**, `false` | room | replace | the polls module's flag. Spaces have none ([D650](architecture.md#decision-records)) |
-| `features.broadcast` | **`true`**, `false` | room | replace | the broadcast module's flag: where a message to several rooms may be begun, not which rooms may receive it ([D132, D231](architecture.md#decision-records)); built 2026-12-22 |
-| `features.pins` | **`true`**, `false` | room | replace | the pins module's flag ([features-and-mscs.md](features-and-mscs.md#pinned-events)); built 2026-12-03 |
-| `features.reporting` | **`true`**, `false` | account | replace | the reporting module's flag, for an account at the narrowest since 2026-12-23 ([D650](architecture.md#decision-records)) ([features-and-mscs.md](features-and-mscs.md#reporting)); built 2026-12-03. Whether reporting may be turned off at all is open ([Q151](open-questions.md#for-the-user)) |
-| `features.calls` | **`false`**, `true` | room | tighten-only | ordered `false` ⊑ `true`; restricted; tag `third-party`. Off whatever the calls module's maturity, by [D16](architecture.md#decision-records)'s review rule (see `features.<id>`). A [derived policy value](#derived-policy-values) pins `false` for `tor`, `tor-external` and `proxy` accounts ([D48](architecture.md#decision-records), Q19) |
-| `features.gifs` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release |
-| `features.widgets` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release, and no module is planned. A widget runs in a webview with its own network stack, and kyubi embeds none ([features-and-mscs.md](features-and-mscs.md#modules-that-reach-third-parties)) |
-| `features.integration_manager` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release, and no module is planned. An integration manager receives an OpenID token and so learns the MXID. Its address would be the module's own key `integration_manager.url`, default none ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)) |
+| `labs.<id>` | **`false`**, `true` | room, or account | replace, or tighten-only for modules that publish data about the user | the switch of a module that is still an experiment, listed under "Labs" ([D651](architecture.md#decision-records), [features-and-mscs.md](features-and-mscs.md#flag-tier)): the gate's *flag* check. A finished module has none. Until 2026-12-26 every module but spaces had one, `features.<id>` |
+| `calls.enabled` | **`false`**, `true` | room | tighten-only | ordered `false` ⊑ `true`; restricted; tag `third-party`. Off whatever the calls module's maturity, by [D16](architecture.md#decision-records)'s review rule ([D651](architecture.md#decision-records)). A [derived policy value](#derived-policy-values) pins `false` for `tor`, `tor-external` and `proxy` accounts ([D48](architecture.md#decision-records), Q19) |
+| `gifs.enabled` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release |
+| `widgets.enabled` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release, and no module is planned. A widget runs in a webview with its own network stack, and kyubi embeds none ([features-and-mscs.md](features-and-mscs.md#modules-that-reach-third-parties)) |
+| `integration_manager.enabled` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release, and no module is planned. An integration manager receives an OpenID token and so learns the MXID. Its address would be the module's own key `integration_manager.url`, default none ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)) |
 | `location.map_tiles` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release. Loads a map on click only, from the homeserver's `m.tile_server` |
 | `threads.open_in` | **`split`**, `tab` | profile | replace | a module's own setting, under its `<id>.` prefix. `split` opens a thread in its timeline's thread place, a tab group beside the timeline, or as a tab in the timeline's own tab group where no split fits ([D330](architecture.md#decision-records)); `tab` opens it as a tab in the timeline's own tab group ([ui-and-keyboard.md](ui-and-keyboard.md)). There is no `replace` value, which would put the thread in the timeline's place and take away the timeline whose thread place [D17](architecture.md#decision-records) keeps |
 | `threads.tab_replaces` | **`true`**, `false` | profile | replace | with `threads.open_in = "tab"`: whether a thread takes the place of its timeline's earlier thread tab (`true`) or opens as another tab ([D60](architecture.md#decision-records); the core's `open_thread_tab`, LT-43) |
@@ -1319,22 +1326,23 @@ document):
 - Keys are lowercase snake_case segments joined by dots. Enum values are
   lowercase kebab-case (`tor-external`, `ctrl-enter`), as in the
   glossary.
-- A feature module's flag is `features.<id>`, a boolean. Every other key
-  the module owns starts with `<id>.`, as `threads.open_in` does. A
-  module ID written with a hyphen in its crate name (`image-packs`) uses
-  an underscore in keys (`features.image_packs`).
+- The switch of an experiment is `labs.<id>`, a boolean
+  ([D651](architecture.md#decision-records)). Every other key a module
+  owns starts with `<id>.`, as `threads.open_in` does. A module ID
+  written with a hyphen in its crate name (`image-packs`) uses an
+  underscore in keys (`image_packs.`).
 - A module ID may not equal a core group name (`appearance`, `keymap`,
   `keyboard`, `ui`, `network`, `privacy`, `notifications`, `timeline`,
-  `composer`, `accounts`, `encryption`, `key_pool`, `room_list`,
-  `features`, `window`, `settings`) or a reserved top-level key. The
-  registry test fails otherwise.
+  `composer`, `accounts`, `encryption`, `key_pool`, `room_list`, `labs`,
+  `window`, `settings`) or a reserved top-level key. The registry test
+  fails otherwise.
 - A path that sends data off the machine is switched by one setting. If
-  a feature module owns the path, that setting is the module's flag
-  (`features.gifs`) or, when the module has several paths, a key under
-  its `<id>.` prefix (`location.map_tiles`). A path kyubi itself owns is
-  switched under `privacy.<path>.` (`privacy.url_previews.client_fetch`,
-  `privacy.attachments.strip`). Settings that refine a path without
-  switching it follow the same rule.
+  a feature module owns the path, that setting is a key under its
+  `<id>.` prefix: `<id>.enabled` (`gifs.enabled`), or one for each path
+  when the module has several (`location.map_tiles`). A path kyubi
+  itself owns is switched under `privacy.<path>.`
+  (`privacy.url_previews.client_fetch`, `privacy.attachments.strip`).
+  Settings that refine a path without switching it follow the same rule.
 
 ### Third-party egress keys
 
@@ -1346,7 +1354,7 @@ context. The table maps each path that the egress review names to its
 key, or to the fixed rule that replaces a key. The keys and fixed rules
 are those of
 [privacy-and-security.md](privacy-and-security.md#defaults), except
-`features.gifs`, `features.widgets`, `features.integration_manager` and
+`gifs.enabled`, `widgets.enabled`, `integration_manager.enabled` and
 `location.map_tiles`, which are reserved here for paths that do not
 exist in the first release. The evidence is
 [research/privacy-third-party-egress.md](research/privacy-third-party-egress.md)
@@ -1357,11 +1365,11 @@ cited below as "egress §n" and "content-metadata §n".
 | Path | Key | Why this max scope and merge kind |
 |---|---|---|
 | Client-side link previews | `privacy.url_previews.client_fetch` | `account`, `tighten-only`: a site learns the IP or Tor exit, the URL and the read time (egress §2), so no room or space can reach it |
-| GIF search | `features.gifs` | `room`, `tighten-only`, like every switch tagged `third-party`. The provider learns the query, the IP and timing (egress §3). Tenor's API is closed to new clients, and the first release has no provider |
+| GIF search | `gifs.enabled` | `room`, `tighten-only`, like every switch tagged `third-party`. The provider learns the query, the IP and timing (egress §3). Tenor's API is closed to new clients, and the first release has no provider |
 | Map tiles | `location.map_tiles` | `room`, `tighten-only`. A high-zoom tile reveals the shared location to within tens of metres (egress §4). Loaded on click only, from `m.tile_server`, never from a key built into kyubi |
-| Calls | `features.calls` | `room`, `tighten-only`. The SFU or TURN operator learns the real address (egress §5) |
-| Widgets | `features.widgets` | `room`, `tighten-only`. A widget runs in a webview with its own network stack, DNS, WebRTC and cookies (egress §6). No module is planned and kyubi embeds no webview; until one exists, widget state renders as a notice that loads nothing |
-| Integration managers | `features.integration_manager` | `room`, `tighten-only`. The manager receives an OpenID token and so learns the MXID (egress §6). No module is planned |
+| Calls | `calls.enabled` | `room`, `tighten-only`. The SFU or TURN operator learns the real address (egress §5) |
+| Widgets | `widgets.enabled` | `room`, `tighten-only`. A widget runs in a webview with its own network stack, DNS, WebRTC and cookies (egress §6). No module is planned and kyubi embeds no webview; until one exists, widget state renders as a notice that loads nothing |
+| Integration managers | `integration_manager.enabled` | `room`, `tighten-only`. The manager receives an OpenID token and so learns the MXID (egress §6). No module is planned |
 | Relay-only ICE for calls | no setting: fixed relay-only ICE over TURN-TLS or TCP, with no host or IPv6 candidates. Whether relay-only works and hides the ISP address is [Q77](open-questions.md#settled-by-a-test-or-prototype) | n/a |
 | Opening a link | no setting: fixed. Links are copy-only on `tor` and `tor-external` accounts and confirmed with the full URL otherwise; `matrix:` and matrix.to links are parsed locally and never fetched | n/a. The browser opens outside the account's route (egress §10), and the D16 decision refuses that hand-off for Tor accounts |
 | Attachment metadata | `privacy.attachments.strip`, `.original_quality`, `.unstrippable`, `.review`, `.max_dimension`, `.jpeg_quality`, `.ffmpeg_path` | the scopes, merge kinds and safety orders of [privacy-and-security.md](privacy-and-security.md#defaults), drawn from content-metadata §8. The switches that decide what a recipient can learn (`strip`, `original_quality`, `unstrippable`) and whether the user sees it first (`review`) are room-settable and security-ordered, so only a trusted layer can loosen them. `max_dimension` and `jpeg_quality` are room-settable (D145); `ffmpeg_path`, a program on this machine, is application-only. matrix-sdk 0.20 strips nothing, so kyubi must (content-metadata §1) |
@@ -1369,9 +1377,9 @@ cited below as "egress §n" and "content-metadata §n".
 | Fallback body language | no setting: fixed English constants from one `kyubi-core` table, with UTC ISO 8601 where a time is needed | n/a. Text in the UI's language would reveal it to every reader (content-metadata §6) |
 
 - The six switches of third-party destinations
-  (`privacy.url_previews.client_fetch`, `features.gifs`,
-  `location.map_tiles`, `features.calls`, `features.widgets`,
-  `features.integration_manager`) carry the tag `third-party`. The
+  (`privacy.url_previews.client_fetch`, `gifs.enabled`,
+  `location.map_tiles`, `calls.enabled`, `widgets.enabled`,
+  `integration_manager.enabled`) carry the tag `third-party`. The
   [metadata rules](#setting-metadata) then require each to be off by
   default, `tighten-only`, `restricted` and security-ordered. Because
   each is `tighten-only`, a user who turns one off at a broad scope
@@ -1873,11 +1881,12 @@ pub struct Diagnostic {
 
 Initial codes: `syntax`, `two-files`, `not-a-file`, `duplicate`, `null`,
 `unknown-key` (with a "did you mean"), `module-absent` (info: a
-`features.<id>` or `<id>.*` key for a module not in this build),
+`labs.<id>` or `<id>.*` key for a module not in this build),
 `max-scope`, `condition-content`, `nonempty-scope`,
 `stored-on-homeserver`, `alias-key`, `reserved-key`, `type` (from the
-schema), `deprecated`, `extends-chain`, `restricted-from-sync`,
-`unopened` (an account's settings that could not be opened).
+schema), `deprecated`, `renamed`, `extends-chain`,
+`restricted-from-sync`, `unopened` (an account's settings that could not
+be opened).
 
 ### Where diagnostics appear
 

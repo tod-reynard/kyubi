@@ -30,16 +30,17 @@ use tokio::sync::oneshot;
 
 use crate::real::{Kyubi, fixture};
 
-const FLAG: &str = "features.polls";
+/// A setting that a room may have for itself, on by default.
+const SETTING: &str = "composer.markdown";
 
-/// The flag's last value kyubi's actor reported for `room`.
+/// The setting's last value kyubi's actor reported for `room`.
 fn flag_in(kyubi: &Kyubi, room: RoomKey) -> Option<Value> {
     kyubi
         .room_settings
         .iter()
         .rev()
         .find(|(r, _)| *r == room)
-        .and_then(|(_, values)| values.get(FLAG).cloned())
+        .and_then(|(_, values)| values.get(SETTING).cloned())
 }
 
 async fn join(kyubi: &mut Kyubi, name: &str) -> RoomKey {
@@ -190,7 +191,7 @@ async fn a_rooms_own_flag_value_comes_back_by_room_key() {
         .await
         .expect("peer-a creates the second room");
 
-    // The settings: the flag on for every room in the application file. It
+    // The settings: it is on for every room in the application file. It
     // is turned off for the first room below, through the actor.
     let config = std::env::temp_dir().join(format!(
         "kyubi-t1a-room-settings-{}-{stamp}",
@@ -199,7 +200,7 @@ async fn a_rooms_own_flag_value_comes_back_by_room_key() {
     std::fs::create_dir_all(&config).expect("the config directory is created");
     std::fs::write(
         config.join("settings.jsonc"),
-        json!({ FLAG: true }).to_string(),
+        json!({ SETTING: true }).to_string(),
     )
     .expect("the application file is written");
     // The store lives on one thread, as it does on the window's. It serves
@@ -243,7 +244,7 @@ async fn a_rooms_own_flag_value_comes_back_by_room_key() {
             .command(Command::WatchRoomFacts {
                 room,
                 send: Vec::new(),
-                settings: vec![FLAG.to_owned()],
+                settings: vec![SETTING.to_owned()],
             })
             .expect("the actor takes commands");
     }
@@ -259,7 +260,7 @@ async fn a_rooms_own_flag_value_comes_back_by_room_key() {
         .command(Command::ChangeRoomSettings {
             room: off,
             changes: vec![RoomChange {
-                key: FLAG.to_owned(),
+                key: SETTING.to_owned(),
                 value: Some(json!(false)),
             }],
             done,

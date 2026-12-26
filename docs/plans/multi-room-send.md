@@ -445,10 +445,10 @@ Properties to state, for the specifier to sharpen:
 ### The shell
 
 - **`kyubi-feature-broadcast`**, a feature module (D10): id `broadcast`,
-  flag `features.broadcast` (on by default), the `/broadcast` command,
-  the `broadcast::` actions and their default bindings, and the settings
-  below. Its gate has no server or room tier: it only sends what the
-  composer sends.
+  no switch ([D651](../architecture.md#decision-records)), the
+  `/broadcast` command, the `broadcast::` actions and their default
+  bindings, and the settings below. Its gate has no server or room tier:
+  it only sends what the composer sends.
 - **`kyubi-ui`** hosts the picker (`workspace/broadcast.rs`), as it
   hosts the space browser for the spaces module, and runs the plan: a
   `cx.spawn` loop that asks `Run::step`, waits what it says, and sends
@@ -479,7 +479,6 @@ Properties to state, for the specifier to sharpen:
 
 | Setting | Max scope | Merge kind | Default |
 |---|---|---|---|
-| `features.broadcast` | profile | replace | `true` |
 | `broadcast.confirm_accounts` | profile (safety order `ask` ⊑ `allow`) | replace | `ask` |
 | `broadcast.preselect` | profile | replace | `room` (`room`, `group`, `shown` or `open`) |
 

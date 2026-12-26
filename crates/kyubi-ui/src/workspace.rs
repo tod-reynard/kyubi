@@ -1612,8 +1612,6 @@ impl Workspace {
         for index in 0..self.accounts.len() {
             self.rows_shown_changed(index, cx);
         }
-        self.close_pins_off();
-        self.close_reports_off();
     }
 
     /// Reads each account's marker tag through the settings store, after an
@@ -2897,7 +2895,6 @@ impl Workspace {
                     cx,
                 );
                 let resolutions = self.features.resolutions(account, Some(room));
-                let pins = self.pins_shown(account, room);
                 let rows = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
                     let (places, _) = self.drawn_positions(account, room, &modules, setting);
                     rows.iter()
@@ -2935,7 +2932,7 @@ impl Workspace {
                                 _ => None,
                             },
                             undecryptable: r.content == RowContent::Undecryptable,
-                            pinned: r.pinned && pins,
+                            pinned: r.pinned,
                             pool: r.pool.map(|pool| self.pool_snap(pool)),
                             thread: r.thread.as_ref().map(thread_rows::snap),
                             rich: Some(self.rich_snap(panel.raw(), (account, room), r, cx)),
@@ -3672,8 +3669,8 @@ impl Workspace {
             .unwrap_or_else(|| account.name(reader).to_owned())
     }
 
-    /// The Features view: each live account's modules, with why each is
-    /// active or not and its services' last statuses.
+    /// The Labs view: each live account's modules, with why each is active
+    /// or not and its services' last statuses.
     fn render_features(&self, panel: PanelId, cx: &gpui::App) -> AnyElement {
         let accounts: Vec<crate::features::diagnostics::AccountLines<'_>> = self
             .live_accounts()
@@ -6235,8 +6232,6 @@ impl Workspace {
             if gates {
                 this.rows_shown_changed(index, cx);
                 this.modules_resolved(index, cx);
-                this.close_pins_off();
-                this.close_reports_off();
                 this.settle_forward(index);
             }
             if let Some((room, rows)) = heard {

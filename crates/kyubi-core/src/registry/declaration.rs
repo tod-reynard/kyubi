@@ -134,7 +134,7 @@ pub enum DeclaredClass {
 pub enum DeclaredSwitch {
     /// It names none.
     None,
-    /// The module's own `features.<id>` flag.
+    /// The module's own `labs.<id>` flag.
     ModuleFlag,
     /// Another setting.
     OtherSetting,
@@ -226,7 +226,7 @@ pub enum EntryQuery {
     FlaggedThirdPartyUdp,
 }
 
-/// What reading the registered default of a module's `features.<id>` flag
+/// What reading the registered default of a module's `labs.<id>` flag
 /// gave.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FlagDefault {
@@ -252,7 +252,7 @@ pub enum RegisteredMerge {
     TightenOnly,
 }
 
-/// What the shell found of a module's `features.<id>` flag among the
+/// What the shell found of a module's `labs.<id>` flag among the
 /// settings the module registers.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FlagRead {

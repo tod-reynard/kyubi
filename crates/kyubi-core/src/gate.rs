@@ -13,7 +13,7 @@
 //!
 //! A module declares its gate as data, and the shell converts it to a
 //! [`CoreGate`]. For a context the shell gathers the resolved value of
-//! `features.<id>`, the account's [`ServerFacts`] and, for a room context,
+//! `labs.<id>`, the account's [`ServerFacts`] and, for a room context,
 //! the room's [`RoomFacts`], and asks [`resolve`]. The answer says whether
 //! the module is active, which server tier it runs at, and the first check
 //! that failed. [`identifier_use`] then says which identifiers the module
@@ -464,7 +464,7 @@ pub enum ServerTier {
 /// Why a gate gave its answer: the first check that failed, or the tier.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum GateReason {
-    /// `features.<id>` is off for the context.
+    /// `labs.<id>` is off for the context.
     Flag,
     /// The account's network policy does not allow the module's transport.
     NetworkPolicy,

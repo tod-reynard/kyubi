@@ -59,9 +59,7 @@ use kyubi_feature_api::hooks::AccountHooks;
 use kyubi_feature_api::host::{self, HeldSend, HostRequest, PanelPlace};
 use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec, Layer};
 use kyubi_feature_api::render::{ContentKind, RendererKey, RendererRegistry};
-use kyubi_feature_api::{
-    FeatureModule, ItemName, ModuleId, ModuleInfo, feature_flag, register_module,
-};
+use kyubi_feature_api::{FeatureModule, ItemName, ModuleId, ModuleInfo, register_module};
 use kyubi_matrix::account::actor::{AccountHandle, Command, SendError};
 use kyubi_matrix::account::poll_start::AnswerRef;
 use kyubi_matrix::account::polls::{
@@ -70,31 +68,16 @@ use kyubi_matrix::account::polls::{
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::storage::AcctId;
-use kyubi_settings::SettingGroup;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-/// The module's ID: it names `features.polls` and the `polls::` action
+/// The module's ID: it names the `polls::` action
 /// namespace.
 pub const ID: ModuleId = ModuleId::new("polls");
 
 /// The module.
 #[derive(Clone, Copy, Debug)]
 pub struct Polls;
-
-// `features.polls`: on by default, as MSC3381 passed FCP (Maturity
-// `Accepted`) and D49 ships it on in the first release; configuration.md
-// registers it as room scope, `replace`.
-feature_flag! {
-    pub static POLLS_FLAG: polls {
-        title: "Polls",
-        description: "Create, answer and end polls (MSC3381). When off, a poll somebody sends shows as text, without its results or a way to vote.",
-        default: true,
-        merge: Replace,
-        restricted: false,
-        tags: [],
-    }
-}
 
 static INFO: ModuleInfo = ModuleInfo {
     title: "Polls",
@@ -149,8 +132,6 @@ static EVENT_TYPES: [EventTypeSpec; 3] = [
         role: EventRole::Aggregation,
     },
 ];
-
-static SETTINGS: [&SettingGroup; 1] = [&POLLS_FLAG];
 
 /// Vote in a poll: toggle one answer of the poll in row `row` of the
 /// panel's timeline or thread, or of its selected row. The ballot sent is
@@ -728,10 +709,6 @@ impl FeatureModule for Polls {
 
     fn composer_commands(&self) -> &'static [SlashCommand] {
         &COMMANDS
-    }
-
-    fn settings(&self) -> &'static [&'static SettingGroup] {
-        &SETTINGS
     }
 
     fn account_hooks(&self) -> Option<&dyn AccountHooks> {

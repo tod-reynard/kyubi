@@ -484,7 +484,7 @@ a room in the navigator, `p` and `enter` open one, by the rules above
 navigator, `enter` focuses the preview, and a click puts the keyboard in
 the room's composer ([D200](architecture.md#decision-records), built on
 2026-12-22), as `i` in the navigator does (`navigator::Write`).
-Settings, the account manager, the Features view (D205) and an account's
+Settings, the account manager, the Labs view (D205) and an account's
 verification (D811) open as previews too, with focus. Its title is in
 italics in the tab, in the header of a room without a tab bar and in the
 navigator's *On screen*, and its accessible name ends in "preview", the
@@ -1676,7 +1676,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` | |
 | Log viewer | `LogViewer` | none; optional filter by `acct-id` | the in-memory log, unredacted (D155) | `kyubi-ui` | |
 | Account manager | `AccountManager` | none | account registry, login and logout, network policy, devices and their names, deactivation | `kyubi-ui` | |
-| Features | `Features` | none; one section per account | each account's account-level gate resolutions and its module services' last statuses, as `kyubi-ui`'s `FeatureState` keeps them ([features-and-mscs.md](features-and-mscs.md#the-gate)) | `kyubi-ui` (built 2026-12-13) | |
+| Labs | `Features` | none; one section per account | each account's account-level gate resolutions and its module services' last statuses, as `kyubi-ui`'s `FeatureState` keeps them ([features-and-mscs.md](features-and-mscs.md#the-gate)) | `kyubi-ui` (built 2026-12-13) | |
 | Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
 | Notifications, titled "Inbox" | `Notifications` | none; the accounts of the window's profile | each account's room list for the counts, and the events its push rules flagged while kyubi ran ([The inbox](#the-inbox), D430) | `kyubi-ui` (built 2026-12-22) | yes; opens the room at the event |
 | Privacy dashboard, titled "Privacy" | `PrivacyDashboard` | none; the accounts of the window's profile | the settings store, the account registry, the room lists, each account's own store of devices, and what its homeserver answered when the user asked ([The privacy dashboard](#the-privacy-dashboard), D590) | `kyubi-ui` (built 2026-12-23) | |
@@ -2379,7 +2379,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space o /` | search every room of the focused account (`search::InAccount`); `/` in a timeline searches that room ([Search](#search)) | yes |
 | `space o v` | `verification::Open`: the verification panel of the focused panel's account, of the one selected in the account manager, or of the only account (built 2026-12-07; [Verification](#verification-panel)) | yes |
 | `space o c` | `account::OpenSettings`: the settings on the tab of the focused panel's account, of the one selected in the account manager, or of the only account; with `account`, of that one by its place on the rail (built 2026-12-23, D660). The other presets reach it through the account's menu and the palette | yes |
-| `space o f` | `features::Open`: the Features view, each account's feature modules and why each is active or not (built 2026-12-13; [Features view](#features-view)); the `standard` preset reaches it through the palette | yes |
+| `space o f` | `features::Open`: the Labs view, each account's experiments and finished feature modules and why each is active or not (built 2026-12-13; [Labs view](#labs-view)); the `standard` preset reaches it through the palette | yes |
 | `space d h` / `d l` / `d j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | yes |
 | `space d shift-h` / `d shift-l` / `d shift-j` | `workspace::ToggleDock(side)`: show or hide that dock | yes |
 | `space d a h` / `d a l` / `d a j` | `workspace::ToggleDockAutoHide(side)`: turn auto-hide on or off for that dock | yes |
@@ -2834,9 +2834,9 @@ was typed for one setting or account is never applied to another. When
 the account of the tab shown leaves the profile, the editor lists
 nothing and says to choose another tab, and until then no key or press
 changes a setting. A feature module's settings name it; an
-`Experimental` module's come last, under "Experimental"
-(`kyubi.panel.settings.<p>.heading.experimental`); a setting read when
-an account's client is built says that it takes effect at the account's
+`Experimental` module's come last, under "Labs"
+(`kyubi.panel.settings.<p>.heading.labs`); a setting read when an
+account's client is built says that it takes effect at the account's
 next start; `network.direct.ipv4_only`, read when kyubi starts, that it
 takes effect when kyubi is restarted; and `network.require_tor`, which
 stops the accounts it rules out as soon as it is on, that turning it off
@@ -2925,28 +2925,33 @@ the account's page, 2026-12-23.
 | `shift-d` / `shift-f` | remove the selected account, signing its device out (`account_manager::RemoveAccount`) / forget it locally, without the sign-out (`account_manager::ForgetAccount`): both open the removal dialog | yes |
 | `enter` / `ctrl-enter` / `alt-r` / `escape` while `removing` | remove as the dialog says (`account_removal::Confirm`) / go on past the key-loss warning (`account_removal::ConfirmKeyLoss`) / set up recovery first instead (`account_removal::SetUpRecoveryFirst`) / close the dialog (`account_removal::Cancel`) | yes |
 
-#### Features view
+#### Labs view
 
-Context `Features`. *Built, 2026-12-13:* `features::Open` (`space o f`)
-opens it. For each account it lists every linked module with its
-account-level resolution in words: "not resolved yet" before the
-account's server facts arrive, the check that failed when the module is
-inactive (its flag, the network policy, the server, the capability), or
-the server tier when it is active
-([features-and-mscs.md](features-and-mscs.md#the-gate)). Under a module
-it lists each of its background services that reported a status
-(`AccountEvent::ServiceStatus`) with the word it reported last; a
+Context `Features`. *Built, 2026-12-13; "Labs" since 2026-12-26
+([D651](architecture.md#decision-records)):* `features::Open`
+(`space o f`) opens it. For each account it lists the experiments, which
+are the modules with a switch (`labs.<id>`), or says that this version
+has none, and under them the finished modules, whose work depends on the
+server alone. Each module stands with its title, "On", "Off" or
+"Waiting", and why in a few plain words: that the server has not
+answered yet, the check that failed when the module is inactive (its
+switch, the network policy, the server, the capability), or the server
+tier when it is active, for example "Part of the Matrix version the
+server has" ([features-and-mscs.md](features-and-mscs.md#the-gate)).
+Under a module it lists each of its background services that reported a
+status (`AccountEvent::ServiceStatus`) with the word it reported last; a
 module's are dropped when its services stop. A word that arrives when
 the module's services do not run, such as one sent just before the stop,
 is not shown (*built, 2026-12-15*, the core's `status_counts`, GT-15).
-Each account is a list (`kyubi.panel.features.<p>.account.<n>`) of one
-item per module (`….module.<id>`), labelled with the module's title, the
-reason and the statuses; the snapshot's `features` model gives the same
-as codes (protocol 19). The view has no selection or keys of its own,
-sends no command when it opens, and does not show room-level
-resolutions. Since 2026-12-23 it reads as a framed list under each
-account: the module's title, "On", "Off" or "Waiting", and why in a few
-plain words, for example "Part of the Matrix version the server has".
+
+Each account has two lists
+(`kyubi.panel.features.<p>.account.<n>.experiments` and `….finished`) of
+one item per module (`….account.<n>.module.<id>`), labelled with the
+module's title, the reason and the statuses. The snapshot's `features`
+model gives the modules of both, in module order, as codes (protocol
+19); the view's name in snapshots and saved layouts is still `features`.
+The view has no selection or keys of its own, sends no command when it
+opens, and does not show room-level resolutions.
 
 #### LogViewer
 
@@ -3099,7 +3104,7 @@ selection on the newest row stays there as messages arrive
 | `/` | search this room (`search::InRoom`; [Search](#search)) | yes |
 | `m` / `shift-m` | show or hide the room's members at the right of the messages (`timeline::ToggleMembers`) / show them and go there (`timeline::FocusMembers`); [The room's sidebar](#the-rooms-sidebar) | yes |
 | `shift-t` | show the room's threads at the right of the messages and go there (`threads::FocusList`, where the threads module is active for the account); there, hide them | yes |
-| `space o p` | show or hide the room's pinned events above the rows (`timeline::ShowPinned`; where the pins module is not switched off for the room, D650) | yes |
+| `space o p` | show or hide the room's pinned events above the rows (`timeline::ShowPinned`; where the pins module is active for the account) | yes |
 | `]` / `[` | select the next / previous pinned event of the shown list (`timeline::NextPinned` / `PrevPinned`) | yes |
 | `g p` | select the shown list's selected pinned event among the timeline's rows, where it is loaded; else open it in an event panel (D68) (`timeline::GoToPinned`) | yes |
 

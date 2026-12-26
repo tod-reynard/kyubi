@@ -35,9 +35,9 @@ specification was read. "Verified" keeps its glossary meaning: proved by
 Verus.
 
 Setting keys in this document are **provisional**. They use the
-`privacy.`, `network.`, `notifications.` and `features.` prefixes (a
-feature module's flag is `features.<id>`, and its other keys start with
-`<id>.`) and must match
+`privacy.`, `network.` and `notifications.` prefixes (a feature module's
+keys start with `<id>.`, and an experiment's switch is `labs.<id>`) and
+must match
 [configuration.md](configuration.md#initial-registry-outline)'s registry
 outline. They become final when the registry is written as code. Scope
 names, merge kinds, safety orders and untrusted layers are the
@@ -1269,7 +1269,7 @@ the Tor policies. Its two mechanisms and requirements 2 to 7 are
      is inactive on these accounts
      ([features-and-mscs.md](features-and-mscs.md)).
    - A [derived policy value](configuration.md#derived-policy-values)
-     pins `features.calls = false` for every context of such an account.
+     pins `calls.enabled = false` for every context of such an account.
      No settings file can turn calls on there, and the settings UI shows
      the toggle as managed by kyubi ("this account uses Tor") instead of
      offering a switch that does nothing.
@@ -1361,7 +1361,7 @@ did for the automation socket (an exception D25 keeps). Until one
 exists, review item 2 blocks the calls module.
 
 **Calls are out of scope until that record is accepted (proposed).** No
-calls module is designed further, and `features.calls` has no value that
+calls module is designed further, and `calls.enabled` has no value that
 turns calls on, until
 [architecture.md](architecture.md#decision-records) holds an accepted
 record for the libwebrtc exception. The record this document proposes
@@ -1654,12 +1654,14 @@ no setting to turn them on. Crash reports stay local
 
 **Integration managers and widgets (fixed).** Never loaded. There is no
 widget or integration-manager module in the first release, so no setting
-exists. A future module follows the `features.<id>` convention
-([configuration.md](configuration.md#initial-registry-outline)): the
-flags `features.widgets` and `features.integration_manager`, each
-default `false`, `tighten-only` and tagged `third-party`, and the
-module's own keys under its prefix, such as `integration_manager.url`
-(default none). Both modules would reach third parties, so both pass the
+exists. A future module that reaches a third party has a setting that
+turns it on
+([configuration.md](configuration.md#initial-registry-outline),
+[D651](architecture.md#decision-records)): `widgets.enabled` and
+`integration_manager.enabled`, each default `false`, `tighten-only` and
+tagged `third-party`, and the module's own keys under its prefix, such
+as `integration_manager.url` (default none). Both modules would reach
+third parties, so both pass the
 [third-party egress review](#third-party-egress-review) first. Widget
 state in a room renders as a notice that names the widget type and loads
 nothing. An integration manager receives an OpenID token and so learns
@@ -4303,11 +4305,11 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.identity_server.url` | none; `.well-known` advertisement ignored | account | replace | P |
 | Fixed: pushers | None registered. A desktop client needs none | n/a | n/a | P |
 | Fixed: analytics | None. No code exists to configure | n/a | n/a | P |
-| Fixed: widgets, integration managers | Not loaded. No module exists in the first release; a future one adds `features.widgets` or `features.integration_manager`, default `false` | n/a | n/a | P |
+| Fixed: widgets, integration managers | Not loaded. No module exists in the first release; a future one adds `widgets.enabled` or `integration_manager.enabled`, default `false` | n/a | n/a | P |
 | Fixed: MSC4268 history sharing on invite | On: the SDK default, kept by D12 and D46. A failed share waits for the user: retry, or invite without history (Q70). Sent to the inviter's own homeserver, so it needs only its inventory rows (31 to 36) | n/a | n/a | D12 (P) |
 | Fixed: Tor helper outdated report | Shown when every exit of a give-up run had code 1 within `HELPER_OUTDATED_WINDOW_SECS = 120` of that instance's first `ready`, or before it ([Restart](#restart)) | n/a | n/a | P |
 | Fixed: webviews | None. Element Call and widgets would bring their own network stack | n/a | n/a | P |
-| `features.calls` | Off until a calls module exists; a [derived policy value](configuration.md#derived-policy-values) pins `false` for `tor`, `tor-external` and `proxy` accounts ([D48](architecture.md#decision-records)) | room | tighten-only\* | D6, D16, D48 (the pin P) |
+| `calls.enabled` | Off until a calls module exists; a [derived policy value](configuration.md#derived-policy-values) pins `false` for `tor`, `tor-external` and `proxy` accounts ([D48](architecture.md#decision-records)) | room | tighten-only\* | D6, D16, D48 (the pin P) |
 | Fixed: call ICE | Relay-only, with no `NoHost` or `All` value; TURN over TLS or TCP, no host or IPv6 candidates. The module does not ship before Q77's test ([Calls](#calls); Q77, Q80) | n/a | n/a | P |
 | Fixed: links | `matrix:` and matrix.to parsed locally, never fetched; other links copy-only on Tor accounts and confirmed with the full URL otherwise; `file:` and UNC paths never linkified | n/a | n/a | P |
 | Fixed: client-side third-party fetches (previews, GIFs, map tiles) | None in the first release. If added: off by default, only on an explicit user action, isolated slot per destination under Tor | n/a | n/a | P |

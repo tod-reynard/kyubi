@@ -12,7 +12,7 @@ use kyubi_feature_api::FeatureModule as _;
 use kyubi_feature_api::events::{EventKind, EventRole};
 use kyubi_feature_api::gate::{DestinationClass, TransportNeeds};
 use kyubi_feature_api::registry::{ModuleEntry, Modules};
-use kyubi_feature_pins::{ID, PINNED_EVENTS, PINS_FLAG, Pins};
+use kyubi_feature_pins::{ID, PINNED_EVENTS, Pins};
 use kyubi_matrix::account::facts::{RoomFactsData, SendType, ServerFactsData};
 
 const POLICIES: [NetworkPolicy; 4] = [
@@ -145,7 +145,9 @@ fn the_module_is_registered() {
     let modules = Modules::collect();
     let found: Vec<_> = modules.modules().iter().filter(|m| m.id == ID).collect();
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].flag_key.as_deref(), Some("features.pins"));
+    // Kyubi supports pinned messages, so nothing turns them off (D651).
+    assert_eq!(found[0].flag_key, None);
+    assert_eq!(Pins.settings().len(), 0);
 }
 
 /// Its claims: the two actions and their bindings, and one hidden state
@@ -176,18 +178,6 @@ fn the_module_claims_its_actions_and_a_hidden_state_type() {
     assert_eq!(spec.kind, EventKind::State);
     assert_eq!(spec.role, EventRole::Hidden);
     assert_eq!(spec.unstable, [] as [&str; 0]);
-}
-
-/// The flag: `features.pins`, on by default.
-#[test]
-fn the_flag_is_on_by_default() {
-    let meta = PINS_FLAG.metas.first().expect("one setting");
-    assert_eq!(meta.key, "features.pins");
-    assert_eq!(
-        (meta.default_value)().expect("default"),
-        serde_json::Value::Bool(true)
-    );
-    assert_eq!(PINS_FLAG.feature, Some("pins"));
 }
 
 /// Egress: the account's homeserver alone, over TCP, HTTP only (D16).

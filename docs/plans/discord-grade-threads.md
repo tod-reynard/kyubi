@@ -18,8 +18,8 @@ additions yet. Tracked in
 `kyubi-feature-threads` is implemented in M6 (built 2026-12-03/04,
 [features-and-mscs.md](../features-and-mscs.md#threads)):
 
-- `ThreadingSupport::Enabled { with_subscriptions }` when
-  `features.threads` and `threads.subscriptions` are on
+- `ThreadingSupport::Enabled { with_subscriptions }`, with subscriptions
+  when `threads.subscriptions` is on
   ([D49](../architecture.md#decision-records): MSC4306/MSC4308 enabled
   by default when the server advertises `org.matrix.msc4306`).
 - `TimelineFocus::Live { hide_threaded_events: true }` with root

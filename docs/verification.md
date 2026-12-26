@@ -270,7 +270,7 @@ attempt, successful or not, is recorded in
 | 129 | Sealed settings | `kyubi-core::sealed_settings` | SD-1 to SD-8 | An account's settings count as unread wherever a file that is there could not be read or the plain and the sealed one say different things, a sealed file that did not open is never written over, and the old plain file goes only when the sealed one holds the same; while sealed settings are edited as text, every new text without a mistake is taken and no other, the session ends only when asked to, "Done" keeps a file that holds a mistake, a text that could not be applied, or something that could not be read, and a change made in the app is written to the file only where that writes over no save ([D620, D622](architecture.md#decision-records)); specified 2026-12-23 and revised after its audit and verified the same day |
 | 130 | Encrypted databases | `kyubi-core::database` | DB-1 to DB-7 | At every step of a move, whichever it stops after, a database's name holds the whole original or an encrypted copy equal to it, and an account reads that one, never a copy left over, and opens the copy only once the rename can no longer be undone; a copy replaces the original only by a permit, given only when the original was held alone, nothing is left beside it or can come back, and the copy was read back whole, holds the same, is on the disk and is encrypted; only a file with bytes that is plain is opened without a key, and while it is moved by its move alone; a name that holds nothing or cannot be read after a move, or beside a copy left over, is not opened, nor is a plain database that vanished made anew, nor is an account's database with nothing registered; where a place cannot be told it counts as an account's ([D630, D631](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 132 | Reactions of one meaning | `kyubi-core::reactions` | RX-1 to RX-7 | Keys that mean one emoji are shown as one reaction, where the first of them stands; whoever sent any of them is counted once; it is marked as the account's own exactly if the account sent one of its keys, and a press then takes back each that the account sent, and else sends the emoji ([D513](architecture.md#decision-records)); specified and proved 2026-12-23 |
-| 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D650](architecture.md#decision-records)); verified 2026-12-23 |
+| 133 | What a feature switch turns off | `kyubi-core::switch` | SW-1 to SW-6 | A module without a switch is on, whatever a settings file holds, and one with a switch only when it was read as `true`; what a module shows in a room, beyond acting there, is offered exactly where every check of the gate but the room predicate passes, so never in a room known to have its switch off; and `timeline.unsupported_events = hide` leaves a stub of an event whose module is not active ([D651](architecture.md#decision-records)); verified 2026-12-23 |
 | 135 | Long messages | `kyubi-core::long_message` | LM-1 to LM-13 | A message goes as a message exactly when it fits into an event and the user said so, or said nothing and it is within the comfort limit or the setting is `off`; it goes as a file unasked only under `automatic` and only where the file loses nothing; everything else is asked about, a setting that cannot be read included, and no question offers a message that cannot be sent; an event fits with a content of up to 61,440 bytes, or 44,800 where it is encrypted; a room whose encryption is not known counts as encrypted; a remembered file writes `automatic` and a remembered message `off`, in the profile, the account or the room by where the value in force comes from, and nowhere where the room's plain value would not win; the file is Markdown only where the text was read so, or for `/paste --as md`; an extension has 1 to 8 of `a` to `z` and `0` to `9`; and a caption is empty where the text hides something, and else the whole first line or ends with a word in the second half of what is allowed, where one ends there ([D670](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 136 | The lock | `kyubi-core::lock` | LK-1 to LK-6 | Kyubi locks only where a passphrase opens its keys: always when the user asks, and by itself exactly as each setting says, after so many minutes without input, with the system's own lock, or when the machine goes to sleep; without a passphrase the user is told so, and the wait until the next look ends exactly when the lock is due ([D636](architecture.md#decision-records)); specified, frozen, audited and proved 2026-12-23 |
 | 137 | Log files | `kyubi-core::log_file` | LE-1 to LE-10 | The frames read from a log file are numbered from 0 without a gap, nothing is read after one that did not open or after the last, a file counts as closed only with its last frame, one that was cut is read up to the cut, and anything else that does not fit is refused; a run writes only where the setting wants a file and the key is there, and begins nothing once it is ending, a file ends at 8 MiB, and the newest ten are kept; by its first bytes a file is plain text, a log of this version, or one kyubi does not know ([D635](architecture.md#decision-records)); specified, audited, frozen again and proved 2026-12-23 |
@@ -633,7 +633,7 @@ existing one:
 | Where the web addresses stand in a message's text, which text of a formatted body is looked through for them, and whether a text is only emoji | [112. Message text](#112-message-text) | [D266](architecture.md#decision-records) |
 | Where the `matrix:` URIs, user IDs and room aliases stand that somebody typed in a text, and where each leads | [112. Message text](#112-message-text) | [D269](architecture.md#decision-records) |
 | Whether a layout may be saved or renamed under a name, whether it replaces another, and which layout a name opens | [116. Names of saved layouts](#116-names-of-saved-layouts) | [D480](architecture.md#decision-records) |
-| Whether a feature module's switch lets it run, and that a module without one runs; whether what it shows in a room is offered there; and how `timeline.unsupported_events` counts for an event whose module is not active | [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off) | [D650](architecture.md#decision-records) |
+| Whether a feature module's switch lets it run, and that a module without one runs; whether what it shows in a room is offered there; and how `timeline.unsupported_events` counts for an event whose module is not active | [133. What a feature switch turns off](#133-what-a-feature-switch-turns-off) | [D651](architecture.md#decision-records) |
 | Which notification level applies in a room, which messages it lets through, which marks a room and a space show, and what "Does this notify?" names as the reason | [117. Notification levels](#117-notification-levels) | [D500 to D502](architecture.md#decision-records) |
 | Whether a message's file is looked at for metadata, or downloaded for it, in which order and after which wait; which kind an EXIF tag is; which values found reach the window; whether a line warns the user, a note marks the message for a moderator, and a draft to the sender is offered; the count for the privacy dashboard; what the setting counts as while a check of older pictures runs, how long each of its downloads waits, and how many are left; whether a download for a look alone may start now, and what is kept of one that has ended | [125. What a file gives away](#125-what-a-file-gives-away) | [D580, D581, D582, D584](architecture.md#decision-records), [Q870](open-questions.md#for-the-user) |
 | What a Vim key means in a mode after the keys before it; what a command does to a text, its caret, its selection and the steps to undo; which registers and whether the clipboard take a yanked or removed text, and where a put reads; what `.` repeats; how often a count repeats a key in a list | [123. Vim keys](#123-vim-keys) | [D560 to D563](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#vim-keys) |
@@ -3180,8 +3180,8 @@ them so:
      lands, LT-16) is the shell's (D112).
   9. It applies no rule to views either. That a view the new-tab list
      offers (the navigator, settings, the account manager, the log, the
-     features view) is offered only while no panel shows it, so that
-     only rooms are opened twice, is the shell's.
+     labs view) is offered only while no panel shows it, so that only
+     rooms are opened twice, is the shell's.
 - LT-25: a group cannot be transferred `Into` a group; the destination
   focuses the arrived group; the source records nothing in `closed`.
 - Loaders (LT-12, LT-37) take a `LayoutDesc`: per region, one node table
@@ -4573,7 +4573,7 @@ and SR-25 a depth its layer order gives no meaning.
   for every key `resolve(with derived) ⊑ resolve(without)`. It returns
   `network.require_tor = true` exactly when the environment facts
   classify as Tails or Whonix and `detect_environment` is true, and
-  `features.calls = false` exactly when `account` is `tor`,
+  `calls.enabled = false` exactly when `account` is `tor`,
   `tor-external` or `proxy` ([D48](architecture.md#decision-records);
   `proxy` was added and proved 2026-12-05), so that only a `direct`
   account is offered calls. Its result depends on those three inputs
@@ -8339,10 +8339,10 @@ predicate reads: whether the room's version gives creators unlimited
 power and whether it uses extensible events, whether the user is a
 creator, the user's power level, the levels the room requires for the
 event types the module sends, the encryption state and whether the room
-is a space. `flag` is the resolved value of `features.<id>` for the
-context, from component 2. The build check happened at compile time:
-only linked modules are evaluated. `room` is `None` for an account
-context, where the room check is not made.
+is a space. `flag` is the resolved value of `labs.<id>` for the context,
+from component 2. The build check happened at compile time: only linked
+modules are evaluated. `room` is `None` for an account context, where
+the room check is not made.
 
 **Properties.**
 
@@ -8577,9 +8577,9 @@ GT-1, GT-2 and GT-6 now say.
 
 For GT-15 (2026-12-15) the rule is the design's:
 [features-and-mscs.md](features-and-mscs.md#background-services) has
-that a service's status word is one "which the Features view shows until
-the services stop", and that the services follow the account-level
-resolution; [ui-and-keyboard.md](ui-and-keyboard.md#features-view) has
+that a service's status word is one "which the Labs view shows until the
+services stop", and that the services follow the account-level
+resolution; [ui-and-keyboard.md](ui-and-keyboard.md#labs-view) has
 "a module's are dropped when its services stop". It differs from
 `kyubi-ui`'s `FeatureState::before_event` as it stood on 2026-12-14,
 read after the property was written: that code keeps every word it is
@@ -19381,19 +19381,18 @@ entry for each. The answer gives positions in those lists.
   the first registration.
 - RG-12. The flag as read (added 2026-12-05). The startup check fills
   the two flag fields of a `ModuleDeclaration` with `flag_as_read`, from
-  what it found of the module's `features.<id>` flag: nothing, or the
-  flag's registered default (`true`, `false`, or one that cannot be read
-  or is no boolean) and its merge kind, by the names of
-  `kyubi-settings`' `MergeKind`. The flag is off by default only when
-  its default reads as `false`, and tighten-only only when it is
-  registered so. A module with no flag, a default that cannot be read
-  and every other merge kind are read as on by default and `replace`.
-  Under the reading of no flag a declaration has every fault it has
-  under any flag the check could have found, so a reading can only add
-  faults: a module that reaches a third party, needs more than HTTP or
-  is experimental does not start unless it registers a flag whose
-  default reads as `false`, and for the first two one that is
-  tighten-only.
+  what it found of the module's `labs.<id>` flag: nothing, or the flag's
+  registered default (`true`, `false`, or one that cannot be read or is
+  no boolean) and its merge kind, by the names of `kyubi-settings`'
+  `MergeKind`. The flag is off by default only when its default reads as
+  `false`, and tighten-only only when it is registered so. A module with
+  no flag, a default that cannot be read and every other merge kind are
+  read as on by default and `replace`. Under the reading of no flag a
+  declaration has every fault it has under any flag the check could have
+  found, so a reading can only add faults: a module that reaches a third
+  party, needs more than HTTP or is experimental does not start unless
+  it registers a flag whose default reads as `false`, and for the first
+  two one that is tighten-only.
 - RG-13. A name given twice (added 2026-12-15, with RG-14 to RG-16;
   specified and proved that day). `check_contexts` reports a declared
   key-context identifier that an earlier entry of `declared` has, and a
@@ -19584,11 +19583,11 @@ are never dropped. For RG-9 and RG-10 (asked at startup by
 `kyubi-feature-api`'s `declaration` module since 2026-12-05): that the
 startup check gives each module's `Gate::egress`, transport, maturity
 and flag metadata as the module declares them, with `ModuleFlag` exactly
-for a switch that is the module's own `features.<id>` key, and refuses
-to start on a declaration that is not `sound`; that a module asks for
+for a switch that is the module's own `labs.<id>` key, and refuses to
+start on a declaration that is not `sound`; that a module asks for
 permits only for entries it declared, which no startup check can see.
 For RG-12: that the shell reports `Registered` exactly for a setting the
-module registers under its own `features.<id>` key, with the default its
+module registers under its own `labs.<id>` key, with the default its
 metadata gives and its merge kind by name. `DeepMerge` and `Union` have
 no meaning for a boolean flag and are read as `replace`, a reading for
 the owner to confirm.
@@ -38310,13 +38309,13 @@ a message with n reactions costs O(n log n).
 
 ### 133. What a feature switch turns off
 
-**Purpose.** A feature module may have a switch, its `features.<id>`
-setting. Kyubi's basic parts, spaces first, have none
-([D650](architecture.md#decision-records)). Whether a switch lets its
-module run, which of the module's parts it takes away in a room, and
-what is left of the events it no longer draws are choices over plain
-data (D15): `kyubi-core::switch`. The gate itself is component 8's, the
-fallback's table component 31's.
+**Purpose.** A feature module has a switch, its `labs.<id>` setting,
+while it is an experiment, and none once it is finished
+([D651](architecture.md#decision-records), before it D650). Whether a
+switch lets its module run, which of the module's parts it takes away in
+a room, and what is left of the events it no longer draws are choices
+over plain data (D15): `kyubi-core::switch`. The gate itself is
+component 8's, the fallback's table component 31's.
 
 **Status.** Verified on 2026-12-23 (ledger entries "What a feature
 switch turns off").
@@ -38334,10 +38333,12 @@ pub fn fallback_setting(reason: FallbackReason, setting: UnsupportedEvents) -> U
 - `kyubi-ui`'s `features.rs` asks `switch_value` for each module, for an
   account (`flags_for`) and for a room (`room_flags`), and gives the
   answer to `resolve` as its `flag`.
-- `kyubi-ui`'s `workspace/pins.rs` asks `offered_in_room` whether the
-  list of pinned messages is offered. The room's resolution is `None`
-  until its facts and settings arrive (GT-9), and while nothing watches
-  the room (GT-14).
+- `kyubi-ui`'s `FeatureState::offered` asks `offered_in_room` whether
+  what an experiment shows in a room, such as the commands of its bots,
+  is offered there. (Until 2026-12-26 the list of pinned messages was
+  the one caller; pins have no switch now, and `lemma_sw2_…` keeps them
+  as its example.) The room's resolution is `None` until its facts and
+  settings arrive (GT-9), and while nothing watches the room (GT-14).
 - `kyubi-feature-api`'s `dispatch.rs` (`choose`, `parse_failed`) gives
   `fallback_row` the answer of `fallback_setting`.
 
@@ -38381,7 +38382,7 @@ pub fn fallback_setting(reason: FallbackReason, setting: UnsupportedEvents) -> U
 - SW-6. Totality. No function has a precondition or panics. The
   signatures carry it.
 
-**Readings chosen**, where D650 leaves room:
+**Readings chosen**, where D650 left room and D651 does:
 
 - *The room's resolution decides alone when there is one.* A room whose
   switch is on offers the list although the account's switch is off.
@@ -38389,8 +38390,8 @@ pub fn fallback_setting(reason: FallbackReason, setting: UnsupportedEvents) -> U
   room whose own switch is off may offer the list for that moment, and
   for as long as nothing watches the room.
 - *An event whose renderer could not parse it is hidden under `hide`*,
-  though Kyubi knows its kind. D650 changes the setting for an inactive
-  module only.
+  though Kyubi knows its kind. The rule changes the setting for an
+  inactive module only.
 - *A row the key pool shows counts as one with no renderer* (`choose`
   asks so), so `hide` hides it, whether its module is active or not.
 
@@ -38403,8 +38404,8 @@ pub fn fallback_setting(reason: FallbackReason, setting: UnsupportedEvents) -> U
   The second check is to use pairs that differ.
 - That the reason given to `fallback_setting` is the one the row went to
   the fallback for.
-- That a list already open closes when its room's answer turns to no:
-  the shell asks again after each resolution and closes it.
+- That the shell asks again after each resolution, so that what is drawn
+  goes when a room's answer turns to no.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -40314,7 +40315,7 @@ island lands.
 | Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build`; a slash command and a default binding registered twice, refused in a debug build and dropped in a release build, and one keystroke in two contexts kept |
 | Timeline filter | `kyubi-matrix` (the deny table), `kyubi-feature-api` | The pin test: every message-like type of ruma's enum is classified, and every name of `protocol_deny_list` is one ruma knows; tables of events (claimed, declared by an inactive module, an aggregation, denied, unknown) against the classification in features-and-mscs.md; a timeline test that an unknown message-like event reaches the fallback and a denied one makes no item; for the rebuild rule, a module whose item the fallback admits anyway against one whose state type only its claim admits, under each change of the gates; and since 2026-12-23, by neither Verus role (D77), every table of up to three entries over two names, both kinds, every role and two modules, under every gate and every change of the gates, so also a type one module only reads and another registers (`a_type_a_module_only_reads_changes_nothing`) |
 | Renderer choice and fallback row | `kyubi-feature-api`, `kyubi-ui` | Every shape and holder against the matching order in features-and-mscs.md; every row of the fallback's table under each value of `timeline.unsupported_events`, with mixed lists of representations |
-| Status words of a module's services (GT-15) | `kyubi-ui` | Built 2026-12-15 (M6 task 23A), by neither Verus role ([D77](architecture.md#decision-records)), the expected values written from features-and-mscs.md's Background services and ui-and-keyboard.md's Features view: `features::tests`' `a_status_word_is_kept_while_its_services_run`, every account-level answer (none, each check that can fail and active, at each of the four tiers) for a module with a service and one without, as a `match` with no wildcard arm, the other module and the other account holding the opposite answer, and a module this build does not hold; `a_status_word_after_its_services_stopped_is_dropped`, a run in which words arrive before the account's facts, while the services run, after the flag stopped them, after they started again and after the server withdrew the feature; and `view_tests::features`' `the_features_view_drops_the_words_of_stopped_services`, the same read from the view's snapshot. Not tested, since `ServiceStatus` names no run: a word of an earlier run that arrives once the services run again, which counts. Independence is partial: the tests' author also wired the call and had read the function's contract, body and specification function first |
+| Status words of a module's services (GT-15) | `kyubi-ui` | Built 2026-12-15 (M6 task 23A), by neither Verus role ([D77](architecture.md#decision-records)), the expected values written from features-and-mscs.md's Background services and ui-and-keyboard.md's Labs view: `features::tests`' `a_status_word_is_kept_while_its_services_run`, every account-level answer (none, each check that can fail and active, at each of the four tiers) for a module with a service and one without, as a `match` with no wildcard arm, the other module and the other account holding the opposite answer, and a module this build does not hold; `a_status_word_after_its_services_stopped_is_dropped`, a run in which words arrive before the account's facts, while the services run, after the flag stopped them, after they started again and after the server withdrew the feature; and `view_tests::features`' `the_features_view_drops_the_words_of_stopped_services`, the same read from the view's snapshot. Not tested, since `ServiceStatus` names no run: a word of an earlier run that arrives once the services run again, which counts. Independence is partial: the tests' author also wired the call and had read the function's contract, body and specification function first |
 | The actions a space browser installs (GT-16) | `kyubi-ui` | Not built: `browser_installs` is specified and frozen (2026-12-15) and proved the same day, and the space browser does not call it. Its test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Three choices M6 task 12A left in the shell", by neither Verus role ([D77](architecture.md#decision-records)): the four kinds of action under no resolution, an inactive one and an active one, as a `match` with no wildcard arm, against the two sentences of features-and-mscs.md and the two readings listed in [8. Gate evaluation](#8-gate-evaluation) |
 | A fallback row's formatted text (RN-12) | `kyubi-ui` | Not built: `formatted_text` is specified and frozen (2026-12-15) and proved the same day, and `rich_rows` does not call it. Its test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Three choices M6 task 12A left in the shell", by neither Verus role ([D77](architecture.md#decision-records)): every kind of representation against every state of its parse, masked and revealed, as a `match` with no wildcard arm, against the "Built" sentences of features-and-mscs.md's "The generic fallback and view source" and the readings listed in [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) |
 | The source a source panel shows (RN-13) | `kyubi-ui` | Not built: `source_shown` is specified and frozen (2026-12-15) and proved the same day, and the source panel does not call it. Its test that does not come from the specification is an open part of the same TODO item, by neither Verus role: the twelve cases of a held and a removed account, the mirror's three answers and a taken source or none, as a `match` with no wildcard arm, against the sentence of features-and-mscs.md and the three readings listed in section 31 |
@@ -40378,7 +40379,7 @@ island lands.
 | What a re-encoded picture is written with | `kyubi-media` | Built for WR-1 to WR-7 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-22, `tests/written.rs`), written from D290 without reading `written`'s specification functions: `clear_hidden` over random pixels against a walk over the pixels; `kept_name` over random stems and extensions in random case, for JPEG and WebP, against the standard library's `Path::extension`; and pictures sent through the re-encode and decoded again, with no colour under a pixel of alpha 0. AT-20, AT-21, AT-23 and AT-32 go through the real decoder and encoder in `tests/pipeline.rs` since the same day, and a still image's re-encode is clean and gets a permit with no question |
 | Message text, typed Matrix names | `kyubi-ui` | Not built: `matrix_names` and `name_target` of `kyubi-core::message_text` are specified, frozen and proved (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("Matrix names typed as text, component 112"), for neither Verus role ([D77](architecture.md#decision-records)), written from D269 without reading the specification functions. Names: random texts put together from sigils, colons, server names with and without dots, digits, ports, `matrix:` URIs of every type in mixed case, web addresses, brackets, the characters that D269 names and those beside them, and Japanese text, against a reference written with a regular expression over the text's parts between the addresses that `addresses` finds; and D269's examples, each with the text of its link. Targets: each name found is given to ruma's own parsers (`UserId`, `RoomAliasId`, `MatrixUri`, `MatrixToUri`), and the target of a user ID or an alias, read by ruma, names the text of the link; a name with no target is one that ruma refuses, or one of kyubi's own restrictions |
 | Names of saved layouts | `kyubi-ui` | Built 2026-12-23 by the implementer of the saved layouts, neither Verus role ([D77](architecture.md#decision-records)), in `workspace/saved_layout_name_tests.rs`, from D480 and the prose of SV-1 to SV-6, without reading the specification functions. It asks through the shell's own `typed`, `folded` and `reserved`: a table of names by hand, names one in case alone (ΟΔΟΣ and οδος, STRASSE and straße, with the capital ẞ), every character against the fold of its upper and its lower case, each preset and `previous` reserved, a full profile, a damaged list, and random runs of saves, renames and deletions against a model that keeps plain text. It found B430 in the shell's fold and nothing in the core. Its mutation pass by someone who wrote neither ([D84](architecture.md#decision-records)) is open |
-| What a feature switch turns off | `kyubi-ui`, `kyubi-feature-api` | Not built: `kyubi-core::switch` is verified (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of the feature switches"), by neither Verus role ([D77](architecture.md#decision-records)), from D650 and the gate's table in features-and-mscs.md, every list built through a `match` with no wildcard: a module with and without a switch under every read; every pair of an account's and a room's resolution, none included, made by `resolve` from facts that fail each check in turn, the two arguments never the same; and every reason under every setting, carried through `fallback_row` for a message, an edit and a state event |
+| What a feature switch turns off | `kyubi-ui`, `kyubi-feature-api` | Not built: `kyubi-core::switch` is verified (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of the feature switches"), by neither Verus role ([D77](architecture.md#decision-records)), from D651 and the gate's table in features-and-mscs.md, every list built through a `match` with no wildcard: a module with and without a switch under every read; every pair of an account's and a room's resolution, none included, made by `resolve` from facts that fail each check in turn, the two arguments never the same; and every reason under every setting, carried through `fallback_row` for a message, an edit and a state event |
 | The privacy audit | `kyubi-ui` | Not built: `kyubi-core::privacy_audit` is specified, audited and proved (2026-12-23). An open item of [TODO.md](../TODO.md) ("The property test of the privacy audit"), by neither Verus role ([D77](architecture.md#decision-records)), written from D590 to D593 and the prose of PD-1 to PD-14 without reading the module's specification functions: `audit` over random facts of up to five accounts, with values that repeat within the profile and across, there by none, one or several accounts, rooms that name accounts twice or name none, the key pool on for none, one or several, devices around 90 days before answers of different times, unknown facts and entries left out, against a naive listing row by row of D590's table, sorted; 20,000 rooms in bounded time; `is_looser` for every setting with a safety order at its default, and against the resolver's own lock check (SR-3); `name_kind` over names that `generate` gives, which are never `Software`, and over the names matrix clients and browsers register, with the user's strings in any case; `undo` over all 4,374 inputs, by building real layers, a session toggle and settings of max scope `application` among them, applying the answer and resolving again with `kyubi_core::settings`; `mark` and `covers` over pairs of findings that differ in one thing, against D593's sentences; and `open_high` against a count over short, long and equal lists |
 | Notification levels | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the notification levels"), by neither Verus role ([D77](architecture.md#decision-records)), from D500 to D502 without reading the specification functions: every combination of an own level, a rule, a direct room and its default against the order D500 lists; every level against every kind of rule and thread; and random lists of rooms against a sum of their mentions |
 | What a file gives away | `kyubi-matrix` | Built 2026-12-23: `tests/exposure_properties.rs`, by neither Verus role and an author who has not read `exposure`'s specification functions ([D77](architecture.md#decision-records)), from the text of D580 to D582 and the prose of MX-1 to MX-11. Exhaustive, every list of inputs built through a `match` with no wildcard: `value_shown` for the ten kinds of an own and of another's file; `exif_kind` for all 65,536 numbers in each of the five directories, against lists written from the EXIF standard's tag names and section 125's table; `track_kind` for its ten entries; `Checks` for random runs of its calls against a plain list and a set, `ended` also with numbers that are not under way, with every number `next` gives and none given again once a download was started for it; `check_wait_ms` at and beside the ends of its range; `look` for every combination of its facts, with declared sizes of none, 0, 8 MiB, one byte more and the largest number; `warns`, `marks` and `may_tell` for every other argument with every set of kinds; `tally` for random lists of files, with kinds repeated and in any order, against counts over sets. MX-12 to MX-15 are not in it yet ([TODO.md](../TODO.md)) |

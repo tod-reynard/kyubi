@@ -40,7 +40,7 @@
 //! with a new claim set, and the actor builds it again
 //! ([features-and-mscs.md, Timeline filter composition](../../docs/features-and-mscs.md#timeline-filter-composition)).
 //!
-//! The Features view ([`diagnostics`]) shows, for each account, every
+//! The Labs view ([`diagnostics`]) shows, for each account, every
 //! module with its account-level resolution and the last status word each
 //! of its services reported (`AccountEvent::ServiceStatus`), which this
 //! module keeps until the services stop. Whether a word counts when it
@@ -79,13 +79,13 @@ use crate::settings::SettingsGlobal;
 
 pub mod diagnostics;
 
-/// The Features view's action
+/// The Labs view's action
 /// ([features-and-mscs.md, The gate](../../docs/features-and-mscs.md#the-gate)).
 pub mod actions {
     gpui::actions!(
         features,
         [
-            /// Open the Features view: each account's feature modules,
+            /// Open the Labs view: each account's feature modules,
             /// whether each is active for the account and why, and what
             /// its services last reported.
             Open,
@@ -267,7 +267,7 @@ struct AccountGate {
     /// it was made: the gates the timeline's filter was built with.
     claims: HashMap<RoomKey, (Vec<bool>, TimelineClaims)>,
     /// The status word each running service reported last, by (module,
-    /// service): what the Features view shows. A module's are dropped when
+    /// service): what the Labs view shows. A module's are dropped when
     /// its services are stopped, and one that arrives while they do not run
     /// is not kept (GT-15).
     services: BTreeMap<(&'static str, &'static str), &'static str>,
@@ -288,13 +288,15 @@ impl AccountGate {
     }
 }
 
-/// One module's line in the Features view, for one account.
+/// One module's line in the Labs view, for one account.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FeatureLine {
     /// The module's ID.
     pub module: &'static str,
     /// Its title.
     pub title: &'static str,
+    /// Whether it is an experiment with a switch, `labs.<id>`.
+    pub switch: bool,
     /// Its account-level resolution; `None` before the account's server
     /// facts arrived, when nothing is resolved yet.
     pub resolution: Option<Resolution>,
@@ -573,7 +575,7 @@ impl FeatureState {
         }
     }
 
-    /// Every module's line in the Features view for account `index`, in
+    /// Every module's line in the Labs view for account `index`, in
     /// module order: its account-level resolution, or none before the
     /// account's server facts arrived, and its services' last statuses.
     pub fn lines(&self, index: usize, cx: &App) -> Vec<FeatureLine> {
@@ -590,6 +592,7 @@ impl FeatureState {
                 FeatureLine {
                     module: id,
                     title: entry.module.info().title,
+                    switch: entry.flag_key.is_some(),
                     resolution: gate
                         .filter(|_| resolved)
                         .and_then(|g| previous(&g.account, entry.id)),
@@ -607,7 +610,7 @@ impl FeatureState {
 
     /// Sets account `index`'s account-level resolutions and marks its
     /// server facts as arrived, as the gate would have resolved them: for
-    /// view tests of the Features view.
+    /// view tests of the Labs view.
     #[cfg(test)]
     pub(crate) fn set_account_resolutions(
         &mut self,
@@ -696,7 +699,7 @@ impl FeatureState {
                 self.maybe_ready(index, handle, *new, cx);
             }
             // A written-out word, never data (`ServiceCtx::report`): kept
-            // for the Features view while it counts, which is the core's to
+            // for the Labs view while it counts, which is the core's to
             // say (GT-15) from the module's account-level resolution now. A
             // module the registry does not hold has neither a resolution
             // nor services.

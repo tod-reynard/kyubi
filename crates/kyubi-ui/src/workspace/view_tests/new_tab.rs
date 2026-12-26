@@ -118,7 +118,7 @@ fn a_new_tab_lists_what_opens_and_opens_a_room_in_its_place(cx: &mut TestAppCont
             ("account_manager", None, None, "Accounts"),
             ("privacy_dashboard", None, None, "Privacy"),
             ("log", None, None, "Log"),
-            ("features", None, None, "Features"),
+            ("features", None, None, "Labs"),
         ],
         "the room, then each view no panel shows"
     );

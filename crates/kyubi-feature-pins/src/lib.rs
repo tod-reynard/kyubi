@@ -41,10 +41,9 @@ use kyubi_feature_api::gate::{
 };
 use kyubi_feature_api::host::{self, HostRequest};
 use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec, Layer};
-use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
-use kyubi_settings::SettingGroup;
+use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, register_module};
 
-/// The module's ID: it names `features.pins` and the `pins::` action
+/// The module's ID: it names the `pins::` action
 /// namespace.
 pub const ID: ModuleId = ModuleId::new("pins");
 
@@ -54,19 +53,6 @@ pub const PINNED_EVENTS: &str = "m.room.pinned_events";
 /// The module.
 #[derive(Clone, Copy, Debug)]
 pub struct Pins;
-
-// `features.pins`: on by default, as pinned events are in a released spec
-// version (Maturity `Spec`, features-and-mscs.md, Flag tier).
-feature_flag! {
-    pub static PINS_FLAG: pins {
-        title: "Pinned messages",
-        description: "Pin and unpin messages where you may, and list a room's pinned messages. When off, nothing says which messages are pinned.",
-        default: true,
-        merge: Replace,
-        restricted: false,
-        tags: [],
-    }
-}
 
 static INFO: ModuleInfo = ModuleInfo {
     title: "Pinned messages",
@@ -104,8 +90,6 @@ static EVENT_TYPES: [EventTypeSpec; 1] = [EventTypeSpec {
     unstable: &[],
     role: EventRole::Hidden,
 }];
-
-static SETTINGS: [&SettingGroup; 1] = [&PINS_FLAG];
 
 actions!(
     pins,
@@ -210,10 +194,6 @@ impl FeatureModule for Pins {
 
     fn key_groups(&self) -> &'static [KeyGroupSpec] {
         &KEY_GROUPS
-    }
-
-    fn settings(&self) -> &'static [&'static SettingGroup] {
-        &SETTINGS
     }
 }
 

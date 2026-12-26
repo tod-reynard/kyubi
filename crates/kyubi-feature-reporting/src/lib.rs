@@ -48,31 +48,15 @@ use kyubi_feature_api::gate::{
 };
 use kyubi_feature_api::host::{self, HostRequest};
 use kyubi_feature_api::keys::{KeyBindingSpec, KeyGroupSpec, Layer};
-use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
-use kyubi_settings::SettingGroup;
+use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, register_module};
 
-/// The module's ID: it names `features.reporting` and the `reporting::`
+/// The module's ID: it names the `reporting::`
 /// action namespace.
 pub const ID: ModuleId = ModuleId::new("reporting");
 
 /// The module.
 #[derive(Clone, Copy, Debug)]
 pub struct Reporting;
-
-// `features.reporting`: on by default, as reporting is in released spec
-// versions and is basic safety (Maturity `Spec`, features-and-mscs.md,
-// Flag tier).
-feature_flag! {
-    pub static REPORTING_FLAG: reporting {
-        title: "Reporting",
-        description: "Report rooms, users and messages to your homeserver's administrators (MSC4151, MSC4260, MSC4277). When off, nothing offers to report.",
-        default: true,
-        merge: Replace,
-        restricted: false,
-        tags: [],
-        max_scope: Account,
-    }
-}
 
 static INFO: ModuleInfo = ModuleInfo {
     title: "Reporting",
@@ -100,8 +84,6 @@ static GATE: Gate = Gate {
     }],
     room: None,
 };
-
-static SETTINGS: [&SettingGroup; 1] = [&REPORTING_FLAG];
 
 actions!(
     reporting,
@@ -236,10 +218,6 @@ impl FeatureModule for Reporting {
 
     fn key_groups(&self) -> &'static [KeyGroupSpec] {
         &KEY_GROUPS
-    }
-
-    fn settings(&self) -> &'static [&'static SettingGroup] {
-        &SETTINGS
     }
 }
 

@@ -696,7 +696,7 @@ pub enum ModelSnap {
     /// and the actions the core offers, and its device, recovery and backup
     /// states. Nothing of the recovery key.
     Verification(crate::workspace::VerificationSnap),
-    /// The Features view: each account's modules, with their account-level
+    /// The Labs view: each account's modules, with their account-level
     /// resolution and their services' last statuses.
     Features {
         /// One row per (account, module), accounts in order, modules by ID.
@@ -808,7 +808,7 @@ pub struct LogRowSnap {
     pub chosen: bool,
 }
 
-/// One (account, module) row of the Features view.
+/// One (account, module) row of the Labs view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FeatureRowSnap {
     /// The account's position, from 1.
@@ -1065,7 +1065,7 @@ pub struct SettingRowSnap {
     pub also_set_in: Vec<String>,
     /// Whether it is selected.
     pub selected: bool,
-    /// Whether it is listed under "Experimental": its module's maturity is
+    /// Whether it is listed under "Labs": its module's maturity is
     /// `Experimental`.
     pub experimental: bool,
     /// Whether a change takes effect at the account's next start, or at

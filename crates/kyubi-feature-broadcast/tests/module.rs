@@ -9,7 +9,7 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_feature_api::FeatureModule as _;
 use kyubi_feature_api::command_line;
 use kyubi_feature_api::registry::{CoreDefaults, ModuleEntry, Modules};
-use kyubi_feature_broadcast::{BROADCAST_FLAG, Broadcast, ID, Open};
+use kyubi_feature_broadcast::{Broadcast, ID, Open};
 use kyubi_matrix::account::facts::ServerFactsData;
 
 fn modules() -> Modules {
@@ -55,13 +55,14 @@ fn the_module_is_active_exactly_where_its_flag_is_on() {
             assert_eq!(resolution.active, flag);
         }
     }
-    assert_eq!(BROADCAST_FLAG.metas[0].key, "features.broadcast");
+    // Nothing turns the module off (D651).
+    assert_eq!(Broadcast.settings().len(), 0);
 }
 
 #[test]
 fn the_declaration_passes_the_startup_checks() {
     let modules = modules();
-    modules.check_declarations().expect("the gate and the flag");
+    modules.check_declarations().expect("the gate");
     modules
         .check(&CoreDefaults::default(), true)
         .expect("no clash with itself");

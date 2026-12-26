@@ -206,8 +206,8 @@ pub struct ClientSpec<'a> {
     /// The resolved `encryption.send_to`, read when the client is built:
     /// the SDK fixes its room-key recipient strategy then.
     pub send_to: SendTo,
-    /// `features.threads` and `threads.subscriptions`, read when the client
-    /// is built: the SDK fixes its threading support then, so a change
+    /// Whether threads are compiled in, and `threads.subscriptions`, read when
+    /// the client is built: the SDK fixes its threading support then, so a change
     /// applies at the account's next start
     /// ([features-and-mscs.md](../../docs/features-and-mscs.md#threads)).
     pub threading: Threading,
@@ -234,8 +234,7 @@ pub enum Versions {
 }
 
 /// The threading support an account's client is built with: off unless the
-/// threads module is compiled in and `features.threads` is on when the
-/// account starts ([features-and-mscs.md](../../docs/features-and-mscs.md#threads)).
+/// threads module is compiled in ([features-and-mscs.md](../../docs/features-and-mscs.md#threads)).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Threading {
     /// `ThreadingSupport::Disabled`: thread replies stay in the main
@@ -737,7 +736,7 @@ async fn build_client_telling(
             sender_device_trust_requirement: spec.receive_from.requirement(),
         })
         .with_enable_share_history_on_invite(true)
-        // `features.threads` and `threads.subscriptions` at account start.
+        // `threads.subscriptions` at account start.
         .with_threading_support(spec.threading.support())
         // The SDK's default today, said here because the navigator's latest
         // messages rest on it (D175): with it on, every synced room without

@@ -734,14 +734,15 @@ fn a_lost_ipv4_only_counts_as_on() {
     }
 }
 
-/// A key whose setting is gone, as `features.spaces` is since D650, is
+/// A key whose setting is gone, as the switches of finished features are
+/// since D651, is
 /// unknown and was never in force: each file that still holds it, one
 /// room's sealed file included, draws a warning and is read as if the key
 /// were not there. Nothing counts as its safest value for it.
 #[test]
 fn a_setting_that_is_gone_leaves_its_file_readable() {
-    let gone = r#"{ "features.spaces": false, "[dm]": { "features.spaces": false } }"#;
-    let toml = "[features]\nspaces = false\n";
+    let gone = r#"{ "features.spaces": false, "[dm]": { "features.threads": false } }"#;
+    let toml = "[features]\npins = false\npolls = true\nreporting = false\nbroadcast = false\n";
     let mut settings = load(&config(
         "gone",
         &[
@@ -750,7 +751,7 @@ fn a_setting_that_is_gone_leaves_its_file_readable() {
             ("accounts/acct-a/settings.jsonc", gone),
         ],
     ));
-    let table = json!({ "features.spaces": false });
+    let table = json!({ "features.polls": false });
     let sealed = json!({ "rooms": { ROOM: table }, "spaces": { SPACE: table } });
     settings
         .set_rooms(ACCT, RoomsText::Text(sealed.to_string()))
@@ -781,5 +782,14 @@ fn a_setting_that_is_gone_leaves_its_file_readable() {
         }
     }
     let stack = settings.stack(&account()).expect("a stack");
-    stack.get("features.spaces").unwrap_err();
+    for id in [
+        "spaces",
+        "threads",
+        "pins",
+        "polls",
+        "reporting",
+        "broadcast",
+    ] {
+        stack.get(&format!("features.{id}")).unwrap_err();
+    }
 }

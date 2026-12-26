@@ -730,7 +730,7 @@ impl Workspace {
         }
         if joined {
             for list in [
-                self.pins_button(p, (account, room)),
+                self.pins_button(p, account),
                 self.threads_button(p, account, cx),
             ]
             .into_iter()
@@ -1496,7 +1496,7 @@ impl Workspace {
             label.push_str(", ");
             label.push_str(&thread_rows::label_part(thread));
         }
-        if r.pinned && self.pins_shown(account, room) {
+        if r.pinned {
             label.push_str(", pinned");
         }
         match r.send_state {

@@ -102,7 +102,7 @@ pub struct ClientSettings {
     pub receive_from: ReceiveFrom,
     /// `encryption.send_to`: the client's room-key recipient strategy.
     pub send_to: SendTo,
-    /// `features.threads` and `threads.subscriptions`.
+    /// Threads, with `threads.subscriptions`.
     pub threading: Threading,
 }
 

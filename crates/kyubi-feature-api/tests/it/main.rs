@@ -9,3 +9,4 @@ mod custom_event;
 mod declaration;
 mod gate;
 mod registry;
+mod renamed;

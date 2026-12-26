@@ -1327,7 +1327,7 @@ impl Workspace {
             // What a narrow header leaves out is here (`header_fit`), the
             // members further down.
             if !self.not_joined_yet(account, room) {
-                if self.pins_shown(account, room) {
+                if self.pins_active(account) {
                     items.on_chosen("pins", "Pinned messages", super::pins_actions::ShowPinned);
                 }
                 if self.features.account_active(account, THREADS) == Some(true)

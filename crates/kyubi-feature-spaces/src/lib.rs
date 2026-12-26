@@ -42,10 +42,8 @@ use kyubi_feature_api::host::{self, HostRequest};
 use kyubi_feature_api::keys::{KeyBindingSpec, Layer};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, register_module};
 
-/// The module's ID: it names the `spaces::` action namespace. There is no
-/// `features.spaces`: the navigator, the settings of a space and a room's
-/// home space rest on spaces, so Kyubi is not whole without them and nothing
-/// turns them off (D650).
+/// The module's ID: it names the `spaces::` action namespace. Nothing
+/// turns spaces off (D651).
 pub const ID: ModuleId = ModuleId::new("spaces");
 
 /// The module.

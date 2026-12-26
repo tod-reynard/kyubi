@@ -233,7 +233,7 @@ and
 | `with_decryption_settings` | from `encryption.receive_from`: `cross-signed`, `cross-signed-or-legacy`, **`any-device`** (default since D135) map to `CrossSigned`, `CrossSignedOrLegacy`, `Untrusted` | `tighten-only`; same section |
 | `with_enable_share_history_on_invite` | `true` | [D12][dr] (proposed), kept by [D46][dr] |
 | `with_event_cache` | on (SDK default, kept) | |
-| `with_threading_support` | `Enabled { with_subscriptions }` when `features.threads` is on at account start, with `with_subscriptions` from `threads.subscriptions`; otherwise `Disabled` | [Threads](../features-and-mscs.md#threads) |
+| `with_threading_support` | `Enabled { with_subscriptions }`, with `with_subscriptions` from `threads.subscriptions` at account start; `Disabled` in a build without the threads module | [Threads](../features-and-mscs.md#threads) |
 | `media_fetcher` | proposed: kyubi's own, authenticated endpoints only, caches keyed per account; design open | [Q73][qt] |
 | `proxy`, `user_agent` on `ClientBuilder` | never called; both are on the clippy `disallowed-methods` list | [Enforcement](../privacy-and-security.md#the-one-http-client-constructor) |
 
@@ -250,14 +250,14 @@ and
   and a network-policy change rebuilds the `Client`
   ([Network policies](../privacy-and-security.md#network-policies)). A
   changed `accounts.store_profile` takes effect at the actor's next
-  restart. `features.threads` and `threads.subscriptions` are read at
-  account start ([Threads](../features-and-mscs.md#threads)); restarting
-  the actor when they change is proposed, not designed. As built
-  (2026-12-12), `encryption.receive_from` is read at account start too:
-  `main.rs`'s `restore_inputs` resolves it in each registry account's
-  own context into `ClientSettings::receive_from`, and a new login takes
-  its profile's value through `Manager::with_profile`.
-  `encryption.send_to` takes the same path since 2026-12-21 (D135):
+  restart. `threads.subscriptions` is read at account start
+  ([Threads](../features-and-mscs.md#threads)); restarting the actor
+  when it changes is proposed, not designed. As built (2026-12-12),
+  `encryption.receive_from` is read at account start too: `main.rs`'s
+  `restore_inputs` resolves it in each registry account's own context
+  into `ClientSettings::receive_from`, and a new login takes its
+  profile's value through `Manager::with_profile`. `encryption.send_to`
+  takes the same path since 2026-12-21 (D135):
   `ClientSettings::send_to`, and `SendTo::strategy` into
   `with_room_key_recipient_strategy`. The restart on a change is not
   built for either (TODO.md).
@@ -909,8 +909,8 @@ takes no permit.
    setter for the recipient strategy, the decryption settings or
    threading support on a built `Client`
    (`Client::decryption_settings()` is only a getter), so a changed
-   `encryption.send_to`, `encryption.receive_from`, `features.threads`
-   or `threads.subscriptions` reaches the SDK only through a rebuilt
+   `encryption.send_to`, `encryption.receive_from` or
+   `threads.subscriptions` reaches the SDK only through a rebuilt
    `Client`. Do not look for a way to apply it live; route the change to
    an actor restart as [Building a Client](#building-a-client)
    describes.

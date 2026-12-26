@@ -625,8 +625,7 @@ account then waits its delay, counted from the schedule's start, before
 its connect gate is asked (`after_bridge`; no account holds a lease from
 the `kyubi-tor` supervisor yet, so a `tor` account waits for Tor) and
 anything of it is built. Its client takes the settings its own scope
-resolves (`encryption.backup_download`, `features.threads`,
-`threads.subscriptions`). Then:
+resolves (`encryption.backup_download`, `threads.subscriptions`). Then:
 
 1. Read the store key and the serialized session from the keyring, or
    the session from `session.enc`. If either is missing or the keyring

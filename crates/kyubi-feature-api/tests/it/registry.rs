@@ -90,7 +90,7 @@ static GATE: Gate = Gate {
     egress: &[EgressNeed {
         destination: DestinationClass::ThirdParty,
         transport: Transport::Tcp,
-        switch: Some("features.alpha"),
+        switch: Some("labs.alpha"),
     }],
     room: Some(RoomPredicate::CanSend("org.example.alpha")),
 };
@@ -180,7 +180,7 @@ impl FeatureModule for Alpha {
         &ALPHA_SETTINGS
     }
     fn start_settings(&self) -> &'static [&'static str] {
-        &["features.alpha"]
+        &["labs.alpha"]
     }
 }
 
@@ -256,9 +256,9 @@ fn freezing_keeps_every_entry_in_module_order() {
         assert_eq!(modules.send_types().len(), 1);
         assert_eq!(
             modules.get("alpha").and_then(|m| m.flag_key.as_deref()),
-            Some("features.alpha")
+            Some("labs.alpha")
         );
-        // Beta registers no flag, so it has no switch (D650).
+        // Beta registers no flag, so it has no switch (D651).
         assert_eq!(modules.get("beta").map(|m| &m.flag_key), Some(&None));
     }
     assert_eq!(forward.claims(), backward.claims());
@@ -275,7 +275,7 @@ fn groups_contexts_and_start_settings_are_kept_with_their_module() {
         [(alpha, GROUPS[0]), (alpha, GROUPS[1])]
     );
     assert_eq!(modules.key_contexts(), [(alpha, "AlphaDialog")]);
-    assert_eq!(modules.start_settings(), [(alpha, "features.alpha")]);
+    assert_eq!(modules.start_settings(), [(alpha, "labs.alpha")]);
     // Both test gates are `Experimental`.
     assert_eq!(modules.experimental(), ["alpha", "beta"]);
     let stable = Modules::freeze([&SETTLED as &dyn FeatureModule]);
@@ -328,9 +328,7 @@ fn claims_list_every_name_with_its_module() {
 #[test]
 fn the_flag_macro_registers_a_flag() {
     let registry = kyubi_settings::Registry::collect().unwrap();
-    let flag = registry
-        .get("features.alpha")
-        .expect("the flag is registered");
+    let flag = registry.get("labs.alpha").expect("the flag is registered");
     assert_eq!(flag.max_scope, Scope::Room);
     assert_eq!(flag.merge, MergeKind::TightenOnly);
     assert!(flag.is_security_ordered());
@@ -343,14 +341,14 @@ fn the_flag_macro_registers_a_flag() {
     (flag.check)(serde_json::Value::Bool(true)).unwrap();
     assert!((flag.check)(serde_json::json!("on")).is_err());
     assert_eq!(ALPHA_FLAG.feature, Some("alpha"));
-    assert_eq!(ALPHA_FLAG.prefix, "features");
+    assert_eq!(ALPHA_FLAG.prefix, "labs");
 }
 
 /// A flag whose off cannot be kept in one room alone names a wider scope.
 #[test]
 fn a_flag_may_name_a_wider_scope() {
     let meta = WIDE_FLAG.metas.first().expect("one setting");
-    assert_eq!(meta.key, "features.wide");
+    assert_eq!(meta.key, "labs.wide");
     assert_eq!(meta.max_scope, Scope::Account);
 }
 

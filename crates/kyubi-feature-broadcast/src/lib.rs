@@ -34,31 +34,17 @@ use kyubi_feature_api::gate::{
 };
 use kyubi_feature_api::host::{self, Broadcast as Request};
 use kyubi_feature_api::keys::{KeyBindingSpec, Layer};
-use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
-use kyubi_settings::SettingGroup;
+use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, register_module};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-/// The module's ID: it names `features.broadcast` and the `broadcast::`
+/// The module's ID: it names the `broadcast::`
 /// action namespace.
 pub const ID: ModuleId = ModuleId::new("broadcast");
 
 /// The module.
 #[derive(Clone, Copy, Debug)]
 pub struct Broadcast;
-
-// `features.broadcast`: whether a broadcast can be begun in a room. It does
-// not keep the room from being chosen in another room's picker.
-feature_flag! {
-    pub static BROADCAST_FLAG: broadcast {
-        title: "Sending to several rooms",
-        description: "Send one message to several rooms at once, with /broadcast. When off for a room, nothing there starts such a message; the room can still be chosen from another, and one already on its way goes on.",
-        default: true,
-        merge: Replace,
-        restricted: false,
-        tags: [],
-    }
-}
 
 static INFO: ModuleInfo = ModuleInfo {
     title: "Sending to several rooms",
@@ -85,8 +71,6 @@ static GATE: Gate = Gate {
     }],
     room: None,
 };
-
-static SETTINGS: [&SettingGroup; 1] = [&BROADCAST_FLAG];
 
 /// Send one message to several rooms: choose them in a list, or name the
 /// panels that are open. Without a text it is the composer's draft. A
@@ -247,10 +231,6 @@ impl FeatureModule for Broadcast {
 
     fn composer_commands(&self) -> &'static [SlashCommand] {
         &COMMANDS
-    }
-
-    fn settings(&self) -> &'static [&'static SettingGroup] {
-        &SETTINGS
     }
 }
 

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! View tests of the Features view (`features::diagnostics`):
+//! View tests of the Labs view (`features::diagnostics`):
 //! `features::Open` opens it, and its snapshot lists each account's
 //! modules: unresolved before the account's server facts, then with the
 //! account-level resolution's reason and the last status word each service
@@ -112,7 +112,7 @@ mod listener {
     }
 }
 
-/// The focused panel's Features rows, if it is the Features view.
+/// The focused panel's Features rows, if it is the Labs view.
 fn rows(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<Vec<FeatureRowSnap>> {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
@@ -147,7 +147,7 @@ fn the_features_view_shows_each_modules_reason_and_services(cx: &mut TestAppCont
     });
     assert_eq!(kind, super::super::PanelKind::View(ViewKind::Features));
 
-    let before = rows(&workspace, cx).expect("the Features view's rows");
+    let before = rows(&workspace, cx).expect("the Labs view's rows");
     let row = test_row(&before);
     assert_eq!(
         (row.account, row.active, row.reason),
@@ -187,7 +187,7 @@ fn the_features_view_shows_each_modules_reason_and_services(cx: &mut TestAppCont
         );
     });
     cx.run_until_parked();
-    let after = rows(&workspace, cx).expect("the Features view's rows");
+    let after = rows(&workspace, cx).expect("the Labs view's rows");
     let row = test_row(&after);
     assert_eq!(
         (row.account, row.active, row.reason),
@@ -199,7 +199,7 @@ fn the_features_view_shows_each_modules_reason_and_services(cx: &mut TestAppCont
 /// The view never shows a word of services that do not run: one that
 /// arrives before the account is resolved, and one that arrives after the
 /// gate closed and the module's words went with its services (GT-15;
-/// features-and-mscs.md, Background services: "which the Features view
+/// features-and-mscs.md, Background services: "which the Labs view
 /// shows until the services stop").
 #[gpui::test]
 fn the_features_view_drops_the_words_of_stopped_services(cx: &mut TestAppContext) {
@@ -232,7 +232,7 @@ fn the_features_view_drops_the_words_of_stopped_services(cx: &mut TestAppContext
     };
     // The reason the view gives for the test module, and its words.
     let shown = |cx: &mut VisualTestContext| {
-        let rows = rows(&workspace, cx).expect("the Features view's rows");
+        let rows = rows(&workspace, cx).expect("the Labs view's rows");
         let row = test_row(&rows);
         (row.reason, row.services.clone())
     };
@@ -311,7 +311,7 @@ fn a_room_s_answers_count_while_a_panel_shows_it(cx: &mut TestAppContext) {
             },
         );
         let flag = (
-            "features.kyubi_listener".to_owned(),
+            "labs.kyubi_listener".to_owned(),
             Some(serde_json::Value::Bool(true)),
         );
         send(

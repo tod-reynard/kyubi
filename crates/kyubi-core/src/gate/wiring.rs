@@ -9,7 +9,7 @@
 //! Around that call they ask here (D15, D18):
 //!
 //! - [`flag_value`]: whether a module's flag is on, from what reading
-//!   `features.<id>` gave. Only a value read as `true` is on (GT-8);
+//!   `labs.<id>` gave. Only a value read as `true` is on (GT-8);
 //! - [`room_ready`]: whether a watched room is evaluated yet, which is once
 //!   its account's server facts, its room facts and its room-scope settings
 //!   have all arrived (GT-9);
@@ -134,7 +134,7 @@ pub closed spec fn spec_refresh_due(last: SyncPhase, now: SyncPhase) -> bool {
     now is Syncing && (last is Offline || last is Error)
 }
 
-/// What reading a module's `features.<id>` flag for a context gave.
+/// What reading a module's `labs.<id>` flag for a context gave.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FlagRead {
     /// The setting resolved to this boolean.
@@ -268,7 +268,7 @@ impl SettingsMemo {
     }
 }
 
-/// Decides whether a module's flag is on, from what reading `features.<id>`
+/// Decides whether a module's flag is on, from what reading `labs.<id>`
 /// for the context gave. The answer is the `flag` that
 /// [`resolve`](super::resolve) takes.
 ///

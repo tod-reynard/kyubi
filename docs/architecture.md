@@ -12927,7 +12927,7 @@ order, in place of the order in which the sets were built.
 Reason: a name is what a reader looks for in such a list.
 `named_sets_are_listed_by_name` in `kyubi-settings` checks both.
 
-### D650. A feature's switch turns all of it off, or the feature has none (accepted)
+### D650. A feature's switch turns all of it off, or the feature has none (superseded by D651 on 2026-12-26)
 
 The owner found on 2026-12-23 that `features.spaces` set to off changed
 nothing in the navigator, and asked for one of two things: that a core
@@ -12963,6 +12963,53 @@ Reason: a switch that leaves half a feature in place is worse than none,
 since whoever sets it believes something is off that is not. A message
 that disappears without a word is worse still, because the reader cannot
 know to ask about it.
+
+### D651. Only experiments have a switch, under "Labs" (accepted; the keys of modules that reach third parties are proposed)
+
+The owner asked on 2026-12-26 why sending to several rooms was a
+"feature" at all, since features had seemed to be for MSCs, and said
+that the switches had come with the design of the modules and not from
+any wish of theirs. This takes the place of D650.
+
+- **The modules stay.** What the owner had asked for is a core to which
+  support for an MSC is easy to add, and a module is that (D10). Whether
+  a user can switch it off is another question.
+- **A finished feature has no switch.** Threads, pinned messages, polls,
+  reporting and sending to several rooms lost theirs, as spaces had
+  before. A value left in a settings file under `features.threads`,
+  `features.pins`, `features.polls`, `features.reporting`,
+  `features.broadcast` or `features.spaces` is an unknown key: it draws
+  a warning and changes nothing, and the file counts as read (D147).
+  This also answers Q151 anew.
+- **A switch is for an experiment**: support for an MSC that is not
+  final, or an identifier of kyubi's own (D23). It is `labs.<id>`,
+  listed under "Labs" in the settings, and off by default. When the
+  proposal is accepted, the switch goes and the feature stays.
+- **A good reason to turn something finished off gets a setting of its
+  own**, which says what it does, such as `threads.subscriptions` or
+  `privacy.typing.send`, and not a switch for the whole module.
+- **What an experiment's switch does when off** is D650's rule: nothing
+  of it is offered, sent or asked for, what others sent keeps a row that
+  says what it is, the switch goes no narrower than its off can be kept,
+  and its description says what off means.
+- **`features.bots` is `labs.bots`.** Bots (D920) are the first
+  experiment. The former key is still read, so whoever turned them on
+  keeps them, and the file says what the key is called now.
+- **Reaching a third party is such a good reason** (**proposed**). D16
+  wants every such path off until the user turns it on, however final
+  its MSC is, so those that were planned as switches of modules get
+  ordinary settings: `calls.enabled`, `gifs.enabled`, `widgets.enabled`
+  and `integration_manager.enabled`. What D48 pins for accounts behind a
+  proxy or Tor is `calls.enabled` now. None of the modules is built.
+  Image packs are part of Matrix v1.19 and have no switch.
+- **What is built on an unfinished proposal and has no module of its own
+  stays as it is**: thread subscriptions, which the owner chose to ship
+  (D49) and which have their setting, and the profile fields and custom
+  reactions that are only read or fall back to plain ones.
+
+Reason: a list of switches for things that everybody has is noise, and
+each of them doubles what has to work and be tested. An experiment is
+where a switch earns its place, since the proposal can still change.
 
 ### D660. The settings are the window's, with a tab for each account of its profile (accepted; the choices listed as proposed are proposed)
 

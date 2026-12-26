@@ -9,7 +9,7 @@
 //! review and used only where the server advertises `org.matrix.msc4306`
 //! (D49).
 //!
-//! The module declares its gate, its flag, its settings, its actions and
+//! The module declares its gate, its settings, its actions and
 //! their default bindings. Its views, the thread panel and the thread list,
 //! are hosted in `kyubi-ui`, because they are a timeline plus a composer
 //! and a list; each action's handler, installed only where `kyubi-core`
@@ -20,10 +20,9 @@
 //! Every badge, list filter, notification and subscription-toggle decision
 //! is `kyubi_core::thread_rules`' (TH-1 to TH-12), which `kyubi-ui` asks.
 //!
-//! The account's client is built with threading support when
-//! `features.threads` is on when the account starts, with subscriptions
-//! when `threads.subscriptions` is on too; a change takes effect at the
-//! account's next start (`kyubi_matrix::account::Threading`). The module's
+//! The account's client is built with threading support, and with
+//! subscriptions when `threads.subscriptions` is on; a change takes effect
+//! at the account's next start (`kyubi_matrix::account::Threading`). The module's
 //! account hook carries the module's account-level resolution to the actor,
 //! which then hides thread replies in the room timelines it opens.
 //!
@@ -47,7 +46,7 @@ use kyubi_feature_api::gate::{
 use kyubi_feature_api::hooks::AccountHooks;
 use kyubi_feature_api::host::{self, HostRequest};
 use kyubi_feature_api::keys::{KeyBindingSpec, Layer};
-use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
+use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, register_module};
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::threads::ThreadCommand;
@@ -55,28 +54,13 @@ use kyubi_settings::{Setting, SettingGroup};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The module's ID: it names `features.threads`, the `threads.` settings
+/// The module's ID: it names the `threads.` settings
 /// and the `threads::` action namespace.
 pub const ID: ModuleId = ModuleId::new("threads");
 
 /// The module.
 #[derive(Clone, Copy, Debug)]
 pub struct Threads;
-
-// `features.threads`: on by default, as threads are in spec v1.4 (Maturity
-// `Spec`, features-and-mscs.md, Flag tier; configuration.md registers it
-// as room scope, `replace`).
-feature_flag! {
-    pub static THREADS_FLAG: threads {
-        title: "Threads",
-        description: "Read and reply in threads, with threaded read receipts, per-thread unread counts and thread subscriptions (MSC3440, MSC3771, MSC3773, MSC4306, MSC4308). When off, replies in a thread stand among the room's other messages, and nothing opens, lists or follows a thread. Unread counts and read receipts follow when the account next starts.",
-        default: true,
-        merge: Replace,
-        restricted: false,
-        tags: [],
-        max_scope: Account,
-    }
-}
 
 /// Where a thread opens (`threads.open_in`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -186,7 +170,7 @@ static GATE: Gate = Gate {
     room: None,
 };
 
-static SETTINGS: [&SettingGroup; 2] = [&THREADS_FLAG, <ThreadSettings as Setting>::GROUP];
+static SETTINGS: [&SettingGroup; 1] = [<ThreadSettings as Setting>::GROUP];
 
 actions!(
     threads,
@@ -501,9 +485,9 @@ impl FeatureModule for Threads {
     }
 
     fn start_settings(&self) -> &'static [&'static str] {
-        // `kyubi_matrix::account::Threading` is read from both when the
+        // `kyubi_matrix::account::Threading` is read from it when the
         // account's client is built.
-        &["features.threads", "threads.subscriptions"]
+        &["threads.subscriptions"]
     }
 
     fn account_hooks(&self) -> Option<&dyn AccountHooks> {

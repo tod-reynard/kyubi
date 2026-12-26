@@ -23,7 +23,7 @@ pub enum ViewKind {
     Settings,
     /// The log viewer.
     Log,
-    /// The Features view: each account's feature modules and why each is
+    /// The Labs view: each account's feature modules and why each is
     /// active or not (features-and-mscs.md, The gate).
     Features,
     /// A new-tab panel (D104, D112): a filtered list of what opens in a
@@ -159,7 +159,7 @@ impl ViewKind {
             ViewKind::AccountManager => "Accounts",
             ViewKind::Settings => "Settings",
             ViewKind::Log => "Log",
-            ViewKind::Features => "Features",
+            ViewKind::Features => "Labs",
             ViewKind::NewTab => "New tab",
             ViewKind::Notifications => "Inbox",
             ViewKind::PrivacyDashboard => "Privacy",

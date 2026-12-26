@@ -51,10 +51,9 @@ pub struct ModuleEntry {
     pub module: &'static dyn FeatureModule,
     /// Its ID.
     pub id: ModuleId,
-    /// The key of its switch, `features.<id>`, when it registers one. A
-    /// module without one is a part Kyubi is not whole without: nothing
-    /// turns it off, and a value left under that key in a settings file is
-    /// no setting (D650).
+    /// The key of its switch, `labs.<id>`, when it registers one. Only an
+    /// experiment has one: nothing turns another module off, and a value
+    /// left under that key in a settings file is no setting (D651).
     pub flag_key: Option<String>,
     /// Its gate in the core's types, converted once.
     pub core_gate: CoreGate,
@@ -704,7 +703,7 @@ impl Modules {
     }
 
     /// The IDs of the modules whose maturity is `Experimental`: the
-    /// settings editor lists their settings under "Experimental"
+    /// settings editor lists their settings under "Labs"
     /// (features-and-mscs.md, Flag tier).
     pub fn experimental(&self) -> Vec<&'static str> {
         self.modules
@@ -783,7 +782,7 @@ impl Modules {
     }
 
     /// Asks `kyubi-core` for every module's resolution in one context:
-    /// `flag` gives each module's resolved `features.<id>`, `server` the
+    /// `flag` gives each module's resolved `labs.<id>`, `server` the
     /// account's facts and `room` the room's, for a room context. The
     /// shell converts and calls; the core decides (GT-1 to GT-7).
     pub fn resolve(

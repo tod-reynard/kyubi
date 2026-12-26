@@ -665,7 +665,10 @@ impl Reader<'_, '_> {
             let mut hit = None;
             for i in 1..=segments.len() {
                 let candidate = segments.get(..i).map_or_default(|s| s.join("."));
-                if let Some(meta) = self.registry.get(&candidate) {
+                if let Some(meta) = self.registry.named(&candidate) {
+                    if meta.key != candidate {
+                        self.renamed(e, &candidate, meta.key);
+                    }
                     hit = Some((meta, i));
                     break;
                 }
@@ -703,13 +706,9 @@ impl Reader<'_, '_> {
                         // A group's name with a value that is no object: the
                         // group's settings are lost.
                         None if self.registry.is_key_or_prefix(&joined) => {
-                            let group = format!("{joined}.");
-                            found.lost.extend(
-                                self.registry
-                                    .settings()
-                                    .map(|m| m.key)
-                                    .filter(|key| key.starts_with(&group)),
-                            );
+                            found
+                                .lost
+                                .extend(self.registry.in_group(&joined).map(|m| m.key));
                             self.unknown(e);
                         }
                         _ => self.unknown(e),
@@ -717,6 +716,17 @@ impl Reader<'_, '_> {
                 }
             }
         }
+    }
+
+    /// Says that `e` gives the setting `key` by a name it had before.
+    fn renamed(&mut self, e: &Entry, former: &str, key: &'static str) {
+        self.diag(
+            e.key_span.clone(),
+            Severity::Warning,
+            "renamed",
+            Some(key),
+            format!("`{former}` is now called `{key}`: the value counts, but use the new name"),
+        );
     }
 
     fn unknown(&mut self, e: &Entry) {

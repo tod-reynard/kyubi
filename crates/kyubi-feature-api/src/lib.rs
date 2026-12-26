@@ -23,7 +23,7 @@
 //! - [`dispatch`]: what draws a timeline row, as the core decides it;
 //! - [`actions`]: actions with palette entries and handlers;
 //! - [`keys`]: default key binding fragments;
-//! - [`flag`]: the `features.<id>` flag;
+//! - [`flag`]: the `labs.<id>` flag;
 //! - [`composer`]: slash commands;
 //! - [`hooks`]: account lifecycle hooks and background services;
 //! - [`host`]: the bridge from action handlers to the views `kyubi-ui` hosts;
@@ -65,7 +65,7 @@ use ruma as _;
 use serde as _;
 
 /// A module's stable `snake_case` identifier: `threads`, `polls`,
-/// `image_packs`. It names the flag (`features.<id>`), the action namespace
+/// `image_packs`. It names the flag (`labs.<id>`), the action namespace
 /// (`<id>::Name`) and the settings prefix (`<id>.`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModuleId(&'static str);
@@ -81,13 +81,13 @@ impl ModuleId {
         self.0
     }
 
-    /// The key of the module's flag, `features.<id>`.
+    /// The key of the module's flag, `labs.<id>`.
     pub fn flag_key(self) -> String {
-        format!("features.{}", self.0)
+        format!("labs.{}", self.0)
     }
 }
 
-/// What the settings editor, the Features view and the palette say about
+/// What the settings editor, the Labs view and the palette say about
 /// a module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModuleInfo {

@@ -361,6 +361,13 @@ pub enum RegistryError {
     },
 }
 
+/// Settings that had another key before, as (former key, key). A settings
+/// file that still says the former one is read as if it said the new one,
+/// with a warning; giving both is giving the setting twice.
+///
+/// `features.*` became `labs.*` (D651).
+const RENAMED: [(&str, &str); 1] = [("features.bots", "labs.bots")];
+
 /// Every registered setting, sorted by key so schemas and listings do not
 /// depend on link order.
 #[derive(Debug, Clone)]
@@ -421,9 +428,46 @@ impl Registry {
             .and_then(|i| self.metas.get(i).copied())
     }
 
-    /// Whether `path` (dot-joined segments) is a registered key or a dotted
-    /// prefix of one. The flat-key normaliser splits a key only this far.
+    /// The setting a file means by `key`: the one with this key, or the one
+    /// that had it before.
+    pub fn named(&self, key: &str) -> Option<&'static SettingMeta> {
+        self.get(key).or_else(|| {
+            self.renamed()
+                .find(|(former, _)| *former == key)
+                .map(|(_, meta)| meta)
+        })
+    }
+
+    /// The registered settings that had another key before, with that key.
+    fn renamed(&self) -> impl Iterator<Item = (&'static str, &'static SettingMeta)> + '_ {
+        RENAMED
+            .iter()
+            .filter_map(|(former, key)| Some((*former, self.get(key)?)))
+    }
+
+    /// The settings whose key, or the one they had before, lies in the group
+    /// `path`.
+    pub fn in_group(&self, path: &str) -> impl Iterator<Item = &'static SettingMeta> + '_ {
+        let group = format!("{path}.");
+        self.settings()
+            .map(|meta| (meta.key, meta))
+            .chain(self.renamed())
+            .filter(move |(key, _)| key.starts_with(&group))
+            .map(|(_, meta)| meta)
+    }
+
+    /// Whether `path` (dot-joined segments) is a registered key, one that a
+    /// registered setting had before, or a dotted prefix of either. The
+    /// flat-key normaliser splits a key only this far.
     pub fn is_key_or_prefix(&self, path: &str) -> bool {
+        if self.renamed().any(|(former, _)| {
+            former == path
+                || former
+                    .strip_prefix(path)
+                    .is_some_and(|rest| rest.starts_with('.'))
+        }) {
+            return true;
+        }
         let start = self.metas.partition_point(|m| m.key < path);
         self.metas.get(start).is_some_and(|m| {
             m.key == path

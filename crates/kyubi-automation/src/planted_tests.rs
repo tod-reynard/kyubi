@@ -721,7 +721,7 @@ impl Temp {
                     continue;
                 };
                 let value = |key: &String| match key.as_str() {
-                    "features.planted_tests" => Some(json!(true)),
+                    "labs.planted_tests" => Some(json!(true)),
                     "composer.read_only" => Some(json!(false)),
                     _ => None,
                 };

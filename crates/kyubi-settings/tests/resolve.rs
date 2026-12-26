@@ -7,7 +7,7 @@
 //! ([configuration.md, The resolution fold](../../../docs/configuration.md#the-resolution-fold)).
 //!
 //! Two of the examples use settings the registry does not have yet
-//! (`privacy.url_previews.client_fetch`, `features.calls`). This binary registers them with the metadata
+//! (`privacy.url_previews.client_fetch`, `calls.enabled`). This binary registers them with the metadata
 //! configuration.md gives them, so they exist only here. Worked example 6
 //! needs a set with `nonempty_scopes`; its first such key,
 //! `key_share.share_with`, was withdrawn by D46, so the binary registers
@@ -57,13 +57,13 @@ pub(crate) struct Grants {
     pub share_with: std::collections::BTreeSet<String>,
 }
 
-/// The calls module's flag (worked example 5).
+/// The setting that turns calls on (worked example 5).
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "features", order = 4)]
-pub(crate) struct Features {
+#[setting(group = "calls", order = 4)]
+pub(crate) struct Calls {
     /// Calls.
     #[setting(merge = "tighten-only", safe = false, tags = ["privacy", "third-party"], restricted)]
-    pub calls: bool,
+    pub enabled: bool,
 }
 
 /// An allow-list that a narrower scope may only shrink: the meet is the
@@ -769,12 +769,12 @@ fn example_4_machine_policy_pins_the_value() {
 #[test]
 fn example_5_derived_policy_keeps_calls_off_over_tor() {
     let dir = config("example-5");
-    write(&dir, "settings.yaml", "features:\n  calls: true\n");
+    write(&dir, "settings.yaml", "calls:\n  enabled: true\n");
     let mut settings = load(&dir);
     account(&mut settings, "acct-a", "default", NetworkPolicy::Tor);
     account(&mut settings, "acct-b", "default", NetworkPolicy::Direct);
     let a = settings.stack(&in_account("acct-a")).expect("stack");
-    let calls = a.inspect("features.calls").expect("inspects");
+    let calls = a.inspect("calls.enabled").expect("inspects");
     assert_eq!(calls.value, json!(false));
     assert!(calls.locked);
     assert_eq!(
@@ -782,21 +782,21 @@ fn example_5_derived_policy_keeps_calls_off_over_tor() {
         Some(Origin::Derived)
     );
     assert_eq!(
-        value_at(&settings, &in_account("acct-b"), "features.calls"),
+        value_at(&settings, &in_account("acct-b"), "calls.enabled"),
         json!(true)
     );
 }
 
 /// D48: a proxied account never gets calls either. The derived policy
-/// value pins `features.calls` off for a `proxy` account as for a Tor one.
+/// value pins `calls.enabled` off for a `proxy` account as for a Tor one.
 #[test]
 fn derived_policy_keeps_calls_off_behind_a_proxy() {
     let dir = config("calls-proxy");
-    write(&dir, "settings.yaml", "features:\n  calls: true\n");
+    write(&dir, "settings.yaml", "calls:\n  enabled: true\n");
     let mut settings = load(&dir);
     account(&mut settings, "acct-p", "default", NetworkPolicy::Proxy);
     let p = settings.stack(&in_account("acct-p")).expect("stack");
-    let calls = p.inspect("features.calls").expect("inspects");
+    let calls = p.inspect("calls.enabled").expect("inspects");
     assert_eq!(calls.value, json!(false));
     assert!(calls.locked);
     assert_eq!(

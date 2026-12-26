@@ -380,7 +380,7 @@ fn room_settings(room: RoomKey, flag: bool) -> AccountEvent {
     AccountEvent::RoomSettings {
         room,
         values: RoomSettingValues(vec![(
-            "features.kyubi_test".to_owned(),
+            "labs.kyubi_test".to_owned(),
             Some(serde_json::Value::Bool(flag)),
         )]),
         in_thread: RoomSettingValues(Vec::new()),
@@ -423,7 +423,7 @@ fn test_entry(resolutions: &[(ModuleId, Resolution)]) -> Option<Resolution> {
 fn the_test_module_registers() {
     let modules = Modules::collect();
     let entry = modules.get("kyubi_test").expect("the test module");
-    assert_eq!(entry.flag_key.as_deref(), Some("features.kyubi_test"));
+    assert_eq!(entry.flag_key.as_deref(), Some("labs.kyubi_test"));
     assert_eq!(
         entry.send_types,
         vec![SendType {
@@ -436,7 +436,7 @@ fn the_test_module_registers() {
     assert!(claims.ids.contains(&"kyubi_test"));
     assert!(claims.actions.contains(&("kyubi_test", "kyubi_test::Ping")));
     let registry = kyubi_settings::Registry::collect().unwrap();
-    let flag = registry.get("features.kyubi_test").expect("the flag");
+    let flag = registry.get("labs.kyubi_test").expect("the flag");
     assert_eq!(flag.max_scope, kyubi_settings::Scope::Room);
     assert_eq!(
         (flag.default_value)().unwrap(),
@@ -445,7 +445,7 @@ fn the_test_module_registers() {
     assert!(
         registry
             .groups()
-            .any(|g| g.prefix == "features" && g.feature == Some("kyubi_test"))
+            .any(|g| g.prefix == "labs" && g.feature == Some("kyubi_test"))
     );
 }
 
@@ -627,11 +627,7 @@ fn flag_gate_palette_and_services(cx: &mut TestAppContext) {
     assert_eq!(PINGS.load(Ordering::SeqCst), before + 1);
 
     // The flag goes off in the application file: the gate closes.
-    std::fs::write(
-        dir.join("settings.jsonc"),
-        "{ \"features.kyubi_test\": false }",
-    )
-    .unwrap();
+    std::fs::write(dir.join("settings.jsonc"), "{ \"labs.kyubi_test\": false }").unwrap();
     cx.update(|window, cx| {
         cx.update_global::<SettingsGlobal, _>(|g, _| g.0.reload().unwrap());
         state.borrow_mut().settings_changed(
@@ -666,7 +662,7 @@ fn flag_gate_palette_and_services(cx: &mut TestAppContext) {
     assert_eq!(offer, PaletteOffer::Unavailable);
 }
 
-/// The Features view's lines: nothing is resolved before the account's
+/// The Labs view's lines: nothing is resolved before the account's
 /// server facts arrive; then the module is active at the spec tier, a
 /// service's status word is kept, and turning the flag off stops the
 /// services, drops their statuses and gives the flag as the reason.
@@ -728,11 +724,7 @@ fn feature_lines_follow_the_resolution_and_service_statuses(cx: &mut TestAppCont
         vec!["refresh_server_facts", "start_services"]
     );
 
-    std::fs::write(
-        dir.join("settings.jsonc"),
-        "{ \"features.kyubi_test\": false }",
-    )
-    .unwrap();
+    std::fs::write(dir.join("settings.jsonc"), "{ \"labs.kyubi_test\": false }").unwrap();
     cx.update(|cx| {
         cx.update_global::<SettingsGlobal, _>(|g, _| g.0.reload().unwrap());
         state.settings_changed(
@@ -747,7 +739,7 @@ fn feature_lines_follow_the_resolution_and_service_statuses(cx: &mut TestAppCont
             diagnostics::reason_text("kyubi_test", off.resolution),
             (
                 "Off",
-                "Turned off in the settings (features.kyubi_test)".to_owned()
+                "Turned off in the settings (labs.kyubi_test)".to_owned()
             )
         );
     });
@@ -826,12 +818,12 @@ fn word(module: &'static str, service: &'static str, status: &'static str) -> Ac
     }
 }
 
-/// Which status words the Features view is given (GT-15), checked apart
+/// Which status words the Labs view is given (GT-15), checked apart
 /// from the core's specification (D77). The expected values come from two
-/// sentences: `report` sends a status word "which the Features view shows
+/// sentences: `report` sends a status word "which the Labs view shows
 /// until the services stop" (features-and-mscs.md, Background services),
 /// and "a module's are dropped when its services stop" (ui-and-keyboard.md,
-/// Features view); when the services run is [`services_run`]. So for every
+/// Labs view); when the services run is [`services_run`]. So for every
 /// account-level answer of a module, a word is kept exactly when the module
 /// has a service and its services run. The module without services, the
 /// other account and, for each word, the other module hold the opposite
@@ -918,7 +910,7 @@ fn a_status_word_is_kept_while_its_services_run(cx: &mut TestAppContext) {
 /// the account's server facts, while the services run, after the module's
 /// flag went off (the word a service sent before it heard of the stop),
 /// after the flag came on again and before the new run reports, and after
-/// the server stopped offering the feature. "The Features view shows [a
+/// the server stopped offering the feature. "The Labs view shows [a
 /// word] until the services stop": a late one is not shown again, and a
 /// new run starts with no word (GT-15, D77).
 #[gpui::test]
@@ -941,7 +933,7 @@ fn a_status_word_after_its_services_stopped_is_dropped(cx: &mut TestAppContext) 
     let flag = |state: &mut FeatureState, on: bool, cx: &mut App| {
         std::fs::write(
             dir.join("settings.jsonc"),
-            format!("{{ \"features.kyubi_test\": {on} }}"),
+            format!("{{ \"labs.kyubi_test\": {on} }}"),
         )
         .unwrap();
         cx.update_global::<SettingsGlobal, _>(|g, _| g.0.reload().unwrap());
@@ -2052,7 +2044,7 @@ fn answers_are_kept_while_the_room_is_watched(cx: &mut TestAppContext) {
                 let settings = gate
                     .room_settings
                     .get(&ANSWER_ROOM)
-                    .map(|values| values.get("features.kyubi_test").cloned());
+                    .map(|values| values.get("labs.kyubi_test").cloned());
                 let want = model.flag.map(|on| Some(serde_json::Value::Bool(on)));
                 assert_eq!(settings, want, "after {run:?}");
                 let reason = |index: usize, room: RoomKey| {
@@ -2196,19 +2188,19 @@ fn a_rooms_own_flag_value_takes_effect(cx: &mut TestAppContext) {
         cx.try_global::<ModulesGlobal>()
             .map_or_else(Vec::new, |m| room_setting_keys(&m.0))
     });
-    assert!(keys.contains(&"features.kyubi_test".to_owned()));
+    assert!(keys.contains(&"labs.kyubi_test".to_owned()));
     assert!(keys.contains(&"timeline.unsupported_events".to_owned()));
     assert!(keys.contains(&"composer.markdown".to_owned()));
     assert!(keys.contains(&"composer.read_only".to_owned()));
     assert!(keys.contains(&"composer.paste_check".to_owned()));
 }
 
-/// A module that registers no flag has no switch (D650): it is on for the
+/// A module that registers no flag has no switch (D651): it is on for the
 /// account and in a room, a value left under its key in a settings file
 /// changes nothing, and no room is asked for one.
 #[gpui::test]
 fn a_module_without_a_switch_is_on_whatever_a_file_says(cx: &mut TestAppContext) {
-    let dir = config("no-switch", "{ \"features.kyubi_quiet\": false }");
+    let dir = config("no-switch", "{ \"labs.kyubi_quiet\": false }");
     let account = Arc::new(FakeAccount {
         sent: Mutex::new(Vec::new()),
     });
@@ -2241,6 +2233,30 @@ fn a_module_without_a_switch_is_on_whatever_a_file_says(cx: &mut TestAppContext)
         .map(|(id, r)| (id.as_str(), r.active))
         .collect();
     assert_eq!(active, [("kyubi_quiet", true), ("kyubi_test", false)]);
+}
+
+/// Whether what an experiment shows in a room is offered there: by the
+/// room's answer where there is one, else by the account's (SW-2). The two
+/// answers differ in each case, so exchanging them would show.
+#[test]
+fn an_experiment_is_offered_by_the_rooms_own_switch() {
+    let modules = Modules::collect();
+    let (on, off) = (resolutions(&modules, true), resolutions(&modules, false));
+    let room = RoomKey(5);
+    for (whole, there, offered) in [
+        (&on, Some(&off), false),
+        (&off, Some(&on), true),
+        (&on, None, true),
+        (&off, None, false),
+    ] {
+        let mut state = FeatureState::default();
+        let facts = server(&[(1, 4)], &[], NetworkPolicy::Direct);
+        state.set_account_resolutions(0, facts, whole.clone());
+        if let Some(there) = there {
+            state.set_room_resolutions(0, room, there.clone());
+        }
+        assert_eq!(state.offered(0, room, "kyubi_test"), offered);
+    }
 }
 
 /// `timeline.unsupported_events` for a room is the room's own value once
@@ -2327,7 +2343,7 @@ fn unsupported_events_follow_the_rooms_value(cx: &mut TestAppContext) {
 fn only_a_flag_read_as_true_is_on() {
     let modules = Modules::collect();
     let flag = |value: Option<serde_json::Value>| {
-        let values = RoomSettingValues(vec![("features.kyubi_test".to_owned(), value)]);
+        let values = RoomSettingValues(vec![("labs.kyubi_test".to_owned(), value)]);
         let flags = room_flags(&values, &modules);
         let entry = modules.get("kyubi_test").expect("the test module");
         flag_of(&flags, entry)
