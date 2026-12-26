@@ -12224,6 +12224,58 @@ Reason: a room that cares about this needs to find such messages without
 opening each one. Without the power to delete them, a mark would only
 point at people.
 
+### D583. What an uploaded file is called is a setting, and a choice for each send (accepted; the choices listed as proposed are proposed)
+
+Every picture kyubi sends is `image.jpg`, so whoever saves several from
+one room gets a pile of the same name. The names planned on 2026-12-09
+were never built. The owner asked for them on 2026-12-23.
+
+- **Four ways.** `privacy.attachments.filename_mode`: `neutral`, the
+  name of the type, as until now (AT-1); `random`, sixteen hexadecimal
+  digits drawn for each upload; `hash`, the first sixteen digits of the
+  SHA-256 of the file; `original`, the name the file has on the user's
+  computer. The first three never read that name. The extension is the
+  one of AT-1's list, or `bin`.
+- **The hash is of what is sent**, after the metadata is removed, the
+  picture is turned upright and written again. A hash of the original
+  would tell whoever holds the original that this is it. A file that is
+  sent unchanged (a PDF, a text, anything while `strip` is off) has the
+  hash of the original all the same, and the review dialog says so there
+  ([Q871](open-questions.md#for-the-user)).
+- **SHA-256, and as many digits as a random name has** (**proposed**). A
+  hash that few programs use would say which client sent the file (D23),
+  to anyone who tries it on the bytes. The two kinds of name look alike,
+  so a single file does not say which was chosen, but the hash can be
+  tried here too. Sixteen digits are 64 bits: enough that two files of a
+  room do not meet by chance.
+- **Neutral stays the default.** A hash is the same wherever the same
+  file is sent, so anyone who sees the name twice can tell that it is
+  the same file, in two rooms or from two accounts, also where they see
+  only the names, in a list of saved files or a screenshot. A random
+  name does not say that. Both differ from what other clients send.
+- **In several rooms at once** (D232) the way is the one chosen for the
+  file, and with `random` each room's copy gets a name of its own. The
+  question then says that each room gets another random name, in place
+  of a name.
+- **For each send** the review dialog has the choice, and starts it at
+  the room's setting. It shows the name that will be sent.
+- **No bytes, no name.** Where the system gives no random bytes, or no
+  hash of what is sent is at hand, the core gives no name for that way,
+  and nothing is sent under a made-up one.
+- **For files from the message field.** A voice message, an avatar, a
+  sticker and a pack's image keep the names they have.
+- **It replaces `privacy.attachments.keep_filenames`.** That key is
+  known no longer: a file that still holds it is read as before, with a
+  note that no setting has that name, and the default is the safer of
+  its two values. Safety order: `neutral`, `random`, `hash`, `original`.
+
+The core writes the name from the way, the type and the bytes the shell
+gives it (`kyubi_core::attachment`,
+[verification.md §17](verification.md#17-attachment-decisions)).
+
+Reason: names that differ help the receiver, and which of the ways to
+pay for is the sender's choice.
+
 ### D584. The user can have older pictures downloaded and checked (accepted; the choices listed as proposed are proposed)
 
 D581 looks only at what is on this computer, so most photos sent from

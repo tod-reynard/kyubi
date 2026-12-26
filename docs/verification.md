@@ -13791,8 +13791,8 @@ location ([D16](architecture.md#decision-records),
 [Metadata in content](privacy-and-security.md#metadata-in-content)).
 [privacy-and-security.md](privacy-and-security.md#core-and-shell) places
 the decisions over attachments in `kyubi-core` and owns their rules.
-This component specifies four of them: the neutral outbound name, `body`
-and `filename`, fixed-language generated text, and the attachment send
+This component specifies four of them: the outbound name, `body` and
+`filename`, fixed-language generated text, and the attachment send
 permit. The rest of that table (strip, re-encode, ask or refuse; the
 keep allow-lists; the orientation transform) is listed under
 [Decisions without a section yet](#decisions-without-a-section-yet).
@@ -13822,6 +13822,14 @@ carries. Since 2026-12-23 one item may go to several rooms
 of its own, for its account and room and under that room's
 `unstrippable`, so AT-6 and AT-7 hold for every one.
 
+**Respecified on 2026-12-23** for
+[D583](architecture.md#decision-records), which gives an uploaded file's
+name four ways where there were two: AT-2, AT-4 and AT-7 are amended and
+AT-42 to AT-46 are new ("The ways of naming a file" below; ledger entry
+"Attachment decisions (the ways of naming a file)"). Frozen, amended
+after the audit and frozen again the same day, and **not yet proved**:
+`naming` and `outbound_name` are stubs.
+
 *Sketch, as the code has it:*
 
 ```rust
@@ -13833,12 +13841,19 @@ pub struct Sniffed { stem: Stem, mime: Option<MimeKey> }        // None: no entr
 pub fn neutral_name(s: Sniffed) -> (r: String)
     ensures r@ == spec_neutral(s), spec_name_language(r@);
 
-pub fn outbound_name(keep_name: bool, s: Sniffed, original: &str) -> (r: String)
-    ensures r@ == spec_outbound_name(keep_name, s, original@);
+pub enum NameMode { Neutral, Random, Hash, Original }       // since 2026-12-23 (D583)
+pub struct NameSources<'a> { drawn: Option<[u8; 8]>, hash: Option<[u8; 32]>, original: &'a str }
+pub enum Naming<'a> { Neutral, Random([u8; 8]), Hash([u8; 8]), Original(&'a str) }
 
-pub fn body_and_filename(caption: Option<&str>, keep_name: bool, s: Sniffed, original: &str)
+pub fn naming(mode: NameMode, sources: NameSources<'_>) -> (r: Option<Naming<'_>>)
+    ensures r@ == spec_naming(mode, sources.drawn@, sources.hash@, sources.original@);
+
+pub fn outbound_name(naming: Naming<'_>, s: Sniffed) -> (r: String)
+    ensures r@ == spec_outbound_name(naming@, s);
+
+pub fn body_and_filename(caption: Option<&str>, naming: Naming<'_>, s: Sniffed)
     -> (r: (String, Option<String>))                       // (body, filename)
-    ensures r@ == spec_body_filename(caption, spec_outbound_name(keep_name, s, original@));
+    ensures r@ == spec_body_filename(caption, spec_outbound_name(naming@, s));
 
 pub enum Generated<'a> { VoiceMessage, Location, LocationAttachment,
                          PollFallback { question: &'a str, answers: &'a [String] }, PollEnd }
@@ -13850,7 +13865,7 @@ pub struct Inventory { findings: Vec<Finding>, parse_ok: bool }   // from the in
 pub enum Unstrippable { Ask, Refuse }
 pub enum UploadDest { Room(u64), ProfileAvatar, RoomAvatar(u64), UserImagePack, RoomImagePack(u64) }
 pub struct Upload<'a> { acct: AcctId, dest: UploadDest, item: u64, sniffed: Sniffed,
-                        caption: Option<&'a str>, keep_name: bool, original: &'a str }
+                        caption: Option<&'a str>, naming: Naming<'a> }
 pub enum NotClean { ParseFailed, Refused, Unconfirmed { finding: u64 } }
 
 pub struct AttachmentPermit {                              // capability token: private fields, no Clone
@@ -13897,18 +13912,25 @@ sent under.
   letter by letter in `lemma_at1_the_extension_of_each_type`, with five
   whole names (2026-12-22).
 - AT-2. The original name never leaks. `neutral_name` takes no name at
-  all, and with `keep_name` false, `outbound_name` and
-  `body_and_filename` give the same answer for every `original`: no byte
-  of the original name reaches `body` or `filename`.
+  all, and of the four ways of naming a file only `original` holds the
+  original name: a `Naming` of another way has no place for it. So
+  unless the user chose `original`, no byte of the original name reaches
+  `body` or `filename`. (Amended on 2026-12-23 for D583; it spoke of
+  `keep_name`.) Second statement: `lemma_at2_original_name_never_leaks`,
+  the relation that for each of the other three modes the name, `body`
+  and `filename` are the same for every original name.
 - AT-3. Fallback. A sniffed type with no allow-list entry gives
   `file.bin`, whatever its stem.
 - AT-4. `body` and `filename`. The name an item is sent under is the
-  neutral name, or the original name when `keep_name` is true and the
-  original name is not empty: an empty name cannot be kept. With a
+  neutral name for `neutral`, the name of AT-42 for `random` and `hash`,
+  and the original name for `original`, unless that is empty: an empty
+  name cannot be kept, and the neutral name stands in for it. With a
   non-empty caption, `body` is the caption and `filename` is that name.
   Without one (an empty caption counts as none), `body` is that name and
   `filename` is absent. `body` is never empty, because the spec requires
-  it in media events.
+  it in media events. (Amended on 2026-12-23 for D583.) Second
+  statements: the clauses of `outbound_name` on `Neutral` and
+  `Original`, and `lemma_at4_body_and_filename`.
 - AT-5. Generated text in a fixed language. `generated_text` returns its
   kind's entry of the one table, `spec_generated`: a fixed English
   constant, or, for a kind that carries the user's own text, that text
@@ -13936,14 +13958,15 @@ sent under.
 - AT-7. Binding. A permit names its account, its destination, the
   processed item, the name the item is sent under, and the `body` and
   `filename` that `attachment_permit` computed itself by AT-1 to AT-4
-  from the sniffed type, the caption, the keep-name flag and the
-  original name, so the shell cannot pass in a name the rules did not
-  produce. The review panel shows these values, read from the same
-  functions. It satisfies a type invariant recording that AT-6 held for
-  the facts it was issued under, which it carries as ghost state, has
-  private fields, no public constructor and no `Clone`, and the upload
-  path in `kyubi-matrix` takes it by value. (Unforgeability is Rust
-  privacy, as for KS-26.)
+  and AT-42 from the sniffed type, the caption and the way the item is
+  to be named, so the shell cannot pass in a name the rules did not
+  produce. The facts it carries hold that way, so they hold the original
+  name only when the user chose it. The review panel shows these values,
+  read from the same functions. It satisfies a type invariant recording
+  that AT-6 held for the facts it was issued under, which it carries as
+  ghost state, has private fields, no public constructor and no `Clone`,
+  and the upload path in `kyubi-matrix` takes it by value.
+  (Unforgeability is Rust privacy, as for KS-26.)
 - AT-8. Determinism and totality. Every function never panics and
   depends only on its inputs.
 
@@ -14772,6 +14795,160 @@ Readings made for AT-41:
   name, since the dialog of Windows gave them back unchanged. The
   dialogs of macOS and Linux were not tried with any name.
 
+**The ways of naming a file (added 2026-12-23).**
+[D583](architecture.md#decision-records) gives the name of an uploaded
+file four ways, a setting (`privacy.attachments.filename_mode`) and a
+choice for each send: `neutral`, `random`, `hash` and `original`, from
+the safest. Specified by the verus-specifier and frozen the same day,
+then amended after the audit and frozen again (ledger entry "Attachment
+decisions (the ways of naming a file)"); not yet proved. A `NameMode` is
+the choice, `NameSources` what there is to name the item from, and a
+`Naming` the one with what it needs of the other. `outbound_name`,
+`body_and_filename` and `Upload` take the `Naming`, so what computes the
+name holds the original name only for `original`.
+
+*Sketch (as specified; the clauses with the specification functions are
+in the sketch above):*
+
+```rust
+pub fn naming(mode: NameMode, sources: NameSources<'_>) -> (way: Option<Naming<'_>>)
+    ensures way matches Some(chosen) ==> (mode is Neutral <==> chosen is Neutral),  // and so for each
+            way matches Some(Naming::Random(bytes)) ==>
+                sources.drawn is Some && bytes@ == sources.drawn->Some_0@,
+            way matches Some(Naming::Hash(bytes)) ==>
+                sources.hash is Some && forall|i: int| 0 <= i < 8 ==> bytes@[i] == sources.hash->Some_0@[i],
+            way matches Some(Naming::Original(original)) ==> original@ == sources.original@,
+            way is None <==> (mode is Random && sources.drawn is None)
+                || (mode is Hash && sources.hash is None);
+
+pub fn outbound_name(naming: Naming<'_>, sniffed: Sniffed) -> (name: String)
+    ensures name@.len() > 0,
+            naming is Neutral ==> name@ == spec_neutral(sniffed),
+            naming matches Naming::Random(bytes) ==> reads_back(name@, bytes@, sniffed.mime),
+            naming matches Naming::Hash(bytes) ==> reads_back(name@, bytes@, sniffed.mime),
+            naming matches Naming::Original(original) ==> {
+                &&& original@.len() > 0 ==> name@ == original@
+                &&& original@.len() == 0 ==> name@ == spec_neutral(sniffed)
+            };
+```
+
+- AT-42. Sixteen digits and an extension. For `random` and `hash` the
+  name is the eight bytes given, written as sixteen characters of
+  `[0-9a-f]`, the bytes in their order and each byte's high digit first;
+  then a full stop; then the extension AT-1 lists for the sniffed type,
+  or `bin` for a type that is not on the list. Nothing else is in it:
+  not the stem, and no mark of the way. So it has 20 or 21 characters,
+  all of AT-1's alphabet. Second statements: the clauses of
+  `outbound_name` with `reads_back`, which goes from the name back to
+  the bytes, where `spec_hex_name` goes from the bytes to the name;
+  `lemma_at42_names_in_values`, four whole names, among them the digits
+  0 to f in order, those of the published SHA-256 of nothing and of
+  `abc`, each given whole to the way `hash`, and a name that begins with
+  zeros; and `lemma_at42_a_name_of_digits`, that the specification
+  function reads back, with the length and the alphabet.
+- AT-43. Different bytes give different names, whatever the types of the
+  two items. Second statement: the relation
+  `lemma_at43_different_bytes_different_names`.
+- AT-44. A name does not say which way was chosen: the same bytes give
+  the same name for `random` and for `hash`. Second statement: the
+  relation `lemma_at44_drawn_and_hashed_look_alike`.
+- AT-45. Each way takes its own. Where `naming` answers, it answers the
+  way the mode names: `random` with the bytes drawn, `hash` with the
+  first eight bytes of the SHA-256 it is given whole, in their order,
+  and `original` with the original name, and nothing of another. A
+  random name that held anything of the hash would tell that two uploads
+  are one file, which is what `random` is chosen against. The two
+  sources have different lengths, so one cannot be passed for the other
+  by accident. Second statements: the literal clauses of `naming`, the
+  one on `hash` byte by byte; the two digests of
+  `lemma_at42_names_in_values`; and the relation
+  `lemma_at45_each_way_reads_its_own`, over two sets of sources: random
+  names are the same exactly when the same bytes were drawn, hashed ones
+  exactly when the digests begin alike (in their first eight bytes),
+  original ones, neither of them empty, exactly when the original names
+  are, and neutral ones always.
+- AT-46. No bytes, no name. `naming` gives no way exactly when what the
+  chosen one takes is absent: the drawn bytes for `random`, the hash for
+  `hash`. Neither stands in for the other, no other way does, and
+  nothing is made up. `neutral` and `original` always have a way, and a
+  source that the chosen way does not take changes nothing by being
+  absent. Second statements: the clause of `naming` on `None`, said of
+  the mode and the two sources; and `lemma_at46_no_bytes_no_name`, over
+  both steps: which names there are with a source absent, what the
+  neutral and the original one then are, and that the source of another
+  way makes no difference.
+
+**What the shell must do** (AT-42 to AT-46; none of it is proved, since
+the core sees bytes and cannot tell where they are from):
+
+- `drawn` comes from the operating system's randomness, afresh for each
+  upload, and in a send to several rooms for each room (D583). It is
+  used for one upload alone. When the system gives none it is `None`; no
+  fixed or derived bytes stand in.
+- `hash` is the whole SHA-256 of exactly the bytes that are uploaded,
+  before they are encrypted for the room. The core takes the first eight
+  bytes of it. It is computed again whenever the item is processed
+  again, as after the original-quality toggle, and is `None` while there
+  is none for the bytes at hand.
+- When `naming` gives no way, nothing is sent, and the user is told. The
+  shell does not ask again with another mode by itself.
+- The review dialog compares the hash of the file as the user gave it
+  with that of what is sent, and says under `hash` when they are the
+  same (Q871).
+- `original` is what `kept_name` made of the original name for a
+  re-encoded picture (component 96), and the original name otherwise.
+- The mode is the user's choice in the dialog, or the room's setting
+  when they made none; the dialog and the permit are given the same
+  mode, the same drawn bytes and the same item, or the name shown is not
+  the one sent.
+- A `Naming` is made by `naming`. Its variants are public, so a test can
+  write one, and nothing in the type stops shell code from putting the
+  hash into `Random`.
+- No log line of kyubi's own holds the bytes or the name. The `Debug` of
+  the three types shows the way and the length of the original name.
+  matrix-sdk 0.20.1 does write the name: its send queue's debug record
+  "sending an attachment" has a `filename` field
+  (`src/send_queue/upload.rs`, line 298, read 2026-12-23). The default
+  filter drops debug records; a user's own filter may let them through.
+
+Readings made on 2026-12-23 where D583 is silent:
+
+- **The digits are small letters, high digit first, bytes in order**, as
+  SHA-256 is usually printed, so a hashed name is the beginning of what
+  `sha256sum` prints for the file.
+- **The stem is not in the name.** D583 says digits and an extension. A
+  voice message, a photo and a document differ by their extension alone,
+  and one of a type without an entry is `<digits>.bin`.
+- **An empty original name falls back to the neutral name**, as it did,
+  and not to a random one: the neutral name is the safer.
+- **The core takes any bytes**, all zeros included. That a source is
+  there is all it can check.
+- **In a send to several rooms the way is one and the drawn bytes are
+  not.** Under `random` each room's upload draws its own eight bytes, so
+  the copies do not have one name; under `hash` the name stays the hash
+  of what is sent, the same in every room that gets the same bytes
+  (D583). `naming` is asked once for each upload and sees one room at a
+  time, so that the bytes differ is the shell's to do.
+- **A missing source is not made good.** `naming` answers `None`, and
+  not the neutral name, though that is the safer one: the user chose
+  another, and is told instead of finding out from the room.
+- **`None` carries no reason.** Each mode has one source that can be
+  absent, so the mode says which.
+- **The way is not tied to the destination.** The rules are the same for
+  an avatar or a sticker; which mode those uploads pass is their
+  caller's.
+- **The order of the modes decides nothing here.** `NameMode` lists them
+  from the safest, and has no order of its own; the settings crate ranks
+  them.
+- **An item sent as it is has the hash of the user's own file.** D583
+  hashes what is sent, so that the holder of the original cannot tell
+  that this is it. For an item the step leaves as it is (AT-9: a PDF, an
+  archive, a text, a video without ffmpeg, everything with stripping
+  off) the two are the same bytes. The name is the hash all the same, as
+  [Q871](open-questions.md#for-the-user) recommends: the core cannot see
+  which it has, and the shell's dialog finds out by comparing and says
+  so.
+
 **The size and the format of a re-encoded image** (added 2026-12-12,
 ledger entry "Attachment decisions (the size and the format of a
 re-encoded image)"). A still image that AT-9 says to re-encode is
@@ -15220,7 +15397,8 @@ never a path (a wrapper API, the inventory test and review,
 the image pipeline, decoders and encoders (EX-3); that the English
 constants say what they should; that the allow-list's extensions are the
 right ones for their types; that the user understood what they
-confirmed; that a kept original name is one the user wants to publish.
+confirmed; that an original name the user chose is one they want to
+publish. For AT-42 to AT-46: what "What the shell must do" lists there.
 For AT-9 to AT-17, none of which has a caller yet: that `kyubi-media`
 asks `attachment_action` and does what it answers, re-encoding and
 stripping only then; that for an item left as it is the inventory it
@@ -29891,13 +30069,12 @@ straight alpha. It passes the answer to `image_encoding` (AT-32), and
 changes no sample between the call and the write. A picture without an
 alpha channel is not given to it, and has no transparent pixel. It calls
 `kept_name` with the original file name and the type `encoded_as`
-answered, and gives the result to the upload in the original name's
-place, so `outbound_name`, `body_and_filename` and the permit keep their
-contracts and AT-4 decides whether a name is kept at all. One function
-asks, `kyubi_media::Prepared::kept_name`, for every item that is
-uploaded: a re-encoded one gets `kept_name`'s answer, any other its
-original name. The review dialog shows the name that function gave, and
-works out none of its own.
+answered, and gives the result to `naming` as the original name of its
+`NameSources`, so AT-45, AT-46 and AT-4 decide whether a name is kept at
+all. One function asks, `kyubi_media::Prepared::kept_name`, for every
+item that is uploaded: a re-encoded one gets `kept_name`'s answer, any
+other its original name. The review dialog shows the name that function
+gave, and works out none of its own.
 
 What is assumed of `image`, read at 0.25.10 on 2026-12-22: an
 `RgbaImage` (`DynamicImage::to_rgba8`) is one run of `u8`, red, green,
@@ -29931,8 +30108,10 @@ what happens to them because the function is total.
   statements: the clauses with `says_jpeg` and `says_webp`, which are
   written with the extensions themselves; and
   `lemma_wr4_the_name_sent_says_the_format`, that `outbound_name` gives
-  a name of the format sent whether or not the user keeps the original
-  one, and whatever that is.
+  a name of the format sent in each of the four modes of
+  [D583](architecture.md#decision-records), whatever bytes were drawn or
+  hashed and whatever the original name is (restated on 2026-12-23, when
+  there were two; to be proved again).
 - WR-5. No change without a reason. A name that is not empty is
   unchanged exactly when it already names the type sent, in any ASCII
   case: `.jpg`, `.jpeg`, `.jpe` or `.jfif` for JPEG, `.webp` for WebP.
