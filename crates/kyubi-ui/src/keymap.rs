@@ -17,7 +17,7 @@
 //! [`bind_preset`] binds the rows of a choice, and [`texts`] gives the same
 //! rows as written here, for the startup check that finds a module binding
 //! one of them again (`kyubi_feature_api::registry::Modules::check`). Which
-//! rows a preset has is data, not a rule ([`Rows`]).
+//! rows a preset has is data, not a rule (`Rows`).
 //!
 //! Some keys differ by operating system, so the table is written for one:
 //! `kyubi`'s panel modifier is `alt` on Windows and Linux and `ctrl-alt` on
