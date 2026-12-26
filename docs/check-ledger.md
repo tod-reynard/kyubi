@@ -7283,6 +7283,36 @@ Backfilled on 2026-12-19 (issue 2).
   one that came through the room list has.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, `mark_read::the_setting_makes_the_receipts_public`, flake
+
+- **Check**: all of `kyubi-matrix`'s `it` tests on a merge of several
+  waiting changes, in the cloud container.
+- **Change under test**: none that reaches it.
+- **What failed**: the test used a whole core without end, once in the
+  whole suite and in 2 of 61 runs by itself.
+- **Cause**: `wiremock` 0.6.5 waiting for a lock in a poll that has used
+  tokio's budget up (2026-12-22, above). The stack shows a `MockGuard`
+  being dropped in the test's own poll; the test makes four servers, one
+  after the other.
+- **Bug**: none in kyubi.
+- **Follow-up**: the test runs unconstrained, as those of pins do. The
+  rest is in `TODO.md`, "Mock servers dropped in a fresh poll".
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-26, `a_random_media_setting_is_read_as_the_specification_says`, flake
+
+- **Check**: `test (ubuntu-26.04)` of a shared landing, and
+  `kyubi-matrix`'s unit tests in the cloud container.
+- **Change under test**: none that reaches it.
+- **What failed**: the test ran into the limit of 20 minutes. Alone, it
+  hung in 2 of 100 runs.
+- **Cause**: that of the entry above, by the same signs: the test syncs
+  50 clients with one mock server in one poll, and drops a `MockGuard`
+  after each. Only the server itself was dropped on another thread.
+- **Bug**: none in kyubi.
+- **Follow-up**: the test runs unconstrained: 300 runs, none hung.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2026-12-23, `check.yml` on the taskbar's badge, slip
 
 - **Check**: the `lint` and `clippy` jobs of `check.yml` (runs
