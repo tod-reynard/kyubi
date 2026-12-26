@@ -7756,6 +7756,18 @@ Backfilled on 2026-12-19 (issue 2).
   `search::ToggleScope`.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-26, `clippy::map_unwrap_or`, the change
+
+- **Check**: clippy over the workspace, on the inbox's quiet bans (D439)
+  after they were asked to land, in a cloud container.
+- **What failed**: `AccountModel::room_name` had a `map` before an
+  `unwrap_or_default`, which came with the merge of master.
+- **Cause**: the run before that let warnings pass, and only its exit
+  status was read. CI denies them.
+- **Bug**: none, since it had not landed.
+- **Follow-up**: the script that runs clippy there denies warnings too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-26, two inventory tests over the message index, the change
 
 - **Check**: `inventory::every_place_that_writes_a_file_is_listed` and

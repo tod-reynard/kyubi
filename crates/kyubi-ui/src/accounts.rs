@@ -998,8 +998,7 @@ impl AccountModel {
         }
         let mut gone = self.gone.iter();
         gone.find(|(r, ..)| *r == room)
-            .map(|(_, name, _)| name.clone())
-            .unwrap_or_default()
+            .map_or_else(String::new, |(_, name, _)| name.clone())
     }
 }
 
