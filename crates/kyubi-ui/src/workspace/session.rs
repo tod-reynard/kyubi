@@ -64,8 +64,8 @@ use super::layouts::{Preset, TimelineState};
 use super::privacy::account_number;
 use super::saved_layouts::{Load, Previous};
 use super::session_file::{
-    self, Contexts, Dismissals, Extra, GeometryFile, Id, Loaded, NavFile, NodeFile, PanelFile,
-    PanelPath, RegionName, RoleFile, SavedLayouts, WindowFile, Windows, WindowsFile,
+    self, Contexts, Dismissals, Extra, GeometryFile, Homes, Id, Loaded, NavFile, NodeFile,
+    PanelFile, PanelPath, RegionName, RoleFile, SavedLayouts, WindowFile, Windows, WindowsFile,
     unavailable_facts,
 };
 use super::session_plan::{
@@ -1057,6 +1057,7 @@ impl Workspace {
         window.window.clone_from(&self.session.geometry);
         window.layouts.clone_from(&self.session.layouts);
         window.dismissed = Dismissals::of(&self.privacy.dismissed);
+        window.homes = Homes::of(&self.privacy.homes.0);
         let file = WindowsFile {
             version: session_file::VERSION,
             windows: vec![window],
@@ -1069,7 +1070,7 @@ impl Workspace {
     /// none, logged, when the core refuses to describe it.
     pub(super) fn window_file(&self, layout: &Layout) -> Option<(WindowFile, usize, usize)> {
         let Ok(desc) = layout.describe() else {
-            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "describe");
+            tracing::warn!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "describe");
             return None;
         };
         self.file_of(&desc)
@@ -1085,7 +1086,7 @@ impl Workspace {
         };
         let Ok(window) = session_file::to_file(desc, self.session.profile.clone(), &mut naming)
         else {
-            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "shape");
+            tracing::warn!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "shape");
             return None;
         };
         Some((window, naming.panels, naming.unnamed))
@@ -1096,7 +1097,7 @@ impl Workspace {
     /// or last saved (D118).
     pub(super) fn session_bytes(&self) -> Option<Vec<u8>> {
         let (file, panels, unnamed) = self.session_file()?;
-        tracing::info!(name: log_events::LAYOUT_SAVE_PREPARED, panels, unnamed);
+        tracing::debug!(name: log_events::LAYOUT_SAVE_PREPARED, panels, unnamed);
         let window = file.windows.first()?;
         let mut windows = self.session.windows.borrow_mut();
         windows.put(window).ok()?;
@@ -1229,6 +1230,7 @@ impl Workspace {
                 let layouts = self.session.windows.borrow().layouts(own);
                 self.session.layouts = layouts;
                 self.privacy.dismissed = self.session.windows.borrow().dismissed(own);
+                self.privacy.homes.0 = self.session.windows.borrow().homes(own);
                 // An account can have left while no window of the profile was
                 // open (D480).
                 let here = self.nav_accounts().into_iter();
@@ -1276,7 +1278,7 @@ impl Workspace {
                 SavingEvent::SetAsideFailed => "set_aside_failed",
                 _ => "not_read",
             };
-            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason);
+            tracing::warn!(name: log_events::LAYOUT_SAVE_SKIPPED, reason);
         }
         if let Some(SavingAction::SetAsideThenSave(reason)) = action {
             self.set_aside_then_save(reason, cx);
@@ -1846,7 +1848,7 @@ impl Workspace {
         if self.layout.focused_panel() != focused {
             self.sync_focus(window, cx);
         }
-        tracing::info!(
+        tracing::debug!(
             name: log_events::LAYOUT_ACCOUNT_FOUND,
             revived = counts.revived,
             closed = counts.closed,
@@ -2001,7 +2003,7 @@ impl Workspace {
         waiting.dedup();
         let shown = self.show_contexts(waiting, cx);
         if shown > 0 {
-            tracing::info!(
+            tracing::debug!(
                 name: log_events::LAYOUT_ACCOUNT_FOUND,
                 revived = shown,
                 closed = 0usize,

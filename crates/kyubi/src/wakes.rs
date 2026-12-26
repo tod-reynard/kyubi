@@ -41,7 +41,7 @@ pub(crate) fn watch(stage: &Entity<Stage>, cx: &mut App) {
     });
     match kyubi_platform::watch_wakes(sink) {
         Ok(watch) => {
-            tracing::info!(
+            tracing::debug!(
                 name: log_events::ACCOUNTS_WAKE_WATCH,
                 resume = watch.reports_resume(),
                 network = watch.reports_network()
