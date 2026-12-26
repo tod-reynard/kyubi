@@ -63,6 +63,7 @@ use zeroize::Zeroizing;
 
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{Open as OpenMenu, Subject};
+use super::log_tip::{Of, field_tips, log_tip, moment};
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, dividers, id_draw, labels};
 use crate::a11y::Pressable as _;
@@ -548,7 +549,7 @@ fn table_order(ring: &LogRing, kept: &[u64], sort: Sort, names: &AccountNames) -
             text: match sort.column {
                 Column::Event => Zeroizing::new(r.name.clone()),
                 Column::Source => Zeroizing::new(r.target.clone()),
-                Column::Details => details_shown(r),
+                Column::Details => details_shown(r).0,
                 Column::Time | Column::Level | Column::Account => Zeroizing::default(),
             },
         })
@@ -582,13 +583,15 @@ fn account_text(acct: &str, names: &AccountNames) -> String {
         .unwrap_or_else(|| account_tag(acct))
 }
 
-/// What the details cell draws of a record: one line, cut.
-fn details_shown(record: &Record) -> Zeroizing<String> {
-    let mut line = details_text(record, DETAILS_SHOWN);
+/// What the details cell draws of a record, one line, cut, and where each
+/// field it names stands in that.
+fn details_shown(record: &Record) -> (Zeroizing<String>, Vec<Range<usize>>) {
+    let (mut line, mut fields) = details_text(record, DETAILS_SHOWN);
     if let Some((end, _)) = line.char_indices().nth(DETAILS_SHOWN) {
         line.truncate(end);
+        fields.retain(|field| field.start < end);
     }
-    line
+    (line, fields)
 }
 
 /// The workspace's log panels.
@@ -613,7 +616,7 @@ impl LogUi {
 }
 
 /// The ring, if one is installed.
-fn log_ring(cx: &gpui::App) -> Option<LogRing> {
+pub(super) fn log_ring(cx: &gpui::App) -> Option<LogRing> {
     cx.try_global::<LogRingGlobal>().map(|g| g.0.clone())
 }
 
@@ -1165,7 +1168,9 @@ impl Workspace {
             } else {
                 state.field.saturating_sub(1)
             };
-            state.detail_scroll.scroll_to_item(state.field);
+            // The heading stands before the first field.
+            let at = if state.field == 0 { 0 } else { state.field + 1 };
+            state.detail_scroll.scroll_to_item(at);
         }
         self.data_revision += 1;
         cx.notify();
@@ -1870,9 +1875,20 @@ impl Workspace {
             "warn" => t.warning,
             _ => t.text_muted,
         };
+        // A dropped record's row has no cell to say more of.
+        let held = !text.level.is_empty();
+        let muted = t.text_muted;
+        let tipped = |cell: gpui::Div, name: &str, of: Of| {
+            let id = format!("log-{p}-{seq}-{name}");
+            cell.id(SharedString::from(id.clone()))
+                .debug_selector(|| id)
+                .when(held, |cell| cell.tooltip(log_tip(seq, of, muted)))
+        };
         let action = Box::new(actions::Select { seq });
         let [time, level, account, event, source, details] =
             COLUMNS.map(|(_, _, width)| cell(width));
+        let line = crate::emoji::text(text.details);
+        let layout = line.layout().clone();
         div()
             .id(SharedString::from(format!("log-{p}-{seq}")))
             .role(Role::ListItem)
@@ -1930,12 +1946,36 @@ impl Workspace {
                         .bg(t.accent),
                 )
             })
-            .child(time.text_color(t.text_muted).child(text.time))
-            .child(level.text_color(level_colour).child(text.level))
-            .child(account.text_color(t.accent).child(text.account))
-            .child(event.child(text.name))
-            .child(source.text_color(t.text_muted).child(text.target))
-            .child(details.child(crate::emoji::text(text.details)))
+            .child(tipped(
+                time.text_color(t.text_muted).child(text.time),
+                "time",
+                Of::Time,
+            ))
+            .child(tipped(
+                level.text_color(level_colour).child(text.level),
+                "level",
+                Of::Level,
+            ))
+            .child(if text.account.is_empty() {
+                account.into_any_element()
+            } else {
+                let name = SharedString::from(text.account);
+                let cell = account.text_color(t.accent).child(name.clone());
+                tipped(cell, "account", Of::Account(name)).into_any_element()
+            })
+            .child(tipped(event.child(text.name), "event", Of::Event))
+            .child(tipped(
+                source.text_color(t.text_muted).child(text.target),
+                "source",
+                Of::Source,
+            ))
+            .child(details.relative().child(line).child(field_tips(
+                format!("log-{p}-{seq}-field"),
+                layout,
+                text.fields,
+                seq,
+                muted,
+            )))
             .into_any_element()
     }
 
@@ -1947,10 +1987,13 @@ impl Workspace {
         let Some(state) = self.log.panels.get(&p) else {
             return div().into_any_element();
         };
-        let detail = state
+        let names = self.log_accounts();
+        let read = |record: &Record| (heading(record, &names), detail_lines(record));
+        let (heading, detail) = state
             .selected
-            .and_then(|seq| log_ring(cx).map(|r| r.read(&[seq], detail_lines)))
-            .and_then(|mut lines| lines.pop().flatten());
+            .and_then(|seq| log_ring(cx).map(|r| r.read(&[seq], read)))
+            .and_then(|mut lines| lines.pop().flatten())
+            .unzip();
         let lines: Vec<AnyElement> = detail.map_or_else(Vec::new, |lines| {
             lines
                 .into_iter()
@@ -1985,6 +2028,12 @@ impl Workspace {
             .accessibility_id(id)
             .font_family(MONO)
             .text_size(scaled(11.5))
+            .children(heading.map(|heading| {
+                div()
+                    .px(scaled(6.))
+                    .text_color(t.text_muted)
+                    .child(crate::emoji::text(heading))
+            }))
             .children(lines);
         let frame = div()
             .flex_none()
@@ -2033,6 +2082,8 @@ struct RowText {
     target: String,
     name: String,
     details: String,
+    /// Where each field stands in `details`.
+    fields: Vec<Range<usize>>,
     label: String,
 }
 
@@ -2046,6 +2097,7 @@ impl RowText {
             target: String::new(),
             name: "(dropped)".to_owned(),
             details: String::new(),
+            fields: Vec::new(),
             label: "A record the log no longer holds".to_owned(),
         }
     }
@@ -2069,6 +2121,7 @@ fn row_text(record: &Record, names: &AccountNames) -> RowText {
         label.push_str(": ");
         label.push_str(value.json_type());
     }
+    let (details, fields) = details_shown(record);
     RowText {
         time,
         level: record.level,
@@ -2077,9 +2130,27 @@ fn row_text(record: &Record, names: &AccountNames) -> RowText {
             .map_or_default(|acct| account_text(acct, names)),
         target: record.target.clone(),
         name: record.name.clone(),
-        details: details_shown(record).to_string(),
+        details: details.to_string(),
+        fields,
         label,
     }
+}
+
+/// What stands over the detail's fields: the record's other cells, whole, as
+/// their tooltips say them, for whoever has no mouse on them.
+fn heading(record: &Record, names: &AccountNames) -> String {
+    let account = record.account().map(|acct| account_text(acct, names));
+    [
+        moment(record),
+        Some(record.level.to_owned()),
+        account,
+        Some(record.name.clone()),
+        Some(record.target.clone()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<String>>()
+    .join("  ")
 }
 
 /// One line of the detail: the field's name, its accessible label (kind,

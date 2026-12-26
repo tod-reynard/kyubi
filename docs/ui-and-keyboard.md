@@ -2966,6 +2966,14 @@ that sorts by its column and reverses the sort on a second press.
 | Source | the module that emitted it | A to Z |
 | Details | the event's message, then its other fields and its spans' as `name=value`, in the clear; escaped as an identifier is where a value holds one | A to Z |
 
+Resting the mouse on a cell shows its whole value in a tooltip, the time
+with its day; in the details cell the tooltip is of the one field under
+the pointer, with its name. It wraps, and a value of more than 1,200
+characters is cut there and says how many more it has: the fields under
+the table (`enter`) hold every value whole. A line over those fields
+gives the selected record's other cells whole, so the keyboard reaches
+what the tooltips say.
+
 Two rows a column does not tell apart stand in the order recorded. The
 opposite direction is the exact reverse of the first. The table opens
 sorted by time, oldest first, following the newest record. Only an order
@@ -3008,8 +3016,8 @@ on, they go on from the first selected one left.
 With Vim keys `f` and `shift-f` stay hint mode's. The rows are a
 `uniform_list` (`kyubi.panel.log.<p>.list`) whose items are labelled
 with the record's names and types alone; a value and an account's user
-ID are drawn as text with no role, so neither the accessibility tree nor
-the snapshot's `log` model holds one.
+ID, in a tooltip too, are drawn as text with no role, so neither the
+accessibility tree nor the snapshot's `log` model holds one.
 
 #### Notifications
 

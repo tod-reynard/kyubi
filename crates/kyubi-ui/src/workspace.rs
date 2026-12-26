@@ -168,6 +168,7 @@ pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
 mod link_opener;
+mod log_tip;
 mod log_view;
 mod long_message;
 mod manage;

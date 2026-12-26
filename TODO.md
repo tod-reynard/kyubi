@@ -5929,20 +5929,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       (GPUI's test clock runs every due timer, so the view tests read
       the ring by hand); the table's columns have fixed widths, which
       the user cannot change; the mutation pass (D84) over LO-1 to LO-8
-      and LR-13 has not run; no test reads the rendered accessibility
-      tree of a log panel to show that no value is in it; and one small
-      decision stands in `log_view.rs` and not in the core (D15), found
-      by the shell review of 2026-12-22: the dock height `open_log` asks
-      for. (The other it found, what is left of a selected range, went
-      to the core with D157.) The values in the clear are wiped on
-      eviction (D155); wiping the ring on lock belongs to the D74 item
-      above. *Intended outcome:* the e2e test; a test that the poll
-      picks up a record and stops when the last log panel closes;
-      columns that can be made wider by a drag and by an action; the
-      pass's kills written down; a test over the tree; that decision in
-      the core with a contract. *Done when:* the e2e test and the tree's
-      pass on CI, the poll has a test, the widths can be changed, the
-      pass is in the verification ledger, and the decision is proved.
+      and LR-13 has not run; and one small decision stands in
+      `log_view.rs` and not in the core (D15), found by the shell review
+      of 2026-12-22: the dock height `open_log` asks for. (The other it
+      found, what is left of a selected range, went to the core with
+      D157.) The values in the clear are wiped on eviction (D155);
+      wiping the ring on lock belongs to the D74 item above.
+      *Intended outcome:* the e2e test; a test that the poll picks up a
+      record and stops when the last log panel closes; columns that can
+      be made wider by a drag and by an action; the pass's kills written
+      down; that decision in the core with a contract. *Done when:* the
+      e2e test passes on CI, the poll has a test, the widths can be
+      changed, the pass is in the verification ledger, and the decision
+      is proved.
 
 - [ ] Say what more kinds of files give away
       ([D580](docs/architecture.md#decision-records),
@@ -6253,6 +6252,19 @@ to a verified rule begins with the verus-specifier.
       `view_tests/privacy.rs`, by the shell's author: the five tests of
       AF-1 to AF-11 fail on the stub bodies of the frozen spec and pass
       on the proved ones.
+
+- [x] **A log cell's whole value in a tooltip.** The log viewer's cells
+      are cut at their column's width, and the details cell at 600
+      characters, so a long value could be read only in the fields under
+      the table, and a long source or account nowhere. Asked for by the
+      owner. *Done 2026-12-26:* resting the mouse on a cell, or on one
+      field in the details cell, shows it whole, up to 1,200 characters,
+      and a line over the fields under the table gives the other cells
+      whole for the keyboard
+      ([LogViewer](docs/ui-and-keyboard.md#logviewer)). Test:
+      `view_tests/log_view.rs`, `a_cells_whole_value_is_in_its_tooltip`,
+      which also reads the rendered accessibility tree and finds no
+      value in it, and in the running app on Linux.
 
 - [x] Connections prefer post-quantum key exchange (2026-12-23,
       [D720](docs/architecture.md#decision-records)).

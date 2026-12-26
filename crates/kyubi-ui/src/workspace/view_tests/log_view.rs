@@ -15,6 +15,7 @@
 //! Every record here is synthetic.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -876,6 +877,91 @@ fn records_are_marked_by_the_keys(cx: &mut TestAppContext) {
     assert_eq!(press("v k x k", cx), (vec![1, 4, 5], Some(3), true));
     assert_eq!(press("u", cx), (vec![3], Some(3), false));
     assert_eq!(press("j", cx), (vec![4], Some(4), false));
+}
+
+/// Rests the mouse on the element `name` draws, and gives the texts then
+/// drawn on their own while the tooltip is open.
+fn rest_on(cx: &mut VisualTestContext, name: &str) -> BTreeSet<String> {
+    let selector: &'static str = name.to_owned().leak();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let cell = cx.debug_bounds(selector).expect("the cell is drawn");
+    cx.simulate_mouse_move(cell.center(), None, Modifiers::default());
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    let _before = crate::emoji::drawn::take();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    crate::emoji::drawn::take()
+}
+
+/// Resting the mouse on a cell shows its whole value, and in the
+/// details cell the one field under the pointer; a value too long for a
+/// tooltip is cut and says so; a click still selects the row; and the
+/// neither the snapshot nor the accessibility tree holds a value while a
+/// tooltip is open. The fields of the selected record, which the keys show
+/// too, stand under a line with its other cells whole.
+#[gpui::test]
+fn a_cells_whole_value_is_in_its_tooltip(cx: &mut TestAppContext) {
+    let (workspace, cx, ring, ours) = logging(cx);
+    let panel = workspace.read_with(cx, |ws, _| ws.layout.focused_panel().raw());
+    let cell = |seq: u64, name: &str| format!("log-{panel}-{seq}-{name}");
+
+    let source = rest_on(cx, &cell(3, "source"));
+    assert!(source.contains("kyubi_matrix::send"), "{source:?}");
+    assert!(rest_on(cx, &cell(3, "event")).contains("send.failed"));
+    assert!(rest_on(cx, &cell(3, "level")).contains("error"));
+    let time = rest_on(cx, &cell(3, "time"));
+    assert!(time.iter().any(|t| t.contains("2025-12-1")), "{time:?}");
+
+    let (room, reason) = (
+        format!("{VALUE}!room:{SERVER}"),
+        format!("{VALUE}timed out"),
+    );
+    let first = rest_on(cx, &cell(3, "field-0"));
+    assert!(first.contains("room") && first.contains(&room), "{first:?}");
+    assert!(!first.contains(&reason), "{first:?}");
+    let second = rest_on(cx, &cell(3, "field-1"));
+    assert!(
+        second.contains(&reason) && !second.contains(&room),
+        "{second:?}"
+    );
+    let rows = format!("{:?}", model(&workspace, cx).1.rows);
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json());
+    let tree = tree.expect("a tree");
+    assert!(tree.contains("send.failed"), "the rows are in the tree");
+    assert!(
+        !holds_a_value(&rows) && !holds_a_value(&tree),
+        "{rows} {tree}"
+    );
+    let _before = crate::emoji::drawn::take();
+    assert_eq!(click(&workspace, cx, 3, Modifiers::default()), [3]);
+    cx.dispatch_action(log::ToggleDetail);
+    cx.run_until_parked();
+    let drawn = crate::emoji::drawn::take();
+    let heading = drawn.iter().find(|t| t.contains("2025-12-1"));
+    let heading = heading.expect("a line over the fields");
+    assert!(
+        heading.ends_with("send.failed  kyubi_matrix::send"),
+        "{heading}"
+    );
+
+    let long = |n: usize| "word ".repeat(n);
+    for words in [150, 600] {
+        let fields = vec![("cause", FieldValue::text(long(words)))];
+        ring.push(record("error", "kyubi_ui", "ui.long", Some(&ours), fields));
+    }
+    workspace.update(cx, Workspace::refresh_log_panels);
+    let whole = rest_on(cx, &cell(6, "field-0"));
+    assert!(whole.contains(&long(150)), "750 characters fit: {whole:?}");
+    let tip = cx.debug_bounds("log-tip").expect("the tooltip is drawn");
+    let window = cx.update(|window, _| window.viewport_size());
+    assert!(tip.size.width <= window.width * 0.8 && tip.size.height <= window.height / 2.);
+    let cut = rest_on(cx, &cell(7, "field-0"));
+    assert!(cut.contains(&long(240)), "{cut:?}");
+    let left = "1800 more characters: select the record to read the whole value";
+    assert!(cut.contains(left), "{cut:?}");
 }
 
 /// D157: under another sort, and when records arrive, the selected records

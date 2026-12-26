@@ -27,6 +27,7 @@
 //! session (Q361, D108): `kyubi` installs one over its `tracing` filter.
 
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
@@ -92,14 +93,35 @@ impl LogText {
     /// control character is a space instead.
     pub fn draw(&self, out: &mut String, most: usize, row: bool) {
         for c in self.clear().chars().take(most) {
-            if row && c.is_control() {
-                out.push(' ');
-            } else if matches!(c, ' '..='~') || (self.clear.is_none() && !c.is_control()) {
-                out.push(c);
-            } else {
-                for piece in escape_identifier(c.encode_utf8(&mut [0; 4])) {
-                    out.push_str(&piece.drawn);
-                }
+            self.draw_char(out, c, row);
+        }
+    }
+
+    /// Appends the clear value to `out` as [`Self::draw`] does off a row,
+    /// until it has drawn `most` characters, escapes counted as drawn, and
+    /// returns how many characters of the value are left.
+    pub fn draw_cut(&self, out: &mut String, most: usize) -> usize {
+        let mut chars = self.clear().chars();
+        let mut drawn = 0;
+        while drawn < most {
+            let Some(c) = chars.next() else {
+                return 0;
+            };
+            let before = out.len();
+            self.draw_char(out, c, false);
+            drawn += out.get(before..).map_or(0, |new| new.chars().count());
+        }
+        chars.count()
+    }
+
+    fn draw_char(&self, out: &mut String, c: char, row: bool) {
+        if row && c.is_control() {
+            out.push(' ');
+        } else if matches!(c, ' '..='~') || (self.clear.is_none() && !c.is_control()) {
+            out.push(c);
+        } else {
+            for piece in escape_identifier(c.encode_utf8(&mut [0; 4])) {
+                out.push_str(&piece.drawn);
             }
         }
     }
@@ -294,17 +316,29 @@ pub fn outline_json(record: &serde_json::Value, show: &[String]) -> serde_json::
     })
 }
 
-/// What the log view's details cell says of a record, in the clear: the
-/// event's message, then its other fields and its spans' as `name=value`,
-/// on one line, reading at most `most` characters of each value. The account
+/// The fields the log view's details cell shows of a record, in its order:
+/// the event's message, then its other fields and its spans'. The account
 /// span's `acct` has a column of its own.
-pub fn details_text(record: &Record, most: usize) -> Zeroizing<String> {
+pub fn details_fields(record: &Record) -> impl Iterator<Item = &(String, FieldValue)> {
+    let message = record.fields.iter().filter(|(n, _)| n == MESSAGE_FIELD);
+    let own = record.fields.iter().filter(|(n, _)| n != MESSAGE_FIELD);
+    let spans = record.spans.iter().filter(|(n, _)| n != ACCOUNT_FIELD);
+    message.chain(own).chain(spans)
+}
+
+/// What the log view's details cell says of a record, in the clear: its
+/// [`details_fields`] as `name=value`, the message without its name, on one
+/// line, reading at most `most` characters of each value; and where each of
+/// them stands in that line.
+pub fn details_text(record: &Record, most: usize) -> (Zeroizing<String>, Vec<Range<usize>>) {
     let mut text = Zeroizing::new(String::new());
-    let mut add = |name: Option<&str>, value: &FieldValue| {
+    let mut places = Vec::new();
+    for (name, value) in details_fields(record) {
         if !text.is_empty() {
             text.push_str("  ");
         }
-        if let Some(name) = name {
+        let start = text.len();
+        if name != MESSAGE_FIELD {
             text.push_str(name);
             text.push('=');
         }
@@ -312,16 +346,9 @@ pub fn details_text(record: &Record, most: usize) -> Zeroizing<String> {
             FieldValue::Str(s) => s.draw(&mut text, most, true),
             other => text.push_str(&other.to_json().to_string()),
         }
-    };
-    for (_, value) in record.fields.iter().filter(|(n, _)| n == MESSAGE_FIELD) {
-        add(None, value);
+        places.push(start..text.len());
     }
-    let own = record.fields.iter().filter(|(n, _)| n != MESSAGE_FIELD);
-    let spans = record.spans.iter().filter(|(n, _)| n != ACCOUNT_FIELD);
-    for (name, value) in own.chain(spans) {
-        add(Some(name), value);
-    }
-    text
+    (text, places)
 }
 
 /// The JSON type name of a value.
@@ -555,9 +582,23 @@ mod tests {
             assert!(!text.contains("@qz"), "{text}");
         }
         assert_eq!(to_json_clear(&r)["fields"]["user"], "@qz:example.org");
+        let (details, places) = details_text(&r, 100);
         assert_eq!(
-            details_text(&r, 100).as_str(),
+            details.as_str(),
             "could not send  tries=2  user=@qz:example.org  txn=m1"
+        );
+        let fields: Vec<&str> = places
+            .iter()
+            .filter_map(|at| details.get(at.clone()))
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                "could not send",
+                "tries=2",
+                "user=@qz:example.org",
+                "txn=m1"
+            ]
         );
     }
 
