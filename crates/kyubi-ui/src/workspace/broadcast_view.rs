@@ -959,7 +959,9 @@ impl Workspace {
         let t = &self.tokens;
         let (text, buttons) = if let Some(run) = self.broadcast_run() {
             let total = run.sent + run.failed + run.sending + run.waiting;
-            let text = format!("Broadcast: {} of {total} sent", run.sent);
+            let held = self.broadcast_is_held();
+            let paused = if held { ", paused" } else { "" };
+            let text = format!("Broadcast: {} of {total} sent{paused}", run.sent);
             let stop: Vec<(&'static str, &'static str, Box<dyn Action>)> =
                 vec![("stop", "Stop", Box::new(actions::Stop))];
             (text, stop)

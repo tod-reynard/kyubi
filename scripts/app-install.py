@@ -49,7 +49,7 @@ POLL_SECONDS = 30
 WINDOWS = os.name == "nt"
 OS_NAME = "windows" if WINDOWS else "linux"
 EXE = ".exe" if WINDOWS else ""
-PROGRAMS = (f"kyubi{EXE}", f"kyubi-tor{EXE}")
+PROGRAMS = (f"kyubi{EXE}", f"kyubi-decoder{EXE}", f"kyubi-tor{EXE}")
 # app.yml's `paths-ignore`, as git pathspecs: commits that touch nothing
 # else get no build.
 NO_BUILD = (":(exclude)docs", ":(exclude,glob)*.md", ":(exclude).agents", ":(exclude).claude")

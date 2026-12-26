@@ -54,10 +54,13 @@ pub fn harden_process(program: Program) -> Hardened {
     #[cfg(windows)]
     {
         use crate::windows;
-        // Both programs may ask all of it here.
-        let (Program::App | Program::Helper) = program;
+        // The decoding process has no right to ask for itself (D850).
+        let others: &[&str] = match program {
+            Program::App => &["kyubi-decoder.exe"],
+            Program::Helper => &[],
+        };
         Hardened {
-            no_dumps: windows::no_crash_reports().is_ok(),
+            no_dumps: windows::no_crash_reports(others).is_ok(),
             closed_to_others: windows::refuse_others().is_ok(),
             no_foreign_libraries: windows::no_foreign_libraries().is_ok(),
         }

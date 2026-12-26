@@ -270,7 +270,7 @@ local/CI workflow and `just ctl-fetch`.
 
 | Path | What it is |
 |---|---|
-| `crates/` | Root Cargo workspace: `kyubi`, `kyubi-ui`, `kyubi-core`, `kyubi-matrix`, `kyubi-net`, `kyubi-media`, `kyubi-settings`, `kyubi-feature-api`, six `kyubi-feature-*` modules, `kyubi-platform`, vendored `gpui_tokio`, and dev-only automation/e2e crates |
+| `crates/` | Root Cargo workspace: `kyubi`, `kyubi-ui`, `kyubi-core`, `kyubi-matrix`, `kyubi-net`, `kyubi-media`, `kyubi-decoder`, `kyubi-settings`, `kyubi-feature-api`, six `kyubi-feature-*` modules, `kyubi-platform`, vendored `gpui_tokio`, and dev-only automation/e2e crates |
 | `tor/` | Separate Cargo workspace for `kyubi-tor` (`arti-client`) and `kyubi-socks` (Verus-verified SOCKS5 parser) |
 | `fuzz/` | Nightly `cargo-fuzz` targets |
 | `lint-canary/` | Standalone crate checking that disallowed-method lints reject unauthorized network/sleep calls |
