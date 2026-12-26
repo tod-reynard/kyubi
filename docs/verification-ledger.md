@@ -66721,3 +66721,123 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what section 49 says the shell supplies.
 
 - **Notes**: none.
+
+### 2026-12-26, Sending to several rooms (rooms of a space kept out), not verified
+
+- **Component and properties**: an addition to
+  [49. Sending to several rooms](verification.md#49-sending-to-several-rooms),
+  for the rooms a space lists
+  ([D237](architecture.md#decision-records)), in a module of its own,
+  `kyubi-core::broadcast_spaces`: BR-21 (`read_with_spaces`), with BR-12
+  for that function. Specified and frozen; not proved. No other property
+  changes, and `broadcast.rs` is untouched.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model; no subagent was started. No proof role yet.
+
+- **Size**: three types, six specification functions, one public
+  function with a stub body and four lemmas with empty bodies in
+  `broadcast_spaces.rs`; the `Debug` impls in `fmt.rs`.
+
+- **Effort**: one session, the wall-clock time not measured. Neither
+  Verus nor verusfmt has run on this freeze, since neither is installed
+  in the container; `cargo check` of `kyubi-core`, rustfmt and the API
+  scan pass. A model of the clauses in a script outside the tree found
+  the definition by ways and a walk that visits each space once to agree
+  on all 32,768 sets of listings and values over three numbers, the 19
+  cases in values to come out as written, and the other lemmas and the
+  clauses in the entries' own values to hold on 3,000 random inputs over
+  four numbers. On these a set such as `lemma_br21_no_way_leads_out_of`
+  asks for also existed whenever the room was let in.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: BR-21, the six clauses of `read_with_spaces`
+  after the first three, in the entries' own values;
+  `lemma_br21_spaces_in_values`; `lemma_br21_one_step_up`;
+  `lemma_br21_no_way_leads_out_of`; and
+  `lemma_br21_listing_more_lets_no_room_in`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  by Verus. "The values" is `lemma_br21_spaces_in_values`, and the
+  clauses are those of `read_with_spaces`. Misreadings, each applied to
+  the specification functions and the body together:
+  - (1) A space that says off does not end the way up through it:
+    `spec_way_up` asks of the spaces between only that they do not say
+    on. The values, the lemma on one step and the one on no way out. The
+    same slip in `spec_says_nothing` itself passes the lemma on one step
+    and breaks the other two.
+  - (2) Off on any way up frees the room, also when another way leads to
+    a space that keeps it out: the values, the clause on a space that
+    lists the room, and the lemmas on one step and on listing more.
+  - (3) Only the spaces that list the room itself count: the values and
+    the lemma on one step.
+  - (4) A listing is read the wrong way round, from the space to what it
+    lists: the values, the clauses on a space that lists the room and on
+    none that does, and both lemmas on the ways.
+  - (5) Of several entries for one space, off wins, or (6) the first
+    counts, or (7) the last: the values and the clause on a space that
+    lists the room.
+  - (8) An entry in `says` for the room itself decides first: the
+    values, the clause on a space that lists the room, and the lemma on
+    one step.
+  - (9) Every space that lists the room has to keep it out: the values,
+    the same clause, and the lemmas on one step and on listing more.
+  - (10) The room's own `false` is overruled by a space (`own` is passed
+    over): the clause on what stands.
+  - (11) A read that failed, or one without settings, is made `true` by
+    a space: the clauses on what stands and on a read never loosened.
+
+  Slips, the body alone:
+  - (12) The walk stops after the spaces two steps up.
+  - (13) The walk looks at the first space that lists each child alone.
+  - (14) The walk puts a space that says off on its list. Each of these
+    three breaks the clause on `by_space`.
+  - (15) `by_space` is set where the read was already `true`: the clause
+    on what stands.
+  - (16) The early answer is given when the first entry of `says` does
+    not keep out, in place of every entry: the clauses on `by_space` and
+    on a space that lists the room.
+
+  The script's model of (1) to (9) breaks the statements named; (10),
+  (11) and the slips were read against the clauses.
+
+- **Second check**: missing. The row "Sending to several rooms" of
+  verification.md's *Property tests in the shell* says so, and it is a
+  `TODO.md` item.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D237 and against
+  BR-19 and BR-20, whose `keeps_out` takes the answer. The stub, which
+  gives the read unchanged, fails wherever a space that lists the room
+  keeps it out; one that always answers that a space does, wherever
+  `own` holds or no entry of `says` keeps anything out. The caller is
+  planned in the same change: `note` and `lets_broadcast_in` of
+  `kyubi-matrix`'s `account/read_only.rs`, which read the room's setting
+  now, were read, and so was `RoomsLookup` of
+  `account/room_settings.rs`, whose answer says whether a room or a
+  policy sets the value. What the two have to add is in section 49 under
+  *What the shell supplies*. One of these is not so today: `children` of
+  `room_settings.rs` takes a store that cannot be read for a space
+  without children, which would let its rooms in. Not audited yet (D89).
+  The component is on the high-stakes list; the owner has not read the
+  clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body and the four lemmas, the prover's; what
+  section 49 says the shell supplies.
+
+- **Notes**: none.
