@@ -151,7 +151,10 @@ fn defaults_are_the_documented_ones() {
         ("composer.send_key", json!("enter")),
         ("composer.spellcheck.languages", json!([])),
         ("timeline.show_membership_events", json!(true)),
-        ("timeline.event_visibility", json!({})),
+        (
+            "timeline.event_visibility",
+            json!({"m.room.power_levels": "shown"}),
+        ),
         ("timeline.unsupported_events", json!("show")),
         ("broadcast.confirm_accounts", json!("ask")),
         ("broadcast.preselect", json!("room")),
@@ -643,7 +646,10 @@ fn from_values_reads_typed_values_and_keeps_defaults() {
     })
     .expect("a valid value reads");
     assert!(!timeline.show_membership_events);
-    assert!(timeline.event_visibility.is_empty());
+    assert_eq!(
+        timeline.event_visibility,
+        Timeline::default().event_visibility
+    );
 
     let err =
         Application::from_values(&mut |_| Some(json!(3))).expect_err("a number is no profile name");

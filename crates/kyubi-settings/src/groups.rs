@@ -1206,7 +1206,8 @@ pub struct Timeline {
     /// # Changes of the room, by type
     /// How changes of a room are shown, by the type of state event that
     /// makes them: each on a line of its own, several in a row collapsed
-    /// into one line, or not at all. A type that is not set is collapsed.
+    /// into one line, or not at all. Roles and permissions have a line of
+    /// their own; any other type that is not set is collapsed.
     /// Messages are not changed by this. Entries set at different scopes are merged;
     /// a type you do not list keeps its value from a broader scope.
     #[setting(merge = "deep-merge", keywords = ["state", "event", "fold", "collapse", "hide", "topic", "roles", "power level", "permissions", "pinned"])]
@@ -1214,9 +1215,8 @@ pub struct Timeline {
 
     /// # Events Kyubi cannot show
     /// How an event Kyubi cannot show is drawn: its text with an
-    /// "unsupported" tag, a one-line note, or nothing. An unknown change
-    /// of room state always gets its note, and an edit of an unknown event
-    /// is never shown.
+    /// "unsupported" tag, a one-line note, or nothing. Changes of the room
+    /// are not among them, and an edit of an unknown event is never shown.
     #[setting(keywords = ["unknown", "custom", "fallback"])]
     pub unsupported_events: UnsupportedEvents,
 }
@@ -1225,7 +1225,10 @@ impl Default for Timeline {
     fn default() -> Self {
         Self {
             show_membership_events: true,
-            event_visibility: BTreeMap::new(),
+            event_visibility: BTreeMap::from([(
+                "m.room.power_levels".to_owned(),
+                EventVisibility::Shown,
+            )]),
             unsupported_events: UnsupportedEvents::Show,
         }
     }

@@ -1007,10 +1007,17 @@ impl Drawing {
                     .items_center()
                     .rounded(RADIUS_CONTROL)
                     .text_size(scaled(12.))
+                    .border_1()
+                    .border_color(gpui::transparent_black())
                     .map(|d| match (on, locked) {
-                        // What nobody set is marked, but not as set.
+                        // What nobody set is marked, but not as set: by an
+                        // outline, since the row at hand has the colour of
+                        // the selection (B1183).
                         (true, false) if set.is_some() => d.bg(t.link).text_color(t.background),
-                        (true, _) => d.bg(t.selection).text_color(t.text),
+                        (true, _) => d
+                            .bg(t.selection)
+                            .border_color(t.text_muted)
+                            .text_color(t.text),
                         (false, true) => d.text_color(t.text_disabled),
                         (false, false) => d.text_color(t.text_muted).hover(|d| d.bg(t.hover)),
                     })

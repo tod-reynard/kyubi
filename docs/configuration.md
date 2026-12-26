@@ -1247,7 +1247,7 @@ security-ordered, with the safe end first.
 | `notifications.direct_level` | **`all`**, `mentions`, `quiet`, `mute`, `same` | account | replace | [D500](architecture.md#decision-records): the level of direct messages, except in a muted account; `same` follows `notifications.level` |
 | `notifications.keywords` | set of strings | account | (homeserver) | stored as `m.push_rules` |
 | `timeline.show_membership_events` | **`true`**, `false` | room | replace | [D1030](architecture.md#decision-records): whether the timeline shows joining, leaving, invitations, removals and bans, and changes of names and pictures, which are one event type (`m.room.member`). Read since 2026-12-26 |
-| `timeline.event_visibility` | map: event type to `shown`, `collapsed`, `hidden`, default empty | room | deep-merge | [D1030](architecture.md#decision-records): how each type of change of the room is drawn: a line of its own, one that folds together with its neighbours, or none. A type that is not in the map is `collapsed`. Messages are not changes. Read since 2026-12-26 |
+| `timeline.event_visibility` | map: event type to `shown`, `collapsed`, `hidden`; default `m.room.power_levels` to `shown` | room | deep-merge | [D1030](architecture.md#decision-records): how each type of change of the room is drawn: a line of its own, one that folds together with its neighbours, or none. A type that is not in the map is `collapsed`. Messages are not changes. Read since 2026-12-26 |
 | `timeline.unsupported_events` | **`show`**, `stub`, `hide` | room | replace | the generic fallback renderer of [features-and-mscs.md](features-and-mscs.md) |
 | `timeline.group_window_minutes` | integer, bounded | room | replace | |
 | `composer.send_key` | **`enter`**, `ctrl-enter` | room | replace | |

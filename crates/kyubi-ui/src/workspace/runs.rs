@@ -55,7 +55,9 @@ pub(super) fn runs<'r>(
     line: Option<u64>,
     drawn: impl Fn(usize, &TimelineRow) -> bool,
 ) -> Vec<Run> {
-    // A look is the name, the user ID and the avatar as they are drawn.
+    // A look is the name, the user ID and the avatar as they are drawn. A
+    // change of the room is nobody's message (D1030): what follows it says
+    // who wrote it.
     let mut looks = HashMap::new();
     let rows: Vec<Row> = rows
         .into_iter()
@@ -67,7 +69,9 @@ pub(super) fn runs<'r>(
                 drawn: drawn(at, row),
                 message: row
                     .sender
-                    .filter(|_| !matches!(row.content, RowContent::Virtual(_)))
+                    .filter(|_| {
+                        !matches!(row.content, RowContent::Virtual(_) | RowContent::Change(_))
+                    })
                     .map(|sender| Message {
                         sender: sender.0,
                         look: *looks
@@ -144,6 +148,7 @@ mod tests {
     use std::sync::Arc;
 
     use kyubi_matrix::account::avatars::AvatarKey;
+    use kyubi_matrix::account::changes::{Change, What};
     use kyubi_matrix::account::rows::{
         Divider, ReplyPreview, RootSummary, RowKey, SentAs, UserKey,
     };
@@ -253,6 +258,22 @@ mod tests {
         assert_eq!(runs[0], run(true, true));
         assert_eq!(runs[2], run(false, false));
         assert_eq!(runs[3], run(true, false));
+    }
+
+    /// A change of the room, whoever made it, is nobody's message: what
+    /// follows it says who wrote it, unless the change is hidden (D1030).
+    #[test]
+    fn a_change_of_the_room_parts_a_person_s_messages() {
+        let mut change = said(2);
+        change.content = RowContent::Change(Arc::new(Change {
+            event_type: Arc::from("m.room.topic"),
+            known: true,
+            what: What::Other,
+        }));
+        let rows = [said(1), change, said(3)];
+        assert_eq!(heads(&rows), [true; 3]);
+        let hidden = runs(&rows, None, |at, _| at != 1);
+        assert!(!hidden[2].head);
     }
 
     /// Five minutes, as D264 has them.

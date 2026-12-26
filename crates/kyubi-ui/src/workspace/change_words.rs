@@ -485,12 +485,13 @@ pub(super) fn run_line<'r>(
         .collect();
     let mut said = Said::default();
     let mut last: Option<Vec<u64>> = None;
+    // What the people named last did.
+    let mut did: Vec<String> = Vec::new();
     for one in told(&deeds, NAMED) {
         let same = one.others == 0 && last.as_ref() == Some(&one.named);
-        if same {
-            // "Ann created the room, joined and …" of one and the same.
-            said.say(", ");
-        } else {
+        if !same {
+            said.say(&in_a_row(&did));
+            did.clear();
             if !said.label.is_empty() {
                 said.say(" \u{b7} ");
             }
@@ -513,14 +514,42 @@ pub(super) fn run_line<'r>(
         let many = one.named.len() + one.others;
         if let Some((single, several)) = usize::try_from(one.deed).ok().and_then(|at| words.get(at))
         {
-            said.say(if many > 1 { several } else { single });
-        }
-        if one.times > many.max(1) {
-            said.say(&format!(" ({} times)", one.times));
+            let deed = if many > 1 { several } else { single };
+            did.push(if one.times > many.max(1) {
+                format!("{deed} ({} times)", one.times)
+            } else {
+                deed.clone()
+            });
         }
         last = (one.others == 0).then_some(one.named);
     }
+    said.say(&in_a_row(&did));
     said
+}
+
+/// What the same people did, one thing after another: "created the room,
+/// joined, changed the name, the topic and who can join".
+fn in_a_row(did: &[String]) -> String {
+    const CHANGED: &str = "changed ";
+    let mut out = String::new();
+    for (at, deed) in did.iter().enumerate() {
+        let what = deed.strip_prefix(CHANGED);
+        let goes_on = at > 0 && did[at - 1].starts_with(CHANGED);
+        match what {
+            Some(what) if goes_on => {
+                let ends = did
+                    .get(at + 1)
+                    .is_none_or(|next| !next.starts_with(CHANGED));
+                out.push_str(if ends { " and " } else { ", " });
+                out.push_str(what);
+            }
+            _ => {
+                out.push_str(if at > 0 { ", " } else { "" });
+                out.push_str(deed);
+            }
+        }
+    }
+    out
 }
 
 /// One line of a difference.
@@ -531,6 +560,17 @@ pub(super) struct Differs {
     pub(super) before: Option<Said>,
     /// What it is now; `None` where it is gone.
     pub(super) after: Option<Said>,
+}
+
+/// Who has a permission that asks for `level`, and the number, said once.
+fn holders(level: i64, everyone: i64) -> String {
+    let who = who_has(level, everyone);
+    let number = level.to_string();
+    if who.ends_with(&format!(" {number}")) {
+        who
+    } else {
+        format!("{who} ({number})")
+    }
 }
 
 /// The parts of `m.room.power_levels` that [`Levels`] holds in words.
@@ -578,7 +618,7 @@ pub(super) fn differs(change: &Change, difference: &Difference) -> Vec<Differs> 
             let who = |level: Option<i64>, everyone| {
                 words(level.map_or_else(
                     || "the default".to_owned(),
-                    |level| format!("{} ({level})", who_has(level, everyone)),
+                    |level| holders(level, everyone),
                 ))
             };
             out.push(Differs {
@@ -885,7 +925,17 @@ mod tests {
                 ("m.room.topic", What::Other),
                 ("m.room.topic", What::Other),
             ]),
-            "Ann changed the name, changed the topic (2 times)"
+            "Ann changed the name and the topic (2 times)"
+        );
+        assert_eq!(
+            run(&[
+                ("m.room.create", What::Other),
+                ("m.room.name", What::Other),
+                ("m.room.topic", What::Other),
+                ("m.room.avatar", What::Other),
+                ("m.room.encryption", What::Other),
+            ]),
+            "Ann created the room, changed the name, the topic and the picture, turned on encryption"
         );
     }
 
@@ -920,6 +970,14 @@ mod tests {
         assert_eq!(other.of.label, "x \u{203a} an identifier");
         assert_eq!(text(&other.before), None);
         assert_eq!(text(&other.after), both("\"a\\u{202e}b\""));
+    }
+
+    /// Who has a permission names its number once.
+    #[test]
+    fn a_permission_s_level_is_said_once() {
+        assert_eq!(holders(0, 0), "Everyone (0)");
+        assert_eq!(holders(50, 0), "Moderators (50)");
+        assert_eq!(holders(75, 0), "Power level 75");
     }
 
     #[test]

@@ -5592,8 +5592,10 @@ send what the content was before, the line leaves the old value out.
 · Aiko left", with an arrow. A click on it, `g d` or `z a` shows a line
 for each, and `z a` or a click on the run's line folds them again. A
 message, a day's divider or a change that is set to stand by itself ends
-a run. An opened run is open in every panel of the same room and account
-until Kyubi quits. Going to a change inside a folded run opens the run.
+a run; roles and permissions are set so unless the settings say
+otherwise. A folded line has at most two lines of text. An opened run is
+open in every panel of the same room and account until Kyubi quits.
+Going to a change inside a folded run opens the run.
 
 **What changed.** A click on a line or `g d` opens what differs under
 it: a line for each value that was changed, added or taken away, with

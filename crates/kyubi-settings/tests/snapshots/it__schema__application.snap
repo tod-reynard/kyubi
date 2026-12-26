@@ -2350,9 +2350,11 @@ expression: s
         "description": "How changes of one type are shown in the timeline."
       },
       "title": "Changes of the room, by type",
-      "description": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
-      "markdownDescription": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
-      "default": {},
+      "description": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. Roles and permissions have a line of\ntheir own; any other type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+      "markdownDescription": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. Roles and permissions have a line of\ntheir own; any other type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+      "default": {
+        "m.room.power_levels": "shown"
+      },
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "deep-merge",
       "x-kyubi-sync": "never"
@@ -2368,7 +2370,7 @@ expression: s
       "x-kyubi-sync": "never"
     },
     "timeline.unsupported_events": {
-      "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+      "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. Changes of the room\nare not among them, and an edit of an unknown event is never shown.",
       "type": "string",
       "enum": [
         "show",
@@ -2386,7 +2388,7 @@ expression: s
         "Nothing."
       ],
       "title": "Events Kyubi cannot show",
-      "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+      "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. Changes of the room\nare not among them, and an edit of an unknown event is never shown.",
       "default": "show",
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -6031,9 +6033,11 @@ expression: s
             "description": "How changes of one type are shown in the timeline."
           },
           "title": "Changes of the room, by type",
-          "description": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
-          "markdownDescription": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
-          "default": {},
+          "description": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. Roles and permissions have a line of\ntheir own; any other type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+          "markdownDescription": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. Roles and permissions have a line of\ntheir own; any other type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+          "default": {
+            "m.room.power_levels": "shown"
+          },
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "deep-merge",
           "x-kyubi-sync": "never"
@@ -6049,7 +6053,7 @@ expression: s
           "x-kyubi-sync": "never"
         },
         "unsupported_events": {
-          "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+          "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. Changes of the room\nare not among them, and an edit of an unknown event is never shown.",
           "type": "string",
           "enum": [
             "show",
@@ -6067,7 +6071,7 @@ expression: s
             "Nothing."
           ],
           "title": "Events Kyubi cannot show",
-          "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+          "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. Changes of the room\nare not among them, and an edit of an unknown event is never shown.",
           "default": "show",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -6919,9 +6923,11 @@ expression: s
             "description": "How changes of one type are shown in the timeline."
           },
           "title": "Changes of the room, by type",
-          "description": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
-          "markdownDescription": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
-          "default": {},
+          "description": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. Roles and permissions have a line of\ntheir own; any other type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+          "markdownDescription": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. Roles and permissions have a line of\ntheir own; any other type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+          "default": {
+            "m.room.power_levels": "shown"
+          },
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "deep-merge",
           "x-kyubi-sync": "never"
@@ -6937,7 +6943,7 @@ expression: s
           "x-kyubi-sync": "never"
         },
         "timeline.unsupported_events": {
-          "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+          "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. Changes of the room\nare not among them, and an edit of an unknown event is never shown.",
           "type": "string",
           "enum": [
             "show",
@@ -6955,7 +6961,7 @@ expression: s
             "Nothing."
           ],
           "title": "Events Kyubi cannot show",
-          "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+          "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. Changes of the room\nare not among them, and an edit of an unknown event is never shown.",
           "default": "show",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -8273,9 +8279,11 @@ expression: s
                 "description": "How changes of one type are shown in the timeline."
               },
               "title": "Changes of the room, by type",
-              "description": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
-              "markdownDescription": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. A type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
-              "default": {},
+              "description": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. Roles and permissions have a line of\ntheir own; any other type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+              "markdownDescription": "How changes of a room are shown, by the type of state event that\nmakes them: each on a line of its own, several in a row collapsed\ninto one line, or not at all. Roles and permissions have a line of\ntheir own; any other type that is not set is collapsed.\nMessages are not changed by this. Entries set at different scopes are merged;\na type you do not list keeps its value from a broader scope.",
+              "default": {
+                "m.room.power_levels": "shown"
+              },
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "deep-merge",
               "x-kyubi-sync": "never"
@@ -8291,7 +8299,7 @@ expression: s
               "x-kyubi-sync": "never"
             },
             "unsupported_events": {
-              "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+              "description": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. Changes of the room\nare not among them, and an edit of an unknown event is never shown.",
               "type": "string",
               "enum": [
                 "show",
@@ -8309,7 +8317,7 @@ expression: s
                 "Nothing."
               ],
               "title": "Events Kyubi cannot show",
-              "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. An unknown change\nof room state always gets its note, and an edit of an unknown event\nis never shown.",
+              "markdownDescription": "How an event Kyubi cannot show is drawn: its text with an\n\"unsupported\" tag, a one-line note, or nothing. Changes of the room\nare not among them, and an edit of an unknown event is never shown.",
               "default": "show",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",

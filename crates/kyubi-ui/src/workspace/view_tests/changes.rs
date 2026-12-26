@@ -221,6 +221,8 @@ fn a_change_opens_to_what_differs(cx: &mut TestAppContext) {
                 .map(|d| d.bounds.center())
         });
         let at = at.unwrap_or_else(|| panic!("{id} is drawn"));
+        cx.simulate_mouse_move(at, None, gpui::Modifiers::default());
+        draw(cx);
         cx.simulate_click(at, gpui::Modifiers::default());
         cx.run_until_parked();
         draw(cx);

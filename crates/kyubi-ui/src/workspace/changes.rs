@@ -605,6 +605,9 @@ impl Workspace {
                             .text_color(t.text_muted)
                             .children(lines),
                     )
+                    .children(readers.as_ref().map(|readers| {
+                        self.readers_column(view, (p, key), (account, room), readers)
+                    }))
                     .children(time.map(|time| {
                         div()
                             .flex_none()
@@ -614,9 +617,6 @@ impl Workspace {
                             .text_color(t.text_muted)
                             .child(time)
                             .debug_selector(|| format!("row-{p}-{key}-time"))
-                    }))
-                    .children(readers.as_ref().map(|readers| {
-                        self.readers_column(view, (p, key), (account, room), readers)
                     })),
             )
             .into_any_element()
@@ -732,7 +732,13 @@ impl Workspace {
             .gap(scaled(4.))
             .min_w_0()
             .cursor_pointer()
-            .child(div().min_w_0().child(id_draw::styled(line.drawn(), &[])))
+            .child(
+                div()
+                    .min_w_0()
+                    // A folded run is a summary: opened, it says the rest.
+                    .when(run && !open, |d| d.line_clamp(2).text_ellipsis())
+                    .child(id_draw::styled(line.drawn(), &[])),
+            )
             .child(chevron)
     }
 
@@ -751,7 +757,7 @@ impl Workspace {
             let lines = change_words::differs(change, &difference);
             if !difference.said {
                 out.push(note(
-                    "The homeserver did not send what it was before. This is what it is now:",
+                    "The homeserver sent nothing from before this. This is what it is now:",
                 ));
             }
             if lines.is_empty() {
