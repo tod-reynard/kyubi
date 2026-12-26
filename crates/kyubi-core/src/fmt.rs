@@ -4102,12 +4102,19 @@ impl fmt::Debug for crate::rich_line::LinePart {
     }
 }
 
+debug_variants!(crate::rich_line::LineShows {
+    Parts,
+    Body,
+    LeftOut
+});
+
 impl fmt::Debug for crate::rich_line::RichLine {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RichLine")
             .field("parts", &self.parts().len())
             .field("cut", &self.cut())
-            .finish_non_exhaustive()
+            .field("shows", &self.shows())
+            .finish()
     }
 }
 

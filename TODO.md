@@ -3049,9 +3049,9 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] Prove and mutate the spec of a message on one line, component 184
       ([verification.md](docs/verification.md#184-a-message-on-one-line)).
-      It is specified (2026-12-26, ledger entry "A message on one line,
-      not verified") with its bodies and without its proofs. Done when
-      it was audited (D89) and `kyubi-core` verifies with it, the
+      It is specified, audited (D89) and revised (2026-12-26, ledger
+      entry "A message on one line, not verified") with its bodies and
+      without its proofs. Done when `kyubi-core` verifies with it, the
       mutation pass (D84) has run with each survivor fixed or explained,
       and the owner has read its top-level statements, since it is on
       the high-stakes list of

@@ -1811,7 +1811,8 @@ text goes, and that a file which would show what a spoiler hides is
 never sent unasked; and of LM-12 that such a text gives no caption.
 
 Component 184 (a message on one line) is on it too: OL-2, what is
-covered on the line over a reply, and OL-3, what is left out of it.
+covered on the line over a reply, OL-3, what is left out of it, and
+OL-7, when the plain body may stand there instead.
 
 ### Checking a spec by mutating it
 
