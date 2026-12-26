@@ -6,10 +6,13 @@
 //! D841, D850).
 //!
 //! [`Decoder`] is kyubi's side: it starts the program `kyubi-decoder`, which
-//! is this crate's other half (`src/main.rs`), once for every picture, hands
+//! is this crate's other half (`src/main.rs`), once for every file, hands
 //! it the file and checks what comes back. [`wire`] is what the two say to each other. The rules,
 //! such as when a process may be handed a file and which answer is believed,
 //! are `kyubi_core::decoding`'s.
+//!
+//! The font files that a theme brings are cleaned there too, by
+//! `kyubi-fonts` (D1005).
 //!
 //! No received file is decoded in kyubi's own process: a new format or a new
 //! place that shows one goes through here.
@@ -48,4 +51,16 @@ pub fn decode(kind: Kind, side: u32, bytes: &[u8]) -> Option<RgbaImage> {
         Kind::Preview => kyubi_media::sized::preview(bytes, side),
     }
     .ok()
+}
+
+/// The font in `file`, cleaned and called [`kyubi_fonts::family`] of
+/// `number`, in this process. Only the decoding process calls this, and
+/// tests that have none.
+#[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the decoding process is where the C++ of the sanitizer runs (D1005)"
+)]
+pub fn clean_font(file: &[u8], number: u32) -> Option<Vec<u8>> {
+    kyubi_fonts::clean(file, number)
 }

@@ -13,8 +13,10 @@
 //! reported, and comes from the next theme then.
 
 mod colour;
+mod font;
 mod icon;
 mod parts;
+mod picture;
 mod save;
 mod schema;
 
@@ -25,8 +27,10 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use serde_json::Value;
 
 pub use colour::{Colour, ColourError};
+pub use font::{FONTS_DIR, FontFiles, ThemeFont, read_font};
 pub use icon::{ThemeIcon, ThemeIcons, read_icon};
 pub use parts::{Given, Part};
+pub use picture::{IMAGES_DIR, MAX_PICTURE_BYTES, NO_PICTURE, PICTURE, read_picture};
 pub use save::{Change, NewTheme, SaveError, changed, free_theme_id, save_theme, set_aside};
 pub(crate) use schema::THEME_ID;
 pub use schema::theme_schema;
@@ -569,6 +573,16 @@ pub(crate) fn hides(c: char) -> bool {
         )
 }
 
+/// Whether `name` can name a file or folder of a theme (D882, D1006): one
+/// name of ASCII letters, digits, `.`, `-` and `_`, which leads nowhere else.
+fn is_plain_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
 /// A key or value of the file for a message, cut to 40 characters.
 fn quoted(text: &str) -> String {
     let shown: String = text.chars().filter(|c| !hides(*c)).take(40).collect();
@@ -587,6 +601,12 @@ pub struct OwnTheme {
     pub read: ReadTheme,
     /// The icons beside it.
     pub icons: ThemeIcons,
+    /// The fonts it brings.
+    pub fonts: Vec<ThemeFont>,
+    /// What is wrong with the picture it names, where something is. The
+    /// theme that was read then names none, and otherwise the picture's whole
+    /// path.
+    pub picture_mistake: Option<String>,
 }
 
 /// The file of the theme in `dir`: the first of `theme.toml`, `theme.jsonc`
@@ -638,28 +658,40 @@ pub fn own_themes(config: &Path) -> std::io::Result<Vec<OwnTheme>> {
         .filter_map(|id| {
             let dir = config.join(THEMES_DIR).join(&id);
             let (path, format) = theme_file(&dir)?;
-            let read = read_file(&path, format);
+            let mut read = read_file(&path, format);
+            let picture_mistake = read
+                .theme
+                .as_mut()
+                .and_then(|theme| picture::place(theme, &dir).err());
             let icons = icon::read_icons(&dir);
+            let fonts = font::fonts(&dir);
             Some(OwnTheme {
                 id,
                 path,
                 read,
                 icons,
+                fonts,
+                picture_mistake,
             })
         })
         .collect())
 }
 
 /// The directories under `config` in which a change can change what
-/// [`own_themes`] finds: `themes/`, each theme's, and the one of its icons.
-/// Only those that are there.
+/// [`own_themes`] finds, or what the files it names hold: `themes/`, each
+/// theme's, and those of its icons, its pictures and each of its fonts. Only
+/// those that are there.
 #[must_use]
 pub fn theme_dirs(config: &Path) -> Vec<PathBuf> {
     let themes = config.join(THEMES_DIR);
     let own = theme_ids(&themes).unwrap_or_default().into_iter();
     let own = own.map(|id| themes.join(id));
     let mut dirs: Vec<PathBuf> = own
-        .flat_map(|dir| [dir.join(icon::ICONS_DIR), dir])
+        .flat_map(|dir| {
+            let fonts = font::fonts(&dir).into_iter().map(|font| font.folder);
+            let assets = [icon::ICONS_DIR, IMAGES_DIR, FONTS_DIR].map(|name| dir.join(name));
+            fonts.chain(assets).chain([dir])
+        })
         .chain([themes.clone()])
         .filter(|dir| dir.is_dir())
         .collect();

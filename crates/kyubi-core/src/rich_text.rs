@@ -4062,6 +4062,63 @@ pub(crate) proof fn lemma_hs7_linear_under_see_through_surfaces()
     reveal(spec_linear_15);
 }
 
+/// HS-7, in values: the further linear values that the worked examples of
+/// `crate::see_through` over known shades (TW-6, TW-10 and TW-11) reach.
+pub(crate) proof fn lemma_hs7_linear_over_a_picture()
+    ensures
+        spec_linear(0x0b) == 33,
+        spec_linear(0x13) == 65,
+        spec_linear(0x14) == 70,
+        spec_linear(0x17) == 86,
+        spec_linear(0x18) == 91,
+        spec_linear(0x1b) == 110,
+        spec_linear(0x1d) == 123,
+        spec_linear(0x20) == 144,
+        spec_linear(0x2d) == 262,
+        spec_linear(0x30) == 296,
+        spec_linear(0x36) == 369,
+        spec_linear(0x3a) == 423,
+        spec_linear(0x3b) == 437,
+        spec_linear(0x3c) == 452,
+        spec_linear(0x3d) == 467,
+        spec_linear(0x3e) == 482,
+        spec_linear(0x3f) == 497,
+        spec_linear(0x42) == 545,
+        spec_linear(0x4b) == 704,
+        spec_linear(0x58) == 976,
+        spec_linear(0x5e) == 1119,
+        spec_linear(0x7f) == 2122,
+        spec_linear(0x80) == 2159,
+        spec_linear(0x9c) == 3325,
+        spec_linear(0xaa) == 4020,
+        spec_linear(0xb0) == 4342,
+        spec_linear(0xc9) == 5841,
+        spec_linear(0xca) == 5906,
+        spec_linear(0xcb) == 5972,
+        spec_linear(0xdc) == 7157,
+        spec_linear(0xe4) == 7758,
+        spec_linear(0xe5) == 7835,
+        spec_linear(0xfb) == 9647,
+        spec_linear(0xfc) == 9734,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_0);
+    reveal(spec_linear_1);
+    reveal(spec_linear_2);
+    reveal(spec_linear_3);
+    reveal(spec_linear_4);
+    reveal(spec_linear_5);
+    reveal(spec_linear_7);
+    reveal(spec_linear_8);
+    reveal(spec_linear_9);
+    reveal(spec_linear_10);
+    reveal(spec_linear_11);
+    reveal(spec_linear_12);
+    reveal(spec_linear_13);
+    reveal(spec_linear_14);
+    reveal(spec_linear_15);
+}
+
 /// HS-7, in values: the linear values that the worked examples of
 /// `crate::strong_scheme` (HC-5 and HC-7) reach, with that of the darkest
 /// ground of a light scheme and of the lightest of a dark one (HC-1).

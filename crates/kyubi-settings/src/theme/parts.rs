@@ -11,6 +11,8 @@ use crate::SettingMeta;
 use crate::groups::{Appearance, AppearanceFonts, AppearanceShape, AppearanceWindow};
 use crate::registry::Setting as _;
 
+use super::picture::PICTURE;
+
 /// A table of a theme file that gives settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Part {
@@ -63,7 +65,7 @@ impl Part {
             }
             Self::Icons => "How icons and emoji are drawn, where the user does not say.",
             Self::Window => {
-                "What shows through the window, its grain and the system's accent colour, where the user does not say."
+                "What shows through the window, its grain, the picture behind it and the system's accent colour, where the user does not say."
             }
         }
     }
@@ -91,6 +93,8 @@ impl Given {
             "appearance.window.system_accent",
         ),
         given(Part::Window, "grain", "appearance.window.grain"),
+        given(Part::Window, "picture", PICTURE),
+        given(Part::Window, "picture_fit", "appearance.window.picture_fit"),
     ];
 
     /// The settings of one part.

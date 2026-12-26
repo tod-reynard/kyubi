@@ -123,14 +123,15 @@ All crates live under `crates/` in one Cargo workspace, except
 | Crate | Kind | Holds | Depends on |
 |---|---|---|---|
 | `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|convert` subcommands | everything below, `gpui_platform` |
-| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-decoder` (a module's thumbnails), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
+| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-decoder` (a module's thumbnails, a theme's pictures and fonts), `kyubi-fonts` (the name of a cleaned font), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
 | `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-decoder` (every received picture), `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
 | `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `kyubi-platform` (one process starts at a time, D850), `reqwest` with `socks`, tokio |
-| `kyubi-settings` | lib, Verus `verify = true` for a verified island | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify` |
+| `kyubi-settings` | lib, Verus `verify = true` for a verified island | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify`, `sha2` (which files a theme's font has, D1006) |
 | `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `kyubi-platform` (as `kyubi-net`), `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
-| `kyubi-decoder` | lib and bin | The program that decodes one received file in a process of its own and ends (D850), and kyubi's side of it: starting it confined, keeping some ready, asking it and checking what it answers, by `kyubi_core::decoding`'s decisions | `kyubi-core`, `kyubi-media`, `kyubi-platform`, `image` |
+| `kyubi-decoder` | lib and bin | The program that decodes one received file in a process of its own and ends (D850), and kyubi's side of it: starting it confined, keeping some ready, asking it and checking what it answers, by `kyubi_core::decoding`'s decisions. It cleans the font files of themes the same way (D1005) | `kyubi-core`, `kyubi-fonts`, `kyubi-media`, `kyubi-platform`, `image` |
+| `kyubi-fonts` | lib | Cleaning a font file of somebody else's before the system reads it (D1005): which tables are kept, no program in any glyph, a name that Kyubi gave; and the check of the result, which runs in Kyubi's own process | `fontsan`, `write-fonts` |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
 | `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, opening a text file in the user's editor (D532), `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, starting the decoding process, confining it and trying what it can still reach (D850), reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
@@ -15730,3 +15731,114 @@ always the same costs a few quads a frame.
 Reason: until now a theme without such a scheme lost all of its look
 where the system asks for contrast. WCAG 2.2's 7:1 (SC 1.4.6) is what
 Kyubi's own high-contrast schemes hold (D400).
+
+### D1004. A picture lies behind the whole window, and its own shades decide what covers it (accepted; the choices listed as proposed are proposed)
+
+- **`appearance.window.picture` is a picture behind everything**: the
+  window bar, the navigator, the panels with their messages, the gaps
+  between them and the status bar. A theme gives the name of a file in
+  its `images/` folder, the user the path of a file of theirs. Empty is
+  the theme's picture, `none` is no picture. Fields, cards, code, rows
+  that are marked and everything that opens over the window stay solid.
+- **`appearance.window.picture_fit`** says whether it fills the window,
+  cut where it is too long (`fill`), or is repeated at its own size
+  (`tile`): a pixel of it is one at 100 % display scale.
+- **The theme's colours cover it as they cover what is behind a window**
+  (D1000), by the same opacity, and more where text would not be read.
+  But a picture is known, and the desktop is not. So the core is told
+  the darkest and the lightest shade it has in each channel, and covers
+  no more than those need. A faint pattern close to the theme's surface
+  is drawn as it was made, and a photo is toned down.
+- **Names count too** where a picture is, in every colour a name can
+  have, because names stand on it in the messages.
+- **A window with a picture is solid.** The picture hides what is behind
+  it, so nothing is asked of the system. A picture counts as drawn only
+  once its shades are known. While it is being decoded, and where it
+  can't be, the window is what it would be without one, see-through if
+  the theme or the user asks for that.
+- **There is no grain on it** (**proposed**). Who wants both draws it
+  into the picture. High contrast has neither.
+- **It is a received file** (D841). Only the locked-down process decodes
+  it (D850), to at most 2560 pixels on its longer side. A file of more
+  than 32 MiB is refused. Until it is decoded, and where it can't be,
+  the window is drawn without it. A theme's picture is found by the
+  rules for its icons (D887): a plain name, inside the theme's folder
+  and no link out of it.
+- **Saving it in the editor copies it** into the user's own theme as
+  `images/background`, with the ending of its kind and not its old name,
+  so a theme that is passed on doesn't tell what the file was called or
+  where it lay. Kyubi doesn't clean such a copy, and says so.
+- **Its path is in no log line.** The editor and its automation snapshot
+  have the file's name alone.
+- **Panels with gaps between them have square corners** over a picture.
+  GPUI clips what is in a panel to a rectangle, so its round corners are
+  covered with the colour of the gap, which here is no one colour.
+
+Reason: chat programs and editors have such backgrounds, and what
+usually spoils them is text that can't be read on a photo.
+
+### D1005. The locked-down process may answer with a cleaned font, which Kyubi looks at before the system reads it (accepted; the choices listed as proposed are proposed)
+
+- **D850 says an answer is a size and pixels, and never a file that
+  something else would decode.** A theme's font is the one exception:
+  GPUI takes fonts as files, and the system reads them. This narrows
+  D850 for fonts alone, and never for anything received in a message.
+- **The locked-down process cleans the file** (`kyubi-fonts`): the
+  OpenType Sanitizer writes every table anew, the font's program goes,
+  and so do colours, pictures and variations. A file of more than 32 MiB
+  is refused, and an answer of more than 64 MiB is not read.
+- **Kyubi then looks at the answer in safe Rust**, since a file can take
+  over the process that cleans it: only the tables that are kept, no
+  program in any glyph, and only names that Kyubi gave. Anything else
+  refuses the font. What is left to trust is how the system reads the
+  outlines and the shapes, so a theme's fonts are asked about once.
+- **Kyubi names the font.** A theme can't bring one under the name of
+  the face that Matrix IDs are drawn in (D123, D888).
+- **A theme's font is a folder** (**proposed**): `interface = "inter"`
+  takes every file in the theme's `fonts/inter/`, one for each weight
+  and slant, before a font of that name on the system.
+
+Kyubi's program `kyubi-decoder` thereby links C++, which D851 keeps out
+of it for pictures. No picture's process calls it: each file has a
+process of its own, and only one that was asked for a font does.
+
+Reason: fonts are the last asset a theme can't bring. Browsers draw the
+fonts of any web page after the same sanitizer.
+
+### D1006. A theme's fonts are used once the user said yes to those very files (accepted; the choices listed as proposed are proposed)
+
+- **Kyubi asks before a theme's font files are used**, as the plan has
+  it. Until there is an answer, Kyubi's own font is drawn in their
+  place, and no file goes to the cleaner.
+- **The answer is for the files, not for the theme's name.** It is kept
+  under one SHA-256, over the sorted SHA-256 of each of a font's files.
+  So other files in the same folder are asked about again, and the same
+  files in another theme, or under other names, are not.
+- **It is kept as a setting**, `appearance.fonts.files`, in the
+  application's file, so that it can be seen and taken back. A theme
+  can't set it (D886).
+- **A folder's name comes first.** `inter` in `appearance.fonts` or in a
+  theme is the folder `fonts/inter/` of the themes that the fonts are
+  taken from, in the order of D881, and only then a font of that name
+  that Kyubi or the system has. It is written as the folder is, in plain
+  letters, digits, `.`, `-` and `_`, so it can't take the place of
+  "Source Sans 3", which a user who chose nothing has.
+- **Until a yes, and after a no, Kyubi's own font is drawn**, not one
+  the system has under the same name. One file that can't be cleaned
+  refuses the whole font. Where the process that cleans doesn't start,
+  Kyubi waits and tries three more times, and then says so and leaves it
+  at that until the themes are read again.
+- **The files are those that end in `.ttf`, `.otf`, `.woff` or
+  `.woff2`**, directly in the folder. A licence text beside them is
+  passed over, and a collection (`.ttc`) isn't taken.
+- **At most 16 files and 64 MiB** make one font (**proposed**): four
+  weights, upright and slanted, need eight.
+- **A no is not asked again** and is no fault. Kyubi's own font stays.
+- **The question is no dialog** (**proposed**). It stands above the
+  status bar, takes no keys from anybody, and each answer is a named
+  action. A theme that was only being tried on would otherwise stop
+  everything for a question about its font.
+
+Reason: the system's font reader is the one part of a theme's way that
+Kyubi can't lock away, so the user decides about it, once, knowing which
+theme it is.

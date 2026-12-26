@@ -165,6 +165,30 @@ fn the_users_own_accent_stays(cx: &mut TestAppContext) {
     assert_eq!((accent.red, accent.green, accent.blue), (0x0d, 0x6a, 0x6d));
 }
 
+/// How much of what is behind the window is covered at a point, by what is
+/// painted now.
+fn covers(cx: &mut VisualTestContext) -> impl Fn(f32, f32) -> f32 + use<> {
+    let (quads, _, scale) = crate::paint::redraw(cx);
+    move |x: f32, y: f32| {
+        let at = point(px(x), px(y)).scale(scale);
+        let left: f32 = quads
+            .iter()
+            .filter(|q| q.bounds.contains(&at) && q.content_mask.bounds.contains(&at))
+            .map(|q| {
+                let (from, to) = (q.bounds.origin, q.bounds.bottom_right());
+                let (x, y, w) = (at.x, at.y, &q.border_widths);
+                let line = x < from.x + w.left
+                    || y < from.y + w.top
+                    || x >= to.x - w.right
+                    || y >= to.y - w.bottom;
+                let fill = q.background.as_solid().map_or(0., |fill| fill.a);
+                (1. - fill) * (1. - if line { q.border_color.a } else { 0. })
+            })
+            .product();
+        1. - left
+    }
+}
+
 /// What is painted, and not only what the tokens say (B913): on a grid over
 /// the whole window something shows through the window bar, the navigator and
 /// the status bar, nothing through the panels, and nowhere more than the
@@ -179,25 +203,7 @@ fn what_is_behind_shows_where_it_should_and_nowhere_else(cx: &mut TestAppContext
         let t = tokens(&ws, cx);
         let least = t.through(t.background).a.min(t.through(t.surface).a);
         assert_eq!(least < 1., through);
-        let (quads, _, scale) = crate::paint::redraw(cx);
-        let covered = |x: f32, y: f32| {
-            let at = point(px(x), px(y)).scale(scale);
-            let left: f32 = quads
-                .iter()
-                .filter(|q| q.bounds.contains(&at) && q.content_mask.bounds.contains(&at))
-                .map(|q| {
-                    let (from, to) = (q.bounds.origin, q.bounds.bottom_right());
-                    let (x, y, w) = (at.x, at.y, &q.border_widths);
-                    let line = x < from.x + w.left
-                        || y < from.y + w.top
-                        || x >= to.x - w.right
-                        || y >= to.y - w.bottom;
-                    let fill = q.background.as_solid().map_or(0., |fill| fill.a);
-                    (1. - fill) * (1. - if line { q.border_color.a } else { 0. })
-                })
-                .product();
-            1. - left
-        };
+        let covered = covers(cx);
         for x in (3_u8..200).step_by(7) {
             for y in (1_u8..142).step_by(3) {
                 let (x, y) = (f32::from(x) * 7., f32::from(y) * 7.);
@@ -247,4 +253,123 @@ fn what_is_behind_shows_where_it_should_and_nowhere_else(cx: &mut TestAppContext
     cx.update(|_, cx| report(off, cx));
     cx.run_until_parked();
     assert!(!clear(cx));
+}
+
+/// A PNG of 64 by 64 pixels, its left half of the shade `darkest` and its
+/// right half of `lightest`.
+fn halves(darkest: u8, lightest: u8) -> Vec<u8> {
+    let shade = |x| if x < 32 { darkest } else { lightest };
+    let pixels = image::RgbImage::from_fn(64, 64, |x, _| image::Rgb([shade(x); 3]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    pixels
+        .write_to(&mut out, image::ImageFormat::Png)
+        .expect("a PNG encodes");
+    out.into_inner()
+}
+
+/// A window over a picture from `darkest` to `lightest`, with more settings
+/// of the window. The settings' folder lives as long as what is given.
+fn over_a_picture<'a>(
+    [darkest, lightest]: [u8; 2],
+    more: &str,
+    cx: &'a mut TestAppContext,
+) -> (Config, Entity<Workspace>, &'a mut VisualTestContext) {
+    crate::picture::decode_in_process();
+    let config = Config::new(&[]);
+    let picture = config.put("wall.png", &halves(darkest, lightest));
+    let picture = serde_json::to_string(&picture).expect("a path as text");
+    let settings = format!(
+        r#"{{ "appearance.window.picture": {picture}, "appearance.mode": "dark", {more} }}"#
+    );
+    config.write("profiles/default/settings.jsonc", &settings);
+    let (stage, cx) = staged(cx, &config, None);
+    cx.simulate_resize(size(px(1400.), px(1000.)));
+    let ws = show(&stage, cx, "default");
+    cx.run_until_parked();
+    (config, ws, cx)
+}
+
+/// A picture shows through every part of the window, once through each, and
+/// text is read on all of them (D1004).
+#[gpui::test]
+fn a_picture_shows_through_everything(cx: &mut TestAppContext) {
+    let less = r#""appearance.window.opacity": 30"#;
+    for fit in ["fill", "tile"] {
+        let more = format!(r#"{less}, "appearance.window.picture_fit": "{fit}""#);
+        let (_config, ws, cx) = over_a_picture([10, 120], &more, cx);
+        let t = tokens(&ws, cx);
+        assert!(t.made.has_picture());
+        assert_eq!(t.made.window(), Drawn::Opaque);
+        let (bars, panels) = (t.through(t.background).a, t.through(t.surface).a);
+        assert!(bars > 0.3 && panels > 0.3 && bars.max(panels) < 0.99);
+        for ground in [t.background, t.surface] {
+            for shade in [10, 120] {
+                let behind = crate::theme::drawn(Rgb {
+                    red: shade,
+                    green: shade,
+                    blue: shade,
+                });
+                let seen = to_rgb(tinted(behind, ground, t.through(ground).a));
+                for ink in [t.text, t.text_muted, t.link, t.danger] {
+                    assert!(meets(to_rgb(ink), seen, Need::Text));
+                }
+            }
+        }
+        let covered = covers(cx);
+        for x in (3_u8..200).step_by(7) {
+            for y in (1_u8..142).step_by(3) {
+                let (x, y) = (f32::from(x) * 7., f32::from(y) * 7.);
+                let covered = covered(x, y);
+                assert!(covered > bars.min(panels) - 0.01, "{x}, {y}: {covered}");
+            }
+        }
+        assert!((covered(1000., 900.) - panels).abs() < 0.01);
+        // Below the window bar with its buttons only lines are solid there.
+        let through = |y: &u16| covered(1390., f32::from(*y)) < 0.99;
+        let solid: Vec<u16> = (40..1000).filter(|y| !through(y)).collect();
+        assert!(solid.len() < 4, "{solid:?}");
+    }
+}
+
+/// Between panels with gaps the picture is bare, and their corners are
+/// square, since no one colour could cover them.
+#[gpui::test]
+fn a_picture_is_bare_between_panels(cx: &mut TestAppContext) {
+    let gaps = r#""appearance.shape.gaps": 12"#;
+    let (_config, ws, cx) = over_a_picture([10, 60], gaps, cx);
+    let t = tokens(&ws, cx);
+    let covered = covers(cx);
+    let navigator = cx.debug_bounds("region-left").expect("it is drawn");
+    let bare = |x: &u16| covered(f32::from(*x), 500.) < 0.01;
+    let beside = f32::from(navigator.right());
+    let gap = (0..1400).filter(bare).map(f32::from);
+    assert!(gap.filter(|x| (x - beside).abs() < 13.).count() >= 12);
+    let inside = covered(1000., 900.);
+    assert!((inside - t.through(t.surface).a).abs() < 0.01, "{inside}");
+}
+
+/// High contrast has no picture, one that nothing could be read on is
+/// covered whole, and one that cannot be shown is told of.
+#[gpui::test]
+fn a_picture_never_costs_readability(cx: &mut TestAppContext) {
+    let high = r#""appearance.contrast": "high""#;
+    let (_config, ws, cx) = over_a_picture([10, 60], high, cx);
+    assert!(!tokens(&ws, cx).made.has_picture());
+
+    let (_config, ws, cx) = over_a_picture([0, 255], r#""appearance.window.opacity": 30"#, cx);
+    let t = tokens(&ws, cx);
+    assert!(t.made.has_picture() && t.through(t.surface).a > 0.8);
+
+    let config = Config::new(&[]);
+    let file = config.put("wall.png", b"<svg/>");
+    let file = serde_json::to_string(&file).expect("a path as text");
+    let settings = format!(r#"{{ "appearance.window.picture": {file} }}"#);
+    config.write("profiles/default/settings.jsonc", &settings);
+    let (stage, cx) = staged(cx, &config, None);
+    let ws = show(&stage, cx, "default");
+    assert!(!tokens(&ws, cx).made.has_picture());
+    ws.read_with(cx, |ws, _| {
+        let told = |fault: &crate::theme::library::Fault| fault.0.contains("picture");
+        assert!(ws.theme_faults.iter().any(told));
+    });
 }

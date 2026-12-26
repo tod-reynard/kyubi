@@ -17,17 +17,20 @@ use kyubi_core::appearance::{self, AppearanceMode, ContrastSetting, OsAppearance
 use kyubi_core::identity::{Palette, identity_colour};
 use kyubi_core::palette::{Expansion, expand_palette};
 use kyubi_core::rich_text::Rgb;
+use kyubi_core::see_through::Behind;
 use kyubi_core::theme::ThemeColours;
 use kyubi_core::theme_lookup::{Contrast, mark_colour};
 use kyubi_settings::Setting;
-use kyubi_settings::groups::{self, Zoom};
+use kyubi_settings::groups::{self, AppearanceFonts, Zoom};
 use kyubi_settings::store::ContextStack;
-use kyubi_settings::theme::{Colour, Token};
+use kyubi_settings::theme::{Colour, ThemeFont, Token};
 
 use crate::assets::{Icon, MONO, icon};
 use crate::settings::SettingsGlobal;
 use crate::{os_contrast, os_window};
 
+pub(crate) mod behind;
+pub(crate) mod brought;
 pub mod draft;
 pub(crate) mod fonts;
 pub mod library;
@@ -115,7 +118,7 @@ pub(crate) struct Wanted {
     /// `appearance.shape.*`.
     pub(crate) shape: groups::AppearanceShape,
     /// `appearance.fonts.*`.
-    pub(crate) fonts: groups::AppearanceFonts,
+    pub(crate) fonts: AppearanceFonts,
     /// `appearance.window.*`.
     pub(crate) window: groups::AppearanceWindow,
     /// What the theme editor changed, which is in all of the above but the
@@ -174,13 +177,47 @@ impl Wanted {
         (wanted, faults)
     }
 
+    /// Has text drawn in the fonts they name from now on, those that a theme
+    /// brings among them.
+    pub(crate) fn draw_fonts(&self, cx: &App) -> fonts::Set {
+        fonts::set(&self.fonts, &self.brought_fonts(cx), cx)
+    }
+
+    /// As [`Wanted::draw_fonts`], with Kyubi's own in the place of a
+    /// theme's: before the unlock nobody can be asked about them.
+    pub(crate) fn draw_fonts_locked(&self, cx: &App) {
+        let own = AppearanceFonts::default();
+        let mut fonts = self.fonts.clone();
+        let [interface, code] = self.brought_fonts(cx);
+        if interface.is_some() {
+            fonts.interface = own.interface;
+        }
+        if code.is_some() {
+            fonts.code = own.code;
+        }
+        fonts::set(&fonts, &[None, None], cx);
+    }
+
+    /// The font a theme brings for the interface, and for code, each with
+    /// the theme's name.
+    fn brought_fonts(&self, cx: &App) -> [Option<(String, ThemeFont)>; 2] {
+        let Some(settings) = cx.try_global::<SettingsGlobal>() else {
+            return [None, None];
+        };
+        let library = library::of_config(settings.0.config_dir());
+        let (theme, from) = (self.appearance.theme.as_str(), self.from.fonts.theme());
+        [&self.fonts.interface, &self.fonts.code]
+            .map(|name| library.font(theme, from, name.as_str()))
+    }
+
     /// The look they ask for in `window`, its colours, and what is wrong with
     /// the themes they name (D880, D881). The user's own themes are read the
     /// first time. While a colour is `moving`, the identity palette is not
-    /// grown again.
+    /// grown again. `picture` has the shades of the one behind the window.
     pub(crate) fn colours(
         &self,
         moving: bool,
+        picture: Option<Behind>,
         window: &Window,
         cx: &App,
     ) -> (Look, Tokens, Vec<Fault>) {
@@ -200,6 +237,7 @@ impl Wanted {
             &self.window,
             own_accent,
             os_window::now(cx),
+            picture,
         );
         (look, tokens, faults)
     }

@@ -7193,11 +7193,10 @@ pixel. The display's own scale factor applies on top.
 
 ### Theme files and tokens
 
-*Built 2026-12-25 for colours, and 2026-12-26 for shape, icons, fonts by
-name and the window*
-([D880 to D888, D1000 to D1002](architecture.md#decision-records)); font
-files and pictures are planned in
-[plans/runtime-theming.md](plans/runtime-theming.md).
+*Built 2026-12-25 for colours, and 2026-12-26 for shape, icons, fonts
+and the window*
+([D880 to D888, D1000 to D1006](architecture.md#decision-records)), as
+planned in [plans/runtime-theming.md](plans/runtime-theming.md).
 
 A theme is a folder with a `theme.toml`, `theme.jsonc` or `theme.yaml`:
 Kyubi's own are in `crates/kyubi-ui/assets/themes/`, the user's in
@@ -7213,10 +7212,12 @@ bundled theme is used in its place. The file has:
 | `[light]`, `[dark]`, `[light_high_contrast]`, `[dark_high_contrast]` | The tokens below for each scheme, and `identity`, 1 to 24 colours for people, rooms and spaces |
 | `[identity]` | How the identity colours grow into more: `grow`, `lightness_band`, `chroma_band`, `gap`, in OKLab |
 | `[shape]` | `corners`, `spacing`, `gaps`, `lines`, `shadows`, `raised`, `focus_border`, as the settings `appearance.shape.*` and `appearance.focus_border` have them |
-| `[fonts]` | `interface` and `code`, each the name of a font on the system |
+| `[fonts]` | `interface` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system |
 | `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
-| `[window]` | `effect`, `opacity`, `system_accent`, `grain`, as the settings `appearance.window.*` have them |
+| `[window]` | `effect`, `opacity`, `system_accent`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
 | `icons/<name>.svg`, beside the file | Icons in the place of Kyubi's own, by the names of the files in `crates/kyubi-ui/assets/icons` |
+| `fonts/<name>/`, beside the file | One font: a file for each weight and slant, each `.ttf`, `.otf`, `.woff` or `.woff2` |
+| `images/`, beside the file | The picture that `window.picture` names: PNG, JPEG, WebP or GIF, up to 32 MiB |
 
 A colour is `"#rrggbb"`, `"#rgb"`, `"oklch(L C H)"` or a name from the
 palette. An OKLCH colour a screen cannot show loses chroma until it can.
@@ -7251,14 +7252,49 @@ system can't blur: on X11, and on a Wayland compositor without
 panels the navigator is solid too (D884, D1000). Text is drawn without
 subpixel smoothing in such a window, which `gpui` 0.3.0 decides.
 
+**A picture behind the window (D1004).** `picture` lies behind
+everything, the messages too, and the window is solid with it. Kyubi
+covers it by the `opacity`, and by more where text or a name would not
+be read on the darkest or the lightest shade the picture has: a faint
+pattern near the theme's own surface stays as it was made, and a photo
+is toned down. Fields, cards, code, marked rows, the selected tab and
+all that opens over the window stay solid. There is no picture in high
+contrast. Panels with gaps between them get square corners over one.
+Only the locked-down process looks into the file (D850), and the status
+bar says why one can't be shown. The theme editor chooses the picture in
+the system's dialog, and saving copies it into the theme as
+`images/background`, uncleaned, which the editor says.
+
+**Fonts that a theme brings (D1006).** `interface = "house"` is the
+folder `fonts/house/` of the theme the fonts are taken from, and only
+then a font of that name on the system. It holds up to 16 files and 64
+MiB, one file for each weight and slant; a licence beside them is passed
+over, and a collection (`.ttc`) isn't taken. Kyubi asks before it uses
+them, in a strip above the status bar that takes the keys from nobody
+and is gone once it is answered: "Use the theme's"
+(`appearance::UseThemeFonts`) or "Keep Kyubi's own"
+(`appearance::KeepOwnFonts`), with the mouse, by a hint or in the
+palette. Until then, and after a no, Kyubi's own fonts are drawn. The
+answer is for those very files: others in the same folder are asked
+about again. Both actions also work later and take the other answer
+back. After a yes the locked-down process cleans each file (D1005), and
+one that can't be cleaned leaves the whole font out, which the status
+bar says. The window that asks for the passphrase is drawn in Kyubi's
+own fonts.
+
 **A mistake costs one value.** A colour that cannot be read, a token
 that does not exist or a cycle of `extends` is told in the status bar
 when the theme is chosen or read again, the first one with its line and
 the number of the others, and the next value in the line above is used.
 A file that cannot be parsed after an edit leaves its last good version
-in use until Kyubi closes. A saved file is read at once
-([Watching files](configuration.md#watching-files)). A file has at most
-256 KiB, and at most 256 of the user's themes are read.
+in use until Kyubi closes. A saved file is read at once, a picture, an
+icon and a font of the theme as well as its `theme.toml`
+([Watching files](configuration.md#watching-files)). The picture before
+stays until the new one is decoded, and also if that is none. A font
+whose files changed is asked about again. A picture that the user chose
+from elsewhere is not watched; "Read your themes again"
+(`appearance::ReloadThemes`) reads that one too. A file has at most 256
+KiB, and at most 256 of the user's themes are read.
 
 **No theme can hide a warning (D885).** The marks for encryption and
 verification are in Kyubi's own colours whatever the theme. The core

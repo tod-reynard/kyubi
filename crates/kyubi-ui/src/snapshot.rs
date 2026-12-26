@@ -48,6 +48,9 @@ pub struct WorkspaceSnap {
     pub knock: Option<crate::workspace::KnockSnap>,
     /// The requests to join that the accounts may answer (D742).
     pub requests: Vec<crate::workspace::RequestsSnap>,
+    /// The question whether a theme's fonts may be used, while it is there
+    /// (D1006).
+    pub theme_fonts: Option<crate::workspace::ThemeFontsSnap>,
 }
 
 /// The open media viewer.

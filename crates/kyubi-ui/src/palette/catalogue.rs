@@ -320,6 +320,20 @@ pub(crate) const ROWS: &[Row] = &[
     found_by(
         APP,
         ANYWHERE,
+        "appearance::UseThemeFonts",
+        "Use the fonts that the theme brings",
+        "typeface allow yes trust",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "appearance::KeepOwnFonts",
+        "Keep Kyubi's own fonts in place of the theme's",
+        "typeface refuse no deny",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
         "app::ZoomIn",
         "Zoom in",
         "larger bigger text font size scale",

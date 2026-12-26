@@ -809,6 +809,19 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.fonts.files": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "title": "Font files from themes",
+      "description": "Which fonts that a theme brings may be used: true or false for\neach, by the SHA-256 of its files. Your system reads font files\nitself, so Kyubi asks before it uses one, and notes your answer here.\nTake a line out to be asked again.",
+      "markdownDescription": "Which fonts that a theme brings may be used: `true` or `false` for\neach, by the SHA-256 of its files. Your system reads font files\nitself, so Kyubi asks before it uses one, and notes your answer here.\nTake a line out to be asked again.",
+      "default": {},
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "deep-merge",
+      "x-kyubi-sync": "never"
+    },
     "appearance.fonts.interface": {
       "type": "string",
       "minLength": 1,
@@ -1463,6 +1476,38 @@ expression: s
       "description": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
       "markdownDescription": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
       "default": 80,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.picture": {
+      "type": "string",
+      "title": "Picture",
+      "description": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its images folder. none is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+      "markdownDescription": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its `images` folder. `none` is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+      "default": "",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.picture_fit": {
+      "description": "Whether the picture fills the window or is repeated.",
+      "type": "string",
+      "enum": [
+        "fill",
+        "tile"
+      ],
+      "enumDescriptions": [
+        "It fills the window, and is cut where it is too long.",
+        "It is repeated at its own size."
+      ],
+      "markdownEnumDescriptions": [
+        "It fills the window, and is cut where it is too long.",
+        "It is repeated at its own size."
+      ],
+      "title": "How the picture fits",
+      "markdownDescription": "Whether the picture fills the window or is repeated.",
+      "default": "fill",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -4116,6 +4161,19 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "fonts.files": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "title": "Font files from themes",
+          "description": "Which fonts that a theme brings may be used: true or false for\neach, by the SHA-256 of its files. Your system reads font files\nitself, so Kyubi asks before it uses one, and notes your answer here.\nTake a line out to be asked again.",
+          "markdownDescription": "Which fonts that a theme brings may be used: `true` or `false` for\neach, by the SHA-256 of its files. Your system reads font files\nitself, so Kyubi asks before it uses one, and notes your answer here.\nTake a line out to be asked again.",
+          "default": {},
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "deep-merge",
+          "x-kyubi-sync": "never"
+        },
         "fonts.interface": {
           "type": "string",
           "minLength": 1,
@@ -4770,6 +4828,38 @@ expression: s
           "description": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
           "markdownDescription": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
           "default": 80,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.picture": {
+          "type": "string",
+          "title": "Picture",
+          "description": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its images folder. none is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+          "markdownDescription": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its `images` folder. `none` is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+          "default": "",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.picture_fit": {
+          "description": "Whether the picture fills the window or is repeated.",
+          "type": "string",
+          "enum": [
+            "fill",
+            "tile"
+          ],
+          "enumDescriptions": [
+            "It fills the window, and is cut where it is too long.",
+            "It is repeated at its own size."
+          ],
+          "markdownEnumDescriptions": [
+            "It fills the window, and is cut where it is too long.",
+            "It is repeated at its own size."
+          ],
+          "title": "How the picture fits",
+          "markdownDescription": "Whether the picture fills the window or is repeated.",
+          "default": "fill",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -5429,6 +5519,19 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "files": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "boolean"
+              },
+              "title": "Font files from themes",
+              "description": "Which fonts that a theme brings may be used: true or false for\neach, by the SHA-256 of its files. Your system reads font files\nitself, so Kyubi asks before it uses one, and notes your answer here.\nTake a line out to be asked again.",
+              "markdownDescription": "Which fonts that a theme brings may be used: `true` or `false` for\neach, by the SHA-256 of its files. Your system reads font files\nitself, so Kyubi asks before it uses one, and notes your answer here.\nTake a line out to be asked again.",
+              "default": {},
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "deep-merge",
+              "x-kyubi-sync": "never"
+            },
             "interface": {
               "type": "string",
               "minLength": 1,
@@ -6065,6 +6168,38 @@ expression: s
               "description": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
               "markdownDescription": "How much of the theme's colour covers what shows through, in percent,\nfrom 30 to 100.",
               "default": 80,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "picture": {
+              "type": "string",
+              "title": "Picture",
+              "description": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its images folder. none is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+              "markdownDescription": "A picture behind everything in the window: the path of a file, or in\na theme the name of one in its `images` folder. `none` is no picture,\nand empty is the theme's. The window is solid with one, and has no\ngrain. High contrast has no picture.",
+              "default": "",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "picture_fit": {
+              "description": "Whether the picture fills the window or is repeated.",
+              "type": "string",
+              "enum": [
+                "fill",
+                "tile"
+              ],
+              "enumDescriptions": [
+                "It fills the window, and is cut where it is too long.",
+                "It is repeated at its own size."
+              ],
+              "markdownEnumDescriptions": [
+                "It fills the window, and is cut where it is too long.",
+                "It is repeated at its own size."
+              ],
+              "title": "How the picture fits",
+              "markdownDescription": "Whether the picture fills the window or is repeated.",
+              "default": "fill",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"

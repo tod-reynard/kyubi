@@ -25,7 +25,8 @@ use kyubi_settings::read::{Diagnostic, Severity};
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::shape::Choice;
 use kyubi_settings::theme::{
-    self, Colour, Given, Part, ReadTheme, Scheme, SchemeKind, Theme, ThemeIcon, ThemeIcons, Token,
+    self, Colour, Given, Part, ReadTheme, Scheme, SchemeKind, Theme, ThemeFont, ThemeIcon,
+    ThemeIcons, Token,
 };
 use serde_json::Value;
 
@@ -96,10 +97,12 @@ pub struct Kept {
     theme: Theme,
     /// The icons it brings.
     icons: Vec<(Icon, ThemeIcon)>,
+    /// The fonts it brings.
+    fonts: Vec<ThemeFont>,
     /// What is wrong with its file.
     pub mistakes: Vec<Diagnostic>,
-    /// What is wrong with its icons.
-    icon_mistakes: Vec<String>,
+    /// What is wrong with its icons and its picture.
+    file_mistakes: Vec<String>,
 }
 
 /// The themes there are, the user's own first.
@@ -283,6 +286,8 @@ impl Library {
                         read.read.diagnostics,
                     )
                     .with_icons(read.icons)
+                    .with_fonts(read.fonts)
+                    .with_mistake(read.picture_mistake)
                 })
                 .collect(),
         )
@@ -402,6 +407,26 @@ impl Library {
         (settings, faults)
     }
 
+    /// Every font that a theme brings: the theme's name, and the font's.
+    fn brought(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.themes.iter().flat_map(|kept| {
+            let fonts = kept.fonts.iter();
+            fonts.map(|font| (kept.name.as_str(), font.name.as_str()))
+        })
+    }
+
+    /// The font called `name` that a theme brings, with that theme's name:
+    /// the first of those that the fonts are taken from which has it
+    /// (D1006).
+    pub fn font(&self, theme: &str, from: Option<&str>, name: &str) -> Option<(String, ThemeFont)> {
+        let order = part_order(&self.entries, from, theme, KYUBI);
+        let themes = order.places.iter().filter_map(|at| self.themes.get(*at));
+        themes
+            .flat_map(|kept| kept.fonts.iter().map(move |font| (kept, font)))
+            .find(|(_, font)| font.name == name)
+            .map(|(kept, font)| (kept.name.clone(), font.clone()))
+    }
+
     /// The icons the themes bring, in the place of the bundled ones.
     pub fn icons(&self, theme: &str, from: &AppearanceFrom) -> Vec<(Icon, &ThemeIcon)> {
         let order = part_order(&self.entries, from.icons.theme(), theme, KYUBI);
@@ -502,7 +527,7 @@ impl Library {
             }
         });
         mistakes
-            .chain(theme.icon_mistakes.iter().cloned())
+            .chain(theme.file_mistakes.iter().cloned())
             .chain(self.faint(theme))
             .collect()
     }
@@ -561,8 +586,9 @@ impl Kept {
             own,
             theme,
             icons: Vec::new(),
+            fonts: Vec::new(),
             mistakes,
-            icon_mistakes: Vec::new(),
+            file_mistakes: Vec::new(),
         }
     }
 
@@ -579,19 +605,30 @@ impl Kept {
 
     /// The theme with the icons beside its file, those Kyubi has a use for.
     fn with_icons(mut self, read: ThemeIcons) -> Self {
-        self.icon_mistakes = read.mistakes;
+        self.file_mistakes = read.mistakes;
         for (name, theirs) in read.icons {
             if let Some((_, icon)) = Icon::themed().find(|(ours, _)| *ours == name) {
                 self.icons.push((icon, theirs));
             } else if Icon::keeps(&name) {
-                self.icon_mistakes.push(format!(
+                self.file_mistakes.push(format!(
                     "icons/{name}.svg: Kyubi keeps its own, since it says whether something is safe"
                 ));
             } else {
-                self.icon_mistakes
+                self.file_mistakes
                     .push(format!("icons/{name}.svg: Kyubi has no icon of that name"));
             }
         }
+        self
+    }
+
+    fn with_fonts(mut self, fonts: Vec<ThemeFont>) -> Self {
+        self.fonts = fonts;
+        self
+    }
+
+    /// The theme with one thing more that is wrong with it, where something is.
+    fn with_mistake(mut self, mistake: Option<String>) -> Self {
+        self.file_mistakes.extend(mistake);
         self
     }
 
@@ -603,7 +640,7 @@ impl Kept {
 
     /// Whether nothing is wrong with its files.
     pub const fn is_sound(&self) -> bool {
-        self.mistakes.is_empty() && self.icon_mistakes.is_empty()
+        self.mistakes.is_empty() && self.file_mistakes.is_empty()
     }
 
     /// One sentence about it, or who made it.
@@ -727,7 +764,7 @@ pub(crate) fn choices(key: &str) -> Option<Vec<Choice>> {
             label: "The chosen theme".to_owned(),
             description: "Use the theme's own.".to_owned(),
         }),
-        _ => return super::fonts::choices(key),
+        _ => return super::fonts::choices(key, library().brought()),
     };
     let library = library();
     let themes = library.listed().into_iter().map(|t| Choice {

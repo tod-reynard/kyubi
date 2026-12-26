@@ -9,15 +9,19 @@
 //! theme editor's own comes to. One that is gone or empty may be one that a text
 //! editor is saving just now: it stays until a second read, a second later,
 //! finds it gone too.
+//!
+//! A report about a picture or a font has those read again as well. The
+//! windows show what they have until that is done.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use gpui::{App, Global, Task};
 use kyubi_matrix::log_events;
-use kyubi_settings::theme::{THEMES_DIR, theme_dirs};
+use kyubi_settings::theme::{FONTS_DIR, IMAGES_DIR, THEMES_DIR, theme_dirs};
 
-use super::library;
+use super::brought::AssetsLooked;
+use super::{behind, brought, library};
 use crate::file_watch::{self, Changed, FileWatch};
 use crate::settings::SettingsGlobal;
 
@@ -91,6 +95,7 @@ fn follow(cx: &mut App) {
     if watch.is_some() {
         live.watch = watch;
         look_again(cx);
+        assets_again(cx);
     }
 }
 
@@ -107,26 +112,47 @@ fn watched(config: &Path) -> Vec<PathBuf> {
 
 /// A report of the watch. The directory of the settings is watched for
 /// `themes/` alone.
-fn heard(changed: &Changed, cx: &mut App) {
+pub(crate) fn heard(changed: &Changed, cx: &mut App) {
     let Some(config) = config_dir(cx).and_then(|dir| std::fs::canonicalize(dir).ok()) else {
         return;
     };
     let live = cx.default_global::<LiveThemes>();
+    let mut assets = true;
     if let Changed::Paths(paths) = changed {
         let themes = config.join(THEMES_DIR);
         let of_themes = |path: &&PathBuf| {
             **path == config || **path == themes || path.parent() != Some(config.as_path())
         };
-        let mut told = paths.iter().filter(of_themes).peekable();
-        if told.peek().is_none() {
+        let told: Vec<&PathBuf> = paths.iter().filter(of_themes).collect();
+        if told.is_empty() {
             return;
         }
-        let watched = live.directories.iter().flatten();
-        live.replaced |= told.any(|path| watched.clone().any(|dir| dir == path));
+        let mut watched = live.directories.iter().flatten();
+        live.replaced |= watched.any(|dir| told.contains(&dir));
+        assets = told.iter().any(|path| is_of_assets(path, &config));
     } else {
         live.replaced = true;
     }
     look_again(cx);
+    if assets {
+        assets_again(cx);
+    }
+}
+
+/// Whether `path` is one of a theme's pictures or fonts, or a directory of
+/// them. A theme's directory may be a link out of `config`.
+fn is_of_assets(path: &Path, config: &Path) -> bool {
+    let inside = path.strip_prefix(config).unwrap_or(path);
+    let mut names = inside.components().map(Component::as_os_str);
+    names.any(|name| name == IMAGES_DIR || name == FONTS_DIR)
+}
+
+/// Has the pictures and the fonts of themes read again. Nothing is said of
+/// it: it shows, and what is wrong with one is a fault of its own.
+pub(crate) fn assets_again(cx: &mut App) {
+    behind::read_again();
+    brought::read_again(cx);
+    cx.set_global(AssetsLooked);
 }
 
 /// Reads the themes again, and has them drawn if they say something else.

@@ -883,8 +883,8 @@ fn look(window: &mut Window, cx: &mut App) -> Tokens {
         cx,
     );
     crate::theme::shape::set(&wanted.shape);
-    crate::theme::fonts::set(&wanted.fonts, cx);
-    let (look, tokens, _) = wanted.colours(false, window, cx);
+    wanted.draw_fonts_locked(cx);
+    let (look, tokens, _) = wanted.colours(false, None, window, cx);
     crate::theme::apply_to_components(&tokens, look.mode, wanted.appearance.zoom, window, cx);
     tokens
 }

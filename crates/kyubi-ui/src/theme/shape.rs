@@ -160,20 +160,23 @@ pub fn is_raised() -> bool {
 /// What makes a card of the panel it is laid over: its corners covered in
 /// `behind`, the colour of the gap, since an element clips its content to a
 /// rectangle and not to its own rounded corners, and its raised edges. The
-/// panel's own box has to clip it.
-pub fn card(behind: Hsla) -> Div {
+/// panel's own box has to clip it. Over a picture there is no one colour, and
+/// the corners stay square.
+pub fn card(behind: Option<Hsla>) -> Div {
     let radius = scaled(RADIUS_OVERLAY.design());
-    let cover = div()
-        .absolute()
-        .inset(-radius)
-        .border(radius)
-        .border_color(behind)
-        .rounded(scaled(2. * RADIUS_OVERLAY.design()));
+    let cover = |behind| {
+        div()
+            .absolute()
+            .inset(-radius)
+            .border(radius)
+            .border_color(behind)
+            .rounded(scaled(2. * RADIUS_OVERLAY.design()))
+    };
     div()
         .absolute()
         .inset_0()
         .child(raised_frame())
-        .children((RADIUS_OVERLAY.design() > 0.).then_some(cover))
+        .children(behind.filter(|_| RADIUS_OVERLAY.design() > 0.).map(cover))
 }
 
 /// The raised edges of a panel, inside its frame.

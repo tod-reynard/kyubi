@@ -67,6 +67,19 @@ impl Config {
         &self.0
     }
 
+    /// The whole path of `file`.
+    pub(super) fn file(&self, file: &str) -> PathBuf {
+        self.0.join(file)
+    }
+
+    /// Writes `bytes` to `file` and gives its whole path.
+    pub(super) fn put(&self, file: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.file(file);
+        std::fs::create_dir_all(path.parent().expect("a directory")).expect("the directory");
+        std::fs::write(&path, bytes).expect("the file");
+        path
+    }
+
     /// What `file` holds, or nothing.
     pub(super) fn read(&self, file: &str) -> String {
         std::fs::read_to_string(self.0.join(file)).unwrap_or_default()

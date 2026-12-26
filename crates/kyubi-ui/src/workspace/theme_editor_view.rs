@@ -21,7 +21,7 @@ use gpui_base::input::Input;
 use kyubi_core::appearance::ThemeMode;
 use kyubi_core::layout::PanelId;
 use kyubi_settings::shape::Shape;
-use kyubi_settings::theme::{Colour, Token};
+use kyubi_settings::theme::{Colour, NO_PICTURE, PICTURE, Token};
 use serde_json::Value;
 
 use super::badges::Badged as _;
@@ -769,9 +769,9 @@ impl Workspace {
             Shape::Toggle if now.value == Value::Bool(true) => "On".to_owned(),
             Shape::Toggle => "Off".to_owned(),
             shape => {
-                let text = shape.edit_text(&now.value);
-                let choice = now.choices().iter().find(|choice| choice.value == text);
-                choice.map_or(text.clone(), |choice| choice.label.clone())
+                let value = shape.edit_text(&now.value);
+                let choice = now.choices().iter().find(|choice| choice.value == value);
+                choice.map_or_else(|| now.text(line), |choice| choice.label.clone())
             }
         };
         let mut label = format!("{title}, {text}");
@@ -804,6 +804,9 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .child(format!("{text}, held by {holder}"))
                 .into_any_element(),
+            (None, _) if line == Line::Setting(PICTURE) => {
+                self.theme_picture(p, line, now, text, t)
+            }
             (None, Shape::Toggle) => Self::theme_toggle(p, line, title, now, t),
             (None, Shape::Choice(_)) => self.theme_choice(p, line, title, now, text, t),
             (None, Shape::Number { min, max }) if !typing => {
@@ -871,6 +874,50 @@ impl Workspace {
             .child(option)
             .child(control)
             .children(reset)
+            .into_any_element()
+    }
+
+    /// The name of the picture behind the window, with the buttons that
+    /// choose another or none.
+    fn theme_picture(
+        &self,
+        p: u64,
+        line: Line,
+        now: &SettingNow,
+        text: String,
+        t: &Tokens,
+    ) -> AnyElement {
+        let row = || line.name().to_owned();
+        let choose: Vec<Box<dyn Action>> = vec![Box::new(Select { row: row() }), Box::new(Edit)];
+        let none = Set {
+            row: row(),
+            value: NO_PICTURE.to_owned(),
+        };
+        let has = !matches!(now.value.as_str(), None | Some("" | NO_PICTURE));
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(6.))
+            .child(
+                div()
+                    .max_w(scaled(150.))
+                    .truncate()
+                    .text_size(scaled(12.))
+                    .text_color(t.text_muted)
+                    .child(crate::emoji::text(text)),
+            )
+            .child(self.theme_button(p, "choose-picture", "Choose a picture…", None, choose, t))
+            .when(has, |d| {
+                d.child(self.theme_button(
+                    p,
+                    "no-picture",
+                    "No picture",
+                    None,
+                    vec![Box::new(none)],
+                    t,
+                ))
+            })
             .into_any_element()
     }
 
@@ -1010,6 +1057,10 @@ impl Workspace {
         if self.tokens.high_contrast {
             "In high contrast the window is solid, without grain and in the theme's own accent \
              colour."
+        } else if self.tokens.made.has_picture() {
+            "Kyubi covers more of the picture than the opacity says where text could be lost on it. \
+             `appearance.window.keep_readable` turns that off. A theme you save gets a copy of the \
+             file as it is, with whatever it says about where and when it was made."
         } else if self.tokens.made.is_through() {
             "Kyubi covers more than the opacity says where text could be lost on what is behind \
              the window. `appearance.window.keep_readable` turns that off."

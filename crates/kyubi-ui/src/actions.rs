@@ -262,6 +262,10 @@ pub mod appearance {
             OpenThemesFolder,
             /// Read your own themes again.
             ReloadThemes,
+            /// Use the fonts that the theme brings, now and whenever a theme has the same files.
+            UseThemeFonts,
+            /// Draw in Kyubi's own fonts in place of those that the theme brings.
+            KeepOwnFonts,
         ]
     );
 }

@@ -754,6 +754,7 @@ impl Workspace {
             return;
         };
         library::load(settings.0.config_dir());
+        crate::theme::live::assets_again(cx);
         self.themes_read(window, cx);
     }
 

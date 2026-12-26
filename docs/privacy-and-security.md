@@ -3372,6 +3372,12 @@ second is a matter for
   ([D580](architecture.md#decision-records)) is read from its metadata
   in the main process, and only the kinds of what was found are shown
   for other people's files ([TODO.md](../TODO.md)).
+- The font files that a theme brings are no received media, but as
+  hostile (D1005, D1006). They are used only after the user said yes to
+  those very files, the locked-down process cleans them, and Kyubi looks
+  at the result again before the system reads it. The system's own font
+  reader then runs in Kyubi's process: that is what the question is
+  about.
 - No video and no sound is played.
 - `kyubi-media`'s `ffmpeg.rs` passes a file the user *sends* through a
   pipe and writes no file ([D637](architecture.md#decision-records)).

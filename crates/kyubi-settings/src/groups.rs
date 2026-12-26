@@ -472,8 +472,9 @@ impl JsonSchema for FontName {
 }
 
 /// # Fonts
-/// The fonts Kyubi is drawn in, by the names your system lists them under.
-/// What you don't set comes from the theme (D888).
+/// The fonts Kyubi is drawn in, by the names your system lists them under,
+/// or by the name of a folder in a theme that brings them. What you don't
+/// set comes from the theme (D888, D1006).
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance.fonts", order = 101)]
 pub struct AppearanceFonts {
@@ -488,6 +489,14 @@ pub struct AppearanceFonts {
     /// all have the same width lines up best.
     #[setting(max_scope = "profile", keywords = ["theme", "font", "typeface", "monospace", "programming"])]
     pub code: FontName,
+
+    /// # Font files from themes
+    /// Which fonts that a theme brings may be used: `true` or `false` for
+    /// each, by the SHA-256 of its files. Your system reads font files
+    /// itself, so Kyubi asks before it uses one, and notes your answer here.
+    /// Take a line out to be asked again.
+    #[setting(max_scope = "application", merge = "deep-merge", keywords = ["theme", "font", "typeface", "trust", "ask"])]
+    pub files: BTreeMap<String, bool>,
 }
 
 impl Default for AppearanceFonts {
@@ -495,6 +504,7 @@ impl Default for AppearanceFonts {
         Self {
             interface: FontName("Source Sans 3".to_owned()),
             code: FontName("Source Code Pro".to_owned()),
+            files: BTreeMap::new(),
         }
     }
 }
@@ -557,6 +567,17 @@ pub enum WindowEffect {
     Glass,
 }
 
+/// How a picture behind the window fits it (D1004).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PictureFit {
+    /// It fills the window, and is cut where it is too long.
+    #[default]
+    Fill,
+    /// It is repeated at its own size.
+    Tile,
+}
+
 /// # Window
 /// What the window is made of. What you don't set comes from the theme
 /// (D884, D1000 to D1002).
@@ -594,6 +615,19 @@ pub struct AppearanceWindow {
     /// 0 for none to 20.
     #[setting(max_scope = "profile", keywords = ["theme", "grain", "noise", "paper", "texture"])]
     pub grain: Within<0, 20, 0>,
+
+    /// # Picture
+    /// A picture behind everything in the window: the path of a file, or in
+    /// a theme the name of one in its `images` folder. `none` is no picture,
+    /// and empty is the theme's. The window is solid with one, and has no
+    /// grain. High contrast has no picture.
+    #[setting(max_scope = "profile", keywords = ["theme", "background", "image", "photo", "wallpaper", "pattern"])]
+    pub picture: String,
+
+    /// # How the picture fits
+    /// Whether the picture fills the window or is repeated.
+    #[setting(max_scope = "profile", keywords = ["theme", "background", "image", "tile", "repeat", "pattern", "cover"])]
+    pub picture_fit: PictureFit,
 }
 
 impl Default for AppearanceWindow {
@@ -604,6 +638,8 @@ impl Default for AppearanceWindow {
             keep_readable: true,
             system_accent: false,
             grain: Within::default(),
+            picture: String::new(),
+            picture_fit: PictureFit::default(),
         }
     }
 }

@@ -23,12 +23,14 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
     App, AppContext as _, BorrowAppContext as _, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement, Pixels, Role as AriaRole, ScrollHandle, Size, Subscription, Task, Window,
+    InteractiveElement, PathPromptOptions, Pixels, Role as AriaRole, ScrollHandle, Size,
+    Subscription, Task, Window,
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{DOCK_MIN_EM, Dest, OpenKind, Region};
@@ -37,7 +39,8 @@ use kyubi_settings::edit::EditOp;
 use kyubi_settings::shape::{Choice, Shape};
 use kyubi_settings::store::{Context as SettingsContext, Origin};
 use kyubi_settings::theme::{
-    Change, Colour, Given, NewTheme, Part, SchemeKind, Token, free_theme_id, save_theme, set_aside,
+    Change, Colour, Given, NO_PICTURE, NewTheme, PICTURE, Part, SchemeKind, Token, free_theme_id,
+    save_theme, set_aside,
 };
 use kyubi_settings::write::{Edit as SettingsEdit, Target};
 use serde_json::Value;
@@ -317,6 +320,8 @@ pub(super) struct ThemeEditorUi {
     /// Whether a surface's colour is moving, so that the names' colours wait.
     pub(super) moving: bool,
     settling: Option<Task<()>>,
+    /// Waiting for the picture that the user chooses.
+    choosing: Option<Task<()>>,
     pub(super) scroll: ScrollHandle,
     /// The size of the window's inside.
     pub(super) window: Size<Pixels>,
@@ -409,6 +414,22 @@ pub(super) struct SettingNow {
 }
 
 impl SettingNow {
+    /// Its value as the editor of `line` shows it. Of a picture that is the
+    /// file's name: the folders above it can name the user.
+    pub(super) fn text(&self, line: Line) -> String {
+        let text = self.shape.edit_text(&self.value);
+        if line != Line::Setting(PICTURE) {
+            return text;
+        }
+        match text.as_str() {
+            "" | NO_PICTURE => "None".to_owned(),
+            path => Path::new(path).file_name().map_or_else(
+                || "A picture".to_owned(),
+                |name| name.to_string_lossy().into(),
+            ),
+        }
+    }
+
     /// The values to choose from.
     pub(super) fn choices(&self) -> &[Choice] {
         match &self.shape {
@@ -856,7 +877,11 @@ impl Workspace {
         }
         let stack = settings.stack(&SettingsContext::Window { profile }).ok();
         let plain = stack.and_then(|stack| Some(stack.get(key).ok()?.value));
-        let value = Some(value).filter(|value| Some(value) != plain.as_ref());
+        let bare =
+            |value: &Value| key == PICTURE && matches!(value.as_str(), Some("" | NO_PICTURE));
+        let value = Some(value).filter(|value| {
+            Some(value) != plain.as_ref() && !(bare(value) && plain.as_ref().is_some_and(bare))
+        });
         self.theme_editor.draft.set(key, value);
         self.redraw_theme(false, window, cx);
         true
@@ -897,6 +922,10 @@ impl Workspace {
                     self.refuse_theme(format!("{holder} holds this value"), cx);
                     return;
                 }
+                if line == Line::Setting(PICTURE) {
+                    self.choose_theme_picture(window, cx);
+                    return;
+                }
                 match &now.shape {
                     Shape::Toggle => {
                         let other = now.value != Value::Bool(true);
@@ -920,6 +949,32 @@ impl Workspace {
         };
         self.theme_editor.open = Open::Field;
         self.fill_theme_field((&text, ""), label, window, cx);
+    }
+
+    /// Has the user choose the picture behind the window in the system's
+    /// own dialog.
+    fn choose_theme_picture(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        // Dropped with the window, or when another one is asked for.
+        self.theme_editor.choosing = Some(cx.spawn_in(window, async move |this, cx| {
+            let path = match chosen.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                _ => None,
+            };
+            let Some(path) = path else { return };
+            let _gone = this.update_in(cx, |this, window, cx| match path.to_str() {
+                Some(path) => {
+                    this.type_theme_value(PICTURE, path, window, cx);
+                }
+                None => this.refuse_theme("the name of that file or its folder is not Unicode", cx),
+            });
+        }));
+        self.theme_editor_acted(cx);
     }
 
     /// Puts `text` in the field and gives it the keys, where what is open
@@ -1375,7 +1430,7 @@ impl Workspace {
                 Line::From | Line::Setting(_) => {
                     let now = self.theme_line_setting(line, cx);
                     now.map_or_else(Default::default, |now| {
-                        let text = now.shape.edit_text(&now.value);
+                        let text = now.text(line);
                         (now.title.to_owned(), text, now.changed, false)
                     })
                 }

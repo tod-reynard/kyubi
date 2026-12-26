@@ -53,7 +53,7 @@ corners = 10
 gaps = 8
 
 [fonts]
-interface = { file = "fonts/ZenKakuGothicNew.ttf" }
+interface = "zen-kaku" # the folder fonts/zen-kaku
 
 [window]
 material = "solid"
@@ -191,7 +191,8 @@ A font file is hostile input: DirectWrite, Core Text or FreeType parses
 it inside Kyubi's own process, and it can hold a program (hinting
 instructions). So a theme's font goes through a cleaner in the process
 that also decodes received pictures (D841), and only its output is given
-to GPUI. To try, in this order:
+to GPUI. *Built 2026-12-26* with fontsan (D1005, D1006). What was
+weighed:
 
 - [fontsan](https://docs.rs/crate/fontsan/0.8.0) 0.8.0 (BSD-3-Clause),
   Servo's wrapper of the
@@ -207,10 +208,9 @@ removed after either. The system still parses the cleaned font in
 Kyubi's process, so the risk gets smaller and does not go away, which is
 why a downloaded theme's fonts are asked about once.
 
-Read in fontsan's source on 2026-12-26: it can drop whole tables
-(`TableAction::Drop`), and with them the shared hinting programs. The
-sanitizer keeps the instructions of each glyph, so those need another
-step, for which `write-fonts` 0.56.0 looks fit. Not run yet.
+fontsan can drop whole tables (`TableAction::Drop`), and with them the
+shared hinting programs. The sanitizer keeps the instructions of each
+glyph, so `write-fonts` 0.56.0 takes those out in a second step.
 
 ## Themes to bundle
 
@@ -231,16 +231,17 @@ A port's licence is checked, and its notice kept, before it goes in.
 
 1. **Colours.** Theme directories, the schema, four schemes, the user's
    own values, the picker, and the first four ports. *Built 2026-12-25.*
-   A theme is read again when its file is saved (2026-12-26).
+   A theme is read again when a file of it is saved, its pictures and
+   fonts too (2026-12-26).
 2. **Shape, fonts and icons.** *Built 2026-12-26* (D886 to D888):
    corners, spacing, gaps, lines, shadows, raised edges, icons, and
-   fonts by the name of an installed one. Left: font files that a theme
+   fonts by the name of an installed one, and font files that a theme
    brings, which are cleaned in the locked-down process before the
    system reads them ([above](#fonts-from-a-theme)).
 3. **The editor.** *Built 2026-12-26* (D889,
    [how it works](../ui-and-keyboard.md#the-theme-editor)).
 4. **See-through windows, accent colour, grain and images.**
-   *Built 2026-12-26* (D1000 to D1002) but for background images.
+   *Built 2026-12-26* (D1000 to D1002, D1004).
 5. **The other themes**, and high-contrast schemes made from the others.
    *Built 2026-12-26* (D1003).
 

@@ -276,6 +276,8 @@ From
   `see_through`).
 - **`HC-`** is the prefix of strengthened colour schemes (component 172,
   module `strong_scheme`).
+- **`FT-`** is the prefix of the fonts a theme brings (component 173,
+  module `theme_fonts`).
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **`AF-`** is the prefix of what an address says (component 167).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
@@ -359,14 +361,13 @@ edit of a space's children), `LeavePermit` (leaving one room, one way),
 of a room's settings), `LevelsPermit` (one edit of its power levels),
 `AclPermit` (one server access list for one room), `RevealPermit`
 (something the automation endpoint shows in clear), `ReplacePermit` (the
-rename of an encrypted copy over its database), `DecodePermit` (one
-received file for one decoding process), `Request` (that file, as the
-process is asked for it), `Again` (the second request for a file) and
-`Authorized` (a SOCKS connection). Each has private fields, no public
-constructor other than its verified decision function and no `Clone`,
-and the shell's effect function takes it by value. The core cannot make
-the shell ask for a token, so a shell integration test checks each
-effect path
+rename of an encrypted copy over its database), `DecodePermit` (one file
+for one decoding process), `Request` (that file, as the process is asked
+for it), `Again` (the second request for a file) and `Authorized` (a
+SOCKS connection). Each has private fields, no public constructor other
+than its verified decision function and no `Clone`, and the shell's
+effect function takes it by value. The core cannot make the shell ask
+for a token, so a shell integration test checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
@@ -1911,8 +1912,11 @@ text goes, and that a file which would show what a spoiler hides is
 never sent unasked; and of LM-12 that such a text gives no caption.
 
 Component 153 (the decoding process) is on it too: DC-1, which process
-may be given a received file, DC-3, what may be asked of it, and DC-4
-and DC-5, which of its answers are believed.
+may be given a file, DC-3 and DC-11, what may be asked of it, and DC-4,
+DC-5, DC-12 and DC-13, which of its answers are believed.
+
+Component 173 (fonts a theme brings) is on it too: FT-2, that no such
+file is cleaned, drawn in or handed to the system without a yes.
 
 ### Checking a spec by mutating it
 

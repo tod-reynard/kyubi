@@ -333,10 +333,10 @@ pub(crate) fn read_text(path: &Path) -> Result<Option<String>, WriteError> {
     }
 }
 
-/// Writes `text` over `path` atomically: a temporary file in the same
+/// Writes `bytes` over `path` atomically: a temporary file in the same
 /// directory, synced, then renamed over the target. A symlink's target is
 /// written, and the old file's permissions are kept.
-pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), WriteError> {
+pub(crate) fn write_atomic(path: &Path, bytes: impl AsRef<[u8]>) -> Result<(), WriteError> {
     let is_link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
     let target = if is_link {
         std::fs::canonicalize(path).map_err(io("symlink resolution"))?
@@ -354,7 +354,7 @@ pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), WriteError> {
     let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
     let result = (|| {
         let mut file = std::fs::File::create(&tmp)?;
-        file.write_all(text.as_bytes())?;
+        file.write_all(bytes.as_ref())?;
         file.sync_all()?;
         drop(file);
         if let Ok(old) = std::fs::metadata(&target) {

@@ -927,6 +927,10 @@ impl Workspace {
             )
             .children(what);
         let close = Box::new(actions::panel::Close { panel: p });
+        let ground = match self.layout.group_of(panel) {
+            Some(group) => self.ground_in(group, t.surface),
+            None => t.surface,
+        };
         div()
             .flex_none()
             .h(scaled(super::timeline_view::HEADER))
@@ -935,7 +939,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(3.))
-            .bg(t.surface)
+            .bg(ground)
             .border_b(OUTLINE)
             .border_color(t.divider)
             .debug_selector(|| format!("header-{p}"))
@@ -1160,7 +1164,7 @@ impl Workspace {
             .flex()
             .flex_row()
             .h(scaled(TAB_BAR))
-            .bg(t.background)
+            .bg(self.ground_in(id, t.background))
             .border_b(OUTLINE)
             .border_color(t.divider)
             .child(strip(
@@ -1289,7 +1293,7 @@ impl Workspace {
             ))
             .aria_expanded(false)
             .size_full()
-            .bg(t.background)
+            .bg(self.ground_in(id, t.background))
             .text_size(scaled(12.5))
             .text_color(t.text_muted)
             .child(tab);

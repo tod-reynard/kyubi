@@ -31,6 +31,7 @@ disallowed-methods = [
   # read a file's bytes, and a crafted file does its harm there. Each site
   # elsewhere names whose bytes it reads.
   { path = "kyubi_media::avatar::avatar", reason = "decodes; a received picture goes through kyubi_decoder::Decoder (D841)" },
+  { path = "kyubi_fonts::clean", reason = "gives a stranger's file to C++; a font goes through kyubi_decoder::Decoder (D1005)" },
   { path = "kyubi_media::sized::picture", reason = "decodes; a received picture goes through kyubi_decoder::Decoder (D841)" },
   { path = "kyubi_media::sized::preview", reason = "decodes; a received picture goes through kyubi_decoder::Decoder (D841)" },
   { path = "kyubi_media::decode::prepare", reason = "decodes; a received picture goes through kyubi_decoder::Decoder (D841)" },

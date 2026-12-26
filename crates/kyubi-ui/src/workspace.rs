@@ -66,6 +66,7 @@ use crate::snapshot::{
     AccountSnap, ConfirmSnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap, RegionSnap,
     RowSnap, SendAsSnap, TabSnap, WorkspaceSnap,
 };
+use crate::theme::brought::AssetsLooked;
 use crate::theme::live::ThemesRead;
 use crate::theme::shape::{self, Depth as _};
 use crate::theme::{OUTLINE, RADIUS_OVERLAY, RADIUS_SMALL, Tokens, Wanted, scaled, spaced};
@@ -241,6 +242,7 @@ pub use privacy::actions as privacy_actions;
 pub use privacy::{PrivacyAccountSnap, PrivacyFindingSnap, PrivacySnap};
 pub use theme_editor::actions as theme_editor_actions;
 pub use theme_editor::{ThemeEditorSnap, ThemeRowSnap};
+pub use theme_fonts::ThemeFontsSnap;
 mod questions;
 mod quotes;
 pub use poll_dialog::PollDraftSnap;
@@ -330,6 +332,9 @@ mod theme_editor_tests;
 mod theme_editor_view;
 #[cfg(test)]
 mod theme_files_tests;
+mod theme_fonts;
+#[cfg(test)]
+mod theme_fonts_tests;
 mod thread_paging;
 mod thread_reactions;
 mod thread_rows;
@@ -568,6 +573,10 @@ pub struct Workspace {
     theme_faults: Vec<crate::theme::library::Fault>,
     /// `appearance.focus_border` (D117), as of the last read.
     focus_border: kyubi_settings::groups::FocusBorder,
+    /// The picture behind the window, where there is one (D1004).
+    behind: crate::theme::behind::BehindWindow,
+    /// The fonts of a theme that the settings name (D1006).
+    brought_fonts: Vec<crate::theme::fonts::Brought>,
     /// `appearance.zoom` (D170), as of the last read: what everything is
     /// drawn at.
     zoom: kyubi_settings::groups::Zoom,
@@ -905,6 +914,7 @@ impl Workspace {
         });
         let contrast = cx.observe_global_in::<SystemContrast>(window, Self::apply_appearance);
         let looks = cx.observe_global_in::<os_window::Asked>(window, Self::apply_appearance);
+        let fonts = cx.observe_global_in::<AssetsLooked>(window, Self::apply_appearance);
         let dnd_end = notifier::observe_dnd_end(cx);
         let tor = require_tor::observe(cx);
         let held_keys = std::rc::Rc::default();
@@ -943,6 +953,8 @@ impl Workspace {
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
             theme_faults: Vec::new(),
             focus_border: kyubi_settings::groups::FocusBorder::default(),
+            behind: crate::theme::behind::BehindWindow::default(),
+            brought_fonts: Vec::new(),
             zoom: kyubi_settings::groups::Zoom::default(),
             status,
             notice: None,
@@ -1069,8 +1081,8 @@ impl Workspace {
             shown: false,
             covered: false,
             _subscriptions: vec![
-                appearance, activation, contrast, looks, dnd_end, tor, keystrokes, counted, quit,
-                moved, settings, keymap, files, themes,
+                appearance, activation, contrast, looks, fonts, dnd_end, tor, keystrokes, counted,
+                quit, moved, settings, keymap, files, themes,
             ],
         };
         this.listen_for_badges(window, cx);
@@ -1293,11 +1305,23 @@ impl Workspace {
         crate::emoji::set_style(setting.emoji);
         crate::assets::set_icon_stroke(setting.icon_stroke);
         let zoom = setting.zoom;
-        let (refaced, mut missing) = crate::theme::fonts::set(&wanted.fonts, cx);
-        let reshaped = shape::set(&wanted.shape) || refaced;
-        let (look, tokens, mut faults) = wanted.colours(self.theme_editor.moving, window, cx);
+        let fonts = wanted.draw_fonts(cx);
+        let mut missing = fonts.faults;
+        self.brought_fonts = fonts.brought;
+        crate::theme::brought::start(fonts.work, cx);
+        let reshaped = shape::set(&wanted.shape) || fonts.changed;
+        let look = crate::theme::Look::wanted(&wanted.appearance, window, cx);
+        let ground = wanted.colour(look, Token::Background, cx);
+        let picture = (!look.high_contrast).then_some((&wanted.window, ground.into()));
+        self.behind
+            .ask(picture, Self::behind, Self::apply_appearance, window, cx);
+        let (look, tokens, mut faults) =
+            wanted.colours(self.theme_editor.moving, self.behind.shades(), window, cx);
         faults.append(&mut shape_faults);
         faults.append(&mut missing);
+        faults.extend(self.behind.why_not().map(|why| {
+            crate::theme::library::Fault(format!("The picture behind the window: {why}"))
+        }));
         faults.dedup();
         self.mode = look.mode;
         // Windows forgets the dark or light form when the system's changes.
@@ -2897,6 +2921,7 @@ impl Workspace {
             hints: [self.hints.snap(), self.badges.snap()].concat(),
             announcement: self.announcer.said(),
             viewer: self.viewer_snap(cx),
+            theme_fonts: self.theme_fonts_snap(),
             acting: self.acting_snap(cx),
             knock: self.knock_snap(cx),
             requests: self.requests_snap(),
@@ -3334,7 +3359,9 @@ impl Workspace {
             .size_full()
             .overflow_hidden()
             .child(group)
-            .child(shape::card(self.tokens.background))
+            .child(shape::card(
+                (!self.tokens.made.has_picture()).then_some(self.tokens.background),
+            ))
             .into_any_element()
     }
 
@@ -3369,7 +3396,11 @@ impl Workspace {
             // dashed, wider and in another colour.
             .border(OUTLINE)
             .border_color(self.group_frame(id, panels.get(active).copied()))
-            .when(shape::gap().is_some(), |d| d.rounded(RADIUS_OVERLAY))
+            // Nothing can cover the corners of what is in it with a picture.
+            .when(
+                shape::gap().is_some() && !self.tokens.made.has_picture(),
+                |d| d.rounded(RADIUS_OVERLAY),
+            )
             .debug_selector(|| format!("group-{}", node_name(id)))
             .when(self.drags_group(panels), |d| {
                 d.opacity(drag::SOURCE_OPACITY)
@@ -3553,8 +3584,15 @@ impl Workspace {
                 .flex_grow(1.)
                 .min_h_0()
                 .min_w_0()
-                .when(!self.shows_through(panel), |d| {
-                    d.bg(t.surface).children(t.grain())
+                .map(|d| {
+                    if !self.shows_through(panel) {
+                        d.bg(t.surface).children(t.grain())
+                    } else if kind == PanelKind::View(ViewKind::Navigator) {
+                        // It paints its own grounds.
+                        d
+                    } else {
+                        d.bg(t.through(t.surface))
+                    }
                 })
                 .shows(Token::Surface)
                 .text_color(t.text)
@@ -3976,27 +4014,53 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// Whether something shows through the navigator (D884): where the
-    /// window is made so, but not where panels have gaps between them, whose
-    /// colour covers the panels' corners.
-    fn is_through(&self) -> bool {
-        self.tokens.made.is_through() && shape::gap().is_none()
+    /// The picture behind the window, for what comes of asking for it.
+    const fn behind(&mut self) -> &mut crate::theme::behind::BehindWindow {
+        &mut self.behind
     }
 
-    /// Whether something shows through panel `panel`: the navigator in a dock
-    /// that lies beside the centre and not over it.
+    /// Whether something shows through the navigator (D884): where the
+    /// window is made so, but what is behind it not where panels have gaps
+    /// between them, whose colour covers the panels' corners. A picture does
+    /// there too (D1004).
+    fn is_through(&self) -> bool {
+        let made = self.tokens.made;
+        made.has_picture() || made.is_through() && shape::gap().is_none()
+    }
+
+    /// Whether something shows through panel `panel`: a picture through each,
+    /// and what is behind the window through the navigator in a dock.
     fn shows_through(&self, panel: PanelId) -> bool {
-        if !self.is_through() || self.panel_kind(panel) != PanelKind::View(ViewKind::Navigator) {
+        let picture = self.tokens.made.has_picture();
+        let navigator = self.panel_kind(panel) == PanelKind::View(ViewKind::Navigator);
+        let Some(group) = self.layout.group_of(panel) else {
             return false;
-        }
+        };
+        let docked = self.layout.region_of(group) != Some(Region::Centre);
+        self.is_through() && (picture || navigator && docked) && self.lies_beside(group)
+    }
+
+    /// Whether tab group `group` is in the centre or in a dock beside it, and
+    /// not in one that lies over it.
+    fn lies_beside(&self, group: NodeId) -> bool {
         let (em, lines) = self.window_units;
         let docks = self.layout.dock_extents(em, lines);
-        let group = self.layout.group_of(panel);
-        match group.and_then(|group| self.layout.region_of(group)) {
+        match self.layout.region_of(group) {
             Some(Region::Left) => !docks.left.overlay,
             Some(Region::Right) => !docks.right.overlay,
             Some(Region::Bottom) => !docks.bottom.overlay,
-            Some(Region::Centre) | None => false,
+            Some(Region::Centre) => true,
+            None => false,
+        }
+    }
+
+    /// `ground`, the background or the surface, as the tabs of group `group`
+    /// and the line in their place have it: a picture shows through.
+    fn ground_in(&self, group: NodeId, ground: gpui::Hsla) -> gpui::Hsla {
+        if self.tokens.made.has_picture() && self.lies_beside(group) {
+            self.tokens.through(ground)
+        } else {
+            ground
         }
     }
 
@@ -4239,6 +4303,7 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .when(!t.made.is_through(), |d| d.bg(t.background))
+            .children(self.behind.picture())
             .children(self.hear_pointing(cx))
             .shows(Token::Background)
             .text_color(t.text)
@@ -4980,6 +5045,16 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &actions::appearance::ReloadThemes, w, cx| {
                     this.reload_themes(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::appearance::UseThemeFonts, w, cx| {
+                    this.answer_theme_fonts(true, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::appearance::KeepOwnFonts, w, cx| {
+                    this.answer_theme_fonts(false, w, cx);
                 }),
             )
             .on_action(cx.listener(|this, a: &status_bar::actions::Toggle, w, cx| {
@@ -6169,7 +6244,7 @@ impl Render for Workspace {
                             .flex_col()
                             .flex_grow(1.)
                             .min_w_0()
-                            .bg(t.background)
+                            .when(!t.made.has_picture(), |d| d.bg(t.background))
                             .when_some(shape::gap(), |d, gap| d.gap(scaled(gap)))
                             .child(
                                 div()
@@ -6193,6 +6268,7 @@ impl Render for Workspace {
             .child(self.render_announcer())
             .child(self.render_tasks_said())
             .children(self.vim_spoken())
+            .children(self.render_theme_fonts())
             .children(self.render_status_bar(cx))
             .child(self.which_key.clone())
             .children(self.palette.clone())

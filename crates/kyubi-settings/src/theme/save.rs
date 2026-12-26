@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{
-    Colour, Given, ReadTheme, SchemeKind, THEMES_DIR, Token, read_theme, theme_file, valid_theme_id,
+    Colour, Given, PICTURE, ReadTheme, SchemeKind, THEMES_DIR, Token, picture, read_theme,
+    theme_file, valid_theme_id,
 };
 use crate::edit::{EditError, EditOp, plan_at};
 use crate::schema::{FileFormat, SCHEMAS_DIR, THEME_SCHEMA};
@@ -56,6 +57,9 @@ pub enum SaveError {
     /// Reading or writing failed.
     #[error(transparent)]
     Write(#[from] WriteError),
+    /// The picture behind the window can't be copied into the theme.
+    #[error("the picture can't be copied into the theme: {0}")]
+    Picture(&'static str),
     /// Something else kept writing the file.
     #[error("the file changed while it was saved; try again")]
     Conflict,
@@ -151,6 +155,8 @@ fn first(new: NewTheme<'_>, changes: &[Change]) -> Result<String, SaveError> {
 
 /// Saves `changes` in the user's own theme `id` under `config`, which is made
 /// as `new` says where it has no file yet, and gives what the file now says.
+/// A picture is copied into the theme, whose file then has the copy's name
+/// (D1004).
 ///
 /// # Errors
 ///
@@ -165,6 +171,13 @@ pub fn save_theme(
         return Err(SaveError::Id);
     }
     let dir = config.join(THEMES_DIR).join(id);
+    let mut changes = changes.to_vec();
+    for change in &mut changes {
+        if let Change::Setting(PICTURE, Some(value)) = change {
+            picture::bring(value, &dir)?;
+        }
+    }
+    let changes = changes.as_slice();
     for _attempt in 0..2 {
         let (path, format) = theme_file(&dir)
             .unwrap_or_else(|| (dir.join(format!("theme.{}", new.format.name())), new.format));

@@ -59,6 +59,7 @@ open to revision before code depends on it) or **open**.
   - [kyubi-settings and kyubi-settings-macros](#kyubi-settings-and-kyubi-settings-macros)
   - [kyubi-feature-api](#kyubi-feature-api)
   - [kyubi-decoder: received media](#kyubi-decoder-received-media)
+  - [kyubi-fonts: the fonts of themes](#kyubi-fonts-the-fonts-of-themes)
   - [kyubi-media: attachments](#kyubi-media-attachments)
   - [kyubi-core](#kyubi-core)
   - [Shared crates without an owner in the crate map](#shared-crates-without-an-owner-in-the-crate-map)
@@ -766,6 +767,21 @@ has. `fuzz/` depends on it and on `kyubi-platform` since the same day,
 for the `decoder_answer` target, which adds `windows` and the `objc2`
 crates to `fuzz/Cargo.lock` at the root's versions.
 
+### kyubi-fonts: the fonts of themes
+
+`kyubi-fonts` ([D1005](architecture.md#decision-records)) cleans a font
+file that a theme brings, in `kyubi-decoder`'s process. All rows are API
+(crates.io, read 2026-12-26).
+
+| Crate | Version | Released | Licence | MSRV | Used for | Features | Evidence |
+|---|---|---|---|---|---|---|---|
+| `fontsan` | `0.8.0` | 2026-12-04 | BSD-3-Clause | not declared | the OpenType Sanitizer, which reads the hostile file and writes a well-formed one with only the tables Kyubi keeps | **`default-features = false`**, then `libz-rs` and `wuff`: WOFF and WOFF2 are unpacked by Rust crates | API, and its source. C++ built by `cc`, so a build needs a C++ compiler, as the workspace's other C++ does |
+| `write-fonts` | `0.56.0` | 2026-11-10 | MIT OR Apache-2.0 | 1.85 | taking the instructions out of every glyph, writing the names, and reading the result again in Kyubi's process | the defaults and `read` | API, and its source. Reads through `read-fonts` 0.47.0, beside the 0.37.0 and 0.41.0 the lockfile already has |
+
+`kyubi-settings` takes `sha2` too since 2026-12-26, for the digest that
+the user's answer about a theme's font files is kept under (D1006). The
+lockfile already had it.
+
 ### kyubi-media: attachments
 
 **Proposed.** The [crate map](architecture.md#crate-map) gives
@@ -1022,7 +1038,7 @@ Third-party crates, all API, read 2026-11-29:
 | `xa11y` | `0.16.2` | 2026-11-27 | MIT | 1.88 | `kyubi-ctl` (the `a11y` subcommand, as the crate map lists it) | default `cli`, which maps to an empty list; not `test-support` or `testing` | API. Pulls `xa11y-windows`, `xa11y-linux` or `xa11y-macos` `=0.16.2` per target. Working against kyubi: on Windows, [Q88](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-03 and 2026-12-14 (it works with a minimized window when kyubi-ctl acts on the resolved `Element`, Invoke included; a split divider's RangeValue is refused, [Q314](open-questions.md#waiting-on-upstream)); on Linux, [Q89](open-questions.md#settled-by-a-test-or-prototype), open |
 | `xcap` | `0.9.11` | 2026-11-28 | Apache-2.0 | not declared | screenshot fallback where `render_to_image` is unavailable or fails; owner not decided (`kyubi-automation`, inside the app, or `kyubi-ctl`, capturing the window from outside) | none by default; `wgc` (Windows Graphics Capture) only if the fallback needs it | API. Requires `image ^0.25` with `png`, which unifies with `kyubi-media`'s image, and on Windows `windows ^0.62`. On Linux it adds `pipewire`, `xcb` and `ashpd`, which link system libraries (inferred from the crate names). Published one day before this read |
 | `fast-socks5` | `1.0.0` | 2026-01-20 | MIT | not declared | not used: the fake SOCKS5 recorder is a small tokio server of kyubi's own in `kyubi-e2e-peer` (M4, 2026-12-01; [testing-and-automation.md](testing-and-automation.md#11-the-network-leak-harness)) | default set empty; not `socks4` | API. Depends on `thiserror ^1`, a second major beside kyubi's 2, and on `anyhow`, `socket2 ^0.5.8` and tokio |
-| `sha2` | `0.11.1` (0.11.3 is current) | 2026-10-12 | MIT OR Apache-2.0 | 1.88 | `kyubi-e2e`, dev-dependency: SHA-256 for the JA4 fingerprint of the ClientHello golden test | defaults | API (crates.io, read 2026-12-01). Already in the lockfile at 0.11.1 through `rust-embed-utils` and `ed25519-dalek`, so the lock gains no package; RustCrypto's implementation |
+| `sha2` | `0.11.1` (0.11.3 is current) | 2026-10-12 | MIT OR Apache-2.0 | 1.88 | `kyubi-e2e`, dev-dependency: SHA-256 for the JA4 fingerprint of the ClientHello golden test. `kyubi-settings`: the digest of a theme's font files (D1006) | defaults | API (crates.io, read 2026-12-01). Already in the lockfile at 0.11.1 through `rust-embed-utils` and `ed25519-dalek`, so the lock gains no package; RustCrypto's implementation |
 
 Notes:
 

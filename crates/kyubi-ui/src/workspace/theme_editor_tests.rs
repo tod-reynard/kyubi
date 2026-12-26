@@ -297,3 +297,62 @@ fn a_grey_keeps_its_hue(cx: &mut TestAppContext) {
     run(cx, slide(SliderArg::Colourfulness, 40));
     assert_eq!(colour(&ws, Token::Accent, cx), before);
 }
+
+/// A picture is chosen in the system's dialog, with the mouse or the keys,
+/// drawn at once, and copied into the theme when that is saved. Nothing the
+/// editor tells names the folder it was in.
+#[gpui::test]
+fn a_picture_is_chosen_and_goes_into_the_theme(cx: &mut TestAppContext) {
+    const PICTURE: &str = "appearance.window.picture";
+    crate::picture::decode_in_process();
+    let config = Config::new(&[("default", PROFILE)]);
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(8, 8, image::Rgb([20, 40, 60]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("a PNG encodes");
+    let png = png.into_inner();
+    let from = config.put("a person's folder/holiday.png", &png);
+    let (ws, cx) = editor(&config, cx);
+    run(
+        cx,
+        ShowTab {
+            tab: TabArg::Window,
+        },
+    );
+    let value = |cx: &mut VisualTestContext| {
+        let rows = snap(&ws, cx).rows;
+        let row = rows.into_iter().find(|row| row.name == PICTURE);
+        row.expect("the row is there").value
+    };
+    let behind =
+        |cx: &mut VisualTestContext| ws.read_with(cx, |ws, _| ws.tokens.made.has_picture());
+    assert_eq!(value(cx), "None");
+
+    // Closing the dialog changes nothing.
+    run(cx, select(PICTURE));
+    press(cx, "enter");
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|_| None);
+    cx.run_until_parked();
+    assert_eq!((value(cx).as_str(), behind(cx)), ("None", false));
+
+    let button = drawn(cx, "kyubi.panel.theme_editor.", ".choose-picture");
+    click(cx, button);
+    cx.simulate_path_prompt_response(|_| Some(vec![from.clone()]));
+    cx.run_until_parked();
+    assert_eq!((value(cx).as_str(), behind(cx)), ("holiday.png", true));
+    let all = format!("{:?}", snap(&ws, cx));
+    assert!(!all.contains("folder"), "{all}");
+
+    run(cx, Save);
+    assert!(config.read(OWN).contains(r#""background.png""#));
+    let copy = config.file("themes/nord/images/background.png");
+    assert_eq!(std::fs::read(copy).ok(), Some(png));
+    assert!(!config.read(OWN).contains("holiday"));
+    assert_eq!((value(cx).as_str(), behind(cx)), ("background.png", true));
+
+    let button = drawn(cx, "kyubi.panel.theme_editor.", ".no-picture");
+    click(cx, button);
+    assert_eq!((value(cx).as_str(), behind(cx)), ("None", false));
+    assert_eq!(snap(&ws, cx).unsaved, 1);
+}

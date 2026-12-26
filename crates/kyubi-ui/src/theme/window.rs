@@ -19,7 +19,9 @@ use gpui::{
 };
 use image::{Frame, RgbaImage};
 use kyubi_core::rich_text::Rgb;
-use kyubi_core::see_through::{Drawn, Effect, Ground, cover, readable_through, window_effect};
+use kyubi_core::see_through::{
+    ANYTHING, Behind, Drawn, Effect, Ground, cover, readable_through, window_effect,
+};
 use kyubi_core::theme_lookup::{Contrast, readable};
 use kyubi_settings::groups::{AppearanceWindow, WindowEffect};
 
@@ -41,6 +43,9 @@ pub(crate) struct Made {
     surface: u8,
     /// How strong the grain on the panels is, in percent.
     grain: u8,
+    /// The shades of the picture behind everything, where there is one
+    /// (D1004).
+    picture: Option<Behind>,
 }
 
 impl Made {
@@ -50,11 +55,23 @@ impl Made {
         background: 100,
         surface: 100,
         grain: 0,
+        picture: None,
     };
 
-    /// Whether anything shows through the window.
+    /// Whether anything shows through the window's own parts: what is behind
+    /// it, or a picture.
     pub(crate) fn is_through(self) -> bool {
-        self.effect != Drawn::Solid
+        self.effect != Drawn::Solid || self.picture.is_some()
+    }
+
+    /// Whether a picture lies behind everything in the window.
+    pub(crate) const fn has_picture(self) -> bool {
+        self.picture.is_some()
+    }
+
+    /// What can lie behind a colour that something shows through.
+    fn behind(self) -> Behind {
+        self.picture.unwrap_or(ANYTHING)
     }
 
     /// The window GPUI is asked for.
@@ -124,6 +141,7 @@ impl Tokens {
         wanted: &AppearanceWindow,
         own_accent: bool,
         system: SystemWindow,
+        picture: Option<Behind>,
     ) -> Self {
         if let Some(accent) = system
             .accent
@@ -137,27 +155,45 @@ impl Tokens {
             WindowEffect::Blur => Effect::Blur,
             WindowEffect::Glass => Effect::Glass,
         };
-        let effect = window_effect(effect, self.high_contrast, system.transparency, system.can);
+        let picture = picture.filter(|_| !self.high_contrast);
+        let effect = window_effect(
+            effect,
+            self.high_contrast,
+            picture.is_some(),
+            system.transparency,
+            system.can,
+        );
         // Every ground's inks (D883): what has to be read on it.
         let inks = [self.text, self.text_muted, self.link, self.danger].map(to_rgb);
-        let covers = |ground: Hsla, opacity: u32| {
+        let covers = |ground: Hsla, opacity: u32, behind: Behind| {
             let opacity = u8::try_from(opacity).unwrap_or(100);
-            if wanted.keep_readable {
-                cover(to_rgb(ground), &inks, Contrast::FourAndAHalf, opacity)
-            } else {
-                opacity
+            if !wanted.keep_readable {
+                return opacity;
             }
+            let ground = to_rgb(ground);
+            let mut inks = inks.to_vec();
+            if picture.is_some() {
+                // Messages lie on it too, with names and what is told of
+                // them. A colour that the theme itself has too faint is not
+                // lost by the picture, and would hide all of it.
+                let names = self.identity.colours.iter().copied();
+                let more = names.chain([self.warning, self.success]).map(to_rgb);
+                let need = Contrast::FourAndAHalf;
+                inks.extend(more.filter(|ink| readable(*ink, &[ground], need) == Some(*ink)));
+            }
+            cover(ground, &inks, Contrast::FourAndAHalf, opacity, behind)
         };
         let mut made = Made::SOLID;
-        if effect != Drawn::Solid {
+        made.effect = effect;
+        made.picture = picture;
+        if made.is_through() {
             let opacity = wanted.opacity.get();
-            made.effect = effect;
-            made.background = covers(self.background, opacity);
-            made.surface = covers(self.surface, opacity);
+            made.background = covers(self.background, opacity, made.behind());
+            made.surface = covers(self.surface, opacity, made.behind());
         }
         let grain = wanted.grain.get();
-        if grain > 0 && !self.high_contrast {
-            made.grain = 100 - covers(self.surface, 100_u32.saturating_sub(grain));
+        if grain > 0 && !self.high_contrast && picture.is_none() {
+            made.grain = 100 - covers(self.surface, 100_u32.saturating_sub(grain), ANYTHING);
         }
         self.made = made;
         self
@@ -219,6 +255,7 @@ impl Tokens {
             } else {
                 self.cover_of(*back)
             },
+            behind: self.made.behind(),
         };
         let grounds: Vec<Ground> = backs.iter().map(ground).collect();
         readable_through(ink, &grounds, need)

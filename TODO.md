@@ -3550,19 +3550,20 @@ What M6 built is under Done. What is left of the rules in
       mutant is fixed or explained.
 
 - [ ] The property test of see-through surfaces, component 171 (TW-1 to
-      TW-8;
+      TW-11;
       [verification.md §171](docs/verification.md#171-see-through-surfaces),
-      [D883, D884, D1000](docs/architecture.md#decision-records)), and
-      its independent mutation pass
+      [D883, D884, D1000, D1004](docs/architecture.md#decision-records)),
+      and its independent mutation pass
       ([D84](docs/architecture.md#decision-records)). The component is
-      verified since 2026-12-26. Left: the test that the row
-      "See-through surfaces" of
+      verified since 2026-12-26, for a ground over anything and over
+      known shades. Left: the test that the row "See-through surfaces"
+      of
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       describes, by neither Verus role and by somebody who has not read
       the specification functions (D77), and the mutants its ledger
       entries plan. Done when the test fails on the stubs of `d484f439`
-      and passes on the proved bodies, and each surviving mutant is
-      fixed or explained.
+      and `a92921d7` and passes on the proved bodies, and each surviving
+      mutant is fixed or explained.
 
 - [ ] The property test of strengthened colour schemes, component 172
       (HC-1 to HC-7;
