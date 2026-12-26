@@ -144,6 +144,7 @@ What a change to the interface is asked, before it is done:
 | A filter is emptied by a button in its field, and by one where nothing matches | built 2026-12-23: the rooms, the members, the log, the settings and a new tab; the message search has the one in its field |
 | Verification opens in the one place too, and a click elsewhere does not end it | built 2026-12-23 (D811) |
 | One place has what is of no room: search everywhere, zoom, do not disturb, layouts, quit | built 2026-12-23: the menu of the mark in the window bar (D810) |
+| A pointer thrown at the edge of a maximized window hits what stands there | built 2026-12-25: [Thrown to the edge](#thrown-to-the-edge) (D812) |
 
 [TODO.md](../TODO.md) has the items, done: "One place that a click opens
 into" and "What the mouse cannot do yet", under *Workspace*.
@@ -4240,6 +4241,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-shift-a` | everywhere, text too | open the account manager (`workspace::OpenAccountManager`) |
 | `secondary-shift-k` | everywhere, text too | lock Kyubi (`app::Lock`, [Locking](#locking)) |
 | `secondary-shift-m` | everywhere, text too | open the inbox (`notifications::OpenInbox`, D430) |
+| `secondary-shift-l` | everywhere, text too | open the log (`workspace::OpenLog`, D813) |
 | `secondary-shift-y` | everywhere, text too | open the privacy dashboard (`privacy::OpenDashboard`, D598); in the `standard` preset too |
 | `secondary-shift-o` | everywhere, text too | list the layouts (`workspace::OpenLayout`) |
 | `secondary-shift-h` | everywhere, text too | show the rooms outside any space, the strip's first tab (`navigator::ShowOutside`) |
@@ -4813,6 +4815,32 @@ names the subject by its per-process key and `at` a place in the window.
 - **How long a list is** is known only once each row was drawn. Until
   then a message is taken to be 44 pixels tall, so the bar spans the
   whole list, and its thumb settles as rows are drawn.
+
+### Thrown to the edge
+
+**Decided** ([D812](architecture.md#decision-records)), built on
+2026-12-25. In a window that fills the screen, the screen's edge stops
+the pointer, so what stands there can be hit by throwing the pointer at
+it, without aiming. Every control beside an edge of the window takes the
+outermost pixel for that.
+
+- **The window bar.** The mark, the profile's chip, both halves of the
+  field in the middle and the buttons are as high as the bar. The mark
+  takes the corner beside it, and the last button the other corner where
+  the window's own buttons are not there.
+- **The other three sides.** The pointer in a narrow band along the
+  left, right or bottom edge acts as it would just inside the band
+  (`kyubi-ui`'s `edges.rs`), in every panel: it takes the thumb of a
+  scroll bar, points at a button and opens a menu there. A side that
+  still resizes the window has no band.
+- **Scroll bars** stand at the edge of their panel, not at that of its
+  text: a list inside a panel's padding says so with `past_inset`.
+- **The media viewer** covers the window bar, so its top edge has a band
+  too, and its Close button takes the corner. A text file with no next
+  file has its scroll bar at the window's edge.
+
+Nothing looks different for it. A new button in the window bar is a
+`bar_button`; a panel needs nothing of its own unless its list is inset.
 
 ### Selecting text
 
@@ -6866,7 +6894,8 @@ documents is the message in it, the text an action leaves.
   front and gives it the keyboard. Where the view is on screen in a
   dock, the button has a ground of its own, and a press hides that dock;
   one that hides itself is left instead. In the centre a press only goes
-  to the view.
+  to the view. The tooltip has the key that does the same: the toggle's,
+  or while the view is not shown the one that opens it (D813).
 - **A right click** on the bar offers to hide the keys, the log's
   button, the accounts or the bar, and to keep messages until they are
   dismissed. The same are palette entries (`status_bar::Toggle`) and
