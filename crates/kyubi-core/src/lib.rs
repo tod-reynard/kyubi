@@ -54,6 +54,9 @@
 //! For Vim keys: what a key means in the composer's modes, what a command
 //! does to a text, its caret and the registers, and the counts outside text
 //! ([`vim`]).
+//! For the space rail and the account rail: which spaces and accounts they
+//! show in which order, which orders a move changes, and which of them may be
+//! sent to the homeserver ([`rail_order`]).
 //! For the panel of one person: what it asks the homeserver, which rooms are
 //! mutual, whether a device reads what the account sends, where a long text is
 //! cut, and which rooms and names it takes from the profile's other accounts
@@ -293,6 +296,8 @@ pub mod privacy_audit;
 pub mod profiles;
 
 pub mod quiet;
+
+pub mod rail_order;
 
 pub mod reactions;
 

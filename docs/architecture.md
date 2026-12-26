@@ -13205,3 +13205,76 @@ from no selection `Prev` goes to the newest row on screen (TL-18), and
 Reason: the owner's choice for `ctrl-up`. For `escape`, a selection that
 jumps out of sight is what they called annoying, and one that scrolls
 away from what is being read would be as well.
+
+### D940. The space rail is arranged by the user, and shares its order only when asked to (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 to pin subspaces on the space rail, to
+unpin top-level spaces so that they are listed among the rooms outside
+spaces, and to reorder the rail by dragging, the order "possibly saved
+in the account on the homeserver".
+
+- **What is on the rail.** A top-level joined space, unless the user
+  took it off, and any joined subspace the user pinned. A pinned
+  subspace keeps its row in the tree of the space that holds it.
+- **A top-level space taken off the rail** is a row of the Rooms tab,
+  with its rooms under it like a subspace's.
+- **The order.** Each space may have an order, a text of at most 50
+  characters from U+0020 to U+007E, compared character by character.
+  Spaces with one come first, by it; the others follow as the SDK gives
+  them. Moving a space gives a new order to it and to the spaces without
+  one that come to stand before it. Only where no order fits between its
+  new neighbours does every space on the rail get a new one.
+- **Where it is kept.** What is pinned, what is taken off and the order
+  are sealed in the account's `rooms.enc` ([D146](#decision-records)),
+  since each names a space.
+- **The shared order.** Element keeps the order of top-level spaces in
+  the room account data `org.matrix.msc3230.space_order`
+  ([its source](https://github.com/element-hq/element-web/blob/develop/apps/web/src/stores/spaces/SpaceStore.ts),
+  read 2026-12-25), and matrix-sdk-ui sorts by it. Kyubi reads it for
+  every account, which sends nothing. An order kept here goes before it.
+- **Writing it is off by default** (`navigator.share_space_order`),
+  because the identifier is unstable and [D23](#decision-records) sends
+  none by default. With the setting on, a move writes the orders of the
+  top-level spaces on the rail that differ from the shared ones, and
+  nothing else ever does: turning the setting on sends nothing by
+  itself. What the server accepted is then no longer kept here. What it
+  refused stays here, the order on screen with it, and the status line
+  says so.
+- **What it tells the homeserver**: the order of the account's spaces
+  and when the user changed it. The server knows which spaces they are.
+  Account data is not encrypted. Pinned subspaces are never sent, nor is
+  which spaces were taken off. The server can guess the latter where
+  every other space of the account gets an order in the same moment.
+- **Not Cinny's list.** Cinny and Sable keep one list of spaces,
+  subspaces and folders in the account data `in.cinny.spaces`
+  ([Cinny's source](https://github.com/cinnyapp/cinny/blob/dev/src/app/hooks/useSidebarItems.ts)
+  and that of Sable before its version 2, read 2026-12-25). Kyubi does
+  not write it: it names another client (D23). Reading it is not built.
+- **Mouse and keyboard** (**proposed**: the keys). A space is dragged on
+  the rail, or moved, pinned and taken off from its right-click menu, by
+  key and from the command palette (D25, D200).
+
+Which spaces the rail and the Rooms tab show, in which order, which
+orders a move changes and which of them may be sent are `kyubi-core`'s
+(`kyubi_core::rail_order`, component 162 of
+[verification.md](verification.md)).
+
+### D941. The account rail is arranged by the user, and may stand at the bottom (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-25 to reorder the account rail by dragging,
+saved in the profile, and for an option to move it to the bottom.
+
+- **The order** is that of the profile's accounts in the sealed account
+  registry, whose entries had an `order` already. It is one order for
+  everything that lists the profile's accounts. A new account comes
+  last. Moving one deals the numbers the profile's accounts have out
+  among them again, so other profiles' entries stay as they are. No
+  server and no other profile learns of it. The key pool asks the
+  accounts in this order too (KS-19), so it follows the rail.
+- **An account's number** in an action (`acct:<n>`) does not change
+  while Kyubi runs. The digit keys count what the rail shows, so they
+  use `navigator::BrowseNthAccount`.
+- **`navigator.account_rail`** is `top` (the default) or `bottom` of the
+  navigator (**proposed**: at the navigator's bottom, not the window's,
+  so that it stays beside the spaces it switches).
+- **Mouse and keyboard** as in D940.
