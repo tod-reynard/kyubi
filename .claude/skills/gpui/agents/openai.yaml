@@ -1,4 +1,0 @@
-interface:
-  display_name: "GPUI"
-  short_description: "Build GPUI views and tests against the pinned source"
-  default_prompt: "Use $gpui to write or change this GPUI view, key binding or test against the pinned GPUI and gpui-component source."
