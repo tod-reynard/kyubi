@@ -6569,6 +6569,17 @@ a message cannot be begun is one that none can ever reach.
   space with the rooms in it, an account, a profile and everywhere, the
   narrower one deciding. So a space can be kept out but for one room. On
   is the safe value.
+- **A space's setting holds for every room the space lists**
+  (**proposed**), and for those listed by the spaces it lists, since
+  that is what the owner asked for and what the room tree shows. Other
+  settings of a space reach only the rooms that name it as their parent
+  ([Q31](open-questions.md#for-the-user)), and most rooms name none: a
+  room would then get a message its user thought it was kept from. The
+  room's own value decides first, whichever it is. Without one, the room
+  is kept out if its ordinary value says so, or if a joined space that
+  holds it does; a space nearer to the room that sets it off ends the
+  way up through that space, and not through another one the room is in.
+  So what a space's admins list can only keep more rooms out.
 - **What it covers.** Everything that sends one thing to several rooms:
   a message (D132), a file (D232) and a forwarded message (D235). What
   goes to that room alone is not touched: writing there, attaching a
