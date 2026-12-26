@@ -85,8 +85,10 @@ family moved to the 0.20.1 security release on 2026-12-21):
   native-tls features ([cargo-deny](../dependencies.md#cargo-deny),
   [D20][dr]), and the
   [feature-unification audits](../dependencies.md#feature-unification-audits)
-  check that no rustls `prefer-post-quantum` node enters the root
-  workspace ([D23][dr]; [Q105][qu], answered no).
+  check that. The key exchange is `network.key_exchange`'s: the rustls
+  configuration is built in `kyubi-net`'s `tls.rs` and handed to reqwest
+  whole, so reqwest's own TLS options (`tls_version_min`,
+  `tls_certs_only`) do nothing there ([D720][dr]).
 - A bump follows [Bump cadence](../dependencies.md#bump-cadence): one
   change moves every matrix-sdk crate, ruma and the ruma features
   together, after reading the CHANGELOGs. Re-read every API the skill
@@ -653,8 +655,8 @@ onboarding.
   `.user_agent(SDK_DEFAULT_USER_AGENT)`, TLS 1.2 minimum,
   `.referer(false)`, a custom redirect policy whose hop decision is the
   core's (proposed), and exactly one `Proxy::all` or `.no_proxy()`;
-  `tor`, `tor-external` and `proxy` call `tls_certs_only` with locally
-  loaded roots ([Q76][qt], proposed). Recipe:
+  `tor`, `tor-external` and `proxy` verify against locally loaded roots
+  alone ([Q76][qt], proposed). Recipe:
   [The one HTTP client constructor](../privacy-and-security.md#the-one-http-client-constructor).
 - **No implicit configuration** ([D20][dr]). Never call
   `ClientBuilder::proxy`; never read a proxy from the environment or the
@@ -1026,7 +1028,7 @@ Each question that bears on Matrix code, and where above it applies:
 | [Q73][qt] | authenticated-only media fetcher | [Building a Client](#building-a-client) |
 | [Q74][qt], [Q99][qt] | loopback homeservers in tests; encryption mocks and `build_client` | [Tests](#tests) |
 | [Q76][qt] | certificate roots for proxied policies | [Transport and Tor](#transport-and-tor) |
-| [Q105][qu] | post-quantum key exchange (answered no, D23) | [Versions and features](#versions-and-features) |
+| [Q105][qu] | post-quantum key exchange (first by default since 2026-12-23, D720) | [Versions and features](#versions-and-features) |
 
 [dr]: ../architecture.md#decision-records
 [qu]: ../open-questions.md#for-the-user

@@ -117,6 +117,16 @@ impl Workspace {
         kyubi_core::capture::capture_exclusion(self.capture_read(cx))
     }
 
+    /// `key` was let go in the window.
+    pub(crate) fn key_released(&self, key: &gpui::Keystroke) {
+        self.held_keys.borrow_mut().released(key);
+    }
+
+    /// The modifiers held in the window changed.
+    pub(crate) fn key_modifiers_changed(&self) {
+        self.held_keys.borrow_mut().modifiers_changed();
+    }
+
     /// Gives the focus to the focused panel.
     pub(crate) fn give_focus(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.sync_focus(window, cx);
@@ -134,6 +144,7 @@ impl Workspace {
         self.apply_appearance(window, cx);
         self.sync_focus(window, cx);
         self.open_state_changed(cx);
+        self.window_activity(window, cx);
         cx.notify();
     }
 
@@ -155,6 +166,7 @@ impl Workspace {
         self.quotes.step_back();
         self.shown = false;
         self.covered = false;
+        self.follow_focus(cx);
         cx.notify();
     }
 
@@ -166,6 +178,7 @@ impl Workspace {
         // Nothing of it is saved after this: its accounts stop, and what
         // they no longer answer must not read as gone from the layout.
         self.session.saving = super::session_plan::Saving::Off;
+        self.rests.leave();
         self.accounts
             .iter()
             .filter(|a| !a.removed)

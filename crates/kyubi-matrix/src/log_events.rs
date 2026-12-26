@@ -205,8 +205,12 @@ pub const ACCOUNT_MEMBER_CHAT_STARTED: &str = "account.member_chat_started";
 /// out happened; `profile`, `mutual` and `devices` say which requests go
 /// out (PV-1 to PV-4).
 pub const ACCOUNT_PERSON_ASKED: &str = "account.person_asked";
+/// An account's turn came to ask its homeserver about a person that a panel
+/// of another account of its profile shows (D442); `rooms` and `names` say
+/// which requests go out (PV-21, PV-22).
+pub const ACCOUNT_PERSON_LOOKED: &str = "account.person_looked";
 /// One of the person panel's requests ended; `what` is `profile`,
-/// `mutual_rooms` or `devices`, `outcome` how.
+/// `mutual_rooms`, `devices` or `device_names`, `outcome` how.
 pub const ACCOUNT_PERSON_ANSWERED: &str = "account.person_answered";
 /// A search ended a run; `scope` is `room` or `account`, `looked` counts the
 /// messages looked through, `found` those found and `unreadable` those the
@@ -244,6 +248,11 @@ pub const ACCOUNT_DEVICE_RENAMED: &str = "account.device_renamed";
 /// A rename was refused or failed; `error` says why (`flagged` for a name
 /// the check flagged that the user has not confirmed).
 pub const ACCOUNT_DEVICE_RENAME_FAILED: &str = "account.device_rename_failed";
+/// The homeserver was asked what it has of the account, for the privacy
+/// dashboard; each field says whether that part was answered (D591).
+pub const ACCOUNT_EXPOSURE_CHECKED: &str = "account.exposure_checked";
+/// The time zone was to be taken off the profile; `ok` says whether it was.
+pub const ACCOUNT_TIME_ZONE_CLEARED: &str = "account.time_zone_cleared";
 /// The account's devices were asked for; `ok` says whether the homeserver
 /// answered and `devices` how many there are.
 pub const ACCOUNT_DEVICES_LISTED: &str = "account.devices_listed";
@@ -254,6 +263,10 @@ pub const ACCOUNT_DEED: &str = "account.deed";
 /// circuits; `changed` says which, `written` whether the registry took the
 /// change and `started` whether the account starts again.
 pub const ACCOUNT_REROUTED: &str = "account.rerouted";
+/// An account was stopped to rest, or connected after a rest; `act` says
+/// which and on whose word (`paused_by_hand`, `paused_by_itself`,
+/// `connected`), `written` whether the registry holds it.
+pub const ACCOUNT_RESTED: &str = "account.rested";
 /// The room list's room subscriptions were set; `rooms` counts them
 /// (in-room verifications and open timelines).
 pub const ACCOUNT_ROOMS_SUBSCRIBED: &str = "account.rooms_subscribed";
@@ -487,6 +500,30 @@ pub const LAYOUT_WINDOW_PLACED: &str = "layout.window_placed";
 /// was told to try its sync again soon (D107): `cause` is `resumed` or
 /// `network_changed`, `accounts` how many actors took the wake.
 pub const ACCOUNTS_WOKEN: &str = "accounts.woken";
+/// What the operating system granted a release build at its start (D632):
+/// that a crash leaves no copy of its memory, that the user's other programs
+/// cannot read it, and that no library is loaded from another machine.
+/// `kyubi` emits it.
+pub const PROCESS_HARDENED: &str = "process.hardened";
+/// The system refused to keep kyubi's keys out of its page file (D639); they
+/// are kept in ordinary memory of the same kind. `kyubi` emits it, once.
+pub const KEYS_NOT_LOCKED: &str = "keys.not_locked";
+/// One of kyubi's folders was not the user's alone at the start (D633):
+/// `folder` is `config`, `data` or `cache`; `outcome` is `mended`, `exposed`
+/// where others can still read it, or `unprotected` where its drive keeps no
+/// rights. `kyubi` emits it.
+pub const FOLDER_CHECKED: &str = "folder.checked";
+/// The log files could not be written, and none is until the setting is
+/// turned on again: `os_error` is the system's error code, or -1. `kyubi`
+/// emits it.
+pub const LOG_FILE_FAILED: &str = "log_file.failed";
+/// What a move of the keys left behind was seen to (D634): `step` is
+/// `put_back` or `deleted` for the old key file, `forgotten` for the
+/// keyring's copies, or `failed`. `kyubi` emits it.
+pub const KEYS_LEFTOVER: &str = "keys.leftover";
+/// Whether the system's own `lock` and its `sleep` are reported, so that kyubi
+/// can lock too (D636). `kyubi` emits it.
+pub const SESSION_WATCH: &str = "session.watch";
 /// The platform's wake reports were registered at startup: `resume` and
 /// `network` say whether this platform reports each. `kyubi` emits it.
 pub const ACCOUNTS_WAKE_WATCH: &str = "accounts.wake_watch";
@@ -841,6 +878,11 @@ pub const EVENTS: &[EventDecl] = &[
         ],
     },
     EventDecl {
+        name: ACCOUNT_PERSON_LOOKED,
+        level: "info",
+        fields: &[("rooms", "boolean"), ("names", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_PERSON_ANSWERED,
         level: "info",
         fields: &[("what", "string"), ("outcome", "string")],
@@ -900,6 +942,20 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("subject", "string"), ("error", "string")],
     },
     EventDecl {
+        name: ACCOUNT_EXPOSURE_CHECKED,
+        level: "info",
+        fields: &[
+            ("devices", "boolean"),
+            ("profile", "boolean"),
+            ("bound", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_TIME_ZONE_CLEARED,
+        level: "info",
+        fields: &[("ok", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_DEVICE_RENAMED,
         level: "info",
         fields: &[("confirmed", "boolean")],
@@ -927,6 +983,11 @@ pub const EVENTS: &[EventDecl] = &[
             ("written", "boolean"),
             ("started", "boolean"),
         ],
+    },
+    EventDecl {
+        name: ACCOUNT_RESTED,
+        level: "info",
+        fields: &[("act", "string"), ("written", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_ROOMS_SUBSCRIBED,
@@ -1280,6 +1341,40 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNTS_WOKEN,
         level: "info",
         fields: &[("cause", "string"), ("accounts", "number")],
+    },
+    EventDecl {
+        name: KEYS_NOT_LOCKED,
+        level: "warn",
+        fields: &[],
+    },
+    EventDecl {
+        name: PROCESS_HARDENED,
+        level: "info",
+        fields: &[
+            ("no_dumps", "boolean"),
+            ("closed_to_others", "boolean"),
+            ("no_foreign_libraries", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: FOLDER_CHECKED,
+        level: "warn",
+        fields: &[("folder", "string"), ("outcome", "string")],
+    },
+    EventDecl {
+        name: LOG_FILE_FAILED,
+        level: "warn",
+        fields: &[("os_error", "number")],
+    },
+    EventDecl {
+        name: KEYS_LEFTOVER,
+        level: "info",
+        fields: &[("step", "string")],
+    },
+    EventDecl {
+        name: SESSION_WATCH,
+        level: "info",
+        fields: &[("lock", "boolean"), ("sleep", "boolean")],
     },
     EventDecl {
         name: ACCOUNTS_WAKE_WATCH,

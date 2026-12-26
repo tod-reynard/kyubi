@@ -30,6 +30,7 @@ pub mod devices;
 pub mod downloads;
 pub mod drafts;
 pub mod edits;
+pub mod exposure;
 pub mod facts;
 pub mod file_facts;
 pub mod filter;
@@ -42,6 +43,7 @@ mod late_keys;
 pub mod latest;
 pub mod layouts;
 pub mod levels;
+pub mod linked;
 pub mod links;
 pub mod login;
 pub mod manager;
@@ -66,6 +68,7 @@ pub mod reactions;
 pub mod read_only;
 mod readers;
 pub mod receipts;
+mod received;
 pub mod removal;
 pub mod reporting;
 pub mod restart;
@@ -95,6 +98,7 @@ use std::time::Duration;
 
 use kyubi_core::egress::{Destination, EgressPermit, EgressSettings, OsFetch, Stage, Transport};
 use kyubi_core::network::{Environment, PolicyRefusals, UrlParts};
+pub use kyubi_net::KeyExchange;
 use kyubi_net::tor::{TorLease, TorUnavailable};
 use kyubi_net::{ClientInputs, ConnectGate, SocksEndpoint, SocksSlots, TorAccess};
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
@@ -184,6 +188,10 @@ pub struct ClientSpec<'a> {
     /// scope: `policy_check` reads the system in force from it and `env`,
     /// and a plain system while it is off (NP-9).
     pub detect_environment: bool,
+    /// The resolved `network.key_exchange` (D720): the key exchange the
+    /// client's TLS handshakes offer first, from the first request of a
+    /// login on.
+    pub key_exchange: KeyExchange,
     /// The resolved `encryption.backup_download`, read when the client is
     /// built: the SDK fixes its backup download strategy then.
     pub backup_download: BackupDownload,
@@ -679,6 +687,7 @@ async fn build_client_telling(
                 NetworkPolicy::Proxy { url } => Some(url),
                 _ => None,
             },
+            key_exchange: spec.key_exchange,
         },
     )
     .map_err(BuildError::Http)?;

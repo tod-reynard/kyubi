@@ -346,7 +346,7 @@ impl Workspace {
         };
         if model.handle.command(command).is_err() {
             self.give_back(panel, &pending, cx);
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }

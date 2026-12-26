@@ -259,3 +259,19 @@ fn the_registry_opens_with_the_key_file() {
         sealed
     );
 }
+
+/// The key file may be the first thing a new installation writes: the folder
+/// it makes is closed to others from the start (B884).
+#[cfg(unix)]
+#[test]
+fn a_new_key_file_closes_its_folder() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = TempDir::new();
+    let data = root.path().join("data");
+    let _store = PassphraseStore::create_with(&data, "seven paper cranes", QUICK).expect("made");
+    let mode = std::fs::metadata(&data)
+        .expect("there")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700);
+}

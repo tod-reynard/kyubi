@@ -304,7 +304,7 @@ impl Workspace {
                 .is_ok()
         });
         if !sent {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -339,7 +339,7 @@ impl Workspace {
                         false
                     }
                     Err(_gone) => {
-                        this.status = Some("Refused: the account has stopped".into());
+                        this.status = Some("Refused: the account is not connected".into());
                         false
                     }
                 };
@@ -470,7 +470,7 @@ impl Workspace {
             .get(account)
             .is_some_and(|model| model.handle.command(command).is_ok());
         if !sent {
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -509,7 +509,7 @@ impl Workspace {
                     }
                     Err(_gone) => {
                         this.invites.note_failed(account, key, room);
-                        this.status = Some("Refused: the account has stopped".into());
+                        this.status = Some("Refused: the account is not connected".into());
                     }
                 }
                 this.data_revision += 1;
