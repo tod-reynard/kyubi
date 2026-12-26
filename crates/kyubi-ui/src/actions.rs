@@ -447,9 +447,9 @@ pub struct FocusGroup {
     pub group: usize,
 }
 
-/// The actions on one panel: keeping a preview (D99), pinning (D963), closing a panel by
-/// its number (D160) and dropping a
-/// dragged panel, room (D100) or group (D102).
+/// The actions on one panel: keeping a preview (D99), pinning a tab (D963),
+/// closing a panel by its number (D160) and dropping a dragged panel, room
+/// (D100) or group (D102).
 pub mod panel {
     use gpui::Action;
     use schemars::JsonSchema;

@@ -6949,3 +6949,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1021 for the bar. The key had not landed.
 - **Follow-up**: both are mended, in this entry's commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-26, the tests of the interface with the button for hidden tabs, code bug
+
+- **Check**: the unit tests of `kyubi-ui`, in a cloud container.
+- **Change under test**: the button that says how many tabs are out of
+  view, and pinned tabs (D962, D963), before landing.
+- **What failed**: 1 of 1,780 that should have passed.
+  `the_shown_tab_is_in_view` found the shown tab wider than its bar in a
+  split 211 px wide.
+- **Cause**: the button took 88 px of every bar, and a tab kept its
+  width where the bar had less than that left.
+- **Bug**: none that landed.
+- **Follow-up**: the button is a short one in a row narrower than 320
+  px, and no tab is wider than what shows it, in this entry's commit;
+  `a_narrow_group_has_a_short_button` tests the first.
+- **Model**: `claude-opus-5-6`, in Claude Code.
