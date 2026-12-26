@@ -445,16 +445,17 @@ impl Workspace {
             self.read_rights(account, room, cx);
         }
         let (label, items) = self.menu_items(&subject, window, cx);
-        // The tab the group shows, or the first entry that does something.
-        let first = items
-            .iter()
-            .position(|item| item.tab.is_some_and(|tab| tab.shown))
-            .or_else(|| items.iter().position(|item| item.action.is_some()));
+        let first = items.iter().position(|item| item.action.is_some());
         let Some(selected) = first else {
             self.status = Some("Refused: there is nothing to do with that".into());
             cx.notify();
             return;
         };
+        // Among a group's tabs, the one that it shows.
+        let shown = items
+            .iter()
+            .position(|item| item.tab.is_some_and(|tab| tab.shown));
+        let selected = shown.unwrap_or(selected);
         let at = open.at.map_or_else(
             || self.menu_place(&subject, window, cx),
             |at| point(px(at.x), px(at.y)),
@@ -1797,6 +1798,13 @@ impl ContextMenu {
         cx.notify();
     }
 
+    fn close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let back = self.back.clone();
+        let _gone = self
+            .workspace
+            .update(cx, |w, cx| w.close_menu(back.as_ref(), window, cx));
+    }
+
     /// Scrolls the selected entry into view, in a menu taller than the
     /// window. The lines between groups, and what lies under the menu, are
     /// children of what scrolls too.
@@ -1805,13 +1813,6 @@ impl ContextMenu {
         let above = self.items.iter().take(self.selected + 1);
         let lines = above.filter(|item| item.starts_group).count();
         self.scroll.scroll_to_item(1 + before.count() + lines);
-    }
-
-    fn close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let back = self.back.clone();
-        let _gone = self
-            .workspace
-            .update(cx, |w, cx| w.close_menu(back.as_ref(), window, cx));
     }
 
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {

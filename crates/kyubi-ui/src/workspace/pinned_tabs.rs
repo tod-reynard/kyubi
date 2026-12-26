@@ -166,7 +166,6 @@ impl Workspace {
     pub(super) fn tab_icon(&self, panel: PanelId) -> gpui::Div {
         let sign = match self.panel_kind(panel) {
             PanelKind::View(kind) => match kind {
-                ViewKind::Start | ViewKind::Features => Icon::Kamon,
                 ViewKind::Navigator => Icon::Sidebar,
                 ViewKind::AccountManager => Icon::Members,
                 ViewKind::Settings => Icon::Settings,
@@ -174,6 +173,8 @@ impl Workspace {
                 ViewKind::NewTab => Icon::Plus,
                 ViewKind::Notifications => Icon::Inbox,
                 ViewKind::PrivacyDashboard => Icon::Shield,
+                // The start page, the features, and what has no sign yet.
+                _ => Icon::Kamon,
             },
             PanelKind::Settings(_) | PanelKind::Manage(..) => Icon::Settings,
             PanelKind::SpaceBrowser(_) => Icon::Home,
