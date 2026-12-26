@@ -75,11 +75,11 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, `tasks`, `taskbar`, plus `trusted`. The
-names for components 8 to 18 are **proposed**. A new decision gets its
-own module, or a fold into an existing one as verification.md proposes,
-never a helper in the shell crate that needed it. Kept sends (component
-99) are `send_queue`'s. Message edits and forwarding (component 93) are
+`account_edit`, `reactions`, `taskbar`, plus `trusted`. The names for
+components 8 to 18 are **proposed**. A new decision gets its own module,
+or a fold into an existing one as verification.md proposes, never a
+helper in the shell crate that needed it. Kept sends (component 99) are
+`send_queue`'s. Message edits and forwarding (component 93) are
 `message_edit`'s, completion (component 108) is `completion`'s, and a
 broadcast's message in its room's send queue (component 91) is
 `broadcast_queue`'s. What a file gives away (component 125) is
@@ -256,6 +256,13 @@ From
 - **`RP-`** is the prefix of the message a reply answers (component
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
+- **Background tasks** (component 138) are the module `tasks`, and their
+  properties are `BT-`. They decide whether another ban goes out after a
+  cancel, so they are on the list of
+  [high-stakes components](#specifications-that-catch-a-wrong-rule):
+  BT-1, BT-4, BT-5, BT-7, BT-8, BT-17 and BT-18, what is sent after a
+  pause, a cancel or a restart, what is asked about again, and what is
+  written to the session file.
 - **`MX-`** is the prefix of what a file gives away (component 125).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
@@ -272,7 +279,6 @@ From
 - **`VI-`** is the prefix of Vim keys (component 123).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
-- **`BT-`** is the prefix of background tasks (component 138).
 - **`TF-`** is the prefix of text files (component 124).
 - **A new property** goes into its component's section of
   verification.md in the same change as the code that proves it. A
@@ -1777,13 +1783,10 @@ that every other statement named. What that means in kyubi:
   (editing an account: AE-1 to AE-3, with which policy an account starts
   again, AE-4 to AE-6, which devices are signed out, and AE-8 to AE-12,
   when a request that cannot be undone is sent and what is said of its
-  end), 138 (background tasks: BT-1, BT-4, BT-5, BT-7, BT-8, BT-17 and
-  BT-18, what is sent after a pause, a cancel or a restart, what is
-  asked about again, and what is written to the session file) and 130
-  (encrypted databases: DB-1 to DB-6) and 136 (the lock: LK-1) and 137
-  (log files: LE-1 to LE-6). A new component that decides what leaves
-  the machine, what is shown in clear, or what is kept secret joins the
-  list.
+  end) and 130 (encrypted databases: DB-1 to DB-6) and 136 (the lock:
+  LK-1) and 137 (log files: LE-1 to LE-6). A new component that decides
+  what leaves the machine, what is shown in clear, or what is kept
+  secret joins the list.
 
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
