@@ -107,6 +107,11 @@ pub mod actions {
             /// The navigator's panel number.
             panel: u64,
         },
+        /// The navigator's button that shows the open room.
+        OpenRoom {
+            /// The navigator's panel number.
+            panel: u64,
+        },
         /// An account of the navigator's rail.
         Account {
             /// Its number (its `acct:<n>`).
@@ -621,6 +626,7 @@ impl Workspace {
             }
             // Their actions name them.
             Subject::RoomOrder { .. }
+            | Subject::OpenRoom { .. }
             | Subject::Account { .. }
             | Subject::Dock { .. }
             | Subject::Profile { .. }
@@ -710,6 +716,18 @@ impl Workspace {
             Subject::RoomOrder { .. } => {
                 self.order_items(&mut items);
                 "Room order"
+            }
+            Subject::OpenRoom { .. } => {
+                items.named("show", "Show the open room", navigator::RevealFocused);
+                if self.browses_an_account() {
+                    let label = if self.nav_style().follow_open_room {
+                        "Stop always showing the open room"
+                    } else {
+                        "Always show the open room"
+                    };
+                    items.named("follow", label, navigator::ToggleFollow);
+                }
+                "Open room"
             }
             Subject::Account { account } => {
                 self.account_items(&mut items, *account);
@@ -1430,6 +1448,13 @@ impl Workspace {
             items.line();
             if self.membership_of(account, room) == Some(Membership::Joined) {
                 items.on_chosen("members", "Members", super::members::actions::OpenMembers);
+                if self.requests_waiting(account, room) > 0 {
+                    items.on_chosen(
+                        "requests",
+                        "Who asks to join",
+                        super::members::actions::OpenRequests,
+                    );
+                }
                 items.on_chosen("manage", "Manage room", super::manage::actions::Open);
             }
             self.report_room_item(items, account, cx);
@@ -1455,8 +1480,12 @@ impl Workspace {
                 items.push(id, label, action, false);
             }
         };
-        let everywhere = super::search::actions::InAccount;
-        offer(items, "search", "Search your rooms", Box::new(everywhere));
+        let everywhere: Box<dyn Action> = if self.several_accounts() {
+            Box::new(super::search::actions::InAllAccounts)
+        } else {
+            Box::new(super::search::actions::InAccount)
+        };
+        offer(items, "search", "Search your rooms", everywhere);
         offer(items, "new_tab", "New tab", Box::new(ws::NewTab));
         offer(
             items,
@@ -1601,6 +1630,7 @@ impl Workspace {
             }
             Subject::Space { tab, .. } => (NAVIGATOR, format!(".tab.{tab}")),
             Subject::RoomOrder { panel } => (NAVIGATOR, format!(".{panel}.sort")),
+            Subject::OpenRoom { panel } => (NAVIGATOR, format!(".{panel}.reveal")),
             Subject::Account { account } => (NAVIGATOR, format!(".account.{account}")),
             Subject::Panel { panel } => {
                 of(*panel);

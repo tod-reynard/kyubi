@@ -23,6 +23,7 @@ use kyubi_core::room_order::WriteScope;
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::groups::{AccountRail, Navigator};
+use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::Workspace;
@@ -567,6 +568,11 @@ impl Workspace {
             AccountRail::Bottom => (AccountRail::Top, "top"),
         };
         let wanted = |style: &Navigator| style.account_rail == rail;
-        self.write_nav_style((ACCOUNT_RAIL, name), WriteScope::Profile, &wanted, cx);
+        self.write_nav_style(
+            (ACCOUNT_RAIL, Value::from(name)),
+            WriteScope::Profile,
+            &wanted,
+            cx,
+        );
     }
 }

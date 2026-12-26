@@ -75,19 +75,20 @@ and time is never read.
 `profiles`, `saved_layouts`, `wrong_account`, `message_heads`,
 `message_text`, `command`, `reading`, `switch`, `levels`, `database`,
 `room_sidebar`, `lock`, `log_file`, `image_packs`, `command_search`,
-`account_edit`, `reactions`, `taskbar`, plus `trusted`. The names for
-components 8 to 18 are **proposed**. A new decision gets its own module,
-or a fold into an existing one as verification.md proposes, never a
-helper in the shell crate that needed it. Kept sends (component 99) are
-`send_queue`'s. Message edits and forwarding (component 93) are
-`message_edit`'s, completion (component 108) is `completion`'s, and a
-broadcast's message in its room's send queue (component 91) is
-`broadcast_queue`'s. What a file gives away (component 125) is
-`exposure`'s. Sealed settings (component 129) are `sealed_settings`'s.
-Key badges (component 154) are in `keys`, in its `badges` module. The
-message a reply answers (component 139) is `replied`'s. Vim keys
-(component 123) are `vim`'s. Long messages (component 135) are
-`long_message`'s. Beyond the two crates,
+`account_edit`, `reactions`, `knocking`, `taskbar`, `log_badge`, plus
+`trusted`. The names for components 8 to 18 are **proposed**. A new
+decision gets its own module, or a fold into an existing one as
+verification.md proposes, never a helper in the shell crate that needed
+it. Kept sends (component 99) are `send_queue`'s. Message edits and
+forwarding (component 93) are `message_edit`'s, completion (component
+108) is `completion`'s, and a broadcast's message in its room's send
+queue (component 91) is `broadcast_queue`'s. What a file gives away
+(component 125) is `exposure`'s. Sealed settings (component 129) are
+`sealed_settings`'s. Key badges (component 154) are in `keys`, in its
+`badges` module. The message a reply answers (component 139) is
+`replied`'s. Vim keys (component 123) are `vim`'s. Long messages
+(component 135) are `long_message`'s. The message index (component 157)
+is `message_index`'s. Beyond the two crates,
 [D18](../architecture.md#decision-records) has agents also try
 *verified islands*: synchronous kernels inside shell crates that touch
 library types. The principle is **decided**; the mechanics and the four
@@ -247,8 +248,9 @@ From
   `RB-` (the room's sidebar), `LK-` (the lock), `LE-` (log files), `IP-`
   (image packs), `PA-` (the palette's order), `AE-` (editing an
   account), `RX-` (reactions of one meaning; `RG-` is the registry's),
-  `TB-` (the taskbar's icon). The ranges are in the
-  [summary table](../verification.md#summary). `LM-` is long messages.
+  `KN-` (asking to join, in `knocking`), `TB-` (the taskbar's icon). The
+  ranges are in the [summary table](../verification.md#summary). `LM-`
+  is long messages.
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
@@ -270,11 +272,16 @@ From
   CW-1, CW-3 to CW-5, CW-9 to CW-15, CW-17 and CW-18.
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
+- **`KW-`** is the prefix of the operating system in a key binding's
+  `when`, in `keys` (component 120).
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`KB-`** is the prefix of key badges (component 154).
+- **`LU-`** is the prefix of the badge of the log's button (component
+  151).
 - **`VI-`** is the prefix of Vim keys (component 123).
 - **`ME-`** is the prefix of message edits, deletions, failed sends and
   forwarding (component 93).
+- **`MI-`** is the prefix of the message index (component 157).
 - **`TF-`** is the prefix of text files (component 124).
 - **`RA-`** is the prefix of how the rails are arranged (component 162).
 - **A new property** goes into its component's section of
@@ -331,16 +338,16 @@ file's bytes), `Plan` (a message to several rooms, in `broadcast`),
 `HierarchyPermit` (a page of a space's hierarchy), `SpaceEditPermit` (an
 edit of a space's children), `ShareOrderPermit` (one space's order,
 written into its account data), `LeavePermit` (leaving one room, one
-way), `ActPermit` (one act on one person in one room), `EditPermit` (one
-edit of a room's settings), `LevelsPermit` (one edit of its power
-levels), `AclPermit` (one server access list for one room),
-`RevealPermit` (something the automation endpoint shows in clear),
-`ReplacePermit` (the rename of an encrypted copy over its database) and
-`Authorized` (a SOCKS connection). Each has private fields, no public
-constructor other than its verified decision function and no `Clone`,
-and the shell's effect function takes it by value. The core cannot make
-the shell ask for a token, so a shell integration test checks each
-effect path
+way), `KnockPermit` (asking to join one room, with one reason or none),
+`ActPermit` (one act on one person in one room), `EditPermit` (one edit
+of a room's settings), `LevelsPermit` (one edit of its power levels),
+`AclPermit` (one server access list for one room), `RevealPermit`
+(something the automation endpoint shows in clear), `ReplacePermit` (the
+rename of an encrypted copy over its database) and `Authorized` (a SOCKS
+connection). Each has private fields, no public constructor other than
+its verified decision function and no `Clone`, and the shell's effect
+function takes it by value. The core cannot make the shell ask for a
+token, so a shell integration test checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
@@ -1468,6 +1475,31 @@ the ledger entry is "The command language, verified".
   the frozen one does. It is the evidence to send to the specifier, and
   is not committed.
 
+### Findings of 2026-12-23, conditions on the operating system
+
+Found by the verus-specifier's run on component 120 and on D530's
+amendment of component 2, at the pinned release; both are in their
+ledger entries.
+
+- **`when` is a keyword too.** A variable named `when` before
+  `decreases` or in it is a syntax error, "expected an expression"
+  (`decreases x when y via z` is Verus's grammar). A module, an enum's
+  variant and an enum may keep the name in other cases of letters; the
+  parameter is `cond` in `keys::when`.
+- **A recursive specification function may call itself under a
+  quantifier**, and over a tree of `Box`es: `spec_holds` recurs inside a
+  `forall` over depths and an `exists` over places, with
+  `decreases cond` alone, and `Box::new` builds a tree in a
+  specification function.
+- **A struct pattern without `..` works in a specification function**,
+  and makes the compiler ask about a field added later (E0027, in a run
+  of Verus and not in a plain build, which erases the function). Use it
+  where a flag left out of a list would fail open, as in
+  `settings::layer`'s `asks_room`.
+- **A stub that takes an owned tree must use it.** Clippy's
+  `needless_pass_by_value` refuses one that ignores or only borrows it,
+  and `let_underscore_drop` a `let _ =` of it. Return it in one case.
+
 ### Findings of 2026-12-23, editing an account
 
 Found by the verus-prover's run on AE-1 to AE-13, at the pinned release;
@@ -1802,14 +1834,19 @@ that every other statement named. What that means in kyubi:
   (editing an account: AE-1 to AE-3, with which policy an account starts
   again, AE-4 to AE-6, which devices are signed out, and AE-8 to AE-12,
   when a request that cannot be undone is sent and what is said of its
-  end) and 130 (encrypted databases: DB-1 to DB-6) and 136 (the lock:
-  LK-1) and 137 (log files: LE-1 to LE-6). A new component that decides
-  what leaves the machine, what is shown in clear, or what is kept
-  secret joins the list.
+  end), 130 (encrypted databases: DB-1 to DB-6), 144 (asking to join:
+  KN-2 to KN-4, when a request is sent and with which reason, and KN-6,
+  who is told of one) and 136 (the lock: LK-1) and 137 (log files: LE-1
+  to LE-6). A new component that decides what leaves the machine, what
+  is shown in clear, or what is kept secret joins the list.
 
 Component 125 (what a file gives away) is on it too: MX-1, which values
 are shown, MX-2 and MX-3, which files are looked at and downloaded for
 it, and MX-9, which kind a tag is.
+
+MX-12 and MX-14 of component 125 are on it as well: what a check that
+the user starts may download, whether a download for a look alone may
+start, and what is kept of one that has ended.
 
 Component 129 (sealed settings) is on it too: SD-1 to SD-3, when an
 account's settings count as unread.

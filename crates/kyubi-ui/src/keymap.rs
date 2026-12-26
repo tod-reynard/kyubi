@@ -12,7 +12,7 @@
 //! and every `ctrl-w` sequence is bound `TabGroup && !Input`, and with
 //! Vim's keys in a composer's Normal mode too. They are bound after
 //! `gpui_component::init`, so they win over the components' at equal depth.
-//! The user keymap file and its loader come later.
+//! The user's keymap file ([`user`]) is bound after them.
 //!
 //! One table holds every row, each marked with what has it: [`bind_preset`]
 //! binds the rows of a choice, and [`texts`] gives the same rows as written
@@ -688,6 +688,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         vim("space n s", navigator::NextSort, WS),
         vim("space n u", navigator::UseUsualOrder, WS),
         vim("space n v", navigator::ToggleRows, WS),
+        vim("space n a", navigator::ToggleFollow, WS),
         vim("space n c", create_join::OpenCreateJoin, WS),
         vim("space n k", navigator::PinSpace::default(), WS),
         vim("space n shift-k", navigator::UnpinSpace::default(), WS),
@@ -1029,6 +1030,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         rows.extend([
             bare("/", search::InRoom, TL),
             vim("space o /", search::InAccount, WS),
+            vim("space /", search::InAllAccounts, WS),
             vim("space o i", info::Open, WS),
             bare("j", search::SelectNext, FOUND),
             all("down", search::SelectNext, FOUND),
@@ -1043,6 +1045,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("l", search::Open::default(), FOUND),
             bare("/", search::FocusField, FOUND),
             bare("a", search::ToggleScope, FOUND),
+            bare("shift-a", search::NextAccount, FOUND),
             all("alt-a", search::ToggleScope, FIELD),
             bare("b", search::LoadOlder, FOUND),
             all("enter", search::LeaveField, FIELD),
@@ -1393,6 +1396,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-u", members::Unban, MEMBERS),
             bare("shift-r", members::SetRole, MEMBERS),
             vim("space o m", members::OpenMembers, NAV),
+            vim("space o shift-m", members::OpenRequests, NAV),
+            vim("space o shift-m", members::OpenRequests, TL),
+            vim("space o shift-m", members::OpenRequests, "Manage && !Input"),
             bare("y", moderate::Confirm, ASKING),
             all("secondary-enter", moderate::Confirm, ASKING),
             all("secondary-enter", moderate::Confirm, FIELD),
@@ -1412,6 +1418,28 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, FIELD),
+        ]);
+    }
+    // Asking to join a room (`knocking.rs`, D740). `enter` alone never
+    // sends.
+    {
+        use crate::workspace::knocking_actions::{self as room, question as knock};
+        const ENDED: &str = "Invitation && request_ended";
+        const ASKING: &str = "KnockQuestion && !Input";
+        const FIELD: &str = "KnockReason > Input";
+        rows.extend([
+            bare("a", room::AskToJoin, ENDED),
+            all("secondary-enter", room::AskToJoin, ENDED),
+            bare("y", knock::Confirm, ASKING),
+            all("secondary-enter", knock::Confirm, ASKING),
+            all("secondary-enter", knock::Confirm, FIELD),
+            bare("n", knock::Cancel, ASKING),
+            all("escape", knock::Cancel, ASKING),
+            bare("r", knock::FocusReason, ASKING),
+            all("tab", knock::FocusReason, ASKING),
+            all("enter", knock::LeaveReason, FIELD),
+            all("escape", knock::LeaveReason, FIELD),
+            all("tab", knock::LeaveReason, FIELD),
         ]);
     }
     // What a room or a space is set to (`manage.rs`, D471). In a field
@@ -1731,6 +1759,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("/", settings_editor::FocusSearch, SET_ROWS),
         all("secondary-f", settings_editor::FocusSearch, SET_ROWS),
         all("escape", settings_editor::ClearSearch, SET_ROWS),
+        bare("o", settings_editor::OpenFile, SET_ROWS),
         all("enter", settings_editor::Apply, SET_CHOICES),
         all("escape", settings_editor::Cancel, SET_CHOICES),
         all("enter", settings_editor::Apply, SET_VALUE),
@@ -1753,6 +1782,17 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             vim(
                 "space n f",
                 crate::workspace::file_facts_actions::ShowExposed::default(),
+                WS,
+            ),
+            // Their older photos (D584).
+            vim(
+                "space n p",
+                crate::workspace::file_facts_actions::CheckOlderPhotos::default(),
+                WS,
+            ),
+            vim(
+                "space n shift-p",
+                crate::workspace::file_facts_actions::StopCheckingPhotos::default(),
                 WS,
             ),
             bare("j", inbox::SelectNext, IN),
@@ -2217,9 +2257,15 @@ fn app_rows() -> Vec<Row> {
             crate::workspace::search_actions::InAccount,
             WS,
         ),
+        kyubi(
+            "alt-shift-f",
+            crate::workspace::search_actions::InAllAccounts,
+            WS,
+        ),
         kyubi("secondary-,", actions::OpenSettings, WS),
         kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
         kyubi("secondary-shift-m", crate::notify::actions::OpenInbox, WS),
+        kyubi("secondary-shift-l", actions::OpenLog, WS),
         kyubi("secondary-shift-o", actions::OpenLayout::default(), WS),
         kyubi("secondary-shift-h", navigator::ShowOutside, WS),
         kyubi("secondary-shift-d", navigator::ShowDirect, WS),
@@ -2344,6 +2390,9 @@ const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 /// `secondary` with each digit: the centre's groups in `standard`.
 const SECONDARY_DIGITS: [&str; 9] = nine!("secondary-");
+
+pub mod schema;
+pub mod user;
 
 #[cfg(test)]
 mod tests;

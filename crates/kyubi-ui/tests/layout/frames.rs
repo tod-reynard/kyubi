@@ -24,7 +24,7 @@ use super::{START, facts, tabs, timeline};
 
 /// Groups side by side with these weights, one panel in each. The last one
 /// is focused, and the ones before it were focused in order.
-fn row(shares: &[u32]) -> (Layout, Vec<NodeId>) {
+pub(super) fn row(shares: &[u32]) -> (Layout, Vec<NodeId>) {
     let (mut layout, first, _) = alone();
     let mut groups = vec![first];
     for n in 1..shares.len() {
@@ -298,16 +298,16 @@ fn other_edits_keep_a_threads_mark() {
     let room = layout.insert(timeline(50), groups[0], 0).unwrap();
     let thread = layout.open(room, timeline(51), OpenKind::Thread).unwrap();
     let place = layout.group_of(thread).unwrap();
-    layout.focus_group(groups[2]).unwrap();
-    layout.toggle_zoom(groups[2]).unwrap();
-    layout.toggle_zoom(groups[2]).unwrap();
-    layout.merge(groups[2], groups[1]).unwrap();
+    assert_eq!(place, groups[2]);
+    layout.focus_group(groups[1]).unwrap();
+    layout.toggle_zoom(groups[1]).unwrap();
+    layout.toggle_zoom(groups[1]).unwrap();
+    let other = tabs(&layout, place)[0];
     layout
-        .move_panel(
-            tabs(&layout, groups[1])[0],
-            Dest::Beside(groups[1], Direction::Down),
-        )
+        .move_panel(other, Dest::Beside(groups[1], Direction::Down))
         .unwrap();
+    let below = layout.group_of(other).unwrap();
+    layout.merge(below, groups[1]).unwrap();
     layout.close(tabs(&layout, groups[1])[0]).unwrap();
     let next = layout.open(room, timeline(52), OpenKind::Thread).unwrap();
     assert_eq!(tabs(&layout, place), [next]);

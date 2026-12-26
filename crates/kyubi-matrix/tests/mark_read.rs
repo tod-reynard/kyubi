@@ -300,6 +300,13 @@ async fn a_reply_that_is_newest_keeps_no_count() {
 /// or where nobody can say whether it is one (WA-2).
 #[tokio::test(flavor = "multi_thread")]
 async fn the_setting_makes_the_receipts_public() {
+    // Unconstrained, or a dropped `MockGuard` can spin for ever: it waits
+    // for its lock inside this poll, which tokio stops serving once the
+    // poll has used its budget up.
+    tokio::task::unconstrained(mark_under_each_setting()).await;
+}
+
+async fn mark_under_each_setting() {
     let writable = json!(false);
     for (threads_too, read_only) in [
         (true, Some(writable.clone())),
