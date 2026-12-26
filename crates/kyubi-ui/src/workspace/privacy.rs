@@ -34,6 +34,8 @@ use std::hash::{Hash as _, Hasher as _};
 use std::time::Duration;
 
 use gpui::{BorrowAppContext as _, Context, InteractiveElement, ScrollHandle, Task, Window};
+use kyubi_core::address_facts::{self, HomeNetworks, Marking, NetworkKind, Sighting};
+use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::navigator::Step;
 use kyubi_core::privacy_audit::{
     self as audit, AccountFacts, DeviceFacts, DeviceName, Facts, Finding, Mark, SettingFacts,
@@ -46,6 +48,7 @@ use kyubi_matrix::account::linked::{Linked, Links, Of, Place, number};
 use kyubi_matrix::account::room_settings::OwnPlace;
 use kyubi_matrix::account::rows::Membership;
 use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
+use kyubi_matrix::networks::{self, Origin as NetworkOrigin};
 use kyubi_settings::{SettingMeta, store::Settings};
 use tokio::sync::oneshot;
 
@@ -109,6 +112,9 @@ pub mod actions {
         Account,
         /// Show the account's direct chats in the navigator.
         DirectChats,
+        /// Mark the network the account was seen from as the user's home
+        /// network, or take the mark off.
+        HomeNetwork,
         /// Pause the account, so that it is not connected at the same time
         /// as the account of the other profile.
         Pause,
@@ -133,6 +139,30 @@ pub mod actions {
         /// The finding; the selected one when absent.
         #[serde(default)]
         pub finding: Option<u64>,
+    }
+
+    /// Show the addresses of one account, or hide them again: the one its
+    /// homeserver saw, and those bound to it.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = privacy)]
+    pub struct ToggleAddress {
+        /// The account, from 1; the selected line's when absent.
+        #[serde(default)]
+        pub account: Option<usize>,
+    }
+
+    /// Mark the network an account was last seen from as your home network,
+    /// or take the mark off (D982).
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = privacy)]
+    pub struct MarkHomeNetwork {
+        /// The account, from 1; the selected line's when absent.
+        #[serde(default)]
+        pub account: Option<usize>,
+        /// Whether to mark it or to take the mark off; whichever changes
+        /// something when absent.
+        #[serde(default)]
+        pub home: Option<bool>,
     }
 
     /// Which findings are listed.
@@ -174,8 +204,7 @@ pub mod actions {
             /// Ask the homeserver of every account of the profile, one
             /// after another.
             CheckAll,
-            /// Show or hide the addresses that homeservers saw, and those
-            /// bound to accounts.
+            /// Show or hide the addresses of every listed account.
             ToggleAddresses,
             /// List the dismissed findings too, or leave them out.
             ToggleDismissed,
@@ -266,6 +295,12 @@ pub(super) struct Known {
     stored: Vec<OwnDevice>,
     /// The devices as its homeserver listed them.
     listed: Option<Listed>,
+    /// Where this device was when the homeserver last saw it: the tables'
+    /// word on the address in `listed`.
+    pub(super) origin: Option<NetworkOrigin>,
+    /// How the account connected when that was asked: the address says
+    /// nothing of a connection made since.
+    pub(super) route: Option<NetworkPolicy>,
     /// Whether its profile gives a time zone, once asked.
     time_zone: Option<bool>,
     /// The addresses bound to it, once asked.
@@ -316,6 +351,15 @@ pub(super) enum Line {
     Finding(u64),
 }
 
+/// The networks the user marked as home; none in a new window.
+pub(super) struct Homes(pub(super) HomeNetworks);
+
+impl Default for Homes {
+    fn default() -> Self {
+        Self(HomeNetworks::restored(&[]))
+    }
+}
+
 /// What the window keeps of the privacy dashboard.
 #[derive(Default)]
 pub(super) struct PrivacyUi {
@@ -323,10 +367,13 @@ pub(super) struct PrivacyUi {
     known: HashMap<usize, Known>,
     numbers: HashMap<Key, u64>,
     pub(super) dismissed: Vec<Mark>,
+    /// The networks the user marked as their home network (D982).
+    pub(super) homes: Homes,
     pub(super) severity: Option<Severity>,
     pub(super) account: Option<usize>,
     pub(super) shows_dismissed: bool,
-    pub(super) shows_addresses: bool,
+    /// The accounts whose addresses are drawn, by the window's index.
+    addresses: BTreeSet<usize>,
     selected: Option<Line>,
     stale: bool,
     /// The accounts whose store is read again with the next list.
@@ -360,6 +407,48 @@ impl PrivacyUi {
     /// What is known of an account.
     pub(super) fn known(&self, account: usize) -> Option<&Known> {
         self.known.get(&account)
+    }
+
+    /// Whether the addresses of the account at `index` are drawn.
+    pub(super) fn shows_address(&self, index: usize) -> bool {
+        self.addresses.contains(&index)
+    }
+
+    /// Whether those of every listed account are.
+    pub(super) fn shows_addresses(&self) -> bool {
+        let mut accounts = self.accounts().peekable();
+        accounts.peek().is_some() && accounts.all(|index| self.shows_address(index))
+    }
+
+    /// Whether the homeserver told of an address of the account at `index`.
+    pub(super) fn has_address(&self, index: usize) -> bool {
+        self.known(index).is_some_and(|known| {
+            let device = known.this_device().and_then(|(_, device)| device);
+            device.is_some_and(|device| device.address.is_some())
+                || known.bound.as_ref().is_some_and(|bound| !bound.is_empty())
+        })
+    }
+
+    /// The number of the network that the account at `index` was seen from,
+    /// which is what a mark is put on; none where that is not known.
+    pub(super) fn network(&self, index: usize) -> Option<u32> {
+        self.known(index)?.origin.as_ref()?.network
+    }
+
+    /// The word for that network (D981); none before a check, and where the
+    /// homeserver gave no address.
+    pub(super) fn network_kind(&self, index: usize) -> Option<NetworkKind> {
+        let origin = self.known(index)?.origin.as_ref()?;
+        Some(origin.kind(&self.homes.0))
+    }
+
+    /// Whether the account at `index` went over Tor when its homeserver was
+    /// asked where it saw it.
+    pub(super) fn seen_over_tor(&self, index: usize) -> bool {
+        matches!(
+            self.known(index).and_then(|known| known.route),
+            Some(NetworkPolicy::Tor | NetworkPolicy::TorExternal)
+        )
     }
 
     /// The finding numbered `number`, while it is listed.
@@ -420,6 +509,7 @@ impl PrivacyUi {
         self.known.remove(&index);
         self.rooms.remove(&index);
         self.reread.remove(&index);
+        self.addresses.remove(&index);
         if self.account == Some(index) {
             self.account = None;
         }
@@ -480,8 +570,17 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
             this.check_privacy(a.account, cx);
         }))
         .on_action(cx.listener(|this, _: &actions::CheckAll, _, cx| this.check_all_privacy(cx)))
+        .on_action(cx.listener(|this, a: &actions::ToggleAddress, _, cx| {
+            this.toggle_address(a.account, cx);
+        }))
         .on_action(cx.listener(|this, _: &actions::ToggleAddresses, _, cx| {
-            this.privacy.shows_addresses = !this.privacy.shows_addresses;
+            let privacy = &mut this.privacy;
+            if privacy.shows_addresses() {
+                privacy.addresses.clear();
+            } else {
+                let accounts: Vec<usize> = privacy.accounts().collect();
+                privacy.addresses.extend(accounts);
+            }
             this.privacy_acted(cx);
         }))
         .on_action(cx.listener(|this, _: &actions::ToggleDismissed, _, cx| {
@@ -508,6 +607,13 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
         }))
         .on_action(cx.listener(|this, a: &actions::Dismiss, _, cx| {
             this.dismiss_privacy(a.finding, cx);
+        }))
+        .on_action(cx.listener(|this, a: &actions::MarkHomeNetwork, _, cx| {
+            let index = match a.account {
+                Some(account) => account.checked_sub(1),
+                None => this.privacy_account(),
+            };
+            this.mark_home_network(index, a.home, cx);
         }))
         .on_action(cx.listener(|this, a: &actions::SetFilter, _, cx| {
             this.privacy.severity = severity_of(a.severity);
@@ -609,9 +715,32 @@ impl Workspace {
 
     /// The window lost the focus: addresses are hidden (D591).
     pub(super) fn hide_addresses(&mut self, cx: &mut Context<'_, Self>) {
-        if std::mem::take(&mut self.privacy.shows_addresses) {
+        if !std::mem::take(&mut self.privacy.addresses).is_empty() {
             self.privacy_acted(cx);
         }
+    }
+
+    /// `privacy::ToggleAddress`: shows the addresses of one account, or hides
+    /// them (D591).
+    fn toggle_address(&mut self, account: Option<usize>, cx: &mut Context<'_, Self>) {
+        let index = match account {
+            Some(account) => account.checked_sub(1),
+            None => self.privacy_account(),
+        };
+        let live = self.live_accounts();
+        let Some(index) = index.filter(|index| live.contains(index)) else {
+            self.refuse("Refused: no account is selected", cx);
+            return;
+        };
+        let addresses = &mut self.privacy.addresses;
+        if !addresses.remove(&index) {
+            if !self.privacy.has_address(index) {
+                self.refuse("Refused: no address of this account is known", cx);
+                return;
+            }
+            self.privacy.addresses.insert(index);
+        }
+        self.privacy_acted(cx);
     }
 
     /// Asks an account's own store for its devices. Sends nothing.
@@ -707,7 +836,15 @@ impl Workspace {
         let listed = audit::audit(&facts);
         let mut rows = Vec::with_capacity(listed.len());
         for listed in &listed {
-            let (key, subject) = key_of(&listed.finding, &own, &links, &devices, &postures);
+            let networks = |index| self.privacy.network(index);
+            let (key, subject) = key_of(
+                &listed.finding,
+                &own,
+                &links,
+                &devices,
+                &postures,
+                &networks,
+            );
             let next = self.privacy.numbers.len() as u64 + 1;
             let number = *self.privacy.numbers.entry(key).or_insert(next);
             let mark = audit::mark(listed, &ids, subject);
@@ -791,11 +928,25 @@ impl Workspace {
                     places: 0,
                     others: 0,
                     pool: postures.pool.get(at).copied().unwrap_or(false),
-                    // The shell does not look addresses up yet (D980).
-                    sighting: None,
+                    sighting: self.sighting(*index, postures.expects_vpn.get(at) == Some(&true)),
                 }
             })
             .collect()
+    }
+
+    /// Whether it is a finding where the account at `index` was seen, by the
+    /// core's rule (D982).
+    fn sighting(&self, index: usize, expects_vpn: bool) -> Option<Sighting> {
+        let kind = self.privacy.network_kind(index)?;
+        address_facts::sighting(kind, self.privacy.seen_over_tor(index), expects_vpn)
+    }
+
+    /// Whether the account at `index` connects another way than when its
+    /// homeserver was asked where it saw it.
+    pub(super) fn seen_before_reroute(&self, index: usize) -> bool {
+        let then = self.privacy.known(index).and_then(|known| known.route);
+        let now = self.accounts.get(index).map(|model| model.policy);
+        then.is_some() && then != now
     }
 
     /// The posture that a finding on a setting is about.
@@ -816,6 +967,10 @@ impl Workspace {
         let report = &self.privacy.report;
         let device = match &row.finding {
             Finding::Device { device, .. } => report.devices.get(*device).map(|(_, d)| d),
+            Finding::HomeNetwork { .. } => row
+                .accounts
+                .first()
+                .and_then(|index| self.privacy.known(*index)?.this_device()?.1),
             _ => None,
         };
         let phones = match &row.finding {
@@ -855,7 +1010,8 @@ impl Workspace {
         // What two profiles have in common shows least while only one of the
         // two accounts is connected (D594).
         let apart = match row.finding {
-            Finding::RoomsElsewhere { .. } => true,
+            // And a paused account is not seen at all.
+            Finding::RoomsElsewhere { .. } | Finding::HomeNetwork { .. } => true,
             Finding::Common { elsewhere, .. } => elsewhere > 0,
             _ => false,
         };
@@ -878,6 +1034,15 @@ impl Workspace {
             | Finding::Device { .. } => vec![(WayArg::Account, "Open the account")],
             Finding::KeyPool { .. } => vec![(WayArg::Setting, "Open the setting")],
             Finding::TimeZone { .. } => vec![(WayArg::TimeZone, "Remove the time zone")],
+            Finding::HomeNetwork { marked: true, .. } => vec![
+                (WayArg::Account, "Open the account"),
+                (WayArg::HomeNetwork, "Not my home network"),
+            ],
+            Finding::HomeNetwork { marked: false, .. } => vec![
+                (WayArg::Account, "Open the account"),
+                (WayArg::HomeNetwork, "It is my home network"),
+                (WayArg::Setting, "Open the setting"),
+            ],
             Finding::PlainChats { .. } => vec![(WayArg::DirectChats, "Show direct chats")],
             Finding::Relaxed { accounts, .. } => {
                 let mut ways = Vec::new();
@@ -897,8 +1062,7 @@ impl Workspace {
             | Finding::SharedRooms { .. }
             | Finding::RoomsElsewhere { .. }
             | Finding::Bound { .. }
-            | Finding::Pictures { .. }
-            | Finding::HomeNetwork { .. } => Vec::new(),
+            | Finding::Pictures { .. } => Vec::new(),
         }
     }
 
@@ -1018,21 +1182,47 @@ impl Workspace {
         let (done, answer) = oneshot::channel();
         let command = Command::Exposure(ExposureCommand::Check { done });
         model.handle.command(command).ok()?;
+        let route = model.policy;
         let known = self.privacy.known.entry(index).or_default();
         known.asking = Asking::Asks;
         known.cleared = false;
         self.privacy_acted(cx);
         Some(cx.spawn(async move |this, cx| {
             let answer = answer.await.ok();
-            let _gone = this.update(cx, |ws, cx| ws.homeserver_answered(index, answer, cx));
+            // What the store had is taken at once, so that a newer reading of
+            // it, made while the address is looked up, stands.
+            if let Some(answer) = answer.as_ref().filter(|answer| answer.devices.is_some()) {
+                let _gone = this.update(cx, |ws, _| {
+                    if let Some(known) = ws.privacy.known.get_mut(&index) {
+                        known.stored.clone_from(&answer.stored);
+                    }
+                });
+            }
+            // The tables take a moment to unpack, so the address is looked
+            // up before the answer is taken: the two are never apart.
+            let address = answer.as_ref().and_then(|answer| {
+                let mut devices = answer.devices.iter().flatten();
+                devices.find(|device| device.this)?.address.clone()
+            });
+            let looked = cx.background_executor().spawn(async move {
+                let found = networks::origins(&[address?.as_str()]);
+                found.into_iter().next().flatten()
+            });
+            let sighted = (looked.await, route);
+            let _gone = this.update(cx, |ws, cx| {
+                ws.homeserver_answered(index, answer, sighted, cx);
+            });
         }))
     }
 
-    /// Takes a homeserver's answer. What it left out stays as it was.
+    /// Takes a homeserver's answer, with what the tables say of the address in
+    /// it and how the account connected when it was asked. What the answer
+    /// left out stays as it was.
     fn homeserver_answered(
         &mut self,
         index: usize,
         answer: Option<Checked>,
+        (origin, route): (Option<NetworkOrigin>, NetworkPolicy),
         cx: &mut Context<'_, Self>,
     ) {
         if self.accounts.get(index).is_none_or(|model| model.removed) {
@@ -1041,11 +1231,14 @@ impl Workspace {
         let known = self.privacy.known.entry(index).or_default();
         known.asking = Asking::No;
         known.partial = true;
+        let mut seen = false;
         if let Some(answer) = answer {
             known.partial =
                 answer.devices.is_none() || answer.time_zone.is_none() || answer.bound.is_none();
             if let Some(devices) = answer.devices {
-                known.stored.clone_from(&answer.stored);
+                seen = true;
+                known.origin = origin;
+                known.route = Some(route);
                 known.listed = Some(Listed {
                     at: answer.at,
                     devices,
@@ -1064,6 +1257,86 @@ impl Workspace {
         }
         self.privacy.stale = true;
         self.refresh_privacy(cx);
+        if seen {
+            self.end_dismissals(index, cx);
+        }
+        self.privacy_acted(cx);
+    }
+
+    /// The homeserver of the account at `index` has said where it saw the
+    /// account: a dismissal of a sighting that is over ends, so that the
+    /// same network is a finding again when it is seen the next time (D982).
+    fn end_dismissals(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        let Some(acct) = self.acct_name(index) else {
+            return;
+        };
+        let checked = [account_number(&acct)];
+        let privacy = &mut self.privacy;
+        let rows = privacy.report.rows.iter();
+        let now: Vec<Mark> = rows.filter_map(|row| row.mark.clone()).collect();
+        let before = privacy.dismissed.len();
+        privacy
+            .dismissed
+            .retain(|held| !audit::is_over(held, &now, &checked));
+        if privacy.dismissed.len() != before {
+            self.open_state_changed(cx);
+        }
+    }
+
+    /// `privacy::MarkHomeNetwork`: marks the network that the account at
+    /// `index` was seen from as the user's home network, or takes the mark
+    /// off (D982). With `home` it does only that one: a button says which it
+    /// does, and a check may have changed the network since it was drawn.
+    fn mark_home_network(
+        &mut self,
+        index: Option<usize>,
+        home: Option<bool>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let live = self.live_accounts();
+        let Some(index) = index.filter(|index| live.contains(index)) else {
+            self.refuse("Refused: no account is selected", cx);
+            return;
+        };
+        let Some(network) = self.privacy.network(index) else {
+            let said = match self.privacy.known(index).and_then(Known::this_device) {
+                None => "Refused: check the account first",
+                Some(_) => "Refused: it is not known which network the account was seen from",
+            };
+            self.refuse(said, cx);
+            return;
+        };
+        let homes = &mut self.privacy.homes.0;
+        let marked = homes.numbers().contains(&network);
+        if home == Some(marked) {
+            let said = if marked {
+                "Refused: the network is marked as your home network already"
+            } else {
+                "Refused: the network is not marked as your home network"
+            };
+            self.refuse(said, cx);
+            return;
+        }
+        let said = if homes.unmark(network) {
+            "The network is no longer marked as your home network"
+        } else {
+            match homes.mark(network) {
+                Marking::Marked | Marking::Already => {
+                    "Marked: you are warned when an account is seen from there"
+                }
+                Marking::Full => {
+                    self.refuse(
+                        "Refused: too many networks are marked as home. Take a mark off first.",
+                        cx,
+                    );
+                    return;
+                }
+            }
+        };
+        self.status = Some(said.into());
+        self.privacy.stale = true;
+        self.refresh_privacy(cx);
+        self.open_state_changed(cx);
         self.privacy_acted(cx);
     }
 
@@ -1223,17 +1496,26 @@ impl Workspace {
             self.refuse("Refused: Kyubi can't change that for you", cx);
             return;
         };
-        let key = self.setting_of(row).map(|meta| meta.key);
+        let key = match row.finding {
+            // The key pool and the expected VPN are findings of their own.
+            Finding::KeyPool { .. } => Some(privacy_settings::POOL),
+            Finding::HomeNetwork { .. } => Some(privacy_settings::EXPECTS_VPN),
+            _ => self.setting_of(row).map(|meta| meta.key),
+        };
         let first = row.accounts.first().copied();
         match way {
             WayArg::Restore => self.restore_default(key, window, cx),
             WayArg::Rooms => self.reset_rooms(key, cx),
             WayArg::Setting => {
-                // The key pool is a finding of its own.
-                let key = key.unwrap_or("key_pool.enabled");
-                self.open_exposed_setting(key, first, window, cx);
+                if let Some(key) = key {
+                    self.open_exposed_setting(key, first, window, cx);
+                }
             }
             WayArg::TimeZone => self.clear_time_zone(first, cx),
+            WayArg::HomeNetwork => {
+                let marked = matches!(row.finding, Finding::HomeNetwork { marked: true, .. });
+                self.mark_home_network(first, Some(!marked), cx);
+            }
             WayArg::Account => {
                 if let Some(index) = first {
                     self.open_account(index, window, cx);
@@ -1470,6 +1752,7 @@ fn key_of(
     links: &Links,
     devices: &[(usize, u64, OwnDevice)],
     postures: &Postures,
+    networks: &dyn Fn(usize) -> Option<u32>,
 ) -> (Key, u64) {
     let index = |at: &usize| own.get(*at).copied().unwrap_or(usize::MAX);
     match finding {
@@ -1507,7 +1790,11 @@ fn key_of(
         Finding::Bound { account, .. } => (Key::Bound(index(account)), 0),
         Finding::PlainChats { account, .. } => (Key::PlainChats(index(account)), 0),
         Finding::Pictures { account, .. } => (Key::Pictures(index(account)), 0),
-        Finding::HomeNetwork { account, .. } => (Key::HomeNetwork(index(account)), 0),
+        Finding::HomeNetwork { account, .. } => {
+            let index = index(account);
+            let network = networks(index).unwrap_or(0).to_string();
+            (Key::HomeNetwork(index), number(Of::Network, &network))
+        }
         Finding::Relaxed { setting, .. } => {
             let key = postures.settings.get(*setting);
             let key = key.map_or("", |posture| posture.meta.key);
@@ -1545,7 +1832,7 @@ pub struct PrivacySnap {
     pub severity: &'static str,
     /// The only account listed, from 1.
     pub account: Option<usize>,
-    /// Whether addresses are drawn.
+    /// Whether the addresses of every listed account are drawn.
     pub shows_addresses: bool,
     /// Whether the dismissed findings are listed.
     pub shows_dismissed: bool,
@@ -1570,6 +1857,11 @@ pub struct PrivacyAccountSnap {
     pub route: &'static str,
     /// `never`, `waiting`, `asking`, `part` or `done`.
     pub checked: &'static str,
+    /// Whether its addresses are drawn.
+    pub shows_address: bool,
+    /// The word for the network it was seen from; none before a check and
+    /// where the homeserver gave no address.
+    pub network: Option<&'static str>,
     /// Whether its line is selected.
     pub selected: bool,
 }
@@ -1594,8 +1886,7 @@ pub struct PrivacyFindingSnap {
 }
 
 /// How an account reaches its homeserver, in words.
-pub(super) const fn route_name(policy: kyubi_core::egress::NetworkPolicy) -> &'static str {
-    use kyubi_core::egress::NetworkPolicy;
+pub(super) const fn route_name(policy: NetworkPolicy) -> &'static str {
     match policy {
         NetworkPolicy::Direct => "Direct",
         NetworkPolicy::Proxy => "Proxy",
@@ -1617,7 +1908,7 @@ impl Workspace {
                 Some(Severity::Info) => "info",
             },
             account: privacy.account.map(|account| account + 1),
-            shows_addresses: privacy.shows_addresses,
+            shows_addresses: privacy.shows_addresses(),
             shows_dismissed: privacy.shows_dismissed,
             dismissed: privacy.dismissals(),
             high: privacy.report.high,
@@ -1637,6 +1928,8 @@ impl Workspace {
                                 _ => "never",
                             },
                         },
+                        shows_address: privacy.shows_address(index),
+                        network: privacy.network_kind(index).map(privacy_words::network_name),
                         selected: selected == Some(Line::Account(index)),
                     })
                 })

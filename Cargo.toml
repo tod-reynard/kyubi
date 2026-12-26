@@ -77,6 +77,9 @@ comrak = { version = "1.4.0", default-features = false }
 # gpui-component's optional `syntect` feature names.
 syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
 two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
+# Unpacks the tables of countries and networks that ship with kyubi (D980), in
+# kyubi-matrix only. The version lopdf resolves.
+brotli-decompressor = "5.0.3"
 # The version gpui resolves, named by kyubi-ui's live region, whose
 # `write_a11y_info` takes an `accesskit::Node`.
 accesskit = "0.24.1"

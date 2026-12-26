@@ -258,6 +258,7 @@ From
   139).
 - **`SQ-`** is the prefix of kept sends (component 99).
 - **`MX-`** is the prefix of what a file gives away (component 125).
+- **`AF-`** is the prefix of what an address says (component 167).
 - **The privacy audit** (component 126) is the module `privacy_audit`,
   its properties are `PD-`, and what restoring a default changes (PD-10)
   is among those that need two statements each.

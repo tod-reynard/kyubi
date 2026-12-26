@@ -969,27 +969,6 @@ What M6 built is under Done. What is left of the rules in
       in `kyubi-ui`. What it covers is in the row. Done when it fails on
       the frozen spec's stub bodies and passes on the proved ones.
 
-- [ ] The tests of what an address says (AF-1 to AF-11, component 167,
-      and PD-17 to PD-19, component 126), by neither Verus role and by
-      somebody who has not read the specification functions of
-      `kyubi-core::address_facts` and `kyubi-core::privacy_audit` (D77),
-      written from
-      [D980 to D982](docs/architecture.md#decision-records), IANA's
-      registries and the format of a table in
-      [verification.md §167](docs/verification.md#167-what-an-address-says),
-      in `kyubi-ui`: both ends of every block of the registries and the
-      addresses beside them; random tables, whole, broken off and
-      damaged, asked through `look_up` in pairs with different values,
-      against a naive reader over a list of ranges, with IPv4 addresses
-      written both ways; every kind under every route and value of
-      `privacy.expect_vpn`; random runs of marks; and the dashboard's
-      finding, dismissed and seen again from another network, and again
-      from the first after a check that saw another, one that failed and
-      one of another account (`is_over`). The row in
-      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
-      is to be added with them. Done when they fail on the frozen spec's
-      stub bodies and pass on the proved ones.
-
 - [ ] The independent mutation pass over the components proved since
   2026-12-17 ([D84](docs/architecture.md#decision-records)). One item
   since 2026-12-23 in place of one for each component. Each component
@@ -5474,11 +5453,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       not at the device or the connection. Profile fields besides the
       time zone, and names that differ in single rooms, are not looked
       at. A direct chat counts as unencrypted while kyubi does not know
-      its state, which is until its first sync. *Intended outcome:* the
-      pictures' line with its button; the buttons lead to the device and
-      the connection once the account manager has them (D540); the other
-      profile fields are listed; and a chat whose state is not known is
-      no finding. *Done when:* each has a view test.
+      its state, which is until its first sync. An address is judged as
+      the homeserver last saw it; nothing asks from where the account
+      would be seen now, which needs a third party and the egress review
+      (D16, D980). *Intended outcome:* the pictures' line with its
+      button; the buttons lead to the device and the connection once the
+      account manager has them (D540); the other profile fields are
+      listed; a chat whose state is not known is no finding; and a press
+      checks the address the account goes out from. *Done when:* each
+      has a view test.
 
 - [ ] Per-account VPN SOCKS5 proxy pools (Mullvad / IVPN / manual)
       ([plan](docs/plans/per-account-vpn-proxies.md),
@@ -6228,6 +6211,31 @@ to a verified rule begins with the verus-specifier.
       `highlight_count` is no help, since Synapse sends 0 for it under
       simplified sliding sync. Test: `kyubi-matrix`, `looks.rs`,
       `it_finds_what_the_homeserver_counted`, and in the running app.
+
+- [x] The tests of what an address says (AF-1 to AF-11, component 167,
+      and PD-17 to PD-19, component 126), by neither Verus role and by
+      somebody who has not read the specification functions of
+      `kyubi-core::address_facts` and `kyubi-core::privacy_audit` (D77),
+      written from
+      [D980 to D982](docs/architecture.md#decision-records), IANA's
+      registries and the format of a table in
+      [verification.md §167](docs/verification.md#167-what-an-address-says),
+      in `kyubi-ui`: both ends of every block of the registries and the
+      addresses beside them; random tables, whole, broken off and
+      damaged, asked through `look_up` in pairs with different values,
+      against a naive reader over a list of ranges, with IPv4 addresses
+      written both ways; every kind under every route and value of
+      `privacy.expect_vpn`; random runs of marks; and the dashboard's
+      finding, dismissed and seen again from another network, and again
+      from the first after a check that saw another, one that failed and
+      one of another account (`is_over`). The row in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      is to be added with them. Done when they fail on the frozen spec's
+      stub bodies and pass on the proved ones. Done 2026-12-26 in
+      `crates/kyubi-ui/tests/core/address_facts.rs` and
+      `view_tests/privacy.rs`, by the shell's author: the five tests of
+      AF-1 to AF-11 fail on the stub bodies of the frozen spec and pass
+      on the proved ones.
 
 - [x] Connections prefer post-quantum key exchange (2026-12-23,
       [D720](docs/architecture.md#decision-records)).

@@ -17,6 +17,8 @@ use kyubi_core::layout::{
 };
 use proptest::prelude::*;
 
+#[path = "core/address_facts.rs"]
+mod address_facts;
 #[path = "layout/background.rs"]
 mod background;
 #[path = "core/do_answers.rs"]

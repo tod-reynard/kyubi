@@ -410,8 +410,20 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         PRIVACY,
         IN_PRIVACY,
+        "privacy::ToggleAddress",
+        "Show or hide the selected account's IP address",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
         "privacy::ToggleAddresses",
-        "Show or hide the addresses",
+        "Show or hide the addresses of every account",
+    ),
+    one(
+        PRIVACY,
+        IN_PRIVACY,
+        "privacy::MarkHomeNetwork",
+        "Mark the selected account's network as my home network, or take the mark off",
     ),
     one(
         PRIVACY,

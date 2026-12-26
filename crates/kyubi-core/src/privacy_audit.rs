@@ -1888,12 +1888,12 @@ pub fn section(finding: &Finding) -> (part: Section)
         Finding::Common { .. }
         | Finding::SharedRooms { .. }
         | Finding::RoomsElsewhere { .. }
-        | Finding::KeyPool { .. }
-        | Finding::HomeNetwork { .. } => Section::Between,
+        | Finding::KeyPool { .. } => Section::Between,
         Finding::Device { .. } => Section::Devices,
-        Finding::TimeZone { .. } | Finding::Bound { .. } | Finding::Pictures { .. } => {
-            Section::Profile
-        },
+        Finding::TimeZone { .. }
+        | Finding::Bound { .. }
+        | Finding::Pictures { .. }
+        | Finding::HomeNetwork { .. } => Section::Profile,
         Finding::PlainChats { .. } | Finding::Relaxed { .. } => Section::Settings,
     }
 }
@@ -2376,7 +2376,14 @@ pub fn mark(listed: &Listed, ids: &[u64], subject: u64) -> (mark: Option<Mark>)
             mark.count = *places;
             mark.others = *others;
         },
-        Finding::HomeNetwork { .. } => return None,
+        Finding::HomeNetwork { account, marked } => {
+            mark.kind = Kind::HomeNetwork;
+            mark.subject = subject;
+            mark.accounts = number_of(*account, ids)?;
+            if *marked {
+                mark.count = 1;
+            }
+        },
         Finding::Relaxed { accounts, room_accounts, in_rooms, .. } => {
             mark.kind = Kind::Relaxed;
             mark.subject = subject;
@@ -2412,7 +2419,7 @@ fn same_kind(a: Kind, b: Kind) -> (same: bool)
             | (Kind::KeyPool, Kind::KeyPool) | (Kind::Device, Kind::Device)
             | (Kind::TimeZone, Kind::TimeZone) | (Kind::Bound, Kind::Bound)
             | (Kind::PlainChats, Kind::PlainChats) | (Kind::Pictures, Kind::Pictures)
-            | (Kind::Relaxed, Kind::Relaxed)
+            | (Kind::HomeNetwork, Kind::HomeNetwork) | (Kind::Relaxed, Kind::Relaxed)
     )
 }
 
@@ -2555,8 +2562,55 @@ pub fn is_over(dismissed: &Mark, now: &[Mark], checked: &[u64]) -> (over: bool)
                 != dismissed.subject || now@[i].accounts@.to_set() != dismissed.accounts@.to_set())
             ==> over,
 {
-    let _ = (dismissed, now, checked);
-    false
+    proof {
+        lemma_among_is_subset(dismissed.accounts@, checked@);
+    }
+    if !same_kind(dismissed.kind, Kind::HomeNetwork) || !among(&dismissed.accounts, checked) {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < now.len()
+        invariant
+            i <= now@.len(),
+            dismissed.kind is HomeNetwork,
+            forall|j: int|
+                0 <= j < i ==> !spec_same_finding(dismissed@, #[trigger] spec_marks(now@)[j]),
+            forall|j: int|
+                0 <= j < i && (#[trigger] now@[j]).kind is HomeNetwork && now@[j].subject
+                    == dismissed.subject ==> now@[j].accounts@.to_set()
+                    != dismissed.accounts@.to_set(),
+        decreases now@.len() - i,
+    {
+        let one = &now[i];
+        proof {
+            assert(spec_marks(now@)[i as int] == one@);
+            lemma_among_is_subset(dismissed.accounts@, one.accounts@);
+            lemma_among_is_subset(one.accounts@, dismissed.accounts@);
+        }
+        if same_kind(dismissed.kind, one.kind) && dismissed.subject == one.subject && among(
+            &dismissed.accounts,
+            &one.accounts,
+        ) && among(&one.accounts, &dismissed.accounts) {
+            proof {
+                assert(dismissed.accounts@.to_set() =~= one.accounts@.to_set());
+            }
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// PD-19. That the numbers of one list are all in another, as sets have it.
+proof fn lemma_among_is_subset(these: Seq<u64>, those: Seq<u64>)
+    ensures
+        spec_among(these, those) <==> these.to_set().subset_of(those.to_set()),
+{
+    if these.to_set().subset_of(those.to_set()) {
+        assert forall|i: int| 0 <= i < these.len() implies those.contains(#[trigger] these[i]) by {
+            assert(these.to_set().contains(these[i]));
+        }
+    }
 }
 
 /// Counts what the window bar says: the findings as serious as can be that
@@ -2667,6 +2721,143 @@ pub closed spec fn spec_quiet(server: u64) -> AccountFacts {
         pool: false,
         sighting: None,
     }
+}
+
+/// A walk that finds nothing collects nothing.
+proof fn lemma_nothing_collected(
+    at: spec_fn(int) -> Option<FindingModel>,
+    severity: Severity,
+    upto: int,
+)
+    requires
+        forall|p: int| 0 <= p < upto ==> (#[trigger] at(p)) is None,
+    ensures
+        spec_collect(at, severity, upto) == Seq::<ListedModel>::empty(),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_nothing_collected(at, severity, upto - 1);
+    }
+}
+
+/// The line of a finding, or none.
+spec fn spec_line(finding: Option<FindingModel>, severity: Severity) -> Seq<ListedModel> {
+    match finding {
+        Some(finding) => seq![ListedModel { finding, severity }],
+        None => Seq::empty(),
+    }
+}
+
+/// What a walk over two places collects.
+proof fn lemma_two_collected(at: spec_fn(int) -> Option<FindingModel>, severity: Severity)
+    ensures
+        spec_collect(at, severity, 2) == spec_line(at(0), severity) + spec_line(at(1), severity),
+{
+    reveal_with_fuel(spec_collect, 3);
+    assert(spec_collect(at, severity, 1) =~= spec_line(at(0), severity));
+    assert(spec_collect(at, severity, 2) =~= spec_line(at(0), severity) + spec_line(
+        at(1),
+        severity,
+    ));
+}
+
+/// What a walk over four places collects.
+proof fn lemma_four_collected(at: spec_fn(int) -> Option<FindingModel>, severity: Severity)
+    ensures
+        spec_collect(at, severity, 4) == spec_line(at(0), severity) + spec_line(at(1), severity)
+            + spec_line(at(2), severity) + spec_line(at(3), severity),
+{
+    reveal_with_fuel(spec_collect, 3);
+    lemma_two_collected(at, severity);
+    let two = spec_line(at(0), severity) + spec_line(at(1), severity);
+    assert(spec_collect(at, severity, 3) =~= two + spec_line(at(2), severity));
+    assert(spec_collect(at, severity, 4) =~= two + spec_line(at(2), severity) + spec_line(
+        at(3),
+        severity,
+    ));
+}
+
+/// Whether the accounts have nothing in common, with each other or with
+/// another profile, and there are no rooms, devices or settings.
+spec fn spec_apart(facts: Facts) -> bool {
+    &&& forall|a: int|
+        0 <= a < facts.accounts@.len() ==> {
+            let account = #[trigger] facts.accounts@[a];
+            account.address is None && account.name is None && !account.pool
+        }
+    &&& forall|a: int, b: int|
+        0 <= a < b < facts.accounts@.len() ==> (#[trigger] facts.accounts@[a]).server != (
+        #[trigger] facts.accounts@[b]).server
+    &&& facts.elsewhere.servers@.len() == 0
+    &&& facts.rooms@.len() == 0
+    &&& facts.devices@.len() == 0
+    &&& facts.settings@.len() == 0
+}
+
+/// Accounts that are apart have nothing in common that is a finding.
+proof fn lemma_nothing_in_common(facts: Facts, what: Shared, across: bool, severity: Severity)
+    requires
+        spec_apart(facts),
+    ensures
+        spec_collect(
+            |a: int| spec_common_at(facts, what, across, a),
+            severity,
+            facts.accounts@.len() as int,
+        ) == Seq::<ListedModel>::empty(),
+{
+    let all = facts.accounts@.len() as int;
+    let at = |a: int| spec_common_at(facts, what, across, a);
+    assert forall|a: int| 0 <= a < all implies (#[trigger] at(a)) is None by {
+        if what is Server {
+            let value = facts.accounts@[a].server;
+            let has = |b: int| spec_value(facts, what, b) == Some(value);
+            lemma_places(has, all);
+            let holders = spec_places(has, all);
+            if holders.len() >= 2 {
+                assert(holders[0] < holders[1]);
+                assert(has(holders[0]) && has(holders[1]));
+            }
+        }
+    }
+    lemma_nothing_collected(at, severity, all);
+}
+
+/// Of accounts that are apart the list holds what their profiles give away,
+/// and their chats without encryption.
+proof fn lemma_only_the_profiles(facts: Facts)
+    requires
+        spec_apart(facts),
+    ensures
+        spec_audit(facts) == spec_profile(facts) + spec_collect(
+            |a: int| spec_plain_chats_at(facts, a),
+            Severity::Medium,
+            facts.accounts@.len() as int,
+        ),
+{
+    let all = facts.accounts@.len() as int;
+    lemma_nothing_in_common(facts, Shared::Address, true, Severity::High);
+    lemma_nothing_in_common(facts, Shared::Name, true, Severity::High);
+    lemma_nothing_in_common(facts, Shared::Server, true, Severity::Medium);
+    lemma_nothing_in_common(facts, Shared::Address, false, Severity::Info);
+    lemma_nothing_in_common(facts, Shared::Name, false, Severity::Info);
+    lemma_nothing_in_common(facts, Shared::Server, false, Severity::Info);
+    lemma_nothing_collected(|a: int| spec_rooms_elsewhere_at(facts, a), Severity::Medium, all);
+    lemma_nothing_collected(|once: int| spec_shared_rooms(facts), Severity::Info, 1);
+    let on = |a: int| facts.accounts@[a].pool;
+    lemma_places(on, all);
+    assert(spec_places(on, all).len() == 0) by {
+        if spec_places(on, all).len() > 0 {
+            assert(on(spec_places(on, all)[0]));
+        }
+    }
+    lemma_nothing_collected(|once: int| spec_key_pool(facts), Severity::Info, 1);
+    assert(spec_between(facts) =~= Seq::empty());
+    assert(spec_devices(facts) =~= Seq::empty());
+    assert(spec_audit(facts) =~= spec_profile(facts) + spec_collect(
+        |a: int| spec_plain_chats_at(facts, a),
+        Severity::Medium,
+        all,
+    ));
 }
 
 /// PD-1, PD-6 and PD-7 in values. Three accounts. The first two are on one
@@ -2934,8 +3125,20 @@ pub proof fn lemma_pa4_profiles_in_values(facts: Facts)
             },
         ],
 {
-    reveal_with_fuel(spec_collect, 9);
-    reveal_with_fuel(spec_places, 9);
+    hide(spec_collect);
+    lemma_only_the_profiles(facts);
+    let zones = |a: int| spec_time_zone_at(facts, a);
+    let placed = |a: int| spec_pictures_at(facts, true, a);
+    let homes = |a: int| spec_home_network_at(facts, a);
+    let pictures = |a: int| spec_pictures_at(facts, false, a);
+    let bound = |a: int| spec_bound_at(facts, a);
+    let chats = |a: int| spec_plain_chats_at(facts, a);
+    lemma_two_collected(zones, Severity::High);
+    lemma_two_collected(placed, Severity::High);
+    lemma_two_collected(homes, Severity::High);
+    lemma_two_collected(pictures, Severity::Medium);
+    lemma_two_collected(bound, Severity::Info);
+    lemma_two_collected(chats, Severity::Medium);
 }
 
 /// PD-17, PD-6 and PD-7 in values, of four accounts. The homeserver saw the
@@ -2996,6 +3199,20 @@ pub proof fn lemma_pd17_home_networks_in_values(facts: Facts)
             },
         ],
 {
+    hide(spec_collect);
+    lemma_only_the_profiles(facts);
+    let zones = |a: int| spec_time_zone_at(facts, a);
+    let placed = |a: int| spec_pictures_at(facts, true, a);
+    let homes = |a: int| spec_home_network_at(facts, a);
+    let pictures = |a: int| spec_pictures_at(facts, false, a);
+    let bound = |a: int| spec_bound_at(facts, a);
+    let chats = |a: int| spec_plain_chats_at(facts, a);
+    lemma_four_collected(zones, Severity::High);
+    lemma_four_collected(placed, Severity::High);
+    lemma_four_collected(homes, Severity::High);
+    lemma_four_collected(pictures, Severity::Medium);
+    lemma_four_collected(bound, Severity::Info);
+    lemma_four_collected(chats, Severity::Medium);
 }
 
 /// PD-5, PD-6 and PD-7 in values, of two accounts and five settings: one
@@ -3591,6 +3808,42 @@ pub proof fn lemma_pd18_another_network_comes_back(one: u64, other: u64)
             &&& !covers(zone, seen(0, true), one)
         }),
 {
+    let ids = seq![10u64, 20];
+    let first = spec_ids(ids, seq![0int]);
+    let second = spec_ids(ids, seq![1int]);
+    assert(first[0] == 10 && second[0] == 20);
+    assert(first.contains(10) && second.contains(20) && !first.contains(20));
+}
+
+/// The number of one account is among others when it is one of them.
+proof fn lemma_one_among(one: u64, those: Seq<u64>)
+    ensures
+        spec_among(seq![one], those) <==> those.contains(one),
+{
+    assert(seq![one][0] == one);
+    assert(seq![one].contains(one));
+}
+
+/// What a filter leaves of two marks.
+proof fn lemma_two_filtered(first: MarkModel, second: MarkModel, stays: spec_fn(MarkModel) -> bool)
+    ensures
+        seq![first, second].filter(stays) == match (stays(first), stays(second)) {
+            (true, true) => seq![first, second],
+            (true, false) => seq![first],
+            (false, true) => seq![second],
+            (false, false) => Seq::empty(),
+        },
+{
+    let both = seq![first, second];
+    reveal(Seq::filter);
+    assert(both.drop_last() =~= seq![first]);
+    assert(seq![first].drop_last() =~= Seq::empty());
+    assert(Seq::<MarkModel>::empty().filter(stays) =~= Seq::empty());
+    assert(seq![first].filter(stays) =~= if stays(first) {
+        seq![first]
+    } else {
+        Seq::empty()
+    });
 }
 
 /// PD-19 in values: which sightings keep the dismissal of one, by the shell's
@@ -3634,6 +3887,29 @@ pub proof fn lemma_pd19_what_keeps_a_dismissal(one: u64, other: u64)
             &&& !spec_over(zone, none, both) && !spec_over(device, none, both)
         }),
 {
+    let ids = seq![10u64, 20];
+    let first = spec_ids(ids, seq![0int]);
+    let second = spec_ids(ids, seq![1int]);
+    assert(first =~= seq![10u64] && second =~= seq![20u64]);
+    lemma_one_among(10, first);
+    lemma_one_among(10, second);
+    lemma_one_among(20, first);
+    lemma_one_among(10, ids);
+    lemma_one_among(10, Seq::empty());
+    assert(first[0] == 10 && second[0] == 20 && ids[0] == 10);
+    let mark = |finding: FindingModel, subject: u64|
+        spec_mark(ListedModel { finding, severity: Severity::High }, ids, subject)->0;
+    let seen = |account: int, marked: bool, network: u64|
+        mark(FindingModel::HomeNetwork { account, marked }, network);
+    let zone = mark(FindingModel::TimeZone { account: 0 }, 0);
+    let device = mark(
+        FindingModel::Device { device: 0, account: 0, name: true, stale: false, unsigned: false },
+        one,
+    );
+    let kept = seen(0, false, one);
+    assert(spec_same_finding(kept, seq![zone, kept][1]));
+    assert(spec_same_finding(kept, seq![seen(0, true, one)][0]));
+    assert(spec_same_finding(seen(0, true, one), seq![kept][0]));
 }
 
 /// PD-19, the story it is for (D982). An account's homeserver saw it from the
@@ -3666,6 +3942,25 @@ pub proof fn lemma_pd19_seen_at_home_again(home: u64, marked: bool)
             &&& !is_dismissed(over_vpn, sighting) && is_dismissed(over_vpn, zone)
         }),
 {
+    let ids = seq![10u64, 20];
+    let first = spec_ids(ids, seq![0int]);
+    assert(first =~= seq![10u64]);
+    lemma_one_among(10, first);
+    lemma_one_among(10, ids);
+    lemma_one_among(10, seq![20u64]);
+    assert(first[0] == 10 && ids[0] == 10 && seq![20u64][0] == 20);
+    let mark = |finding: FindingModel, subject: u64|
+        spec_mark(ListedModel { finding, severity: Severity::High }, ids, subject)->0;
+    let sighting = mark(FindingModel::HomeNetwork { account: 0, marked }, home);
+    let zone = mark(FindingModel::TimeZone { account: 0 }, 0);
+    let kept = seq![sighting, zone];
+    let both = seq![zone, sighting];
+    assert(spec_same_finding(sighting, both[1]));
+    lemma_two_filtered(sighting, zone, |one: MarkModel| !spec_over(one, both, ids));
+    lemma_two_filtered(sighting, zone, |one: MarkModel| !spec_over(one, seq![zone], seq![20u64]));
+    lemma_two_filtered(sighting, zone, |one: MarkModel| !spec_over(one, seq![zone], seq![10u64]));
+    assert(spec_covers(kept[0], sighting) && spec_covers(kept[1], zone));
+    assert(spec_covers(seq![zone][0], zone));
 }
 
 /// PD-11. An account without a stable number leaves the finding without a

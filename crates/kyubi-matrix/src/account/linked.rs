@@ -43,6 +43,8 @@ pub enum Of {
     Account,
     /// A setting, by its key.
     Setting,
+    /// A network, by its number.
+    Network,
 }
 
 impl Of {
@@ -56,6 +58,7 @@ impl Of {
             Self::NamedDevice => b"named device\0",
             Self::Account => b"account\0",
             Self::Setting => b"setting\0",
+            Self::Network => b"network\0",
         }
     }
 }

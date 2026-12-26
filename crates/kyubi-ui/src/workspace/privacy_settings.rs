@@ -23,7 +23,10 @@ use kyubi_settings::{MergeKind, Scope, SettingMeta, Tag};
 
 /// The setting that the dashboard lists as a finding of its own: that the
 /// key pool is on is its default (D46).
-const POOL: &str = "key_pool.enabled";
+pub(super) const POOL: &str = "key_pool.enabled";
+
+/// The setting that says an account is only to be seen through a VPN (D982).
+pub(super) const EXPECTS_VPN: &str = "privacy.expect_vpn";
 
 /// One setting, as the accounts have it.
 pub(super) struct Posture {
@@ -43,6 +46,8 @@ pub(super) struct Postures {
     pub(super) settings: Vec<Posture>,
     /// For each account, whether the key pool is on.
     pub(super) pool: Vec<bool>,
+    /// For each account, whether it is only to be seen through a VPN.
+    pub(super) expects_vpn: Vec<bool>,
     /// How many accounts have settings that could not be read.
     pub(super) unread: usize,
 }
@@ -87,13 +92,14 @@ pub(super) fn read(settings: &Settings, accts: &[String]) -> Postures {
         .iter()
         .map(|acct| settings.stack(&account(acct)).ok())
         .collect();
-    let pool = stacks
-        .iter()
-        .map(|stack| {
-            let resolved = stack.as_ref().and_then(|stack| stack.get(POOL).ok());
+    let on = |key: &str| -> Vec<bool> {
+        let each = stacks.iter();
+        each.map(|stack| {
+            let resolved = stack.as_ref().and_then(|stack| stack.get(key).ok());
             resolved.is_some_and(|r| r.value.as_bool() == Some(true))
         })
-        .collect();
+        .collect()
+    };
     let mut found = Vec::new();
     for meta in settings.registry().settings().filter(|m| compared(m)) {
         let Some((order, default)) = ordered(meta) else {
@@ -117,7 +123,8 @@ pub(super) fn read(settings: &Settings, accts: &[String]) -> Postures {
     }
     Postures {
         settings: found,
-        pool,
+        pool: on(POOL),
+        expects_vpn: on(EXPECTS_VPN),
         unread: stacks.iter().filter(|stack| stack.is_none()).count(),
     }
 }
