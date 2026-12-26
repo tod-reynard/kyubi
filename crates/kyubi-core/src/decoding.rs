@@ -28,7 +28,8 @@
 //! asked for under the same rule as a picture.
 //!
 //! An SVG picture is asked for apart, once and with less time: [`drawing`],
-//! component 161. [`code_block`] has the rules for one in a message's code.
+//! component 161. [`code_block`] has the rules for one in a message's code, and
+//! for how large any is in the timeline.
 use vstd::prelude::*;
 
 pub mod code_block;

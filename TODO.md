@@ -3341,7 +3341,7 @@ What M6 built is under Done. What is left of the rules in
       above `kyubi_decoder::MEMORY`. *Done when* a stand-in that takes
       more is ended on macOS in a test.
 
-- [ ] The tests of drawings in code blocks (DS-8 to DS-12, component
+- [ ] The tests of drawings in code blocks (DS-8 to DS-13, component
       161;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
       by neither Verus role and by somebody who has not read the

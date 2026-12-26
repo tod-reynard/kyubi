@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Drawings in code blocks: which code block of a message is drawn, what
 //! stands in its place and what is offered with it, what a press does, on which
-//! ground a drawing stands, and what a message reads as without its markup.
+//! ground a drawing stands, how large it is, and what a message reads as without
+//! its markup.
 //!
 //! Component 161 of [verification.md](../../../../docs/verification.md),
-//! "Received drawings", properties DS-8 to DS-12, for D932 and D933 of
+//! "Received drawings", properties DS-8 to DS-13, for D932 and D933 of
 //! [architecture.md](../../../../docs/architecture.md#decision-records). Such a
 //! block is drawn by the rules of every received drawing ([`super::drawing`]),
 //! from the text that is shown as its code. The shell asks:
@@ -20,9 +21,18 @@
 //!   and [`pressed_by_key`] what follows the key, which is for all blocks of a
 //!   message.
 //! - [`on_white`] of every drawing that is shown, that of an image message too.
+//! - [`drawing_place`] how large a drawing is in the timeline and how much of it
+//!   is shown there, that of an image message too, and that one also before it is
+//!   drawn, by the size its event declares.
 //! - [`without_drawings`] of a message's `body` wherever it is a line of text:
 //!   a notification, a list, a label.
 use vstd::prelude::*;
+
+#[cfg(verus_only)]
+use vstd::arithmetic::div_mod::{
+    lemma_div_multiples_vanish_quotient, lemma_div_pos_is_pos, lemma_fundamental_div_mod,
+    lemma_mod_bound,
+};
 
 #[cfg(verus_only)]
 use super::drawing::{
@@ -38,13 +48,28 @@ verus! {
 /// DS-8. The most code blocks of one message that are drawn: eight.
 pub const MOST_DRAWN_BLOCKS: u32 = 8;
 
+/// DS-13. The most logical pixels a drawing is wide in the timeline: 640.
+pub const MOST_DRAWING_WIDTH: u32 = 640;
+
+/// DS-13. The most logical pixels a drawing is high in the timeline: 400.
+pub const MOST_DRAWING_HEIGHT: u32 = 400;
+
+/// DS-13. The most logical pixels a drawing may be high, at a width of at most
+/// [`MOST_DRAWING_WIDTH`], to be shown whole: 600. What is higher is cut.
+pub const MOST_WHOLE_HEIGHT: u32 = 600;
+
+/// DS-13. The most logical pixels that count of what a drawing's longer side is
+/// said to have: 3840.
+pub const MOST_OWN_SIDE: u32 = 3_840;
+
 /// How far the drawing of a block is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BlockState {
-    /// It has no answer: it is still to be asked for, or was asked for. Also
-    /// when the answer it had was made for another theme's colours.
+    /// It has no answer yet: it is still to be asked for, or was asked for. A
+    /// tile stands in the drawing's place meanwhile.
     Waiting,
-    /// It is here, in the colours of the theme there is.
+    /// It is here. After a change of the theme it stays so in the old colours,
+    /// until it is here in the new ones.
     Ready,
     /// The media settings have it wait for a press.
     Held,
@@ -68,7 +93,7 @@ pub struct BlockFacts {
 /// What stands in a block's place.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Stands {
-    /// The drawing.
+    /// The drawing, or the tile that stands for one that is waited for.
     Drawing,
     /// The code, as every code block is shown, and masked where it is in a
     /// masked spoiler.
@@ -80,9 +105,9 @@ pub enum Stands {
 pub enum Offer {
     /// Nothing.
     Nothing,
-    /// "Show code", under a drawing.
+    /// "Show code", under a drawing or its tile.
     ShowCode,
-    /// "Show drawing", under code whose drawing is here.
+    /// "Show drawing", under code whose drawing is here or waited for.
     ShowDrawing,
     /// To draw it, where it waits for a press.
     Draw,
@@ -123,6 +148,18 @@ pub enum KeyPress {
     Nothing,
 }
 
+/// DS-13. Where a drawing stands in the timeline, and how much of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct DrawingPlace {
+    /// How wide the place is, in logical pixels.
+    pub width: u32,
+    /// How high it is, in logical pixels.
+    pub height: u32,
+    /// How many rows of the drawing's pixels, from the top, fill the place. All
+    /// of them where nothing is cut.
+    pub rows: u32,
+}
+
 /// DS-8. Whether a code block is drawn: its language is `svg`, its text is
 /// small enough and begins as DS-6 has a file begin that a message's own image
 /// is, and fewer than eight blocks before it are drawn.
@@ -139,10 +176,9 @@ pub closed spec fn spec_block_shown(facts: BlockFacts) -> BlockShown {
         BlockShown { stands: Stands::Code, offer: Offer::Nothing }
     } else {
         match facts.state {
-            BlockState::Waiting => BlockShown { stands: Stands::Code, offer: Offer::Nothing },
             BlockState::Held => BlockShown { stands: Stands::Code, offer: Offer::Draw },
             BlockState::Failed => BlockShown { stands: Stands::Code, offer: Offer::DrawAgain },
-            BlockState::Ready => if facts.code_asked {
+            BlockState::Waiting | BlockState::Ready => if facts.code_asked {
                 BlockShown { stands: Stands::Code, offer: Offer::ShowDrawing }
             } else {
                 BlockShown { stands: Stands::Drawing, offer: Offer::ShowCode }
@@ -223,6 +259,114 @@ pub closed spec fn spec_after(facts: BlockFacts, pressed: Pressed) -> BlockFacts
 /// DS-11. Whether a drawing stands on white.
 pub closed spec fn spec_on_white(follows_theme: bool, dark: bool) -> bool {
     dark && !follows_theme
+}
+
+/// DS-13. A number of pixels, of which there is at least one.
+pub closed spec fn spec_at_least_one(pixels: int) -> int {
+    if pixels < 1 {
+        1
+    } else {
+        pixels
+    }
+}
+
+/// DS-13. The size a drawing of `w` by `h` pixels gives itself, whose longer
+/// side is `own`: the shorter in proportion.
+pub closed spec fn spec_own_size(w: int, h: int, own: int) -> (int, int) {
+    if w >= h {
+        (own, spec_at_least_one(own * h / w))
+    } else {
+        (spec_at_least_one(own * w / h), own)
+    }
+}
+
+/// DS-13. That size, shrunk to a width of 640 where it is wider.
+pub closed spec fn spec_narrowed(w: int, h: int, own: int) -> (int, int) {
+    let size = spec_own_size(w, h, own);
+    if size.0 <= MOST_DRAWING_WIDTH {
+        size
+    } else {
+        (MOST_DRAWING_WIDTH as int, spec_at_least_one(MOST_DRAWING_WIDTH * h / w))
+    }
+}
+
+/// DS-13. Where a drawing stands: whole as it is, whole and shrunk to the
+/// greatest height, or the upper part of it at two thirds of its size.
+pub closed spec fn spec_drawing_place(pixels: (u32, u32), own: u32) -> DrawingPlace {
+    let w = spec_at_least_one(pixels.0 as int);
+    let h = spec_at_least_one(pixels.1 as int);
+    let own = if own > MOST_OWN_SIDE {
+        MOST_OWN_SIDE as int
+    } else {
+        spec_at_least_one(own as int)
+    };
+    let size = spec_narrowed(w, h, own);
+    if size.1 <= MOST_DRAWING_HEIGHT {
+        DrawingPlace { width: size.0 as u32, height: size.1 as u32, rows: h as u32 }
+    } else if size.1 <= MOST_WHOLE_HEIGHT {
+        DrawingPlace {
+            width: spec_at_least_one(MOST_DRAWING_HEIGHT * w / h) as u32,
+            height: MOST_DRAWING_HEIGHT,
+            rows: h as u32,
+        }
+    } else {
+        DrawingPlace {
+            width: spec_at_least_one(2 * size.0 / 3) as u32,
+            height: MOST_DRAWING_HEIGHT,
+            rows: spec_at_least_one(h * MOST_WHOLE_HEIGHT / size.1) as u32,
+        }
+    }
+}
+
+/// DS-13, in proportions and with no division: how large a place is that a
+/// drawing of so many pixels gets, and how much of it is there.
+pub closed spec fn spec_well_placed(pixels: (u32, u32), own: u32, r: DrawingPlace) -> bool {
+    let w = if pixels.0 == 0 {
+        1
+    } else {
+        pixels.0 as int
+    };
+    let h = if pixels.1 == 0 {
+        1
+    } else {
+        pixels.1 as int
+    };
+    let longer = if own == 0 {
+        1
+    } else if own > 3840 {
+        3840
+    } else {
+        own as int
+    };
+    // Over 600 high, as large as it says, and at a width of 640 too.
+    let cut = longer > 600 && longer * h >= 601 * w && 640 * h >= 601 * w;
+    let whole = r.rows == h;
+    // All rows exactly where it is not cut. A single row can't be.
+    &&& whole <==> h == 1
+        || !cut
+    // Never larger than it says, and whole no smaller than it has to be.
+    &&& r.width <= longer && r.height <= longer
+    &&& !cut ==> {
+        ||| r.width == longer
+        ||| r.height == longer
+        ||| r.width == 640
+        ||| r.height == 400
+    }
+    // Whole, it has its shape: one side is less than a pixel from what the other
+    // asks for.
+    &&& !cut ==> {
+        ||| (r.height - 1) * w < r.width * h < (r.height + 1) * w
+        ||| (r.width - 1) * h < r.height * w < (r.width + 1) * h
+    }
+    // Cut, it is as high as may be, and at most two thirds of its size, and the
+    // rows that are shown have their shape: the width is less than a pixel over
+    // what they ask for, and less than two under what one row more would.
+    &&& cut ==> {
+        &&& r.height == 400
+        &&& 3 * r.width <= 2 * longer && 3 * r.width <= 1280
+        &&& r.rows > 1 ==> (r.width - 1) * r.rows < 400 * w
+        &&& 400 * w < (r.width + 2) * (r.rows + 1)
+    }
 }
 
 /// DS-12. The blank characters of a line: space, tab and carriage return.
@@ -435,24 +579,24 @@ pub fn draws_block(language: &str, text: &[u8], before: u32) -> (r: bool)
 
 /// Says what stands in a block's place and what is offered with it.
 ///
-/// - DS-9: the drawing exactly when it is here, no part of the block is masked
-///   and the reader did not ask for the code. With it "show code" is offered,
-///   and with the code to show the drawing that is here, to draw one that is
-///   held, or to try again one that failed. Of a masked block nothing is offered,
-///   nor of one that is waited for.
+/// - DS-9: the drawing, or the tile that stands for it, exactly when it is here
+///   or waited for, no part of the block is masked and the reader did not ask for
+///   the code. With it "show code" is offered, and with the code to show the
+///   drawing that is here or waited for, to draw one that is held, or to try
+///   again one that failed. Of a masked block alone nothing is offered.
 /// - DS-5: no precondition, never panics.
 pub fn block_shown(facts: BlockFacts) -> (r: BlockShown)
     ensures
         r == spec_block_shown(facts),
         // DS-9. The drawing, and each offer, exactly when.
-        r.stands == Stands::Drawing <==> !facts.masked && facts.state == BlockState::Ready
-            && !facts.code_asked,
+        r.stands == Stands::Drawing <==> !facts.masked && !facts.code_asked && (facts.state
+            == BlockState::Ready || facts.state == BlockState::Waiting),
         r.offer == Offer::ShowCode <==> r.stands == Stands::Drawing,
-        r.offer == Offer::ShowDrawing <==> !facts.masked && facts.state == BlockState::Ready
-            && facts.code_asked,
+        r.offer == Offer::ShowDrawing <==> !facts.masked && facts.code_asked && (facts.state
+            == BlockState::Ready || facts.state == BlockState::Waiting),
         r.offer == Offer::Draw <==> !facts.masked && facts.state == BlockState::Held,
         r.offer == Offer::DrawAgain <==> !facts.masked && facts.state == BlockState::Failed,
-        r.offer == Offer::Nothing <==> facts.masked || facts.state == BlockState::Waiting,
+        r.offer == Offer::Nothing <==> facts.masked,
 {
     let _ = facts;
     BlockShown { stands: Stands::Code, offer: Offer::Nothing }
@@ -464,8 +608,8 @@ pub fn block_shown(facts: BlockFacts) -> (r: BlockShown)
 ///
 /// - DS-9: exactly when it waits and no part of the block is masked. So nothing
 ///   in a masked spoiler is drawn, and nothing that is held or failed is drawn
-///   unasked. Having asked for the code does not count: the drawing is there
-///   when it is wanted again.
+///   unasked. Having asked for the code does not count: to show the drawing is
+///   offered then, and it would never come.
 /// - DS-5: no precondition, never panics.
 pub fn asks_by_itself(facts: BlockFacts) -> (r: bool)
     ensures
@@ -493,10 +637,11 @@ pub fn pressed(facts: BlockFacts) -> (r: Pressed)
         // DS-10. From the facts themselves, and no offer named.
         r.draws <==> !facts.masked && (facts.state == BlockState::Held || facts.state
             == BlockState::Failed),
-        r.code_asked <==> if facts.masked || facts.state == BlockState::Waiting {
+        r.code_asked <==> if facts.masked {
             facts.code_asked
         } else {
-            facts.state == BlockState::Ready && !facts.code_asked
+            !facts.code_asked && (facts.state == BlockState::Ready || facts.state
+                == BlockState::Waiting)
         },
 {
     Pressed { code_asked: facts.code_asked, draws: false }
@@ -507,34 +652,31 @@ pub fn pressed(facts: BlockFacts) -> (r: Pressed)
 /// to do. What it leaves of each block [`pressed_by_key`] says.
 ///
 /// - DS-10: it shows drawings where any block offers to show one or to draw one
-///   that is held; else the code, where any drawing stands; else it tries again
-///   what failed; and else does nothing. So a block that failed keeps the key
-///   from neither the code nor the drawing of another.
+///   that is held; else the code, where any drawing or its tile stands; else it
+///   tries again what failed; and else does nothing. So a block that failed keeps
+///   the key from neither the code nor the drawing of another.
 /// - DS-5: no precondition, never panics.
 pub fn key_press(blocks: &[BlockFacts]) -> (r: KeyPress)
     ensures
         r == spec_key_press(blocks@),
         // DS-10. From the facts themselves. Drawings: one that is held, or that
-        // is here behind its code.
+        // is here or waited for behind its code.
         r == KeyPress::Drawings <==> exists|i: int|
             0 <= i < blocks@.len() && {
                 let facts = #[trigger] blocks@[i];
                 &&& !facts.masked
-                &&& facts.state == BlockState::Held || facts.state == BlockState::Ready
-                    && facts.code_asked
+                &&& facts.state == BlockState::Held || facts.code_asked && (facts.state
+                    == BlockState::Ready || facts.state == BlockState::Waiting)
             },
-        // Nothing: all are masked or waited for.
+        // Nothing: all are masked.
         r == KeyPress::Nothing <==> forall|i: int|
-            0 <= i < blocks@.len() ==> (#[trigger] blocks@[i]).masked || blocks@[i].state
-                == BlockState::Waiting,
-        // Again: something failed, and all that is not masked failed or waits.
+            0 <= i < blocks@.len() ==> (#[trigger] blocks@[i]).masked,
+        // Again: something is not masked, and all that is not failed.
         r == KeyPress::Again <==> {
-            &&& exists|i: int|
-                0 <= i < blocks@.len() && !(#[trigger] blocks@[i]).masked && blocks@[i].state
-                    == BlockState::Failed
+            &&& exists|i: int| 0 <= i < blocks@.len() && !(#[trigger] blocks@[i]).masked
             &&& forall|i: int|
                 0 <= i < blocks@.len() ==> (#[trigger] blocks@[i]).masked || blocks@[i].state
-                    == BlockState::Waiting || blocks@[i].state == BlockState::Failed
+                    == BlockState::Failed
         },
 {
     let _ = blocks;
@@ -554,11 +696,11 @@ pub fn pressed_by_key(facts: BlockFacts, press: KeyPress) -> (r: Pressed)
         r.draws <==> !facts.masked && (facts.state == BlockState::Held && press
             == KeyPress::Drawings || facts.state == BlockState::Failed && press == KeyPress::Again),
         r.code_asked != facts.code_asked <==> !facts.masked && if facts.code_asked {
-            ||| press == KeyPress::Drawings && (facts.state == BlockState::Ready || facts.state
-                == BlockState::Held)
+            ||| press == KeyPress::Drawings && facts.state != BlockState::Failed
             ||| press == KeyPress::Again && facts.state == BlockState::Failed
         } else {
-            press == KeyPress::Code && facts.state == BlockState::Ready
+            press == KeyPress::Code && (facts.state == BlockState::Ready || facts.state
+                == BlockState::Waiting)
         },
 {
     let _ = press;
@@ -581,6 +723,33 @@ pub fn on_white(follows_theme: bool, dark: bool) -> (r: bool)
 {
     let _ = dark;
     follows_theme
+}
+
+/// Decides where a drawing stands in the timeline, and how much of it. `pixels`
+/// is its width and height in pixels, as drawn or, before that, as its event
+/// declares it, of which the shape counts and the number of rows. `own` is how
+/// many logical pixels its longer side has, by the file itself or by the event.
+/// Neither is trusted: any numbers will do, and 0 counts as 1.
+///
+/// - DS-13: a drawing is as large as it says, up to 3840 pixels, and shrunk to a
+///   width of 640 where it is wider. One that is then at most 400 high stands as
+///   it is, and one of at most 600 whole, shrunk to a height of 400. Of a higher
+///   one the upper 400 stand there, at two thirds of that size. Sides and rows
+///   are rounded down, and are at least 1. What is shown keeps its shape to
+///   within a pixel where it is whole, and to within two pixels and one row where
+///   it is cut.
+/// - DS-5: no precondition, never panics.
+pub fn drawing_place(pixels: (u32, u32), own: u32) -> (r: DrawingPlace)
+    ensures
+        r == spec_drawing_place(pixels, own),
+        // DS-13. Within its bounds, whatever is said.
+        1 <= r.width <= 640 && 1 <= r.height <= 400,
+        1 <= r.rows && (r.rows <= pixels.1 || r.rows == 1),
+        // DS-13. The size and what is cut in proportions, with no division.
+        spec_well_placed(pixels, own, r),
+{
+    let _ = (pixels, own);
+    DrawingPlace { width: 1, height: 1, rows: 1 }
 }
 
 /// A message's `body` as it reads where it is a line of text, without the markup
@@ -654,36 +823,45 @@ pub proof fn lemma_ds8_blocks_in_values()
 }
 
 /// DS-9. Nothing of a masked block is given away: how far its drawing is, and
-/// what was pressed before, change nothing of what stands there. And a block
-/// that is asked for by itself shows its code, with nothing offered.
-pub proof fn lemma_ds9_a_masked_block_says_nothing(a: BlockFacts, b: BlockFacts)
+/// what was pressed before, change nothing of what stands there. And a drawing
+/// that comes takes its tile's place and moves nothing else: while it is waited
+/// for, the same stands there and is offered as when it is here. Only one that
+/// fails leaves its place to the code.
+pub proof fn lemma_ds9_what_is_not_there_yet(a: BlockFacts, b: BlockFacts)
     ensures
         a.masked && b.masked ==> spec_block_shown(a) == spec_block_shown(b),
         a.masked ==> !spec_asks_by_itself(a) && !spec_pressed(a).draws,
-        spec_asks_by_itself(a) ==> spec_block_shown(a) == (BlockShown {
-            stands: Stands::Code,
-            offer: Offer::Nothing,
-        }),
+        spec_asks_by_itself(a) ==> {
+            let come = BlockFacts { state: BlockState::Ready, ..a };
+            let failed = BlockFacts { state: BlockState::Failed, ..a };
+            &&& spec_block_shown(a) == spec_block_shown(come)
+            &&& spec_block_shown(failed) == (BlockShown {
+                stands: Stands::Code,
+                offer: Offer::DrawAgain,
+            })
+        },
 {
 }
 
-/// DS-10. A press by what it brings about. Where the drawing is here and nothing
-/// is masked, it takes the place of the code or the code its, and a second press
-/// takes that back. Where the drawing is asked for, it stands there once it has
-/// come. Else nothing changes.
+/// DS-10. A press by what it brings about. Where the drawing is here or waited
+/// for and nothing is masked, it takes the place of the code or the code its, and
+/// a second press takes that back. Where a drawing is asked for, its tile stands
+/// there at once, and it does once it has come. Without an offer nothing changes.
 pub proof fn lemma_ds10_a_press_and_what_follows(facts: BlockFacts)
     ensures
         ({
             let after = spec_after(facts, spec_pressed(facts));
             let again = spec_after(after, spec_pressed(after));
             let come = BlockFacts { state: BlockState::Ready, ..after };
-            &&& !facts.masked && facts.state == BlockState::Ready ==> {
+            &&& !facts.masked && (facts.state == BlockState::Ready || facts.state
+                == BlockState::Waiting) ==> {
                 &&& spec_block_shown(after).stands != spec_block_shown(facts).stands
-                &&& after.state == BlockState::Ready
+                &&& after.state == facts.state
                 &&& again == facts
             }
             &&& spec_pressed(facts).draws ==> {
                 &&& spec_asks_by_itself(after)
+                &&& spec_block_shown(after).stands == Stands::Drawing
                 &&& spec_block_shown(come).stands == Stands::Drawing
             }
             &&& spec_block_shown(facts).offer == Offer::Nothing ==> after == facts
@@ -691,14 +869,14 @@ pub proof fn lemma_ds10_a_press_and_what_follows(facts: BlockFacts)
 {
 }
 
-/// DS-10. What the key brings about: after it, every drawing of the message that
-/// is here and not masked stands where the others do. All stand as drawings, or
-/// all as code, whatever else the message holds.
+/// DS-10. What the key brings about: after it, every block of the message that is
+/// not masked and did not fail stands as the others do. All stand as drawings or
+/// their tiles, or all as code, whatever else the message holds.
 pub proof fn lemma_ds10_the_key_moves_all_one_way(blocks: Seq<BlockFacts>, i: int)
     requires
         0 <= i < blocks.len(),
         !blocks[i].masked,
-        blocks[i].state == BlockState::Ready,
+        blocks[i].state != BlockState::Failed,
     ensures
         ({
             let press = spec_key_press(blocks);
@@ -724,21 +902,25 @@ pub proof fn lemma_ds10_the_key_in_values()
             let held = block(BlockState::Held, false);
             let failed = block(BlockState::Failed, false);
             let waiting = block(BlockState::Waiting, false);
+            let awaited = block(BlockState::Waiting, true);
             let masked = BlockFacts { masked: true, ..code };
             &&& key(seq![]) == KeyPress::Nothing
             &&& key(seq![drawing]) == KeyPress::Code
             &&& key(seq![code]) == KeyPress::Drawings
             &&& key(seq![held]) == KeyPress::Drawings
             &&& key(seq![failed]) == KeyPress::Again
-            &&& key(seq![waiting]) == KeyPress::Nothing
+            &&& key(seq![waiting]) == KeyPress::Code
+            &&& key(seq![awaited]) == KeyPress::Drawings
             &&& key(seq![masked]) == KeyPress::Nothing
             &&& key(seq![failed, drawing]) == KeyPress::Code
             &&& key(seq![failed, code]) == KeyPress::Drawings
             &&& key(seq![drawing, code]) == KeyPress::Drawings
             &&& key(seq![drawing, held]) == KeyPress::Drawings
             &&& key(seq![masked, drawing]) == KeyPress::Code
-            &&& key(seq![waiting, masked, failed])
-                == KeyPress::Again
+            &&& key(seq![waiting, code]) == KeyPress::Drawings
+            &&& key(seq![masked, failed]) == KeyPress::Again
+            &&& key(seq![masked, failed, waiting])
+                == KeyPress::Code
             // The one that failed is left alone while the key moves others.
             &&& spec_pressed_by_key(failed, KeyPress::Drawings) == (Pressed {
                 code_asked: false,
@@ -761,28 +943,32 @@ pub proof fn lemma_ds10_the_key_in_values()
     let held = block(BlockState::Held, false);
     let failed = block(BlockState::Failed, false);
     let waiting = block(BlockState::Waiting, false);
+    let awaited = block(BlockState::Waiting, true);
     let masked = BlockFacts { masked: true, ..code };
     lemma_the_key_of(drawing, seq![]);
     lemma_the_key_of(code, seq![]);
     lemma_the_key_of(held, seq![]);
     lemma_the_key_of(failed, seq![]);
     lemma_the_key_of(waiting, seq![]);
+    lemma_the_key_of(awaited, seq![]);
     lemma_the_key_of(masked, seq![]);
     lemma_the_key_of(drawing, seq![failed]);
     lemma_the_key_of(code, seq![failed]);
     lemma_the_key_of(code, seq![drawing]);
     lemma_the_key_of(held, seq![drawing]);
     lemma_the_key_of(drawing, seq![masked]);
-    lemma_the_key_of(masked, seq![waiting]);
-    lemma_the_key_of(failed, seq![waiting, masked]);
+    lemma_the_key_of(code, seq![waiting]);
+    lemma_the_key_of(failed, seq![masked]);
+    lemma_the_key_of(waiting, seq![masked, failed]);
     assert(seq![drawing] =~= seq![].push(drawing));
     assert(seq![failed, drawing] =~= seq![failed].push(drawing));
     assert(seq![failed, code] =~= seq![failed].push(code));
     assert(seq![drawing, code] =~= seq![drawing].push(code));
     assert(seq![drawing, held] =~= seq![drawing].push(held));
     assert(seq![masked, drawing] =~= seq![masked].push(drawing));
-    assert(seq![waiting, masked] =~= seq![waiting].push(masked));
-    assert(seq![waiting, masked, failed] =~= seq![waiting, masked].push(failed));
+    assert(seq![waiting, code] =~= seq![waiting].push(code));
+    assert(seq![masked, failed] =~= seq![masked].push(failed));
+    assert(seq![masked, failed, waiting] =~= seq![masked, failed].push(waiting));
 }
 
 /// DS-10. What one more block changes of which presses take an offer.
@@ -824,6 +1010,357 @@ pub proof fn lemma_ds11_the_ground_in_values()
         !spec_on_white(true, true),
         !spec_on_white(true, false),
 {
+}
+
+/// DS-13. Drawings, in values. An icon of 24 by 24, also when it was drawn with
+/// many pixels; one of 5 by 3; just as large as may be; a slide; a wide one, and
+/// one that is a line. Then heights over 400, whole up to 600 and cut from 601
+/// on, in proportion or square; a flowchart; and a photo's shape. Then lines
+/// down, one of them longer than counts, and numbers that say nothing: no pixels
+/// and no size, and one pixel that calls itself as large as can be.
+pub proof fn lemma_ds13_drawings_in_values()
+    ensures
+        ({
+            let place = |w: u32, h: u32, own: u32| spec_drawing_place((w, h), own);
+            let at = |width: u32, height: u32, rows: u32| DrawingPlace { width, height, rows };
+            &&& place(24, 24, 24) == at(24, 24, 24)
+            &&& place(2560, 2560, 24) == at(24, 24, 2560)
+            &&& place(5, 3, 5) == at(5, 3, 3)
+            &&& place(640, 400, 640) == at(640, 400, 400)
+            &&& place(1920, 1080, 1920) == at(640, 360, 1080)
+            &&& place(4000, 500, 4000) == at(640, 80, 500)
+            &&& place(2560, 1, 3840) == at(640, 1, 1)
+            &&& place(300, 450, 450) == at(266, 400, 450)
+            &&& place(300, 600, 600) == at(200, 400, 600)
+            &&& place(300, 601, 601) == at(200, 400, 600)
+            &&& place(600, 600, 600) == at(400, 400, 600)
+            &&& place(1024, 1024, 1024) == at(426, 400, 960)
+            &&& place(266, 848, 848) == at(177, 400, 600)
+            &&& place(1600, 1200, 1600) == at(533, 400, 1200)
+            &&& place(1, 3840, 3840) == at(1, 400, 600)
+            &&& place(1, 10_000, 10_000) == at(1, 400, 1562)
+            &&& place(0, 0, 0) == at(1, 1, 1)
+            &&& place(1, 1, u32::MAX) == at(426, 400, 1)
+        }),
+{
+    assert(({
+        let place = |w: u32, h: u32, own: u32| spec_drawing_place((w, h), own);
+        let at = |width: u32, height: u32, rows: u32| DrawingPlace { width, height, rows };
+        &&& place(24, 24, 24) == at(24, 24, 24)
+        &&& place(2560, 2560, 24) == at(24, 24, 2560)
+        &&& place(5, 3, 5) == at(5, 3, 3)
+        &&& place(640, 400, 640) == at(640, 400, 400)
+        &&& place(1920, 1080, 1920) == at(640, 360, 1080)
+        &&& place(4000, 500, 4000) == at(640, 80, 500)
+        &&& place(2560, 1, 3840) == at(640, 1, 1)
+        &&& place(300, 450, 450) == at(266, 400, 450)
+        &&& place(300, 600, 600) == at(200, 400, 600)
+        &&& place(300, 601, 601) == at(200, 400, 600)
+        &&& place(600, 600, 600) == at(400, 400, 600)
+        &&& place(1024, 1024, 1024) == at(426, 400, 960)
+        &&& place(266, 848, 848) == at(177, 400, 600)
+        &&& place(1600, 1200, 1600) == at(533, 400, 1200)
+        &&& place(1, 3840, 3840) == at(1, 400, 600)
+        &&& place(1, 10_000, 10_000) == at(1, 400, 1562)
+        &&& place(0, 0, 0) == at(1, 1, 1)
+        &&& place(1, 1, u32::MAX) == at(426, 400, 1)
+    })) by (compute_only);
+}
+
+/// DS-13. Only the shape counts for the place: as many pixels as a drawing may
+/// be drawn with, in the same shape and with the same size of its own it stands
+/// in the same place. So nothing moves when a drawing comes that is what its
+/// event declared.
+pub proof fn lemma_ds13_the_shape_alone(a: (u32, u32), b: (u32, u32), own: u32)
+    requires
+        a.0 > 0 && a.1 > 0 && b.0 > 0 && b.1 > 0,
+        a.0 * b.1 == b.0 * a.1,
+    ensures
+        spec_drawing_place(a, own).width == spec_drawing_place(b, own).width,
+        spec_drawing_place(a, own).height == spec_drawing_place(b, own).height,
+{
+    let (w, h) = (a.0 as int, a.1 as int);
+    let (w2, h2) = (b.0 as int, b.1 as int);
+    let own = if own > MOST_OWN_SIDE {
+        MOST_OWN_SIDE as int
+    } else {
+        spec_at_least_one(own as int)
+    };
+    assert(w * h2 == w2 * h) by (nonlinear_arith)
+        requires
+            a.0 * b.1 == b.0 * a.1,
+            w == a.0,
+            h == a.1,
+            w2 == b.0,
+            h2 == b.1,
+    ;
+    assert(w >= h <==> w2 >= h2) by (nonlinear_arith)
+        requires
+            w * h2 == w2 * h,
+            w > 0,
+            h > 0,
+            w2 > 0,
+            h2 > 0,
+    ;
+    assert(h * w2 == h2 * w) by (nonlinear_arith)
+        requires
+            w * h2 == w2 * h,
+    ;
+    lemma_same_share(own, w, h, w2, h2);
+    lemma_same_share(own, h, w, h2, w2);
+    lemma_same_share(640, h, w, h2, w2);
+    lemma_same_share(400, w, h, w2, h2);
+}
+
+/// DS-13. A share of a number, rounded down, is told by the proportion alone.
+proof fn lemma_same_share(n: int, a: int, b: int, a2: int, b2: int)
+    requires
+        n >= 0 && a > 0 && b > 0 && a2 > 0 && b2 > 0,
+        a * b2 == a2 * b,
+    ensures
+        n * a / b == n * a2 / b2,
+{
+    assert(n * a >= 0 && n * a2 >= 0) by (nonlinear_arith)
+        requires
+            n >= 0 && a > 0 && a2 > 0,
+    ;
+    assert((n * a) * b2 == (n * a2) * b) by (nonlinear_arith)
+        requires
+            a * b2 == a2 * b,
+    ;
+    lemma_div_multiples_vanish_quotient(b2, n * a, b);
+    lemma_div_multiples_vanish_quotient(b, n * a2, b2);
+    assert(b2 * (n * a) == b * (n * a2) && b2 * b == b * b2) by (nonlinear_arith)
+        requires
+            (n * a) * b2 == (n * a2) * b,
+    ;
+}
+
+/// DS-13. The side that goes with another of `n` pixels, where `a` and `b` are
+/// the drawing's own: less than one pixel from the true one, and not over it but
+/// where it is 1.
+proof fn lemma_side(n: int, a: int, b: int)
+    requires
+        n >= 1 && a >= 1 && b >= 1,
+    ensures
+        ({
+            let side = spec_at_least_one(n * a / b);
+            &&& (side - 1) * b < n * a < (side + 1) * b
+            &&& side > 1 ==> side * b <= n * a
+            &&& a <= b ==> side <= n
+            &&& side > 600 <==> n * a >= 601 * b
+        }),
+{
+    let q = n * a / b;
+    lemma_fundamental_div_mod(n * a, b);
+    lemma_mod_bound(n * a, b);
+    assert(n * a >= 1) by (nonlinear_arith)
+        requires
+            n >= 1 && a >= 1,
+    ;
+    lemma_div_pos_is_pos(n * a, b);
+    assert(q * b <= n * a < (q + 1) * b && (q - 1) * b < n * a) by (nonlinear_arith)
+        requires
+            n * a == b * q + (n * a) % b,
+            0 <= (n * a) % b < b,
+    ;
+    assert(a <= b ==> q <= n) by (nonlinear_arith)
+        requires
+            q * b <= n * a,
+            n >= 1 && b >= 1,
+    ;
+    assert(q > 600 <==> n * a >= 601 * b) by (nonlinear_arith)
+        requires
+            q * b <= n * a < (q + 1) * b,
+            b >= 1,
+    ;
+    if q == 0 {
+        assert((1 - 1) * b == 0 && (0 + 1) * b == b && (1 + 1) * b == 2 * b) by (nonlinear_arith);
+    }
+}
+
+/// DS-13. Every drawing gets the place that the proportions ask for.
+pub proof fn lemma_ds13_every_drawing(pixels: (u32, u32), own: u32)
+    ensures
+        ({
+            let place = spec_drawing_place(pixels, own);
+            &&& 1 <= place.width <= 640
+            &&& 1 <= place.height <= 400
+            &&& 1 <= place.rows && (place.rows <= pixels.1 || place.rows == 1)
+            &&& spec_well_placed(pixels, own, place)
+        }),
+{
+    let w = spec_at_least_one(pixels.0 as int);
+    let h = spec_at_least_one(pixels.1 as int);
+    let longer = if own > MOST_OWN_SIDE {
+        MOST_OWN_SIDE as int
+    } else {
+        spec_at_least_one(own as int)
+    };
+    let (width, height) = spec_narrowed(w, h, longer);
+    lemma_narrowed(w, h, longer);
+    if 400 < height <= 600 {
+        lemma_side(400, w, h);
+        let shrunk = spec_at_least_one(400 * w / h);
+        assert(shrunk <= width) by (nonlinear_arith)
+            requires
+                shrunk > 1 ==> shrunk * h <= 400 * w,
+                height * w < (width + 1) * h,
+                height > 400,
+                width >= 1 && w >= 1 && h >= 1,
+        ;
+    } else if height > 600 {
+        lemma_cut(w, h, width, height);
+    }
+}
+
+/// DS-13. What is known of a size that is no wider than 640: its bounds, when it
+/// is over 600 high, and its shape.
+proof fn lemma_narrowed(w: int, h: int, own: int)
+    requires
+        w >= 1 && h >= 1,
+        1 <= own <= 3840,
+    ensures
+        ({
+            let (width, height) = spec_narrowed(w, h, own);
+            &&& 1 <= width <= 640 && width <= own
+            &&& 1 <= height <= own
+            &&& width == own || height == own || width == 640
+            &&& height > 600 <==> own > 600 && own * h >= 601 * w && 640 * h >= 601 * w
+            &&& (height - 1) * w < width * h < (height + 1) * w || (width - 1) * h < height * w < (
+            width + 1) * h
+            &&& height > 1 ==> height * w < (width + 1) * h
+            &&& width > 1 && height > 600 ==> 2 * (width * h) < 2 * (height * w) + 3 * h
+        }),
+{
+    let (width, height) = spec_narrowed(w, h, own);
+    lemma_side(own, h, w);
+    lemma_side(own, w, h);
+    lemma_side(640, h, w);
+    if w < h {
+        assert(own * h >= own * w && (own > 600 ==> own * h >= 601 * w) && 640 * h >= 601 * w)
+            by (nonlinear_arith)
+            requires
+                1 <= w < h,
+                own >= 1,
+        ;
+    }
+    if w < h && spec_own_size(w, h, own).0 <= 640 {
+        assert(width > 1 ==> 2 * (width * h) < 2 * (height * w) + 3 * h);
+    } else {
+        // The height follows the width.
+        assert(width * h == if w >= h && own <= 640 {
+            own * h
+        } else {
+            640 * h
+        });
+        assert(height > 1 ==> height * w < (width + 1) * h) by (nonlinear_arith)
+            requires
+                height > 1 ==> height * w <= width * h,
+                h >= 1,
+        ;
+        assert(height > 600 ==> 2 * (width * h) < 2 * (height * w) + 3 * h) by (nonlinear_arith)
+            requires
+                width * h < (height + 1) * w,
+                height > 600 ==> width * h >= 601 * w,
+                width <= 640,
+                w >= 1 && h >= 1,
+        ;
+        assert(own * h >= width * h && 640 * h >= width * h) by (nonlinear_arith)
+            requires
+                own >= width,
+                640 >= width,
+                h >= 1,
+        ;
+        if w < h {
+            let side = spec_own_size(w, h, own).0;
+            assert(height <= own) by (nonlinear_arith)
+                requires
+                    side > 640,
+                    side * h <= own * w,
+                    height > 1 ==> height * w <= 640 * h,
+                    w >= 1 && h >= 1 && own >= 1,
+            ;
+        }
+    }
+}
+
+/// DS-13. A size over 600 high, cut: the width and the rows go together.
+proof fn lemma_cut(w: int, h: int, width: int, height: int)
+    requires
+        w >= 1 && h >= 1,
+        1 <= width <= 640,
+        height > 600,
+        height * w < (width + 1) * h,
+        width > 1 ==> 2 * (width * h) < 2 * (height * w) + 3 * h,
+    ensures
+        ({
+            let shown = spec_at_least_one(2 * width / 3);
+            let rows = spec_at_least_one(h * 600 / height);
+            &&& 1 <= rows <= h
+            &&& rows == h ==> h == 1
+            &&& rows > 1 ==> (shown - 1) * rows < 400 * w
+            &&& 400 * w < (shown + 2) * (rows + 1)
+        }),
+{
+    let shown = spec_at_least_one(2 * width / 3);
+    let rows = spec_at_least_one(h * 600 / height);
+    lemma_side(h, 600, height);
+    assert(rows == h ==> h == 1) by (nonlinear_arith)
+        requires
+            rows > 1 ==> rows * height <= h * 600,
+            height > 600,
+            h >= 1,
+    ;
+    if rows > 1 && shown > 1 {
+        assert((shown - 1) * rows < 400 * w) by {
+            // Three times the left, times the height, against 1200 * w * height.
+            assert(3 * (shown - 1) <= 2 * width - 3);
+            assert((3 * (shown - 1)) * (rows * height) <= (2 * width - 3) * (h * 600))
+                by (nonlinear_arith)
+                requires
+                    0 <= 3 * (shown - 1) <= 2 * width - 3,
+                    0 <= rows * height <= h * 600,
+            ;
+            assert((2 * width - 3) * (h * 600) < (1200 * w) * height) by (nonlinear_arith)
+                requires
+                    2 * (width * h) < 2 * (height * w) + 3 * h,
+            ;
+            assert((3 * ((shown - 1) * rows)) * height == (3 * (shown - 1)) * (rows * height))
+                by (nonlinear_arith);
+            assert(3 * ((shown - 1) * rows) < 1200 * w) by (nonlinear_arith)
+                requires
+                    (3 * ((shown - 1) * rows)) * height < (1200 * w) * height,
+                    height > 0,
+            ;
+        }
+    } else if rows > 1 {
+        assert((shown - 1) * rows == 0) by (nonlinear_arith)
+            requires
+                shown == 1,
+        ;
+    }
+    assert(400 * w < (shown + 2) * (rows + 1)) by {
+        assert(3 * (shown + 2) >= 2 * width + 4);
+        assert((3 * (shown + 2)) * ((rows + 1) * height) >= (2 * width + 4) * (h * 600))
+            by (nonlinear_arith)
+            requires
+                3 * (shown + 2) >= 2 * width + 4 >= 0,
+                (rows + 1) * height >= h * 600 >= 0,
+        ;
+        assert((2 * width + 4) * (h * 600) > (1200 * w) * height) by (nonlinear_arith)
+            requires
+                height * w < (width + 1) * h,
+                h >= 1,
+        ;
+        assert((3 * ((shown + 2) * (rows + 1))) * height == (3 * (shown + 2)) * ((rows + 1)
+            * height)) by (nonlinear_arith);
+        assert(3 * ((shown + 2) * (rows + 1)) > 1200 * w) by (nonlinear_arith)
+            requires
+                (3 * ((shown + 2) * (rows + 1))) * height > (1200 * w) * height,
+                height > 0,
+        ;
+    }
 }
 
 /// DS-12. The run of a character a text begins with, by places.

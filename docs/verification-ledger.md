@@ -67629,3 +67629,129 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the grouping of five texts in one proof spent its budget with some
   seeds, until each had a lemma of its own and the walk was hidden from
   the last.
+
+### 2026-12-26, The size of drawings, not verified
+
+- **Component and properties**:
+  [161. Received drawings](verification.md#161-received-drawings), DS-8
+  to DS-13, in `kyubi-core::decoding::code_block`, for
+  [D932 and D933](architecture.md#decision-records) as the owner's wish
+  for a limit on the size changed them that day. This revises the spec
+  that the entry above froze, before its proof, in the commit "Freeze
+  the spec of drawings in code blocks, revised". Not proved. All nine
+  exec functions have stub bodies.
+
+  Changed: DS-9 and DS-10. A tile stands for a drawing that is waited
+  for, so `Waiting` is shown and offered as `Ready` is, and only a
+  masked block has no offer. The key therefore counts a tile as a
+  drawing. A change of the theme leaves a block `Ready`. New: DS-13,
+  `drawing_place`. DS-8, DS-11 and DS-12 are as they were, and so are
+  the signatures of the eight functions.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8, in a session of its own after the first specifier's. No switch
+  of model.
+
+- **Size**: beside what was there one type of plain data, four
+  constants, one exec function, five specification functions and seven
+  lemmas, three of them public. The module has 2,516 lines.
+
+- **Effort**: one session. In the crate
+  (`cargo verus focus -p kyubi-core --check-toolchain -- --verify-module <module>`,
+  for `decoding`, `decoding::drawing` and `decoding::code_block`) the
+  spec is well formed: 161 verified and 9 errors in 3 minutes. The nine
+  are the stubs. Every lemma verifies, with proofs the specifier wrote,
+  those of DS-13 with six seeds of the solver too, in a harness of its
+  parts that takes 3 s a run. Clippy and rustdoc with warnings denied,
+  `scripts/verus-api-check.py` and verusfmt 0.7.4 pass. The whole
+  crate's gate was not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: DS-9: the clauses of `block_shown` and
+  `asks_by_itself` on the facts, and `lemma_ds9_what_is_not_there_yet`,
+  which was `lemma_ds9_a_masked_block_says_nothing`. DS-10: the same
+  clauses and lemmas as before, which now speak of what is waited for as
+  well. DS-13: the clauses of `drawing_place` on its bounds;
+  `spec_well_placed` in its contract, by products and without the steps,
+  which `lemma_ds13_every_drawing` shows to hold of them;
+  `lemma_ds13_drawings_in_values`; and `lemma_ds13_the_shape_alone`. The
+  rest is as in the entry above.
+
+- **Mutants**: planned for the independent mutation pass (D84), beside
+  the 39 of the entry above, which all still apply. Misreadings, applied
+  to the specification function and the body together. DS-9: (40) a
+  block that is waited for shows its code with no offer; (41) its tile
+  has no offer; (42) its tile stands also where the code was asked for;
+  (43) the code of one that is waited for has no offer; (44) one whose
+  code was asked for is not asked for. DS-10: (45) "show drawing" asks
+  the account again where the drawing is waited for. DS-13: (46) every
+  drawing is shown whole; (47) every one over 400 high is cut; (48) one
+  of 601 is whole; (49) what is cut keeps its full size; (50) or half of
+  it; (51) the rows are those of 400 at full size; (52) all rows are
+  named where it is cut; (53) a drawing shrunk to a height of 400 keeps
+  its width; (54) one shrunk to a width of 640 keeps its height; (55)
+  `own` is the width; (56) `own` is the shorter side; (57) a small
+  drawing is widened to 640; (58) what is said counts beyond 3840.
+  Slips, the body alone: (59) width and height are exchanged where it is
+  shrunk to 400; (60) the rows can be 0; (61) a width of 0 is divided
+  by; (62) the height is shrunk from the rounded one; (63) one of just
+  400 goes the way of a higher one.
+
+  The specifier tried (40) to (63) on copies outside the tree, with
+  bodies thrown away since, and Verus rejected each: (40) to (43) in two
+  clauses and four lemmas, (44) and (45) in the function's own clause,
+  (46) to (58) in `lemma_ds13_drawings_in_values`, and without that
+  lemma in `lemma_ds13_every_drawing` or a lemma it rests on, and (59)
+  to (63) in `drawing_place`. (39) and the others of the entry above
+  were not tried again. That is the specifier's own check and no
+  independent one.
+
+- **Second check**: none yet: the row "Drawings in code blocks" of
+  *Property tests in the shell*, which now has `drawing_place`, and the
+  `TODO.md` item "The tests of drawings in code blocks".
+
+- **Human help**: none on the spec. The owner asked for the limit; the
+  numbers are proposed (D932).
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D932 and D933 as
+  changed, and against what sizes an image message's preview today
+  (`preview_size` in `kyubi-ui`'s `device_px.rs`), which goes on doing
+  so for other pictures. It has two things that DS-13 has not: slivers
+  are widened so that they can be seen, and a picture whose shape is off
+  by less than a fiftieth keeps the place its event declared. The
+  callers are not written yet. On copies the contracts of DS-9, DS-10
+  and DS-13 verified with bodies, so they contradict nothing, and each
+  stub fails its contract. The rule was also run over three million
+  random sizes in Python, which found that a drawing of one pixel row
+  can't be cut, and that the width of one row alone can be far from its
+  shape; both are said in the section. A square drawing over 600 loses a
+  little of its lower edge by the rule as it was given; that is said
+  among the readings. Not audited yet (D89). The owner has not read it.
+  None of it is on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the nine bodies, the verus-prover's; what section
+  161 lists under *Not proved*.
+
+- **Notes**: `lemma_ds13_every_drawing` gives every clause of
+  `drawing_place` but the first from the first. The body needs the
+  products bounded: `own * h` and `own * w` stay under 3840 times the
+  greatest `u32`, so `u64` holds all. It needs `lemma_narrowed` for the
+  bounds of a size, and `by (nonlinear_arith)` with the side facts
+  named, as in `lemma_side`. The values are proved by `compute_only`,
+  since the solver does not divide by a number that stands behind an
+  `if`; a misreading there ends the whole run before the other lemmas
+  are looked at.
