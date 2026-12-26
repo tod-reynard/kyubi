@@ -311,7 +311,7 @@ impl Workspace {
         };
         if model.handle.command(command).is_err() {
             self.give_back(panel, &pending, cx);
-            self.status = Some("Refused: the account has stopped".into());
+            self.status = Some("Refused: the account is not connected".into());
             cx.notify();
             return;
         }
@@ -387,6 +387,11 @@ impl Workspace {
         let mut confirms = false;
         match outcome {
             Ok(()) => {
+                if let (PendingSend::Text { .. } | PendingSend::Attachment { .. }, Some(panel)) =
+                    (&pending, shown)
+                {
+                    self.sent_from(panel, cx);
+                }
                 if let PendingSend::Text { body, .. } = &pending {
                     self.draft_sent(account, whole(room), Some(body), answered, cx);
                 }

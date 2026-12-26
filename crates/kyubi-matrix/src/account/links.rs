@@ -103,6 +103,17 @@ pub enum LinkCommand {
         /// know the event as one of that room.
         done: oneshot::Sender<Option<LinkedEvent>>,
     },
+    /// Find the message a row of the room's live timeline replies to, for
+    /// the UI to go to it (`timeline::GoToReplied`, D521).
+    Replied {
+        /// The room.
+        room: RoomKey,
+        /// The reply's row.
+        row: RowKey,
+        /// Answered with where the message is, or nothing where the row is
+        /// not there or is no reply.
+        done: oneshot::Sender<Option<LinkedEvent>>,
+    },
     /// Write the `matrix.to` permalink of a row of the room's live
     /// timeline, for the UI to copy (`timeline::CopyPermalink`).
     Permalink {
@@ -309,11 +320,19 @@ pub(super) async fn command(
             let _gone = done.send(answer);
             return;
         }
+        LinkCommand::Replied { room, row, done } => {
+            let answer = match replied_to(keys, live(room), room, row).await {
+                Some(event) => Some(locate(keys, links, &live, room, event).await),
+                None => None,
+            };
+            let _gone = done.send(answer);
+            return;
+        }
         LinkCommand::Permalink { room, row, done } => {
             let answer = permalink(client, keys, live(room), room, row).await;
             match &answer {
                 Ok(_) => {
-                    tracing::info!(name: log_events::ACCOUNT_PERMALINK_WRITTEN, "permalink written");
+                    tracing::debug!(name: log_events::ACCOUNT_PERMALINK_WRITTEN, "permalink written");
                 }
                 Err(e) => tracing::info!(
                     name: log_events::ACCOUNT_PERMALINK_REFUSED,
@@ -333,13 +352,13 @@ pub(super) async fn command(
     let answer = carry_out(client, keys, links, read_only, &live, link).await;
     match &answer {
         Ok(LinkTarget::Room { .. }) => {
-            tracing::info!(name: log_events::ACCOUNT_LINK_OPENED, "link opened");
+            tracing::debug!(name: log_events::ACCOUNT_LINK_OPENED, "link opened");
         }
         Ok(LinkTarget::AskJoin) => {
-            tracing::info!(name: log_events::ACCOUNT_LINK_ASKED, ask = "join", "link asks");
+            tracing::debug!(name: log_events::ACCOUNT_LINK_ASKED, ask = "join", "link asks");
         }
         Ok(LinkTarget::AskChat) => {
-            tracing::info!(name: log_events::ACCOUNT_LINK_ASKED, ask = "chat", "link asks");
+            tracing::debug!(name: log_events::ACCOUNT_LINK_ASKED, ask = "chat", "link asks");
         }
         Err(e) => {
             tracing::info!(name: log_events::ACCOUNT_LINK_REFUSED, reason = e.reason(), "link refused");
@@ -400,7 +419,11 @@ async fn carry_out(
         LinkOpens::Join => {
             read_only.check_account(Act::Join).await?;
             let joined = join(client, &uri, link.reason).await;
-            tracing::info!(name: log_events::ACCOUNT_LINK_JOINED, ok = joined.is_ok());
+            log_events::ended!(
+                joined.is_ok(), info | warn,
+                name: log_events::ACCOUNT_LINK_JOINED,
+                ok = joined.is_ok()
+            );
             let room = keys.room(&joined?);
             // A room joined just now has no live timeline yet: its event
             // opens in the event panel.
@@ -411,7 +434,11 @@ async fn carry_out(
             // A chat about to be made has no room to read the setting for.
             read_only.check_account(Act::NewRoom).await?;
             let started = start_chat(client, &uri).await;
-            tracing::info!(name: log_events::ACCOUNT_LINK_CHAT_STARTED, ok = started.is_ok());
+            log_events::ended!(
+                started.is_ok(), info | warn,
+                name: log_events::ACCOUNT_LINK_CHAT_STARTED,
+                ok = started.is_ok()
+            );
             Ok(LinkTarget::Room {
                 room: keys.room(started?.room_id()),
                 event: None,
@@ -479,7 +506,11 @@ async fn resolve(client: &Client, alias: OwnedRoomAliasId) -> Option<Room> {
         .send(get_alias::v3::Request::new(alias))
         .with_request_config(config)
         .await;
-    tracing::info!(name: log_events::ACCOUNT_LINK_ALIAS_RESOLVED, ok = answer.is_ok());
+    log_events::ended!(
+        answer.is_ok(), debug | warn,
+        name: log_events::ACCOUNT_LINK_ALIAS_RESOLVED,
+        ok = answer.is_ok()
+    );
     client.get_room(&answer.ok()?.room_id)
 }
 
@@ -524,6 +555,22 @@ pub(super) async fn locate(
         }
     }
     LinkedEvent::NotLoaded(links.number(room, event))
+}
+
+/// The event that row `row` of `room`'s live timeline replies to.
+async fn replied_to(
+    keys: &Keys,
+    live: Option<(Arc<Timeline>, u64)>,
+    room: RoomKey,
+    row: RowKey,
+) -> Option<OwnedEventId> {
+    let (timeline, generation) = live?;
+    let items = timeline.items().await;
+    let item = items
+        .iter()
+        .find(|i| keys.row(room, generation, i) == row)?;
+    let reply = item.as_event()?.content().in_reply_to()?;
+    Some(reply.event_id)
 }
 
 /// Joins the room the link names, over its routing servers (inventory row

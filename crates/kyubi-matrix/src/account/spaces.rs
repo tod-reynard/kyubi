@@ -81,6 +81,11 @@ impl SpaceRef {
         keys.room_id(room).map(Self)
     }
 
+    /// The handle of `room`.
+    pub(crate) fn to(room: &RoomId) -> Self {
+        Self(room.to_owned())
+    }
+
     /// The room's ID, for the account's own client (`super::space_edits`).
     pub(crate) fn room_id(&self) -> &RoomId {
         &self.0
@@ -634,7 +639,11 @@ impl Hierarchies {
             state,
             SpaceRoomListPaginationState::Idle { end_reached: true }
         );
-        tracing::info!(name: log_events::ACCOUNT_HIERARCHY_PAGED, ok = result.is_ok(), end);
+        log_events::ended!(
+            result.is_ok(), debug | warn,
+            name: log_events::ACCOUNT_HIERARCHY_PAGED,
+            ok = result.is_ok(), end
+        );
         if result.is_err() {
             report(Paging::Failed);
             return Err(HierarchyError::Failed);

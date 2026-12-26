@@ -61,10 +61,12 @@ use kyubi_matrix::storage::DEFAULT_PROFILE;
 use tokio::sync::oneshot;
 
 use super::layouts::{Preset, TimelineState};
+use super::privacy::account_number;
 use super::saved_layouts::{Load, Previous};
 use super::session_file::{
-    self, Contexts, Extra, GeometryFile, Id, Loaded, NavFile, NodeFile, PanelFile, PanelPath,
-    RegionName, RoleFile, SavedLayouts, WindowFile, Windows, WindowsFile, unavailable_facts,
+    self, Contexts, Dismissals, Extra, GeometryFile, Id, Loaded, NavFile, NodeFile, PanelFile,
+    PanelPath, RegionName, RoleFile, SavedLayouts, WindowFile, Windows, WindowsFile,
+    unavailable_facts,
 };
 use super::session_plan::{
     self, AccountIs, Held, PanelIn, Plan, ROOM_SETTINGS_VIEW, Revive, RoomView, SPACE_BROWSER_VIEW,
@@ -1054,6 +1056,7 @@ impl Workspace {
         window.navigator = self.nav_files();
         window.window.clone_from(&self.session.geometry);
         window.layouts.clone_from(&self.session.layouts);
+        window.dismissed = Dismissals::of(&self.privacy.dismissed);
         let file = WindowsFile {
             version: session_file::VERSION,
             windows: vec![window],
@@ -1066,7 +1069,7 @@ impl Workspace {
     /// none, logged, when the core refuses to describe it.
     pub(super) fn window_file(&self, layout: &Layout) -> Option<(WindowFile, usize, usize)> {
         let Ok(desc) = layout.describe() else {
-            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "describe");
+            tracing::warn!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "describe");
             return None;
         };
         self.file_of(&desc)
@@ -1082,7 +1085,7 @@ impl Workspace {
         };
         let Ok(window) = session_file::to_file(desc, self.session.profile.clone(), &mut naming)
         else {
-            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "shape");
+            tracing::warn!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "shape");
             return None;
         };
         Some((window, naming.panels, naming.unnamed))
@@ -1093,7 +1096,7 @@ impl Workspace {
     /// or last saved (D118).
     pub(super) fn session_bytes(&self) -> Option<Vec<u8>> {
         let (file, panels, unnamed) = self.session_file()?;
-        tracing::info!(name: log_events::LAYOUT_SAVE_PREPARED, panels, unnamed);
+        tracing::debug!(name: log_events::LAYOUT_SAVE_PREPARED, panels, unnamed);
         let window = file.windows.first()?;
         let mut windows = self.session.windows.borrow_mut();
         windows.put(window).ok()?;
@@ -1225,12 +1228,16 @@ impl Workspace {
                 let own = self.session.profile.as_deref();
                 let layouts = self.session.windows.borrow().layouts(own);
                 self.session.layouts = layouts;
+                self.privacy.dismissed = self.session.windows.borrow().dismissed(own);
                 // An account can have left while no window of the profile was
                 // open (D480).
                 let here = self.nav_accounts().into_iter();
                 let here: HashSet<String> = here.filter_map(|a| self.acct_name(a)).collect();
                 let gone = |text: &str| AcctId::parse(text).is_ok() && !here.contains(text);
                 self.drop_from_layouts(&gone);
+                let here: HashSet<u64> = here.iter().map(|acct| account_number(acct)).collect();
+                self.privacy.drop_dismissals(&|id| !here.contains(&id));
+                self.privacy_changed(cx);
                 match session_file::parse_profile(&bytes, self.session.profile.as_deref()) {
                     // The other profiles' entries are written back around
                     // the entry the save makes (D118).
@@ -1269,7 +1276,7 @@ impl Workspace {
                 SavingEvent::SetAsideFailed => "set_aside_failed",
                 _ => "not_read",
             };
-            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason);
+            tracing::warn!(name: log_events::LAYOUT_SAVE_SKIPPED, reason);
         }
         if let Some(SavingAction::SetAsideThenSave(reason)) = action {
             self.set_aside_then_save(reason, cx);
@@ -1416,7 +1423,7 @@ impl Workspace {
     }
 
     /// The `acct-id` of the account at `a`.
-    fn acct_name(&self, a: usize) -> Option<String> {
+    pub(super) fn acct_name(&self, a: usize) -> Option<String> {
         self.accounts.get(a).map(|m| m.acct.to_string())
     }
 
@@ -1839,7 +1846,7 @@ impl Workspace {
         if self.layout.focused_panel() != focused {
             self.sync_focus(window, cx);
         }
-        tracing::info!(
+        tracing::debug!(
             name: log_events::LAYOUT_ACCOUNT_FOUND,
             revived = counts.revived,
             closed = counts.closed,
@@ -1994,7 +2001,7 @@ impl Workspace {
         waiting.dedup();
         let shown = self.show_contexts(waiting, cx);
         if shown > 0 {
-            tracing::info!(
+            tracing::debug!(
                 name: log_events::LAYOUT_ACCOUNT_FOUND,
                 revived = shown,
                 closed = 0usize,

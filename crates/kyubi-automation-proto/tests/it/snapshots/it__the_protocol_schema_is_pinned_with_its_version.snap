@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 70,
+  "protocol_version": 73,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2043,13 +2043,6 @@ expression: schema
                   "null"
                 ]
               },
-              "role": {
-                "description": "Their role in it, as a member's.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
               "profile": {
                 "description": "How far asking for the profile got: `no`, `running`,\n`answered`, `missing` or `failed`.",
                 "type": [
@@ -2120,22 +2113,43 @@ expression: schema
                   "null"
                 ]
               },
+              "names_through": {
+                "description": "`acct:<n>`: the account the names of devices came through, where\nthe panel's own has none (protocol 64).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "rooms": {
-                "description": "The rooms both are in.",
+                "description": "The rooms the person shares with the profile's accounts.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/PersonRoomSnapshot"
+                }
+              },
+              "spaces": {
+                "description": "The spaces (protocol 64).",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/PersonRoomSnapshot"
                 }
               },
               "rooms_asked": {
-                "description": "How far asking for those got, as `profile`.",
+                "description": "How far the panel's account got asking for those, as `profile`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rooms_note": {
+                "description": "What the panel says of asking for them through all accounts, or a\nlength marker (protocol 64).",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "selected": {
-                "description": "`room:<k>`: the selected one of them.",
+                "description": "`shared:<k>`: the selected one of them.",
                 "type": [
                   "string",
                   "null"
@@ -2177,7 +2191,8 @@ expression: schema
               "fields_open",
               "devices",
               "devices_followed",
-              "rooms"
+              "rooms",
+              "spaces"
             ]
           },
           {
@@ -2637,6 +2652,80 @@ expression: schema
               "show_read",
               "waiting",
               "rows"
+            ]
+          },
+          {
+            "description": "The privacy dashboard (D590): what it counts and offers. No name,\naddress or identifier is in it.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "privacy"
+              },
+              "severity": {
+                "description": "`all`, `high`, `medium` or `info`.",
+                "type": "string"
+              },
+              "account": {
+                "description": "The only account listed, `acct:<n>`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "shows_addresses": {
+                "description": "Whether addresses are drawn.",
+                "type": "boolean"
+              },
+              "shows_dismissed": {
+                "description": "Whether the dismissed findings are listed.",
+                "type": "boolean"
+              },
+              "dismissed": {
+                "description": "How many findings are dismissed.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "high": {
+                "description": "How many High findings are open.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "accounts": {
+                "description": "The accounts of the table, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/PrivacyAccountSnapshot"
+                }
+              },
+              "findings": {
+                "description": "The findings listed, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/PrivacyFindingSnapshot"
+                }
+              },
+              "selected": {
+                "description": "The selected finding's number.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint64",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "severity",
+              "shows_addresses",
+              "shows_dismissed",
+              "dismissed",
+              "high",
+              "accounts",
+              "findings"
             ]
           },
           {
@@ -4590,21 +4679,56 @@ expression: schema
         ]
       },
       "PersonRoomSnapshot": {
-        "description": "A room in a person view, which both are in (protocol 51).",
+        "description": "A room or a space in a person view, which the person and accounts of the\nprofile are in (protocol 51; the accounts and the role since 64).",
         "type": "object",
         "properties": {
           "ref": {
-            "description": "`room:<k>`.",
+            "description": "`shared:<k>`: `k` is what `person::OpenRoom` takes, and no account's\nkey for the room.",
             "type": "string"
           },
           "name": {
-            "description": "The room's name, or a length marker.",
+            "description": "Its name, or a length marker.",
             "type": "string"
+          },
+          "account": {
+            "description": "`acct:<n>`: the account it opens as.",
+            "type": "string"
+          },
+          "accounts": {
+            "description": "The accounts in it.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "nick": {
+            "description": "The person's name in it where that is another, or a length marker.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "description": "The person's role in it, as a member's.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "power": {
+            "description": "Their power level; none for a creator, or where it is not known.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           }
         },
         "required": [
           "ref",
-          "name"
+          "name",
+          "account",
+          "accounts"
         ]
       },
       "ThreadEntrySnapshot": {
@@ -5294,6 +5418,85 @@ expression: schema
           "read"
         ]
       },
+      "PrivacyAccountSnapshot": {
+        "description": "One account of the privacy dashboard's table.",
+        "type": "object",
+        "properties": {
+          "account": {
+            "description": "`acct:<n>`.",
+            "type": "string"
+          },
+          "route": {
+            "description": "How it reaches its homeserver.",
+            "type": "string"
+          },
+          "checked": {
+            "description": "`never`, `waiting`, `asking`, `part` or `done`.",
+            "type": "string"
+          },
+          "selected": {
+            "description": "Whether its line is selected.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account",
+          "route",
+          "checked",
+          "selected"
+        ]
+      },
+      "PrivacyFindingSnapshot": {
+        "description": "One finding of the privacy dashboard.",
+        "type": "object",
+        "properties": {
+          "number": {
+            "description": "Its number: what `privacy::Select` takes.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "kind": {
+            "description": "What it is, such as `address` or `device`.",
+            "type": "string"
+          },
+          "severity": {
+            "description": "`high`, `medium` or `info`.",
+            "type": "string"
+          },
+          "accounts": {
+            "description": "The accounts it concerns, each `acct:<n>`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "description": "Its title, or a length marker.",
+            "type": "string"
+          },
+          "dismissed": {
+            "description": "Whether it is dismissed.",
+            "type": "boolean"
+          },
+          "ways": {
+            "description": "What its buttons say, in order.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "number",
+          "kind",
+          "severity",
+          "accounts",
+          "title",
+          "dismissed",
+          "ways"
+        ]
+      },
       "LogRowSnapshot": {
         "description": "One record a log panel keeps: its number and names, never a value\n(protocol 29).",
         "type": "object",
@@ -5437,7 +5640,24 @@ expression: schema
             "default": false
           },
           "badge": {
-            "description": "The highlight total the window title shows.",
+            "description": "How many unread messages notify, over the profiles that\n`notifications.badge_profiles` counts: what the window title shows\n(since protocol 66; the shown profile's mentions before, D830).",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "default": 0
+          },
+          "icon_badge": {
+            "description": "What the taskbar's icon shows of them, or would where the session\nwithholds it: `none`, `dot` or `number` (protocol 66, D830).",
+            "type": "string",
+            "default": ""
+          },
+          "icon_flashing": {
+            "description": "Whether the icon asks for attention, or would (protocol 66, D831).",
+            "type": "boolean",
+            "default": false
+          },
+          "icon_flashes": {
+            "description": "How many times it has started to (protocol 66, D831).",
             "type": "integer",
             "format": "uint64",
             "minimum": 0,
@@ -5546,7 +5766,7 @@ expression: schema
             "type": "string"
           },
           "state": {
-            "description": "`shown`, `background`, `stopping` or `inactive`.",
+            "description": "`shown`, `background`, `stopping`, `inactive` or `waiting`: to be\nconnected once a profile it never runs together with has been gone\nfor a while.",
             "type": "string"
           },
           "accounts": {
@@ -5582,7 +5802,7 @@ expression: schema
         "type": "object",
         "properties": {
           "asking": {
-            "description": "What it asks for: `profile`, or the name of a new one (`new_label`)\nor of one there is (`label`), or where an account moves to\n(`move_to`, and `new_for` for the name of a new one).",
+            "description": "What it asks for: `profile`, or the name of a new one (`new_label`)\nor of one there is (`label`), or where an account moves to\n(`move_to`, and `new_for` for the name of a new one), or whether to\ndisconnect others for a profile (`disconnect`) or to leave out the\nrest of its wait (`connect_now`).",
             "type": "string"
           },
           "selected": {
@@ -6012,7 +6232,7 @@ expression: schema
             }
           },
           "hints": {
-            "description": "The labels hint mode shows, while it runs.",
+            "description": "The labels hint mode shows, while it runs, and the key badges on screen\nwhile a modifier is held (D861).",
             "type": "array",
             "items": {
               "$ref": "#/$defs/HintSnapshot"
@@ -6036,6 +6256,9 @@ expression: schema
               "withheld": 0,
               "do_not_disturb": false,
               "badge": 0,
+              "icon_badge": "",
+              "icon_flashing": false,
+              "icon_flashes": 0,
               "latest_title": null,
               "latest_body": null,
               "muted_accounts": 0,
