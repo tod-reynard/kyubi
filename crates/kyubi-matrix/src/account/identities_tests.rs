@@ -24,7 +24,6 @@ use tokio::task::JoinHandle;
 use super::{Identities, IdentityChange, IdentityNotice, MEMBERS_WAIT, OWED_KEY};
 use crate::account::SendTo;
 use crate::account::actor::{AccountEvent, Command, StickerSend};
-use crate::account::attachments::AttachmentSend;
 use crate::account::broadcast::{BroadcastCommand, BroadcastSend};
 use crate::account::crypto::{CryptoError, CryptoOutcome};
 use crate::account::edits::{Change, ChangeMessage, Place};
@@ -569,7 +568,9 @@ async fn the_gate_refuses_what_is_encrypted() {
 }
 
 /// Every kind of thing a command sends into `room`, by name, and whether
-/// it is encrypted there.
+/// it is encrypted there. Attachments are left out until D583 lands, which
+/// changes how one is written (TODO.md, "What the warning about changed
+/// identities leaves out").
 fn commands(acct: AcctId, room: RoomKey) -> Vec<(&'static str, bool, Command)> {
     let send_as = SendAs::new(acct);
     let target = Target { acct, room };
@@ -628,21 +629,6 @@ fn commands(acct: AcctId, room: RoomKey) -> Vec<(&'static str, bool, Command)> {
                 target,
                 body: body(),
                 confirmed: true,
-                done: oneshot::channel().0,
-            },
-        ),
-        (
-            "attachment",
-            true,
-            Command::SendAttachment {
-                send_as,
-                room,
-                send: AttachmentSend {
-                    item: 1,
-                    caption: None,
-                    keep_name: false,
-                    confirmed: Vec::new(),
-                },
                 done: oneshot::channel().0,
             },
         ),

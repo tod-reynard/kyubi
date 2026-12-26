@@ -1283,6 +1283,10 @@ What M6 built is under Done. What is left of the rules in
   - the shields of messages already shown are not worked out anew after
     the user went on without a verification; reopening the room does it.
 
+  - the test of what a changed identity holds back
+    (`identities_tests::commands`) lacks a sent attachment, since D583
+    changes how one is written while this lands: add it back.
+
     Done when each is built or turned down in
     `docs/accounts-and-crypto.md`.
 
