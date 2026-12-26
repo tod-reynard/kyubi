@@ -357,6 +357,10 @@ impl Workspace {
                 .get(self.nav.account)
                 .and_then(|model| model.levels.get(&row.room))
                 .map(|known| super::quiet::level_name(known.level)),
+            sign: self
+                .room_sign(self.nav.account, row.room)
+                .filter(|_| !row.space)
+                .map(super::quiet::sign_name),
             membership: self
                 .nav_entry(row.room)
                 .map_or("joined", |e| membership_name(e.membership)),

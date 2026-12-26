@@ -1549,6 +1549,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     mentions: e.mentions,
                     muted: e.muted,
                     level: e.level.map(str::to_owned),
+                    sign: e.sign.map(str::to_owned),
                     membership: (e.membership != "joined").then(|| e.membership.to_owned()),
                     latest: e.latest.as_deref().map(|line| shown(line, clear)),
                 })
@@ -3611,6 +3612,7 @@ mod reveal {
                 mentions: 0,
                 muted: false,
                 level: Some("mentions"),
+                sign: Some("mentions"),
                 membership: "joined",
                 latest: Some("hello".to_owned()),
             }],

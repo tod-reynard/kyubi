@@ -1153,6 +1153,9 @@ pub struct EntrySnap {
     /// How much the room notifies, as `notifications.level` names it
     /// (D500); none for a space, and before the account has said.
     pub level: Option<&'static str>,
+    /// The icon it shows for that (D507): `all`, `mentions` or `quiet` where
+    /// the level is set for the room, `silent` where nothing notifies.
+    pub sign: Option<&'static str>,
     /// The account's membership of it: `joined`, `invited` or `asked`, for
     /// a request to join.
     pub membership: &'static str,

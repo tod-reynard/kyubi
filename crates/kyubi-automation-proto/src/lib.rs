@@ -2212,6 +2212,11 @@ pub struct EntrySnapshot {
     /// for a space, and before the account has said (protocol 63, D500).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<String>,
+    /// The icon it shows for that: `all`, `mentions` or `quiet` where the
+    /// level is set for the room, `silent` where nothing notifies (protocol
+    /// 79, D507).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign: Option<String>,
     /// The account's membership where it is not joined: `invited`, or
     /// `asked` for its request to join (protocol 39).
     #[serde(default, skip_serializing_if = "Option::is_none")]

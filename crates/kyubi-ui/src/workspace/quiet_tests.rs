@@ -1090,6 +1090,70 @@ fn the_dialog_says_what_a_room_follows(cx: &mut TestAppContext) {
     assert_eq!(levels_told(&told), []);
 }
 
+/// D507: the room list shows the level that is set for the room, by the user
+/// or another client, and silence whatever it comes from; a room that follows
+/// shows nothing. The label says it, and the tooltip where it comes from.
+#[gpui::test]
+fn a_row_shows_the_level_its_room_sets(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window(cx);
+    let sign = |cx: &mut VisualTestContext| {
+        let drawn = cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let all = Pressables::drawn(window, cx);
+            all.iter().any(|d| d.id.contains(".level."))
+        });
+        let sign = cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            match ws.panel_model(ws.layout.focused_panel(), cx) {
+                Some(ModelSnap::Navigator { entries, .. }) => entries[0].sign,
+                _ => panic!("no navigator"),
+            }
+        });
+        assert_eq!(drawn, sign.is_some());
+        sign
+    };
+    assert_eq!(sign(cx), None, "not known yet");
+    let cases = [
+        (Level::All, LevelFrom::Room, Some("all")),
+        (Level::Mentions, LevelFrom::Room, Some("mentions")),
+        (Level::Quiet, LevelFrom::Room, Some("quiet")),
+        (Level::Mute, LevelFrom::Room, Some("silent")),
+        (Level::All, LevelFrom::Homeserver, Some("all")),
+        (Level::All, LevelFrom::Direct, None),
+        (Level::All, LevelFrom::Outer, None),
+        (Level::Quiet, LevelFrom::Outer, None),
+        (Level::Mute, LevelFrom::Outer, Some("silent")),
+    ];
+    for (level, from, shown) in cases {
+        level_is(&workspace, level, from, cx);
+        assert_eq!(sign(cx), shown, "{level:?} from {from:?}");
+    }
+    level_is(&workspace, Level::All, LevelFrom::Room, cx);
+    tell(&workspace, room_muted(Mute::Always), cx);
+    assert_eq!(sign(cx), Some("silent"), "a mute of the room comes first");
+}
+
+/// D507 by the mouse: a press on the icon opens the levels of its room, and
+/// not the room.
+#[gpui::test]
+fn a_press_on_the_icon_asks_for_the_level(cx: &mut TestAppContext) {
+    let (workspace, told, cx) = window(cx);
+    let own = [(Origin::Room(String::new()), "all")];
+    reports(&workspace, GENERAL, false, &own, Some("all"), cx);
+    level_is(&workspace, Level::All, LevelFrom::Room, cx);
+    let panels =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).layout.panels().len());
+    let before = panels(cx);
+    let key = workspace.update(cx, |ws, _| ws.timeline_context(0, GENERAL).raw());
+    click(cx, &format!(".level.{key}"));
+    let open = dialog(&workspace, cx).expect("the dialog");
+    assert_eq!(open.title, "Notifications in general");
+    assert_eq!(open.current, Some("all"));
+    assert_eq!(panels(cx), before, "the room stays closed");
+    click(cx, ".quiet");
+    assert_eq!(levels_told(&told), [(GENERAL, Some(json!("quiet")))]);
+}
+
 /// D500 by the mouse alone: from the room's menu to a level.
 #[gpui::test]
 fn a_level_is_chosen_by_the_mouse(cx: &mut TestAppContext) {

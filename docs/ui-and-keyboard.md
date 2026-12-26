@@ -2576,13 +2576,24 @@ rooms are a tree.
   The snapshot's entries carry the line as `latest`, redacted like any
   message.
 - **The marks** at the end of a row are a number or a dot for an unread
-  room, an open lock for one that is not encrypted, and a crossed-out
-  bell for one that is muted, for a while (D340) or by its level (D500).
-  They stand in one column, and where a row has several, the bell stands
-  first and what is unread last (D451). The number counts mentions and
-  keywords alone. A room with nothing but other unread messages has a
-  dot, in the room's colour (`room_list_unread`), unless its level is
-  "Mentions and keywords, no unread dot". A room at "Mute" has neither.
+  room, an open lock for one that is not encrypted, and an icon for how
+  much the room notifies. They stand in one column, and where a row has
+  several, that icon stands first and what is unread last (D451). The
+  number counts mentions and keywords alone. A room with nothing but
+  other unread messages has a dot, in the room's colour
+  (`room_list_unread`), unless its level is "Mentions and keywords, no
+  unread dot". A room at "Mute" has neither.
+- **The icon for how much a room notifies** (D507, built 2026-12-26)
+  stands where the room's level is set for the room itself, in kyubi or
+  by another client: a ringing bell for "All messages", an `@` for
+  "Mentions and keywords", a crossed-out eye for "Mentions and keywords,
+  no unread dot", a crossed-out bell for "Mute". A room that is silent
+  by its space's or its account's level, or muted for a while (D340),
+  has the crossed-out bell too. A room that follows what is set outside
+  it has none. The tooltip says the level and who set it, the row's
+  label ends in it, and a press opens "Notifications…" for the room, as
+  `space q n` does ([Quiet](#quiet)). The snapshot's entries have it as
+  `sign`.
 - **A folded subspace, a space on the rail and a pinned tab** have the
   number of all the rooms in them, through every subspace, each room
   counted once, or a dot where there is no number and one of the rooms
@@ -4849,10 +4860,10 @@ selected in the navigator.
   `{ "length": { "minutes": 60 } }`, `"morning"` or `"always"`, with
   `"account": 1` for the first account of the rail.
 - **What shows a mute.** The row of a room that is muted, for a while or
-  by its level, has a struck-out bell and its label ends in ", muted";
-  an account's label and tooltip say it too. A timed mute's goes away
-  when it ends, within a minute of it after the machine slept or its
-  clock was set.
+  by its level, has a struck-out bell and its label ends in ", muted"
+  (other levels set for a room have icons too, D507); an account's label
+  and tooltip say it too. A timed mute's goes away when it ends, within
+  a minute of it after the machine slept or its clock was set.
 - **A message is one of any panel**: the room's timeline, a thread or an
   event panel. An answer that comes when the keys are elsewhere by then
   is said in the status line instead of a dialog.

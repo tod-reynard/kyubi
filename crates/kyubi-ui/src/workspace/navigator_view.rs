@@ -1172,12 +1172,12 @@ impl Workspace {
                     .debug_selector(|| format!("navigator-{p}-unencrypted-{place}"))
                     .child(icon(Icon::Unlock, 11.).text_color(t.text_muted))
             });
-        // Muted on this computer, for a while (D340) or by its level (D500).
-        let muted = !space && self.room_is_silent(account, row.room);
-        let bell = muted.then(|| {
-            div()
-                .debug_selector(|| format!("navigator-{p}-muted-{place}"))
-                .child(icon(Icon::BellOff, 11.).text_color(t.text_muted))
+        // Silent, or with a level of its own (D507).
+        let sign = (!space).then(|| self.room_sign(account, row.room));
+        let sign = sign.flatten();
+        let bell = sign.map(|sign| {
+            let select = navigator::Select { entry: k, under };
+            self.sign_button((p, &place), (account, row.room), sign, select)
         });
         // A number for mentions and keywords, a dot for anything else unread
         // (D501).
@@ -1242,9 +1242,9 @@ impl Workspace {
         let entry = div()
             .id(SharedString::from(format!("entry-{p}-{place}")))
             .role(Role::ListBoxOption)
-            .aria_label(Self::label_with_mute(
+            .aria_label(Self::label_with_sign(
                 labels::entry_label(&row.name, badge, invited, label),
-                muted,
+                sign,
             ))
             .when_some(said, gpui::StatefulInteractiveElement::aria_description)
             .aria_selected(selected)

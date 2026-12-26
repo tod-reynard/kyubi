@@ -77,7 +77,18 @@ pub fn room_sign(known: Option<RoomLevel>, muted: bool) -> (sign: Option<Sign>)
         sign == Some(Sign::Quiet) <==> !muted && known is Some && known->0.level is Quiet && (
         known->0.from is Room || known->0.from is Homeserver),
 {
-    None
+    if muted {
+        return Some(Sign::Silent);
+    }
+    let room = known?;
+    let own = matches!(room.from, LevelFrom::Room | LevelFrom::Homeserver);
+    match room.level {
+        Level::Mute => Some(Sign::Silent),
+        _ if !own => None,
+        Level::All => Some(Sign::All),
+        Level::Mentions => Some(Sign::Mentions),
+        Level::Quiet => Some(Sign::Quiet),
+    }
 }
 
 /// NL-10 from the settings to the icon, with a timed mute of the room

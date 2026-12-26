@@ -431,14 +431,4 @@ impl Workspace {
         self.data_revision += 1;
         cx.notify();
     }
-
-    /// Whether room `room` of account `account` notifies of nothing: muted
-    /// for a while (D340), or by its level (D500).
-    pub(in crate::workspace) fn room_is_silent(&self, account: usize, room: RoomKey) -> bool {
-        let level = self
-            .accounts
-            .get(account)
-            .and_then(|model| model.levels.get(&room));
-        self.room_is_muted(account, room) || level.is_some_and(|known| known.level == Level::Mute)
-    }
 }

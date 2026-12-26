@@ -126,6 +126,8 @@ icons! {
     Kamon => "kamon",
     /// A bell struck through: notifications are held back.
     BellOff => "lucide/bell-off",
+    /// A ringing bell: every message notifies (D507).
+    BellRing => "lucide/bell-ring",
     /// A magnifier.
     Search => "lucide/search",
     /// A closed padlock: encrypted.

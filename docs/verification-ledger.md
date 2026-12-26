@@ -54930,6 +54930,48 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2026-12-26, The icon of a room's level, verified
+
+- **Component and properties**:
+  [117. Notification levels](verification.md#117-notification-levels),
+  NL-10, `room_sign` of `kyubi-core::levels::sign`
+  ([D507](architecture.md#decision-records)), against the spec of the
+  entry above, which the proof did not change.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit of the spec, `claude-fable-5-2`, in
+  the verus-auditor's role: nothing wrong, and two gaps in the second
+  statement closed before the freeze. The body, `claude-opus-5-6`, by
+  the session that draws the icons (Claude Code harness, cloud
+  container), at a reasoning-effort setting of 8.
+
+- **Size**: one exec function of 15 lines, no proof hints.
+
+- **Effort**: one run, about two minutes: `levels::sign` 3 verified, 0
+  errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: all six rejected. In the body and the specification
+  function together: a level from another client not shown; the default
+  of direct messages shown; a room silenced from outside without an
+  icon; a timed mute that leaves the level's icon; quiet drawn as
+  mentions. In the body alone: none for a room whose level is not known,
+  though a timed mute holds.
+
+- **Second check**: `a_row_shows_the_level_its_room_sets`
+  (`quiet_tests.rs`) names the icon of each level from the rule's words,
+  through the room list. The property test of the whole component is
+  still an open item of `TODO.md`.
+
+- **Human help**: none with the proof.
+
+- **Unsupported features met**: none.
+
 ### 2026-12-23, The inbox's look under notification levels, verified
 
 - **Component and properties**:

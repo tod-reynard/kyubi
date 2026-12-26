@@ -30,7 +30,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use gpui::{App, AppContext as _, Context, Entity, SharedString, Task, Window};
+use gpui::{App, AppContext as _, Context, Entity, Task, Window};
 use kyubi_core::account_state::sync_phase;
 use kyubi_core::gate::SyncPhase;
 use kyubi_core::levels::everyone::RoomMentions;
@@ -49,6 +49,7 @@ use kyubi_matrix::account::rows::{Membership, RoomKey, RowKey};
 use tokio::sync::oneshot::{self, error::RecvError};
 
 use self::dialog::{Choice, Dialog, Run};
+pub(super) use self::sign::sign_name;
 pub(super) use self::words::level_name;
 use super::staged::InPlace as _;
 use super::{PanelKind, Workspace, labels, notifier};
@@ -58,6 +59,7 @@ use crate::views::ViewKind;
 
 pub(super) mod dialog;
 mod levels;
+mod sign;
 mod words;
 
 #[cfg(test)]
@@ -1101,15 +1103,6 @@ impl Workspace {
                 .filter(|room| mute_holds(Some(room.1), looked))
                 .count(),
             dialog: self.quiet.dialog.as_ref().map(|d| d.read(cx).snap()),
-        }
-    }
-
-    /// A room entry's label with whether the room is muted.
-    pub(super) fn label_with_mute(label: String, muted: bool) -> SharedString {
-        if muted {
-            format!("{label}, muted").into()
-        } else {
-            label.into()
         }
     }
 }
