@@ -190,7 +190,7 @@ attempt, successful or not, is recorded in
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-27 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)); a security-ordered setting that could not be read in a layer, or in a lost base profile, never resolves to a less safe value than it would have, whatever was lost (SR-23, SR-24, [D147](architecture.md#decision-records), proved 2026-12-22); no layer of another scope than `profile` and `space` has a depth, so no policy file outranks the derived values (SR-25, specified and proved 2026-12-22); a block that asks for the operating system alone sets what plain values may, and one with a condition of a room or a panel still only what a room may (SR-2, SR-14, SR-18, [D530](architecture.md#decision-records), amended and proved 2026-12-23); an edit goes to the section's block for this system where that block sets the setting, and so takes effect (SR-27, D530, specified and proved 2026-12-23) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-45 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up at its first sight in a run whose own answer is known, if it lacks a key, and never again, and a sight whose answer is not known decides nothing (KS-30, specified again on 2026-12-19); an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays, or is recorded, exactly while a permit would still be issued to its decrypter and the requester's own client is known to lack the row's key; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption, its own refusal and an answer not known since a key came come first, so a row the account refuses for sender trust is never shown from the pool (KS-33, specified again on 2026-12-19); when an account receives keys its own client is asked again about exactly its own rows of those sessions it does not show, and those whose answer is not known (KS-43, specified on 2026-12-19); an answer of the account's own client read before a key came is never kept, and no candidate is asked for a row before an answer read after it was taken (KS-44, specified on 2026-12-19); the account's own client is read again only while the pool is on for its profile, another account of that profile is registered and its room-key stream is live (KS-45, specified on 2026-12-19); the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell asks it since 2026-12-22, [D391](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
-| 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-17 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)); a typed name is sent only with the core's permit: never an empty name, a name of white space alone or one of more than 64 bytes, and a flagged name only when the user confirmed that very name (DN-9 to DN-13, specified and proved on 2026-12-12, not yet asked by the shell, which waits on [Q261](open-questions.md#for-the-user); `kyubi-matrix`'s `typed_name::` tests them, by neither Verus role) |
+| 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-21 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)); a typed name is sent only with the core's permit: never an empty name, a name of white space alone or one of more than 64 bytes, and a flagged name only when the user confirmed that very name (DN-9 to DN-17, proved on 2026-12-12 and 2026-12-22; `kyubi-matrix`'s `typed_name::` tests them, by neither Verus role); and a name is taken away only when the user confirmed the question about it, by a rename without a name first and the empty name only where a name still stands ([D545](architecture.md#decision-records), DN-18 to DN-21, specified on 2026-12-26 and not proved yet) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-13 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)); a value is said to hold a secret exactly when a secret starts anywhere in it, whatever span it lies in (LR-13, [D155](architecture.md#decision-records); specified and proved 2026-12-21) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-12 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-17 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)); a room no panel of its account shows is dropped, with its watch, its hooks and its timeline (GT-14, specified and proved 2026-12-14); a status word a module's service reported counts only while the module's account-level resolution is active (GT-15, specified and proved 2026-12-15); a space browser installs an action only under its module's active account-level resolution (GT-16, specified and proved 2026-12-15); an actor's answer for a room is kept only while the account watches the room (GT-17, specified and proved 2026-12-15) |
@@ -460,10 +460,11 @@ the proofs:
    `HierarchyPermit` for a page of a space's hierarchy,
    `SpaceEditPermit` for an edit of a space's children, `LeavePermit`
    for leaving a room, `ReplacePermit` for renaming an encrypted copy
-   over its database, `Authorized` for a SOCKS connection. It has
-   private fields, no public constructor and no `Clone`, and the shell's
-   effect function takes it by value. Its type invariant records the
-   facts that held when it was issued.
+   over its database, `RemovalPermit` for taking a device's name away,
+   `Authorized` for a SOCKS connection. It has private fields, no public
+   constructor and no `Clone`, and the shell's effect function takes it
+   by value. Its type invariant records the facts that held when it was
+   issued.
 
 Errors are `Result` values with enumerated reasons that the shell maps
 to UI text. The core never panics on any input; every component lists
@@ -7488,7 +7489,11 @@ proved the component and wait for the owner's review by hand
 holds the code's tables to. DN-9 to DN-13, whether a typed name is sent
 at all, are specified and proved since 2026-12-12 and not asked yet ("A
 typed name: whether it is sent", below). DN-14 to DN-16, the rename
-dialog's stage, were specified and proved on 2026-12-22.
+dialog's stage, were specified and proved on 2026-12-22. DN-18 to DN-21,
+taking a name away, are specified since 2026-12-26 and not proved yet
+("Taking a name away", below); the shell asks these and DN-9 to DN-17
+from the same change on
+([D545](architecture.md#decision-records)).
 
 **Exec data structure.** Two word lists in `kyubi-core::device_name`,
 each a table of 256 string literals by position (`first_word(i)`,
@@ -7568,7 +7573,7 @@ the owner reads the function's top-level `ensures`.
 pub const TYPED_NAME_MAX: usize = 64;
 
 pub struct NameDialog { /* private */ }   // one rename dialog; no Clone
-pub enum DialogStage { Warning, Naming, Flagged(usize), Sending }
+pub enum DialogStage { Warning, Naming, Flagged(usize), Sending, Question, Removing }
 impl NameDialog {
     pub fn open(acct: AcctId) -> (dialog: NameDialog);
     pub fn stage(&self) -> (stage: DialogStage);
@@ -7577,14 +7582,18 @@ impl NameDialog {
     pub fn ask(&mut self, typed: String, anyway: bool) -> (ask: Option<NameAsk>);
     pub fn flagged(&mut self, flag: NameFlag) -> (shown: bool);
     pub fn failed(&mut self) -> (back: bool);
+    pub fn propose_removal(&mut self) -> (opened: bool);              // DN-18, DN-19
+    pub fn keep_name(&mut self) -> (back: bool);
+    pub fn confirm_removal(&mut self) -> (ask: Option<RemovalAsk>);
+    pub fn removal_failed(&mut self) -> (back: bool);
 }
 
 pub struct NameAsk { /* private */ }      // name(), confirmed(); no Clone
 pub struct NameFlag { /* private */ }     // entry(); no Clone
-pub enum NameRefusal { Empty, TooLong, Blank, Flagged(NameFlag) }
+pub enum NameRefusal { OtherAccount, Empty, TooLong, Blank, Flagged(NameFlag) }
 pub struct NamePermit { /* private */ }   // name(); no Clone
 
-pub fn typed_permit(ask: NameAsk, avoid: &[String])
+pub fn typed_permit(ask: NameAsk, actor: AcctId, avoid: &[String])
     -> (answer: Result<NamePermit, NameRefusal>);
 ```
 
@@ -7598,9 +7607,14 @@ took the name and the confirmed text from the shell as plain strings, so
 a permit said neither that the warning was shown nor that the
 confirmation came from the dialog (HS5-2).
 
-- DN-9. The empty name is never sent, confirmed or not: "Kyubi never
-  sends an empty name, which would itself be distinctive"
-  ([D23](architecture.md#decision-records)).
+- DN-9. The empty name is never sent as a typed name, confirmed or not:
+  "Kyubi never sends an empty name, which would itself be distinctive"
+  ([D23](architecture.md#decision-records)). *Amended on 2026-12-26* by
+  [D545](architecture.md#decision-records) in what it covers, not in
+  what it says of `typed_permit`: the removal of a name (DN-20) sends
+  one, and nothing else does. Since the same day a dialog gives no ask
+  for the empty text (DN-18), so this refusal no longer meets one from a
+  dialog.
 - DN-10. A name of white space and nothing else is never sent, confirmed
   or not. White space is Unicode's `White_Space` property, which
   `char::is_whitespace` tests: 25 characters in Unicode 18.0. One other
@@ -7629,13 +7643,16 @@ confirmation came from the dialog (HS5-2).
   ([privacy-and-security.md](privacy-and-security.md#user-agent-and-device-display-names)).
   A dialog opens at the warning, for one account. At the warning no text
   gives an ask, whatever happened before, and only `go_on`, the user
-  going on past it, leaves it.
+  going on past it, leaves it. *Amended on 2026-12-26:* past the warning
+  every text gives an ask but the empty one, which leads to the question
+  of DN-18.
 - DN-15. A confirmation is for the very text that was shown flagged. An
   ask holds the text as typed and the dialog's account. It is confirmed
   exactly when the user chose to send it anyway and the dialog shows
   this very text flagged, character for character. The dialog shows a
   text flagged only after a `NameFlag` came back for its own account and
   the very text it waits for; any other flag changes nothing.
+  *Amended on 2026-12-26:* the text is not the empty one (DN-18).
 - DN-16. The other steps. One ask at a time: from an ask until its flag
   or its failure there is no other, and no generated name is taken.
   `offer`, a generated name put in the field, and `failed`, a rename
@@ -7643,7 +7660,10 @@ confirmation came from the dialog (HS5-2).
   that does not fit the stage answers `false` or `None` and changes
   nothing, and no step changes the account. `stage` says where the
   dialog is, with the flag's entry. No function has a precondition or
-  panics.
+  panics. *Amended on 2026-12-26:* an `ask` that answers `None` for the
+  empty text at the field does change the stage, to the question of
+  DN-18; at that question, and while a removal is waited for, there is
+  no ask and no generated name is taken either.
 - DN-17. One account's dialog, that account's actor (added 2026-12-22
   from the audit of DN-14 to DN-16's frozen spec). `typed_permit` takes
   the account that would send the name and refuses an ask made in the
@@ -7680,16 +7700,19 @@ has behind it, in this dialog, a submit of this very text and then its
 flag, and nothing submitted or offered since; and
 `lemma_dn15_walks_through_the_dialog`, ten cases in values. DN-16: the
 literal clauses of every step and the same walks. These lemmas and the
-dialog's bodies are the prover's to write.
+dialog's bodies are the prover's to write. Since 2026-12-26 the walks
+and DN-14's lemma take names that are not empty.
 
 **When the shell asks** (DN-9 to DN-17). The rename dialog holds one
 `NameDialog`, opened for the account whose device it renames, in place
 of a stage of its own. Its Continue calls `go_on`, its Generate `offer`,
-and a submit or "Send anyway" `ask` with the field's text; the rename
-command carries the `NameAsk` to that account's actor. `rename_step`
-asks `typed_permit` once for every command, a generated name's too, with
-the actor's own account and the avoid list collected then.
-`Client::rename_device` is called only with a permit and sends
+and a submit or "Send anyway" `ask` with the field's text, whatever the
+stage; where that answers `None`, the dialog is drawn anew from `stage`,
+which may now be the question of DN-18, and nothing else follows. The
+rename command carries the `NameAsk` to that account's actor.
+`rename_step` asks `typed_permit` once for every command, a generated
+name's too, with the actor's own account and the avoid list collected
+then. `Client::rename_device` is called only with a permit and sends
 `permit.name()`. A `Flagged` answer brings its `NameFlag` back to the
 dialog, which hands it to `flagged`; every other refusal and a failed
 request call `failed`; a rename that was carried out closes the dialog.
@@ -7753,6 +7776,189 @@ where two were possible:
   name every entry is the owner's
   ([Q261](open-questions.md#for-the-user), (6)).
 
+**Taking a name away** (added 2026-12-26,
+[D545](architecture.md#decision-records); ledger entry "Taking a
+device's name away"). The dialog's part is in
+`device_name::typed::dialog`, the permit and the steps in
+`device_name::typed::removal`. Specified and frozen, audited and frozen
+again the same day (how the first request ended was added), not proved
+yet: every body is a stub. The properties decide what is sent, so they
+are on the high-stakes list like DN-9 to DN-17.
+
+*Sketch*, beside the four functions of `NameDialog` above:
+
+```rust
+pub struct RemovalAsk { /* private */ }       // no Clone
+pub struct RemovalPermit { /* private */ }    // no Clone
+pub fn removal_permit(ask: RemovalAsk, actor: AcctId) -> (answer: Option<RemovalPermit>);
+
+pub enum NameFound { Absent, Empty, Named }
+pub fn name_found(name: Option<&str>) -> (found: NameFound);
+
+pub enum RequestEnd { Answered, Unanswered }
+pub fn request_end(status: Option<u16>) -> (end: RequestEnd);
+
+pub enum RemovalStep { Read(RemovalRead), Send(RemovalRequest), End(RemovalOutcome) }
+impl RemovalPermit { pub fn begin(self) -> (step: RemovalStep); }
+pub struct RemovalRead { /* private */ }      // no Clone
+impl RemovalRead { pub fn answered(self, found: Option<NameFound>) -> (next: RemovalStep); }
+pub struct RemovalRequest { /* private */ }   // no Clone
+impl RemovalRequest {
+    pub fn display_name(&self) -> (name: Option<&'static str>);
+    pub fn over(self, end: RequestEnd) -> (next: RemovalStep);
+}
+
+pub enum RemovalOutcome {
+    NoName { already: bool }, EmptyName { already: bool }, StillNamed, NotSent, Unknown,
+}
+impl RemovalOutcome { pub fn name_gone(self) -> (gone: bool); }
+```
+
+A removal is a value for each step, and each step's answer uses it up
+and gives the next. So there is no answer that does not fit the step, no
+step twice, and no request that the core did not hand out.
+
+- DN-18. The question. At the field, a flagged name shown or not, the
+  user's wish (`propose_removal`) and a submit of the empty text (`ask`,
+  as a rename or anyway) both lead to the question whether to take the
+  name away, and neither gives an ask. From the warning, and while an
+  answer is waited for, neither leads anywhere. At the question only its
+  two answers change anything: `keep_name` goes back to the field, with
+  no flag left, and `confirm_removal` is DN-19. No text submitted there,
+  the empty one again among them, no generated name, no late flag and no
+  late failure is an answer.
+- DN-19. The confirmed ask, and one account. `confirm_removal` gives a
+  `RemovalAsk`, for the dialog's account, exactly when the question is
+  open, and nothing else gives one. The dialog then waits for the
+  removal's end at a stage of its own: a rename's flag and failure
+  change nothing there, the removal's failure (`removal_failed`) changes
+  nothing while a rename is waited for, and a removal that came to
+  nothing leads back to the field. `removal_permit` gives the
+  `RemovalPermit` exactly when the account that would act is the ask's.
+- DN-20. What is read and sent. A removal begins with a read of the
+  device. Only if that finds a name is a rename without a name sent; the
+  device is read again, however the request ended; only if that still
+  finds a name, and the server answered the first request, is the rename
+  to the empty name sent; and the device is read a last time. So each
+  request goes out once at most, the empty name only after an answer to
+  the other request and after a read since then that found a name,
+  nothing after a read that failed, and there are three reads at most.
+  How the second request ended changes nothing. `request_end` says what
+  an answer is, from the HTTP status: 2xx, done, and 4xx, refused, but
+  not 408 or 429; no other status, and not the lack of one. `name_found`
+  tells no name, the empty name and a name of one character or more
+  apart; white space alone is a name.
+- DN-21. What is said. The end claims what the last read showed and no
+  more: `NoName` where it found none, `EmptyName` where it found the
+  empty one, `StillNamed` where a name stood after both requests, or
+  after a first one that was not answered. Where it failed: `NotSent` if
+  nothing had been sent, `Unknown` if a request had. `already` is true
+  exactly when the first read found it so, and then nothing was sent.
+  `name_gone` holds of `NoName` and `EmptyName` alone. No function here
+  has a precondition or panics, and every removal ends, after five steps
+  at most before its end.
+
+Each rule is stated a second time (D77). DN-18: the literal clauses of
+`ask`, `propose_removal` and `keep_name`, and
+`lemma_dn18_ways_through_the_question`, the walks in values. DN-19: the
+literal clauses of `confirm_removal`, `removal_failed` and
+`removal_permit`; `lemma_dn19_only_the_answer_removes`, over any dialog
+and any event; and `lemma_dn19_a_removal_was_asked_about`, over any
+past: an open question has behind it the warning passed and then a wish
+or an empty submit, not answered since, and a removal that is waited for
+a confirmation given while the question was open. DN-20: the literal
+clauses of `answered`, `over`, `begin`, `display_name`, `name_found` and
+`request_end`; `lemma_dn20_what_a_removal_sends`, the whole removal by
+the place of each step, for any three reads and any two ends of its
+requests; and `lemma_dn20_what_counts_as_a_name` and
+`lemma_dn20_what_counts_as_an_answer`, in values. DN-21: a clause of
+`answered` for each outcome and those of `name_gone`;
+`lemma_dn21_what_a_removal_says`, each outcome by what the three reads
+gave and how the requests ended; and
+`lemma_dn21_no_more_than_the_last_read`, which is relational: the end
+against the read before it, and `already` against whether a request is
+among the steps.
+
+**When the shell asks** (DN-18 to DN-21). The dialog's button "Remove
+the name" calls `propose_removal`. At the question the dialog shows no
+way to submit a name; its answers call `confirm_removal` and
+`keep_name`, each as an action of its own. The action behind `enter` in
+the field always calls `ask`, so `enter` held down or pressed twice on
+an empty field stays at the question; were the same action to confirm
+there, the core could not tell. A command carries the `RemovalAsk` to
+the account's actor, which calls `removal_permit` with its own account,
+then `begin`, and loops: on `Read` it sends `GET /devices/{deviceId}`
+and calls `answered` with `Some(name_found(..))` of the answer's
+`display_name`, or `None` for any error; on `Send` it sends `PUT` with
+exactly `display_name()` and calls `over` with `request_end` of the
+status, whatever came back: 200 for a success, which `ruma` reports
+without its status; the status of a refusal that is the homeserver's own
+word, an answer with an `errcode`, as `account::login` and
+`account::deed` tell it; and `None` for everything else; on `End` it
+answers the outcome. Where `name_gone` says so the dialog closes;
+otherwise, and where the actor refused, had no session or never
+answered, the dialog calls `removal_failed`. An actor that never
+answered counts as `Unknown`.
+
+Three facts of the pinned libraries the shell relies on (read
+2026-12-26). `Client::rename_device` always sends a name, so the request
+without one is `ruma`'s `update_device::v3::Request`, which leaves the
+field out when it is `None`; and `get_device`'s answer has
+`display_name` as an `Option`, `None` for a missing field and for
+`null`. `ruma` takes every answer below 400 for a success, so the shell
+cannot tell a 3xx from a 2xx. And matrix-sdk 0.20.1 repeats a request by
+itself in two cases. One is an answer that it takes for passing, a 429
+or a 5xx; the shell turns that off with `RequestConfig::disable_retry`,
+as in `account::deed`. The other: after an `M_UNKNOWN_TOKEN` it
+refreshes the access token and, if that works, sends the request once
+more (`src/client/futures.rs`), and `disable_retry` does not turn that
+off. The one refused so was not carried out, so the server still carries
+out each request once at most, though the wire may show it twice; the
+end is that of the last one, and a refresh that failed is no answer.
+
+Where D545 did not speak, these readings were made, each the one that
+sends or claims less where two were possible:
+
+- **A refused first request goes on**: the device is read, and if a name
+  stands the empty name is sent, since a server may demand the field
+  that the first request leaves out. Refused is any 4xx but 408 and 429,
+  a 401, 403 or 404 too: where the refusal is of the caller or the
+  device and not of the missing field, the read or the empty name can be
+  expected to be refused as well.
+- **A request without an answer** is followed by a read as well. After
+  the first request, the empty name is not sent whatever that read
+  finds: a name that still stands is `StillNamed` (D545, since the
+  audit; until then the empty name went out). A request that arrives
+  after the read that followed it is not known of.
+- **What counts as no answer** beyond a lost connection: 408 and 429,
+  every 5xx, 501 too, and every status below 200, from 300 to 399 and
+  above 499. An answer without an `errcode` is not the homeserver's own
+  word (AE-11 reads it so too), so the shell gives `None` for the 403 of
+  a proxy's own page. Where a server answers a 5xx to a rename without a
+  name each time, the user is told each time that the name still stands.
+- **`StillNamed` does not say which** of its two cases it is, since D545
+  has the same said of both.
+- **A request that could not be sent at all** counts as sent: the client
+  cannot tell in every case. If the read after it fails too, the end is
+  `Unknown`, not `NotSent`.
+- **A read that failed is not repeated.** One that says the device does
+  not exist (404) is a failed read: `NotSent` before a request,
+  `Unknown` after one.
+- **`Unknown` after the empty name** is said even where the second read
+  still found a name, since the request after it may have worked.
+- **`already` is said of an empty name too**, and that is not taken
+  further: D545 sends nothing to a device that has one (proposed there),
+  also where a request without a name would turn it into none.
+- **"Send anyway" with nothing in the field** leads to the question like
+  "Rename" does.
+- **The question drops a shown flag.** Whoever goes back is at the
+  field, and the flagged text is asked about anew, as after a generated
+  name (DN-16).
+- **`Unknown` leaves the dialog open** at the field, as `StillNamed` and
+  `NotSent` do, so that the user can try again.
+- **One removal, one question.** After a removal that came to nothing
+  the question is asked again.
+
 **Not proved.** That the words are inoffensive and non-identifying, and
 that none of them names kyubi (reviewed by hand); that no two words of a
 list are the same, which a test checks; index quality and uniformity of
@@ -7783,7 +7989,24 @@ may differ while the user edits, which no event tells the dialog; that a
 rename dialog holds one `NameDialog` and drops it when it closes; that a
 late answer that is no flag, a success or a failure, reaches the dialog
 that asked, which is the rest of bug B62; and that every answer is
-reported, without which the dialog waits until it is closed.
+reported, without which the dialog waits until it is closed. For DN-18
+to DN-21: that the question was on the screen, with what D545 has it
+say, when the user confirmed; that `confirm_removal` is behind an action
+of its own, which `enter` in the field does not reach; that the device
+read and renamed is the one the dialog was opened for, since neither the
+ask nor the permit names it, and that it is the acting account's; that
+the shell sends each request once, with `display_name()`'s value and no
+other, with the client's own retries off; that the status it gives
+`request_end` is that of the homeserver's own answer to that request;
+that nothing else in the shell sends an empty name; that the actor
+answers a step with what came of that step; what a homeserver does with
+a rename without a name or with the empty one, what it tells other
+servers, and whether a read shows what other users are shown; that no
+other client renames the device between a read and a request, in which
+case a name is taken away that the user did not see, or between the last
+read and the end, which then is out of date, and that a name which still
+stands is the old one; and that a request without an answer is not
+carried out after the read that followed it.
 
 **Effort.** 100 to 200 exec lines; 300 to 700 proof lines; 1 to 2 weeks.
 
@@ -44107,7 +44330,7 @@ flowchart LR
     sr["3. Settings resolver<br/>SR-0 to SR-27"]
     id["4. Identifier parsers<br/>ID-1 to ID-12"]
     ks["5. Key-pool policy<br/>KS-17 to KS-40"]
-    dn["6. Device names<br/>DN-1 to DN-17"]
+    dn["6. Device names<br/>DN-1 to DN-21"]
     lr["7. Log redactor<br/>LR-1 to LR-7"]
     sx["8. kyubi-socks<br/>SX-1 to SX-12"]
     small["9. Smaller decisions<br/>GT, SA, NT, TM, AP,<br/>RL, KT, HS, AT, AS,<br/>PL, TH, SH"]
@@ -44209,7 +44432,7 @@ island lands.
 | Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers. For LT-57 (`open_in_place`, D112; 2026-12-23, `tests/layout/in_place.rs`, but for a spent counter): hand-drawn workspaces with the arrangement written out for a new-tab panel among other tabs, alone in a dock, in place of the start panel, beside a panel of the same room, in a zoomed and in an unzoomed group, and refused for a stale panel, a navigation panel or timeline, a start panel's facts, a spent counter and, through `open_in_place_within`, another profile's account; the start panel's replacement equal to `insert`'s; random runs of the shell's edits with `open_in_place_within` among them. The edits' refusals (2026-12-22, `tests/layout/refusals.rs`): for each edit a workspace it must carry out and one it must refuse, with the error ui-and-keyboard.md names; every edit that makes a group carried out where a split fits, so none may answer `Full` there; and calls with nothing to do, after which `redo` still holds the step undone before them. For LT-37's focus and LT-23's docks (2026-12-23, `tests/layout/restored.rs`): sessions one region of which fails its check, with the focus history, the links and the report written out for each kind of dock the history leads to; the docks of a window at the design's sizes, at the widths where one yields and under a zoom, and in random windows against the page on regions. For LT-30, LT-43 and LT-18 as amended for D330 (2026-12-22, `tests/layout/thread_places.rs`): hand-drawn workspaces with the arrangement and the links written out for the first and the next thread of a timeline beside another conversation, in a dock and with the thread open already, for `open_thread_tab` with `replaces` off, and for a close whose link has two groups to choose from; for D615 (2026-12-25, the same file) also for a first thread in an unsplit centre, beside one group and beside several, where another room's thread is, with a collapsed group, in a stack and where no further split fits, and for the thread place under the next preview, a kept thread, a preview that is no room and back. What an edit leaves alone (LT-3 to LT-5, LT-26, LT-32, LT-33 and LT-37, 2026-12-23, `tests/layout/frames.rs`): hand-drawn workspaces with the weights, the tabs, the docks, the zoom, a thread's mark and the focus history written out after each edit. For LT-35 as amended for D205 (2026-12-23, `tests/layout/jumps.rs`): hand-drawn workspaces with the arrangement, the marks, the closed list and the position written out for back from a panel outside the jump list, twice in a row, with one entry, with the entry in front in another split and behind another tab; for back and forward to a room no panel shows with one preview, with previews in two centre groups, with a preview in a dock only and with none; and random runs of the shell's edits with jumps among them, against the test's own jump list. For LT-60 (D494): not built, an open item of [TODO.md](../TODO.md) ("The tests of D493, D494 and D495"): before each jump of the random runs in `jumps.rs`, `can_jump` against whether a copy of the workspace then jumps, and the hand-drawn ones with the answer written out for both ways. For LT-59 (D491): not built, an open item of [TODO.md](../TODO.md) ("The test of a press on a dock's button"), by neither Verus role: the design's docks in windows with and without room for them, each hidden, shown and auto-hide, with the focus in it, in the centre and in another dock, and with a zoom in it, in the centre and in another dock; each answer carried out, after which the dock is on screen exactly when it was not, by `dock_extents` and the zoom, and an auto-hide dock is one still |
 | Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping. For KS-41 (2026-12-13, `tests/pool_confirm.rs`, by neither Verus role, D77): `asks_first` over every action, both provenances and every read of `key_pool.confirm` (`ask`, `allow`, failed, nothing read), each list built through a `match` with no wildcard, against the answer to Q138 written as code; the tests fail on the frozen spec's stub and pass on the proved body. The actor test that a pin, an unpin, a report and a reply on a pooled row go out unconfirmed under `allow` waits until the actor reads the setting ([Q284](open-questions.md#for-the-user), [TODO.md](../TODO.md)). For KS-42 (2026-12-22, `key_pool/fetch_tests.rs` and `a_pooled_attempt_asks_no_backup`, against a mock homeserver): the requests that leave for a page of rows of one session, under `once`, for an ID that names no session, and for a pooled attempt, and how many run at a time; and the same rule (2026-12-23, `tests/backup_refetch.rs`, by neither Verus role, D77): every run of four sights and answers over a session of three rows, under both values of the setting, against a reference that looks back over what happened and holds no record; and every record, plan, cause, reason and sight. For KS-30, KS-32, KS-33, KS-37 and KS-43 to KS-45 as specified on 2026-12-19 (2026-12-23, `tests/pool_own_answer.rs`, by neither Verus role): every answer of the own client against every result, candidate and state; every run of four sights of two rows; every run of five steps of a taken row, whose reads begin and end with keys between them; every ask of up to two accounts; every set of keys over two accounts, rooms and sessions; and every case of the permit. 24 planted faults were caught by the two |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples. Built for Matrix links (2026-12-05, `tests/matrix_uri.rs`): the appendix's twelve examples, the reason each refusal gets, `format` read back, and percent-decoded bytes accepted exactly when the standard library calls them UTF-8. Built for the `matrix.to` writer (2026-12-05, `tests/matrix_to.rs`): links to users, aliases, rooms and events with every list of routing servers, each compared with the text ruma's `MatrixToUri` writes and read back by both parsers. Built for ID-15 (2026-12-07, the same file): the same identifiers and routing servers written by `format`, each compared with the text ruma's `MatrixUri` writes and read back by both parsers; an action written after the routing servers; `=`, `+` and `!` as themselves, an IPv6 routing server as it stands, and `%` as `%25` where ruma leaves it. Built for the parsers (2026-12-07, `tests/uri_differential.rs`, compiled locally and first run in CI): `parse_link` against ruma's `MatrixUri::parse` and `MatrixToUri::parse` on the specification's examples, which both read alike; on 4,000 links generated with a fixed seed from identifiers, routing servers and actions in the forms both read (percent-encoding chosen byte by byte, the drafts' type names, an authority, a fragment), which both must accept and read as built; and on four mutants of each (one or two characters inserted, deleted or replaced), which both must read alike wherever both accept them, but for an action kyubi drops. Mutants one parser alone accepts are counted, not checked one by one. The disagreements found by reading both parsers' source are recorded in section 4, each with an example the test holds to its recorded answer |
-| Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged. For DN-9 to DN-13, by neither Verus role ([D77](architecture.md#decision-records)): `typed_name::`, the empty name, each `White_Space` character alone and mixed, invisible characters outside it, 64 and 65 bytes in characters of one to four bytes, a flagged name with no confirmation, its own and another's, and the name sent byte for byte. The test of `rename_step`'s call waits for the call ([Q261](open-questions.md#for-the-user)). For DN-14 to DN-16 (2026-12-23): random runs of the dialog's steps, late flags of the same and of another account's dialog among them, against a model of what the user has in front of them |
+| Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged. For DN-9 to DN-13, by neither Verus role ([D77](architecture.md#decision-records)): `typed_name::`, the empty name, each `White_Space` character alone and mixed, invisible characters outside it, 64 and 65 bytes in characters of one to four bytes, a flagged name with no confirmation, its own and another's, and the name sent byte for byte. The test of `rename_step`'s call waits for the call ([Q261](open-questions.md#for-the-user)). For DN-14 to DN-16 (2026-12-23): random runs of the dialog's steps, late flags of the same and of another account's dialog among them, against a model of what the user has in front of them. For DN-18 to DN-21: missing, a `TODO.md` item ("Tests of taking a device's name away") |
 | Log redactor | `kyubi` (the binary's log setup) | Planned, not built (no such test in `crates/` on 2026-12-15; `logs.rs` holds a few unit tests): a corpus of realistic log values with seeded identifiers and tokens; a recording sink showing that every value of every JSON Lines record (fields, span fields, message) passed through the redactor and every name came out unchanged; nothing seeded survives in any value; placeholders stay readable; no event or field name in the registry matches component 4's grammars. For LR-9 (where an opaque ID's span ends; `logs/opaque_span_tests.rs`, 2026-12-14, by neither Verus role): values with a `!` or a `$` before a space, each control byte, the end of the value and a letter, opaque IDs of every length to 300 bytes, and 2,000 random values, each against spans worked out with the standard library's searches, and the answer's `failed! retrying in 5s` kept, also through the layer's redactor; they fail on the frozen spec's `find` and pass on the proved one (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q266](open-questions.md#for-the-user) is answered: room IDs with a domain whose localpart holds a space, bytes from `0x80` up and punctuation in a span ([TODO.md](../TODO.md)). For LR-10 to LR-12 (no match is cut, encoded aliases, `Authorization` spellings; `logs/whole_match_tests.rs`, 2026-12-23, by neither Verus role): the audit's inputs, every byte ruma writes raw in an encoded alias, the header's spellings, and short and long values put together from pieces, each against the matches of every kind but known names, worked out from the grammars at each position. For LR-13 (whether a value holds a secret; specified 2026-12-21): planned with the log table's order in `crates/kyubi-ui/src/log_order_tests.rs`, by neither Verus role, an open item of [TODO.md](../TODO.md) |
 | kyubi-socks | `kyubi-tor` | Handshake bytes recorded from reqwest's SOCKS5 client as fixtures; random and truncated inputs; a fuzz target on `feed`. For SX-12: the four recorded handshakes (domain, IPv4, IPv6 and onion) end in `Connect` with the host and port they name; and random handshakes of RFC 1928 and RFC 1929 (2026-12-23), with 1 to 255 methods, names, passwords and domain names of any bytes and all three address types, end so too |
 | Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md. For GT-14 (which rooms are dropped; 2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)), in `kyubi-ui`'s `features::tests::the_rooms_no_panel_shows_are_dropped`: every choice of shown (account, room) pairs over two accounts and three rooms, given reversed and with a pair twice, against every choice of what the first account holds of those rooms, compared with a rule over sets (the commands sent, the hooks heard by each account and what each account keeps); asked again, nothing is dropped; an account whose handle is gone forgets its rooms and sends nothing |
