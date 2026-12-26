@@ -173,6 +173,10 @@
 //! decodes: when it may be given a file, which of its answers are believed,
 //! and when it is asked or started again ([`decoding`]).
 //!
+//! For the fonts a theme brings: which files may be one font, when the user is
+//! asked about it, when it is cleaned and drawn in, and which font a name means
+//! ([`theme_fonts`]).
+//!
 //! For when an account is connected: how it starts with its profile, what
 //! connects one that rests, when one pauses by itself, and which profiles never
 //! run at the same time ([`connect_when`]).
@@ -371,6 +375,8 @@ pub mod saved_layouts;
 
 pub mod sealed_settings;
 
+pub mod see_through;
+
 pub mod send;
 
 pub mod send_queue;
@@ -387,6 +393,8 @@ pub mod status_bar;
 
 pub mod storage;
 
+pub mod strong_scheme;
+
 pub mod switch;
 
 pub mod switcher;
@@ -400,6 +408,10 @@ pub mod text_file;
 pub mod taskbar;
 
 pub mod theme;
+
+pub mod theme_fonts;
+
+pub mod theme_lookup;
 
 pub mod thread_rules;
 
