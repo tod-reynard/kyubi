@@ -754,7 +754,8 @@ pub enum ConfirmAccounts {
 pub struct Calls {
     /// It mentions a person.
     pub people: bool,
-    /// It holds `@room`, and the account may notify the room.
+    /// It holds `@room`, and the account may notify the room. Where it is not
+    /// known whether the account may, this is true, so that a doubt asks.
     pub everyone: bool,
 }
 
@@ -2493,8 +2494,10 @@ pub fn calls_unseen(now: Calls, shown: Option<Calls>) -> (unseen: bool)
             &&& now.everyone ==> (shown matches Some(seen) && seen.everyone)
         },
 {
-    let _ = (now, shown);
-    true
+    match shown {
+        Some(seen) => (now.people && !seen.people) || (now.everyone && !seen.everyone),
+        None => now.people || now.everyone,
+    }
 }
 
 /// Decides whether a selection may be sent, and how.
@@ -5749,17 +5752,26 @@ pub proof fn lemma_br15_whom_a_message_notifies_in_values()
             &&& !spec_calls_unseen(nobody, None)
             &&& spec_calls_unseen(person, None)
             &&& spec_calls_unseen(room, None)
-            &&& spec_calls_unseen(both, None)
+            &&& spec_calls_unseen(
+                both,
+                None,
+            )
             // It was said to stay quiet.
             &&& !spec_calls_unseen(nobody, Some(nobody))
             &&& spec_calls_unseen(person, Some(nobody))
             &&& spec_calls_unseen(room, Some(nobody))
-            &&& spec_calls_unseen(both, Some(nobody))
+            &&& spec_calls_unseen(
+                both,
+                Some(nobody),
+            )
             // A person was shown.
             &&& !spec_calls_unseen(nobody, Some(person))
             &&& !spec_calls_unseen(person, Some(person))
             &&& spec_calls_unseen(room, Some(person))
-            &&& spec_calls_unseen(both, Some(person))
+            &&& spec_calls_unseen(
+                both,
+                Some(person),
+            )
             // Everyone was shown.
             &&& !spec_calls_unseen(nobody, Some(room))
             &&& spec_calls_unseen(person, Some(room))

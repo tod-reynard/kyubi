@@ -85,6 +85,26 @@ fn holds(flow: &Flow) -> Option<String> {
     (!named.is_empty()).then(|| format!("The file still holds: {}.", named.join(", ")))
 }
 
+/// Whom the message notifies, in words.
+pub(super) fn calls(flow: &Flow) -> Vec<String> {
+    let everyone = flow
+        .notified()
+        .filter(|n| *n > 0)
+        .map(|n| format!("@room may notify everyone in {}.", rooms_text(n)));
+    let people = match flow.people() {
+        0 => None,
+        1 => Some("one person".to_owned()),
+        n => Some(format!("{n} people")),
+    };
+    let people = people.map(|who| {
+        format!(
+            "The message mentions {who}. A room they are in may notify them; the others get a \
+             link to them."
+        )
+    });
+    everyone.into_iter().chain(people).collect()
+}
+
 /// What is sent, in one line: the message, or the file and its caption.
 fn what_goes(flow: &Flow) -> String {
     let text = first_line(flow.message());
@@ -484,12 +504,7 @@ impl Workspace {
                 false,
             ));
         }
-        if let Some(n) = flow.notified().filter(|n| *n > 0) {
-            notes.push((
-                format!("@room may notify everyone in {}.", rooms_text(n)),
-                true,
-            ));
-        }
+        notes.extend(calls(flow).into_iter().map(|note| (note, true)));
         notes.extend(holds(flow).map(|note| (note, true)));
         if shares.len() > 1 {
             notes.push((links_short(sent(flow)), true));
@@ -784,6 +799,8 @@ impl Workspace {
                 )
         });
         let mut notes: Vec<(String, bool)> = Vec::new();
+        notes.extend(flow.note.clone().map(|note| (note, true)));
+        notes.extend(calls(flow).into_iter().map(|note| (note, true)));
         notes.extend(holds(flow).map(|note| (note, true)));
         if shares.len() > 1 {
             notes.push((links(flow), true));

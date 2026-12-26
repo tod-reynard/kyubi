@@ -7135,6 +7135,54 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: left out.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, the format check of whom a message notifies, slip
+
+- **Check**: `just lint` (`verusfmt --check`), lint, in `check.yml` run
+  51842043626, job 160274824240, and the same check in `on-ci.yml` run
+  51842041168.
+- **Change under test**: the body of `calls_unseen` and the lemma beside
+  it (component 49, BR-15), on its working branch.
+- **What failed**: the layout of three clauses of
+  `lemma_br15_whom_a_message_notifies_in_values`, each the last before a
+  comment, which verusfmt 0.7.4 breaks over four lines.
+- **Cause**: verusfmt is not installed in the cloud container, so the
+  layout was written by hand with the frozen spec.
+- **Bug**: none.
+- **Follow-up**: laid out as the check prints it, in this entry's
+  commit. No clause changes.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `check.yml` on the mentions of a broadcast, slip
+
+- **Check**: `check.yml`'s clippy and `just md-check`, on a push before
+  the landing.
+- **Change under test**: D236's last fixes.
+- **What failed**: `wrong_self_convention` on a new
+  `DraftText::as_names` that takes `self`, and MD013 on a paragraph of
+  D235.
+- **Cause**: clippy had run before the method was added, and `rumdl` had
+  formatted the other changed files only.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the method is `names_only`, and the paragraph is
+  wrapped.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `quiet::rule_sets_are_read_as_what_they_mean`, flake
+
+- **Check**: all of `kyubi-matrix`'s `it` tests on a merge of the
+  mentions (D236) with the run ahead of them, in the cloud container.
+- **Change under test**: none that reaches it.
+- **What failed**: the test used a whole core without end, once in the
+  whole suite and in none of 8 runs by itself.
+- **Cause**: `wiremock` 0.6.5 waiting for a lock in a poll that has used
+  tokio's budget up (2026-12-22, above). The stack shows the `MockGuard`
+  that matrix-sdk's `ok_and_run_with_response` drops, called from the
+  test's own `account`, which runs for each of its 13 rule sets.
+- **Bug**: none in kyubi.
+- **Follow-up**: the test runs unconstrained, as those of pins do. The
+  rest is in `TODO.md`, "Mock servers dropped in a fresh poll".
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `a_list_of_invitations_reads_one_after_another`, slip
 
 - **Check**: `kyubi-ui`'s unit tests in a cloud container.
