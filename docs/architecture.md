@@ -135,6 +135,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
 | `kyubi-sqlite` | lib | Page encryption of matrix-sdk's databases (D630, D631): the key of every connection SQLite opens in the process, the refusal of one that has none, and the move of a database that is not encrypted into one that is, each decided by `kyubi_core::database`; the only crate beside `kyubi-platform` and `kyubi-ui`'s calls with `unsafe` | `kyubi-core`, `kyubi-platform` (D639), `rusqlite`, `libsqlite3-sys` (the vendored copy in `crates/`), `blake3` |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
+| `wiremock` | lib, vendored, tests only | The mock HTTP server under matrix-sdk's `MatrixMockServer`, MIT or Apache-2.0, changed so that its drop cannot hang a test (D337) | tokio, hyper |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-slot map (a slot is an account's isolated client, or a throwaway or per-destination one) | `vstd` only |
 | `kyubi-automation` | lib, dev-only (optional dependency of `kyubi` behind feature `automation`; `compile_error!` without `debug_assertions`) | The automation endpoint (D25): local-socket server, token and discovery file, request routing onto the GPUI main thread, action listing and dispatch, keystrokes, layout and focus readout from `kyubi-core`, the semantic snapshot and idle signal, screenshots, the redacted log ring buffer, fixture-session checks | `kyubi-core`, `kyubi-ui`, `kyubi-matrix`, `kyubi-feature-api`, `kyubi-platform`, `gpui` with `test-support`, tokio, `interprocess`, `serde_json`, `schemars` |
@@ -7829,6 +7830,30 @@ like any other when its run fails, so a bad one doesn't hold the line.
 
 Rejected: an earlier date on the request, which goes ahead too, but
 would stand on master as a false one.
+
+### D337. The tests' mock server is patched so that its drop cannot hang (accepted)
+
+2026-12-26. `wiremock` 0.6.5, the mock HTTP server under matrix-sdk's
+`MatrixMockServer`, waits for its own locks with
+`futures::executor::block_on` when a server or a guard is dropped.
+Inside a poll that has used up tokio's budget those locks never give
+way, and the test spins for good. It stopped at least nine tests between
+2026-12-22 and 2026-12-26, one of them in a shared landing, each in one
+to thirteen of a hundred runs.
+
+- **The patch.** `[patch.crates-io]` puts `crates/wiremock`, a copy of
+  0.6.5 with both waits changed, in its place: they run under
+  `tokio::task::unconstrained`, so a lock that is free is given. The
+  program that ships has no wiremock in it, patched or not.
+- **Why not in the tests.** About 70 files start a mock server, and
+  matrix-sdk's own helpers (`sync_room`, `ok_and_run`) drop a guard
+  inside themselves, in the middle of a test, where no wrapper of ours
+  is. Each test was mended by hand until now, and each new one could
+  hang again.
+- **Leaving it.** Once a release of wiremock drops without a wait that
+  tokio's budget can stop, the copy and the entry go. `wiremock-drop` in
+  [upstream.toml](upstream.toml) watches for a release. The change has
+  not been offered upstream yet, which is the owner's to send.
 
 ### D350. A room, an account or a profile can be read-only (proposed)
 

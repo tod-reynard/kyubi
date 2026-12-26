@@ -653,6 +653,8 @@ Each sanctioned function carries
   bind are sanctioned in
   [testing-and-automation.md](../testing-and-automation.md)
   ([privacy-and-security.md](../privacy-and-security.md#the-one-http-client-constructor)).
+  `crates/wiremock`, the tests' mock server (D337), is exempt as a
+  whole: the inventory test checks that only tests depend on it.
 - **Room-key export and import**: only `kyubi-matrix/src/key_export.rs`
   (proposed), whose two call sites are the user's own file export and
   import of one account. No code moves keys between accounts
