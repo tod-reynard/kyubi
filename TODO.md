@@ -5995,6 +5995,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       changed meanwhile, and the Matrix part runs in the background
       tasks view.
 
+- [ ] What acting on several rooms still lacks
+      ([plan](docs/plans/several-rooms-at-once.md), D1020, D1021).
+      *Problem:* the page has no line for the banned servers, a finished
+      run cannot be put back (Q1282), and the menu of selected rooms has
+      no entries to send a message to them, invite somebody to them, add
+      them to a space or take them out of one. *Outcome:* servers are
+      added to each room's list or taken out of it, after a list of
+      changes of their own, and never by replacing a list; the menu has
+      the four acts, each through the question it has for one room. Done
+      when each works by mouse alone and by keyboard alone, the rule for
+      the banned servers is verified, and tests cover rooms with
+      different lists.
+
 ## Work from questions decided by recommendation
 
 What the answers of 2026-12-23 call for and no other item holds

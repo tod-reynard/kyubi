@@ -1,11 +1,15 @@
 # Plan: acting on several rooms and spaces at once
 
-Status: **accepted** 2026-12-26 from the mockup, as D1020; not built.
-The owner asked on that day for more bulk operations. This plan covers
-rooms and spaces: selecting several in the navigator, leaving them, and
-changing their settings together. Selecting messages and members is
-separate work and shares the way of selecting. Open questions: Q1280 to
-Q1282 in
+Status: **accepted** 2026-12-26 from the mockup, as D1020. Steps 1, 3
+and 4 below are built, with marking read, opening each in a tab and
+selecting the rooms of a space. The banned servers, "put back what was
+there" and the other acts of the menu (sending a message, inviting,
+adding to a space and taking out of one) are not (TODO.md, "What acting
+on several rooms still lacks"). The owner asked on that day for more
+bulk operations. This plan covers rooms and spaces: selecting several in
+the navigator, leaving them, and changing their settings together.
+Selecting messages and members is separate work and shares the way of
+selecting. Open questions: Q1280 to Q1282 in
 [open-questions.md](../open-questions.md#for-the-user).
 
 The screens are in [workspace.html](../design/mockups/workspace.html),

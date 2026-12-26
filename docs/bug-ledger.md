@@ -10929,3 +10929,109 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `lemma_mr11_in_values`, whose first example it
   is, and `lemma_mr11_what_was_judged_is_what_was_shown`.
 - **Fixed by**: this entry's commit.
+
+### B1171. 2026-12-26, the "Manage" view names the wrong default for a right about widgets
+
+- **Found by**: an agent reading the code, for the page for several
+  rooms.
+- **Where**: `kyubi-matrix`'s table of a room's rights (`is_setting`),
+  unverified shell.
+- **What goes wrong**: the state event for widgets,
+  `im.vector.modular.widgets`, was not known as a state event. A room
+  that gives it no level of its own was shown the level for messages
+  there, not the one for settings that the server uses.
+- **Since**: the "Manage" view (D471).
+- **Would have caught it first**: independent tests
+  ([I](#checks-the-entries-call-for)): for every state event type kyubi
+  names, the level shown agrees with the one ruma's own power levels
+  give for it. It does not exist.
+- **Regression test**: `a_right_follows_its_default` in
+  `account/room_admin.rs`.
+- **Fixed by**: this entry's commit.
+
+### B1172. 2026-12-26, the page for several rooms shows old values after its side was hidden
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-ui`'s `workspace/several/everyone.rs`, unverified
+  shell.
+- **What goes wrong**: the page stopped hearing of changes in its rooms
+  when the account's actor was replaced, when the page was closed and
+  opened again, or when a run ended while the other side was shown. It
+  went on showing what the rooms had before. Nothing wrong could be
+  sent, since each room is read again before its request.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: a workspace walk
+  ([W](#checks-the-entries-call-for)) with an account restarted between
+  any two steps, judged by "what a page shows is what a new page would
+  read". It exists in part.
+- **Regression test**: `the_other_side_is_read_again`,
+  `a_run_ends_on_the_other_side` and
+  `the_rooms_are_read_while_the_page_is_shown`.
+- **Fixed by**: this entry's commit.
+
+### B1173. 2026-12-26, the page for several rooms is not told that the account was removed from a room
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-matrix`'s `account/several_rooms.rs`, unverified
+  shell.
+- **What goes wrong**: the page heard of the state events it shows, but
+  not of the account's own membership, nor of a space that names one of
+  the rooms as its child. The room stayed on the page as one that can be
+  changed, and the choice "members of its spaces" kept the old spaces.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: randomised peers
+  ([P](#checks-the-entries-call-for)), whose peers remove the account
+  and add rooms to spaces, judged by "what a page shows is what a new
+  page would read". It does not exist.
+- **Regression test**: `a_room_the_account_was_removed_from` and
+  `another_space_for_a_room_is_heard_of`.
+- **Fixed by**: this entry's commit.
+
+### B1174. 2026-12-26, two topics that differ only in their line breaks look the same in the list of changes
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-ui`'s `workspace/several/everyone.rs`, unverified
+  shell.
+- **What goes wrong**: the list draws a topic on one line and turned
+  line breaks into spaces, so a change of the line breaks alone read as
+  a change from a text to the same text.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: hostile text
+  ([U](#checks-the-entries-call-for)), judged by "two values that differ
+  are drawn differently". It does not exist with that rule.
+- **Regression test**: `a_topic_is_written_for_all`.
+- **Fixed by**: this entry's commit.
+
+### B1175. 2026-12-26, the page for several rooms asks an account that has ended over and over
+
+- **Found by**: a view test,
+  `every_entry_does_something_from_several_rooms` (check ledger, the
+  same day).
+- **Where**: `kyubi-ui`'s `workspace/several/everyone.rs`, unverified
+  shell.
+- **What goes wrong**: when the account's actor ended the reading, the
+  page asked again at once, and the answer to that was the end again. It
+  went on for as long as the page was shown.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: an idle soak
+  ([S](#checks-the-entries-call-for)) with an account that has stopped,
+  judged by a budget on requests a minute. It does not exist.
+- **Regression test**: `an_ended_reading_waits_for_the_next_actor`.
+- **Fixed by**: this entry's commit.
+
+### B1176. 2026-12-26, the command palette offers acts on ticked rooms that are then refused
+
+- **Found by**: two view tests,
+  `every_entry_does_something_from_the_navigator` and
+  `every_entry_does_something_without_an_account` (check ledger, the
+  same day).
+- **Where**: `kyubi-ui`'s `workspace/commands.rs`, unverified shell.
+- **What goes wrong**: ticking, opening and marking read were offered
+  with no room listed, none ticked or nothing unread, and then did
+  nothing but say so.
+- **Since**: the change itself; it never landed.
+- **Would have caught it first**: the tests that found it, which run
+  every entry the palette offers from every kind of place
+  ([W](#checks-the-entries-call-for)).
+- **Regression test**: the same two tests.
+- **Fixed by**: this entry's commit.

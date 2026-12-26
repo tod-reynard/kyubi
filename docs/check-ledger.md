@@ -7358,3 +7358,44 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: CI's diff applied in this entry's commit.
 - **Model**: `claude-opus-5-6`, Claude Code, as the verus-specifier.
+
+### 2026-12-26, `every_entry_does_something_from_the_navigator` and one more, bug
+
+- **Check**: view tests, `kyubi-ui`, run in the cloud container; the
+  other is `every_entry_does_something_without_an_account`.
+- **Change under test**: the page for several rooms (D1020), before it
+  landed.
+- **What failed**: entries of the palette about ticked rooms were
+  offered and then refused.
+- **Cause**: they were offered wherever the navigator is, not only where
+  there are rooms to act on.
+- **Bug**: B1176.
+- **Follow-up**: this entry's commit.
+- **Model**: `claude-opus-5-6`, Claude Code.
+
+### 2026-12-26, `every_entry_does_something_from_several_rooms`, bug
+
+- **Check**: view test, `kyubi-ui`, new with the change, run in the
+  cloud container.
+- **Change under test**: the page for several rooms (D1020), before it
+  landed.
+- **What failed**: it did not end within 100 seconds, and had run no
+  entry by then.
+- **Cause**: the page asked an ended account again without end.
+- **Bug**: B1175.
+- **Follow-up**: this entry's commit.
+- **Model**: `claude-opus-5-6`, Claude Code.
+
+### 2026-12-26, `every_click_handler_is_a_hint_target`, slip
+
+- **Check**: view test over the sources, `kyubi-ui`, run in the cloud
+  container.
+- **Change under test**: the page for several rooms (D1020), before it
+  landed.
+- **What failed**: two click handlers of the new page were not in the
+  test's list.
+- **Cause**: the list was not extended with the page. Both have a named
+  action and a key.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: `claude-opus-5-6`, Claude Code.
