@@ -28,7 +28,7 @@ use kyubi_feature_api::composer::CommandSpec;
 use kyubi_matrix::account::mentions::DraftText;
 
 use super::Workspace;
-use super::command_table::{Does, OwnCommand, message};
+use super::command_table::message;
 use super::slash::{Composed, Known};
 
 /// Which of the two commands.
@@ -38,9 +38,16 @@ pub(super) enum SumKind {
     Convert,
 }
 
-/// The two commands, in the command table's form (`command_table.rs`).
-pub(super) static COMMANDS: [OwnCommand; 2] = [
-    OwnCommand {
+/// `/calculate` or `/convert`.
+pub(super) struct SumCommand {
+    /// How it is written.
+    pub(super) spec: CommandSpec,
+    pub(super) kind: SumKind,
+}
+
+/// The two commands, beside the composer's own of `command_table.rs`.
+pub(super) static COMMANDS: [SumCommand; 2] = [
+    SumCommand {
         spec: CommandSpec {
             aliases: &["calc"],
             ..message(
@@ -49,15 +56,15 @@ pub(super) static COMMANDS: [OwnCommand; 2] = [
                 "<sum>",
             )
         },
-        does: Does::Sum(SumKind::Calculate),
+        kind: SumKind::Calculate,
     },
-    OwnCommand {
+    SumCommand {
         spec: message(
             "convert",
             "Convert units, as in 5 ft to m",
             "<amount> to <unit>",
         ),
-        does: Does::Sum(SumKind::Convert),
+        kind: SumKind::Convert,
     },
 ];
 
@@ -442,13 +449,10 @@ impl Workspace {
     /// What is wrong with `text` behind the command `known`, where that is a
     /// sum and typing on cannot put it right.
     pub(super) fn sum_problem(&self, known: Known, text: &str) -> Option<&'static str> {
-        let Known::Own(command) = known else {
+        let Known::Sum(command) = known else {
             return None;
         };
-        let Does::Sum(kind) = command.does else {
-            return None;
-        };
-        let why = self.sums.of(kind, text)?.as_ref().err()?;
+        let why = self.sums.of(command.kind, text)?.as_ref().err()?;
         why.sure().then(|| why.text())
     }
 

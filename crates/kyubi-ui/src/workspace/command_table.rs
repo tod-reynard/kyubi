@@ -17,7 +17,7 @@ use kyubi_feature_api::composer::{CommandSpec, FlagSpec, FlagTakes, ValueKind};
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo, ReadAs, SentAs};
 
 use super::people_commands::PeopleCommand;
-use super::sums::SumKind;
+use super::sums;
 
 /// A command of the composer's own.
 pub(super) struct OwnCommand {
@@ -34,8 +34,6 @@ pub(super) enum Does {
     Rooms(RoomCommand),
     /// Acts on people, in one room or several.
     People(PeopleCommand),
-    /// Puts an answer in the composer.
-    Sum(SumKind),
 }
 
 /// A command about rooms.
@@ -221,8 +219,7 @@ fn with_face(given: Parsed, face: &str) -> DraftText {
     message
 }
 
-/// Every command of the composer's own but those that stand beside their
-/// code ([`all`] has both).
+/// Every command of the composer's own.
 pub(super) static COMMANDS: [OwnCommand; 20] = [
     OwnCommand {
         spec: message("me", "Say what you are doing", "<what you do>"),
@@ -438,22 +435,20 @@ pub(super) static COMMANDS: [OwnCommand; 20] = [
     },
 ];
 
-/// Every command of the composer's own: the table's and those that stand
-/// beside their code.
-pub(super) fn all() -> impl Iterator<Item = &'static OwnCommand> {
-    COMMANDS.iter().chain(&super::sums::COMMANDS)
-}
-
-/// Every name a command of the composer's own answers to.
+/// Every name a command of the composer's own answers to, or one that works
+/// something out ([`sums::COMMANDS`]).
 pub(crate) fn names() -> Vec<&'static str> {
-    all()
-        .flat_map(|command| {
-            std::iter::once(command.spec.name).chain(command.spec.aliases.iter().copied())
-        })
+    COMMANDS
+        .iter()
+        .map(|command| &command.spec)
+        .chain(sums::COMMANDS.iter().map(|command| &command.spec))
+        .flat_map(|spec| std::iter::once(spec.name).chain(spec.aliases.iter().copied()))
         .collect()
 }
 
 /// The command of the composer's own that answers to `name`.
 pub(super) fn own(name: &str) -> Option<&'static OwnCommand> {
-    all().find(|command| command.spec.name == name || command.spec.aliases.contains(&name))
+    COMMANDS
+        .iter()
+        .find(|command| command.spec.name == name || command.spec.aliases.contains(&name))
 }

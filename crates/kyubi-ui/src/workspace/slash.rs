@@ -33,6 +33,7 @@ use kyubi_matrix::account::rows::RoomKey;
 use super::Workspace;
 use super::command_table::{self, Does, OwnCommand};
 use super::status::StatusLine;
+use super::sums::{self, SumCommand};
 use crate::features::ModulesGlobal;
 
 /// What became of a draft.
@@ -59,6 +60,8 @@ pub(super) struct Typed<'a> {
 pub(super) enum Known {
     /// One of the composer's own.
     Own(&'static OwnCommand),
+    /// One that puts an answer in the composer.
+    Sum(&'static SumCommand),
     /// A module's, and whether the module is active for the panel's
     /// (account, room).
     Module(SlashCommand, bool),
@@ -69,6 +72,7 @@ impl Known {
     pub(super) fn spec(&self) -> &CommandSpec {
         match self {
             Self::Own(command) => &command.spec,
+            Self::Sum(command) => &command.spec,
             Self::Module(command, _) => &command.spec,
         }
     }
@@ -106,11 +110,11 @@ fn message_of(draft: &DraftText) -> Option<DraftText> {
         Err(typed) => typed,
     };
     let command = command_table::own(typed.name)?;
-    let read = || command_line::read(&command.spec, draft, typed.rest).ok();
-    match command.does {
-        Does::Message(make) => Some(make(read()?)),
-        Does::Rooms(_) | Does::People(_) | Does::Sum(_) => None,
-    }
+    let Does::Message(make) = command.does else {
+        return None;
+    };
+    let given = command_line::read(&command.spec, draft, typed.rest).ok()?;
+    Some(make(given))
 }
 
 /// Whether `draft` is the one the message `sent` was made from: the same
@@ -136,8 +140,10 @@ impl Workspace {
             .into_iter()
             .flat_map(|modules| modules.0.commands())
             .map(|(module, command)| Known::Module(*command, active(*module)));
-        command_table::all()
+        command_table::COMMANDS
+            .iter()
             .map(Known::Own)
+            .chain(sums::COMMANDS.iter().map(Known::Sum))
             .chain(modules)
             .collect()
     }
@@ -260,9 +266,11 @@ impl Workspace {
                     self.run_people_command(what, name, account, room, &given, body, window, cx);
                     Composed::Command(false)
                 }
-                // An answer takes the draft's place once there is one.
-                Does::Sum(kind) => self.run_sum(kind, name, given.rest.text, body, window, cx),
             },
+            // An answer takes the draft's place once there is one.
+            Known::Sum(command) => {
+                self.run_sum(command.kind, name, given.rest.text, body, window, cx)
+            }
             Known::Module(command, _) => match (command.parse)(&given) {
                 Ok(action) => {
                     self.status = None;
@@ -413,8 +421,11 @@ mod tests {
     /// commands share a name.
     #[test]
     fn every_table_is_well_formed() {
-        for command in command_table::all() {
-            let spec = &command.spec;
+        let own = command_table::COMMANDS.iter().map(|command| &command.spec);
+        let sums = crate::workspace::sums::COMMANDS
+            .iter()
+            .map(|command| &command.spec);
+        for spec in own.chain(sums) {
             assert!(
                 kyubi_feature_api::command_line::well_formed(spec),
                 "{}",

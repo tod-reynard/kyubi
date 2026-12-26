@@ -601,11 +601,8 @@ impl Workspace {
         let (known, rest) = self.command_in(at, &draft, cx)?;
         let spec = *known.spec();
         let sum = match known {
-            Known::Own(command) => match command.does {
-                Does::Sum(kind) => Some(kind),
-                _ => None,
-            },
-            Known::Module(..) => None,
+            Known::Sum(command) => Some(command.kind),
+            Known::Own(_) | Known::Module(..) => None,
         };
         // It may be typed by another name it has.
         let name = slash::split(&draft).map_or_else(|typed| typed.name.len(), |_| 0);
