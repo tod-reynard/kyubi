@@ -175,7 +175,12 @@ def dav1d(source: Path, to: Path, log: Path) -> None:
 def ffmpeg(source: Path, to: Path, log: Path) -> None:
     include, lib = (to / "include").as_posix(), (to / "lib").as_posix()
     answers = source / "kyubi-pkg-config"
+    env = dict(os.environ)
     if WINDOWS:
+        # The compiler names the sources by their whole path in FFmpeg's
+        # assertions. This cuts the directory, as scripts/release_build.py does
+        # for Rust's C code (D801).
+        env["CL"] = f"-d1trimfile:{source.parent}\\"
         own = ["--toolchain=msvc", f"--extra-cflags=-MT -GS -I{include}", f"--extra-ldflags=-libpath:{lib}"]
         libs = f"{lib}/libdav1d.a"
     else:
@@ -186,8 +191,8 @@ def ffmpeg(source: Path, to: Path, log: Path) -> None:
     )
     answers.chmod(0o755)
     configure = ["sh", "./configure", f"--prefix={to.as_posix()}", f"--pkg-config={answers.as_posix()}"]
-    run([*configure, *CONFIGURE, *own], source, log)
-    run(["make", f"-j{os.cpu_count() or 2}"], source, log)
+    run([*configure, *CONFIGURE, *own], source, log, env)
+    run(["make", f"-j{os.cpu_count() or 2}"], source, log, env)
     # `make install` names every header in one command, which is longer than
     # Windows lets a command be.
     for name in LIBRARIES:
