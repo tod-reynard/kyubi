@@ -40,7 +40,7 @@ impl Workspace {
             }
         }
         if closes {
-            close(self, window, cx);
+            self.changing_tab(window, cx, close);
         }
         if let Some(first) = back.first()
             && self.status.is_none()

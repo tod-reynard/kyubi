@@ -29,6 +29,7 @@ use tokio::sync::oneshot;
 
 use super::super::Workspace;
 use super::super::context_menu_tests::{click, drawn, pick, right_click};
+use super::super::drag_tests::{entry, panel_of};
 use super::super::layouts::EDIT_ENDED;
 use super::super::one_place_tests::only_when_asked;
 use super::super::open_by_mouse_tests::{BACK, FORWARD, side_button};
@@ -1602,4 +1603,54 @@ fn an_edit_waits_in_its_thread(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(sent(&changes), [(Some(7), 2, edit_to("better"), false)]);
     assert_eq!(draft(&workspace, cx, back, true), "half a thought");
+}
+
+/// The question about a deletion keeps the keys while a tab behind it closes,
+/// and has them again when its tab is gone to from a composer, as an open
+/// dialog has (D964).
+#[gpui::test]
+fn a_question_about_a_deletion_has_the_keys_of_its_tab(cx: &mut TestAppContext) {
+    let (handle, changes) = Changing::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let asks = open(&workspace, cx, vec![message_row(2, false)], true);
+    workspace.update_in(cx, |ws, window, cx| {
+        let model = ws.accounts.first_mut().expect("one account");
+        model.rooms.push_back(entry(2, false));
+        model.rooms.push_back(entry(3, false));
+        let group = ws.layout.focus();
+        for (room, at) in [(2, 1), (3, 2)] {
+            let facts = ws.room_facts(0, RoomKey(room)).expect("it is listed");
+            ws.edit(window, cx, |l| l.insert(facts, group, at));
+        }
+    });
+    cx.run_until_parked();
+    let show = |panel: PanelId, cx: &mut VisualTestContext| {
+        cx.dispatch_action(actions::ActivatePanel { panel: panel.raw() });
+        cx.run_until_parked();
+    };
+    let second = panel_of(&workspace, 2, cx);
+    let third = panel_of(&workspace, 3, cx);
+    show(asks, cx);
+    select(&workspace, cx, 2);
+    cx.simulate_keystrokes("shift-d");
+    cx.run_until_parked();
+    cx.simulate_input("off");
+    let reason = |cx: &mut VisualTestContext| {
+        let asked = state(&workspace, cx, asks).1.expect("a question");
+        asked.reason_chars
+    };
+    let close = drawn(cx, &format!("kyubi.tab.{}.close", third.raw()), "");
+    click(cx, close);
+    cx.simulate_input(" topic");
+    cx.run_until_parked();
+    assert_eq!(reason(cx), Some(9), "a close behind it");
+
+    show(second, cx);
+    cx.simulate_input("one");
+    show(asks, cx);
+    cx.simulate_input(" two");
+    cx.run_until_parked();
+    assert_eq!(reason(cx), Some(13), "from the composer of another");
+    assert_eq!(draft(&workspace, cx, second, false), "one");
+    assert_eq!(sent(&changes), []);
 }

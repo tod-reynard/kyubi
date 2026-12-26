@@ -6231,6 +6231,13 @@ to a verified rule begins with the verus-specifier.
       core's independent test is an item of its own ("The test of one
       view beside a room").
 
+- [x] Another tab has the keys where the one before had them
+      ([D964](docs/architecture.md#decision-records)). Done 2026-12-26:
+      a click on a tab, the keys to one, the list of places and a close
+      keep the composer, the messages or the list at the side, with
+      Vim's Insert and Normal. Evidence: `kyubi-ui`'s
+      `workspace::tab_focus_tests`, and component 178 proved.
+
 - [x] A setting for what makes a preview a tab
       ([D960](docs/architecture.md#decision-records)). Done 2026-12-25:
       with `tabs.keep_previews = "when-asked"` only asking makes a tab,
