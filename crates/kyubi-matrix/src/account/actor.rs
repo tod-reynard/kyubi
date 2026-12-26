@@ -65,7 +65,7 @@ use tracing::Instrument as _;
 
 use super::attachments::{self, Attachment, AttachmentSend, Items, NotSent, PrepareError, Review};
 use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
-use super::bots::{BotCommand, BotCommandSend, Bots, Invocation};
+use super::bots::{BotCommandSend, Bots, Invocation, Listing, RoomCommands};
 use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
     file_wait,
@@ -1026,10 +1026,9 @@ pub enum AccountEvent {
         /// The room.
         room: RoomKey,
         /// The commands.
-        commands: Vec<BotCommand>,
-        /// Whether the homeserver was ever heard about them: until then a
-        /// command that is missing may exist.
-        answered: bool,
+        commands: Arc<RoomCommands>,
+        /// How far the homeserver was heard about them.
+        listing: Listing,
     },
     /// The account's top-level joined spaces changed: the navigator's
     /// space tabs, in the SDK's order.
@@ -1302,6 +1301,10 @@ pub enum SendError {
     /// its values names, is not one the account can name.
     #[error("the bot, or something the command names, is not known")]
     NotNamed,
+    /// The bot of a command is not in the room any more or is ignored now, or
+    /// it does not offer the command as it was when it was read.
+    #[error("the bot has left or changed this command")]
+    BotChanged,
     /// What was to be sent again or given up holds nothing back any more.
     #[error("it no longer waits to be sent")]
     NothingFailed,
@@ -3655,6 +3658,7 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::NotEditable => "not_editable",
             SendError::NotDeletable => "not_deletable",
             SendError::NotNamed => "not_named",
+            SendError::BotChanged => "bot_changed",
             SendError::NothingFailed => "nothing_failed",
             SendError::SentMeanwhile => "sent_meanwhile",
             SendError::MarkdownChanged => "markdown_changed",
@@ -5276,6 +5280,9 @@ impl Actor {
                 Some(send.target),
             )
             .await?;
+        if !self.bots.offers(send).await {
+            return Err(SendError::BotChanged);
+        }
         let invocation = Invocation::of(&self.client, &self.keys, send)
             .await
             .ok_or(SendError::NotNamed)?;

@@ -36,6 +36,7 @@ use kyubi_matrix::account::rows::{
     TimelineRow, UserKey,
 };
 
+use super::bot_commands::BotName;
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::{At, Subject};
 use super::head_line::{self, HeadText};
@@ -1150,10 +1151,11 @@ impl Workspace {
             );
         }
         // It names the account the send goes out as.
-        if ui.send_confirm.is_some() {
+        if let Some(pending) = &ui.send_confirm {
             let id = format!("kyubi.panel.timeline.{p}.send_confirm");
-            let text = Text::new(|reader| send_as::confirm_text(model.name(reader)));
-            asked.push(self.ask_send(p, &id, text, model));
+            let text = Text::new(|reader| send_as::question(pending, model.name(reader), reader));
+            let bot = pending.bot().and_then(BotName::drawn_id);
+            asked.push(self.ask_send(p, &id, text, model, bot));
         }
         asked
     }

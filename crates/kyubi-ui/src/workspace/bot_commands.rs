@@ -15,29 +15,34 @@
 //!
 //! Optional parameters are flags, read by the table as any command's are; the
 //! required ones follow in the bot's order. What a bot wrote is a stranger's
-//! text: it is shown as text alone, and no user ID of a bot is in a label or
-//! a snapshot (D92).
+//! text: it is shown as text alone, and no user ID of a bot, nor any other
+//! identifier it wrote, is in a label or a snapshot (D92). On the screen a
+//! bot's user ID stands beside its name where the name does not tell it from
+//! another bot of the room.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui::{App, Context};
 use kyubi_core::bot_command::{
     self as core_bots, BrokenWords, Fill, Kind as CoreKind, Misfit, Reach, Resolved, Shape,
-    WordFacts, parameter_at, share, value_words, whole_number,
+    WordFacts, parameter_at, share, truth, value_words, whole_number,
 };
 use kyubi_core::command::{Follows, Holds, MistakeKind, Place, Span, Takes};
 use kyubi_core::composer::Mention;
 use kyubi_feature_api::command_line::{self, Piece, Problem, core_mentions, refused, unquoted};
 use kyubi_feature_api::composer::{CommandSpec, FlagSpec, FlagTakes, ValueKind};
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::bots::{self, Argument, BotCommand, Kind, Named, Parameter, Schema};
+use kyubi_matrix::account::bots::{
+    self, Argument, BotCommand, Kind, Listing, Named, Parameter, RoomCommands, Schema,
+};
 use kyubi_matrix::account::mentions::{DraftText, MentionTo};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
 use super::Workspace;
 use super::command_line::{Offers, Spot};
 use super::people::plain_name;
+use crate::accounts::{Reader as For, Text};
 
 /// The module whose switch offers the commands.
 const MODULE: &str = "bots";
@@ -49,15 +54,26 @@ const NAMELESS: &str = "value";
 /// stand.
 const UNNAMED_BOT: &str = "a bot without a name";
 
-/// The commands of a room's bots, and whether the homeserver was heard about
-/// them.
-type Told = (Arc<[BotCommand]>, bool);
+/// What a label calls an identifier that a bot wrote.
+const AN_ID: &str = "an ID";
+
+/// How many fixed values a sentence lists. The menu has them all.
+const LISTED: usize = 8;
+
+/// The commands of a room's bots.
+struct Known {
+    commands: Arc<RoomCommands>,
+    /// How far the homeserver was heard about them.
+    listing: Listing,
+    /// Those that can be typed, each as it is written.
+    entries: Arc<[BotEntry]>,
+}
 
 /// What the bots of the rooms offer, as far as it is known.
 #[derive(Default)]
 pub(super) struct BotsUi {
     /// By the account's index and the room.
-    known: HashMap<(usize, RoomKey), Told>,
+    known: HashMap<(usize, RoomKey), Known>,
 }
 
 impl BotsUi {
@@ -74,6 +90,83 @@ pub(super) struct BotEntry {
     /// How it is written, without the slash: its name, and the bot's behind an
     /// `@` where the name alone means something else.
     pub(super) handle: String,
+    /// What its bot is called.
+    pub(super) bot: BotName,
+}
+
+/// What a bot is called.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct BotName {
+    /// Its display name, where it has one to show.
+    name: Option<String>,
+    /// Its user ID, where the name does not tell it from another bot of the
+    /// room, or there is none.
+    id: Option<Arc<str>>,
+}
+
+impl std::fmt::Debug for BotName {
+    /// Without what it is called.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BotName").finish_non_exhaustive()
+    }
+}
+
+impl BotName {
+    fn of(command: &BotCommand) -> Self {
+        let name = plain_name(&command.bot_name);
+        let name = (!name.is_empty() && command.bot_name != command.bot_id).then_some(name);
+        Self {
+            id: name.is_none().then(|| Arc::clone(&command.bot_id)),
+            name,
+        }
+    }
+
+    /// Its display name.
+    pub(super) fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// Its user ID, where the window draws it.
+    pub(super) fn drawn_id(&self) -> Option<&str> {
+        self.id.as_deref()
+    }
+
+    /// "the bot" and what it is called, for a sentence: with its user ID only
+    /// on the screen (D92).
+    pub(super) fn said(&self, reader: For) -> String {
+        let id = self.id.as_deref().filter(|_| reader == For::Eye);
+        match (&self.name, id) {
+            (Some(name), Some(id)) => format!("the bot {} {id}", spoken(name)),
+            (Some(name), None) => format!("the bot {}", spoken(name)),
+            (None, Some(id)) => format!("the bot {id}"),
+            (None, None) => UNNAMED_BOT.to_owned(),
+        }
+    }
+}
+
+/// Whether a word of a bot's text is an identifier, or holds one.
+fn holds_id(word: &str) -> bool {
+    let is_id = |text: &str| {
+        let named = bots::names(text);
+        named.user || named.room_alias || named.room || named.event
+    };
+    let bare = |text: &str| is_id(text.trim_end_matches(|c: char| !c.is_alphanumeric()));
+    let starts = word.char_indices().filter_map(|(at, c)| {
+        let rest = word.get(at..)?;
+        let link = rest.starts_with("http") || rest.starts_with("matrix:");
+        (matches!(c, '@' | '#' | '!') || link).then_some(rest)
+    });
+    let mut starts = starts;
+    starts.any(|rest| is_id(rest) || bare(rest))
+}
+
+/// `text`, which a bot wrote, as a label and a snapshot say it: without the
+/// identifiers in it (D92).
+pub(super) fn spoken(text: &str) -> String {
+    let words = text
+        .split(' ')
+        .map(|word| if holds_id(word) { AN_ID } else { word });
+    words.collect::<Vec<_>>().join(" ")
 }
 
 /// What a name behind a slash means among the bots' commands.
@@ -81,6 +174,8 @@ pub(super) enum BotNamed {
     Found(Box<BotEntry>),
     /// Several bots have it.
     Several,
+    /// One has it, but for the case of its letters it is Kyubi's own.
+    Own,
     /// None has, as far as is known.
     Nobody,
 }
@@ -89,6 +184,8 @@ pub(super) enum BotNamed {
 #[derive(Clone)]
 pub(super) struct Order {
     pub(super) command: BotCommand,
+    /// What its bot is called.
+    pub(super) bot: BotName,
     /// Each value with its parameter's key.
     pub(super) arguments: Vec<(Arc<str>, Argument)>,
     /// The draft, which people in the room read, and which goes once it is
@@ -103,16 +200,6 @@ impl std::fmt::Debug for Order {
             .field("command", &self.command)
             .field("arguments", &self.arguments.len())
             .finish_non_exhaustive()
-    }
-}
-
-/// What a bot is called in a label: "the bot" and its name.
-pub(super) fn bot_label(command: &BotCommand) -> String {
-    let name = plain_name(&command.bot_name);
-    if name.is_empty() || command.bot_name == command.bot_id {
-        UNNAMED_BOT.to_owned()
-    } else {
-        format!("the bot {name}")
     }
 }
 
@@ -139,49 +226,77 @@ impl Workspace {
         &mut self,
         account: usize,
         room: RoomKey,
-        commands: Vec<BotCommand>,
-        answered: bool,
+        commands: Arc<RoomCommands>,
+        listing: Listing,
         cx: &mut Context<'_, Self>,
     ) {
         if self.accounts.get(account).is_none_or(|m| m.removed) {
             return;
         }
-        let told = (Arc::from(commands), answered);
-        if self.bots.known.insert((account, room), told.clone()) != Some(told) {
-            self.completion.answered();
-            self.data_revision += 1;
-            cx.notify();
+        let known = self.bots.known.get(&(account, room));
+        if known.is_some_and(|known| known.listing == listing && known.commands == commands) {
+            return;
         }
+        let known = Known {
+            entries: self.written_all(&commands, account, room, cx),
+            commands,
+            listing,
+        };
+        self.bots.known.insert((account, room), known);
+        self.completion.answered();
+        self.data_revision += 1;
+        cx.notify();
     }
 
-    /// The commands of the bots in `room`, and whether the homeserver was
-    /// heard about them; `None` where they are not offered.
-    fn bots_at(&self, account: usize, room: RoomKey) -> Option<Told> {
-        self.bots_on(account, room).then(|| {
-            let known = self.bots.known.get(&(account, room)).cloned();
-            known.unwrap_or_else(|| (Arc::from([]), false))
-        })
+    /// What is offered of `commands`, each as it is written.
+    fn written_all(
+        &self,
+        commands: &RoomCommands,
+        account: usize,
+        room: RoomKey,
+        cx: &App,
+    ) -> Arc<[BotEntry]> {
+        let own = self.own_names(account, room, cx);
+        let mut called: HashMap<String, HashSet<UserKey>> = HashMap::new();
+        for (_, command) in commands.offered() {
+            let name = plain_name(&command.bot_name).to_lowercase();
+            called.entry(name).or_default().insert(command.bot);
+        }
+        let entry = |(at, command): (usize, &BotCommand)| {
+            let name = plain_name(&command.bot_name).to_lowercase();
+            let mut bot = BotName::of(command);
+            if called.get(&name).is_some_and(|bots| bots.len() > 1) {
+                bot.id = Some(Arc::clone(&command.bot_id));
+            }
+            let own = own.contains(&command.typed.to_ascii_lowercase());
+            Some(BotEntry {
+                command: command.clone(),
+                handle: commands.written(own, at)?,
+                bot,
+            })
+        };
+        commands.offered().filter_map(entry).collect()
     }
 
-    /// Whether the bots' commands are offered in `room` and not heard of yet.
-    pub(super) fn bots_awaited(&self, account: usize, room: RoomKey) -> bool {
-        matches!(self.bots_at(account, room), Some((_, false)))
+    /// The commands of the bots in `room`, where they are offered and
+    /// something is known of them.
+    fn bots_at(&self, account: usize, room: RoomKey) -> Option<&Known> {
+        let on = self.bots_on(account, room);
+        self.bots.known.get(&(account, room)).filter(|_| on)
+    }
+
+    /// How far the homeserver was heard about the commands of the bots in
+    /// `room`; `None` where they are not offered.
+    pub(super) fn bots_listing(&self, account: usize, room: RoomKey) -> Option<Listing> {
+        let known = self.bots_at(account, room);
+        self.bots_on(account, room)
+            .then(|| known.map_or(Listing::Awaited, |known| known.listing))
     }
 
     /// Every command of the bots in `room` that can be typed.
-    pub(super) fn bot_entries(&self, account: usize, room: RoomKey, cx: &App) -> Vec<BotEntry> {
-        let Some((commands, _)) = self.bots_at(account, room) else {
-            return Vec::new();
-        };
-        let entry = |at: usize| {
-            let command = commands.get(at)?;
-            let own = self.is_own_name(&command.typed, account, room, cx);
-            Some(BotEntry {
-                command: command.clone(),
-                handle: bots::written(own, at, &commands)?,
-            })
-        };
-        (0..commands.len()).filter_map(entry).collect()
+    pub(super) fn bot_entries(&self, account: usize, room: RoomKey) -> Arc<[BotEntry]> {
+        let known = self.bots_at(account, room);
+        known.map_or_else(|| Arc::from([]), |known| Arc::clone(&known.entries))
     }
 
     /// What `typed`, which is none of Kyubi's own, means among the commands of
@@ -193,21 +308,31 @@ impl Workspace {
         room: RoomKey,
         cx: &App,
     ) -> BotNamed {
-        let Some((commands, _)) = self.bots_at(account, room) else {
+        let Some(known) = self.bots_at(account, room) else {
             return BotNamed::Nobody;
         };
         let (name, bot) = typed
             .split_once('@')
             .map_or((typed, None), |(name, bot)| (name, Some(bot)));
         let own = self.is_own_name(name, account, room, cx);
-        match bots::resolve(own, name, bot, &commands) {
-            Resolved::Bot(at) => commands.get(at).map_or(BotNamed::Nobody, |command| {
-                BotNamed::Found(Box::new(BotEntry {
-                    command: command.clone(),
-                    handle: typed.to_owned(),
-                }))
-            }),
+        match known.commands.resolve(own, name, bot) {
+            Resolved::Bot(at) => {
+                let command = known.commands.at(at);
+                let mut entries = known.entries.iter();
+                let entry = entries.find(|entry| Some(&entry.command) == command);
+                entry.map_or(BotNamed::Nobody, |entry| {
+                    BotNamed::Found(Box::new(entry.clone()))
+                })
+            }
             Resolved::Ambiguous => BotNamed::Several,
+            Resolved::Own
+                if known
+                    .entries
+                    .iter()
+                    .any(|entry| *entry.command.typed == *name) =>
+            {
+                BotNamed::Own
+            }
             Resolved::Own | Resolved::Unknown => BotNamed::Nobody,
         }
     }
@@ -277,15 +402,6 @@ fn literal_word(value: &Argument) -> Option<String> {
         Argument::Text(text) => Some(text.to_string()),
         Argument::Integer(number) => Some(number.to_string()),
         Argument::Boolean(value) => Some(value.to_string()),
-        _ => None,
-    }
-}
-
-/// The boolean a word says, if it says one.
-fn boolean(word: &str) -> Option<bool> {
-    match word.to_ascii_lowercase().as_str() {
-        "true" | "yes" => Some(true),
-        "false" | "no" => Some(false),
         _ => None,
     }
 }
@@ -553,7 +669,7 @@ pub(super) struct BotHint {
     /// How it is written, and whether the caret stands in the piece.
     pub(super) pieces: Vec<(String, bool)>,
     /// What the parameter at the caret is for, if the caret is in one alone.
-    pub(super) about: Option<String>,
+    pub(super) about: Option<Text>,
     /// What is wrong with it, if anything is that is not being typed.
     pub(super) problem: Option<String>,
 }
@@ -603,7 +719,10 @@ pub(super) fn hint(
         pieces,
         about: parameter
             .and_then(|parameter| Some((key(parameter), parameter.description.as_deref()?)))
-            .map(|(key, about)| format!("{key}: {about}")),
+            .map(|(key, about)| Text {
+                drawn: format!("{key}: {about}"),
+                label: format!("{key}: {}", spoken(about)),
+            }),
         problem: arguments(command, draft, from, addressed)
             .err()
             // A word that is still being typed is not wrong yet.
@@ -732,11 +851,11 @@ impl Reader<'_> {
             _ => (None, None),
         };
         let facts = WordFacts {
-            quoted: matches!(first, Some(b'"' | b'\'')),
+            quoted: span.holds == Holds::Text && matches!(first, Some(b'"' | b'\'')),
             mentioned: span.holds != Holds::Text,
             mixed: span.holds == Holds::Mixed,
             integer: whole_number(word.as_bytes()).is_some(),
-            boolean: boolean(&word).is_some(),
+            boolean: truth(word.as_bytes()).is_some(),
             user: person.is_some() || named.user,
             room_alias: room.is_some_and(self.addressed) || named.room_alias,
             room: room.is_some() || named.room,
@@ -753,7 +872,7 @@ impl Reader<'_> {
             Some(match kind {
                 Kind::Text | Kind::ServerName => Argument::Text(Arc::from(word.as_str())),
                 Kind::Integer => Argument::Integer(whole_number(word.as_bytes())?),
-                Kind::Boolean => Argument::Boolean(boolean(&word)?),
+                Kind::Boolean => Argument::Boolean(truth(word.as_bytes())?),
                 Kind::User => {
                     Argument::User(person.map_or_else(|| Named::Typed(text()), Named::Key))
                 }
@@ -784,7 +903,7 @@ fn core_kind(kind: &Kind, word: &str) -> CoreKind {
             equal: match value {
                 Argument::Text(text) => **text == *word,
                 Argument::Integer(number) => whole_number(word.as_bytes()) == Some(*number),
-                Argument::Boolean(value) => boolean(word) == Some(*value),
+                Argument::Boolean(value) => truth(word.as_bytes()) == Some(*value),
                 _ => false,
             },
             text: matches!(value, Argument::Text(_)),
@@ -792,14 +911,19 @@ fn core_kind(kind: &Kind, word: &str) -> CoreKind {
     }
 }
 
-/// What a value of `kinds` is, in words.
+/// What a value of `kinds` is, in words. Of many fixed values the first few
+/// are named, and none that is an identifier (D92).
 fn taken(kinds: &[Kind]) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut fixed: Vec<String> = Vec::new();
+    let mut more = 0_usize;
     for kind in kinds {
         let part = match kind {
             Kind::Literal { value, .. } => {
-                fixed.extend(literal_word(value));
+                match literal_word(value) {
+                    Some(word) if fixed.len() < LISTED && !holds_id(&word) => fixed.push(word),
+                    _ => more += 1,
+                }
                 continue;
             }
             Kind::Text => "text",
@@ -813,10 +937,15 @@ fn taken(kinds: &[Kind]) -> String {
         };
         parts.push(part.to_owned());
     }
-    match fixed.as_slice() {
-        [] => {}
-        [one] => parts.insert(0, one.clone()),
-        several => parts.insert(0, format!("one of {}", several.join(", "))),
+    match (fixed.as_slice(), more) {
+        ([], 0) => {}
+        ([], _) => parts.insert(0, "a choice from the menu".to_owned()),
+        ([one], 0) => parts.insert(0, one.clone()),
+        (several, 0) => parts.insert(0, format!("one of {}", several.join(", "))),
+        (several, more) => {
+            let several = several.join(", ");
+            parts.insert(0, format!("one of {several} and {more} more in the menu"));
+        }
     }
     parts.join(", or ")
 }

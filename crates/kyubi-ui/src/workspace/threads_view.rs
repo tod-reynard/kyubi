@@ -206,10 +206,13 @@ impl Workspace {
             .map(|(drawn, label)| {
                 let id = format!("kyubi.panel.{THREAD_VIEW}.{p}.send_confirm");
                 let text = crate::accounts::Text { drawn, label };
-                div()
-                    .flex_none()
-                    .px(scaled(14.))
-                    .child(self.ask_send(p, &id, text, model))
+                div().flex_none().px(scaled(14.)).child(self.ask_send(
+                    p,
+                    &id,
+                    text,
+                    model,
+                    self.thread_waiting_bot(panel),
+                ))
             });
         let composer = self
             .threads

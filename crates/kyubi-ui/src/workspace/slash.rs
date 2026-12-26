@@ -25,12 +25,15 @@
 //! bot in the room (D920, `bot_commands.rs`), which the composer's panel sends
 //! it (`to_bot.rs`).
 
+use std::collections::HashSet;
+
 use gpui::{Context, Window};
 use kyubi_core::command::behind_space;
 use kyubi_core::composer::{Draft, split_draft};
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::command_line::{self, Parsed};
 use kyubi_feature_api::composer::{CommandSpec, SlashCommand};
+use kyubi_matrix::account::bots::Listing;
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::rows::RoomKey;
 
@@ -185,7 +188,7 @@ impl Workspace {
         let own = self.own_named(name, account, room, cx);
         own.or_else(|| match self.bot_named(name, account, room, cx) {
             BotNamed::Found(entry) => Some(Known::Bot(entry)),
-            BotNamed::Several | BotNamed::Nobody => None,
+            BotNamed::Several | BotNamed::Own | BotNamed::Nobody => None,
         })
     }
 
@@ -203,7 +206,8 @@ impl Workspace {
         by(false).or_else(|| by(true)).cloned()
     }
 
-    /// Whether `name` is Kyubi's own, which no bot's command takes (BO-10).
+    /// Whether `name`, in small letters, is Kyubi's own, which no bot's command
+    /// takes (BO-10).
     pub(super) fn is_own_name(
         &self,
         name: &str,
@@ -211,7 +215,25 @@ impl Workspace {
         room: RoomKey,
         cx: &gpui::App,
     ) -> bool {
-        self.own_named(name, account, room, cx).is_some()
+        let name = name.to_ascii_lowercase();
+        self.own_named(&name, account, room, cx).is_some()
+    }
+
+    /// Every name that Kyubi's own commands answer to.
+    pub(super) fn own_names(
+        &self,
+        account: usize,
+        room: RoomKey,
+        cx: &gpui::App,
+    ) -> HashSet<String> {
+        let all = self.commands_at(account, room, cx).into_iter();
+        let names = all.flat_map(|known| {
+            known.with_spec(|spec| {
+                let names = std::iter::once(&spec.name).chain(spec.aliases);
+                names.map(|name| (*name).to_owned()).collect::<Vec<_>>()
+            })
+        });
+        names.collect()
     }
 
     /// What the draft `body` of a timeline or thread panel bound to
@@ -256,11 +278,12 @@ impl Workspace {
             return match bot_commands::arguments(command, body, typed.rest, &addressed) {
                 Ok(arguments) => Composed::ToBot(Box::new(Order {
                     command: command.clone(),
+                    bot: entry.bot.clone(),
                     arguments,
                     draft: body.clone(),
                 })),
                 Err(problem) => {
-                    let name = known.called(name);
+                    let name = bot_commands::spoken(known.called(name));
                     self.refuse_command(format!("Refused: /{name}: {}", problem.text), cx)
                 }
             };
@@ -275,7 +298,10 @@ impl Workspace {
     }
 
     /// Why `body`, a message by its first byte, is not sent: ` /ban @carol`
-    /// is a command with a slip before it, and is told to no room (CL-15).
+    /// is a command with a slip before it, and is told to no room (CL-15). So
+    /// is what may be a bot's: a name that several have, and any plain one
+    /// while the bots' commands are not known. It asks for them, as no menu
+    /// did.
     pub(super) fn slipped(
         &self,
         body: &DraftText,
@@ -285,11 +311,31 @@ impl Workspace {
     ) -> Option<String> {
         let name = behind_space(body.text.as_bytes())?;
         let typed = body.text.get(name.start..name.end)?;
-        let known = self.command_named(typed, account, room, cx)?;
+        self.load_bots(account, room);
+        let plain = typed.split('@').next().unwrap_or_default();
+        let name = match self.command_named(typed, account, room, cx) {
+            Some(known) => known.with_spec(|spec| spec.name.to_owned()),
+            None => match self.bot_named(typed, account, room, cx) {
+                BotNamed::Several | BotNamed::Own => plain.to_owned(),
+                BotNamed::Found(_) | BotNamed::Nobody => {
+                    let listing = self.bots_listing(account, room);
+                    let unread = match listing.filter(|_| command_line::plain_name(plain))? {
+                        Listing::Whole => return None,
+                        Listing::Awaited => "are still being read",
+                        Listing::Failed => "could not be read",
+                    };
+                    return Some(format!(
+                        "Refused: a space stands before /{plain}, which may be a command: those \
+                         of this room's bots {unread}. Take it out to run a command, or start \
+                         with // to send the text"
+                    ));
+                }
+            },
+        };
         Some(format!(
             "Refused: a space stands before /{}. Take it out to run the command, or start with \
              // to send the text",
-            known.with_spec(|spec| spec.name.to_owned())
+            bot_commands::spoken(&name)
         ))
     }
 
@@ -365,15 +411,33 @@ impl Workspace {
         room: RoomKey,
         cx: &gpui::App,
     ) -> String {
-        if matches!(self.bot_named(name, account, room, cx), BotNamed::Several) {
-            return "Refused: several bots here have a command of that name. Pick one from the \
-                    menu, which writes the bot behind it"
-                .to_owned();
+        match self.bot_named(name, account, room, cx) {
+            BotNamed::Several => {
+                return "Refused: several bots here have a command of that name. Pick one from \
+                        the menu, which writes the bot behind it"
+                    .to_owned();
+            }
+            BotNamed::Own => {
+                return format!(
+                    "Refused: alone, /{name} is Kyubi's own /{}, which is written in small \
+                     letters. For the bot's, pick it from the menu, which writes the bot behind it",
+                    name.to_ascii_lowercase()
+                );
+            }
+            BotNamed::Found(_) | BotNamed::Nobody => {}
         }
-        if self.bots_awaited(account, room) {
-            return "Refused: Kyubi has no such command, and the commands of this room's bots are \
-                    still being read. Try again in a moment"
-                .to_owned();
+        match self.bots_listing(account, room) {
+            Some(Listing::Awaited) => {
+                return "Refused: Kyubi has no such command, and the commands of this room's bots \
+                        are still being read. Try again in a moment"
+                    .to_owned();
+            }
+            Some(Listing::Failed) => {
+                return "Refused: Kyubi has no such command, and the commands of this room's bots \
+                        could not be read. Try again in half a minute"
+                    .to_owned();
+            }
+            Some(Listing::Whole) | None => {}
         }
         let all = self.commands_at(account, room, cx);
         let names = all
@@ -386,11 +450,10 @@ impl Workspace {
                 })
             });
         // A handle with a bot's user ID in it is not repeated (D92).
-        let bots = self.bot_entries(account, room, cx).into_iter();
-        let bots = bots.map(|entry| entry.handle);
-        let names: Vec<String> = names
-            .chain(bots.filter(|name| !name.contains('@')))
-            .collect();
+        let entries = self.bot_entries(account, room);
+        let bots = entries.iter().map(|entry| entry.handle.clone());
+        let bots = bots.filter(|name| !name.contains('@') && bot_commands::spoken(name) == *name);
+        let names: Vec<String> = names.chain(bots).collect();
         let names = names.iter().map(String::as_str);
         // A name of other characters may be somebody's, and this text is in
         // labels and snapshots (D92).

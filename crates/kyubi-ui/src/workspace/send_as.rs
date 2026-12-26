@@ -44,6 +44,7 @@ use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 
+use super::bot_commands::BotName;
 use super::drafts::ReplyTo;
 use super::messages_at::MessagesAt;
 use super::row_actions::{Act, Pending, TimelineUi};
@@ -52,6 +53,7 @@ use super::status::StatusLine;
 use super::stickers::Sticker;
 use super::to_bot::ToBot;
 use super::{PanelKind, Workspace};
+use crate::accounts::Reader;
 
 /// A send from a timeline panel, kept while it waits for the user.
 #[derive(Clone, Debug)]
@@ -133,6 +135,14 @@ impl PendingSend {
         )
     }
 
+    /// The bot it is for, if it is a command to one.
+    pub(super) const fn bot(&self) -> Option<&BotName> {
+        match self {
+            Self::ToBot(send) => Some(send.bot()),
+            _ => None,
+        }
+    }
+
     /// The send's name, as snapshots give it.
     pub(super) fn name(&self) -> &'static str {
         match self {
@@ -166,6 +176,19 @@ impl PendingSend {
 /// The confirmation's text: it names the account the send goes out as.
 pub(super) fn confirm_text(label: &str) -> String {
     format!("Send as {label}? composer.confirm_send asks before this account sends.")
+}
+
+/// The same for `pending`: a command to a bot names the bot too.
+pub(super) fn question(pending: &PendingSend, label: &str, reader: Reader) -> String {
+    pending.bot().map_or_else(
+        || confirm_text(label),
+        |bot| {
+            let bot = bot.said(reader);
+            format!(
+                "Send as {label} to {bot}? composer.confirm_send asks before this account sends."
+            )
+        },
+    )
 }
 
 /// What the status line says of a send refused because another waits

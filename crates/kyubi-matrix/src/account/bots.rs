@@ -19,8 +19,10 @@
 //! not know everybody in a room, a second one asks for the bots' member
 //! events. Both say "offline", as every request of kyubi's does.
 //!
-//! What a bot wrote is a stranger's text: it is cut to one line, and nothing
-//! of it goes into a log.
+//! A bot that the user ignores offers nothing.
+//!
+//! What a bot wrote is a stranger's text: it is cut to one line and loses the
+//! characters that are not seen, and nothing of it goes into a log.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -32,6 +34,7 @@ use kyubi_core::bot_command::{
 };
 use kyubi_core::ids::{self as core_ids, MatrixUri, UriKind};
 use kyubi_core::image_packs::packs_due;
+use kyubi_core::text_file::{CharShown, char_shown};
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::ruma::api::client::sync::sync_events::msc4186;
 use matrix_sdk::ruma::events::room::member::MembershipState;
@@ -69,16 +72,25 @@ const CONNECTION: &str = "bot-commands";
 /// How long a request may take.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The longest name of a command, a parameter or a bot, in characters.
+/// The longest name of a command, a parameter or a bot, and the longest fixed
+/// value, in characters.
 const NAME: usize = 100;
-/// The longest description, fixed value or default, in characters.
+/// The longest description or default, in characters.
 const TEXT: usize = 500;
 /// The most parameters a command has, and the most choices or defaults of
 /// one of them. A description with more is not read.
 const PARAMETERS: usize = 32;
 const CHOICES: usize = 100;
-/// The most descriptions of a room that are read.
+/// The most commands of one bot, and of a room, that are looked at: of the
+/// bots that are in the room and, apart from these, of the others.
+const OF_BOT: usize = 100;
 const COMMANDS: usize = 500;
+
+/// How far a request that failed is counted back, in milliseconds. The core
+/// has a room asked for again ten minutes after the last time (`packs_due`),
+/// so after a failure it is asked for again after half a minute. The clock
+/// starts that far on, so that there is always so much to go back.
+const FAILED_BACK: u64 = 570_000;
 
 /// A command of a bot that a room offers. Its texts are a stranger's.
 #[derive(Clone, PartialEq, Eq)]
@@ -117,9 +129,9 @@ impl std::fmt::Debug for BotCommand {
 pub struct Parameter {
     /// Its key, which is what is sent.
     pub key: Arc<str>,
-    /// The key as it is shown, and typed as a flag where `optional`: with
-    /// hyphens for white space, `_` and `=`, and none in front. Empty for a
-    /// required one whose key has nothing to show.
+    /// The key as it is shown, and typed as a flag where `optional`: with a
+    /// hyphen for each byte that is no letter, digit or hyphen of ASCII, and
+    /// none in front. Empty for a required one whose key has nothing to show.
     pub typed: Arc<str>,
     /// What it is for.
     pub description: Option<Arc<str>>,
@@ -358,6 +370,8 @@ pub struct BotCommandSend {
     pub bot: UserKey,
     /// The command's name as published ([`BotCommand::name`]).
     pub name: Arc<str>,
+    /// The parameters the values were read for ([`BotCommand::parameters`]).
+    pub parameters: Arc<[Parameter]>,
     /// The values, each with its parameter's key ([`Parameter::key`]).
     pub arguments: Vec<(Arc<str>, Argument)>,
     /// What people read in the room; not sent where `hidden`.
@@ -548,6 +562,37 @@ fn short(text: &str, most: usize) -> bool {
     text.chars().nth(most).is_none()
 }
 
+/// `text`, which a stranger wrote, as it is shown: one line of at most `most`
+/// characters, without those that are not drawn as themselves (TF-12).
+/// `None` where nothing is left.
+fn clean(text: &str, most: usize) -> Option<Arc<str>> {
+    let mut seen = String::with_capacity(text.len());
+    for c in text.chars() {
+        let c = if c.is_whitespace() || c.is_control() {
+            ' '
+        } else {
+            c
+        };
+        if matches!(char_shown(c, seen.chars().next_back()), CharShown::Itself) {
+            seen.push(c);
+        }
+    }
+    label(&seen, most)
+}
+
+/// Whether every character of `text` is drawn as itself (TF-12).
+fn seen(text: &str) -> bool {
+    let before = std::iter::once(None).chain(text.chars().map(Some));
+    let mut characters = text.chars().zip(before);
+    characters.all(|(c, before)| matches!(char_shown(c, before), CharShown::Itself))
+}
+
+/// Whether a command's name or a bot's localpart can be typed: the core's
+/// answer (BO-13), and no character that a reader does not see.
+fn typable(name: &str) -> bool {
+    name_typable(name.as_bytes()) && seen(name)
+}
+
 /// A description of a command as it was read, before the core has said
 /// whether it is one to show.
 #[derive(Clone, PartialEq, Eq)]
@@ -602,12 +647,12 @@ impl Description {
             }
         };
         let read = Self {
-            bot,
             name: Arc::from(name),
-            typed: typed(name).filter(|typed| name_typable(typed.as_bytes())),
+            typed: typed(name).filter(|typed| typable(typed) && typable(bot.localpart())),
             description: words(content),
             parameters,
             hidden: content.get("hide_invocation").and_then(Value::as_bool) == Some(true),
+            bot,
         };
         Some(((key, unstable), read))
     }
@@ -642,7 +687,11 @@ impl Read {
     /// The parameter `value` describes; `None` for one without a key.
     fn of(value: &Value) -> Option<Self> {
         let key = value.get("key")?.as_str().filter(|key| short(key, NAME))?;
-        let flag = typed(&key.replace(['=', '_'], " ")).unwrap_or_default();
+        let typed = |byte: u8| match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' => char::from(byte),
+            _ => '-',
+        };
+        let flag: String = key.bytes().map(typed).collect();
         let flag = flag.trim_start_matches('-');
         let schema = value.get("schema").and_then(schema);
         let default = match (value.get("static_default_value"), &schema) {
@@ -672,7 +721,7 @@ fn words(of: &Value) -> Option<Arc<str>> {
         let parts = description.get("m.text")?.as_array()?;
         parts.iter().find(plain)?.get("body")?.as_str()
     })?;
-    label(text, TEXT)
+    clean(text, TEXT)
 }
 
 /// The type `value` describes, if Kyubi knows it: one that is not described
@@ -715,7 +764,8 @@ fn kind(value: &Value) -> Option<Kind> {
         }),
         "literal" => {
             let (fixed, text) = match value.get("value")? {
-                Value::String(text) if short(text, TEXT) => {
+                // It is shown as it is sent, or not at all.
+                Value::String(text) if *clean(text, NAME).unwrap_or_default() == **text => {
                     (Argument::Text(Arc::from(text.as_str())), text.clone())
                 }
                 Value::Bool(value) => (Argument::Boolean(*value), value.to_string()),
@@ -727,9 +777,8 @@ fn kind(value: &Value) -> Option<Kind> {
             };
             let named = value.get("label").and_then(Value::as_str);
             let label = named
-                .and_then(|named| label(named, NAME))
-                .or_else(|| label(&text, NAME))
-                .unwrap_or_default();
+                .and_then(|named| clean(named, NAME))
+                .unwrap_or_else(|| Arc::from(text));
             Some(Kind::Literal {
                 value: fixed,
                 label,
@@ -766,7 +815,7 @@ fn of_kind(kind: &Kind, value: &Value) -> Option<Argument> {
         // What is shown is what is sent.
         Kind::Text => {
             let text = value.as_str()?;
-            Some(Argument::Text(label(text, TEXT).unwrap_or_default()))
+            Some(Argument::Text(clean(text, TEXT).unwrap_or_default()))
         }
         Kind::Integer => whole(value.as_i64()?).map(Argument::Integer),
         Kind::Boolean => value.as_bool().map(Argument::Boolean),
@@ -821,7 +870,7 @@ fn linked(value: &Value, event: bool) -> Option<Arc<str>> {
 }
 
 /// A number for each text: the same for the same.
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 struct Numbers(HashMap<Arc<str>, u64>);
 
 impl Numbers {
@@ -843,41 +892,158 @@ struct Bot {
     name: Arc<str>,
 }
 
-/// The commands to offer of `descriptions`, which stand in the fixed order;
-/// `bots` are those of the people who described them that are joined to the
-/// room (BO-8, BO-9).
-fn commands(descriptions: &[Description], bots: &HashMap<OwnedUserId, Bot>) -> Vec<BotCommand> {
-    let (mut names, mut people, mut locals) = <(Numbers, Numbers, Numbers)>::default();
-    let nameless: Arc<str> = Arc::from("");
-    let kept: Vec<Option<Arc<[Parameter]>>> = descriptions.iter().map(Description::kept).collect();
-    let described: Vec<Described> = descriptions
-        .iter()
-        .zip(&kept)
-        .map(|(read, kept)| Described {
-            command: CoreCommand {
-                bot: people.of(&Arc::from(read.bot.as_str())),
-                local: locals.of(&Arc::from(read.bot.localpart())),
-                name: names.of(read.typed.as_ref().unwrap_or(&nameless)),
-            },
-            joined: bots.contains_key(&read.bot),
-            usable: kept.is_some() && read.typed.is_some(),
+/// The commands described in a room, as the core takes them, and those that
+/// are offered. They are numbered once, when the list is made.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct RoomCommands {
+    /// Every description, in the fixed order, also of what is not offered:
+    /// each place the core gives is one in here.
+    described: Vec<Described>,
+    /// What is offered, each with its place in `described`, in that order.
+    offered: Vec<(usize, BotCommand)>,
+    names: Numbers,
+    people: Numbers,
+    locals: Numbers,
+}
+
+impl std::fmt::Debug for RoomCommands {
+    /// Without the texts and the user IDs.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RoomCommands")
+            .field("described", &self.described.len())
+            .field("offered", &self.offered.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// One description on its way into [`RoomCommands`].
+struct Entry {
+    bot_id: Arc<str>,
+    /// The name as it is typed; empty where it cannot be.
+    typed: Arc<str>,
+    joined: bool,
+    /// What it is shown as, where it can be.
+    command: Option<BotCommand>,
+}
+
+impl RoomCommands {
+    /// The commands of `descriptions`, which stand in the fixed order; `bots`
+    /// are those of the people who described them that are joined to the room
+    /// and not ignored (BO-8, BO-9).
+    fn of(descriptions: &[Description], bots: &HashMap<OwnedUserId, Bot>) -> Self {
+        let mut counts: HashMap<&OwnedUserId, usize> = HashMap::new();
+        let (mut here, mut gone) = (0, 0);
+        let entries = descriptions.iter().filter_map(|read| {
+            let bot = bots.get(&read.bot);
+            let of_bot = counts.entry(&read.bot).or_default();
+            let of_room = if bot.is_some() { &mut here } else { &mut gone };
+            if *of_bot >= OF_BOT || *of_room >= COMMANDS {
+                return None;
+            }
+            *of_bot += 1;
+            *of_room += 1;
+            let bot_id: Arc<str> = Arc::from(read.bot.as_str());
+            let command = bot.and_then(|bot| {
+                Some(BotCommand {
+                    bot: bot.key,
+                    bot_id: Arc::clone(&bot_id),
+                    bot_name: Arc::clone(&bot.name),
+                    name: Arc::clone(&read.name),
+                    typed: read.typed.clone()?,
+                    description: read.description.clone(),
+                    parameters: read.kept()?,
+                    hidden: read.hidden,
+                })
+            });
+            Some(Entry {
+                bot_id,
+                typed: read.typed.clone().unwrap_or_default(),
+                joined: bot.is_some(),
+                command,
+            })
+        });
+        Self::numbered(entries)
+    }
+
+    /// The list of `entries`, with a number for each bot, localpart and name.
+    fn numbered(entries: impl Iterator<Item = Entry>) -> Self {
+        let mut list = Self::default();
+        let mut commands = Vec::new();
+        for entry in entries {
+            list.described.push(Described {
+                command: CoreCommand {
+                    bot: list.people.of(&entry.bot_id),
+                    local: list.locals.of(&Arc::from(local_part(&entry.bot_id))),
+                    name: list.names.of(&entry.typed),
+                },
+                joined: entry.joined,
+                usable: entry.command.is_some(),
+            });
+            commands.push(entry.command);
+        }
+        let places = offered(&list.described).into_iter();
+        let shown = places.filter_map(|at| Some((at, commands.get_mut(at)?.take()?)));
+        list.offered = shown.collect();
+        list
+    }
+
+    /// What is offered, in the order it is listed, each with its place in the
+    /// whole list.
+    pub fn offered(&self) -> impl ExactSizeIterator<Item = (usize, &BotCommand)> {
+        self.offered.iter().map(|(at, command)| (*at, command))
+    }
+
+    /// The command at place `at` of the whole list, if it is offered.
+    #[must_use]
+    pub fn at(&self, at: usize) -> Option<&BotCommand> {
+        let mut offered = self.offered();
+        offered.find_map(|(place, command)| (place == at).then_some(command))
+    }
+
+    /// Which command `/name` means, or `/name@bot` with a `bot`: a bot's
+    /// localpart, or `localpart:server` (BO-10). `own` is whether Kyubi has a
+    /// command of that name in small letters, switched off or not.
+    #[must_use]
+    pub fn resolve(&self, own: bool, name: &str, bot: Option<&str>) -> Resolved {
+        let asked = match bot {
+            None => Asked::Plain,
+            Some(bot) if bot.contains(':') => {
+                let known = self.people.known(&format!("@{bot}"));
+                known.map_or(Asked::Nobody, Asked::Bot)
+            }
+            Some(bot) => self.locals.known(bot).map_or(Asked::Nobody, Asked::Local),
+        };
+        // No list is so long that a name has this number.
+        let name = self.names.known(name).unwrap_or(u64::MAX);
+        decide::resolve(own, asked, name, &self.described)
+    }
+
+    /// How the command at place `at` is written, without its slash: by its
+    /// name where that means it, or else with the bot's localpart or that and
+    /// its server behind an `@` (BO-10). `own` is as in [`Self::resolve`].
+    #[must_use]
+    pub fn written(&self, own: bool, at: usize) -> Option<String> {
+        let form = decide::written(own, at, &self.described)?;
+        let command = self.at(at)?;
+        let (name, bot) = (&command.typed, &command.bot_id);
+        Some(match form {
+            Written::Name => name.to_string(),
+            Written::Local => format!("{name}@{}", local_part(bot)),
+            Written::Whole => format!("{name}@{}", bot.strip_prefix('@').unwrap_or(bot)),
         })
-        .collect();
-    let shown = |at: usize| {
-        let read = descriptions.get(at)?;
-        let bot = bots.get(&read.bot)?;
-        Some(BotCommand {
-            bot: bot.key,
-            bot_id: Arc::from(read.bot.as_str()),
-            bot_name: Arc::clone(&bot.name),
-            name: Arc::clone(&read.name),
-            typed: read.typed.clone()?,
-            description: read.description.clone(),
-            parameters: kept.get(at)?.clone()?,
-            hidden: read.hidden,
-        })
-    };
-    offered(&described).into_iter().filter_map(shown).collect()
+    }
+}
+
+impl From<Vec<BotCommand>> for RoomCommands {
+    /// The list of `commands`, whose bots are all in the room.
+    fn from(commands: Vec<BotCommand>) -> Self {
+        Self::numbered(commands.into_iter().map(|command| Entry {
+            bot_id: Arc::clone(&command.bot_id),
+            typed: Arc::clone(&command.typed),
+            joined: true,
+            command: Some(command),
+        }))
+    }
 }
 
 /// A user ID without its `@` and its server.
@@ -886,63 +1052,27 @@ fn local_part(bot_id: &str) -> &str {
     id.split_once(':').map_or(id, |(local, _)| local)
 }
 
-/// `commands`, which a room offers, as the core takes them, with the numbers
-/// their names have.
-fn numbered(commands: &[BotCommand]) -> (Vec<Described>, [Numbers; 3]) {
-    let [mut names, mut people, mut locals] = <[Numbers; 3]>::default();
-    let described = commands.iter().map(|command| Described {
-        command: CoreCommand {
-            bot: people.of(&command.bot_id),
-            local: locals.of(&Arc::from(local_part(&command.bot_id))),
-            name: names.of(&command.typed),
-        },
-        // Only what a room offers is told to the UI.
-        joined: true,
-        usable: true,
-    });
-    (described.collect(), [names, people, locals])
-}
-
-/// Which of `commands`, all that a room offers, `/name` means, or
-/// `/name@bot` with a `bot`: a bot's localpart, or `localpart:server` (BO-10).
-/// `own` is whether Kyubi has a command of that name, switched off or not.
-#[must_use]
-pub fn resolve(own: bool, name: &str, bot: Option<&str>, commands: &[BotCommand]) -> Resolved {
-    let (described, [mut names, people, locals]) = numbered(commands);
-    let asked = match bot {
-        None => Asked::Plain,
-        Some(bot) if bot.contains(':') => {
-            let known = people.known(&format!("@{bot}"));
-            known.map_or(Asked::Nobody, Asked::Bot)
-        }
-        Some(bot) => locals.known(bot).map_or(Asked::Nobody, Asked::Local),
-    };
-    decide::resolve(own, asked, names.of(&Arc::from(name)), &described)
-}
-
-/// How the command at place `at` of `commands` is written, without its slash:
-/// by its name where that means it, or else with the bot's localpart or that
-/// and its server behind an `@` (BO-10). `own` is as in [`resolve`].
-#[must_use]
-pub fn written(own: bool, at: usize, commands: &[BotCommand]) -> Option<String> {
-    let (described, _) = numbered(commands);
-    let command = commands.get(at)?;
-    let (name, bot) = (&command.typed, command.bot_id.trim_start_matches('@'));
-    Some(match decide::written(own, at, &described)? {
-        Written::Name => name.to_string(),
-        Written::Local => format!("{name}@{}", local_part(bot)),
-        Written::Whole => format!("{name}@{bot}"),
-    })
+/// How far the homeserver was heard about a room's commands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Listing {
+    /// Not yet: a command that is missing may exist.
+    #[default]
+    Awaited,
+    /// It gave the whole list when it was last asked.
+    Whole,
+    /// It did not give the list, or not who of the bots is in the room. It is
+    /// asked again no sooner than half a minute later.
+    Failed,
 }
 
 /// What was heard of one room's commands.
 #[derive(Clone, Default)]
 struct Heard {
-    /// When they were last asked for, in milliseconds since the account
-    /// started.
+    /// When they were last asked for, by [`Reader::now`]; for a request that
+    /// failed, [`FAILED_BACK`] before.
     asked: Option<u64>,
-    /// Whether the homeserver ever answered.
-    answered: bool,
+    /// What came of it.
+    listing: Listing,
     /// The descriptions, in the fixed order.
     descriptions: Arc<[Description]>,
     /// Whether the bots the account's store did not know are joined, and
@@ -999,8 +1129,8 @@ impl Bots {
     }
 
     /// Answers with the commands known in `room`, and asks for them if the
-    /// core says it is time and the account is `online`: a request that fails
-    /// counts as asked for ten minutes.
+    /// core says it is time and the account is `online`: ten minutes after
+    /// the last time, or half a minute after one that failed.
     pub fn load(&mut self, room: RoomKey, online: bool) {
         while self.tasks.try_join_next().is_some() {}
         let reader = self.reader.clone();
@@ -1013,6 +1143,23 @@ impl Bots {
         );
     }
 
+    /// Whether the bot of `send` still offers the command it was written for,
+    /// as far as is known now: it is in the room and not ignored, and has a
+    /// command of that name with the same parameters, which goes out with a
+    /// message or without one as before. Nothing is asked of the homeserver.
+    pub(crate) async fn offers(&self, send: &BotCommandSend) -> bool {
+        let Some(room) = self.reader.room(send.room) else {
+            return false;
+        };
+        let commands = self.reader.commands(&room).await;
+        commands.offered().any(|(_, command)| {
+            command.bot == send.bot
+                && command.name == send.name
+                && command.parameters == send.parameters
+                && command.hidden == send.hidden
+        })
+    }
+
     /// Ends every load, and returns once none holds the client any more.
     pub async fn stop(&mut self) {
         self.tasks.shutdown().await;
@@ -1021,9 +1168,7 @@ impl Bots {
 
 impl Reader {
     async fn load(&self, key: RoomKey, online: bool) {
-        let room = self.keys.room_id(key);
-        let room = room.and_then(|id| self.client.get_room(&id));
-        let Some(room) = room.filter(|room| room.state() == RoomState::Joined) else {
+        let Some(room) = self.room(key) else {
             return;
         };
         let before = self.answer(key, &room, None).await;
@@ -1038,6 +1183,19 @@ impl Reader {
         self.answer(key, &room, Some(before)).await;
     }
 
+    /// The room of `key`, if the account is in it.
+    fn room(&self, key: RoomKey) -> Option<Room> {
+        let room = self.client.get_room(&self.keys.room_id(key)?)?;
+        (room.state() == RoomState::Joined).then_some(room)
+    }
+
+    /// The commands known in `room`.
+    async fn commands(&self, room: &Room) -> RoomCommands {
+        let heard = self.heard(room.room_id());
+        let bots = self.bots(room, &heard).await;
+        RoomCommands::of(&heard.descriptions, &bots)
+    }
+
     /// What was heard of `room`.
     fn heard(&self, room: &RoomId) -> Heard {
         locked(&self.heard).get(room).cloned().unwrap_or_default()
@@ -1047,35 +1205,37 @@ impl Reader {
     /// told `before`, and returns them.
     async fn answer(&self, key: RoomKey, room: &Room, before: Option<Told>) -> Told {
         let _turn = self.answering.lock().await;
-        let heard = self.heard(room.room_id());
-        let bots = self.bots(room, &heard).await;
         let told = Told {
-            commands: commands(&heard.descriptions, &bots),
-            answered: heard.answered,
+            // Before the commands, so that they are no older than it says.
+            listing: self.heard(room.room_id()).listing,
+            commands: Arc::new(self.commands(room).await),
         };
         if before.as_ref() != Some(&told) {
             tracing::debug!(
                 name: log_events::ACCOUNT_BOT_COMMANDS,
-                commands = told.commands.len()
+                commands = told.commands.offered().len()
             );
             let _gone = self.events.send(AccountEvent::BotCommands {
                 room: key,
-                commands: told.commands.clone(),
-                answered: told.answered,
+                commands: Arc::clone(&told.commands),
+                listing: told.listing,
             });
         }
         told
     }
 
-    /// Those who described commands in `room` and are joined to it: as the
-    /// account's store has them, which sync keeps, and else as they were
-    /// asked for.
+    /// Those who described commands in `room`, are joined to it and are not
+    /// ignored: as the account's store has them, which sync keeps, and else as
+    /// they were asked for.
     async fn bots(&self, room: &Room, heard: &Heard) -> HashMap<OwnedUserId, Bot> {
         let mut bots = HashMap::new();
         for user in people(&heard.descriptions) {
+            if self.client.is_user_ignored(user).await {
+                continue;
+            }
             let name = match room.get_member_no_sync(user).await.ok().flatten() {
                 Some(member) if *member.membership() == MembershipState::Join => {
-                    member.display_name().and_then(|name| label(name, NAME))
+                    member.display_name().and_then(|name| clean(name, NAME))
                 }
                 Some(_) => continue,
                 None => match heard.members.get(user) {
@@ -1092,9 +1252,21 @@ impl Reader {
         bots
     }
 
-    /// The time, in milliseconds since the account started.
+    /// The time in milliseconds, on a clock that stood at [`FAILED_BACK`]
+    /// when the account started.
     fn now(&self) -> u64 {
-        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
+        let since = u64::try_from(self.started.elapsed().as_millis());
+        since.unwrap_or(u64::MAX).saturating_add(FAILED_BACK)
+    }
+
+    /// Notes what came of asking for the commands of `room`.
+    fn heard_of(&self, room: &RoomId, note: impl FnOnce(&mut Heard)) {
+        let mut heard = locked(&self.heard);
+        let of = heard.entry(room.to_owned()).or_default();
+        note(of);
+        if of.listing == Listing::Failed {
+            of.asked = Some(self.now().saturating_sub(FAILED_BACK));
+        }
     }
 
     /// Asks the homeserver for the commands described in `room`, if it is
@@ -1114,15 +1286,15 @@ impl Reader {
             .map(|kind| (StateEventType::from(kind), "*".to_owned()));
         let Some(events) = self.state(id, wanted.to_vec(), 0).await else {
             // What was learnt before is kept.
-            return;
+            return self.heard_of(id, |of| of.listing = Listing::Failed);
         };
         let events = events.iter().map(String::as_str);
         // The state key orders them, so the server's order changes nothing.
         let descriptions: BTreeMap<(String, bool), Description> =
             events.filter_map(Description::of).collect();
-        let descriptions: Arc<[Description]> = descriptions.into_values().take(COMMANDS).collect();
+        let descriptions: Arc<[Description]> = descriptions.into_values().collect();
         let mut unknown = Vec::new();
-        for user in people(&descriptions) {
+        for user in people(&descriptions).into_iter().take(COMMANDS) {
             if !matches!(room.get_member_no_sync(user).await, Ok(Some(_))) {
                 unknown.push((StateEventType::RoomMember, user.to_string()));
             }
@@ -1134,13 +1306,14 @@ impl Reader {
             let events = self.state(id, unknown, bots).await;
             events.map(|events| events.iter().filter_map(|json| member(json)).collect())
         };
-        let mut heard = locked(&self.heard);
-        let of = heard.entry(id.to_owned()).or_default();
-        of.answered = true;
-        of.descriptions = descriptions;
-        if let Some(members) = members {
-            of.members = members;
-        }
+        self.heard_of(id, |of| {
+            of.descriptions = descriptions;
+            of.listing = Listing::Failed;
+            if let Some(members) = members {
+                of.members = members;
+                of.listing = Listing::Whole;
+            }
+        });
     }
 
     /// The state events of `room` that `wanted` names, from the homeserver;
@@ -1172,8 +1345,8 @@ impl Reader {
 /// What the UI was told of a room.
 #[derive(PartialEq, Eq)]
 struct Told {
-    commands: Vec<BotCommand>,
-    answered: bool,
+    commands: Arc<RoomCommands>,
+    listing: Listing,
 }
 
 /// Those who described commands, each once.
@@ -1192,7 +1365,7 @@ fn member(json: &str) -> Option<(OwnedUserId, Option<Arc<str>>)> {
     }
     let user = OwnedUserId::try_from(event.get("state_key")?.as_str()?).ok()?;
     let name = content.get("displayname").and_then(Value::as_str);
-    Some((user, name.and_then(|name| label(name, NAME))))
+    Some((user, name.and_then(|name| clean(name, NAME))))
 }
 
 /// The one kind of request (D920): the state of `room` that `wanted` names.

@@ -46,9 +46,10 @@ them in the composer's `/` menu below its own, grouped by bot.
 
 - **A bot never takes over a command.** `/ban` stays Kyubi's, also where
   Kyubi's is switched off or not usable in the room. A bot's `/ban` is
-  written `/ban@gatekeeper`, by the bot's localpart, or with its server
-  where two bots of the room share that. A name that only one bot has
-  needs no `@`, and one that several have is refused without it.
+  written `/ban@gatekeeper`, by the bot's localpart. Its server follows
+  only where two bots share both the localpart and the command's name. A
+  name that only one bot has needs no `@`, and one that several have is
+  refused without it.
 - **Names** with spaces are typed with hyphens (`/rooms-add`). The event
   carries the name as the bot wrote it.
 - **Arguments.** Required ones go in their order and optional ones are
@@ -62,9 +63,10 @@ them in the composer's `/` menu below its own, grouped by bot.
 - **Completion** offers people, rooms and fixed choices, and the line
   above the composer shows the argument at the caret.
 - **Which are listed.** Those of bots that are in the room now, as
-  MSC4391 asks. A command with two arguments of one name, a required
-  argument of an unknown kind or a default of the wrong kind is left
-  out; an optional argument of an unknown kind is left out alone.
+  MSC4391 asks, and that the user does not ignore. A command with two
+  arguments of one name, a required argument of an unknown kind or a
+  default of the wrong kind is left out; an optional argument of an
+  unknown kind is left out alone.
 
 What a word means and which bot a command goes to are decided by the
 verified core, as component 160 of
@@ -115,9 +117,9 @@ a reply grow, MSC4471 fits better.
 - A list of commands is room state, so homeservers can read it. The
   command a user sends is encrypted in an encrypted room.
 - Kyubi asks its own homeserver for the lists of one room with a small
-  request when `/` is first typed there, and at most every ten minutes.
-  The homeserver learns that the client reads this type of event. No
-  other host is contacted.
+  request when `/` is first typed there, and at most every ten minutes,
+  or half a minute after a request that failed. The homeserver learns
+  that the client reads this type of event. No other host is contacted.
 - What a bot writes in names and descriptions is a stranger's text:
   shortened to one line and never logged.
 

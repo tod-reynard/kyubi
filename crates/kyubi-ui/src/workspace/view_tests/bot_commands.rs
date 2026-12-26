@@ -14,10 +14,13 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 use kyubi_core::layout::{OpenKind, PanelId};
 use kyubi_feature_api::ModuleId;
+use kyubi_feature_api::host::Broadcast;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command, SendError};
 use kyubi_matrix::account::avatars::Face;
-use kyubi_matrix::account::bots::{Argument, BotCommand, Kind, Named, Parameter, Schema};
+use kyubi_matrix::account::bots::{
+    Argument, BotCommand, Kind, Listing, Named, Parameter, RoomCommands, Schema,
+};
 use kyubi_matrix::account::members::{Candidate, MembersCommand, Mentionable};
 use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, UserKey};
@@ -29,7 +32,7 @@ use super::super::read_only::REFUSED;
 use super::super::{CommandSnap, Workspace};
 use super::rich::draw;
 use super::{draft, feed, message_row, thread_waiting, waiting, workspace};
-use crate::accounts::composer;
+use crate::accounts::{Reader, composer};
 use crate::snapshot::ModelSnap;
 
 const ROOM: RoomKey = RoomKey(1);
@@ -230,7 +233,7 @@ impl<'a> Window<'a> {
     /// The same with the bots' commands.
     fn with_bots(cx: &'a mut TestAppContext) -> Self {
         let mut window = Self::new(cx);
-        window.come(commands(), true);
+        window.come(commands(), Listing::Whole);
         window
     }
 
@@ -261,11 +264,11 @@ impl<'a> Window<'a> {
         self.cx.run_until_parked();
     }
 
-    fn come(&mut self, commands: Vec<BotCommand>, answered: bool) {
+    fn come(&mut self, commands: Vec<BotCommand>, listing: Listing) {
         self.event(AccountEvent::BotCommands {
             room: ROOM,
-            commands,
-            answered,
+            commands: Arc::new(RoomCommands::from(commands)),
+            listing,
         });
     }
 
@@ -376,7 +379,7 @@ impl<'a> Window<'a> {
     /// wrong; empty where there is none.
     fn hint(&mut self) -> [String; 4] {
         let hint = self.snaps().1.expect("a command");
-        assert!(hint.of_bot, "it is a bot's");
+        assert!(hint.bot.is_some(), "it is a bot's");
         [Some(hint.usage), hint.here, hint.about, hint.problem].map(Option::unwrap_or_default)
     }
 
@@ -417,7 +420,7 @@ fn the_menu_lists_the_commands_of_bots(cx: &mut TestAppContext) {
     w.typed("/");
     assert!(w.asked().loads >= 1);
     assert_eq!(w.of_bots(), [""; 0]);
-    w.come(commands(), true);
+    w.come(commands(), Listing::Whole);
     let menu = w.menu();
     let bots = w.of_bots();
     assert_eq!(
@@ -489,7 +492,7 @@ fn a_bots_ban_is_not_kyubis(cx: &mut TestAppContext) {
     let mut w = Window::with_bots(cx);
     w.typed("/ban ");
     let own = w.snaps().1.expect("a command");
-    assert!(!own.of_bot);
+    assert_eq!(own.bot, None);
     w.clear();
     w.typed("/ban@gate ");
     let who = ["/ban <who>", "<who>", "who: the who of it", ""];
@@ -625,7 +628,7 @@ fn a_hidden_command_says_that_it_went(cx: &mut TestAppContext) {
     assert_eq!(w.asked().sent, [sent]);
     assert_eq!(
         w.said().as_deref(),
-        Some("Sent to the bot. This command leaves no message in the room")
+        Some("Sent to the bot Gatekeeper. This command leaves no message in the room")
     );
     assert_eq!(w.text(), "");
 }
@@ -640,7 +643,10 @@ fn a_command_waits_for_its_confirmations(cx: &mut TestAppContext) {
     w.keys("enter");
     let (what, text) = waiting(&w.workspace, w.cx).expect("it waits");
     assert_eq!(what, "bot_command");
-    assert!(text.contains("Account 1"), "{text}");
+    assert!(
+        text.starts_with("Send as Account 1 to the bot Gatekeeper? "),
+        "{text}"
+    );
     assert_eq!(w.text(), "/wipe");
     w.keys("enter");
     assert_eq!(
@@ -723,6 +729,212 @@ fn a_line_is_sent_without_the_draft(cx: &mut TestAppContext) {
     assert_eq!(w.text(), "later");
 }
 
+/// A bot that left, or changed its command, gets nothing: the draft stays, and
+/// the commands are asked for again.
+#[gpui::test]
+fn a_command_that_changed_meanwhile_is_not_sent(cx: &mut TestAppContext) {
+    let mut w = Window::with_bots(cx);
+    w.typed("/wipe");
+    w.asked().refusals = vec![SendError::BotChanged];
+    let loads = w.asked().loads;
+    w.keys("enter");
+    assert_eq!(
+        w.said().as_deref(),
+        Some("Refused: the bot has left or changed this command. Your draft is kept")
+    );
+    assert_eq!((w.text().as_str(), w.asked().messages), ("/wipe", 0));
+    assert!(w.asked().loads > loads);
+    // A line that no composer holds asks before.
+    let loads = w.asked().loads;
+    w.run("/wipe");
+    assert!(w.asked().loads > loads);
+}
+
+/// Whether the broadcast of what the composer holds is refused, and what is
+/// said then.
+fn broadcast(w: &mut Window<'_>) -> Option<String> {
+    let panel = w.focused().raw();
+    w.workspace.update_in(w.cx, |ws, window, cx| {
+        ws.status = None;
+        let asked = Broadcast {
+            text: None,
+            to: None,
+        };
+        let _opened = ws.open_broadcast(panel, asked, window, cx);
+    });
+    w.said()
+}
+
+/// A command with white space before it is told to no room, whether it is one
+/// bot's or several's, and also while nobody knows whether it is one. That
+/// asks for the commands, since no menu did.
+#[gpui::test]
+fn a_command_behind_a_space_is_no_message(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let refused = |w: &mut Window<'_>, typed: &str, said: &str| {
+        w.clear();
+        w.typed(typed);
+        let loads = w.asked().loads;
+        w.send();
+        assert!(w.asked().loads > loads, "{typed}");
+        let begins = format!("Refused: a space stands before {said}");
+        let why = w.said().unwrap_or_default();
+        assert!(why.starts_with(&begins), "{typed}: {why}");
+        assert_eq!((w.text().as_str(), w.asked().messages), (typed, 0));
+        let why = broadcast(w).unwrap_or_default();
+        assert!(why.starts_with(&begins), "{typed}: {why}");
+    };
+    let may = |why: &str| {
+        format!("/wipe, which may be a command: those of this room's bots {why}. Take it out")
+    };
+    refused(&mut w, " /wipe all", &may("are still being read"));
+    refused(&mut w, "  /wipe@gate", &may("are still being read"));
+    w.come(Vec::new(), Listing::Failed);
+    refused(&mut w, " /wipe all", &may("could not be read"));
+    w.come(commands(), Listing::Whole);
+    for (typed, name) in [
+        (" /wipe", "/wipe."),
+        (" /help", "/help."),
+        (" /help@helper", "/help."),
+        (" /help@helper:one.example", "/help."),
+    ] {
+        refused(&mut w, typed, name);
+    }
+    // What no command is called is a message, once all are known.
+    for text in [" /etc now", " /etc/hosts"] {
+        w.clear();
+        w.asked().messages = 0;
+        w.typed(text);
+        w.send();
+        assert_eq!(w.asked().messages, 1, "{text}");
+    }
+}
+
+/// A path is no command, whatever is known of the bots.
+#[gpui::test]
+fn a_path_behind_a_space_is_a_message(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    w.typed(" /etc/hosts");
+    w.send();
+    assert_eq!((w.text().as_str(), w.asked().messages), ("", 1));
+}
+
+/// A bot's `/Ban` never runs for Kyubi's `/ban` or the other way round: alone
+/// it is Kyubi's, and the menu writes the bot's with its bot.
+#[gpui::test]
+fn a_capital_is_no_way_around_kyubis_names(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let gate = (GATE, "@gate:example.org", "Gatekeeper");
+    w.come(vec![command(gate, "Ban", vec![])], Listing::Whole);
+    w.typed("/Ban");
+    w.send();
+    assert_eq!(
+        w.said().as_deref(),
+        Some(
+            "Refused: alone, /Ban is Kyubi's own /ban, which is written in small letters. For \
+             the bot's, pick it from the menu, which writes the bot behind it"
+        )
+    );
+    assert_eq!((w.text().as_str(), w.asked().sent.len()), ("/Ban", 0));
+    w.clear();
+    w.typed("/Ban@");
+    w.keys("tab");
+    assert_eq!(w.text(), "/Ban@gate ");
+    w.send();
+    assert_eq!(w.asked().sent, [got("Ban", &[], "/Ban@gate ")]);
+}
+
+/// The line over the composer says whom a command is for. A user ID is drawn
+/// where two bots are called the same, and is in no label or snapshot.
+#[gpui::test]
+fn a_command_says_whom_it_is_for(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let bots = [
+        (GATE, "@gate:example.org", "Gatekeeper"),
+        (UserKey(12), "@fake:one.example", "gatekeeper"),
+        (UserKey(13), "@helper:two.example", "@helper:two.example"),
+        (UserKey(14), "@paint:example.org", "Painter"),
+    ];
+    let all = bots.iter().zip(["shut", "open", "help", "draw"]);
+    let all = all.map(|(bot, name)| command(*bot, name, vec![]));
+    w.come(all.collect(), Listing::Whole);
+    let mut said = Vec::new();
+    for name in ["shut", "open", "help", "draw"] {
+        w.clear();
+        w.typed(&format!("/{name}"));
+        draw(w.cx);
+        said.push(w.snaps().1.and_then(|hint| hint.bot));
+        let drawn = w.workspace.update(w.cx, |ws, _| {
+            let entries = ws.bot_entries(0, ROOM);
+            let mut entries = entries.iter();
+            let entry = entries.find(|entry| entry.handle == name);
+            entry.map(|entry| entry.bot.said(Reader::Eye))
+        });
+        said.push(drawn);
+    }
+    let said: Vec<&str> = said.iter().flatten().map(String::as_str).collect();
+    assert_eq!(
+        said,
+        [
+            "the bot Gatekeeper",
+            "the bot Gatekeeper @gate:example.org",
+            "the bot gatekeeper",
+            "the bot gatekeeper @fake:one.example",
+            "a bot without a name",
+            "the bot @helper:two.example",
+            "the bot Painter",
+            "the bot Painter",
+        ]
+    );
+}
+
+/// A bot's text may hold somebody's user ID, which stays out of labels,
+/// snapshots and the status line; and of many choices a few are named.
+#[gpui::test]
+fn what_a_bot_wrote_names_nobody_in_a_label(cx: &mut TestAppContext) {
+    let mut w = Window::new(cx);
+    let gate = (GATE, "@gate:example.org", "Gatekeeper");
+    let whom = ["@carol:example.org", "red", "#fox:example.org"];
+    let whom = Schema::AnyOf(whom.iter().map(|word| literal(word, word)).collect());
+    let many = (0..20).map(|n| literal(&format!("c{n}"), ""));
+    let mut open = parameter("whom", false, whom);
+    open.description = Some("like (@carol:example.org), or red".into());
+    let mut all = vec![
+        command(gate, "open", vec![open]),
+        command(
+            gate,
+            "pick",
+            vec![parameter("one", false, Schema::AnyOf(many.collect()))],
+        ),
+    ];
+    all[0].description = Some("asks https://matrix.to/#/@carol:example.org first".into());
+    w.come(all, Listing::Whole);
+    w.typed("/ope");
+    assert_eq!(
+        w.of_bots(),
+        ["/open, asks an ID first, from the bot Gatekeeper"]
+    );
+    w.keys("tab");
+    assert_eq!(w.hint()[2], "whom: like an ID or red");
+    w.typed("e");
+    assert_eq!(w.menu(), ["an ID", "an ID", "red"]);
+    w.typed("x");
+    w.send();
+    assert_eq!(
+        w.said().as_deref(),
+        Some("Refused: /open: <whom> is one of red and 2 more in the menu")
+    );
+    w.clear();
+    w.typed("/pick x");
+    w.send();
+    assert_eq!(
+        w.said().as_deref(),
+        Some(
+            "Refused: /pick: <one> is one of c0, c1, c2, c3, c4, c5, c6, c7 and 12 more in the menu"
+        )
+    );
+}
+
 /// Until the homeserver was heard a name that nobody has may be a bot's, and
 /// the refusal says so and asks for them.
 #[gpui::test]
@@ -736,15 +948,32 @@ fn commands_that_are_still_read_are_not_unknown(cx: &mut TestAppContext) {
     assert_eq!(w.said().as_deref(), Some(reading));
     assert!(w.asked().loads > loads);
     // What the store has comes first, and may lack some.
-    w.come(commands().into_iter().take(1).collect(), false);
+    w.come(commands().into_iter().take(1).collect(), Listing::Awaited);
     w.keys("enter");
     assert_eq!(w.said().as_deref(), Some(reading));
-    w.come(Vec::new(), true);
+    // Nor is the list the whole one where reading it failed, which the line
+    // over the composer says while the menu is open.
+    w.come(Vec::new(), Listing::Failed);
+    w.keys("enter");
+    assert_eq!(
+        w.said().as_deref(),
+        Some(
+            "Refused: Kyubi has no such command, and the commands of this room's bots could not \
+             be read. Try again in half a minute"
+        )
+    );
+    let line = w.snaps().1.and_then(|hint| hint.about);
+    assert_eq!(
+        line.as_deref(),
+        Some("The commands of this room's bots could not be read")
+    );
+    w.come(Vec::new(), Listing::Whole);
+    assert_eq!(w.snaps().1, None);
     w.keys("enter");
     let said = w.said().expect("why");
     assert!(!said.contains("bots"), "{said}");
     assert_eq!(w.text(), "/wipe");
-    w.come(commands(), true);
+    w.come(commands(), Listing::Whole);
     w.send();
     assert_eq!(w.asked().sent.len(), 1);
 }
@@ -774,9 +1003,8 @@ fn switched_off_there_are_none(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_removed_account_keeps_none(cx: &mut TestAppContext) {
     let w = Window::with_bots(cx);
-    let known = |ws: &mut Workspace, cx: &mut gpui::Context<'_, Workspace>| {
-        ws.bot_entries(0, ROOM, cx).len()
-    };
+    let known =
+        |ws: &mut Workspace, _: &mut gpui::Context<'_, Workspace>| ws.bot_entries(0, ROOM).len();
     assert_eq!(w.workspace.update(w.cx, known), 6);
     w.workspace.update(w.cx, |ws, cx| ws.account_removed(0, cx));
     assert_eq!(w.workspace.update(w.cx, known), 0);

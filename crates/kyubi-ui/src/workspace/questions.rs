@@ -313,20 +313,23 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The question before a message goes out as `model`'s account.
+    /// The question before a message goes out as `model`'s account; `bot` is
+    /// the user ID of the bot it names, where it does (D92).
     pub(super) fn ask_send(
         &self,
         p: u64,
         id: &str,
         text: Text,
         model: &AccountModel,
+        bot: Option<&str>,
     ) -> AnyElement {
         let send = Text::new(|reader| format!("Send as {}", model.name(reader)));
         let answers = vec![
             Answer::strong("send", send, accounts::send_as::Confirm),
             Answer::cancel(accounts::send_as::Cancel),
         ];
-        self.ask(p, id, text, answers, model.drawn_id().as_slice())
+        let ids: Vec<&str> = model.drawn_id().into_iter().chain(bot).collect();
+        self.ask(p, id, text, answers, &ids)
     }
 
     /// The buttons of question `id`, in panel `p`. `ids` are the

@@ -2883,7 +2883,7 @@ impl Workspace {
                         .and_then(|u| u.send_confirm.as_ref())
                         .map(|s| SendAsSnap {
                             send: s.name(),
-                            text: send_as::confirm_text(&model.label),
+                            text: send_as::question(s, &model.label, Reader::Tree),
                         }),
                     read_only: self.reads_only(panel),
                     paste: self.paste_question(Reader::Tree, panel),
@@ -5804,9 +5804,9 @@ impl Workspace {
             kyubi_matrix::account::actor::AccountEvent::BotCommands {
                 room,
                 commands,
-                answered,
+                listing,
             } => {
-                this.bots_loaded(index, room, commands, answered, cx);
+                this.bots_loaded(index, room, commands, listing, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Quotes { room } => {

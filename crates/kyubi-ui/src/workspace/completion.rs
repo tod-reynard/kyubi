@@ -44,7 +44,7 @@ use kyubi_matrix::account::spaces::JoinedRoom;
 use tokio::sync::oneshot;
 
 use super::Workspace;
-use super::bot_commands::{self, BotEntry, typed_word};
+use super::bot_commands::{self, BotEntry, BotName, spoken, typed_word};
 use super::command_line::{self, Offers};
 use super::command_table::{Does, IN};
 use super::custom_emoji::{self, pack_name, placed, written};
@@ -58,7 +58,7 @@ use super::previews::Shown;
 use super::rich_rows::PILL_WASH;
 use super::slash::{self, Known};
 use crate::a11y::{Pressable as _, click_handler};
-use crate::accounts::composer;
+use crate::accounts::{Reader, composer};
 use crate::assets::MONO;
 use crate::live_region;
 use crate::palette::fold;
@@ -107,8 +107,8 @@ struct CommandChoice {
     /// The handle and what stands behind it, but for the flags.
     usage: String,
     summary: String,
-    /// Its name without the bot's, and what the bot is called on the screen
-    /// and in a label, for a command of a bot.
+    /// Its name without the bot's, and what the bot is called, for a command of
+    /// a bot.
     bot: Option<BotOf>,
 }
 
@@ -117,8 +117,7 @@ struct CommandChoice {
 struct BotOf {
     key: UserKey,
     name: String,
-    shown: String,
-    label: String,
+    called: BotName,
 }
 
 /// A flag in the menu.
@@ -144,12 +143,16 @@ impl CommandChoice {
     }
 
     /// The entry of a bot's.
-    fn of_bot(entry: BotEntry) -> Self {
-        let BotEntry { command, handle } = entry;
-        let required = bot_commands::required_usage(&command);
+    fn of_bot(entry: &BotEntry) -> Self {
+        let BotEntry {
+            command,
+            handle,
+            bot,
+        } = entry;
+        let required = bot_commands::required_usage(command);
         Self {
             usage: format!("/{handle} {required}").trim_end().to_owned(),
-            handle,
+            handle: handle.clone(),
             summary: command
                 .description
                 .as_deref()
@@ -158,24 +161,18 @@ impl CommandChoice {
             bot: Some(BotOf {
                 key: command.bot,
                 name: command.typed.to_string(),
-                shown: command.bot_name.to_string(),
-                label: bot_commands::bot_label(&command),
+                called: bot.clone(),
             }),
         }
     }
 
     fn label(&self) -> String {
         let name = self.bot.as_ref().map_or(&self.handle, |bot| &bot.name);
-        let mut label = format!("/{name}");
-        if !self.summary.is_empty() {
-            label.push_str(", ");
-            label.push_str(&self.summary);
-        }
-        if let Some(bot) = &self.bot {
-            label.push_str(", from ");
-            label.push_str(&bot.label);
-        }
-        label
+        let Some(bot) = &self.bot else {
+            return with_help(&format!("/{name}"), &self.summary);
+        };
+        let what = with_help(&format!("/{name}"), &self.summary);
+        format!("{}, from {}", spoken(&what), bot.called.said(Reader::Tree))
     }
 }
 
@@ -285,8 +282,8 @@ impl Choice {
             }
             Self::Picture { image, pack } => format!("{}, {pack}", written(image)),
             Self::Command(command) => command.label(),
-            Self::Flag(flag) => with_help(&format!("--{}", flag.long), &flag.help),
-            Self::Value(word, help) => with_help(word, help),
+            Self::Flag(flag) => with_help(&format!("--{}", flag.long), &spoken(&flag.help)),
+            Self::Value(word, help) => with_help(&spoken(word), &spoken(help)),
         }
     }
 }
@@ -411,8 +408,7 @@ impl CompletionUi {
 /// Whose commands stand below a line of the menu.
 enum Heading {
     Kyubi,
-    /// A bot, by what it is called on the screen.
-    Bot(String),
+    Bot(BotName),
 }
 
 /// The heading above each entry that needs one: the first of Kyubi's commands
@@ -435,7 +431,7 @@ fn headings(entries: &[Choice]) -> Vec<Option<Heading>> {
             last = Some(owner);
             match entry {
                 Choice::Command(CommandChoice { bot: Some(bot), .. }) => {
-                    Some(Heading::Bot(bot.shown.clone()))
+                    Some(Heading::Bot(bot.called.clone()))
                 }
                 _ => Some(Heading::Kyubi),
             }
@@ -871,7 +867,7 @@ impl Workspace {
             .map(|(choice, _)| Choice::Command(choice))
             .collect();
         let mut bots: Vec<(UserKey, Vec<CommandChoice>)> = Vec::new();
-        for entry in self.bot_entries(at.account, at.room, cx) {
+        for entry in self.bot_entries(at.account, at.room).iter() {
             let command = &entry.command;
             // The bot behind the `@` is looked for once one is typed.
             let whole = format!("{}{}", command.typed, command.bot_id).to_lowercase();
@@ -1465,7 +1461,7 @@ impl Workspace {
             count,
         );
         let headings = headings(&menu.entries).into_iter();
-        let headings = headings.map(|heading| Some(self.completion_heading(heading?)));
+        let headings = headings.map(|heading| Some(self.completion_heading(&heading?)));
         let rows = menu.entries.iter().enumerate().map(|(n, choice)| {
             let selected = n == menu.selected;
             let (mark, name, note) = self.completion_row(at, choice);
@@ -1525,12 +1521,14 @@ impl Workspace {
 
     /// The line above the commands of Kyubi or of a bot. Each entry's label
     /// says whose it is, so this one says nothing to a screen reader.
-    fn completion_heading(&self, heading: Heading) -> AnyElement {
+    fn completion_heading(&self, heading: &Heading) -> AnyElement {
         let t = &self.tokens;
-        let (name, bot) = match heading {
-            Heading::Kyubi => ("Kyubi".to_owned(), false),
-            Heading::Bot(name) => (name, true),
+        let bot = match heading {
+            Heading::Kyubi => None,
+            Heading::Bot(bot) => Some(bot),
         };
+        let name = bot.map_or(Some("Kyubi"), BotName::name);
+        let id = bot.and_then(BotName::drawn_id);
         let tag = || {
             div()
                 .flex_none()
@@ -1552,8 +1550,15 @@ impl Workspace {
             .pb(scaled(3.))
             .text_size(scaled(11.))
             .text_color(t.text_muted)
-            .child(div().min_w_0().truncate().child(crate::emoji::text(name)))
-            .when(bot, |d| d.child(tag()))
+            .children(name.map(|name| {
+                let name = crate::emoji::text(name.to_owned());
+                div().min_w_0().truncate().child(name)
+            }))
+            .children(id.map(|id| {
+                let id = id_text(id.to_owned(), &[id]);
+                div().min_w_0().truncate().font_family(MONO).child(id)
+            }))
+            .when(bot.is_some(), |d| d.child(tag()))
             .into_any_element()
     }
 

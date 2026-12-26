@@ -1785,7 +1785,8 @@ component 123 (Vim keys): VI-17, what reaches the clipboard.
 
 Component 160 (bot commands) is on it too: BO-10, which command a name
 runs, BO-3 to BO-5, which values it is sent with and what the hint says
-of them, BO-7, what a word is read as, and BO-12, what the menu writes.
+of them, BO-7 and BO-15, what a word is read as, BO-12, what the menu
+writes, and BO-13, which names can be typed at all.
 
 ### Checking a spec by mutating it
 

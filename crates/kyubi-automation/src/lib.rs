@@ -1186,7 +1186,7 @@ fn vim_snapshot(vim: &VimSnap) -> VimSnapshot {
 /// is written is a stranger's text.
 fn command_snapshot(command: &CommandSnap, clear: Option<&RevealPermit>) -> CommandSnapshot {
     let written = |text: &str| {
-        if command.of_bot {
+        if command.bot.is_some() {
             shown(text, clear)
         } else {
             text.to_owned()

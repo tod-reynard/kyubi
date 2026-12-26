@@ -770,14 +770,19 @@ are `kyubi-matrix`'s (`account/bots.rs`), and the composer's part is
 - **In the menu** they stand below Kyubi's own, under the name of their
   bot with a "Bot" tag. Typing `/` in a room asks the account for them.
   It answers at once with what its store has, and asks the homeserver at
-  most every ten minutes. Until the homeserver was heard, an unknown
-  name is refused with the hint that commands are still being read.
+  most every ten minutes, or half a minute after a request that failed.
+  Until the whole list was read, an unknown name is refused with the
+  hint that commands are still being read, or could not be. Bots that
+  the user ignores offer nothing, and of one bot at most 100 commands
+  are listed.
 - **Names.** A name that is Kyubi's own, an alias or a switched-off
   module's included, is always Kyubi's. Such a command of a bot is typed
   with the bot behind it: `/ban@gate`, or `/ban@gate:example.org` where
-  two bots in the room share the localpart. The menu writes the shortest
-  form that means the command. A name that several bots have is refused
-  without one.
+  two bots share both the localpart and the command's name. The menu
+  writes the shortest form that means the command. A name that several
+  bots have is refused without one. `/Ban` alone is Kyubi's `/ban` too,
+  and is refused with a word on its case. A name or a localpart that
+  holds characters nobody sees hides the command.
 - **Parameters.** Optional ones are flags and come first, and required
   ones follow in the bot's order: `/paint --days 3 red two boats`. A
   boolean flag takes no value, unless the bot takes true where nothing
@@ -785,14 +790,19 @@ are `kyubi-matrix`'s (`account/bots.rs`), and the composer's part is
   a last free text. Quotation marks hold words together, and `--` before
   the values ends the flags. Anything else there that looks like a flag
   is refused.
-- **The line over the composer** marks the parameter at the caret and
-  shows what the bot says of it. The menu offers fixed values, people at
-  `@` and rooms at `#`.
+- **The line over the composer** says whom the command is for, marks the
+  parameter at the caret and shows what the bot says of it. The menu
+  offers fixed values, people at `@` and rooms at `#`.
 - **Sending.** The command goes to the bot with its values and, for
   people, the draft as the message's text. The draft goes once the
   command is queued. One that its bot asks to have without a message is
-  sent as an event of its own, and the status line says that the room
-  shows no message. A draft that answers a message is refused.
+  sent as an event of its own, and the status line says to which bot,
+  and that the room shows no message. A draft that answers a message is
+  refused. If the bot left the room meanwhile, or describes the command
+  in another way, nothing is sent and the draft stays.
+- **White space before a command** is a slip, as with Kyubi's own: the
+  draft is refused and not sent as a message, also while the list is
+  still being read.
 
 `kyubi-core::bot_command`
 ([verification.md §160](verification.md#160-bot-commands)) decides which

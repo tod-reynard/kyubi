@@ -6,23 +6,29 @@
 //! said to be unknown rather than guessed at. Which commands a room offers is
 //! tested in `tests/bots.rs`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use matrix_sdk::ruma::{event_id, owned_user_id};
 use serde_json::{Map, Value, json};
 
 use super::{
-    Argument, BotCommand, CHOICES, Description, INVOCATION, Invocation, Kind, NAME, Named, Names,
-    PARAMETERS, Resolved, Schema, TEXT, UNSTABLE_DESCRIPTION, UserKey, default, member, names,
-    resolve, schema, written,
+    Argument, Bot, BotCommand, CHOICES, Description, FAILED_BACK, INVOCATION, Invocation, Kind,
+    NAME, Named, Names, PARAMETERS, Resolved, RoomCommands, Schema, TEXT, UNSTABLE_DESCRIPTION,
+    UserKey, default, member, names, packs_due, schema,
 };
 
 /// The description with `content`, as its event gives it.
 fn read(content: &Value) -> Option<Description> {
+    read_of("@bot:hs.test", content)
+}
+
+/// The same of `bot`'s.
+fn read_of(bot: &str, content: &Value) -> Option<Description> {
     let event = json!({
         "type": UNSTABLE_DESCRIPTION,
         "state_key": "k",
-        "sender": "@bot:hs.test",
+        "sender": bot,
         "content": content,
     });
     Description::of(&event.to_string()).map(|(_, read)| read)
@@ -46,7 +52,7 @@ fn a_description_is_read_as_one_short_line() {
         "command": "rooms  add",
         "description": { "m.text": [
             { "mimetype": "text/html", "body": "<b>no</b>" },
-            { "body": " Adds\na\u{7}  room " },
+            { "body": " Adds\na\u{7}  \u{202e}ro\u{200b}om\u{3164} " },
         ] },
         "hide_invocation": true,
         "parameters": [{
@@ -76,9 +82,78 @@ fn a_description_is_read_as_one_short_line() {
 fn a_name_that_cannot_be_typed_has_no_typed_form() {
     let typed = |name: &str| read(&json!({ "command": name })).and_then(|read| read.typed);
     assert_eq!(typed("ping").as_deref(), Some("ping"));
-    for name in ["", " \n", "ping@bot", "/ping"] {
+    for name in [
+        "",
+        " \n",
+        "ping@bot",
+        "/ping",
+        "pi\u{200b}ng",
+        "pi\u{34f}ng",
+        "\u{3164}ping",
+        "ping\u{1d173}",
+        "pi\u{202e}ng",
+    ] {
         assert_eq!(typed(name), None, "{name:?}");
     }
+    assert_eq!(typed("größe").as_deref(), Some("größe"));
+}
+
+/// Neither has a command of a bot whose localpart cannot be typed behind an
+/// `@`, as old servers let them be.
+#[test]
+fn a_bot_that_cannot_be_typed_has_no_command() {
+    let typed = |bot: &str| read_of(bot, &json!({ "command": "ping" })).map(|read| read.typed);
+    for bot in ["@gate:hs.test", "@GATE!:hs.test:8448", "@gäte:hs.test"] {
+        assert_eq!(typed(bot), Some(Some("ping".into())), "{bot}");
+    }
+    for bot in [
+        "@gate x:hs.test",
+        "@@gate:hs.test",
+        "@ga\u{3164}te:hs.test",
+        "@ga\u{200b}te:hs.test",
+        "@/gate:hs.test",
+        "@:hs.test",
+    ] {
+        assert!(matches!(typed(bot), None | Some(None)), "{bot:?}");
+    }
+}
+
+/// A fixed value is shown as it is sent; one that would be shown as another
+/// makes its parameter one that Kyubi cannot fill.
+#[test]
+fn a_fixed_value_is_shown_as_it_is_sent() {
+    for value in ["red", "sea green", "größe", &"x".repeat(NAME), ""] {
+        let read = schema(&literal(&json!(value))).expect("a type");
+        let [Kind::Literal { value: sent, label }] = read.kinds() else {
+            panic!("a fixed value");
+        };
+        assert_eq!((sent, &**label), (&text(value), value));
+    }
+    for value in [
+        " red",
+        "red ",
+        "sea  green",
+        "a\nb",
+        "re\u{200b}d",
+        "\u{202e}red",
+        &"x".repeat(NAME + 1),
+    ] {
+        assert_eq!(schema(&literal(&json!(value))), None, "{value:?}");
+        let either = json!({ "schema_type": "union",
+            "variants": [primitive("integer"), literal(&json!(value))] });
+        assert_eq!(schema(&either), None, "{value:?}");
+    }
+}
+
+/// A list that could not be read is asked for again after half a minute, and
+/// one that was after ten.
+#[test]
+fn a_failure_waits_half_a_minute() {
+    let now = FAILED_BACK + 5;
+    let back = now - FAILED_BACK;
+    assert!(!packs_due(Some(back), now + 29_999));
+    assert!(packs_due(Some(back), now + 30_000));
+    assert!(!packs_due(Some(now), now + 30_000));
 }
 
 /// A required parameter is filled by its place, so its key need not be one
@@ -102,12 +177,22 @@ fn a_key_is_typed_only_where_it_is_a_flag() {
             one("max_lines", true)
         ])),
         [
-            pair("größe", "größe"),
+            pair("größe", "gr----e"),
             pair("--", ""),
             pair("max_lines", "max-lines")
         ]
     );
-    assert_eq!(shown(json!([one("größe", true), one("--", true)])), []);
+    assert_eq!(
+        shown(json!([
+            one("größe", true),
+            one("имя", true),
+            one("a.b", true)
+        ])),
+        [pair("größe", "gr----e"), pair("a.b", "a-b")]
+    );
+    // Two keys that are typed alike are one key twice.
+    let twice = json!({ "command": "a", "parameters": [one("a_b", true), one("a.b", false)] });
+    assert!(read(&twice).expect("read").kept().is_none());
 }
 
 /// What is written means the command it was written for: Kyubi's own keeps
@@ -124,38 +209,107 @@ fn a_command_is_written_as_shortly_as_it_is_told_apart() {
         parameters: [].into(),
         hidden: false,
     };
-    let all = [
+    let all = RoomCommands::from(vec![
         command(1, "@helper:a.test", "ban"),
         command(1, "@helper:a.test", "lists"),
         command(2, "@helper:b.test", "ban"),
         command(3, "@keeper:b.test", "ban"),
-    ];
-    let forms: Vec<Option<String>> = (0..=all.len()).map(|at| written(true, at, &all)).collect();
+    ]);
+    let forms: Vec<Option<String>> = (0..=4).map(|at| all.written(true, at)).collect();
     let some = |text: &str| Some(text.to_owned());
     assert_eq!(forms[0], some("ban@helper:a.test"));
     // Kyubi has no `lists` here, whatever it has besides.
-    assert_eq!(written(false, 1, &all), some("lists"));
+    assert_eq!(all.written(false, 1), some("lists"));
     assert_eq!(forms[1], some("lists@helper"));
     assert_eq!(forms[2], some("ban@helper:b.test"));
     assert_eq!(forms[3], some("ban@keeper"));
     assert_eq!(forms[4], None);
-    let means = |own, name, bot| resolve(own, name, bot, &all);
-    assert!(means(true, "ban", None) == Resolved::Own);
-    assert!(means(false, "ban", None) == Resolved::Ambiguous);
-    assert!(means(true, "ban", Some("helper")) == Resolved::Ambiguous);
-    assert!(means(true, "ban", Some("helper:b.test")) == Resolved::Bot(2));
-    assert!(means(false, "lists", None) == Resolved::Bot(1));
+    let means = |own, name, bot| all.resolve(own, name, bot);
+    assert!(matches!(means(true, "ban", None), Resolved::Own));
+    assert!(matches!(means(false, "ban", None), Resolved::Ambiguous));
+    assert!(matches!(
+        means(true, "ban", Some("helper")),
+        Resolved::Ambiguous
+    ));
+    assert!(matches!(
+        means(true, "ban", Some("helper:b.test")),
+        Resolved::Bot(2)
+    ));
+    assert!(matches!(means(false, "lists", None), Resolved::Bot(1)));
     for (name, bot) in [
         ("ban", "nobody"),
         ("ban", "helper:c.test"),
+        ("ban", ""),
         ("lists", "keeper"),
     ] {
         assert!(
-            means(false, name, Some(bot)) == Resolved::Unknown,
+            matches!(means(false, name, Some(bot)), Resolved::Unknown),
             "{name}@{bot}"
         );
     }
-    assert!(means(false, "kick", None) == Resolved::Unknown);
+    assert!(matches!(means(false, "kick", None), Resolved::Unknown));
+}
+
+/// What the menu writes is read back as the command it was written for,
+/// also among bots whose IDs would be mistaken for one another's, and with
+/// commands beside it that are not offered.
+#[test]
+fn what_is_written_reads_back() {
+    let bots = [
+        "@gate:hs.test",
+        "@@gate:hs.test",
+        "@gate x:hs.test",
+        "@gate:hs.test:8448",
+        "@GATE:hs.test",
+        "@gate/x:hs.test",
+        "@x:y.test",
+        "@gone:hs.test",
+    ];
+    let unknown = json!([{ "key": "a", "schema": primitive("colour") }]);
+    let contents = [
+        json!({ "command": "ban", "parameters": unknown }),
+        json!({ "command": "ban" }),
+        json!({ "command": "Ban" }),
+        json!({ "command": "a b" }),
+    ];
+    let all = bots.iter().flat_map(|bot| {
+        let contents = contents.iter();
+        contents.filter_map(|content| read_of(bot, content))
+    });
+    let all: Vec<Description> = all.collect();
+    let mut joined = HashMap::new();
+    for read in all.iter().filter(|read| read.bot.localpart() != "gone") {
+        let bot = Bot {
+            key: UserKey(1),
+            name: Arc::from("A bot"),
+        };
+        joined.insert(read.bot.clone(), bot);
+    }
+    let list = RoomCommands::of(&all, &joined);
+    let mut bots: Vec<&str> = list.offered().map(|(_, c)| &*c.bot_id).collect();
+    bots.dedup();
+    let typable = [
+        "@gate:hs.test",
+        "@gate:hs.test:8448",
+        "@GATE:hs.test",
+        "@gate/x:hs.test",
+        "@x:y.test",
+    ];
+    assert_eq!(bots, typable);
+    assert_eq!(list.offered().len(), typable.len() * 3);
+    for own in [true, false] {
+        for (at, command) in list.offered() {
+            let written = list.written(own, at).expect("it is offered");
+            let (name, bot) = written
+                .split_once('@')
+                .map_or((&*written, None), |(name, bot)| (name, Some(bot)));
+            assert_eq!(name, &*command.typed);
+            assert!(
+                list.resolve(own, name, bot) == Resolved::Bot(at),
+                "{written}"
+            );
+        }
+    }
 }
 
 #[test]

@@ -12284,7 +12284,29 @@ The [plan](plans/bots.md) has the order of work; what is built is in
   switched off or cannot be used in the room. A bot's command of the
   same name is typed with the bot behind an `@`. The core decides which
   command a name means and how each is written (component 160, BO-1 to
-  BO-14), and never guesses between two bots.
+  BO-15), and never guesses between two bots. The case of a letter makes
+  no way around this: alone, `/Ban` is Kyubi's, which says that its own
+  is `/ban`, and a bot's `Ban` is typed `/Ban@bot`.
+- **Only what a reader can tell apart is offered.** A command is left
+  out if its name, or the localpart of its bot, cannot be typed (BO-13)
+  or holds a character that is not drawn as itself (TF-12). A key is
+  typed with a hyphen for each byte that is no letter, digit or hyphen
+  of ASCII. A fixed value that would be shown otherwise than it is sent
+  makes its parameter one that Kyubi cannot fill. All other texts of a
+  bot lose the characters that are not seen.
+- **Nothing comes from an ignored user**, or from a bot that is not in
+  the room. Of the others at most 100 commands of one bot and 500 of a
+  room are looked at, in the order of their state keys.
+- **What was read is asked again when it is sent.** The bot must be in
+  the room still and not ignored, and describe the command with the same
+  name and parameters, with a message or without one as before; else the
+  draft stays. This asks what the account knows then and not the
+  homeserver, so a change of the last ten minutes may be missed.
+- **A command never goes out as a message by a slip.** With white space
+  before it, a name that several bots have is refused as Kyubi's own is,
+  and so is any name of letters, digits and hyphens while the room's
+  list has not been read. A list that could not be read is said to be
+  so, and is asked for again after half a minute.
 - **A command is sent like a message**: by the account of the panel, to
   the room or the thread it shows, through the same checks (D11, D350).
   It is refused in a draft that answers a message, since the proposal
@@ -12294,8 +12316,13 @@ The [plan](plans/bots.md) has the order of work; what is built is in
   first value is refused, unless it is quoted or `--` stands before the
   values, so that a mistyped flag never reaches a bot as text.
 - **What a bot wrote is a stranger's text.** It is shortened to one
-  line, shown with the bot's name above it, and never logged. Labels and
-  snapshots have the bot's display name and never its user ID (D92).
+  line, shown with the bot's name above it, and never logged. The menu,
+  the line over the composer, the question of `composer.confirm_send`
+  and the line that says that a command without a message went name the
+  bot. Its user ID is drawn beside the name where another bot of the
+  room has the same one, and in its place where it has none (D92).
+  Labels, snapshots and the status line never have it, nor any other
+  identifier that a bot wrote.
 - **A switch, `features.bots`, off by default** (**proposed**): the
   maturity table keeps a module whose proposal is in review off, and the
   startup check enforces it (RG-10). Without it nothing is asked of the

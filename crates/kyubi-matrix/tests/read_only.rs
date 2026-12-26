@@ -252,6 +252,7 @@ fn bot_command(
         thread,
         bot: UserKey(1),
         name: "nap".into(),
+        parameters: [].into(),
         arguments: Vec::new(),
         body: String::new(),
         hidden: true,

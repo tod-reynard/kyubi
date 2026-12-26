@@ -2538,7 +2538,7 @@ impl Workspace {
                 Some((change.name(), super::send_as::confirm_text(label)))
             }
             ThreadWaiting::Send(send @ (PendingSend::Sticker(_) | PendingSend::ToBot(_))) => {
-                Some((send.name(), super::send_as::confirm_text(label)))
+                Some((send.name(), super::send_as::question(send, label, reader)))
             }
             ThreadWaiting::Send(
                 PendingSend::Text { .. }
@@ -2560,6 +2560,21 @@ impl Workspace {
             ThreadWaiting::Reaction { reaction, asks } => {
                 Some(("react", self.reaction_question(reader, reaction, *asks)?))
             }
+        }
+    }
+
+    /// The user ID that the same dialog draws, where the command that waits is
+    /// for a bot whose name does not tell it apart.
+    pub(super) fn thread_waiting_bot(&self, panel: PanelId) -> Option<&str> {
+        match self
+            .threads
+            .panels
+            .get(&panel.raw())?
+            .send_confirm
+            .as_ref()?
+        {
+            ThreadWaiting::Send(send) => send.bot()?.drawn_id(),
+            _ => None,
         }
     }
 

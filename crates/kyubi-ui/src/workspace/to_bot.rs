@@ -10,6 +10,8 @@
 //! shows. It answers no message, so a draft that does is refused. The draft
 //! goes once the command is queued, and stays whatever else happens.
 
+use std::sync::Arc;
+
 use gpui::{Context, Window};
 use kyubi_core::layout::PanelId;
 use kyubi_matrix::account::actor::{Command, SendError};
@@ -17,14 +19,20 @@ use kyubi_matrix::account::bots::BotCommandSend;
 use kyubi_matrix::account::send_as::{SendAs, Target};
 
 use super::Workspace;
-use super::bot_commands::Order;
+use super::bot_commands::{BotName, Order};
 use super::messages_at::MessagesAt;
 use super::send_as::{PANEL_GONE, PendingSend, SEND_WAITS};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use crate::accounts::Reader;
 
-/// What is said once a command without a message is on its way.
-const HIDDEN: &str = "Sent to the bot. This command leaves no message in the room";
+/// What is said once a command without a message is on its way to `bot`.
+fn sent_hidden(bot: &BotName) -> String {
+    format!(
+        "Sent to {}. This command leaves no message in the room",
+        bot.said(Reader::Tree)
+    )
+}
 
 /// A command to send a bot from a panel.
 #[derive(Clone, Debug)]
@@ -38,6 +46,11 @@ pub(super) struct ToBot {
 }
 
 impl ToBot {
+    /// What its bot is called.
+    pub(super) const fn bot(&self) -> &BotName {
+        &self.order.bot
+    }
+
     /// Has it wait in panel `now`, which a loaded layout carried its panel
     /// into.
     pub(super) const fn move_to(&mut self, now: PanelId) {
@@ -101,7 +114,8 @@ impl Workspace {
             },
             thread: at.thread,
             bot: order.command.bot,
-            name: std::sync::Arc::clone(&order.command.name),
+            name: Arc::clone(&order.command.name),
+            parameters: Arc::clone(&order.command.parameters),
             arguments: order.arguments.clone(),
             body: order.draft.text.clone(),
             hidden: order.command.hidden,
@@ -143,7 +157,7 @@ impl Workspace {
             Ok(()) => {
                 self.command_sent(at.account, at.place(), &send.order.draft, cx);
                 if send.order.command.hidden {
-                    self.notice = Some(HIDDEN.into());
+                    self.notice = Some(sent_hidden(send.bot()).into());
                 }
                 None
             }
@@ -155,6 +169,12 @@ impl Workspace {
             Err(SendError::NeedsConfirmation) if at.thread.is_some() => {
                 let panel = at.panel.raw();
                 Some(self.threads.hold_to_bot(panel, send, send_confirmed))
+            }
+            Err(e @ SendError::BotChanged) => {
+                self.load_bots(at.account, at.room);
+                let why = format!("Refused: {e}. Your draft is kept");
+                self.status = Some(StatusLine::refused(why));
+                None
             }
             Err(e) => {
                 self.status = Some(StatusLine::failed(format!("Send failed: {e}")));

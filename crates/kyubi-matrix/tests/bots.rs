@@ -6,19 +6,21 @@
 //! asked for them and how often, and what goes out for one. Every identifier
 //! is synthetic.
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle as _, Busy, Command, Options, SendError,
 };
 use kyubi_matrix::account::bots::{
-    Argument, BotCommand, BotCommandSend, Bots, Kind, Named, Schema,
+    Argument, BotCommand, BotCommandSend, Bots, Kind, Listing, Named, Schema,
 };
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::rows::{Keys, RowContent, UserKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadKey};
-use matrix_sdk::ruma::event_id;
+use matrix_sdk::ruma::events::room::member::MembershipState;
+use matrix_sdk::ruma::{event_id, user_id};
 use matrix_sdk::test_utils::mocks::RoomRelationsResponseTemplate;
 use matrix_sdk::test_utils::wiremock::{Request, Respond, ResponseTemplate};
 use serde_json::{Value, json};
@@ -29,13 +31,33 @@ use crate::actor_timelines::{Account, ROOM, STEP, create};
 const KNOWN: &str = "@helper:hs.test";
 const UNKNOWN: &str = "@keeper:hs.test";
 const GONE: &str = "@gone:hs.test";
+const ODD: &str = "@gate x:hs.test";
 const UNSTABLE: &str = "org.matrix.msc4391.command_description";
 const INVOCATION: &str = "org.matrix.msc4391.command";
 const HIDDEN: &str = "org.matrix.msc4391.command_invocation";
 
 /// The room, whose list says that one bot is joined, and what the requests
 /// for commands and for members are answered with.
-struct Server;
+#[derive(Clone, Default)]
+struct Server(Arc<Mutex<Now>>);
+
+/// What the server does next.
+#[derive(Default)]
+struct Now {
+    /// Which of the two requests is refused: that for the commands, and that
+    /// for the members.
+    refuses: [bool; 2],
+    /// The next answer to the account's sync.
+    sync: Option<Value>,
+    /// What the bots describe, where it is not [`descriptions`].
+    descriptions: Option<Vec<Value>>,
+}
+
+impl Server {
+    fn now(&self) -> std::sync::MutexGuard<'_, Now> {
+        self.0.lock().expect("one test")
+    }
+}
 
 impl Respond for Server {
     fn respond(&self, request: &Request) -> ResponseTemplate {
@@ -44,7 +66,14 @@ impl Respond for Server {
         let pos = pos.map(|(_, pos)| pos.into_owned());
         let wanted = &body["room_subscriptions"][ROOM]["required_state"];
         let state = |events: Vec<Value>| json!({ "pos": "1", "rooms": { ROOM: { "required_state": events } } });
+        let mut now = self.now();
+        let of_members = wanted[0][0] == "m.room.member";
+        if body["conn_id"] == "bot-commands" && now.refuses[usize::from(of_members)] {
+            return ResponseTemplate::new(403)
+                .set_body_json(json!({ "errcode": "M_FORBIDDEN", "error": "no" }));
+        }
         let answer = match (body["conn_id"].as_str(), pos.as_deref()) {
+            (Some("room-list"), Some(_)) => now.sync.take(),
             (Some("room-list"), None) => Some(json!({
                 "pos": "1",
                 "lists": { "all_rooms": { "count": 1 } },
@@ -61,11 +90,15 @@ impl Respond for Server {
                     }],
                 } },
             })),
-            (Some("bot-commands"), _) if wanted[0][0] == "m.room.member" => Some(state(vec![
+            (Some("bot-commands"), _) if of_members => Some(state(vec![
                 member(UNKNOWN, "join", "Keeper"),
                 member(GONE, "leave", "Gone"),
+                member(ODD, "join", "Odd"),
             ])),
-            (Some("bot-commands"), _) => Some(state(descriptions())),
+            (Some("bot-commands"), _) => {
+                let described = now.descriptions.clone();
+                Some(state(described.unwrap_or_else(descriptions)))
+            }
             _ => None,
         };
         match answer {
@@ -101,6 +134,7 @@ fn descriptions() -> Vec<Value> {
     let with = |name: &str, parameters: Value| json!({ "command": name, "parameters": parameters });
     vec![
         state(UNSTABLE, "f", UNKNOWN, &command("ban")),
+        state(UNSTABLE, "j", ODD, &command("open")),
         state(UNSTABLE, "e", KNOWN, &command("rooms-add")),
         state(
             UNSTABLE,
@@ -115,7 +149,7 @@ fn descriptions() -> Vec<Value> {
                         "key": "days",
                         "schema": primitive("integer"),
                         "optional": true,
-                        "static_default_value": 7,
+                        "static_default_value": 4321,
                     },
                 ]),
             ),
@@ -133,6 +167,12 @@ fn descriptions() -> Vec<Value> {
             "g",
             KNOWN,
             &with("paint", json!([{ "key": "tint", "schema": unknown }])),
+        ),
+        state(
+            UNSTABLE,
+            "z",
+            KNOWN,
+            &json!({ "command": "wipe", "hide_invocation": true }),
         ),
         state(
             UNSTABLE,
@@ -163,7 +203,11 @@ fn descriptions() -> Vec<Value> {
 }
 
 async fn start(name: &str) -> Account {
-    let mut account = Account::start_over(name, Server, Options::default(), async |_| {}).await;
+    start_on(name, Server::default()).await
+}
+
+async fn start_on(name: &str, server: Server) -> Account {
+    let mut account = Account::start_over(name, server, Options::default(), async |_| {}).await;
     account
         .server
         .mock_room_state_encryption()
@@ -191,14 +235,19 @@ async fn start(name: &str) -> Account {
 }
 
 /// Asks for the room's commands and gives the answers, `count` at least.
-async fn load(account: &mut Account, count: usize) -> Vec<(Vec<BotCommand>, bool)> {
+async fn load(account: &mut Account, count: usize) -> Vec<(Vec<BotCommand>, Listing)> {
     account.bot_commands.clear();
     account.command(Command::LoadBotCommands { room: account.room });
     account
         .until(|account| account.bot_commands.len() >= count)
         .await;
     account.settle().await;
-    std::mem::take(&mut account.bot_commands)
+    let answers = std::mem::take(&mut account.bot_commands).into_iter();
+    let offered = answers.map(|(commands, listing)| {
+        let offered = commands.offered().map(|(_, command)| command.clone());
+        (offered.collect(), listing)
+    });
+    offered.collect()
 }
 
 /// The requests for commands and their bots: each its query and its body.
@@ -222,9 +271,10 @@ async fn asked(account: &Account) -> Vec<(String, Value)> {
 async fn a_room_offers_the_commands_of_the_bots_in_it() {
     let mut account = start("bots-offered").await;
     let answers = load(&mut account, 2).await;
-    assert_eq!(answers[0], (Vec::new(), false), "nobody was asked yet");
-    let (commands, answered) = &answers[1];
-    assert!(answered);
+    let nothing = (Vec::new(), Listing::Awaited);
+    assert_eq!(answers[0], nothing, "nobody was asked yet");
+    let (commands, listing) = &answers[1];
+    assert_eq!(*listing, Listing::Whole);
     let list: Vec<(&str, &str, &str)> = commands
         .iter()
         .map(|c| (&*c.bot_id, &*c.name, &*c.typed))
@@ -235,10 +285,11 @@ async fn a_room_offers_the_commands_of_the_bots_in_it() {
             (KNOWN, "rooms add", "rooms-add"),
             (KNOWN, "ban", "ban"),
             (UNKNOWN, "ban", "ban"),
+            (KNOWN, "wipe", "wipe"),
         ]
     );
     let names: Vec<&str> = commands.iter().map(|c| &*c.bot_name).collect();
-    assert_eq!(names, ["The helper", "The helper", "Keeper"]);
+    assert_eq!(names, ["The helper", "The helper", "Keeper", "The helper"]);
     assert_eq!(commands[0].bot, commands[1].bot);
     assert_ne!(commands[1].bot, commands[2].bot);
     let [who, days] = &commands[1].parameters[..] else {
@@ -246,9 +297,9 @@ async fn a_room_offers_the_commands_of_the_bots_in_it() {
     };
     assert!(&*who.key == "who" && !who.optional && who.schema == Schema::One(Kind::User));
     assert!(&*days.key == "days" && days.optional);
-    assert_eq!(days.default, Some(Argument::Integer(7)));
+    assert_eq!(days.default, Some(Argument::Integer(4321)));
     let shown = format!("{commands:?} {who:?} {days:?}");
-    for text in ["helper", "rooms", "ban", "who", "7"] {
+    for text in ["helper", "rooms", "ban", "who", "4321"] {
         assert!(!shown.contains(text), "{shown}");
     }
     let again = load(&mut account, 1).await;
@@ -262,10 +313,10 @@ async fn a_room_offers_the_commands_of_the_bots_in_it() {
 async fn the_homeserver_is_asked_for_little_and_once() {
     let mut account = start("bots-asked").await;
     let answers = load(&mut account, 2).await;
-    let answered: Vec<bool> = answers.iter().map(|(_, answered)| *answered).collect();
-    assert_eq!(answered, [false, true]);
+    let listings: Vec<Listing> = answers.iter().map(|(_, listing)| *listing).collect();
+    assert_eq!(listings, [Listing::Awaited, Listing::Whole]);
     let again = load(&mut account, 1).await;
-    assert!(again.len() == 1 && again[0].1, "nobody was asked again");
+    assert_eq!((again.len(), again[0].1), (1, Listing::Whole), "once");
     let asked = asked(&account).await;
     let bodies: Vec<&Value> = asked.iter().map(|(_, body)| body).collect();
     let body = |state: Value| {
@@ -275,7 +326,11 @@ async fn the_homeserver_is_asked_for_little_and_once() {
         })
     };
     let descriptions = body(json!([["m.bot.command_description", "*"], [UNSTABLE, "*"]]));
-    let members = body(json!([["m.room.member", GONE], ["m.room.member", UNKNOWN]]));
+    let members = body(json!([
+        ["m.room.member", ODD],
+        ["m.room.member", GONE],
+        ["m.room.member", UNKNOWN]
+    ]));
     assert_eq!(bodies, [&descriptions, &members]);
     for (query, _) in &asked {
         assert!(query.contains("set_presence=offline"), "{query}");
@@ -293,20 +348,21 @@ async fn an_account_that_is_away_does_not_ask() {
     let room = account.client.rooms().into_iter().next().expect("a room");
     let room = keys.room(room.room_id());
     let mut bots = Bots::new(account.client.clone(), keys, events, Busy::default());
-    let mut answered = async || {
+    let mut listing = async || {
         let answer = tokio::time::timeout(STEP, answers.recv()).await;
         match answer.expect("an answer").expect("the sender lives") {
-            AccountEvent::BotCommands { answered, .. } => answered,
+            AccountEvent::BotCommands { listing, .. } => listing,
             _ => panic!("another event"),
         }
     };
     bots.load(room, false);
-    assert!(!answered().await);
+    assert_eq!(listing().await, Listing::Awaited);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(asked(&account).await.is_empty(), "it is away");
     bots.load(room, true);
-    assert!(!answered().await, "what is known comes first");
-    assert!(answered().await, "it asks once it is back");
+    let first = listing().await;
+    assert_eq!(first, Listing::Awaited, "what is known comes first");
+    assert_eq!(listing().await, Listing::Whole, "it asks once it is back");
     bots.stop().await;
     account.stop().await;
 }
@@ -320,7 +376,18 @@ fn helper(account: &Account) -> UserKey {
     *message.expect("the message's sender")
 }
 
-/// Sends the bot's command "rooms add" with `arguments` and gives the answer.
+/// The command of the joined bot that is typed as `typed`, once the room's
+/// commands were read.
+async fn known(account: &mut Account, typed: &str) -> BotCommand {
+    let answers = load(account, 1).await;
+    let (commands, _) = answers.last().expect("an answer");
+    let mut of_it = commands.iter().filter(|command| &*command.bot_id == KNOWN);
+    let command = of_it.find(|command| &*command.typed == typed);
+    command.expect("it is offered").clone()
+}
+
+/// Sends the bot's command "rooms add", or "wipe" for one that goes without
+/// a message, with `arguments` and gives the answer.
 async fn send(
     account: &mut Account,
     send_as: SendAs,
@@ -328,8 +395,20 @@ async fn send(
     arguments: Vec<(&str, Argument)>,
     hidden: bool,
 ) -> Result<(), SendError> {
+    let typed = if hidden { "wipe" } else { "rooms-add" };
+    let command = known(account, typed).await;
+    assert_eq!(command.hidden, hidden);
+    send_command(account, send_as, thread, arguments, command).await
+}
+
+async fn send_command(
+    account: &mut Account,
+    send_as: SendAs,
+    thread: Option<ThreadKey>,
+    arguments: Vec<(&str, Argument)>,
+    command: BotCommand,
+) -> Result<(), SendError> {
     let (done, answer) = oneshot::channel();
-    let bot = helper(account);
     account.command(Command::SendToBot(BotCommandSend {
         send_as,
         room: account.room,
@@ -338,14 +417,15 @@ async fn send(
             room: account.room,
         },
         thread,
-        bot,
-        name: "rooms add".into(),
+        bot: command.bot,
+        name: command.name,
+        parameters: command.parameters,
         arguments: arguments
             .into_iter()
             .map(|(key, value)| (key.into(), value))
             .collect(),
         body: "/rooms-add".to_owned(),
-        hidden,
+        hidden: command.hidden,
         confirmed: false,
         done,
     }));
@@ -461,8 +541,9 @@ async fn a_command_goes_out_hidden_and_in_a_thread() {
         .await
         .expect("queued");
     let command = json!({ "command": "rooms add", "arguments": {} });
+    let wipe = json!({ "command": "wipe", "arguments": {} });
     let mut hidden = json!({ "m.mentions": { "user_ids": [KNOWN] } });
-    hidden[INVOCATION] = command.clone();
+    hidden[INVOCATION] = wipe;
     assert_eq!(sent(&account, HIDDEN, 1).await, [hidden.clone()]);
 
     let first = account
@@ -526,5 +607,120 @@ async fn a_command_that_names_nothing_is_not_sent() {
     for kind in ["m.room.message", HIDDEN] {
         assert_eq!(sent(&account, kind, 0).await.len(), 0, "{kind}");
     }
+    account.stop().await;
+}
+
+/// Has the server give the account's sync `answer`, and waits until `met`
+/// holds of it.
+async fn synced(server: &Server, answer: Value, met: impl AsyncFn() -> bool) {
+    server.now().sync = Some(answer);
+    tokio::time::timeout(STEP, async {
+        while !met().await {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the sync brings it");
+}
+
+/// What was read is asked for again when it is sent: a bot that left since,
+/// or that the user ignores since, gets nothing, and neither does one whose
+/// command is another by now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_is_not_sent_once_it_is_another() {
+    let server = Server::default();
+    let mut account = start_on("bots-changed", server.clone()).await;
+    let me = SendAs::new(account.handle.acct());
+    let command = known(&mut account, "wipe").await;
+    let with_message = BotCommand {
+        hidden: false,
+        ..command.clone()
+    };
+    let of_nobody = BotCommand {
+        name: "Wipe".into(),
+        ..command.clone()
+    };
+    let ban = known(&mut account, "ban").await;
+    let with_less = BotCommand {
+        parameters: ban.parameters[..1].into(),
+        ..ban
+    };
+    for other in [with_message, of_nobody, with_less] {
+        let refused = send_command(&mut account, me, None, Vec::new(), other).await;
+        assert!(matches!(refused, Err(SendError::BotChanged)), "{refused:?}");
+    }
+
+    let ignored = json!({ "pos": "2", "extensions": { "account_data": { "global": [
+        { "type": "m.ignored_user_list", "content": { "ignored_users": { KNOWN: {} } } },
+    ] } } });
+    let client = account.client.clone();
+    let bot = user_id!("@helper:hs.test");
+    synced(&server, ignored, async || client.is_user_ignored(bot).await).await;
+    let refused = send_command(&mut account, me, None, Vec::new(), command.clone()).await;
+    assert!(matches!(refused, Err(SendError::BotChanged)), "{refused:?}");
+    let answers = load(&mut account, 1).await;
+    let (commands, listing) = answers.last().expect("an answer");
+    assert_eq!(*listing, Listing::Whole);
+    assert!(commands.iter().all(|command| &*command.bot_id == UNKNOWN));
+
+    let nobody = json!({ "pos": "3", "extensions": { "account_data": { "global": [
+        { "type": "m.ignored_user_list", "content": { "ignored_users": {} } },
+    ] } } });
+    synced(&server, nobody, async || !client.is_user_ignored(bot).await).await;
+    assert_eq!(known(&mut account, "wipe").await, command);
+    let left = json!({ "pos": "4", "rooms": { ROOM: {
+        "required_state": [member(KNOWN, "leave", "The helper")],
+    } } });
+    let room = client.rooms().into_iter().next().expect("a room");
+    let gone = async || {
+        let member = room.get_member_no_sync(bot).await.ok().flatten();
+        member.is_none_or(|member| *member.membership() == MembershipState::Leave)
+    };
+    synced(&server, left, gone).await;
+    let refused = send_command(&mut account, me, None, Vec::new(), command).await;
+    assert!(matches!(refused, Err(SendError::BotChanged)), "{refused:?}");
+    account.settle().await;
+    for kind in ["m.room.message", HIDDEN] {
+        assert_eq!(sent(&account, kind, 0).await.len(), 0, "{kind}");
+    }
+    account.stop().await;
+}
+
+/// A list of which either half could not be read is not said to be whole, and
+/// what was read of it is offered. It is not asked for again at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_that_was_not_read_is_said_to_be_missing() {
+    for (refuses, offers) in [([true, false], 0), ([false, true], 3)] {
+        let server = Server::default();
+        server.now().refuses = refuses;
+        let mut account = start_on("bots-failed", server.clone()).await;
+        let answers = load(&mut account, 2).await;
+        let (commands, listing) = answers.last().expect("an answer");
+        assert_eq!((commands.len(), *listing), (offers, Listing::Failed));
+        let before = asked(&account).await.len();
+        server.now().refuses = [false; 2];
+        let again = load(&mut account, 1).await;
+        assert_eq!(again.last(), answers.last());
+        assert_eq!(asked(&account).await.len(), before);
+        account.stop().await;
+    }
+}
+
+/// One bot with more commands than are looked at leaves room for another's,
+/// and those who left the room take no place of those in it.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_bot_does_not_fill_the_menu() {
+    let server = Server::default();
+    let many = |bot: &'static str, key: &'static str, count: usize| {
+        let name = move |n: usize| json!({ "command": format!("{key}{n:03}") });
+        (0..count).map(move |n| state(UNSTABLE, &format!("{key}{n:03}"), bot, &name(n)))
+    };
+    let described = many(GONE, "a", 600).chain(many(KNOWN, "b", 150));
+    server.now().descriptions = Some(described.chain(many(UNKNOWN, "c", 2)).collect());
+    let mut account = start_on("bots-many", server).await;
+    let answers = load(&mut account, 2).await;
+    let (commands, _) = answers.last().expect("an answer");
+    let of = |bot| commands.iter().filter(|c| &*c.bot_id == bot).count();
+    assert_eq!((of(KNOWN), of(UNKNOWN), commands.len()), (100, 2, 102));
     account.stop().await;
 }

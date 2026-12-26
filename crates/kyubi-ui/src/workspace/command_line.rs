@@ -19,14 +19,17 @@ use kyubi_core::command::{Arguments, Follows, Place};
 use kyubi_core::layout::PanelId;
 use kyubi_feature_api::command_line::{self, Piece};
 use kyubi_feature_api::composer::{CommandSpec, FlagTakes, ValueKind};
+use kyubi_matrix::account::bots::Listing;
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::rows::RoomKey;
 
-use super::bot_commands;
+use super::bot_commands::{self, BotName};
 use super::messages_at::MessagesAt;
+use super::navigator_view::id_text;
 use super::send_as::PendingSend;
 use super::slash::{self, Composed, Known, Typed};
 use super::{PanelKind, Workspace};
+use crate::accounts::{Reader, Text};
 use crate::assets::MONO;
 use crate::theme::scaled;
 
@@ -74,8 +77,8 @@ pub struct CommandSnap {
     pub about: Option<String>,
     /// What is wrong with it so far, if anything.
     pub problem: Option<String>,
-    /// Whether it is a bot's, whose words these are then.
-    pub of_bot: bool,
+    /// The bot it is for, if it is a bot's, whose words these are then.
+    pub bot: Option<String>,
 }
 
 /// The line over a composer that holds a command.
@@ -83,10 +86,11 @@ pub(super) struct Hint {
     /// How the command is written, and whether the caret stands in the piece.
     /// Empty where there is no such command.
     pieces: Vec<(String, bool)>,
-    /// What the piece at the caret is for.
-    about: Option<String>,
+    /// What the piece at the caret is for, or what else there is to say.
+    about: Option<Text>,
     problem: Option<String>,
-    of_bot: bool,
+    /// The bot it is for, if it is a bot's.
+    bot: Option<BotName>,
 }
 
 /// Whether the caret is in a command's own words (`Ok`, with what the menu
@@ -192,12 +196,19 @@ impl Workspace {
             // Not while the name may still become one.
             let problem = (rest > name.len() + 1 && !name.is_empty())
                 .then(|| self.unknown(name, at.account, at.room, cx))
-                .map(|text| text.trim_start_matches("Refused: ").to_owned())?;
+                .map(|text| text.trim_start_matches("Refused: ").to_owned());
+            // What the menu lacks.
+            let failed = self.bots_listing(at.account, at.room) == Some(Listing::Failed);
+            let about = (failed && problem.is_none())
+                .then(|| "The commands of this room's bots could not be read".to_owned());
+            if problem.is_none() && about.is_none() {
+                return None;
+            }
             return Some(Hint {
                 pieces: Vec::new(),
-                about: None,
-                problem: Some(problem),
-                of_bot: false,
+                about: about.map(Text::from),
+                problem,
+                bot: None,
             });
         };
         if let Known::Bot(entry) = &known {
@@ -207,7 +218,7 @@ impl Workspace {
                 pieces: hint.pieces,
                 about: hint.about,
                 problem: hint.problem,
-                of_bot: true,
+                bot: Some(entry.bot.clone()),
             });
         }
         let active = !matches!(known, Known::Module(_, false));
@@ -255,7 +266,7 @@ impl Workspace {
                 .collect(),
             about: None,
             problem,
-            of_bot: false,
+            bot: None,
         }
     }
 
@@ -266,9 +277,9 @@ impl Workspace {
         Some(CommandSnap {
             here: here.map(|(text, _)| text.clone()),
             usage: hint.usage(),
-            about: hint.about,
+            about: hint.about.map(|about| about.label),
             problem: hint.problem,
-            of_bot: hint.of_bot,
+            bot: hint.bot.map(|bot| bot.said(Reader::Tree)),
         })
     }
 
@@ -295,6 +306,22 @@ impl Workspace {
             .px(scaled(8.))
             .py(scaled(5.))
             .text_size(scaled(12.))
+            .children(hint.bot.map(|bot| {
+                let label = format!("For {}", bot.said(Reader::Tree));
+                div()
+                    .id(SharedString::from(format!("command-bot-{p}")))
+                    .role(Role::Label)
+                    .aria_label(label.clone())
+                    .aria_value(label)
+                    .accessibility_id(format!("{base}.bot"))
+                    .min_w_0()
+                    .truncate()
+                    .text_color(t.text_muted)
+                    .child(id_text(
+                        format!("For {}", bot.said(Reader::Eye)),
+                        bot.drawn_id().as_slice(),
+                    ))
+            }))
             .children((!usage.is_empty()).then(|| {
                 div()
                     .id(SharedString::from(format!("command-usage-{p}")))
@@ -314,11 +341,11 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("command-about-{p}")))
                     .role(Role::Label)
-                    .aria_label(about.clone())
-                    .aria_value(about.clone())
+                    .aria_label(about.label.clone())
+                    .aria_value(about.label)
                     .accessibility_id(format!("{base}.about"))
                     .text_color(t.text_muted)
-                    .child(crate::emoji::text(about))
+                    .child(crate::emoji::text(about.drawn))
             }))
             .children(hint.problem.map(|problem| {
                 div()
@@ -369,6 +396,8 @@ impl Workspace {
         if slash::split(&draft).is_ok() {
             return self.refuse("Refused: a command starts with a slash", cx);
         }
+        // No menu opened, which asks.
+        self.load_bots(at.account, at.room);
         let composed = self.compose(at.account, at.room, &draft, window, cx);
         if matches!(composed, Composed::Command(_)) {
             return;
