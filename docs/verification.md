@@ -40993,7 +40993,8 @@ the emoji picker, which gives a short code and beside it Unicode's name
 with more words, or a pack's description. What the shell is to do:
 
 - **It case-folds** what is typed and the texts (EX-3), puts a space for
-  each `_`, and takes the spaces at the ends of what is typed away.
+  each `_` and for a `-` that is not the first, and takes the spaces at
+  the ends of what is typed away.
 - **It gives the entries in the order equals are to keep** (D517): those
   used, then by length, then the table's.
 - **It shows one emoji once**, by its best match, since an emoji has an
@@ -41045,9 +41046,9 @@ with more words, or a pack's description. What the shell is to do:
   `lemma_es5_in_values`, an entry for each step and some that are not
   found.
 
-- ES-6. The order. By the step, in the steps with letters left out by
-  how few code points they take, and then as given. It leaves one
-  answer: `lemma_es6_the_answer_is_the_only_one`.
+- ES-6. The order. By the step, in the steps with letters left out but
+  the near one by how few code points they take, and then as given. It
+  leaves one answer: `lemma_es6_the_answer_is_the_only_one`.
 
 - ES-7. Near. Exactly the first nine steps, so the near ones stand
   first. Second statement: `lemma_es7_in_other_words`.
@@ -41058,8 +41059,13 @@ with more words, or a pack's description. What the shell is to do:
 
 - A letter too few has no step of its own: with the first letter there,
   the others stand over one code point more, which is a letter left out.
-- In step 9 the order goes by the fewest code points anywhere in the
-  name, which a later word can have.
+- Near ones are equals (changed after the audit, which found that `lgh`
+  then gave "light rail" before a "laughing" used every day): one or two
+  letters between say little, and the order given says what is used.
+- A slip is looked for in the first letters of a word, not in whole
+  words. With the last letter wrong or one too many, that is every word
+  that starts with the letters before it, which is what was listed one
+  key earlier.
 - A slip may lie over the space between two words when letters are
   switched (`hear_teyes`), but a wrong letter never stands for a space,
   which would find two words that happen to follow each other.

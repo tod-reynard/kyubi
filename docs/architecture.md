@@ -11219,24 +11219,27 @@ D551's rule.
   a word from its start. That alone takes away most of what scattered
   letters find by chance: `tda` finds `tada` and not `birthday`.
 - **One slip** (**proposed**), from four letters on: a wrong letter, a
-  letter too many or two switched ones. `:thumsbup`, `:smiel` and
-  `:tadaa` find what was meant. A letter too few is a letter left out.
-  The first letter must be right, or switched with the second, and a
-  slip does not turn a letter into the space between two words.
+  letter too many or two switched ones, in a text or in the first
+  letters of a word, so that the menu helps before the word is typed to
+  its end. `:thumsbup`, `:smiel` and `:tadaa` find what was meant. A
+  letter too few is a letter left out. The first letter must be right,
+  or switched with the second, and a slip does not turn a letter into
+  the space between two words.
 - **Not for short texts.** Fewer than three letters, and one letter
   several times, are only looked for in one piece, so that `:-D`, `:xD`
   and `:PPP` find no more than they did.
 - **The order behind the pieces** (**proposed**), the best first: near,
   which is all letters from the name's first on with at most two others
-  between; a name that is one slip away as a whole; letters over at most
-  twice their number; a word of the name one slip away; and the same two
-  in the other text. Letters further apart are shown only where nothing
-  else is found.
-- **Equal matches** (**proposed**): what was picked in this window, then
-  what the account sends most as a reaction (D516), then the shorter
-  name, then the order of the table. An emoji of Unicode's stands before
-  a custom one that is as good. Where nothing is counted, nothing is
-  used.
+  between them in all; a name that is one slip away as a whole; letters
+  over at most twice their number; a word of the name that starts one
+  slip away; and the last two in the other text. Behind the near ones,
+  letters that stand closer together come first. Letters further apart
+  are shown only where nothing else is found.
+- **Equal matches** (**proposed**), all near ones among them: what was
+  picked in this window, then what the account sends most as a reaction
+  (D516), then the shorter name, then the order of the table. An emoji
+  of Unicode's stands before a custom one that is as good. Where nothing
+  is counted, nothing is used.
 - **`enter` takes no far match** (**proposed**). In the composer's menu
   the first entry is selected only when it holds what is typed or is
   near. Otherwise the menu shows what it found with nothing selected:

@@ -7,7 +7,7 @@
 //!
 //! Component 183 of [verification.md](../../../docs/verification.md),
 //! properties ES-1 to ES-8. The shell gives the texts case-folded, with a space
-//! for each `_`, and in the order that equals are to keep.
+//! for each `_` or inner `-`, and in the order that equals are to keep.
 use vstd::prelude::*;
 
 use crate::keys::{Leads, Named, fit_of, separates, sorted_positions};
@@ -200,10 +200,11 @@ pub open spec fn spec_step(query: Seq<u32>, name: Seq<u32>, other: Seq<u32>) -> 
 }
 
 /// ES-6. How far the letters stand apart in the text an entry has its step by,
-/// where the step is one of letters left out, and 0 in the others.
+/// where the step is one of letters left out behind the near ones, and 0 in the
+/// others.
 pub open spec fn spec_spread(query: Seq<u32>, name: Seq<u32>, other: Seq<u32>) -> int {
     let step = spec_step(query, name, other);
-    if step == 9 || step == 11 || step == 15 {
+    if step == 11 || step == 15 {
         spec_least(query, name, name.len() as int)
     } else if step == 13 || step == 16 {
         spec_least(query, other, other.len() as int)
@@ -338,8 +339,8 @@ impl Leads for Stands {
 ///   one slip away; the same two of the other text; and only where there is
 ///   none of all these, the letters over more, in the name and then in the
 ///   other text.
-/// - ES-6: equals stand by how few code points the letters take, and then by
-///   index.
+/// - ES-6: near ones are equals; of others with letters left out those come
+///   first whose letters take fewer code points; and then the index decides.
 /// - ES-7: `near` are the pieces and the first of these.
 /// - ES-8: no precondition and no panic.
 pub fn emoji_found(query: &[u32], entries: &[Named]) -> (found: Vec<Match>)
@@ -555,7 +556,7 @@ fn step_of(query: &[u32], name: &[u32], other: &[u32]) -> (r: (u8, usize))
     if in_name > 0 {
         let first = taken(query, name, 0);
         if first > 0 && (first <= count || first - count <= 2) {
-            return (9, in_name);
+            return (9, 0);
         }
     }
     if slips && slip_whole(query, name) {
