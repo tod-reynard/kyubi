@@ -834,7 +834,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     specification, by neither Verus role
     ([D77](docs/architecture.md#decision-records)); what it covers is in
     [verification.md](docs/verification.md#property-tests-in-the-shell),
-    the row "The inbox".
+    the row "The inbox", which since 2026-12-26 also asks for IB-26 to
+    IB-29 ([D438](docs/architecture.md#decision-records)).
 
 ## Accessibility
 
