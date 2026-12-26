@@ -10357,7 +10357,7 @@ debug_variants!(crate::message_index::Kind {
     Poll
 });
 
-// Sharing history (HX-1 to HX-19). Rooms, people and sessions are the shell's
+// Sharing history (HX-1 to HX-23). Rooms, people and sessions are the shell's
 // interned keys, and the rest are names and counts, which name nothing.
 debug_variants!(crate::history_share::HistoryVisibility {
     WorldReadable,
@@ -10495,6 +10495,23 @@ impl fmt::Debug for crate::history_share::Offers {
         f.debug_struct("Offers")
             .field("next", &self.next_key())
             .field("offers", &self.offers())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::history_share::Note {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Note")
+            .field("room", &self.room)
+            .field("sender", &self.sender)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::history_share::Ahead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ahead")
+            .field("notes", &self.notes())
             .finish()
     }
 }

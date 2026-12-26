@@ -41282,13 +41282,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [186. Sharing history with somebody already in the room](verification.md#186-sharing-history-with-somebody-already-in-the-room),
-  a new component, HX-1 to HX-19, in a new module,
+  a new component, HX-1 to HX-23, in a new module,
   `kyubi-core::history_share` (`share_history`, `device_gets`,
-  `session_goes`, `Offers`, `offer_judged`, `download_goes_on`,
+  `session_goes`, `Offers`, `Ahead`, `offer_judged`, `download_goes_on`,
   `bundle_keys`, `row_says`), for
   [D1100 to D1103](architecture.md#decision-records). Specified and
-  frozen with stub bodies; not proved. The entry stands here and not
-  with those of its day because other branches add at the end.
+  frozen with stub bodies; revised once before the audit (below); not
+  proved. The entry stands here and not with those of its day because
+  other branches add at the end.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -41298,23 +41299,47 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Model and effort**: the specification, `claude-opus-5-6`, as the
   verus-specifier, a subagent of the session that builds the feature
   (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8. No switch of model.
+  of 8. The revision: the same model, role and setting, another
+  subagent. No switch of model.
 
-- **Size**: 48 specification functions (three views and a type invariant
-  among them), 16 lemmas with empty bodies and 15 exec functions. Ten of
-  these are stubs; `Offers::none` and the four that read a field have
-  their bodies. The file has 2,241 lines, comments among them.
+- **Size**: 67 specification functions (four views and three type
+  invariants among them), 22 lemmas with empty bodies and 22 exec
+  functions. Fifteen of these are stubs; the two `none` and the five
+  that read a field have their bodies. The file has 2,771 lines,
+  comments among them. Before the revision it was 48, 16, 15 and 2,241.
 
-- **Effort**: one session, with Verus in its own container. The module
-  in the crate: 48 verified, 23 errors, all postconditions, of the ten
-  stubs and of thirteen lemmas; the other three lemmas verify with empty
-  bodies. Each stub fails the clause on its specification function and a
-  literal one, so a function that always refuses, never lets a bundle in
-  or never changes the offers does not pass. Before the freeze the
-  statements were tried against a throwaway implementation and proof
-  outside the repository, with the standalone `verus`: 126 verified, no
-  errors, in some 10 s, so every clause and lemma is provable. The
-  throwaway text is not in the repository.
+- **Revision before the audit**, 2026-12-26, by the answer to
+  [Q1100](open-questions.md#for-the-user): `ArrivalFacts` has the
+  account's `membership`, a bundle for a room not joined makes no offer
+  (HX-7), and `Ahead` notes it until the account joins (HX-20 to HX-23).
+  Reason: a space's history shared with the invitation to it sends
+  bundles for 40 rooms or more before the first is joined, which would
+  have filled the 32 places and lost the rest. HX-1 to HX-6 and HX-8 to
+  HX-19 keep their statements. Two assumptions about the SDK were
+  corrected in section 186: its store keeps bundles of rooms the account
+  does not know, and its stream drops arrivals when more than 16 come at
+  once. The callers now compare a digest of the file before they
+  download.
+
+- **Effort**: one session for the first text and one for the revision,
+  with Verus in their own container. The first text in the crate: 48
+  verified, 23 errors, all postconditions, of the ten stubs and of
+  thirteen lemmas; the other three lemmas verify with empty bodies. Each
+  stub fails the clause on its specification function and a literal one,
+  so a function that always refuses, never lets a bundle in or never
+  changes the offers does not pass. Before the freeze the statements
+  were tried against a throwaway implementation and proof outside the
+  repository, with the standalone `verus`: 126 verified, no errors, in
+  some 10 s, so every clause and lemma is provable. The throwaway text
+  is not in the repository. The revised text: 57 verified, 34 errors in
+  the crate, all postconditions, of the fifteen stubs and of nineteen
+  lemmas; the other three lemmas verify with empty bodies. Each new stub
+  fails the clause on its specification function and a literal one. The
+  throwaway implementation and proof, extended the same way, verified
+  whole: 181 verified, no errors, in 17 s. The attempt found the clause
+  on which note goes too weak at first: it did not say that one goes
+  only where there is no place, and `lemma_hx21_only_who_has_more_loses`
+  did not follow. It says so now.
 
 - **Exec bugs a failed proof exposed**: none. No body is written.
 
@@ -41332,8 +41357,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_hx15_only_what_was_approved`. HX-16 and HX-17, the literal
   clauses of `download_goes_on` and `bundle_keys`, `lemma_hx16_the_edge`
   and `lemma_hx17_keys_in_values`. HX-18, the literal clauses of
-  `row_says` and `lemma_hx18_rows_in_values`. HX-19 has none: a function
-  without a precondition is total if it verifies.
+  `row_says` and `lemma_hx18_rows_in_values`. HX-20 and HX-21,
+  `spec_noting_in_words` with `spec_has_to_go`, a clause of
+  `Ahead::arrived`, and the lemmas named after them. HX-22, the literal
+  clauses of `joined`, `left` and `ignored`. HX-23, those of
+  `Ahead::restored` and `lemma_hx23_restored_in_values`. HX-19 has none:
+  a function without a precondition is total if it verifies.
 
 - **Mutants** (planned; a misreading goes into the body and the
   specification function together):
@@ -41355,8 +41384,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - HX-6. Misreading: a session of the room goes whatever its creator
     marked (tried). Slip: the room is not compared.
   - HX-7. Misreadings: the SDK takes a bundle at 24 hours too (tried);
-    whoever invited counts, not the sender (tried). Slip: the account's
-    own user is not looked at.
+    whoever invited counts, not the sender (tried); a room the account
+    is only invited to counts as joined (tried). Slip: the account's own
+    user is not looked at.
   - HX-8. Misreadings: five for a room (tried); the person's own older
     offer counts against the limit (tried); the newest pushes out the
     oldest of somebody else. Slip: `<=` for `<` at 32.
@@ -41389,12 +41419,37 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     key (tried); every grey reason gives way (tried). Slip: no shield
     stays none with a sharer.
   - HX-19. Slip: `next + 1` without a look at the largest number.
+  - HX-20. Misreadings: a bundle for a joined room is noted as well
+    (tried); an ignored person's is noted (tried); only a room the
+    account is invited to is noted (tried); an arrival that is not noted
+    leaves the older note (tried); a further bundle leaves the note
+    where it stands. Slip: the account's own user is not looked at
+    (tried).
+  - HX-21. Misreadings: beyond 512 the oldest of all goes (tried), the
+    new one is not taken (tried), or the sender's own oldest goes
+    (tried); the new one is not counted (tried); no limit for one person
+    (tried); 128 of a person are too many (tried); of people with as
+    many the newest note goes (tried). Slip: `>=` for `>` when the
+    largest count is sought (tried).
+  - HX-22. Misreadings: the newest sender first (tried); ignoring
+    somebody takes one of their notes alone; leaving a room keeps its
+    notes for a second joining. Slip: joining leaves the notes (tried).
+  - HX-23. Misreadings: of two entries of one person for one room the
+    first counts (tried); the first 512 of a longer list are taken, not
+    the last. Slip: the list is read from its end.
 
-  The 24 marked *tried* were run on the throwaway text, to see whether
-  the statements suffice. Verus rejected each: one by one in a literal
-  clause, a lemma in values, or the second form of the step, and not
-  only in a proof hint. The others were not run. The independent pass
-  (D84) is still to come.
+  Those marked *tried*, 24 with the first text and 17 with the revision,
+  were run on the throwaway text, to see whether the statements suffice.
+  Of the 17, all but three were rejected in a literal clause, a lemma in
+  values, or `spec_noting_in_words`. A new bundle not taken beyond 512
+  failed at a step of the throwaway proof that says what a clause says,
+  that the new note stands last. The two about people with as many notes
+  failed in a helper lemma and a loop invariant alone, so the prover
+  should run them again. With the first 24, Verus rejected each: one by
+  one in a literal clause, a lemma in values, or the second form of the
+  step, and not only in a proof hint. The 24 were run again on the
+  revised text, and rejected again. The others were not run. The
+  independent pass (D84) is still to come.
 
 - **Second check**: missing: an open item of `TODO.md` ("The property
   test of shared history").
@@ -41410,10 +41465,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   its author, with matrix-sdk 0.20.1's sharing, accepting and importing
   of bundles and its shields read for what the callers pass. The shell
   is not written yet; section 186 says what each caller is to do. The
-  readings are there, and Q1100 is for the owner. The component is on
-  the high-stakes list: it decides what leaves the machine and what is
-  imported. The owner has not read its top-level statements yet. The
-  audit (D89) is to come before the proof.
+  readings are there. Q1100 is answered by recommendation (D840), and
+  the owner may change it. The component is on the high-stakes list: it
+  decides what leaves the machine and what is imported. The owner has
+  not read its top-level statements yet. The audit (D89) is to come
+  before the proof.
 
 - **Upgrade breakage**: none yet.
 

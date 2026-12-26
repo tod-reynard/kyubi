@@ -2643,8 +2643,13 @@ offer.
 The SDK keeps the details of a bundle it does not take, by room and
 sender, and tells who listens to `historic_room_key_stream`. Kyubi asks
 the core about each: one the SDK takes by itself is left to it, and any
-other becomes an offer. The offers are kept with the account's encrypted
-data, without the file's address or key, which stay in the SDK's store.
+other for a room the account is in becomes an offer. One for a room it
+has not joined yet, such as those that come with an invitation to a
+space, is only noted, and becomes an offer when the account joins (at
+most 512 notes, 128 of one person;
+[Q1100](open-questions.md#for-the-user)). The offers are kept with the
+account's encrypted data, without the file's address or key, which stay
+in the SDK's store.
 
 - **The notice** stands over the room's timeline: who offers older
   messages, that the user takes this person's word for who wrote them,

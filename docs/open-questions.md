@@ -5881,6 +5881,21 @@ document in brackets at the end of an entry is the one that raised it.
   approve, and the invitations themselves are in plain sight. Built as
   (a). [verification.md §186]
 
+  *Decided by recommendation, 2026-12-26, open to change*
+  ([D840](architecture.md#decision-records)): neither. An offer is only
+  made for a room the account has joined, so what nobody sees takes none
+  of the 32 places. A bundle that comes earlier is noted, by room and
+  person, and becomes an offer when the account joins. Otherwise the
+  history of a space's rooms, shared along with the invitation to the
+  space, would fill the places with its first 32 rooms and lose the
+  rest. At most 512 bundles are noted, and 128 of one person. A further
+  one of a person with 128 takes the place of their oldest; beyond 512
+  the oldest note goes of whoever has the most, so somebody who sends
+  many cannot push out a person who sent few. Leaving a room, declining
+  its invitation and ignoring the person take their notes out. Not
+  settled by this: an account that joins more than 32 such rooms and
+  answers none of the notices gets offers for the first 32.
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

@@ -4,7 +4,7 @@
 //! taking them from somebody who offers (D1100 to D1103).
 //!
 //! Component 186 of [verification.md](../../../docs/verification.md),
-//! properties HX-1 to HX-19.
+//! properties HX-1 to HX-23.
 //!
 //! - [`share_history`]: whether the account may give a person the keys of a
 //!   room, what the user is asked first, and the [`SharePermit`] to do it;
@@ -12,6 +12,8 @@
 //!   the file's key, and which sessions the file holds;
 //! - [`Offers`]: the bundles that wait for the user's word, as a sans-IO step
 //!   over what happens to them;
+//! - [`Ahead`]: which bundles came for rooms the account has not joined yet, so
+//!   that they become offers when it does;
 //! - [`offer_judged`]: whether an offer is shown and may be approved, and how
 //!   the user knows the person;
 //! - [`download_goes_on`] and [`bundle_keys`]: how much of a bundle is read,
@@ -32,6 +34,12 @@ pub const MOST_OFFERS: usize = 32;
 
 /// HX-8. How many offers wait for one room at most.
 pub const MOST_ROOM_OFFERS: usize = 4;
+
+/// HX-21. How many bundles are noted for rooms not joined yet at most.
+pub const MOST_NOTES: usize = 512;
+
+/// HX-21. How many of them may be one person's at most.
+pub const MOST_SENDER_NOTES: usize = 128;
 
 /// HX-7. For how many milliseconds after an accepted invitation matrix-sdk
 /// takes a bundle of the person who invited: 24 hours, that moment itself not
@@ -671,6 +679,8 @@ pub struct InviteTaken {
 /// What is known when the details of a bundle arrive.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ArrivalFacts {
+    /// The account's membership of the room, `None` for a room it does not know.
+    pub membership: Option<Membership>,
     /// The sender is the account's own user, on another device.
     pub own: bool,
     /// The account ignores the sender.
@@ -940,7 +950,8 @@ pub closed spec fn spec_taken(m: OffersModel, room: u64, sender: u64) -> OffersM
     }
 }
 
-/// HX-7, HX-8. The offers once the details of a bundle arrived. The store keeps
+/// HX-7, HX-8. The offers once the details of a bundle arrived. One for a room
+/// the account has not joined is no offer; [`Ahead`] notes it. The store keeps
 /// one bundle of a person for a room, so an older offer is of nothing any more,
 /// also where the new one is no offer.
 pub closed spec fn spec_arrived(
@@ -949,7 +960,10 @@ pub closed spec fn spec_arrived(
     sender: u64,
     facts: ArrivalFacts,
 ) -> OffersModel {
-    if facts.own || facts.ignored || spec_sdk_takes(sender, facts.invite) {
+    if facts.membership != Some(Membership::Joined) || facts.own || facts.ignored || spec_sdk_takes(
+        sender,
+        facts.invite,
+    ) {
         OffersModel { next: m.next, offers: spec_without(m.offers, Gone::Pair(room, sender)) }
     } else {
         spec_taken(m, room, sender)
@@ -1133,6 +1147,7 @@ pub closed spec fn spec_arrival_in_words(
         after.offers.contains(offer) && offer.room == room && offer.sender == sender ==> offer.key
             == before.next && offer.phase == OfferPhase::Waiting
     &&& spec_offers(after.offers, room, sender) <==> {
+        &&& facts.membership == Some(Membership::Joined)
         &&& !facts.own
         &&& !facts.ignored
         &&& facts.invite matches Some(invite) ==> invite.by != sender || (
@@ -1418,9 +1433,9 @@ impl Offers {
 
     /// Takes one input, and says what the shell does.
     ///
-    /// - HX-7: the details of a bundle become an offer unless the sender is the
-    ///   account's own user or ignored, or matrix-sdk takes the bundle by
-    ///   itself.
+    /// - HX-7: the details of a bundle become an offer where the account is in
+    ///   the room, unless the sender is the account's own user or ignored, or
+    ///   matrix-sdk takes the bundle by itself.
     /// - HX-8: a person has one offer for a room, the newest, under a new key;
     ///   there are at most 4 for a room and 32 for an account, and a further one
     ///   is not taken. Nobody's offer goes because of another person's.
@@ -1490,6 +1505,386 @@ pub fn offer_judged(facts: OfferFacts) -> (judged: Result<KnownAs, OfferRefusal>
 {
     let _ = facts;
     Err(OfferRefusal::NotJoined)
+}
+
+// ---------------------------------------------------------------------------
+// Bundles ahead of the joining.
+// ---------------------------------------------------------------------------
+/// The note that a bundle of a person came for a room that the account had not
+/// joined. The bundle's details stay in matrix-sdk's store.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Note {
+    /// The room.
+    pub room: u64,
+    /// Who sent it.
+    pub sender: u64,
+}
+
+/// The notes that are not of a person for a room, in their order.
+pub closed spec fn spec_not_of_pair(notes: Seq<Note>, room: u64, sender: u64) -> Seq<Note> {
+    notes.filter(|note: Note| !(note.room == room && note.sender == sender))
+}
+
+/// HX-22. The notes that are of a room, in their order.
+pub closed spec fn spec_of_room(notes: Seq<Note>, room: u64) -> Seq<Note> {
+    notes.filter(|note: Note| note.room == room)
+}
+
+/// HX-22. The notes that are not of a room, in their order.
+pub closed spec fn spec_not_of_room(notes: Seq<Note>, room: u64) -> Seq<Note> {
+    notes.filter(|note: Note| note.room != room)
+}
+
+/// HX-22. The notes that are not of a person, in their order.
+pub closed spec fn spec_not_of_sender(notes: Seq<Note>, sender: u64) -> Seq<Note> {
+    notes.filter(|note: Note| note.sender != sender)
+}
+
+/// HX-21. How many notes are of a person.
+pub closed spec fn spec_notes_of(notes: Seq<Note>, sender: u64) -> nat
+    decreases notes.len(),
+{
+    if notes.len() == 0 {
+        0
+    } else {
+        spec_notes_of(notes.drop_last(), sender) + if notes.last().sender == sender {
+            1nat
+        } else {
+            0
+        }
+    }
+}
+
+/// HX-21. Whether nobody has more notes than this person.
+pub closed spec fn spec_has_most(notes: Seq<Note>, sender: u64) -> bool {
+    forall|i: int|
+        0 <= i < notes.len() ==> spec_notes_of(notes, (#[trigger] notes[i]).sender)
+            <= spec_notes_of(notes, sender)
+}
+
+/// HX-21. The place of a person's oldest note from `from` on, or the length
+/// where they have none.
+pub closed spec fn spec_oldest_of(notes: Seq<Note>, sender: u64, from: int) -> int
+    decreases notes.len() - from,
+{
+    if from >= notes.len() || notes[from].sender == sender {
+        from
+    } else {
+        spec_oldest_of(notes, sender, from + 1)
+    }
+}
+
+/// HX-21. The place, from `from` on, of the oldest note of the people who have
+/// the most.
+pub closed spec fn spec_oldest_of_most(notes: Seq<Note>, from: int) -> int
+    decreases notes.len() - from,
+{
+    if from >= notes.len() || spec_has_most(notes, notes[from].sender) {
+        from
+    } else {
+        spec_oldest_of_most(notes, from + 1)
+    }
+}
+
+/// HX-20, HX-21. The notes with one more, which stands last. The person's older
+/// one for the room is gone. Where the person has too many now, their oldest
+/// goes, and where there are too many of all, the oldest of whoever has the
+/// most.
+pub closed spec fn spec_noted(notes: Seq<Note>, room: u64, sender: u64) -> Seq<Note> {
+    let next = spec_not_of_pair(notes, room, sender).push(Note { room, sender });
+    if spec_notes_of(next, sender) > MOST_SENDER_NOTES {
+        next.remove(spec_oldest_of(next, sender, 0))
+    } else if next.len() > MOST_NOTES {
+        next.remove(spec_oldest_of_most(next, 0))
+    } else {
+        next
+    }
+}
+
+/// HX-20. The notes once the details of a bundle arrived. In a room the account
+/// is in it is for [`Offers`] and not noted, and neither is one of the account's
+/// own user or of somebody ignored; an older note of the same person and room
+/// goes all the same, since the store keeps their newest bundle alone.
+pub closed spec fn spec_ahead_arrived(
+    notes: Seq<Note>,
+    room: u64,
+    sender: u64,
+    facts: ArrivalFacts,
+) -> Seq<Note> {
+    if facts.membership == Some(Membership::Joined) || facts.own || facts.ignored {
+        spec_not_of_pair(notes, room, sender)
+    } else {
+        spec_noted(notes, room, sender)
+    }
+}
+
+/// HX-22. Whose bundles are noted for a room, the oldest first.
+pub closed spec fn spec_senders(notes: Seq<Note>, room: u64) -> Seq<u64> {
+    spec_of_room(notes, room).map_values(|note: Note| note.sender)
+}
+
+/// HX-23. The notes from a list that was written down, each taken as if its
+/// bundle had come now, one after the other.
+pub closed spec fn spec_ahead_restored(saved: Seq<Note>) -> Seq<Note>
+    decreases saved.len(),
+{
+    if saved.len() == 0 {
+        Seq::empty()
+    } else {
+        spec_noted(spec_ahead_restored(saved.drop_last()), saved.last().room, saved.last().sender)
+    }
+}
+
+/// HX-20, HX-21. The notes are such as an account may have: none is there twice,
+/// and there are not more than there may be.
+pub closed spec fn spec_ahead_sound(notes: Seq<Note>) -> bool {
+    &&& notes.no_duplicates()
+    &&& notes.len() <= 512
+    &&& forall|sender: u64| #[trigger] spec_notes_of(notes, sender) <= 128
+}
+
+/// HX-20 to HX-22 a second time. Whether one note is there and another after it.
+pub closed spec fn spec_older(notes: Seq<Note>, older: Note, newer: Note) -> bool {
+    exists|i: int, j: int|
+        0 <= i < j < notes.len() && #[trigger] notes[i] == older && #[trigger] notes[j] == newer
+}
+
+/// HX-21 a second time: whether `gone` is the note that has to go for a new one
+/// of `sender`, where there is no place. A person with 128 loses their own
+/// oldest. Else it is one of a person of whom nobody has more, the new one
+/// counted, and every older note is of a person who has fewer.
+pub closed spec fn spec_has_to_go(before: Seq<Note>, sender: u64, gone: Note) -> bool {
+    let has = |who: u64|
+        spec_notes_of(before, who) + if who == sender {
+            1int
+        } else {
+            0
+        };
+    if spec_notes_of(before, sender) == 128 {
+        &&& gone.sender == sender
+        &&& forall|older: Note| #[trigger]
+            spec_older(before, older, gone) ==> older.sender != sender
+    } else {
+        &&& has(sender) <= has(gone.sender)
+        &&& forall|other: Note| #[trigger]
+            before.contains(other) ==> has(other.sender) <= has(gone.sender)
+        &&& forall|older: Note| #[trigger]
+            spec_older(before, older, gone) ==> has(older.sender) < has(gone.sender)
+    }
+}
+
+/// HX-20, HX-21 a second time, by who is in and who is not: what an arrival does
+/// to the notes. `one` is 1 where the person had a note for the room already.
+pub closed spec fn spec_noting_in_words(
+    before: Seq<Note>,
+    room: u64,
+    sender: u64,
+    facts: ArrivalFacts,
+    after: Seq<Note>,
+) -> bool {
+    let new = Note { room, sender };
+    let one: int = if before.contains(new) {
+        1
+    } else {
+        0
+    };
+    let noted = facts.membership != Some(Membership::Joined) && !facts.own && !facts.ignored;
+    let full = noted && one == 0 && (spec_notes_of(before, sender) == 128 || before.len() == 512);
+    // One goes where there is no place, and none where there is.
+    let many: int = before.len() - one + if !noted || full {
+        0int
+    } else {
+        1
+    };
+    // The new one is the newest, or not there. None is made up, and those that
+    // stay keep their order.
+    &&& noted ==> after.len() > 0 && after.last() == new
+    &&& !noted ==> !after.contains(new)
+    &&& forall|note: Note| #[trigger] after.contains(note) && note != new ==> before.contains(note)
+    &&& forall|older: Note, newer: Note| #[trigger]
+        spec_older(after, older, newer) && newer != new ==> spec_older(before, older, newer)
+    &&& forall|gone: Note| #[trigger]
+        before.contains(gone) && !after.contains(gone) && gone != new ==> full && spec_has_to_go(
+            before,
+            sender,
+            gone,
+        )
+    &&& after.len() == many
+}
+
+/// HX-22 a second time: exactly the notes for which `goes` holds are gone, and
+/// the others keep their order.
+pub closed spec fn spec_only_these_notes_went(
+    before: Seq<Note>,
+    after: Seq<Note>,
+    goes: spec_fn(Note) -> bool,
+) -> bool {
+    &&& forall|note: Note| #[trigger] after.contains(note) <==> before.contains(note) && !goes(note)
+    &&& forall|older: Note, newer: Note| #[trigger]
+        spec_older(after, older, newer) ==> spec_older(before, older, newer)
+}
+
+/// The bundles of an account that came for rooms it has not joined yet. Only
+/// [`Ahead::none`] and [`Ahead::restored`] make one. A note is not shown, and
+/// nothing is fetched for it.
+pub struct Ahead {
+    /// The notes, the oldest first.
+    notes: Vec<Note>,
+}
+
+impl View for Ahead {
+    type V = Seq<Note>;
+
+    closed spec fn view(&self) -> Seq<Note> {
+        self.notes@
+    }
+}
+
+impl Ahead {
+    /// HX-20, HX-21. The notes are such as an account may have.
+    #[verifier::type_invariant]
+    spec fn well_formed(self) -> bool {
+        spec_ahead_sound(self@)
+    }
+
+    /// No notes, for an account that never had one.
+    pub fn none() -> (ahead: Ahead)
+        ensures
+            ahead@.len() == 0,
+    {
+        Ahead { notes: Vec::new() }
+    }
+
+    /// The notes from the list that was written down, whatever it holds.
+    ///
+    /// - HX-23: a list that kyubi wrote comes back as it was. Of any other list
+    ///   each entry is taken as if its bundle came now, so the limits hold and
+    ///   the last of several of one person for one room counts.
+    /// - HX-19: the function has no precondition and never panics.
+    pub fn restored(saved: &[Note]) -> (ahead: Ahead)
+        ensures
+            ahead@ == spec_ahead_restored(saved@),
+            spec_ahead_sound(ahead@),
+            // HX-23. Nothing is made up.
+            forall|note: Note| #[trigger] ahead@.contains(note) ==> saved@.contains(note),
+            // HX-23. The last entry is always there.
+            saved@.len() > 0 ==> ahead@.len() > 0 && ahead@.last() == saved@.last(),
+            // HX-23. What kyubi wrote comes back whole and in its order.
+            saved@.no_duplicates() && saved@.len() <= 512 && (forall|sender: u64| #[trigger]
+                spec_notes_of(saved@, sender) <= 128) ==> ahead@ == saved@,
+    {
+        let _ = saved;
+        Ahead { notes: Vec::new() }
+    }
+
+    /// The notes, the oldest first. They are written down as they are, in this
+    /// order.
+    pub fn notes(&self) -> (notes: &[Note])
+        ensures
+            notes@ == self@,
+            spec_ahead_sound(self@),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.notes.as_slice()
+    }
+
+    /// Takes the details of a bundle that arrived. The shell gives every arrival
+    /// to [`Offers::step`] and to this, with the same facts.
+    ///
+    /// - HX-20: noted is a bundle for a room the account is not in, unless the
+    ///   sender is the account's own user or ignored. A person has one note for a
+    ///   room, at the newest place. Whatever arrives, an older note of the same
+    ///   person and room goes.
+    /// - HX-21: at most 512 are noted, and 128 of one person. For one more than
+    ///   128 of a person their oldest goes. For one more than 512 the oldest note
+    ///   goes of the people who have the most, the new one counted.
+    /// - HX-19: the function has no precondition and never panics.
+    pub fn arrived(&mut self, room: u64, sender: u64, facts: ArrivalFacts)
+        ensures
+            final(self)@ == spec_ahead_arrived(old(self)@, room, sender, facts),
+            spec_ahead_sound(old(self)@),
+            spec_ahead_sound(final(self)@),
+            // HX-20, HX-21, by who is in the list before and after.
+            spec_noting_in_words(old(self)@, room, sender, facts, final(self)@),
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let _ = (room, sender, facts);
+    }
+
+    /// The account joined a room. Takes its notes out and says whose bundles
+    /// they are of, the oldest first. The shell gives each to [`Offers::step`]
+    /// as an [`OfferInput::Arrived`], with facts read then.
+    ///
+    /// - HX-22: exactly the senders noted for this room, each once, the oldest
+    ///   first; and exactly their notes go.
+    /// - HX-19: the function has no precondition and never panics.
+    pub fn joined(&mut self, room: u64) -> (senders: Vec<u64>)
+        ensures
+            final(self)@ == spec_not_of_room(old(self)@, room),
+            senders@ == spec_senders(old(self)@, room),
+            spec_ahead_sound(old(self)@),
+            spec_ahead_sound(final(self)@),
+            // HX-22.
+            spec_only_these_notes_went(old(self)@, final(self)@, |note: Note| note.room == room),
+            forall|sender: u64| #[trigger]
+                senders@.contains(sender) <==> old(self)@.contains(Note { room, sender }),
+            forall|i: int, j: int|
+                0 <= i < j < senders@.len() ==> spec_older(
+                    old(self)@,
+                    Note { room, sender: #[trigger] senders@[i] },
+                    Note { room, sender: #[trigger] senders@[j] },
+                ),
+    {
+        let _ = room;
+        proof {
+            use_type_invariant(&*self);
+        }
+        Vec::new()
+    }
+
+    /// The account left a room, or declined its invitation.
+    ///
+    /// - HX-22: exactly the notes of this room go.
+    /// - HX-19: the function has no precondition and never panics.
+    pub fn left(&mut self, room: u64)
+        ensures
+            final(self)@ == spec_not_of_room(old(self)@, room),
+            spec_ahead_sound(old(self)@),
+            spec_ahead_sound(final(self)@),
+            // HX-22.
+            spec_only_these_notes_went(old(self)@, final(self)@, |note: Note| note.room == room),
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let _ = room;
+    }
+
+    /// The account ignores a person.
+    ///
+    /// - HX-22: exactly the notes of this person go.
+    /// - HX-19: the function has no precondition and never panics.
+    pub fn ignored(&mut self, sender: u64)
+        ensures
+            final(self)@ == spec_not_of_sender(old(self)@, sender),
+            spec_ahead_sound(old(self)@),
+            spec_ahead_sound(final(self)@),
+            // HX-22.
+            spec_only_these_notes_went(
+                old(self)@,
+                final(self)@,
+                |note: Note| note.sender == sender,
+            ),
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let _ = sender;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1919,12 +2314,19 @@ pub proof fn lemma_hx5_a_share_reaches_a_device(facts: ShareFacts, devices: Seq<
 
 /// HX-7 in values. Room 7, person 3: a stranger's bundle is an offer; the
 /// inviter's is the SDK's until the day is over, and another person's, or one
-/// after a clock was set back, never is.
+/// after a clock was set back, never is. For a room the account is not in, or
+/// does not know, nothing is an offer.
 proof fn lemma_hx7_arrivals_in_values()
     ensures
         ({
             let start = OffersModel { next: 5, offers: Seq::empty() };
-            let plain = ArrivalFacts { own: false, ignored: false, invite: None };
+            let plain = ArrivalFacts {
+                membership: Some(Membership::Joined),
+                own: false,
+                ignored: false,
+                invite: None,
+            };
+            let place = |membership: Option<Membership>| ArrivalFacts { membership, ..plain };
             let invited = |by: u64, ms_ago: Option<u64>|
                 ArrivalFacts { invite: Some(InviteTaken { by, ms_ago }), ..plain };
             let taken = OffersModel {
@@ -1937,6 +2339,11 @@ proof fn lemma_hx7_arrivals_in_values()
             &&& spec_arrived(start, 7, 3, invited(3, Some(86_400_000))) == taken
             &&& spec_arrived(start, 7, 3, invited(3, None)) == taken
             &&& spec_arrived(start, 7, 3, invited(4, Some(0))) == taken
+            &&& spec_arrived(start, 7, 3, place(None)) == start
+            &&& spec_arrived(start, 7, 3, place(Some(Membership::Invited))) == start
+            &&& spec_arrived(start, 7, 3, place(Some(Membership::Left))) == start
+            &&& spec_arrived(start, 7, 3, place(Some(Membership::Knocked))) == start
+            &&& spec_arrived(start, 7, 3, place(Some(Membership::Banned))) == start
             &&& spec_arrived(start, 7, 3, ArrivalFacts { own: true, ..plain }) == start
             &&& spec_arrived(start, 7, 3, ArrivalFacts { ignored: true, ..plain }) == start
         }),
@@ -2170,6 +2577,129 @@ proof fn lemma_hx13_restored_in_values()
                     Offer { key: 12, room: 7, sender: 3, phase: OfferPhase::Waiting },
                 ],
             }
+        }),
+{
+}
+
+/// HX-7, HX-20. A bundle for a room the account is not in takes no place of the
+/// offers, and no bundle is an offer and a note at once.
+pub proof fn lemma_hx20_an_offer_or_a_note(
+    m: OffersModel,
+    notes: Seq<Note>,
+    room: u64,
+    sender: u64,
+    facts: ArrivalFacts,
+)
+    requires
+        spec_sound(m),
+        spec_ahead_sound(notes),
+    ensures
+        ({
+            let offers = spec_arrived(m, room, sender, facts);
+            let ahead = spec_ahead_arrived(notes, room, sender, facts);
+            &&& facts.membership != Some(Membership::Joined) && !spec_offers(m.offers, room, sender)
+                ==> offers == m
+            &&& facts.membership != Some(Membership::Joined) && !facts.own && !facts.ignored
+                ==> ahead.contains(Note { room, sender })
+            &&& !(spec_offers(offers.offers, room, sender) && ahead.contains(Note { room, sender }))
+        }),
+{
+}
+
+/// HX-20, HX-22 in values. Persons 3 and 4 share the history of rooms 7 and 8
+/// before the account joins them. A second bundle of person 3 for room 7 moves
+/// their note to the end; the same in a room that is joined, of an ignored
+/// person or of the account itself takes it away; and joining room 7 gives its
+/// two senders, the oldest first.
+proof fn lemma_hx20_notes_in_values()
+    ensures
+        ({
+            let note = |room: u64, sender: u64| Note { room, sender };
+            let three = seq![note(7, 3), note(8, 3), note(7, 4)];
+            let invited = ArrivalFacts {
+                membership: Some(Membership::Invited),
+                own: false,
+                ignored: false,
+                invite: None,
+            };
+            let unknown = ArrivalFacts { membership: None, ..invited };
+            let joined = ArrivalFacts { membership: Some(Membership::Joined), ..invited };
+            &&& spec_ahead_arrived(Seq::empty(), 7, 3, unknown) == seq![note(7, 3)]
+            &&& spec_ahead_arrived(three, 7, 3, invited) == seq![note(8, 3), note(7, 4), note(7, 3)]
+            &&& spec_ahead_arrived(three, 8, 4, unknown) == three.push(note(8, 4))
+            &&& spec_ahead_arrived(three, 7, 3, joined) == seq![note(8, 3), note(7, 4)]
+            &&& spec_ahead_arrived(three, 7, 3, ArrivalFacts { ignored: true, ..invited }) == seq![
+                note(8, 3),
+                note(7, 4),
+            ]
+            &&& spec_ahead_arrived(three, 8, 4, ArrivalFacts { own: true, ..invited }) == three
+            &&& spec_senders(three, 7) == seq![3u64, 4]
+            &&& spec_senders(three, 9) == Seq::<u64>::empty()
+            &&& spec_not_of_room(three, 7) == seq![note(8, 3)]
+            &&& spec_not_of_sender(three, 3) == seq![note(7, 4)]
+        }),
+{
+}
+
+/// HX-21. Nobody can push out the notes of a person who has no more than they
+/// have: where an arrival takes another person's note away, that person had more
+/// notes than the sender.
+pub proof fn lemma_hx21_only_who_has_more_loses(
+    notes: Seq<Note>,
+    room: u64,
+    sender: u64,
+    facts: ArrivalFacts,
+    lost: Note,
+)
+    requires
+        spec_ahead_sound(notes),
+        notes.contains(lost),
+        lost.sender != sender,
+        !spec_ahead_arrived(notes, room, sender, facts).contains(lost),
+    ensures
+        notes.len() == 512,
+        spec_notes_of(notes, lost.sender) > spec_notes_of(notes, sender),
+{
+}
+
+/// HX-21. Below both limits nothing goes, whoever sent the others: a person's
+/// first 128 bundles for rooms not joined are all noted while there is a place.
+pub proof fn lemma_hx21_what_fits_is_noted(notes: Seq<Note>, room: u64, sender: u64)
+    requires
+        spec_ahead_sound(notes),
+        !notes.contains(Note { room, sender }),
+        notes.len() <= 511,
+        spec_notes_of(notes, sender) <= 127,
+    ensures
+        spec_noted(notes, room, sender) == notes.push(Note { room, sender }),
+{
+}
+
+/// HX-21. A person who has 128 notes loses the first of them for a further one,
+/// also where all 512 are there, and nobody else loses one.
+pub proof fn lemma_hx21_the_own_oldest_goes(notes: Seq<Note>, room: u64, sender: u64, first: int)
+    requires
+        spec_ahead_sound(notes),
+        !notes.contains(Note { room, sender }),
+        spec_notes_of(notes, sender) == 128,
+        0 <= first < notes.len(),
+        notes[first].sender == sender,
+        forall|i: int| 0 <= i < first ==> (#[trigger] notes[i]).sender != sender,
+    ensures
+        spec_noted(notes, room, sender) == notes.remove(first).push(Note { room, sender }),
+{
+}
+
+/// HX-23 in values. A list with person 3 twice for one room gives one note, in
+/// the later place.
+proof fn lemma_hx23_restored_in_values()
+    ensures
+        ({
+            let note = |room: u64, sender: u64| Note { room, sender };
+            spec_ahead_restored(seq![note(7, 3), note(8, 4), note(7, 3)]) == seq![
+                note(8, 4),
+                note(7, 3),
+            ]
         }),
 {
 }
