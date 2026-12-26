@@ -680,6 +680,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         vim("space n s", navigator::NextSort, WS),
         vim("space n u", navigator::UseUsualOrder, WS),
         vim("space n v", navigator::ToggleRows, WS),
+        vim("space n a", navigator::ToggleFollow, WS),
         vim("space n c", create_join::OpenCreateJoin, WS),
         bare("v", navigator::OpenRight, NAV),
         bare("s", navigator::OpenBelow, NAV),

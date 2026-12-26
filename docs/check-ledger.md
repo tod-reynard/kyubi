@@ -7183,6 +7183,59 @@ Backfilled on 2026-12-19 (issue 2).
   rest is in `TODO.md`, "Mock servers dropped in a fresh poll".
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, clippy on the bodies of NV-8 to NV-13, slip
+
+- **Check**: `check.yml`'s clippy, run 51842896338, on the push of the
+  bodies and proofs.
+- **Change under test**: `row_of` and `kept_row` of
+  `kyubi_core::navigator`.
+- **What failed**: `manual_abs_diff` and `len_zero`.
+- **Cause**: the distance of two rows was written out, since `vstd` has
+  no specification of `abs_diff`, and a length was compared with 0.
+- **Bug**: none.
+- **Follow-up**: an `expect` with that reason, and `is_empty`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `the_navigator_goes_to_the_room_that_is_opened` ends in another space, bug
+
+- **Check**: a new view test of the navigator's option to show the open
+  room (D453), on its first run.
+- **Change under test**: the option itself, before it landed.
+- **What failed**: with two rooms side by side, opening and closing the
+  settings took the navigator to the other room and back.
+- **Cause**: the shell passed the room last looked at while a view
+  without a room had the focus, and the panel beside the settings
+  counted as that.
+- **Bug**: B394.
+- **Follow-up**: the shell passes the focused panel's room, and D453
+  says so.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, `every_sequence_has_words` on `space n a`, slip
+
+- **Check**: `kyubi-ui`'s unit tests in full, after those of the changed
+  modules had passed.
+- **Change under test**: the key of `navigator::ToggleFollow` (D453).
+- **What failed**: the hints of a started sequence had no plain words
+  for the key.
+- **Cause**: the palette's entry turns on the setting's value, which the
+  hints do not have, so such a key needs words of its own in `BY_KEYS`.
+- **Bug**: none, nothing had landed.
+- **Follow-up**: the words, in this entry's commit.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-25, rustdoc on the doc comment of `follow`, slip
+
+- **Check**: `check.yml`'s documentation step, on the push of the
+  navigator's part of D453.
+- **Change under test**: `kyubi_core::navigator::follow`.
+- **What failed**: a link to `spec_follow`, which is no item outside
+  Verus.
+- **Cause**: a specification function was linked as an exec one is.
+- **Bug**: none.
+- **Follow-up**: its name in code font.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-23, `a_list_of_invitations_reads_one_after_another`, slip
 
 - **Check**: `kyubi-ui`'s unit tests in a cloud container.

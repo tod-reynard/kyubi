@@ -66005,6 +66005,80 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2026-12-25, The row a selection keeps and the open room, verified
+
+- **Component and properties**:
+  [22. Account markers and selection moves](verification.md#22-account-markers-and-selection-moves),
+  NV-8 to NV-13, new, for
+  [D453 and D824](architecture.md#decision-records): `row_of`,
+  `kept_row` and `follow` in `kyubi-core::navigator`, with their types.
+  Proved: all six. Not proved: none. NV-1 to NV-7 are unchanged. Frozen
+  in the commit "Freeze the spec of the row a selection keeps and of the
+  open room", audited, and frozen again in "Revise the frozen spec of
+  the open room after its audit".
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, the bodies and the proof,
+  `claude-opus-5-6` (Claude Code harness, cloud container, at a
+  reasoning-effort setting of 8), in the session that wrote D453 and the
+  shell. No verus-specifier and no verus-prover took part, so one author
+  wrote design, specification, body and proof. The audit,
+  `claude-fable-5-2` as the verus-auditor.
+
+- **Size**: 213 lines added to the frozen file and 3 removed, bodies,
+  loop invariants and proof together (`git diff --numstat`).
+
+- **Effort**: one proof attempt. CI run 51842896298 (`check-verus`)
+  verified the crate at the first try: 8,859 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the literal clauses of the three functions,
+  `lemma_nv9_worked_examples` and `lemma_nv10_to_nv13_worked_examples`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. (1) NV-8, the lower of two rows as near; (2) NV-8, the first row
+  and not the nearest; (3) NV-9, a room under another subspace counts as
+  gone; (4) NV-9, a list that became shorter gives row 0; (5) NV-10, the
+  room shown is forgotten while a panel has it; (6) NV-11, a room opened
+  while the navigator is not free counts as shown; (7) NV-12, a row out
+  of sight is scrolled to; (8) NV-13, `Browse` though the tree has a
+  row.
+
+- **Second check**: missing. `TODO.md`'s "The tests of the row a
+  selection keeps and of the open room" holds it, for neither Verus role
+  (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the `verus-auditor`, a subagent, on 2026-12-25, on
+  the first freeze. No finding on `row_of` and `kept_row`. On `follow`:
+  a view without a room, opened in front of the room shown and closed
+  again, took the navigator back to that room, so `held` was added; a
+  room its account does not list was browsed to in vain, and is now
+  waited for; whether the selection was there and in sight was the
+  shell's to join, and is now two fields the core reads. That a fold can
+  hide the selected room is recorded as a reading. The revised
+  specification was not audited again. The owner has not read the
+  clauses.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 22 lists for NV-8 to NV-13.
+
+- **Notes**: a view test of the shell then showed that the shell passed
+  the room last looked at while the settings had the focus, which drew
+  the navigator to a second room beside them. The shell now passes the
+  focused panel's room; no clause changed.
+
 ### 2026-12-23, When an account is connected, not verified
 
 - **Component and properties**:
