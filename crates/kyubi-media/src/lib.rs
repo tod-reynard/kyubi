@@ -31,6 +31,7 @@
 
 #![forbid(unsafe_code)]
 
+mod audio_parts;
 pub mod avatar;
 pub mod decode;
 mod exif_block;

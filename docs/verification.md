@@ -14590,8 +14590,15 @@ What the shell does with them (`kyubi-media`'s `audio_parts`, tested):
   frames one behind another are kept. What lies between two runs of
   frames is left and reported, as either side may be the sound.
 - Nor has an Ogg file: its one list of comments goes, and the name of
-  the software that wrote it is written over with spaces.
-- A FLAC file must end where a frame ends, by the frame's checksum.
+  the software that wrote it is written over with spaces. Its pages must
+  stand one behind another, the first alone beginning a stream and the
+  last alone ending it. `lofty` is asked only then, and its result is
+  sent only when it holds as many bytes of sound as before.
+- What stands behind a FLAC file's blocks must be frames from its first
+  byte to its last, by the frames' checksums.
+- A WAV file's `fact` and `fmt` chunks hold no more than they say, and
+  an MP4 file has one `ftyp` box and its `mdat` boxes outside all
+  others.
 - What the walk cannot read stays and is a finding of kind `Unknown`.
 - Which kind a finding has is the shell's (Q187): a dropped part is
   `Embedded`, whatever it says.

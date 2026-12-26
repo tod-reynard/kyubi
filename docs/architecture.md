@@ -13017,7 +13017,12 @@ of a recording in an M4A file (B807).
   does not count, bytes behind a FLAC file's last frame, a second Ogg
   stream, a track of chapter titles or pictures, a format the lists do
   not know. kyubi leaves those as they are, since a wrong cut would lose
-  sound.
+  sound. The same goes for a second file behind the first, for anything
+  between an Ogg file's pages or a FLAC file's frames, and for a header
+  that is longer than what it says.
+- **What someone hid on purpose is not looked for.** A part that a
+  player needs can carry bytes that no player reads, such as a table of
+  an M4A file that nothing uses, and those stay.
 - **What is not played is asked about**: more than a second that an edit
   list hides in an M4A file, as when a recording was cut in an editor,
   and bytes among the samples that no sample names. In a file of

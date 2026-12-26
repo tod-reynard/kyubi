@@ -9851,6 +9851,46 @@ found is answered under I or V, which would have come before it.
   `kyubi-net`.
 - **Fixed by**: this entry's commit.
 
+### B807. 2026-12-25, an audio file is called clean with a recorder's data in it
+
+- **Found by**: audit batch AT (its finding AT-3, 2026-12-16), by
+  reading; tried and seen on this day.
+- **Where**: `kyubi-media`'s `inventory.rs`, unverified shell.
+- **What goes wrong**: `lofty` strips an audio file and `lofty` alone
+  says that it is clean. A `bext` or `iXML` chunk of a WAV file, an M4A
+  file's times and handler names, and any part `lofty` does not know are
+  sent, and the review says that nothing was found. A stripped Ogg file
+  was reported the other way round, as still holding something, since
+  `lofty` gives every Ogg file a tag.
+- **Since**: the first inventory of audio, 2026-12-07.
+- **Would have caught it first**: random inputs to the attachment step
+  ([I](#checks-the-entries-call-for)): files of each audio type with
+  random parts of random names, where no byte of a part outside the
+  design's lists is left.
+- **Regression test**: `every_kind_of_sound_comes_out_clean`, and the
+  tests of `audio_parts`.
+- **Fixed by**: this entry's commit (D796).
+
+### B808. 2026-12-25, a joined or damaged audio file passes as clean
+
+- **Found by**: the shell-reviewer (Claude Opus 5.6), reading D796's
+  change before it landed.
+- **Where**: `kyubi-media`'s `audio_parts` and `strip_audio`, unverified
+  shell.
+- **What goes wrong**: a second FLAC file behind the first, or a second
+  Ogg stream with the first one's serial number, is sent with its tags
+  and nothing is said. An Ogg file with something between two pages
+  loses its sound from there on, as `lofty` stops there, and what is
+  left is called clean. A WAV or FLAC file of very many small parts
+  takes time that grows with their square.
+- **Since**: this change; it was never on master.
+- **Would have caught it first**: the random audio files that B807
+  names, with two files joined and with bytes put anywhere.
+- **Regression test**: `a_second_file_behind_the_first_is_said`,
+  `a_gap_in_an_ogg_file_costs_no_sound`, `a_gap_in_a_flac_file_is_said`,
+  `a_kept_part_holds_nothing_more` and `many_small_parts_take_no_time`.
+- **Fixed by**: this entry's commit.
+
 ### B810. 2026-12-23, the window that asks for the passphrase has no title
 
 - **Found by**: the trial of the AppImage in a new container, which

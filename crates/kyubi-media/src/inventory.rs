@@ -13,7 +13,8 @@
 //!   fields give the kinds of what it says;
 //! - a HEIC or AVIF image: its EXIF block, read by `kamadak-exif`;
 //! - an MP4 or `QuickTime` video: its track metadata, read by `nom-exif`;
-//! - audio: its tags, read by `lofty`;
+//! - audio: its tags, read by `lofty`, and its parts, walked by kyubi and judged
+//!   by the core's keep lists (the private `audio_parts` module, D796);
 //! - a PDF: its Info dictionary and its catalogue's XMP stream, read by
 //!   `lopdf`;
 //! - a ZIP archive: its entries' times, extra fields and comments, read by
@@ -44,6 +45,7 @@ use lofty::file::{FileType, TaggedFile, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{ItemKey, TagType};
 
+use crate::audio_parts::{self, ogg};
 use crate::decode::ImageFormat;
 use crate::metadata::{self, Found};
 use crate::parts;
@@ -214,13 +216,30 @@ pub(crate) fn read_audio(mime: Option<MimeKey>, bytes: &[u8]) -> Option<TaggedFi
 }
 
 /// Audio: every tag `lofty` reads is a finding, at least of kind `Embedded`,
-/// since a tag whose frames `lofty` does not map still says something.
+/// since a tag whose frames `lofty` does not map still says something. And so
+/// is every part that kyubi's own walk would take out or cannot read, since
+/// `lofty` passes over what it does not know (D796).
 pub(crate) fn audio(mime: Option<MimeKey>, bytes: &[u8]) -> Inventory {
     let Some(file) = read_audio(mime, bytes) else {
         return failed();
     };
     let mut kinds = Kinds::default();
     for tag in file.tags() {
+        // An Ogg file always has a tag, for its writer's name. One with that
+        // name blanked says nothing, and what `lofty` does not map of the
+        // comments the walk below counts.
+        let blank = mime == Some(MimeKey::Ogg)
+            && tag.picture_count() == 0
+            && tag.items().all(|item| {
+                item.key() == ItemKey::EncoderSoftware
+                    && item
+                        .value()
+                        .text()
+                        .is_some_and(|name| name.trim().is_empty())
+            });
+        if blank {
+            continue;
+        }
         kinds.add(FindingKind::Embedded);
         for item in tag.items() {
             match item.key() {
@@ -235,32 +254,39 @@ pub(crate) fn audio(mime: Option<MimeKey>, bytes: &[u8]) -> Inventory {
             }
         }
     }
+    let Some(walked) = audio_parts::clean(mime, bytes) else {
+        return failed();
+    };
+    for kind in walked.found {
+        kinds.add(kind);
+    }
     kinds.inventory()
 }
 
-/// Removes every tag `lofty` can read from an audio file: `ID3v1` and v2,
-/// APE, Vorbis comments, MP4 `ilst`, RIFF INFO and AIFF text chunks. What
-/// survives is for the re-parse to list.
+/// Removes from an audio file every part the core's keep lists do not name.
+///
+/// What takes a part out is not what then says that the file is clean: kyubi's
+/// own walk cleans, and `lofty` reads the result too (D796). Only an Ogg
+/// file's comments are `lofty`'s to remove, since the pages behind them have to
+/// be written anew, and there the walk counts what is left. In an M4A file
+/// `lofty` moves the samples and leaves the places that a file in fragments
+/// gives for them.
 pub(crate) fn strip_audio(mime: Option<MimeKey>, bytes: &[u8]) -> Option<Vec<u8>> {
-    let file_type = read_audio(mime, bytes)?.file_type();
-    let mut file = Cursor::new(bytes.to_vec());
-    for tag_type in [
-        TagType::Id3v1,
-        TagType::Id3v2,
-        TagType::Ape,
-        TagType::VorbisComments,
-        TagType::Mp4Ilst,
-        TagType::RiffInfo,
-        TagType::AiffText,
-    ] {
-        if file_type.tag_support(tag_type).is_readable() {
-            file.set_position(0);
-            tag_type
-                .remove_from(&mut file, WriteOptions::default())
-                .ok()?;
-        }
+    let _readable = read_audio(mime, bytes)?;
+    let walked = audio_parts::clean(mime, bytes)?;
+    // `lofty` drops an Ogg file's sound behind the first thing that is no page.
+    if mime != Some(MimeKey::Ogg) || walked.found.contains(&FindingKind::Unknown) {
+        return Some(walked.bytes);
     }
-    Some(file.into_inner())
+    let sound = ogg::sound_len(&walked.bytes)?;
+    let mut file = Cursor::new(walked.bytes);
+    TagType::VorbisComments
+        .remove_from(&mut file, WriteOptions::default().preferred_padding(0))
+        .ok()?;
+    let file = file.into_inner();
+    (ogg::sound_len(&file) == Some(sound))
+        .then(|| audio_parts::clean(mime, &file))?
+        .map(|walked| walked.bytes)
 }
 
 /// A PDF: each entry of its Info dictionary, and an XMP stream in its

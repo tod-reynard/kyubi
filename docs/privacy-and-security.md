@@ -3015,11 +3015,18 @@ accepted.
   `-movflags frag_keyframe+empty_moov`, and ffmpeg 9.1 cannot read from
   a pipe a video whose `moov` box follows its media
   ([Q300](open-questions.md#for-the-user)).
-- **Audio.** `lofty` removes ID3, APE, Vorbis comments, MP4 `ilst`, RIFF
-  INFO and AIFF text tags. MP4 `udta` and the Vorbis vendor string may
-  survive (inferred), so the panel lists what remains. kyubi records
-  voice messages itself, with no tags, a fixed vendor string, the name
-  `voice-message.ogg` and the body `Voice message`.
+- **Audio** is cleaned by the core's keep lists
+  ([D796](architecture.md#decision-records), AT-47 to AT-53): only the
+  parts a player needs stay. Tags, covers, a recorder's own chunks, the
+  times in an M4A file, the names of the software in its tracks and in
+  an Ogg file, and every part no list names go. kyubi's walk removes
+  them and `lofty` reads the result as well. What neither can read, a
+  track of chapter titles among them, is listed in the panel, and so is
+  sound that was cut away in an editor and is still in the file. The
+  sound itself is not changed: many MP3 and AAC encoders write their
+  name into it, and an M4A file with a cover keeps its length. kyubi
+  records voice messages itself, with no tags, a fixed vendor string,
+  the name `voice-message.ogg` and the body `Voice message`.
 - **Documents and archives** are detected and warned about, never
   rewritten. A PDF's Info dictionary and XMP name authors and tools and
   carry dates with UTC offsets, and incremental updates keep earlier

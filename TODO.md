@@ -1931,16 +1931,6 @@ What M6 built is under Done. What is left of the rules in
       since D312. Done when either event alone closes the gates and a
       supervisor test shows both.
 
-- [ ] Attachment review, what the audit found and is left (audit batch
-      [AT](docs/audits/2026-12-16-core-specs/AT.md); AT-2 and AT-4 are
-      Done, "Pictures are sent by default"). AT-3: lofty both strips an
-      audio file and says that it is clean, so a chunk it does not know
-      passes. AT-6: the contract has the shell report kyubi's own
-      orientation block as a finding; the present code filters it out.
-      Done when an audio file is parsed again by something other than
-      what stripped it, and the contract and the code agree on the
-      orientation block.
-
 - [ ] The platform's wake hooks beyond Windows
   ([D111](docs/architecture.md#decision-records), proposed; bug B2's
   remainder, bug B11). Windows reports a resume and a network change and
@@ -6198,6 +6188,15 @@ to a verified rule begins with the verus-specifier.
       one that others can still write to. The folders in them are not
       looked at one by one, since nobody else gets through a closed one.
       Tested: `kyubi`'s `folders` tests, on Linux and Windows.
+
+- [x] Attachment review, what the audit found and was left (2026-12-25,
+      audit batch [AT](docs/audits/2026-12-16-core-specs/AT.md); AT-2
+      and AT-4 are in "Pictures are sent by default"). AT-3: kyubi's own
+      walk cleans an audio file by the core's keep lists, and `lofty`
+      reads the result too
+      ([D796](docs/architecture.md#decision-records), B807). AT-6: the
+      contract says, as the code does, that kyubi's own orientation
+      block is no finding.
 
 - [x] Onion addresses that end in a dot, and certificate checks under
       "IPv4 only" (2026-12-23, B802 and B803 in

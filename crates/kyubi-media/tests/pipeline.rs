@@ -678,6 +678,43 @@ fn audio_tags_are_removed() {
     assert!(!out.windows(4).any(|w| w == b"ISFT"));
 }
 
+/// A sound of each kind comes out clean, and what `lofty` does not know in it
+/// is found before and gone after (D796, B807).
+#[test]
+fn every_kind_of_sound_comes_out_clean() {
+    let mut recorder = wav_fixture();
+    recorder.extend_from_slice(b"bext\x08\0\0\0MadeUpBy");
+    let size = u32::try_from(recorder.len() - 8).expect("small");
+    recorder[4..8].copy_from_slice(&size.to_le_bytes());
+    let song = include_bytes!("corpus/song.m4a");
+    let time = song.windows(4).position(|w| w == b"mvhd").expect("there") + 8;
+    let mut timed = song.to_vec();
+    timed[time..time + 8].copy_from_slice(b"MadeUpBy");
+    assert!(kinds(&examine(&timed).inventory).contains(&FindingKind::Time));
+    for bytes in [
+        recorder.as_slice(),
+        &timed,
+        include_bytes!("corpus/sound.wav"),
+        include_bytes!("corpus/song.flac"),
+        include_bytes!("corpus/song.mp3"),
+        include_bytes!("corpus/song.ogg"),
+        song,
+    ] {
+        let given = examine(bytes);
+        assert!(!clean(&given.inventory));
+        let (_, outcome) = process(bytes, &settings(true, false)).expect("stripped");
+        let Outcome::Processed {
+            bytes: out,
+            inventory,
+        } = outcome
+        else {
+            panic!("a sound is stripped");
+        };
+        assert!(clean(&inventory), "{:?}", given.sniffed.mime);
+        assert!(!out.windows(8).any(|w| w == b"MadeUpBy"));
+    }
+}
+
 /// Plain text has nothing to find and is sent as it is; `WebM`, for which
 /// kyubi has no parser, is refused (Q186).
 #[test]
