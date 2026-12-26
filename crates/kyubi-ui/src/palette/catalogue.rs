@@ -767,6 +767,20 @@ pub(crate) const ROWS: &[Row] = &[
         "Go to your newest file that gives something away",
         "metadata exif location own privacy",
     ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "media::CheckOlderPhotos",
+        "Download and check your older photos for what they give away",
+        "metadata exif location own privacy pictures scan",
+    ),
+    found_by(
+        GO,
+        ANYWHERE,
+        "media::StopCheckingPhotos",
+        "Stop checking your older photos",
+        "metadata exif cancel download pictures scan",
+    ),
     one(
         MESSAGE,
         IN_MESSAGES,
