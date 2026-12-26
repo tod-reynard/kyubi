@@ -947,6 +947,38 @@ debug_variants!(crate::keys::System {
     Linux,
 });
 
+// A key binding's condition (KW-1 to KW-6): the systems it names, and the
+// places of its other leaves, whose text the shell keeps.
+impl fmt::Debug for crate::keys::When {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Os { system, is } => f
+                .debug_struct("Os")
+                .field("system", system)
+                .field("is", is)
+                .finish(),
+            Self::Atom(at) => f.debug_tuple("Atom").field(at).finish(),
+            Self::Not(inner) => f.debug_tuple("Not").field(inner).finish(),
+            Self::And(left, right) => f.debug_tuple("And").field(left).field(right).finish(),
+            Self::Or(left, right) => f.debug_tuple("Or").field(left).field(right).finish(),
+            Self::Under(parent, child) => {
+                f.debug_tuple("Under").field(parent).field(child).finish()
+            }
+        }
+    }
+}
+
+impl fmt::Debug for crate::keys::Settled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Always => f.write_str("Always"),
+            Self::Never => f.write_str("Never"),
+            Self::When(when) => f.debug_tuple("When").field(when).finish(),
+            Self::BesideArrow => f.write_str("BesideArrow"),
+        }
+    }
+}
+
 // A chord of a keymap (KT-20 to KT-22): modifiers and a key's name, which
 // are the keymap's own and name nothing of an account.
 impl fmt::Debug for crate::keys::ChordKey {
@@ -2245,6 +2277,9 @@ impl fmt::Debug for crate::settings::CondSet {
             .field("favourite", &self.favourite)
             .field("invite", &self.invite)
             .field("low_priority", &self.low_priority)
+            .field("linux", &self.linux)
+            .field("macos", &self.macos)
+            .field("windows", &self.windows)
             .field("public", &self.public)
             .field("thread", &self.thread)
             .finish()
@@ -2261,6 +2296,7 @@ impl fmt::Debug for crate::settings::Facts {
             .field("low_priority", &self.low_priority)
             .field("favourite", &self.favourite)
             .field("thread", &self.thread)
+            .field("os", &self.os)
             .finish()
     }
 }

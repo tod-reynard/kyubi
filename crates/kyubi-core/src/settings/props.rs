@@ -4,13 +4,15 @@
 //! non-interference (SR-2), tighten-only (SR-3), policy dominance (SR-4),
 //! what `inspect` records (SR-8), storage-order independence (SR-9),
 //! untrusted layers never loosen (SR-11), profile locality (SR-12), derived
-//! trust (SR-13), permission (SR-14), non-empty scopes (SR-21) and depths
-//! (SR-25).
+//! trust (SR-13), permission (SR-14), non-empty scopes (SR-21), depths
+//! (SR-25) and, in values, where an edit goes (SR-27).
 //!
 //! "Two stacks differ only in layers of a kind" is written with [`keep`]:
 //! the two stacks are equal once the layers of that kind are dropped.
 #[cfg(verus_only)]
 use super::chain::ChainModel;
+#[cfg(verus_only)]
+use super::edit::{EditModel, spec_edit, spec_edit_block};
 #[cfg(verus_only)]
 use super::fold::{
     Placed, Role, Step, StepKind, Trace, VState, active_role, contribution, defines,
@@ -23,7 +25,7 @@ use super::layer::{
     CondSet, Facts, Ignored, JoinRule, LayerKey, LayerModel, MetaModel, Permit, Scope, Source,
     applies, in_scopes, key_rank, lemma_key_rank_is_injective, lemma_sr7_scope_major,
     lemma_sr7_sources_apply_in_order, narrower, permitted, same_value, scope_rank, source_rank,
-    spec_permits,
+    spec_permits, system_alone,
 };
 #[cfg(verus_only)]
 use super::order::{
@@ -42,6 +44,8 @@ use super::stack::{
 };
 #[cfg(verus_only)]
 use super::value::{ValueModel, index_of, is_empty_set, is_in, list_inter, same_members};
+#[cfg(verus_only)]
+use crate::keys::System;
 use vstd::prelude::*;
 
 verus! {
@@ -51,9 +55,15 @@ pub open spec fn not_narrower(max: Scope) -> spec_fn(Placed) -> bool {
     |p: Placed| !narrower(p.layer.key.scope, max)
 }
 
-/// SR-2. The layers of plain values that are not narrower than a max scope.
-pub open spec fn plain_and_not_narrower(max: Scope) -> spec_fn(Placed) -> bool {
-    |p: Placed| p.layer.key.condition is None && !narrower(p.layer.key.scope, max)
+/// SR-2. The layers no room and no panel has a part in, and that are not
+/// narrower than a max scope: plain values, and the blocks that ask for the
+/// operating system alone (D530).
+pub open spec fn roomless_and_not_narrower(max: Scope) -> spec_fn(Placed) -> bool {
+    |p: Placed|
+        (p.layer.key.condition is None || system_alone(p.layer.key.condition->0)) && !narrower(
+            p.layer.key.scope,
+            max,
+        )
 }
 
 /// SR-12. The layers of the profile chain.
@@ -603,8 +613,11 @@ pub proof fn lemma_sr2_scope_non_interference(
 /// SR-2. When the max scope is broader than `room`, two stacks that differ
 /// only in condition blocks, in layers narrower than the max scope, or in
 /// the context's condition facts resolve to the same value, because no block
-/// may set such a setting. So nothing in a room's state, its space chain or
-/// its condition blocks can change an `application` or `account` setting.
+/// may set such a setting. Since D530 the blocks that ask for the operating
+/// system alone may, so the two stacks hold the same ones, and the two
+/// contexts are of one system; every other fact and every other block may
+/// differ. So nothing in a room's state, its space chain or the condition
+/// blocks it makes hold can change an `application` or `account` setting.
 pub proof fn lemma_sr2_blocks_and_facts_cannot_reach_broader_settings(
     a: Seq<Placed>,
     facts_a: Facts,
@@ -615,14 +628,15 @@ pub proof fn lemma_sr2_blocks_and_facts_cannot_reach_broader_settings(
 )
     requires
         !(meta.max_scope is Room),
-        keep(a, plain_and_not_narrower(meta.max_scope)) == keep(
+        facts_a.os == facts_b.os,
+        keep(a, roomless_and_not_narrower(meta.max_scope)) == keep(
             b,
-            plain_and_not_narrower(meta.max_scope),
+            roomless_and_not_narrower(meta.max_scope),
         ),
     ensures
         spec_resolve(a, key, meta, facts_a) == spec_resolve(b, key, meta, facts_b),
 {
-    let pred = plain_and_not_narrower(meta.max_scope);
+    let pred = roomless_and_not_narrower(meta.max_scope);
     lemma_silent_layers_drop(a, pred, key, meta, facts_a);
     lemma_silent_layers_drop(b, pred, key, meta, facts_b);
     let kept = keep(a, pred);
@@ -638,7 +652,7 @@ pub proof fn lemma_sr2_space_and_room_layers_are_narrower(meta: MetaModel, p: Pl
         meta.max_scope is Application || meta.max_scope is Profile || meta.max_scope is Account,
         p.layer.key.scope is Space || p.layer.key.scope is Room,
     ensures
-        !plain_and_not_narrower(meta.max_scope)(p),
+        !roomless_and_not_narrower(meta.max_scope)(p),
         !not_narrower(meta.max_scope)(p),
 {
 }
@@ -1280,6 +1294,9 @@ pub open spec fn example_block(dm: bool) -> CondSet {
         favourite: false,
         invite: false,
         low_priority: false,
+        linux: false,
+        macos: false,
+        windows: false,
         public: !dm,
         thread: false,
     }
@@ -2598,6 +2615,112 @@ pub(super) proof fn lemma_same_layers_same_positions(x: Seq<Placed>, y: Seq<Plac
     }
 }
 
+/// SR-14, SR-18, D530, in values: configuration.md's example of a zoom for
+/// one system. A `replace` setting without a safety order, whose max scope
+/// is `profile`, has the default 90 and three layers at the `application`
+/// scope: the plain value 100, 125 in `[os=windows]`, and 150 in
+/// `[dm][os=windows]`, which may not set it. On Windows the result is 125,
+/// from the `[os=windows]` block, in a direct chat as in no room; on Linux
+/// and on macOS it is the plain 100.
+pub proof fn lemma_sr14_a_value_for_one_system(
+    key: Seq<char>,
+    meta: MetaModel,
+    none: CondSet,
+    facts: Facts,
+)
+    requires
+        meta.max_scope is Profile,
+        meta.merge is Replace,
+        meta.order is None,
+        meta.default == ValueModel::Int(90),
+        !meta.on_homeserver,
+        !meta.restricted,
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        !none.dm && !none.encrypted && !none.favourite && !none.invite && !none.low_priority
+            && !none.linux && !none.macos && !none.windows && !none.public && !none.thread,
+    ensures
+        ({
+            let windows = CondSet { windows: true, ..none };
+            let in_dm = CondSet { dm: true, ..windows };
+            let layer = |condition: Option<CondSet>, zoom: i64, trusted: bool|
+                Placed {
+                    layer: example_layer(Scope::Application, condition, key, ValueModel::Int(zoom)),
+                    trusted,
+                };
+            let s = seq![
+                layer(None, 100, true),
+                layer(Some(windows), 125, true),
+                layer(Some(in_dm), 150, false),
+            ];
+            &&& strictly_ordered(s)
+            &&& facts.os is Windows ==> spec_resolve(s, key, meta, facts).value == ValueModel::Int(
+                125,
+            ) && spec_role(s, key, meta, facts, 1) == Role::Winner { tightened: false }
+            &&& !(facts.os is Windows) ==> spec_resolve(s, key, meta, facts).value
+                == ValueModel::Int(100) && spec_role(s, key, meta, facts, 1) == Role::Inactive
+            &&& spec_role(s, key, meta, facts, 2) == Role::Ignored(Ignored::BlockContent)
+        }),
+{
+}
+
+/// SR-27, D530, in values: an edit of the zoom that has one value for every
+/// system and one for Windows. The application file has the plain value 100
+/// and 125 in `[os=windows]`. On Windows an edit goes to the block: 150
+/// written there is in force, 150 written to the plain value would leave 125
+/// in force, and a reset of the block brings back the plain 100. On Linux and
+/// macOS it goes to the plain value, 150 there is in force, and an edit of the
+/// block changes nothing. Neither `[dm][os=windows]`, `[os=linux]` nor
+/// `[os=linux][os=windows]` is where an edit on Windows goes.
+pub proof fn lemma_sr27_a_zoom_edited_on_windows(
+    key: Seq<char>,
+    meta: MetaModel,
+    none: CondSet,
+    facts: Facts,
+)
+    requires
+        meta.max_scope is Profile,
+        meta.merge is Replace,
+        meta.order is None,
+        meta.default == ValueModel::Int(90),
+        !meta.on_homeserver,
+        !meta.restricted,
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        !none.dm && !none.encrypted && !none.favourite && !none.invite && !none.low_priority
+            && !none.linux && !none.macos && !none.windows && !none.public && !none.thread,
+    ensures
+        ({
+            let windows = CondSet { windows: true, ..none };
+            let linux = CondSet { linux: true, ..none };
+            let in_dm = CondSet { dm: true, ..windows };
+            let both = CondSet { linux: true, ..windows };
+            &&& spec_edit_block(seq![windows], System::Windows) == Some(windows)
+            &&& spec_edit_block(seq![windows], System::Linux) is None
+            &&& spec_edit_block(seq![windows], System::MacOs) is None
+            &&& spec_edit_block(seq![in_dm, linux, both], System::Windows) is None
+            &&& spec_edit_block(seq![in_dm, linux, both, windows], System::Windows) == Some(windows)
+            &&& spec_edit_block(seq![in_dm, linux, both, windows], System::Linux) == Some(linux)
+            &&& spec_edit_block(Seq::empty(), System::Windows) is None
+        }),
+        ({
+            let windows = CondSet { windows: true, ..none };
+            let layer = |condition: Option<CondSet>, zoom: i64|
+                Placed {
+                    layer: example_layer(Scope::Application, condition, key, ValueModel::Int(zoom)),
+                    trusted: true,
+                };
+            let s = seq![layer(None, 100), layer(Some(windows), 125)];
+            let set = EditModel::Set(ValueModel::Int(150));
+            let zoom_after = |at: int, op: EditModel|
+                spec_resolve(spec_edit(s, at, key, op), key, meta, facts).value;
+            &&& facts.os is Windows ==> zoom_after(1, set) == ValueModel::Int(150)
+            &&& facts.os is Windows ==> zoom_after(0, set) == ValueModel::Int(125)
+            &&& facts.os is Windows ==> zoom_after(1, EditModel::Remove) == ValueModel::Int(100)
+            &&& !(facts.os is Windows) ==> zoom_after(0, set) == ValueModel::Int(150)
+            &&& !(facts.os is Windows) ==> zoom_after(1, set) == ValueModel::Int(100)
+        }),
+{
+}
+
 /// SR-9. Storage-order independence. Two lists that hold the same layers, in
 /// any order, give the same stack, so `resolve` gives the same result for
 /// every permutation of the layers passed to `LayerStack::new`.
@@ -2814,8 +2937,9 @@ pub proof fn lemma_sr12_application_settings_ignore_the_profile(
 /// pin, and its block, if it is one, holds no untrusted condition; and a
 /// block holding `[dm]`, `[encrypted]`, `[public]` or `[invite]` is
 /// untrusted in whichever scope it appears, while one holding only
-/// `[low_priority]`, `[favourite]` and `[thread]` is not made untrusted by
-/// them.
+/// `[low_priority]`, `[favourite]`, `[thread]` and the operating system is
+/// not made untrusted by them. So a block that asks for the system alone is
+/// trusted exactly where plain values are (D530).
 pub proof fn lemma_sr13_trust_is_derived(key: LayerKey, chain: ChainModel)
     ensures
         key.condition is None && !(key.scope is Space) ==> spec_trusted(key, chain),
@@ -2826,6 +2950,8 @@ pub proof fn lemma_sr13_trust_is_derived(key: LayerKey, chain: ChainModel)
         key.condition is Some && !(key.scope is Space) && !key.condition->0.dm
             && !key.condition->0.encrypted && !key.condition->0.public && !key.condition->0.invite
             ==> spec_trusted(key, chain),
+        key.condition is Some && system_alone(key.condition->0) ==> (spec_trusted(key, chain)
+            <==> spec_trusted(LayerKey { condition: None, ..key }, chain)),
 {
 }
 
