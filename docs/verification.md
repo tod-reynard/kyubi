@@ -267,7 +267,7 @@ attempt, successful or not, is recorded in
 | 139 | The message a reply answers | `kyubi-core::replied` | RP-1 to RP-12 | Over any run of inputs the account's homeserver is asked for the message that a reply answers at most once, and once more for each press of *Try again* and each return of the account, never two at once if the shell says truly whether one is out, and only when the device does not hold it and it is on screen at its account's turn or the user pressed; a deleted message stays deleted, whatever answer was on its way, and what was found or refused is never asked for again; of a list's rows exactly the ones on screen are asked for, each message once; the quote says that the message was deleted before anything else and shows nothing of a person the account ignores, and another account's text only as the key pool's; and a stored draft goes out only as the reply it is, asking first for a pooled message ([D690, D691, D692](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 148 | Where a closed panel goes | `kyubi-core::layout` | HM-1 to HM-6 | Of the panels an edit would close, exactly those go back to a dock whose view belongs in that dock, that are outside it, and that are the only panel of their view; the edit still runs unless every panel it would close goes back ([D780](architecture.md#decision-records)); verified 2026-12-23 |
 | 154 | Key badges | `kyubi-core::keys` (`badges`) | KB-1 to KB-9 | While control, alt or the platform key is held, an element that acts where the focus is shows its last key with exactly the held modifiers, brightly, or, where it has none and shift is not held, the last that takes shift as well, dimly; a key written as the character shift and a digit type counts as both; the badges come after one delay that no further modifier starts again, a key or a mouse button ends them until all three are let go, and none are shown once the window is not the active one or the setting is off ([D861](architecture.md#decision-records)); specified, audited and proved 2026-12-23 |
-| 162 | How the rails are arranged | `kyubi-core::rail_order` | RA-1 to RA-15 | The space rail shows a top-level space unless it was taken off, and a subspace that was pinned, each once, by their orders byte by byte and the rest as given; a top-level space taken off is a row of the Rooms tab; a move changes the place of one space and of nothing else, whatever order the spaces are given in, and where there is room gives a new order only to that space and to those without one that come to stand before it; an order is sent only with sharing on, only for a top-level space and only for a move, only where it is not the one on its way to the homeserver or, where none is, the one that is there, and is kept here first; no move is lost to the answer of an earlier one; and a move on the account rail deals the numbers of its accounts out again, rising from place to place ([D940, D941](architecture.md#decision-records)); specified 2026-12-25, audited, corrected and proved the same day |
+| 162 | How the rails are arranged | `kyubi-core::rail_order` | RA-1 to RA-16 | The space rail shows a top-level space unless it was taken off, and a subspace that was pinned, each once, by their orders byte by byte and the rest as given; a top-level space taken off is a row of the Rooms tab; a move changes the place of one space and of nothing else, whatever order the spaces are given in, and where there is room gives a new order only to that space and to those without one that come to stand before it; an order is sent only with sharing on, only for a top-level space and only for a move, only where it is not the one on its way to the homeserver or, where none is, the one that is there, and is kept here first; no move is lost to the answer of an earlier one, nor to a sync that brings an earlier one back; and a move on the account rail deals the numbers of its accounts out again, rising from place to place ([D940, D941](architecture.md#decision-records)); specified 2026-12-25, audited, corrected and proved the same day |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -36910,6 +36910,7 @@ pub fn choice_for(top_level: bool, on_rail: bool) -> SpaceTab;
 pub fn step_to(from: usize, len: usize, forward: bool) -> Option<usize>;
 pub fn arrange_accounts(accounts: &[(u64, u32)], from: usize, to: usize) -> Option<Vec<(u64, u32)>>;
 pub fn drops_kept(kept: Option<&[u8]>, answered: &[u8], accepted: bool, more: bool) -> bool;
+pub fn echo_of(accepted: &[Vec<u8>], synced: &[u8]) -> Option<usize>;
 ```
 
 **The callers**, planned for the same feature: `kyubi-matrix`'s account
@@ -36937,6 +36938,12 @@ to them:
   shared one in the same step; the SDK's copy of the account data has it
   only after the next sync, and the space would jump back until then. A
   request that ends without an answer counts as refused.
+- The accepted orders of a space are remembered, oldest first, until a
+  sync brings them back, and the last of them is the shared one. Every
+  order that a sync brings goes to `echo_of`. One of them has come back
+  with all before it; for any other they are all forgotten, and so is
+  the one on its way once it is accepted, since the SDK's copy is the
+  newer one.
 - The keys of spaces are one account's, so a permit is used by the
   account whose spaces were given.
 - `arrange_accounts` is given the accounts of one profile by rising
@@ -37045,9 +37052,13 @@ index into the rail as it is shown.
   each answer accepted, refused, late or come twice.
 - RA-14. Totality. No function has a precondition or panics. The
   signatures state it.
-- RA-15. Pinning. What `choice_for` gives makes a tab exactly when one is
-  asked for, by RA-1's rule, and is `Automatic` wherever that does.
+- RA-15. Pinning. What `choice_for` gives makes a tab exactly when one
+  is asked for, by RA-1's rule, and is `Automatic` wherever that does.
   Second statement: the clause on `Automatic`.
+- RA-16. An order that comes back. `echo_of` finds the first accepted
+  order that is the one a sync brought, and none exactly where no
+  accepted one is. So an order sent before the newest one, which a sync
+  brings later, moves nothing. Second statement: the clause on none.
 
 **Readings chosen**, where D940 and D941 are silent:
 

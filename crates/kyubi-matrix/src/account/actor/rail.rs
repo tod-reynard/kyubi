@@ -23,6 +23,8 @@ use kyubi_core::gate::SettingsMemo;
 use kyubi_core::rail_order::{
     self, ArrangedSpace, KeptOrder, RailSpace, ShareOrderPermit, SpaceTab as Choice,
 };
+use matrix_sdk::config::RequestConfig;
+use matrix_sdk::ruma::api::client::config::set_room_account_data;
 use matrix_sdk::ruma::events::RoomAccountDataEventType;
 use matrix_sdk::ruma::events::space_order::SpaceOrderEventContent;
 use matrix_sdk::ruma::{OwnedRoomId, RoomId, SpaceChildOrder};
@@ -66,7 +68,8 @@ pub(super) struct Rail {
 struct Sending {
     space: u64,
     order: Vec<u8>,
-    /// How many shared orders of the space had come from a sync before.
+    /// How many shared orders of the space that were no echo had come from a
+    /// sync before.
     heard: u64,
 }
 
@@ -94,12 +97,48 @@ struct State {
     own: HashMap<OwnedRoomId, Own>,
     inputs: Option<SpaceInputs>,
     memo: SettingsMemo,
-    /// The orders the homeserver accepted, until a sync brings one.
-    accepted: HashMap<OwnedRoomId, Vec<u8>>,
-    /// How many shared orders of each space came from a sync.
+    /// The orders the homeserver accepted and no sync has brought back yet,
+    /// oldest first. The last is the space's shared one.
+    accepted: HashMap<OwnedRoomId, Vec<Vec<u8>>>,
+    /// How many shared orders of each space came from a sync that were none
+    /// of those.
     heard: HashMap<OwnedRoomId, u64>,
+    /// How many times syncs were missed, each of which may have brought one.
+    missed: u64,
     /// What was last reported.
     last: Option<Shown>,
+}
+
+impl State {
+    fn heard(&self, space: &RoomId) -> u64 {
+        self.heard.get(space).copied().unwrap_or(0) + self.missed
+    }
+
+    /// Takes a shared order that a sync brought (RA-16): one of the accepted
+    /// ones has come back with those before it, and any other is newer than
+    /// all of them.
+    fn hear(&mut self, space: &RoomId, order: Option<&[u8]>) {
+        let accepted = self.accepted.get_mut(space);
+        let echo = order.and_then(|order| {
+            let accepted = accepted.as_deref()?;
+            rail_order::echo_of(accepted, order)
+        });
+        match (accepted, echo) {
+            (Some(accepted), Some(at)) => {
+                accepted.drain(..=at);
+            }
+            _ => {
+                self.accepted.remove(space);
+                *self.heard.entry(space.to_owned()).or_default() += 1;
+            }
+        }
+    }
+
+    /// Takes that syncs were missed: what the client's store holds counts.
+    fn miss(&mut self) {
+        self.accepted.clear();
+        self.missed += 1;
+    }
 }
 
 /// A space's own settings.
@@ -230,7 +269,8 @@ impl Reader {
             for room in rooms {
                 let id = room.room_id().to_owned();
                 let own = state.own.get(&id).cloned().unwrap_or_default();
-                let shared = match state.accepted.get(&id) {
+                let accepted = state.accepted.get(&id).and_then(|orders| orders.last());
+                let shared = match accepted {
                     Some(order) => Some(order.clone()),
                     None => shared_order(&room).await,
                 };
@@ -247,6 +287,17 @@ impl Reader {
         placed
     }
 
+    /// A joined space that is not a top-level one, as the SDK lists it. Its
+    /// graph of the spaces is built by a task of its own, which may not have
+    /// taken the sync yet that this one has: then it is built now.
+    async fn space_below(&self, id: &RoomId) -> Option<SpaceRoom> {
+        if let Some(room) = self.spaces.get_space_room(id).await {
+            return Some(room);
+        }
+        let _top = self.spaces.top_level_joined_spaces().await;
+        self.spaces.get_space_room(id).await
+    }
+
     /// Reports the rail, if it is not as it was last reported. Whether
     /// anyone still hears it.
     async fn report(&self) -> bool {
@@ -261,7 +312,7 @@ impl Reader {
             let listed = state.top.whole().iter().find(|s| s.room_id == one.id);
             let room = match listed {
                 Some(room) => Some(room.clone()),
-                None => self.spaces.get_space_room(&one.id).await,
+                None => self.space_below(&one.id).await,
             };
             rail.extend(room.map(|room| rows::space(&self.keys, &room)));
         }
@@ -285,21 +336,21 @@ impl Reader {
                 .is_ok()
     }
 
-    /// Notes the shared orders a sync brought, which are newer than what the
-    /// homeserver accepted before them. Whether the sync may have changed the
-    /// rail.
+    /// Notes the shared orders a sync brought. Whether the sync may have
+    /// changed the rail.
     async fn hear(&self, updates: &RoomUpdates) -> bool {
         let mut concerns = !updates.left.is_empty();
         let event_type = RoomAccountDataEventType::SpaceOrder.to_string();
         for (id, update) in &updates.joined {
             concerns |= self.client.get_room(id).is_some_and(|room| room.is_space());
-            let ordered = update.account_data.iter().any(|event| {
+            let ordered = update.account_data.iter().rfind(|event| {
                 event.get_field::<String>("type").ok().flatten().as_ref() == Some(&event_type)
             });
-            if ordered {
-                let mut state = self.state.lock().await;
-                state.accepted.remove(id);
-                *state.heard.entry(id.clone()).or_default() += 1;
+            if let Some(event) = ordered {
+                let content = event.get_field::<SpaceOrderEventContent>("content");
+                let order = content.ok().flatten().map(|content| content.order);
+                let order = order.as_ref().map(|order| order.as_str().as_bytes());
+                self.state.lock().await.hear(id, order);
             }
         }
         concerns
@@ -352,6 +403,7 @@ impl Rail {
                 memo: SettingsMemo::unasked(),
                 accepted: HashMap::new(),
                 heard: HashMap::new(),
+                missed: 0,
                 last: None,
             }),
         });
@@ -373,7 +425,7 @@ impl Rail {
                         update = updates.recv() => match update {
                             Ok(update) => watching.hear(&update).await,
                             Err(broadcast::error::RecvError::Lagged(_)) => {
-                                watching.state.lock().await.accepted.clear();
+                                watching.state.lock().await.miss();
                                 true
                             }
                             Err(broadcast::error::RecvError::Closed) => break,
@@ -472,22 +524,34 @@ impl Rail {
         })
     }
 
-    /// Sends one order to the account's homeserver, on a task of its own.
+    /// Sends one order to the account's homeserver, on a task of its own. It
+    /// gives up after a few tries, which the user hears: the SDK would go on
+    /// for a quarter of an hour, also after sharing was turned off.
     async fn send(&mut self, permit: &ShareOrderPermit) {
         let order = permit.order().to_vec();
         let Some(room) = self.reader.room(permit.space()) else {
             return;
         };
         let state = self.reader.state.lock().await;
-        let heard = state.heard.get(room.room_id()).copied().unwrap_or(0);
+        let heard = state.heard(room.room_id());
         drop(state);
         let content = std::str::from_utf8(&order)
             .ok()
             .and_then(|order| SpaceChildOrder::parse(order).ok())
             .map(SpaceOrderEventContent::new);
+        let request = content.and_then(|content| {
+            let user = room.own_user_id().to_owned();
+            let space = room.room_id().to_owned();
+            set_room_account_data::v3::Request::new(user, space, &content).ok()
+        });
         let request = async move {
-            match content {
-                Some(content) => room.set_account_data(content).await.is_ok(),
+            match request {
+                Some(request) => room
+                    .client()
+                    .send(request)
+                    .with_request_config(RequestConfig::short_retry())
+                    .await
+                    .is_ok(),
                 None => false,
             }
         };
@@ -531,8 +595,9 @@ impl Rail {
         let kept = {
             let mut state = self.reader.state.lock().await;
             self.reader.read_own(&mut state).await;
-            if accepted && state.heard.get(&room).copied().unwrap_or(0) == sending.heard {
-                state.accepted.insert(room.clone(), sending.order.clone());
+            if accepted && state.heard(&room) == sending.heard {
+                let orders = state.accepted.entry(room.clone()).or_default();
+                orders.push(sending.order.clone());
             }
             state.own.get(&room).and_then(|own| own.kept.clone())
         };

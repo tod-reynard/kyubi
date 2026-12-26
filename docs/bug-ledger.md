@@ -9571,3 +9571,36 @@ found is answered under I or V, which would have come before it.
   `view_tests::log_view::the_filter_is_emptied_by_mouse`, for the
   filter, by the same target.
 - **Fixed by**: this entry's commit.
+
+### B970. 2026-12-26, a space jumps back after two quick moves with a shared order
+
+- **Found by**: the `shell-reviewer`, before the feature landed.
+- **Where**: `kyubi-matrix`'s `account/actor/rail.rs`, unverified shell.
+- **What went wrong**: every order that a sync brought counted as newer
+  than what the homeserver had accepted. After two quick moves of one
+  space, the sync that brought back the first undid the second on the
+  rail until the next sync.
+- **Since**: never on master (D940).
+- **Would have caught it first**: a mock homeserver whose sync sends
+  back every account data event it was given, as a real one does. The
+  tests' mock answered the request and never sent it back.
+- **Regression test**:
+  `rail::an_echo_of_an_earlier_order_moves_nothing`.
+- **Fixed by**: this entry's commit: RA-16 tells an echo from another
+  client's order.
+
+### B971. 2026-12-26, a space's menu could move a space of another account
+
+- **Found by**: the `shell-reviewer`, before the feature landed.
+- **Where**: `kyubi-ui`'s `workspace/context_menu.rs` and
+  `workspace/rails.rs`, unverified shell.
+- **What went wrong**: the keys of spaces are numbered in each account.
+  A menu that `kyubi-ctl` opened for a space of an account that is not
+  browsed, or a drag during which the account was changed by key, acted
+  on the browsed account's space with the same key.
+- **Since**: never on master (D940).
+- **Would have caught it first**: view tests in which two accounts use
+  the same keys for different spaces, for every entry of every menu.
+- **Regression test**:
+  `view_tests::rails::a_space_is_not_moved_in_another_account`.
+- **Fixed by**: this entry's commit.

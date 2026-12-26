@@ -21,7 +21,7 @@ use tokio::sync::oneshot;
 
 use super::super::Workspace;
 use super::super::context_menu::actions::{Open, Subject};
-use super::super::context_menu_tests::pick;
+use super::super::context_menu_tests::{entries, pick};
 use super::navigator::{entry, settings, tree};
 use super::{space_tab, workspace_of};
 use crate::accounts::navigator as nav;
@@ -258,6 +258,51 @@ fn a_drop_that_goes_nowhere_changes_nothing(cx: &mut TestAppContext) {
     drop(account.next());
     assert_eq!(spaces(&ws, cx), ["Ash", "Elm", "Oak"]);
     assert!(status(&ws, cx).contains("not saved"), "{}", status(&ws, cx));
+}
+
+/// A space's key names another space in another account: a drag that began
+/// before the account was changed lands nowhere, and the menu of a space of
+/// an account that is not browsed moves nothing.
+#[gpui::test]
+fn a_space_is_not_moved_in_another_account(cx: &mut TestAppContext) {
+    let (ws, account, cx) = window(cx, 2);
+    let tabs = |spaces: &[(u64, &str)]| {
+        let values = spaces.iter().map(|(key, name)| space_tab(*key, name));
+        AccountEvent::Spaces(vec![VectorDiff::Reset {
+            values: values.collect(),
+        }])
+    };
+    let other = tabs(&[(10, "Fir"), (20, "Yew"), (30, "Box")]);
+    ws.update(cx, |ws, cx| ws.account_event(1, other, cx));
+    let (from, to) = (on_space(&ws, cx, 10, 0.5), on_space(&ws, cx, 30, 0.8));
+    let none = Modifiers::default();
+    cx.simulate_mouse_down(from, MouseButton::Left, none);
+    for _ in 0..2 {
+        cx.simulate_mouse_move(to, MouseButton::Left, none);
+        cx.run_until_parked();
+    }
+    assert!(cx.debug_bounds("rail-drop").is_some());
+    ws.update(cx, |ws, cx| ws.browse_account(1, cx));
+    cx.run_until_parked();
+    cx.simulate_mouse_move(to, MouseButton::Left, none);
+    cx.run_until_parked();
+    cx.simulate_mouse_up(to, MouseButton::Left, none);
+    cx.run_until_parked();
+    assert_eq!(spaces(&ws, cx), ["Fir", "Yew", "Box"]);
+
+    let of = |cx: &mut VisualTestContext, account: usize| {
+        let tab = "20".to_owned();
+        cx.dispatch_action(Open {
+            on: Some(Subject::Space { account, tab }),
+            at: None,
+        });
+        let offered = entries(&ws, cx);
+        cx.simulate_keystrokes("escape");
+        ["back", "on", "unpin"].map(|id| offered.contains(&id))
+    };
+    assert_eq!(of(cx, 2), [true; 3]);
+    assert_eq!(of(cx, 1), [false; 3]);
+    assert!(account.quiet());
 }
 
 /// The keys move the space shown one place and stop at the ends, and the

@@ -5450,7 +5450,7 @@ impl fmt::Debug for crate::space_order::SpaceOrder {
 
 debug_model!(crate::space_order::SpaceOrderModel => "SpaceOrderModel");
 
-// The rails (RA-1 to RA-15): the shell's own numbers, never an ID. An order is
+// The rails (RA-1 to RA-16): the shell's own numbers, never an ID. An order is
 // a text that another client may have written, so its length alone is.
 debug_variants!(crate::rail_order::SpaceTab {
     Automatic,

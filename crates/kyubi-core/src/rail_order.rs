@@ -6,7 +6,7 @@
 //! the accounts on their rail.
 //!
 //! Component 162 of [verification.md](../../../docs/verification.md),
-//! properties RA-1 to RA-15.
+//! properties RA-1 to RA-16.
 //!
 //! - [`rail`] and [`outside`]: the space rail, and the spaces that the Rooms
 //!   tab lists;
@@ -16,6 +16,7 @@
 //! - [`arrange`]: a move on the space rail, with what is kept and what is
 //!   sent, by [`ShareOrderPermit`];
 //! - [`drops_kept`]: what an answer of the homeserver changes;
+//! - [`echo_of`]: whether a sync brings back an order sent before;
 //! - [`arrange_accounts`]: a move on the account rail.
 //!
 //! Spaces and accounts are the shell's own numbers, never IDs. A *place* is
@@ -1231,6 +1232,36 @@ pub fn choice_for(top_level: bool, on_rail: bool) -> (choice: SpaceTab)
     } else {
         SpaceTab::Hidden
     }
+}
+
+/// Finds the order a sync brought among those of the space that the
+/// homeserver accepted and no sync has brought back yet, oldest first.
+///
+/// RA-16: the first that is the same, which has come back now with all before
+/// it. The last of those after it is still the shared one, whatever the sync
+/// says. None for an order that is none of them: another client's, which is
+/// the shared one now. RA-14: the function has no precondition and never
+/// panics.
+pub fn echo_of(accepted: &[Vec<u8>], synced: &[u8]) -> (at: Option<usize>)
+    ensures
+        at matches Some(i) ==> i < accepted@.len() && accepted@[i as int]@ == synced@ && forall|j: int|
+            0 <= j < i ==> (#[trigger] accepted@[j])@ != synced@,
+        at is None ==> forall|j: int|
+            0 <= j < accepted@.len() ==> (#[trigger] accepted@[j])@ != synced@,
+{
+    let mut i: usize = 0;
+    while i < accepted.len()
+        invariant
+            i <= accepted@.len(),
+            forall|j: int| 0 <= j < i ==> (#[trigger] accepted@[j])@ != synced@,
+        decreases accepted@.len() - i,
+    {
+        if bytes_eq(accepted[i].as_slice(), synced) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Decides the place an item at `from` has after one step, on or back, on a

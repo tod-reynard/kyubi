@@ -62430,3 +62430,29 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Trusted assumptions added**: none.
 - **Upgrade breakage**: none yet.
 - **Left unverified**: nothing of RA-15.
+
+### 2026-12-26, Which shared order is an echo (RA-16), verified
+
+- **Component and properties**:
+  [162. How the rails are arranged](verification.md#162-how-the-rails-are-arranged),
+  RA-16 alone: `echo_of`, which tells an order of our own that a sync
+  brings back from another client's. Added after the review of the shell
+  found that the actor took every synced order as newer than its own
+  (B970).
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6` in Claude Code, a cloud
+  container. Specified and proved by the implementer of the shell, which
+  is no second look at the statement.
+- **Effort**: one session, one run of the module (3 minutes 22 seconds),
+  no failed proof.
+- **Second check**: the actor's test
+  `an_echo_of_an_earlier_order_moves_nothing`, with the echo before and
+  after the newest order is accepted, and another client's order.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: that the actor forgets and remembers as the
+  section says.

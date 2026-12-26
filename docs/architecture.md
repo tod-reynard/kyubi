@@ -12684,7 +12684,9 @@ in the account on the homeserver".
   nothing else ever does: turning the setting on sends nothing by
   itself. What the server accepted is then no longer kept here. What it
   refused stays here, the order on screen with it, and the status line
-  says so.
+  says so. A request is given up after a few tries, not after the SDK's
+  quarter of an hour; one already on its way when the setting is turned
+  off is not called back.
 - **What it tells the homeserver**: the order of the account's spaces
   and when the user changed it. The server knows which spaces they are.
   Account data is not encrypted. Pinned subspaces are never sent, nor is

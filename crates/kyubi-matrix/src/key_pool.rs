@@ -2322,6 +2322,28 @@ mod tests {
         assert_eq!(policy::candidates(&facts).len(), 1);
     }
 
+    /// The accounts are asked in the order the user gives them (D941).
+    #[test]
+    fn a_moved_account_is_asked_at_its_new_place() {
+        let pool = KeyPool::new();
+        let (a, b, c) = (acct(1), acct(2), acct(3));
+        pool.set_enabled("p", policy::EnabledRead::Value(true));
+        let mut seats = Vec::new();
+        for (one, order) in [(a, 0), (b, 1), (c, 2)] {
+            pool.register(one, "p", order);
+            let seat = pool.attach(one, ReceiveFrom::CrossSignedOrLegacy, false);
+            seats.push(seat.unwrap());
+        }
+        let asked = || policy::candidates(&pool.lock().facts(a).unwrap());
+        let before = asked();
+        pool.reorder(b, 2);
+        pool.reorder(c, 1);
+        let mut after = asked();
+        assert_eq!(after.len(), 2);
+        after.reverse();
+        assert_eq!(after, before);
+    }
+
     #[test]
     fn a_stopped_requester_loses_exactly_its_own_rows() {
         let pool = KeyPool::new();

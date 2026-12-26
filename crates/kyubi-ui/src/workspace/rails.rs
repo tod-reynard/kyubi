@@ -57,8 +57,19 @@ impl OnRail {
 /// What a drag along a rail carries.
 struct RailDrag {
     what: OnRail,
+    /// The account browsed when it began, by its index: a space's key means
+    /// another space in another account.
+    browsed: usize,
     /// Its name, as the window draws it.
     title: SharedString,
+}
+
+impl RailDrag {
+    /// Whether `other` stands on the rail this came from, while the account
+    /// `browsed` is.
+    fn shares_rail(&self, other: OnRail, browsed: usize) -> bool {
+        self.what.beside(other) && (matches!(other, OnRail::Account(_)) || self.browsed == browsed)
+    }
 }
 
 /// Where a drag along a rail stands.
@@ -211,7 +222,12 @@ impl Workspace {
                 }
             }
         });
-        item.on_drag(RailDrag { what, title }, move |dragging, offset, _, cx| {
+        let carried = RailDrag {
+            what,
+            browsed: self.nav.account,
+            title,
+        };
+        item.on_drag(carried, move |dragging, offset, _, cx| {
             let ghost = Ghost::new(dragging.title.clone(), tokens.clone(), offset);
             cx.new(|_| ghost)
         })
@@ -222,7 +238,8 @@ impl Workspace {
             cx.listener(move |this, event: &DragMoveEvent<RailDrag>, _, cx| {
                 let at = event.event.position;
                 let drawn = this.rails.drawn.is_none_or(|rail| rail.contains(&at));
-                if !event.drag(cx).what.beside(what) || !drawn || !event.bounds.contains(&at) {
+                let same_rail = event.drag(cx).shares_rail(what, this.nav.account);
+                if !same_rail || !drawn || !event.bounds.contains(&at) {
                     return;
                 }
                 let centre = event.bounds.center();
@@ -257,7 +274,8 @@ impl Workspace {
     /// Hears a drag along a rail let go of, over the whole window.
     pub(super) fn rail_root(root: Stateful<Div>, cx: &Context<'_, Self>) -> Stateful<Div> {
         root.on_drop(cx.listener(|this, dragging: &RailDrag, window, cx| {
-            if let Some(to) = this.landing(dragging.what) {
+            let same_rail = dragging.shares_rail(dragging.what, this.nav.account);
+            if same_rail && let Some(to) = this.landing(dragging.what) {
                 window.dispatch_action(Self::move_action(dragging.what, to), cx);
             }
             this.rails.dragged = None;

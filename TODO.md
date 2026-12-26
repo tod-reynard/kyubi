@@ -3268,7 +3268,7 @@ What M6 built is under Done. What is left of the rules in
       panel goes, not verified" plans. Done when both have run with each
       survivor fixed or explained.
 
-- [ ] The property test of the rails (RA-1 to RA-13, component 162;
+- [ ] The property test of the rails (RA-1 to RA-16, component 162;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
       [D940, D941](docs/architecture.md#decision-records)), by neither
       Verus role and by an agent that has not read the specification

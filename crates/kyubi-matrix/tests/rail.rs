@@ -36,7 +36,10 @@ const ORDER_EVENT: &str = "org.matrix.msc3230.space_order";
 #[derive(Clone, Default)]
 struct Store {
     values: Arc<Mutex<BTreeMap<String, BTreeMap<String, Value>>>>,
-    shares: Arc<Mutex<bool>>,
+    /// None for a setting that cannot be read.
+    shares: Arc<Mutex<Option<bool>>>,
+    /// Whether the sealed file takes no change.
+    refuses: Arc<Mutex<bool>>,
 }
 
 impl Store {
@@ -60,7 +63,7 @@ impl Store {
     }
 
     fn share(&self, on: bool) {
-        *self.shares.lock().expect("the setting") = on;
+        *self.shares.lock().expect("the setting") = Some(on);
     }
 
     /// How many spaces keep an order.
@@ -81,7 +84,8 @@ impl Store {
                     RoomRequest::Lookup(lookup) => {
                         let shares = *store.shares.lock().expect("the setting");
                         let values = lookup.keys.iter();
-                        let values = values.map(|key| (key == SHARE).then_some(json!(shares)));
+                        let values = values.map(|key| shares.filter(|_| key == SHARE));
+                        let values = values.map(|value| value.map(Value::Bool));
                         let _gone = lookup.reply.send(values.collect());
                     }
                     RoomRequest::Given(given) => {
@@ -97,6 +101,9 @@ impl Store {
                         };
                         let text = store.changed(&[(edit.room_id.to_string(), changes)]);
                         let _gone = edit.reply.send(Ok(text.into()));
+                    }
+                    RoomRequest::EditSpaces(edit) if *store.refuses.lock().expect("the switch") => {
+                        let _gone = edit.reply.send(Err("no".to_owned()));
                     }
                     RoomRequest::EditSpaces(edit) => {
                         let edits: Vec<_> = edit
@@ -320,19 +327,40 @@ impl Fixture {
         assert!(shown.await.is_ok(), "{:?} and not {names:?}", self.names());
     }
 
-    /// Sends a command, and takes what was reported before its answer.
+    /// Checks that no other rail than this is reported for a while.
+    async fn stays(&mut self, names: &[&str]) {
+        assert_eq!(self.names(), names);
+        let watched = tokio::time::timeout(Duration::from_millis(300), async {
+            loop {
+                let event = self.events.recv().await.expect("the actor runs");
+                self.take(event);
+                assert_eq!(self.names(), names);
+            }
+        });
+        let _in_time = watched.await;
+    }
+
+    /// Sends a command that is done, and takes what was reported before its
+    /// answer.
     async fn told(
         &mut self,
         with: impl FnOnce(oneshot::Sender<Result<(), RoomSettingsError>>) -> Command,
     ) {
+        self.answered(with).await.expect("done");
+    }
+
+    /// Sends a command, and takes what was reported before its answer.
+    async fn answered(
+        &mut self,
+        with: impl FnOnce(oneshot::Sender<Result<(), RoomSettingsError>>) -> Command,
+    ) -> Result<(), RoomSettingsError> {
         let (done, answer) = oneshot::channel();
         self.handle.command(with(done)).expect("the actor runs");
         let answer = tokio::time::timeout(STEP, answer).await;
-        let answer = answer.expect("in time").expect("the actor answers");
-        answer.expect("done");
         while let Ok(event) = self.events.try_recv() {
             self.take(event);
         }
+        answer.expect("in time").expect("the actor answers")
     }
 
     async fn arrange(&mut self, name: &str, to: usize) {
@@ -348,6 +376,25 @@ impl Fixture {
             done,
         })
         .await;
+    }
+
+    /// Has the next sync bring these orders of spaces, and waits until it was
+    /// asked for and the one after it too.
+    async fn sync(&self, orders: &[(&str, &str)]) {
+        let order = |order: &str| json!([{ "type": ORDER_EVENT, "content": { "order": order } }]);
+        let rooms: serde_json::Map<_, _> = orders
+            .iter()
+            .map(|(space, text)| (id(space), order(text)))
+            .collect();
+        for rooms in [json!(rooms), json!({})] {
+            *self.next.0.lock().expect("the answer") = Some(json!({
+                "pos": "3",
+                "rooms": {},
+                "extensions": { "account_data": { "global": [], "rooms": rooms } },
+            }));
+            self.until(|f| f.next.0.lock().expect("the answer").is_none())
+                .await;
+        }
     }
 
     async fn stop(self) {
@@ -413,14 +460,7 @@ async fn a_shared_order_moves_to_the_homeserver() {
     f.pin(ash, true).await;
     assert_eq!(f.names(), ["Oak", "Ash", "Elm"]);
 
-    let order = |order: &str| json!([{ "type": ORDER_EVENT, "content": { "order": order } }]);
-    *f.next.0.lock().expect("the answer") = Some(json!({
-        "pos": "3",
-        "rooms": {},
-        "extensions": { "account_data": { "global": [], "rooms": {
-            id("Elm"): order("a"), id("Oak"): order("b"),
-        } } },
-    }));
+    f.sync(&[("Elm", "a"), ("Oak", "b")]).await;
     f.shows(&["Elm", "Oak", "Ash"]).await;
     assert_eq!(f.orders.sent().len(), 1, "what came is not sent back");
     f.stop().await;
@@ -473,6 +513,60 @@ async fn the_newest_order_goes_last_and_none_after_sharing_ends() {
     tokio::time::sleep(Duration::from_millis(2500)).await;
     assert_eq!(f.orders.of(&id("Oak")).len(), 3);
     f.shows(&["Ash", "Oak", "Elm"]).await;
+    f.stop().await;
+}
+
+/// A sync that brings back an order this account sent before its newest one
+/// moves nothing, whether the newest is still on its way or has been
+/// accepted. Another client's order does.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_echo_of_an_earlier_order_moves_nothing() {
+    let mut f = Fixture::new("rail-echo").await;
+    f.store.share(true);
+    *f.orders.takes.lock().expect("the delay") = Duration::from_secs(1);
+    f.arrange("Oak", 0).await;
+    f.arrange("Oak", 1).await;
+    assert_eq!(f.names(), ["Ash", "Oak", "Elm"]);
+    f.until(|f| f.orders.of(&id("Oak")).len() == 2).await;
+    let first = f.orders.of(&id("Oak")).remove(0);
+    f.sync(&[("Oak", &first)]).await;
+    f.until(|f| f.store.kept() == 0).await;
+    f.stays(&["Ash", "Oak", "Elm"]).await;
+
+    *f.orders.takes.lock().expect("the delay") = Duration::ZERO;
+    f.arrange("Oak", 0).await;
+    f.until(|f| f.store.kept() == 0).await;
+    let second = f.orders.of(&id("Oak")).remove(1);
+    f.sync(&[("Oak", &second)]).await;
+    f.stays(&["Oak", "Ash", "Elm"]).await;
+    let third = f.orders.of(&id("Oak")).remove(2);
+    f.sync(&[("Oak", &third)]).await;
+    f.stays(&["Oak", "Ash", "Elm"]).await;
+
+    f.sync(&[("Oak", "~")]).await;
+    f.shows(&["Ash", "Oak", "Elm"]).await;
+    f.stop().await;
+}
+
+/// What a move keeps is on disk before anything is sent, so nothing is sent
+/// where that fails, and nothing where the setting cannot be read.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_sent_without_the_setting_or_the_file() {
+    let mut f = Fixture::new("rail-closed").await;
+    *f.store.shares.lock().expect("the setting") = None;
+    f.arrange("Oak", 0).await;
+    assert_eq!(f.names(), ["Oak", "Ash", "Elm"]);
+
+    f.store.share(true);
+    *f.store.refuses.lock().expect("the switch") = true;
+    let space = f.key("Elm");
+    let refused = f
+        .answered(|done| Command::ArrangeSpace { space, to: 0, done })
+        .await;
+    assert!(refused.is_err());
+    assert_eq!(f.names(), ["Oak", "Ash", "Elm"]);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(f.orders.sent(), []);
     f.stop().await;
 }
 

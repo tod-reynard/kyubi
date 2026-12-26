@@ -645,7 +645,7 @@ impl Workspace {
                     "Room"
                 }
             }
-            Subject::Space { tab, .. } => {
+            Subject::Space { account, tab } => {
                 let show = navigator::ShowTab { tab: tab.clone() };
                 items.on_chosen("show", "Show its rooms", show);
                 // The pinned tabs are no space, and a space's is its key.
@@ -666,11 +666,15 @@ impl Workspace {
                         quiet_actions::Levels { space: true },
                     );
                     Self::settings_items(&mut items, true);
-                    items.line();
-                    let on_rail = OnRail::Space(RoomKey(space));
-                    self.step_items(&mut items, on_rail, ["Move up", "Move down"]);
-                    let unpin = navigator::UnpinSpace { space: Some(space) };
-                    items.named("unpin", UNPIN_SPACE, unpin);
+                    // These name the space by its key alone, which is another
+                    // space in another account.
+                    if self.nav.account + 1 == *account {
+                        items.line();
+                        let on_rail = OnRail::Space(RoomKey(space));
+                        self.step_items(&mut items, on_rail, ["Move up", "Move down"]);
+                        let unpin = navigator::UnpinSpace { space: Some(space) };
+                        items.named("unpin", UNPIN_SPACE, unpin);
+                    }
                     items.line();
                     items.on_chosen("leave", "Leave space", membership::LeaveSpace);
                 }

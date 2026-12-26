@@ -150,6 +150,20 @@ impl Installation {
         }
     }
 
+    fn manager(&self) -> kyubi_matrix::account::manager::Manager {
+        let places = self.places.clone();
+        kyubi_matrix::account::manager::Manager::new(
+            tokio::runtime::Handle::current(),
+            places.store,
+            places.data,
+            places.cache,
+            places.config,
+            Vec::new(),
+            kyubi_core::network::Environment::Plain,
+            places.book,
+        )
+    }
+
     /// Whether anything of `acct` is left: a secret, a directory or the
     /// registry entry; and whether its settings directory is.
     fn left(&self, acct: AcctId) -> (bool, bool) {
@@ -507,20 +521,9 @@ async fn a_built_clients_directories_are_deleted_after_it_is_dropped() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_manager_runs_one_removal_to_its_end() {
     use kyubi_core::storage::RemovalRefusal;
-    use kyubi_matrix::account::manager::Manager;
 
     let install = Installation::new("manager");
-    let places = install.places.clone();
-    let manager = Manager::new(
-        tokio::runtime::Handle::current(),
-        places.store,
-        places.data,
-        places.cache,
-        places.config,
-        Vec::new(),
-        kyubi_core::network::Environment::Plain,
-        places.book,
-    );
+    let manager = install.manager();
     let forget = facts(RemovalKind::ForgetLocally, false);
     let mut ticket = manager
         .begin_removal(install.a, forget)
@@ -547,4 +550,22 @@ async fn the_manager_runs_one_removal_to_its_end() {
     assert_eq!(manager.removing(), None);
     assert_eq!(install.left(install.a), (false, false));
     assert_eq!(install.left(install.b), (true, true));
+}
+
+/// A moved account's new number is in the registry when the manager answers,
+/// which gives every account's; a place that is none changes nothing (D941).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_manager_arranges_the_accounts() {
+    let install = Installation::new("manager-arrange");
+    let manager = install.manager();
+    let (a, b) = (install.a, install.b);
+    let (written, mut orders) = manager.arrange_account(b, a).await.expect("an answer");
+    orders.sort_unstable_by_key(|(_, order)| *order);
+    assert_eq!((written, orders), (true, vec![(b, 0), (a, 1)]));
+    assert_eq!([a, b].map(|acct| install.order(acct)), [Some(1), Some(0)]);
+
+    let nowhere = AcctId::new_random();
+    let (written, orders) = manager.arrange_account(b, nowhere).await.expect("one");
+    assert_eq!((written, orders.len()), (false, 2));
+    assert_eq!([a, b].map(|acct| install.order(acct)), [Some(1), Some(0)]);
 }
