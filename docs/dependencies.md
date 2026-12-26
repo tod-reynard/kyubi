@@ -58,6 +58,7 @@ open to revision before code depends on it) or **open**.
   - [kyubi-net: HTTP](#kyubi-net-http)
   - [kyubi-settings and kyubi-settings-macros](#kyubi-settings-and-kyubi-settings-macros)
   - [kyubi-feature-api](#kyubi-feature-api)
+  - [kyubi-decoder: received media](#kyubi-decoder-received-media)
   - [kyubi-media: attachments](#kyubi-media-attachments)
   - [kyubi-core](#kyubi-core)
   - [Shared crates without an owner in the crate map](#shared-crates-without-an-owner-in-the-crate-map)
@@ -65,6 +66,7 @@ open to revision before code depends on it) or **open**.
   - [Dev-only crates: automation and end-to-end tests](#dev-only-crates-automation-and-end-to-end-tests)
   - [tor/: kyubi-tor and kyubi-socks](#tor-kyubi-tor-and-kyubi-socks)
 - [TLS: one crypto provider](#tls-one-crypto-provider)
+- [matrix-sdk-crypto: a patched copy](#matrix-sdk-crypto-a-patched-copy)
 - [SQLite: bundled](#sqlite-bundled)
 - [Rejected crates](#rejected-crates)
 - [Two workspaces and the libsqlite3-sys conflict](#two-workspaces-and-the-libsqlite3-sys-conflict)
@@ -540,7 +542,7 @@ releases, never git `main`.
 | `matrix-sdk` | `0.20.1` | 2026-12-17 | Apache-2.0 | 1.96 | `kyubi-matrix`; `kyubi-feature-*` through `kyubi-matrix` | keep defaults (`e2e-encryption`, `automatic-room-key-forwarding`, `sqlite`, `rustls-aws-lc-rs`). Add `bundled-sqlite`, `qrcode` (QR login), `sso-login` (legacy SSO; starts a local `axum` server). Add `unstable-msc4388` and `unstable-msc4354` only when a default-set feature module needs them ([features-and-mscs.md](features-and-mscs.md#ruma-unstable-features-versus-runtime-gating)). `socks` not needed: it only forwards to `reqwest/socks`, which `kyubi-net` enables | API; [research/matrix-sdk.md](research/matrix-sdk.md#1-versions-and-msrv-verified-source) (R). Every matrix-sdk crate moved from 0.20.0 to 0.20.1 on 2026-12-21 for RUSTSEC-2026-0699 to RUSTSEC-2026-0704 (patched in `>= 0.20.1`, which `cargo deny` reported that day), inside the publish-age cooldown, which was waived for that one `cargo update -p matrix-sdk --precise 0.20.1`; the manifests' `0.20.0` requirements already allow it. Its CHANGELOG lists two security fixes and the base and UI crates none; the source diff from 0.20.0 changes no public item (read 2026-12-21) |
 | `matrix-sdk-ui` | `0.20.1` | 2026-12-17 | Apache-2.0 | 1.96 | `kyubi-matrix`; dev, since 2026-12-13, `kyubi-ui` (the custom-event T0 test) | default `rustls-aws-lc-rs` (= `matrix-sdk/rustls-aws-lc-rs`), kept. `experimental-search` (= `matrix-sdk/experimental-search`) left on 2026-12-22 with `matrix-sdk-search`, tantivy and some forty crates below them: the search view reads the event cache instead (D360). Its `unstable-msc4354` forwards to matrix-sdk's; other opt-ins are `unstable-msc3956`, `unstable-msc4274`, `unstable-msc4426`, `unstable-msc4546` | API |
 | `matrix-sdk-base` | `0.20.1` | 2026-12-17 | Apache-2.0 | 1.96 | `kyubi-matrix`, directly: the crypto settings types matrix-sdk does not re-export ([crate map](architecture.md#crate-map)) | none of its own. Its default set is empty, and `e2e-encryption` arrives through matrix-sdk's default (API, read 2026-11-29). `testing` only as a dev feature | API. Since 2026-12-21 the workspace requires `0.20.1` of `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` and `matrix-sdk-test`, the release that fixes RUSTSEC-2026-0699 to RUSTSEC-2026-0704 ([bug-ledger.md](bug-ledger.md), B91), so no resolve can fall back to 0.20.0 |
-| `matrix-sdk-crypto`, `matrix-sdk-sqlite` | `0.20.1`, transitive | 2026-12-17 | Apache-2.0 | 1.96 | through `matrix-sdk` | `matrix-sdk-sqlite/bundled` through `bundled-sqlite` | API |
+| `matrix-sdk-crypto`, `matrix-sdk-sqlite` | `0.20.1`, transitive | 2026-12-17 | Apache-2.0 | 1.96 | through `matrix-sdk` | `matrix-sdk-sqlite/bundled` through `bundled-sqlite` | API. Since 2026-12-23 `matrix-sdk-crypto` is [a patched copy](#matrix-sdk-crypto-a-patched-copy) (D444) |
 | `ruma` | `0.18.0` | 2026-11-16 | MIT | 1.89 | `kyubi-feature-api`, `kyubi-feature-*`, `kyubi-matrix` | per module: each module enables the `unstable-mscNNNN` features it needs ([features-and-mscs.md](features-and-mscs.md#ruma-unstable-features-versus-runtime-gating)). `kyubi-feature-polls` enables `events` and `unstable-msc3381` (2026-12-03), which matrix-sdk-ui already turns on, so the lockfile does not change. The cfg `ruma_unstable_exhaustive_types` stays unset | API; matrix-sdk 0.20.0 requires `ruma ^0.18.0` (API) |
 | `vodozemac` | `0.11.2`, transitive | 2026-11-05 | Apache-2.0 | 1.89 | through `matrix-sdk-crypto` | none | API; matrix-sdk requires `^0.11.2` |
 | `tokio` | `1.54.1` (latest 1.54.x) | 2026-10-21 | MIT | 1.85 | `kyubi` (creates the runtime), `kyubi-matrix`, `kyubi-net`, `gpui_tokio`; since 2026-12-16 `kyubi-ui` (`sync` alone: the channel a drawn frame asks for avatars through, polled without a runtime); dev, since 2026-12-13, `kyubi-ui` (`rt`, `time`: the custom-event T0 test's current-thread runtime) | `rt-multi-thread`, `sync`, `time`, `macros`; `fs` and `io-util` where used | API; matrix-sdk requires `^1.54.1` |
@@ -709,7 +711,7 @@ lists the same versions.
 | Crate | Version | Released | Licence | MSRV | Used by | Features | Evidence |
 |---|---|---|---|---|---|---|---|
 | `schemars` | `1.2.3` | 2026-10-12 | MIT | 1.74 | `kyubi-settings`, `kyubi-feature-api` (action argument schemas), `kyubi-feature-threads` (its settings' value schemas) | defaults `derive`, `std` | API |
-| `jsonschema` | `0.63.2` | 2026-11-26 | MIT | 1.85 | `kyubi-settings` | **`default-features = false`**. Defaults are `resolve-http`, `resolve-file`, `tls-aws-lc-rs` and `idna`. `resolve-http` pulls reqwest and rustls, and the two resolvers let a `$ref` reach the network or the filesystem. Dropping `idna` presumably weakens internationalised hostname formats (inferred from the name; no kyubi setting uses them) | API; [research/config.md](research/config.md#3-crates-versions-from-the-cratesio-api) (R) |
+| `jsonschema` | `0.63.2` | 2026-11-26 | MIT | 1.85 | `kyubi-settings`; `kyubi-ui`'s tests | **`default-features = false`**. Defaults are `resolve-http`, `resolve-file`, `tls-aws-lc-rs` and `idna`. `resolve-http` pulls reqwest and rustls, and the two resolvers let a `$ref` reach the network or the filesystem. Dropping `idna` presumably weakens internationalised hostname formats (inferred from the name; no kyubi setting uses them) | API; [research/config.md](research/config.md#3-crates-versions-from-the-cratesio-api) (R) |
 | `jsonc-parser` | `0.34.0` | 2026-09-27 | MIT | not declared | `kyubi-settings` | `cst` | API |
 | `toml_edit` | `0.25.22+spec-1.1.0` | 2026-12-17 | MIT OR Apache-2.0 | 1.85 | `kyubi-settings` | defaults `parse`, `display` | API. Moved from 0.25.21 on 2026-12-19, inside the publish-age cooldown, because 0.25.21 panics on a malformed file instead of returning an error (the owner's report [toml-rs/toml#1273](https://github.com/toml-rs/toml/issues/1273), filed 2026-12-16, fixed by [toml-rs/toml#1274](https://github.com/toml-rs/toml/pull/1274), merged 2026-12-17 as `b8ed94d1b0ef`; `TODO.md`, the TOML parser item in *Done*). The release changes only `parser/document.rs` (source diff read 2026-12-19). It returns an error for the reproducer, not a document without the header's key (`kyubi-settings` `tests/it/toml.rs`, on-ci run 50467121139) |
 | `toml` | `1.2.3+spec-1.1.0` | 2026-11-25 | MIT OR Apache-2.0 | 1.85 | `kyubi-settings`, only if typed serde reads from TOML are needed. [configuration.md](configuration.md) reads through `toml_edit`'s `Document` | defaults `std`, `serde`, `parse`, `display` | API; **proposed**, not in the crate map |
@@ -751,6 +753,17 @@ which syncs an event through `MatrixMockServer` into a live timeline
 under kyubi's filter. All four were in the workspace test build already,
 with those features, through `kyubi-matrix`, so the lockfile gains four
 edges and no package.
+
+### kyubi-decoder: received media
+
+`kyubi-decoder` ([D850](architecture.md#decision-records)) brings no
+package of its own (2026-12-25). It takes `image`, `thiserror` and
+`tracing` as the workspace declares them, and confines itself through
+`kyubi-platform`, whose `windows` features grew by
+`Win32_System_JobObjects` and others that the lockfile's crate already
+has. `fuzz/` depends on it and on `kyubi-platform` since the same day,
+for the `decoder_answer` target, which adds `windows` and the `objc2`
+crates to `fuzz/Cargo.lock` at the root's versions.
 
 ### kyubi-media: attachments
 
@@ -869,6 +882,12 @@ others, so their "used by" column is **proposed**.
 | `windows` | `0.62.2` | 2025-10-06 | MIT OR Apache-2.0 | 1.82 | `kyubi-platform`, `cfg(windows)` only ([D35](architecture.md#decision-records), from Q28); `kyubi-ui` for `SetWindowDisplayAffinity` and clipboard formats | `Win32_Foundation`, `Win32_Security`, `Win32_Security_Authorization` and `Win32_System_Threading` (M2, 2026-11-30: the directory ACL, its reader and process creation with a handle list), beside the 129 that gpui-pre already enables; since 2026-12-23 `Win32_System_ErrorReporting` (D632), `Win32_Storage_FileSystem` (whether a drive keeps rights, D633), `Win32_System_RemoteDesktop` and `Win32_Graphics_Gdi` (the session's lock and the window that hears of it, D636); since 2026-12-25 `Win32_System_Memory` (the locked pages of keys, D639). `kyubi-ui` (M4, 2026-12-01) enables `Win32_Foundation` and `Win32_UI_WindowsAndMessaging` for `SetWindowDisplayAffinity`, both already among gpui-pre's, and (M6, 2026-12-05) `UI_Notifications` for `ToastNotificationManager::History` and `ToastNotificationHistory::ClearWithId` ([D62](architecture.md#decision-records)), also among gpui-pre-windows', so the lockfile does not change; and (M6, 2026-12-07) `Win32_System_DataExchange`, `Win32_System_Memory` and `Win32_System_Ole` for the marked secret copy (`kyubi_ui::secret_clipboard`), all three among gpui-pre-windows' own, so the lockfile does not change either; and (M6, 2026-12-12) `Win32_System_SystemInformation` (`GetComputerNameExW`) and `Win32_System_WindowsProgramming` (`GetUserNameW`) in `kyubi-platform` for the host and OS user names the device rename checks a name against, the first among gpui-pre-windows' own and the second among gpui-pre's, so the lockfile does not change; and (2026-12-19, [D111](architecture.md#decision-records)) `Win32_System_Power` and `Win32_System_LibraryLoader` (both among gpui-pre's), `Win32_NetworkManagement_IpHelper` and `Win32_Networking_WinSock` in `kyubi-platform` for the resume and connectivity-hint notifications; a feature of `windows` adds no crate, so the lockfile does not change. `NotifyNetworkConnectivityHintChange`, from Windows 10 version 2004 (build 19041), is looked up at run time, so older builds still start; and (2026-12-23, [D832](architecture.md#decision-records)) `Win32_System_Com` and `Win32_UI_Shell` in `kyubi-platform` for the taskbar button's badge | API; signatures read in the registry source on 2026-11-30, the two name calls' on 2026-12-12, and the power and network notifications' on 2026-12-19. A workspace dependency since M2 |
 | `libc` | `0.2.191` | 2026-10-16 | MIT OR Apache-2.0 | 1.65 | `kyubi-platform`, `cfg(unix)` only ([D35](architecture.md#decision-records)): `gethostname`, `geteuid` and `getpwuid_r` for the host and OS user names the device rename checks a name against (M6, 2026-12-12); since 2026-12-23 `prctl`, `setrlimit` and macOS's `ptrace` (D632), and the folders' owners (D633); since 2026-12-25 `mmap`, `mlock` and `madvise` (D639) | defaults | API (crates.io, read 2026-12-12: 0.2.191 is the newest release); already in the lockfile through many crates, so adding it changed no version, only `kyubi-platform`'s list. Signatures read in the registry source on 2026-12-12 |
 | `raw-window-handle` | `0.6.2` | 2024-05-17 | MIT OR Apache-2.0 OR Zlib | 1.64 | `kyubi-ui`, `cfg(windows)` only: the `HWND` behind GPUI's `HasWindowHandle for Window`, for `SetWindowDisplayAffinity` (D42) | defaults | API (crates.io, read 2026-12-01); already in the lockfile through gpui-pre (M4, 2026-12-01) |
+
+**Opening a file in the user's text editor** (2026-12-23,
+[D532](architecture.md#decision-records)) takes the feature
+`Win32_UI_Shell` of `windows` in `kyubi-platform`, for
+`AssocQueryStringW` and `ShellExecuteW`. GPUI enables it already, so the
+lockfile does not change.
 
 **D22's JSON Lines layer is kyubi's own** (**proposed**, with
 [D22](architecture.md#decision-records)).
@@ -1120,6 +1139,18 @@ A ring provider is the alternative: matrix-sdk and matrix-sdk-ui with
 defaults off, reqwest with `rustls-no-provider`, and kyubi installing
 ring itself. Its Windows build needs and whether matrix-sdk works that
 way have not been checked, so it is not proposed.
+
+## matrix-sdk-crypto: a patched copy
+
+Since 2026-12-23 ([D444](architecture.md#decision-records))
+`[patch.crates-io]` of the root workspace puts
+[crates/matrix-sdk-crypto](../crates/matrix-sdk-crypto/README.md) in the
+place of `matrix-sdk-crypto` 0.20.1: upstream's source with five
+changes, each marked "Kyubi (D444)", so that a device the user blocked
+is given no room key under any setting. A bump of matrix-sdk copies the
+crate again with the same five, and the `device_block` tests of
+`kyubi-matrix` fail if one is forgotten. It goes when an upstream
+release keeps all five (upstream wait `sdk-device-block`).
 
 ## SQLite: bundled
 
@@ -1530,6 +1561,13 @@ allow-list: a crate in either graph that declares one fails the check.
 CI run and daily on the default branch. A vulnerability fails the check.
 An entry in `ignore` needs a reason and an expiry date, which the
 documented `ignore` table format supports.
+
+cargo-deny 0.22.2 skips a crate without a source
+(`src/advisories/helpers/db.rs`, read 2026-12-23), which is what
+`[patch.crates-io]` makes of the vendored `libsqlite3-sys` and
+`matrix-sdk-crypto`. So since 2026-12-23 `just deny` also runs
+`scripts/patched-advisories.py`, which asks osv.dev, where the RustSec
+database is carried, about each of them by name and version.
 
 **Sources (`[sources]`).** crates.io only. `unknown-git = "deny"` and
 `unknown-registry = "deny"`. A Zed git dependency (option B of

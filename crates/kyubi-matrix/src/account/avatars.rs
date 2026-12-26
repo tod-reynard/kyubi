@@ -27,6 +27,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use kyubi_core::egress::MediaKind;
 use kyubi_core::timing::delay_in;
+use kyubi_decoder::{Kind, NotDecoded};
 use matrix_sdk::Client;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::media::{
@@ -44,6 +45,7 @@ use tracing::Instrument as _;
 use super::actor::AccountEvent;
 use super::linked::Linked;
 use super::media_rules::{MediaGate, Rules};
+use super::pictures::Pictures;
 use super::received::{Body, is_place, keep, kept};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{Keys, RoomKey};
@@ -341,6 +343,7 @@ impl Avatars {
         keys: Keys,
         events: mpsc::UnboundedSender<AccountEvent>,
         settings: Option<RoomSettingsLookups>,
+        pictures: Pictures,
     ) -> Self {
         Self {
             loader: Loader {
@@ -352,6 +355,7 @@ impl Avatars {
                 events,
                 slots: Arc::new(Semaphore::new(AT_A_TIME)),
                 own: Arc::default(),
+                pictures,
             },
             tasks: JoinSet::new(),
         }
@@ -406,6 +410,7 @@ struct Loader {
     /// The account's own avatar, the one that may be asked for without a
     /// room.
     own: Arc<Mutex<Option<AvatarKey>>>,
+    pictures: Pictures,
     acct: AcctId,
     /// Where the account's own display name is recorded.
     linked: Option<Linked>,
@@ -445,11 +450,11 @@ impl Loader {
             format: MediaFormat::Thumbnail(MediaThumbnailSettings::new(uint!(96), uint!(96))),
         };
         if let Some(bytes) = kept(&self.client, &request).await {
-            return self.show(avatar, bytes).await;
+            return self.show(avatar, Arc::new(bytes)).await;
         }
         let wait = random_seed().map_or(SPREAD_MS, |seed| delay_in(seed, 0, SPREAD_MS));
         tokio::time::sleep(Duration::from_millis(wait.into())).await;
-        let Ok(_slot) = self.slots.acquire().await else {
+        let Ok(slot) = self.slots.acquire().await else {
             return Outcome::Failed;
         };
         let Some(rules) = self.gate.rules(room).await else {
@@ -464,15 +469,23 @@ impl Loader {
         let Ok(Ok(bytes)) = fetched.await else {
             return Outcome::Failed;
         };
+        // Decoding may wait for another account's pictures, and no request
+        // of this one may (D134).
+        drop(slot);
         let body = Body::fetched(self.acct, &request, Arc::new(bytes));
         keep(&self.client, &body).await;
-        self.show(avatar, body.bytes().to_vec()).await
+        self.show(avatar, Arc::clone(body.bytes())).await
     }
 
     /// Makes the interface's PNG of `bytes` and sends it.
-    async fn show(&self, avatar: AvatarKey, bytes: Vec<u8>) -> Outcome {
-        let png = tokio::task::spawn_blocking(move || kyubi_media::avatar_png(&bytes, SIDE)).await;
-        let Ok(Ok(png)) = png else {
+    async fn show(&self, avatar: AvatarKey, bytes: Arc<Vec<u8>>) -> Outcome {
+        let made = self.pictures.picture(Kind::Avatar, SIDE, bytes).await;
+        let small = match made {
+            Ok(small) => small,
+            Err(NotDecoded::Refused) => return Outcome::Refused,
+            Err(NotDecoded::Unavailable) => return Outcome::Failed,
+        };
+        let Ok(png) = kyubi_media::avatar_png(small) else {
             return Outcome::Refused;
         };
         let _gone = self.events.send(AccountEvent::Avatar {

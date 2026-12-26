@@ -165,7 +165,9 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         out: Vec::new(),
         tab_rooms_for: None,
         space_children: Vec::new(),
+        told: crate::accounts::Told::default(),
         own_profile: None,
+        most_used: Vec::new(),
         gone: Vec::new(),
         user_id: None,
     };
@@ -1950,6 +1952,10 @@ mod moderation;
 /// sidebar (`view_tests/navigator.rs`).
 pub(super) mod navigator;
 
+/// The navigator that shows the open room by itself, and the selection that
+/// stays on its room (`navigator.rs`).
+mod follow;
+
 /// Identity colours: each element's switch, the focused panel's border,
 /// round avatars and the rails' choices without a ring, and an account's
 /// colours in every order of its facts (`view_tests/identity.rs`, D116,
@@ -2027,6 +2033,7 @@ mod threads;
 mod room_sidebar;
 
 /// Reactions to a thread's messages (`thread_reactions.rs`).
+mod thread_paging;
 mod thread_reactions;
 
 /// The event panel's "in thread" link, reopening, pool marks and paging
@@ -2045,6 +2052,7 @@ mod switches;
 
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
+mod tasks;
 
 /// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
 mod privacy;
@@ -2067,6 +2075,9 @@ pub(super) mod person;
 /// What it takes from the profile's other accounts
 /// (`view_tests/shared_rooms.rs`, D442, D443).
 mod shared_rooms;
+
+/// Blocking one device of a person.
+mod device_blocks;
 
 /// The search view and the room info view.
 mod search;
@@ -2906,7 +2917,8 @@ impl AccountHandle for PageHolding {
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         match command {
-            Command::Paginate { room, done } => {
+            Command::Paginate { room, done }
+            | Command::Threads(ThreadCommand::Page { room, done, .. }) => {
                 let answer: Answer = Box::new(move |outcome| {
                     let _answered = done.send(outcome);
                 });

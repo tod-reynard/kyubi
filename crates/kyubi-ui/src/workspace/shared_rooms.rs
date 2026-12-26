@@ -120,6 +120,8 @@ pub(super) struct SharedWith {
     pub spaces: Vec<Shared>,
     /// The account the devices' names came through.
     names: Option<usize>,
+    /// Which accounts are in which rooms, as the core is told of it.
+    pub entries: Vec<In>,
 }
 
 /// One act of the user, for which other accounts take turns.
@@ -200,7 +202,8 @@ impl ThroughUi {
         number
     }
 
-    fn seen(&self, account: usize, who: &PersonRef) -> Option<&Seen> {
+    /// What `account` knows of a person, once it said.
+    pub(super) fn seen(&self, account: usize, who: &PersonRef) -> Option<&Seen> {
         self.looks.get(&(account, who.clone()))?.as_deref()
     }
 }
@@ -212,7 +215,7 @@ fn unnamed(details: &PersonDetails) -> bool {
 
 impl Workspace {
     /// The accounts of the profile, as the core is told of them.
-    fn locals(&self, who: &PersonRef) -> Vec<Local> {
+    pub(super) fn locals(&self, who: &PersonRef) -> Vec<Local> {
         self.accounts
             .iter()
             .enumerate()
@@ -364,7 +367,7 @@ impl Workspace {
         // Names that came stay when their account goes offline.
         let gives = |account: &usize| {
             let seen = self.through.seen(*account, &details.who);
-            seen.is_some_and(|seen| !seen.names.is_empty())
+            seen.is_some_and(|seen| !seen.names.called.is_empty())
                 && locals.get(*account).is_some_and(|local| !local.gone)
         };
         let before = self.through.shared.get(&whom).and_then(|with| with.names);
@@ -411,6 +414,7 @@ impl Workspace {
         for list in [&mut with.rooms, &mut with.spaces] {
             list.sort_by_cached_key(|shared| (shared.name().to_lowercase(), shared.number));
         }
+        with.entries = entries;
         self.through.shared.insert(whom, with);
         self.data_revision += 1;
     }
@@ -611,6 +615,7 @@ impl Workspace {
         let account = self.shared_with(whom)?.names?;
         let seen = self.through.seen(account, &details.who)?;
         seen.names
+            .called
             .get(&device.id)
             .map(|name| (one_line(name), true))
     }

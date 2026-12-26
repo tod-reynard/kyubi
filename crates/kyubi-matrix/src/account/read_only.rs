@@ -186,6 +186,7 @@ fn asks(command: &Command) -> Asks<'_> {
         // is read from the account's own store.
         Command::Links(
             LinkCommand::Open { .. }
+            | LinkCommand::Join { .. }
             | LinkCommand::Permalink { .. }
             | LinkCommand::Locate { .. }
             | LinkCommand::Replied { .. },
@@ -223,6 +224,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::OlderPhotos(_)
         | Command::LocateFile { .. }
         | Command::LoadImagePacks { .. }
+        | Command::HeldImagePacks { .. }
         | Command::FetchFile { .. }
         | Command::ViewImage { .. }
         | Command::BrowseTab { .. }
@@ -261,6 +263,7 @@ fn asks(command: &Command) -> Asks<'_> {
             | ThreadCommand::RoomActive { .. }
             | ThreadCommand::Open { .. }
             | ThreadCommand::Close { .. }
+            | ThreadCommand::Page { .. }
             | ThreadCommand::OpenList { .. }
             | ThreadCommand::Paginate { .. }
             | ThreadCommand::CloseList { .. }
@@ -276,7 +279,11 @@ fn asks(command: &Command) -> Asks<'_> {
             | PersonCommand::Close { .. }
             | PersonCommand::Look { .. }
             | PersonCommand::LookAsk { .. }
-            | PersonCommand::EndLook { .. },
+            | PersonCommand::EndLook { .. }
+            // The user's own trust, on this computer alone.
+            | PersonCommand::Block { .. }
+            | PersonCommand::BlockTurn { .. }
+            | PersonCommand::EndBlock { .. },
         )
         | Command::Search(
             SearchCommand::Open { .. }
@@ -327,6 +334,8 @@ fn asks(command: &Command) -> Asks<'_> {
             | DraftCommand::Settle { .. }
             | DraftCommand::FindReply { .. },
         )
+        // How often each reaction was sent is kept here too (D516).
+        | Command::LookAtReactionUses
         | Command::Saved(_)
         | Command::ReadKeyLoss { .. }
         | Command::Shutdown

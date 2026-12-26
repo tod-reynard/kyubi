@@ -6,7 +6,7 @@
 //! `kyubi-settings` parses the files, validates them and converts them into
 //! the plain data of this module. The module decides: which layers apply and
 //! in what order, which may set a setting, which are trusted, and what the
-//! fold of configuration.md makes of them. Properties SR-0 to SR-26.
+//! fold of configuration.md makes of them. Properties SR-0 to SR-27.
 //!
 //! What the shell builds:
 //!
@@ -27,10 +27,11 @@
 //! them, sorts them and derives each layer's trust. [`resolve`] and
 //! [`inspect`] fold a stack for one key. [`permits`] is the one answer to
 //! "may this layer set this key". [`edited`] and [`expected_after`] apply an
-//! edit. [`derived_policy`] computes the policy layer no file holds.
-//! [`unread_value`] is what a layer counts as holding for a setting that could
-//! not be read there, and [`base_unread`] says whether a profile chain lost a
-//! base (D147).
+//! edit, and [`edit_block`] says whether it goes to a section's plain values or
+//! to its block for this system. [`derived_policy`] computes the policy layer
+//! no file holds. [`unread_value`] is what a layer counts as holding for a
+//! setting that could not be read there, and [`base_unread`] says whether a
+//! profile chain lost a base (D147).
 //!
 //! The submodules follow the order of D31: `value` and `order` hold the
 //! values and their safety orders; `layer` the layers, conditions and
@@ -66,11 +67,12 @@ pub use chain::{
     SpaceGraph, StartKind, space_chain,
 };
 pub use derived::{CALLS, REQUIRE_TOR, derived_policy};
-pub use edit::{EditError, EditModel, EditOp, edited, expected_after};
+pub use edit::{EditError, EditModel, EditOp, edit_block, edited, expected_after};
 pub use fold::{LayerReport, Placed, ResolvedModel, Role, Step, StepKind, Trace, Trust, VState};
 pub use layer::{
     CondSet, Facts, Ignored, JoinRule, Layer, LayerKey, LayerModel, Membership, MergeKind,
-    MetaModel, Permit, Scope, ScopeSet, SettingMeta, Source, block_applies, permits,
+    MetaModel, Permit, Scope, ScopeSet, SettingMeta, Source, block_applies, block_never_holds,
+    permits,
 };
 pub use media::{
     Autoload, InviteAvatars, MediaPreviews, RawModel, RawSetting, effective_autoload,
@@ -97,3 +99,5 @@ pub use stack::{LayerStack, StackError};
 pub use sync::{PAD_BLOCK, SyncMerge, SyncMode, may_upload, padded_size, sync_merge};
 pub use unread::unread_value;
 pub use value::{Value, ValueModel};
+// The system a context's `os` names (D530), the keymap's own type.
+pub use crate::keys::System;

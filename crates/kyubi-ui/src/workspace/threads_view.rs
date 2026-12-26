@@ -166,6 +166,7 @@ impl Workspace {
         let Some(model) = self.accounts.get(account) else {
             return div().into_any_element();
         };
+        self.ready_quick_reactions((account, room), Some(&thread), cx);
         let room_name = model.room_name(room);
         // The list holds one item for each row of the thread's mirror,
         // drawn or not, and draws each by its place, as a timeline panel's
@@ -181,14 +182,15 @@ impl Workspace {
             list(
                 state,
                 cx.processor(move |this: &mut Self, ix: usize, _window, cx| {
-                    this.render_thread_row(
+                    let row = this.render_thread_row(
                         panel,
                         (account, room, thread),
                         ix,
                         &modules,
                         (&positions, &runs),
                         cx,
-                    )
+                    );
+                    this.threads.drawn_row(p, ix, row)
                 }),
             )
             // The feed's column gives the list the height left over.

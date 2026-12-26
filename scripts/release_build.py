@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Build kyubi's programs as people get them (D801).
 
-    uv run --no-project python scripts/release_build.py kyubi kyubi-tor [--to DIR]
+    uv run --no-project python scripts/release_build.py PROGRAM... [--to DIR]
 
 This is `cargo build --release` with two additions:
 
@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
 EXE = ".exe" if WINDOWS else ""
 # The workspace of each program (D5).
-PROGRAMS = {"kyubi": ROOT, "kyubi-tor": ROOT / "tor"}
+PROGRAMS = {"kyubi": ROOT, "kyubi-decoder": ROOT, "kyubi-tor": ROOT / "tor"}
 
 
 def cargo_home() -> Path:
